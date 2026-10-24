@@ -75,6 +75,28 @@ impl SettingsSheet {
         cx.notify();
     }
 
+    /// Show the form of a provider that speaks the `OpenAI` protocol (any
+    /// provider, for `false`): the form up if it is of that kind, else the
+    /// first provider of that kind. Nothing opens when the config has none.
+    pub(super) fn open_provider_of_kind(&mut self, openai: bool, cx: &mut Context<Self>) {
+        let config = self.backend.saver.config();
+        let fits = self
+            .providers
+            .form
+            .as_ref()
+            .is_some_and(|form| !openai || form.view(&config).is_openai());
+        if fits {
+            return;
+        }
+        let first = config
+            .provider_names()
+            .into_iter()
+            .find(|provider| !openai || super::index::speaks_openai(&config, provider));
+        if let Some(first) = first {
+            self.select_provider(first, cx);
+        }
+    }
+
     fn add_provider(&mut self, cx: &mut Context<Self>) {
         self.providers.form = Some(Form::new_provider());
         self.providers.asking_delete = false;

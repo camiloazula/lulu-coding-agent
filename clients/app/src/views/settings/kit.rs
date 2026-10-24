@@ -65,8 +65,10 @@ pub struct Aim {
 /// into view.
 const REVEAL_MARGIN: f32 = 16.;
 /// How far a marked element reaches left of its words, so the mark does not
-/// move them.
+/// move them: its 2 px bar and the padding after it.
 const MARK_BLEED: f32 = 8.;
+/// The width of the mark's bar.
+const MARK_BAR: f32 = 2.;
 
 impl Aim {
     #[must_use]
@@ -77,10 +79,23 @@ impl Aim {
         }
     }
 
-    /// Where the element was laid out in the last frame that drew it.
+    /// Where the element was laid out in the last frame that drew it; `None`
+    /// when that frame did not draw it.
     #[must_use]
     pub fn bounds(&self) -> Option<Bounds<Pixels>> {
         self.bounds.get()
+    }
+
+    /// Forget where the element was: the page about to be drawn says it again
+    /// if it draws the element.
+    pub fn forget(&self) {
+        self.bounds.set(None);
+    }
+
+    /// Both are the one aim (a clone of it), not two aims at the same id.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.bounds, &other.bounds)
     }
 
     /// A child that fills the element and tells where it was laid out.
@@ -132,7 +147,7 @@ pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<Drawn>) {
 
 /// A part of a page, on its way into the tree: told to the test that records,
 /// and, when a search aimed at it, given the sensor and (for a heading, a
-/// field or a row) the mark. A choice is not marked: it is chosen or hovered
+/// field or a row) the mark, a bar of `accent` at its left. A choice is not marked: it is chosen or hovered
 /// already.
 fn reach(
     element: Stateful<Div>,
@@ -159,11 +174,13 @@ fn reach(
     if part == Part::Choice {
         return element;
     }
+    // A bar of `accent` at the left and no fill, as the sidebar's current row
+    // has: a fill would swallow a switch's off track, which is a dark grey.
     element
-        .bg(t.raised)
-        .rounded(px(6.))
+        .border_l_2()
+        .border_color(t.accent)
         .ml(px(-MARK_BLEED))
-        .pl(px(MARK_BLEED))
+        .pl(px(MARK_BLEED - MARK_BAR))
 }
 
 /// The id of the heading `text`, as the index names it.

@@ -6,15 +6,25 @@
 //! The rows a page always draws are in [`statics`], one table beside the
 //! pages' code, with the id each page gives the row. The rows that depend on
 //! the config come from its data when the sheet searches: each provider, each
-//! MCP server, each capability and each Web search member. `tests/screenshots`
-//! draws every page and checks the two against each other: an id a page draws
-//! that the table lacks, or a table row no page draws, fails it.
+//! MCP server, each capability and each Web search member, and the settings
+//! of the capabilities and members that have some. `tests/screenshots` draws
+//! every page and checks the two against each other: an id a page draws that
+//! the table lacks, or a table row no page draws, fails it.
+//!
+//! A result is listed only if the sheet can land on it now, and landing puts
+//! the sheet in a state that draws it. A row that only some providers, servers
+//! or models draw is tied to that kind ([`Needs`]): landing opens one of that
+//! kind (the open one if it is, else the first in the config), and a config
+//! with none of that kind does not list the row.
 
 use std::collections::HashMap;
 
 use agent::capabilities_core::Registry;
-use agent::capability_rows::{build_rows, slot_members, Row as Node, SLOT_DESCRIPTION, WEB_SEARCH};
-use agent::choices::{EFFORT_GROUP, REASONING_NOTE, THINKING_GROUP};
+use agent::capability_rows::{
+    build_rows, members_of, setting_fields, slot_members, CapabilityNode, Row as Node,
+    SettingField, SettingFieldKind, SLOT_DESCRIPTION, WEB_SEARCH,
+};
+use agent::choices::{self, EFFORT_GROUP, REASONING_NOTE, THINKING_GROUP};
 use agent::config::schema::CapabilityEntry;
 use agent::config::Profile;
 use agent::mcp_config::{
@@ -23,11 +33,12 @@ use agent::mcp_config::{
 use agent::present::provider_summaries;
 use agent::provider_form::STRICT_DETAIL;
 use agent::settings_fields::{browser, logs};
-use agent::{Config, ProviderName};
+use agent::{BackendProtocol, Config, ProviderName};
 use capability_permission::Mode;
 use gpui_kit::ElementId;
 
 use super::{app_prefs, integrations, kit, Show};
+use crate::facts::Facts;
 use crate::palette::SettingValues;
 use crate::sections::Section;
 
@@ -45,12 +56,70 @@ pub enum Place {
     Row(Spot),
 }
 
-/// A row of a page: the id the page gave it, and the text box in it to give
-/// the keyboard to (the key of `SettingsSheet::fields`), where it has one.
+/// A row of a page: the id the page gave it, the text box in it to give the
+/// keyboard to (the key of `SettingsSheet::fields`) where it has one, and what
+/// the page must be showing to draw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spot {
     pub id: ElementId,
     pub field: Option<String>,
+    pub needs: Needs,
+}
+
+/// What a row needs of the sheet to be drawn, beyond its section. Landing
+/// brings it about where the sheet can (a form of that kind opened, a
+/// capability's settings expanded), and the index lists the row only where the
+/// config holds something that brings it about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Needs {
+    /// Nothing: the page draws it.
+    #[default]
+    Nothing,
+    /// A provider's form is up; `openai`: of a provider that speaks the
+    /// `OpenAI` protocol (the strict switch is its own).
+    Provider { openai: bool },
+    /// An MCP server's form is up: of this transport, or of any.
+    Server(Option<&'static str>),
+    /// This capability's settings are open under its row.
+    Expanded(String),
+    /// The default model has reasoning to set (the Effort page's groups): the
+    /// sheet cannot change the model, so this lists the row or does not.
+    Reasoning,
+}
+
+impl Needs {
+    /// Whether the config holds something that draws what is needed:
+    /// `config` is the effective one, `global` the user's (what the MCP page
+    /// lists).
+    fn held(&self, config: &Config, global: &Config) -> bool {
+        match self {
+            Self::Nothing | Self::Expanded(_) => true,
+            Self::Provider { openai } => config
+                .provider_names()
+                .iter()
+                .any(|provider| !openai || speaks_openai(config, provider)),
+            Self::Server(transport) => mcp_config::server_ids(global).iter().any(|id| {
+                transport
+                    .is_none_or(|transport| mcp_config::server_transport(global, id) == transport)
+            }),
+            Self::Reasoning => {
+                let facts = Facts::new(config.clone(), config.model.clone());
+                !choices::reasoning(
+                    &facts.effort_levels(),
+                    &facts.effort(),
+                    facts.effort_unavailable(),
+                    facts.thinking().as_deref(),
+                )
+                .is_empty()
+            }
+        }
+    }
+}
+
+/// Whether `provider` speaks the `OpenAI` protocol, as its form says.
+#[must_use]
+pub fn speaks_openai(config: &Config, provider: &ProviderName) -> bool {
+    config.protocol_of(provider) == Some(BackendProtocol::OpenAi)
 }
 
 /// What the palette shows at the right of a row it lists with an empty
@@ -88,7 +157,16 @@ impl Setting {
         self.show.place = Place::Row(Spot {
             id: id.into(),
             field: None,
+            needs: Needs::Nothing,
         });
+        self
+    }
+
+    /// Its row is drawn only when the sheet shows this.
+    fn needing(mut self, needs: Needs) -> Self {
+        if let Place::Row(spot) = &mut self.show.place {
+            spot.needs = needs;
+        }
         self
     }
 
@@ -120,7 +198,8 @@ fn nothing(_: &SettingValues) -> String {
 
 /// The rows the config's data adds to [`statics`]: the providers, the MCP
 /// servers (`global` is what the page lists), and, where the agent's registry
-/// is at hand, the capabilities and the Web search members.
+/// is at hand, the capabilities and the Web search members with their
+/// settings. A row tied to a kind the config has none of is left out.
 #[must_use]
 pub fn settings(
     config: &Config,
@@ -135,6 +214,10 @@ pub fn settings(
         all.extend(capability_rows(config, registry));
         all.extend(member_rows(config, registry));
     }
+    all.retain(|setting| match &setting.show.place {
+        Place::Row(spot) => spot.needs.held(config, global),
+        _ => true,
+    });
     all
 }
 
@@ -146,6 +229,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Appearance, Browser, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions,
         Profiles, Providers, WebSearch,
     };
+    let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
         Setting::new(
             Providers,
@@ -155,19 +239,29 @@ pub fn statics(home: &str) -> Vec<Setting> {
         .listed(nothing),
         Setting::new(Providers, "Name", "")
             .row("provider-name")
-            .typed("p.name"),
-        Setting::new(Providers, "Protocol", "").row("provider-protocol-field"),
+            .typed("p.name")
+            .needing(any_provider.clone()),
+        Setting::new(Providers, "Protocol", "")
+            .row("provider-protocol-field")
+            .needing(any_provider.clone()),
         Setting::new(Providers, "Base URL", "")
             .row("provider-url")
-            .typed("p.url"),
+            .typed("p.url")
+            .needing(any_provider.clone()),
         Setting::new(Providers, "API key", "")
             .row("provider-key")
-            .typed("p.key"),
+            .typed("p.key")
+            .needing(any_provider.clone()),
         Setting::new(Providers, "API key variable", "")
             .row("provider-env")
-            .typed("p.env"),
-        Setting::new(Providers, "Strict tool calls", STRICT_DETAIL).row("provider-strict"),
-        Setting::new(Providers, "Engine", "").row("provider-engine-field"),
+            .typed("p.env")
+            .needing(any_provider.clone()),
+        Setting::new(Providers, "Strict tool calls", STRICT_DETAIL)
+            .row("provider-strict")
+            .needing(Needs::Provider { openai: true }),
+        Setting::new(Providers, "Engine", "")
+            .row("provider-engine-field")
+            .needing(any_provider),
         Setting::new(Defaults, "Model", "The model new sessions use")
             .row("defaults-model")
             .listed(|values| values.model.clone()),
@@ -183,8 +277,12 @@ pub fn statics(home: &str) -> Vec<Setting> {
                 values.reasoning.clone()
             }
         }),
-        Setting::new(Effort, THINKING_GROUP, REASONING_NOTE).row(kit::heading_id(THINKING_GROUP)),
-        Setting::new(Effort, EFFORT_GROUP, REASONING_NOTE).row(kit::heading_id(EFFORT_GROUP)),
+        Setting::new(Effort, THINKING_GROUP, REASONING_NOTE)
+            .row(kit::heading_id(THINKING_GROUP))
+            .needing(Needs::Reasoning),
+        Setting::new(Effort, EFFORT_GROUP, REASONING_NOTE)
+            .row(kit::heading_id(EFFORT_GROUP))
+            .needing(Needs::Reasoning),
         Setting::new(
             Permissions,
             "Mode",
@@ -249,6 +347,8 @@ pub fn statics(home: &str) -> Vec<Setting> {
             .row("logs-logging"),
         Setting::new(Logs, "Log files", "").row("logs-folder"),
         Setting::new(Logs, logs::LEVEL_GROUP, "").row(kit::heading_id(logs::LEVEL_GROUP)),
+        Setting::new(Logs, logs::TELEMETRY_GROUP, logs::TELEMETRY_NOTE)
+            .row(kit::heading_id(logs::TELEMETRY_GROUP)),
         Setting::new(Logs, logs::TELEMETRY_ENABLED.label, logs::TELEMETRY_NOTE)
             .row("telemetry-enabled"),
         Setting::new(
@@ -273,7 +373,9 @@ pub fn statics(home: &str) -> Vec<Setting> {
 
 /// The fields of an MCP server's form, read from the SDK's form of a stdio
 /// and of an HTTP server (the two differ in some of their fields), so that the
-/// labels and notes are the form's own.
+/// labels and notes are the form's own. A field both forms have under one name
+/// is any server's; one only a transport's form has (Command, Headers) is that
+/// transport's, for its id (`mcp.primary`, `mcp.map`) is the same in both.
 fn mcp_form_rows() -> Vec<Setting> {
     let servers = serde_json::json!({
         "stdio": { "transport": STDIO },
@@ -287,37 +389,52 @@ fn mcp_form_rows() -> Vec<Setting> {
             configurations: HashMap::from([(CONFIG_SERVERS.to_string(), servers)]),
         },
     );
-    let mut rows: Vec<Setting> = Vec::new();
-    for form in ["stdio", "http"]
-        .into_iter()
-        .filter_map(|id| mcp_config::server_form(&config, id))
-    {
-        for (at, field) in form.fields.iter().enumerate() {
-            let named = |name: String| Setting::new(Section::Mcp, name, field.detail.clone());
-            let setting = match &field.kind {
-                ServerFormKind::Text { field: typed, .. } => named(field.label.clone())
-                    .row(integrations::mcp_key(*typed))
-                    .typed(format!("i.{}", integrations::mcp_key(*typed))),
-                ServerFormKind::Seconds { field: typed, .. } => {
-                    named(format!("{} ({SECONDS_UNIT})", field.label))
+    let of = |transport: &'static str| -> Vec<Setting> {
+        let Some(form) = mcp_config::server_form(&config, transport) else {
+            return Vec::new();
+        };
+        form.fields
+            .iter()
+            .enumerate()
+            .filter_map(|(at, field)| {
+                let named = |name: String| Setting::new(Section::Mcp, name, field.detail.clone());
+                Some(match &field.kind {
+                    ServerFormKind::Text { field: typed, .. } => named(field.label.clone())
                         .row(integrations::mcp_key(*typed))
-                        .typed(format!("i.{}", integrations::mcp_key(*typed)))
-                }
-                ServerFormKind::Transport { .. } => {
-                    named(field.label.clone()).row(("mcp-transport", at))
-                }
-                ServerFormKind::Trusted { .. } => {
-                    named(field.label.clone()).row(integrations::MCP_TRUSTED)
-                }
-                ServerFormKind::Delete { .. } => continue,
-            };
-            let same = |other: &Setting| match (&other.show.place, &setting.show.place) {
-                (Place::Row(a), Place::Row(b)) => a.id == b.id && other.name == setting.name,
-                _ => false,
-            };
-            if !rows.iter().any(same) {
-                rows.push(setting);
-            }
+                        .typed(format!("i.{}", integrations::mcp_key(*typed))),
+                    ServerFormKind::Seconds { field: typed, .. } => {
+                        named(format!("{} ({SECONDS_UNIT})", field.label))
+                            .row(integrations::mcp_key(*typed))
+                            .typed(format!("i.{}", integrations::mcp_key(*typed)))
+                    }
+                    ServerFormKind::Transport { .. } => {
+                        named(field.label.clone()).row(("mcp-transport", at))
+                    }
+                    ServerFormKind::Trusted { .. } => {
+                        named(field.label.clone()).row(integrations::MCP_TRUSTED)
+                    }
+                    ServerFormKind::Delete { .. } => return None,
+                })
+            })
+            .collect()
+    };
+    let (stdio, http) = (of(STDIO), of(HTTP));
+    let same = |a: &Setting, b: &Setting| match (&a.show.place, &b.show.place) {
+        (Place::Row(a_spot), Place::Row(b_spot)) => a_spot.id == b_spot.id && a.name == b.name,
+        _ => false,
+    };
+    let mut rows = Vec::new();
+    for row in &stdio {
+        let needs = if http.iter().any(|other| same(row, other)) {
+            Needs::Server(None)
+        } else {
+            Needs::Server(Some(STDIO))
+        };
+        rows.push(row.clone().needing(needs));
+    }
+    for row in http {
+        if !stdio.iter().any(|other| same(other, &row)) {
+            rows.push(row.needing(Needs::Server(Some(HTTP))));
         }
     }
     rows
@@ -343,9 +460,10 @@ fn server_rows(global: &Config) -> impl Iterator<Item = Setting> + '_ {
     })
 }
 
-/// Each capability the Capabilities page lists, by name and description, and
-/// each slot with alternatives (Web search) as its row says it. The row's id
-/// is where the page puts it, among all the nodes.
+/// Each capability the Capabilities page lists, by name and description, with
+/// its settings (opened by landing on one), and each slot with alternatives
+/// (Web search) as its row says it. The row's id is where the page puts it,
+/// among all the nodes.
 fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
     let mut rows = Vec::new();
     for (at, node) in build_rows(config, registry).iter().enumerate() {
@@ -356,14 +474,24 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
             Node::Capability { .. } => continue,
         };
         rows.push(Setting::new(Section::Capabilities, name, description).row(("capability", at)));
+        // The page offers a capability's settings unless it is locked.
+        if let Node::Capability { level: 0, cap } = node {
+            if !cap.locked {
+                rows.extend(
+                    setting_rows(Section::Capabilities, cap)
+                        .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
+                );
+            }
+        }
     }
     rows
 }
 
-/// Each Web search member, by name, with what its row says.
+/// Each Web search member, by name, with what its row says, and the settings
+/// the page draws under it all the time.
 fn member_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
     let (members, _) = slot_members(config, registry, WEB_SEARCH);
-    members
+    let mut rows: Vec<Setting> = members
         .into_iter()
         .enumerate()
         .map(|(at, member)| {
@@ -374,7 +502,34 @@ fn member_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
             )
             .row(("web-search-provider", at))
         })
-        .collect()
+        .collect();
+    for cap in members_of(&build_rows(config, registry), WEB_SEARCH) {
+        rows.extend(setting_rows(Section::WebSearch, &cap));
+    }
+    rows
+}
+
+/// The id a capability setting's row or field has on the page: the setting's
+/// own (`set:web-search-tavily/api_key`), stable whichever row comes first.
+#[must_use]
+pub fn setting_element(field: &SettingField) -> ElementId {
+    ElementId::from(field.id.clone())
+}
+
+/// A capability's settings as rows of `section`, each named for its label with
+/// the capability for its description, so two members' `API key` are told
+/// apart. A text box or secret has its box.
+fn setting_rows(section: Section, cap: &CapabilityNode) -> impl Iterator<Item = Setting> + '_ {
+    setting_fields(cap).into_iter().map(move |field| {
+        let row = Setting::new(section, field.label.clone(), cap.name.clone())
+            .row(setting_element(&field));
+        match field.kind {
+            SettingFieldKind::Boolean { .. } => row,
+            SettingFieldKind::Secret { .. } | SettingFieldKind::Text { .. } => {
+                row.typed(format!("i.{}", field.id))
+            }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -405,6 +560,125 @@ mod tests {
             assert!(["p", "a", "i"].contains(&page), "{key}");
         }
         assert!(keys.contains(&"i.mcp.primary".to_string()));
+    }
+
+    fn rows_named(all: &[Setting], name: &str) -> Vec<Spot> {
+        all.iter()
+            .filter(|setting| setting.name == name)
+            .filter_map(|setting| match &setting.show.place {
+                Place::Row(spot) => Some(spot.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn provider(protocol: BackendProtocol) -> agent::config::schema::ProviderConfig {
+        agent::config::schema::ProviderConfig {
+            protocol: Some(protocol),
+            ..Default::default()
+        }
+    }
+
+    fn server(transport: &str) -> serde_json::Value {
+        serde_json::json!({ "transport": transport })
+    }
+
+    fn with_servers(servers: &[(&str, &str)]) -> Config {
+        let map: serde_json::Map<String, serde_json::Value> = servers
+            .iter()
+            .map(|(id, transport)| ((*id).to_string(), server(transport)))
+            .collect();
+        let mut config = Config::default();
+        config.capabilities.insert(
+            MCP_CAPABILITY.to_string(),
+            CapabilityEntry {
+                enabled: true,
+                configurations: HashMap::from([(
+                    CONFIG_SERVERS.to_string(),
+                    serde_json::Value::Object(map),
+                )]),
+            },
+        );
+        config
+    }
+
+    #[test]
+    fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
+        let stdio = with_servers(&[("local", STDIO)]);
+        let all = settings(&stdio, &stdio, None, "~/.lulu");
+        assert!(
+            rows_named(&all, "Headers").is_empty(),
+            "no HTTP server draws it"
+        );
+        assert!(rows_named(&all, "URL").is_empty());
+        let env = rows_named(&all, "Env");
+        assert_eq!(env.len(), 1);
+        assert_eq!(env[0].needs, Needs::Server(Some(STDIO)));
+        let name = rows_named(&all, "Name")
+            .into_iter()
+            .find(|spot| spot.id == "mcp.name".into());
+        assert_eq!(
+            name.unwrap().needs,
+            Needs::Server(None),
+            "any server draws it"
+        );
+
+        let both = with_servers(&[("local", STDIO), ("web", HTTP)]);
+        let all = settings(&both, &both, None, "~/.lulu");
+        let headers = rows_named(&all, "Headers");
+        assert_eq!(headers.len(), 1);
+        assert_eq!(headers[0].needs, Needs::Server(Some(HTTP)));
+        assert_eq!(
+            headers[0].id,
+            rows_named(&all, "Env")[0].id,
+            "the id is shared"
+        );
+
+        let none = Config::default();
+        let all = settings(&none, &none, None, "~/.lulu");
+        assert!(
+            rows_named(&all, "Env").is_empty()
+                && rows_named(&all, "Name")
+                    .iter()
+                    .all(|spot| spot.id != "mcp.name".into())
+        );
+    }
+
+    #[test]
+    fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
+        let none = Config::default();
+        assert!(rows_named(&settings(&none, &none, None, "~/.lulu"), "API key").is_empty());
+        let mut config = Config::default();
+        config.add_provider(
+            ProviderName::new("claude").unwrap(),
+            provider(BackendProtocol::Anthropic),
+        );
+        let all = settings(&config, &config, None, "~/.lulu");
+        assert_eq!(rows_named(&all, "API key").len(), 1);
+        assert!(
+            rows_named(&all, "Strict tool calls").is_empty(),
+            "only an OpenAI-protocol provider draws it"
+        );
+        config.add_provider(
+            ProviderName::new("local").unwrap(),
+            provider(BackendProtocol::OpenAi),
+        );
+        let all = settings(&config, &config, None, "~/.lulu");
+        let strict = rows_named(&all, "Strict tool calls");
+        assert_eq!(strict.len(), 1);
+        assert_eq!(strict[0].needs, Needs::Provider { openai: true });
+    }
+
+    #[test]
+    fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
+        let none = Config::default();
+        let all = settings(&none, &none, None, "~/.lulu");
+        assert!(rows_named(&all, THINKING_GROUP).is_empty());
+        assert!(rows_named(&all, EFFORT_GROUP).is_empty());
+        assert!(
+            all.iter().any(|setting| setting.name == "Reasoning"),
+            "the section's headline stays"
+        );
     }
 
     #[test]

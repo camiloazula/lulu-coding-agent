@@ -21,7 +21,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use agent::capabilities_core::Registry;
-use agent::mcp_config;
 use agent::{AgentOp, ProviderName};
 use gpui_kit::component::input::{InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::component::{h_flex, v_flex};
@@ -33,7 +32,7 @@ use gpui_kit::{
     WeakEntity, Window,
 };
 
-pub use self::index::{Place, Spot};
+pub use self::index::{Needs, Place, Spot};
 use self::kit::Tone;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, Workspace};
@@ -336,16 +335,16 @@ impl SettingsSheet {
         }
     }
 
-    /// Take the sheet to the row `spot` of the page on show: it is marked, and
-    /// the next draw brings it into view and gives its text box the keyboard.
-    /// A server's fields are in its form, so the first server opens when none
-    /// is.
+    /// Take the sheet to the row `spot` of the page on show: what the page must
+    /// show to draw it is brought about (a form of the kind the row belongs to,
+    /// a capability's settings), it is marked, and the next draw brings it into
+    /// view and gives its text box the keyboard.
     fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
-        if self.section == Section::Mcp && self.integrations.server.is_none() {
-            let global = self.backend.saver.global();
-            if let Some(first) = mcp_config::server_ids(&global).into_iter().next() {
-                self.open_mcp(first, cx);
-            }
+        match &spot.needs {
+            Needs::Nothing | Needs::Reasoning => {}
+            Needs::Provider { openai } => self.open_provider_of_kind(*openai, cx),
+            Needs::Server(transport) => self.open_server_of_kind(*transport, cx),
+            Needs::Expanded(id) => self.expand_capability(id.clone()),
         }
         self.aim = Some(kit::Aim::new(spot.id.clone()));
         self.arrival = Some(spot);
@@ -358,10 +357,18 @@ impl SettingsSheet {
         self.section
     }
 
-    /// Whether a search marked a row of the page, for a test.
+    /// Whether a search marked a row of the page: the page drew the element
+    /// the search aimed at, in the last frame, for a test.
     #[must_use]
     pub fn marked(&self) -> bool {
-        self.aim.is_some()
+        self.aim.as_ref().is_some_and(|aim| aim.bounds().is_some())
+    }
+
+    /// Where the page laid out the element a search aimed at, in the last
+    /// frame, for a test.
+    #[must_use]
+    pub fn marked_bounds(&self) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        self.aim.as_ref().and_then(kit::Aim::bounds)
     }
 
     /// The last words said, for a test.
@@ -744,6 +751,11 @@ impl Render for SettingsSheet {
         let t = *tokens(cx);
         self.drawn.clear();
         let aim = self.aim.clone();
+        // Where the element was is only what this frame says: a page that
+        // does not draw it leaves it unplaced.
+        if let Some(aim) = &aim {
+            aim.forget();
+        }
         let content = kit::aiming(aim.as_ref(), || match self.section {
             Section::Providers => self.providers_page(&t, window, cx),
             Section::Defaults => self.defaults_page(&t, window, cx),
@@ -880,22 +892,30 @@ impl SettingsSheet {
     }
 
     /// The row a search took the sheet to has been drawn: its text box takes
-    /// the keyboard, and once the frame has laid it out the page scrolls to
-    /// bring it into view (and draws again).
+    /// the keyboard if the page drew it (a box made for another page is not
+    /// drawn, and the keyboard stays with the search field), and once the frame
+    /// has laid it out the page scrolls to bring it into view (and draws again)
+    /// unless the sheet has been taken somewhere else by then.
     fn arrive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(spot) = self.arrival.take() else {
             return;
         };
-        if let Some(field) = spot.field.and_then(|key| self.fields.get(&key)) {
+        let drawn = spot.field.filter(|key| self.drawn.contains(key));
+        if let Some(field) = drawn.and_then(|key| self.fields.get(&key)) {
             field.state.update(cx, |state, cx| state.focus(window, cx));
         }
-        let (Some(aim), page, sheet) = (self.aim.clone(), self.scroll.clone(), cx.entity_id())
-        else {
+        let Some(aim) = self.aim.clone() else {
             return;
         };
+        let sheet = cx.entity().downgrade();
         window.on_next_frame(move |_, cx| {
-            aim.reveal(&page);
-            cx.notify(sheet);
+            let _ = sheet.update(cx, |settings, cx| {
+                // Another aim, or none, is another page's offset to keep.
+                if settings.aim.as_ref().is_some_and(|now| now.same(&aim)) {
+                    aim.reveal(&settings.scroll);
+                    cx.notify();
+                }
+            });
         });
     }
 

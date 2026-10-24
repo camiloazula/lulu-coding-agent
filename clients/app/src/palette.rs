@@ -104,8 +104,9 @@ pub struct Entry {
     pub archived: bool,
     /// A row of the long tail of a group (a setting the Settings sheet holds
     /// beyond its section's headline): never listed by an empty query, and
-    /// found only by a query held whole in its label, never by letters apart,
-    /// so a short query does not list the whole tail.
+    /// found only by a query of [`TAIL_QUERY_LEAST`] characters or more that
+    /// starts a word of its own name (after the `Section › `), never by
+    /// letters apart, so a short query does not list the whole tail.
     pub tail: bool,
 }
 
@@ -164,7 +165,9 @@ impl Entry {
         };
         let name: String = self.label.chars().skip(lead).collect();
         if self.tail {
-            return fuzzy::within(&name, query).map(|found| (found.rank, found.hits, None));
+            return self
+                .tail_match(query)
+                .map(|(rank, hits)| (rank, hits, None));
         }
         if let Some(found) = fuzzy::fuzzy(&name, query) {
             // The slash is part of what was typed, so it is marked too.
@@ -190,6 +193,21 @@ impl Entry {
         (fuzzy::within(&self.value, query).is_some()
             || (by_words && fuzzy::word_start(&self.words, query).is_some()))
         .then_some((ASIDE, Vec::new(), None))
+    }
+
+    /// How a tail row is found: `query` starts a word of the row's own name,
+    /// not of its section's, and is long enough not to list a section.
+    fn tail_match(&self, query: &str) -> Option<(u8, Vec<usize>)> {
+        if query.trim().chars().count() < TAIL_QUERY_LEAST {
+            return None;
+        }
+        let (section, name) = self.label.split_once(JOINT)?;
+        let found = fuzzy::word_start(name, query)?;
+        let joint = section.chars().count() + LABEL_JOINT;
+        Some((
+            found.rank,
+            found.hits.into_iter().map(|at| at + joint).collect(),
+        ))
     }
 
     /// Whether `query` is this entry's whole name or one of its aliases,
@@ -239,8 +257,8 @@ pub struct SettingValues {
 /// The Settings group: the rows of the Settings sheet's index
 /// (`views::settings::index`). With an empty filter the palette lists each
 /// section's headline row, with the value it holds where the tray knows it;
-/// with text in it, it finds the rest of the index as well, held whole in a
-/// row's `Section › Name`.
+/// with text in it, it finds the rest of the index as well, by a query of
+/// three characters or more that starts a word of a row's own name.
 #[must_use]
 pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<Entry> {
     settings
@@ -260,7 +278,7 @@ fn setting_entry(setting: &Setting) -> Entry {
     Entry {
         group: Group::Settings,
         target: Target::Setting(Box::new(setting.show.clone())),
-        label: format!("{} › {}", setting.section.name(), setting.name),
+        label: format!("{}{JOINT}{}", setting.section.name(), setting.name),
         key: None,
         description: setting.description.clone(),
         aliases: Vec::new(),
@@ -271,9 +289,15 @@ fn setting_entry(setting: &Setting) -> Entry {
     }
 }
 
-/// What the label of a setting puts between its section and its row, ` › `,
-/// in characters.
+/// What the label of a setting puts between its section and its row.
+const JOINT: &str = " › ";
+
+/// [`JOINT`] in characters.
 const LABEL_JOINT: usize = 3;
+
+/// The fewest characters a query has to find a row of the tail by its name:
+/// `e` and `pr` are the start of too many to be an answer.
+pub const TAIL_QUERY_LEAST: usize = 3;
 
 /// A setting the Settings sheet's search found (`app.md` §10): the same
 /// `Section › Row` the palette lists, matched by the palette's rules.
@@ -802,10 +826,81 @@ mod tests {
         assert!(
             matches!(&sound.target, Target::Setting(show) if show.section == Some(Section::Editor))
         );
+        // A provider form's field is a row only where there is a provider
+        // whose form draws it.
         let (rows, _) = find("api key", Scope::Everything);
+        assert!(!labels(&rows, Group::Settings).contains(&"Providers › API key"));
+        let mut config = agent::Config::default();
+        config.add_provider(
+            agent::ProviderName::new("local").unwrap(),
+            agent::config::schema::ProviderConfig {
+                protocol: Some(agent::BackendProtocol::OpenAi),
+                ..Default::default()
+            },
+        );
+        let with_provider = entries(
+            &Catalog::default(),
+            &SettingValues::default(),
+            &index::settings(&config, &config, None, "~/.lulu"),
+            &[],
+        );
+        let (rows, _) = matching(&with_provider, "api key", Scope::Everything, ago, &quotes());
         assert!(labels(&rows, Group::Settings).contains(&"Providers › API key"));
         let (rows, _) = find("sd", Scope::Everything);
         assert!(!labels(&rows, Group::Settings).contains(&"Editor and notifications › Sound"));
+    }
+
+    #[test]
+    fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
+        let (rows, _) = find("", Scope::Everything);
+        let headlines: Vec<String> = labels(&rows, Group::Settings)
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        for query in ["e", "pr", "lo"] {
+            let (rows, _) = find(query, Scope::Everything);
+            let settings: Vec<&str> = rows
+                .iter()
+                .filter(|row| matches!(row.target, Target::Setting(_)))
+                .map(|row| row.label.as_str())
+                .collect();
+            assert!(
+                settings
+                    .iter()
+                    .all(|label| headlines.iter().any(|h| h == label)),
+                "`{query}` lists a row of the tail: {settings:?}"
+            );
+        }
+        let (rows, _) = find("e", Scope::Everything);
+        assert!(
+            labels(&rows, Group::Sessions).len() >= 2,
+            "the sessions are listed, not pushed out by the index"
+        );
+        // A section's name does not list its rows; a row's own name does, at
+        // the start of a word.
+        let (rows, _) = find("telemetry", Scope::Everything);
+        let settings = labels(&rows, Group::Settings);
+        assert!(
+            !settings.contains(&"Logs and telemetry › Endpoint"),
+            "`telemetry` is a section's word, not the row's: {settings:?}"
+        );
+        let (rows, _) = find("log", Scope::Everything);
+        let settings = labels(&rows, Group::Settings);
+        assert!(
+            settings.contains(&"Logs and telemetry › Log files"),
+            "{settings:?}"
+        );
+        assert!(
+            !settings.contains(&"Logs and telemetry › Endpoint"),
+            "{settings:?}"
+        );
+        let (rows, _) = find("sound", Scope::Everything);
+        assert!(labels(&rows, Group::Settings).contains(&"Editor and notifications › Sound"));
+        let (rows, _) = find("files", Scope::Everything);
+        assert!(
+            labels(&rows, Group::Settings).contains(&"Logs and telemetry › Log files"),
+            "a later word of the name starts a word"
+        );
     }
 
     #[test]

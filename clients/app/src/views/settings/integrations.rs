@@ -6,7 +6,7 @@
 
 use agent::capabilities_core::CapabilityGroup;
 use agent::capability_rows::{
-    self, build_rows, choose_member, members_of, setting_fields, setting_id, slot_members, slot_on,
+    self, build_rows, choose_member, members_of, setting_fields, slot_members, slot_on,
     toggle_capability, toggle_slot, web_search_note, CapabilityNode, GroupState, Row,
     SettingFieldKind, WEB_SEARCH,
 };
@@ -15,10 +15,11 @@ use agent::present::Frontend;
 use agent::settings_fields::browser;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::index::setting_element;
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
 use crate::theme::Tokens;
@@ -224,17 +225,18 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
-        for (at, field) in setting_fields(cap).into_iter().enumerate() {
+        for field in setting_fields(cap) {
             let input_id = format!("i.{}", field.id);
             let label = field.label.clone();
+            let element = setting_element(&field);
             match field.kind {
                 SettingFieldKind::Boolean { on } => {
                     let row_id = field.id.clone();
                     rows.push(kit::row(
-                        ("setting", at + cap.id.len() * 1000),
+                        element,
                         &label,
                         kit::switch(
-                            ("setting-switch", at + cap.id.len() * 1000),
+                            (ElementId::from("setting-switch"), field.id.clone()),
                             on,
                             &label,
                             t,
@@ -255,7 +257,7 @@ impl SettingsSheet {
                     };
                     let state = self.field(&input_id, "", &placeholder, true, window, cx);
                     rows.push(kit::field(
-                        ("setting", at + cap.id.len() * 1000),
+                        element,
                         &label,
                         kit::input_box(&state, label.clone()),
                         None,
@@ -273,7 +275,7 @@ impl SettingsSheet {
                         cx,
                     );
                     rows.push(kit::field(
-                        ("setting", at + cap.id.len() * 1000),
+                        element,
                         &label,
                         kit::input_box(&state, label.clone()),
                         None,
@@ -515,7 +517,6 @@ impl SettingsSheet {
                 }
             }
         }
-        let _ = setting_id;
         kit::page(&self.scroll, "web-search", "Web search", body)
     }
 
@@ -689,6 +690,35 @@ impl SettingsSheet {
         self.integrations.asking_delete = false;
         self.resync_fields("i.mcp");
         self.mcp_changed(mcp_config::added_notice(&id), cx);
+    }
+
+    /// Show the settings of capability `id` under its row.
+    pub(super) fn expand_capability(&mut self, id: String) {
+        self.integrations.expanded = Some(id);
+    }
+
+    /// Open the form of a server of `transport` (any, for `None`): the one
+    /// open if it is of that kind, else the first of that kind in the config.
+    /// Nothing opens when the config has none.
+    pub(super) fn open_server_of_kind(
+        &mut self,
+        transport: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        let global = self.backend.saver.global();
+        let fits = |id: &str| {
+            mcp_config::server_object(&global, id).is_some()
+                && transport.is_none_or(|kind| mcp_config::server_transport(&global, id) == kind)
+        };
+        if self.integrations.server.as_deref().is_some_and(fits) {
+            return;
+        }
+        if let Some(first) = mcp_config::server_ids(&global)
+            .into_iter()
+            .find(|id| fits(id))
+        {
+            self.open_mcp(first, cx);
+        }
     }
 
     pub(super) fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
