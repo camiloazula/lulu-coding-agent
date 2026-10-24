@@ -125,7 +125,7 @@ async fn dispatch_builtin(
         }
         BuiltinHandler::Compact => compact::compact(app, op_tx, pending_tx).await,
         BuiltinHandler::Context => context::context(app, op_tx, pending_tx).await,
-        BuiltinHandler::Copy => session::copy(app),
+        BuiltinHandler::Copy => session::copy(app, arg),
         BuiltinHandler::Effort => permissions::effort(app, op_tx, arg).await,
         BuiltinHandler::Exit => return SlashAction::Quit,
         BuiltinHandler::Expand => info::expand(app),

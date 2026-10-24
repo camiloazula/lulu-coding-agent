@@ -307,18 +307,18 @@ impl Workspace {
 
     // -- /copy ------------------------------------------------------------
 
-    /// `/copy`: the last answer on the clipboard, as the reducer holds it
-    /// (what the model wrote since its last tool call, across a thought or a
-    /// notice), with what the terminal would not draw taken out.
-    pub(super) fn copy_command(&mut self, cx: &mut Context<Self>) {
-        let reply = self.conversation.last_answer();
-        if reply.is_empty() {
-            self.say(agent::present::NOTHING_TO_COPY, cx);
-            return;
+    /// `/copy` and `/copy N`: an answer on the clipboard, as the SDK picks it
+    /// (`/copy` the last, what the model wrote since its last tool call;
+    /// `/copy 2` the one before), with what a terminal would not draw taken
+    /// out.
+    pub(super) fn copy_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        match agent::commands::plan::copy(arg, self.conversation.transcript()) {
+            agent::commands::plan::CopyAsk::Text { text, copied } => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.say(copied, cx);
+            }
+            agent::commands::plan::CopyAsk::Notice(words)
+            | agent::commands::plan::CopyAsk::Usage(words) => self.say(words, cx),
         }
-        let text = agent::capabilities_core::sanitize_text(reply).into_owned();
-        let chars = text.chars().count();
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.say(agent::present::copied_last_response(chars), cx);
     }
 }

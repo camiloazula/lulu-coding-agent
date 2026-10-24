@@ -314,6 +314,7 @@ impl Workspace {
             Builtin::Aside => self.aside_command(arg, cx),
             Builtin::Skills => self.open_skills(arg, window, cx),
             Builtin::Title => self.title_command(arg, cx),
+            Builtin::Copy => self.copy_command(arg, cx),
             _ => self.run(Act::Command(builtin), window, cx),
         }
     }
@@ -519,7 +520,7 @@ impl Workspace {
             Builtin::Status => self.open_status(window, cx),
             Builtin::Skills => self.open_skills("", window, cx),
             Builtin::Clear => self.clear_command(window, cx),
-            Builtin::Copy => self.copy_command(cx),
+            Builtin::Copy => self.copy_command("", cx),
             // A side question and a retry take no words from a menu: the
             // first says it needs a question, the second runs.
             Builtin::Aside => self.aside_command("", cx),

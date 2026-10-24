@@ -2,7 +2,9 @@
 //! reducer's turns (`agent::turn::Transcript::turns`). A finished turn that
 //! is not the last folds to one row; an open turn is your message behind the
 //! `accent` bar, its steps, its answer as Markdown and its footer, each its
-//! own row, so that two thousand steps cost the few rows in view. The list
+//! own row, so that two thousand steps cost the few rows in view. An earlier
+//! turn unfolded by a click is drawn in a band (`banded`), so that it reads
+//! apart from the last one. The list
 //! follows what streams in while the reader is at the end, and a button
 //! brings back one who scrolled up. Under it, the live area (`live`).
 //!
@@ -31,6 +33,7 @@ use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::v_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -43,7 +46,7 @@ pub(in crate::views) use self::cards::button::pill;
 use self::diff::Edits;
 pub(in crate::views) use self::diff::{render as render_diff, DiffBlock, DiffRow, Marks};
 use self::frame::Frame;
-use self::plan::{Opened, Place, Row};
+use self::plan::{Band, Opened, Place, Row};
 use self::prose::Linked;
 use super::pane::StepKey;
 use super::Workspace;
@@ -79,6 +82,9 @@ pub struct TranscriptState {
     /// The images the turns' messages carried, decoded for their thumbnails
     /// and for the pane.
     pictures: Entity<Pictures>,
+    /// The part whose copy control was just pressed, by its key: it shows a
+    /// tick for a moment (`button::Copier`).
+    copied: Option<SharedString>,
 }
 
 impl TranscriptState {
@@ -98,6 +104,7 @@ impl TranscriptState {
             stale: true,
             reveal: None,
             pictures,
+            copied: None,
         }
     }
 
@@ -178,7 +185,7 @@ impl TranscriptState {
         if let Some(turn) = self.reveal.take() {
             let first = self.rows.iter().position(|row| match row.place {
                 Place::Folded(at) | Place::Block(at, _) | Place::Member(at, _, _) => at == turn,
-                Place::Notice(_) => false,
+                Place::Notice(_) | Place::Saved => false,
             });
             if let Some(first) = first {
                 self.list.update(cx, |list, cx| {
@@ -329,6 +336,8 @@ pub(super) struct Paint {
     /// The images each turn's message carried, and their decoded copies.
     turn_pictures: Arc<Vec<Vec<Picture>>>,
     pictures: Entity<Pictures>,
+    /// The part that was just copied (`TranscriptState::copied`).
+    copied: Option<SharedString>,
 }
 
 impl Paint {
@@ -344,6 +353,15 @@ impl Paint {
                 ws.transcript.stale = true;
                 cx.notify();
             });
+        }
+    }
+
+    /// What draws the parts' copy controls (`button::Copier`).
+    fn copier(&self) -> button::Copier {
+        button::Copier {
+            t: self.t,
+            view: self.view.clone(),
+            copied: self.copied.clone(),
         }
     }
 
@@ -429,6 +447,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         pane_shown: ws.pane.shown_key(),
         turn_pictures: ws.conversation.pictures(),
         pictures: ws.transcript.pictures.clone(),
+        copied: ws.transcript.copied.clone(),
     };
     let rows = ws.transcript.rows.clone();
     let list = ws.transcript.list.clone();
@@ -458,6 +477,12 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
             p.notices.get(at).cloned().unwrap_or_default(),
             ix,
         ),
+        Place::Saved => prose::notice(
+            Glyph::Notice,
+            &p.t,
+            agent::present::SAVED_KEEPS.to_string(),
+            ix,
+        ),
         Place::Folded(at) => turn::folded(p, ix, at, &p.frame.turns[at]),
         Place::Block(turn, block) => block_view(p, ix, turn, block, cx),
         Place::Member(turn, block, member) => match &*p.frame.turns[turn].blocks[block].block {
@@ -465,7 +490,57 @@ fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
             _ => div().into_any_element(),
         },
     };
-    div().pt(px(row.gap)).child(element).into_any_element()
+    match row.band {
+        Some(band) => banded(p, row, band, element),
+        None => div().pt(px(row.gap)).child(element).into_any_element(),
+    }
+}
+
+/// How far the band reaches past the column on each side, and its inner
+/// space at its top and foot.
+const BAND_PAD: f32 = 8.;
+
+/// A row of an earlier turn that was unfolded, in its part of the band
+/// (§15): `sunk` inside a 1 px `line` border, round at its top and its foot,
+/// so the turn reads as one piece of the history and apart from the last
+/// one. The space above a row inside the band is the band's, and every row
+/// but your message starts where your words do.
+fn banded(p: &Paint, row: &Row, band: Band, element: AnyElement) -> AnyElement {
+    let t = p.t;
+    let top = matches!(band, Band::First | Band::Only);
+    let foot = matches!(band, Band::Last | Band::Only);
+    let message = matches!(
+        row.place,
+        Place::Block(turn, block)
+            if matches!(*p.frame.turns[turn].blocks[block].block, Block::UserBar { .. })
+    );
+    let inner = div()
+        .mx(px(-BAND_PAD))
+        .px(px(BAND_PAD - 1.))
+        .bg(t.sunk)
+        .border_color(t.line)
+        .border_l(px(1.))
+        .border_r(px(1.))
+        .when(top, |band| {
+            band.border_t(px(1.))
+                .rounded_t(px(8.))
+                .pt(px(BAND_PAD - 1.))
+        })
+        .when(!top, |band| band.pt(px(row.gap)))
+        .when(foot, |band| {
+            band.border_b(px(1.))
+                .rounded_b(px(8.))
+                .pb(px(BAND_PAD - 1.))
+        })
+        .child(
+            div()
+                .when(!message, |body| body.pl(px(turn::WORDS_INSET)))
+                .child(element),
+        );
+    div()
+        .when(top, |row_box| row_box.pt(px(row.gap)))
+        .child(inner)
+        .into_any_element()
 }
 
 fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {

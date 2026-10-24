@@ -298,8 +298,9 @@ impl Transcript {
     /// Put one turn of a saved session into the conversation, settled. A
     /// session saves each turn as your message and its answer and nothing
     /// between (`docs/design/sessions.md`), so the turn has no steps, no
-    /// lines and no time: it says so ([`TurnView::saved`], and a notice at its
-    /// end) instead of showing a count of nothing.
+    /// lines and no time: it is marked ([`TurnView::saved`]) instead of
+    /// showing a count of nothing. What a session keeps is said once, by the
+    /// frontend that opens it (`present::SAVED_KEEPS`), not in every turn.
     pub fn replay_saved(&mut self, message: String, answer: String) {
         let now = self.now();
         self.begin_at(
@@ -312,9 +313,6 @@ impl Transcript {
         if !answer.trim().is_empty() {
             self.push(Block::Text { text: answer });
         }
-        self.push(Block::System {
-            text: present::SAVED_KEEPS.to_string(),
-        });
         self.finish();
         if let Some(mark) = self.marks.last_mut() {
             mark.saved = true;

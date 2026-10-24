@@ -752,6 +752,25 @@ pub fn copied_last_response(chars: usize) -> String {
     format!("Copied last response to clipboard ({chars} chars).")
 }
 
+/// What `/copy 2` says once the answer before the last is on the clipboard.
+#[must_use]
+pub fn copied_response_back(back: usize, chars: usize) -> String {
+    format!("Copied response {back} from the end to clipboard ({chars} chars).")
+}
+
+/// What `/copy N` says when there are fewer than `back` answers.
+#[must_use]
+pub fn no_response_back(back: usize, have: usize) -> String {
+    match have {
+        0 => NOTHING_TO_COPY.to_string(),
+        1 => format!("There is no response {back} from the end: there is 1 to copy."),
+        _ => format!("There is no response {back} from the end: there are {have} to copy."),
+    }
+}
+
+/// What `/copy` says for words that are not a count.
+pub const COPY_USAGE: &str = "Usage: /copy [n]: /copy 2 copies the response before the last.";
+
 /// What `/copy` says when the clipboard would not take it.
 #[must_use]
 pub fn copy_failed(why: &str) -> String {
@@ -764,16 +783,11 @@ pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
 /// What `/clear` says when the agent was not there to reset.
 pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
 
-/// What a folded turn replayed from a saved session says where a live one
-/// says its steps, lines and time: a frontend shows the turns of a saved
-/// session as your message and its answer, so it has no steps, lines or time
-/// to count (`docs/design/sessions.md`).
-pub const SAVED_WORDS_ONLY: &str = "saved words only";
-
-/// What a frontend that opens a saved session says about what it shows of it:
-/// a replayed turn in the app, the notice a load leaves in the TUI and over
-/// ACP. The steps are not gone (the session's journal and spilled output stay
-/// on disk and the model can look them up), only not shown.
+/// What a frontend that opens a saved session says about what it shows of it,
+/// once: above the replayed turns in the app, the notice a load leaves in the
+/// TUI and over ACP (`docs/design/sessions.md`). The steps are not gone (the
+/// session's journal and spilled output stay on disk and the model can look
+/// them up), only not shown.
 pub const SAVED_KEEPS: &str =
     "A saved session shows your messages and its answers, not the steps behind them.";
 

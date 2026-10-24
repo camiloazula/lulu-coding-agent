@@ -300,6 +300,50 @@ mod plan {
         assert!(thinking_message("off", "openai", true).contains("default"));
     }
 
+    /// `/copy` is the last answer, `/copy 2` the one before; a count past
+    /// the answers says how many there are, and words that are not a count
+    /// say how it is used. What is copied is scrubbed of terminal controls.
+    #[test]
+    fn copy_reads_a_count_back_over_the_answers() {
+        use crate::commands::plan::{copy, CopyAsk};
+        use crate::present;
+        use crate::turn::Transcript;
+
+        let mut transcript = Transcript::new();
+        assert_eq!(
+            copy("", &transcript),
+            CopyAsk::Notice(present::NOTHING_TO_COPY.to_string())
+        );
+        transcript.replay_saved("one?".to_string(), "First.".to_string());
+        transcript.replay_saved("two?".to_string(), "Second \x1b[2J.".to_string());
+        transcript.set_reply("Second \x1b[2J.");
+        assert_eq!(
+            copy("", &transcript),
+            CopyAsk::Text {
+                text: "Second [2J.".to_string(),
+                copied: present::copied_last_response(11),
+            }
+        );
+        assert_eq!(
+            copy(" 2 ", &transcript),
+            CopyAsk::Text {
+                text: "First.".to_string(),
+                copied: present::copied_response_back(2, 6),
+            }
+        );
+        assert_eq!(
+            copy("3", &transcript),
+            CopyAsk::Notice(present::no_response_back(3, 2))
+        );
+        for words in ["0", "two", "-1"] {
+            assert_eq!(
+                copy(words, &transcript),
+                CopyAsk::Usage(present::COPY_USAGE.to_string()),
+                "{words}"
+            );
+        }
+    }
+
     #[test]
     fn resume_reads_its_forms() {
         assert_eq!(resume(""), Resume::Pick { limit: 50 });
