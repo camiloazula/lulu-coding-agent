@@ -5,6 +5,7 @@
 //! bites and the list is what scrolls; with the review pane open beside the
 //! conversation; and the lightbox of an attached image, which fits its image.
 
+use crate::Settle as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, HeadlessAppContext, SharedString, Window};
 use lulu_app::views::Tab;
@@ -128,7 +129,7 @@ fn the_palette_takes_the_place_of_a_popover(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, _) = picker_window(&mut cx, true);
     let has = |cx: &mut HeadlessAppContext, id: &'static str| {
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.try_find(id).is_some()

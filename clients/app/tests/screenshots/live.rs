@@ -4,6 +4,7 @@
 //! streamed answer waited for. Then the render goes to
 //! `target/screenshots/app-live-turn.png`.
 
+use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -300,7 +301,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     let started = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
         let done = cx.update(|cx| {
             let state = ws.read(cx);
             !state.conversation.running()
@@ -448,7 +449,7 @@ fn then_choose_a_model_and_send_a_png(
         let started = Instant::now();
         while !ready(cx) {
             std::thread::sleep(Duration::from_millis(20));
-            cx.run_until_parked();
+            cx.settle();
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             assert!(started.elapsed() < DEADLINE, "timed out waiting for {what}");

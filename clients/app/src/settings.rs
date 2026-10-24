@@ -75,7 +75,7 @@ pub struct Saver {
     projects: Mutex<Vec<(std::path::PathBuf, ProjectFile)>>,
     /// Where the answers of the agents that rebuilt in the background go, to
     /// move their sessions' trays.
-    landed: Mutex<Option<futures::channel::mpsc::UnboundedSender<Landed>>>,
+    landed: Mutex<Option<crate::bridge::Sender<Landed>>>,
 }
 
 /// An agent the saver hands config to.
@@ -229,14 +229,14 @@ impl Saver {
     }
 
     /// Send what the background agents answer to `to`.
-    pub fn landed_to(&self, to: futures::channel::mpsc::UnboundedSender<Landed>) {
+    pub fn landed_to(&self, to: crate::bridge::Sender<Landed>) {
         *self.landed.lock().unwrap_or_else(PoisonError::into_inner) = Some(to);
     }
 
     /// A background agent answered a reload.
     pub fn land(&self, landed: Landed) {
         if let Some(to) = &*self.landed.lock().unwrap_or_else(PoisonError::into_inner) {
-            let _ = to.unbounded_send(landed);
+            let _ = to.send(landed);
         }
     }
 

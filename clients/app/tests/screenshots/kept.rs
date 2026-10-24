@@ -10,6 +10,7 @@
     reason = "a test that waited in vain says what it waited for"
 )]
 
+use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -60,7 +61,7 @@ fn wait_until(cx: &mut HeadlessAppContext, what: &str, mut done: impl FnMut() ->
             "waited ten seconds for {what}"
         );
         std::thread::sleep(Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
     }
 }
 

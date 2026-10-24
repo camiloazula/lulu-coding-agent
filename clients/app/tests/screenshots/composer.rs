@@ -3,6 +3,7 @@
 //! long paste, in bypass. Each renders to `target/screenshots/` and asserts
 //! what the board shows is there.
 
+use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -171,7 +172,7 @@ pub(crate) fn save(
 /// then its copy decoded, and each step draws again.
 pub(crate) fn settle(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle) {
     for _ in 0..3 {
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
     }
@@ -493,7 +494,7 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         assert_eq!(ws.read(cx).facts.mode(), Mode::Bypass);
     });
-    cx.run_until_parked();
+    cx.settle();
     save(
         &mut cx,
         handle,

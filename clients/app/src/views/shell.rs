@@ -1663,7 +1663,7 @@ impl Shell {
         let Some(env) = &self.env else {
             return;
         };
-        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let (tx, mut rx) = crate::bridge::channel();
         env.saver.landed_to(tx);
         cx.spawn(async move |this, cx| {
             use futures::StreamExt as _;

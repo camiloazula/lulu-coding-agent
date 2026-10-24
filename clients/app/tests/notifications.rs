@@ -88,6 +88,16 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// `run_until_parked` with what the stand-in agent's runtime sent the window
+/// delivered on this thread (`lulu_app::bridge::settle`).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the one call, with the runtime's wakes delivered"
+)]
+fn settle(cx: &TestAppContext) {
+    lulu_app::bridge::settle(|| cx.run_until_parked());
+}
+
 #[gpui::test]
 fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut TestAppContext) {
     // The agent answers from threads of its own: an op sent wakes the window
@@ -127,7 +137,7 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
             ws.apply_events(question(5), cx);
         });
     });
-    cx.run_until_parked();
+    settle(cx);
 
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 1, "{shown:?}");
@@ -147,7 +157,7 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
         tag: stale.into(),
         action_id: Some(Action::AllowOnce.id().into()),
     });
-    cx.run_until_parked();
+    settle(cx);
     std::thread::sleep(Duration::from_millis(150));
     assert!(heard.lock().unwrap().is_empty(), "a stale banner answered");
 
@@ -156,7 +166,7 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
         tag: tag.into(),
         action_id: Some(Action::AllowOnce.id().into()),
     });
-    cx.run_until_parked();
+    settle(cx);
     wait_until("the agent to hear Allow once", || {
         !heard.lock().unwrap().is_empty()
     });

@@ -5,6 +5,7 @@
 //! agent (a stand-in for it, and then the real one: two sessions in two
 //! workspaces running a turn each at once against a loopback fake model).
 
+use crate::Settle as _;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -946,7 +947,7 @@ pub(crate) fn answers_from_afar(mut cx: HeadlessAppContext) {
     .unwrap();
     render(&mut cx, rig.handle);
     std::thread::sleep(Duration::from_millis(100));
-    cx.run_until_parked();
+    cx.settle();
     assert_eq!(said(&seen).len(), 4, "an old notice answers nothing");
     cx.update(|cx| {
         let waiting = rig.sessions[1].read(cx).conversation.question.as_ref();
@@ -1321,7 +1322,7 @@ pub(crate) fn wait_until(
     let started = Instant::now();
     while !ready(cx) {
         std::thread::sleep(Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
         assert!(
@@ -1793,7 +1794,7 @@ pub(crate) fn then_two_workspaces(
     let settled = Instant::now();
     while settled.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
     }

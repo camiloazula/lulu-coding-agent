@@ -5,6 +5,7 @@
 //! the files checked, through the shell backend, and shows as a `Run` step.
 //! It continues the live test's session (one agent per process).
 
+use crate::Settle as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -129,7 +130,7 @@ fn wait(
     let started = Instant::now();
     while !ready(cx) {
         std::thread::sleep(Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
         assert!(
@@ -206,7 +207,7 @@ fn step_named(
 fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
     for _ in 0..25 {
         std::thread::sleep(Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
     }
@@ -501,7 +502,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     // answers 1.5 s after it was sent, and the revert must still be held
     // when `⌘Q` asks (Help opens on the next tick, `⌘Q` is handled at once).
     let tick = |cx: &mut HeadlessAppContext| {
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
     };

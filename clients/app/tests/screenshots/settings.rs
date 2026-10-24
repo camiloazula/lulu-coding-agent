@@ -8,6 +8,7 @@
     reason = "a test that waited in vain says what it waited for"
 )]
 
+use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -265,7 +266,7 @@ fn wait_until(
     mut done: impl FnMut(&mut HeadlessAppContext) -> bool,
 ) {
     for _ in 0..500 {
-        cx.run_until_parked();
+        cx.settle();
         if done(cx) {
             return;
         }
@@ -815,7 +816,7 @@ pub(crate) fn a_key_job_finishes_when_its_sheet_closes(mut cx: HeadlessAppContex
     assert_eq!(placeholder_of(&mut cx, &settings, "p.key"), "saving…");
     // The sheet closes while the keyring has not answered.
     press(&mut cx, handle, "cmd-w");
-    cx.run_until_parked();
+    cx.settle();
     cx.update(|cx| assert!(settings::current(cx).is_none(), "the sheet is gone"));
     // A sheet opened meanwhile sees it, and starts nothing over it.
     let (reopened_handle, reopened) = open_settings(&mut cx, backend, Show::provider(groq.clone()));

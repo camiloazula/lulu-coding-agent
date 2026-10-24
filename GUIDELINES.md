@@ -101,6 +101,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 - **Extend the existing harnesses before mocking a neighbour**, and the
   coverage floor never goes down. [Frontends](docs/design/frontends.md),
   [CONTRIBUTING.md](CONTRIBUTING.md#the-gates)
+- **An app test waits for the window with `bridge::settle`**, and what
+  reaches the window from another thread crosses in `bridge::channel`.
+  [Architecture](docs/design/architecture.md)
 - **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
   its golden screens**, and a change to what the app draws updates
   [its spec](docs/design/app.md) and its screenshot references; a change to

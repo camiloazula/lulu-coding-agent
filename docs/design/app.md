@@ -1491,8 +1491,11 @@ folder is emptied each time the board asks for it (and only a folder directly
 under a real `/tmp/lulu-boards` is: a link in its place is refused), so what an
 earlier run or another fixture left there cannot show. A run holds an exclusive
 lock on `/tmp/lulu-boards/.lock` from start to end, with its pid written in the
-file, so two runs take turns and a waiting run names the one it waits for. The
-run checks both guards before it draws a board. To see two runs take turns:
+file, so two runs take turns and a waiting run names the one it waits for, once
+a minute. Neither waits forever: a run still going after 30 minutes is hung and
+ends itself, failing, which frees the lock, and a run that has waited 30
+minutes gives up, naming the holder. The run checks its guards before it draws
+a board. To see two runs take turns:
 
 ```sh
 cargo test -p lulu-app --test screenshots & cargo test -p lulu-app --test screenshots; wait

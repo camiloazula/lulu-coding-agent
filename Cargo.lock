@@ -5595,6 +5595,7 @@ dependencies = [
  "gpui-component-macros",
  "gpui-kit",
  "gpui-pre",
+ "gpui-pre-scheduler",
  "image",
  "lulu-sdk",
  "objc2 0.6.4",
