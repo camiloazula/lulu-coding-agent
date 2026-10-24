@@ -236,12 +236,22 @@ impl gpui_kit::Render for Probe {
                     .test_support()
                     .child(chrome.painted(t.text))
             });
+        let pages = lulu_app::icons::Page::ALL
+            .iter()
+            .enumerate()
+            .map(|(at, page)| {
+                div()
+                    .id(("page", at))
+                    .test_support()
+                    .child(page.painted(t.muted))
+            });
         gpui_kit::component::h_flex()
             .gap(px(8.))
             .p(px(12.))
             .children(
                 glyphs
                     .chain(chromes)
+                    .chain(pages)
                     .map(gpui_kit::IntoElement::into_any_element),
             )
     }
@@ -253,7 +263,7 @@ impl gpui_kit::Render for Probe {
 pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {
     use gpui_kit::{px, size, AppContext as _};
     let handle = cx
-        .open_window(size(px(900.), px(120.)), |window, cx| {
+        .open_window(size(px(1400.), px(120.)), |window, cx| {
             let probe = cx.new(|_| Probe);
             cx.new(|cx| gpui_kit::component::Root::new(probe, window, cx))
         })
@@ -263,6 +273,7 @@ pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {
         for (name, count) in [
             ("glyph", lulu_app::icons::Glyph::ALL.len()),
             ("chrome", lulu_app::icons::Chrome::ALL.len()),
+            ("page", lulu_app::icons::Page::ALL.len()),
         ] {
             for at in 0..count {
                 let bounds = window.find((name, at)).bounds();

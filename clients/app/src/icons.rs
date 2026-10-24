@@ -3,8 +3,9 @@
 //! the row it sits in, so colour still comes with a shape.
 //!
 //! This is the one place an icon is named: every view asks for a [`Glyph`]
-//! (a meaning the TUI draws as a character) or a [`Chrome`] icon (what an
-//! icon-only button does), and a test fails when another module names one.
+//! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
+//! icon-only button does) or a [`Page`] icon (a section of the Settings or
+//! Help sheet), and a test fails when another module names one.
 //! The ring that turns, the meter's bar and the send/stop button are here
 //! too, since they are drawn from the same rules.
 
@@ -16,6 +17,8 @@ use gpui_kit::{
     Transformation,
 };
 
+use crate::help;
+use crate::sections;
 use crate::theme::{Colour, Role, Tokens};
 
 /// An icon is 14 px wide and high. gpui-component's `small` size is 0.875 rem,
@@ -282,6 +285,71 @@ impl Chrome {
     }
 }
 
+/// The icon of a section in the Settings or Help sheet's list: the shape of
+/// what the section holds, painted by the row (it takes the row's text colour,
+/// `muted`, and the current section's), so it names no state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// A section of the Settings sheet.
+    Settings(sections::Section),
+    /// A section of the Help sheet.
+    Help(help::Section),
+}
+
+impl Page {
+    /// Every section of both sheets: twelve of Settings, then four of Help.
+    pub const ALL: [Self; 16] = [
+        Self::Settings(sections::Section::Providers),
+        Self::Settings(sections::Section::Defaults),
+        Self::Settings(sections::Section::Effort),
+        Self::Settings(sections::Section::Permissions),
+        Self::Settings(sections::Section::Profiles),
+        Self::Settings(sections::Section::Capabilities),
+        Self::Settings(sections::Section::Mcp),
+        Self::Settings(sections::Section::WebSearch),
+        Self::Settings(sections::Section::Browser),
+        Self::Settings(sections::Section::Editor),
+        Self::Settings(sections::Section::Appearance),
+        Self::Settings(sections::Section::Logs),
+        Self::Help(help::Section::Keys),
+        Self::Help(help::Section::Commands),
+        Self::Help(help::Section::Tools),
+        Self::Help(help::Section::About),
+    ];
+
+    /// The shape of this section's icon.
+    #[must_use]
+    pub fn shape(self) -> IconName {
+        use sections::Section as S;
+        match self {
+            Self::Settings(S::Providers) => IconName::Server,
+            Self::Settings(S::Defaults) => IconName::Cpu,
+            Self::Settings(S::Effort) => IconName::Gauge,
+            Self::Settings(S::Permissions) => IconName::Lock,
+            Self::Settings(S::Profiles) => IconName::UserRound,
+            Self::Settings(S::Capabilities) => IconName::Blocks,
+            Self::Settings(S::Mcp) => IconName::Plug,
+            Self::Settings(S::WebSearch) => IconName::Globe,
+            Self::Settings(S::Browser) => IconName::AppWindow,
+            Self::Settings(S::Editor) => IconName::Bell,
+            Self::Settings(S::Appearance) => IconName::Palette,
+            Self::Settings(S::Logs) => IconName::Logs,
+            Self::Help(help::Section::Keys) => IconName::Keyboard,
+            Self::Help(help::Section::Commands) => IconName::SquareSlash,
+            Self::Help(help::Section::Tools) => IconName::Wrench,
+            Self::Help(help::Section::About) => IconName::BookOpen,
+        }
+    }
+
+    /// The icon, 14 px, painted in `paint`: the colour of the row's name.
+    #[must_use]
+    pub fn painted(self, paint: Colour) -> Icon {
+        Icon::new(self.shape())
+            .with_size(px(SIZE))
+            .text_color(paint)
+    }
+}
+
 /// The tick in a checked box: 10 px, in the box's own contrast (a box is
 /// 16 px, so the tick is smaller than an icon).
 #[must_use]
@@ -396,8 +464,8 @@ mod tests {
     }
 
     /// One shape, one meaning: no two glyphs share a shape, and a control's
-    /// icon is never a glyph's, except that closing, dismissing and removing
-    /// are all the one cross.
+    /// or a section's icon is never another's, except that closing,
+    /// dismissing and removing are all the one cross.
     #[test]
     fn one_shape_carries_one_meaning() {
         let mut seen: Vec<(String, String)> = Vec::new();
@@ -406,6 +474,9 @@ mod tests {
         }
         for chrome in Chrome::ALL {
             seen.push((chrome.shape().path().to_string(), format!("{chrome:?}")));
+        }
+        for page in Page::ALL {
+            seen.push((page.shape().path().to_string(), format!("{page:?}")));
         }
         for (at, (path, who)) in seen.iter().enumerate() {
             for (other_path, other) in &seen[at + 1..] {
@@ -418,6 +489,17 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Every section of both sheets has an icon, in the sheets' order.
+    #[test]
+    fn every_section_of_both_sheets_has_an_icon() {
+        let sections: Vec<Page> = sections::Section::ALL
+            .into_iter()
+            .map(Page::Settings)
+            .chain(help::Section::ALL.into_iter().map(Page::Help))
+            .collect();
+        assert_eq!(sections, Page::ALL);
     }
 
     #[test]
@@ -448,6 +530,7 @@ mod tests {
         use gpui_kit::AssetSource as _;
         let mut names: Vec<IconName> = Glyph::ALL.iter().map(|glyph| glyph.shape()).collect();
         names.extend(Chrome::ALL.iter().map(|chrome| chrome.shape()));
+        names.extend(Page::ALL.iter().map(|page| page.shape()));
         names.push(IconName::Check);
         for name in names {
             let path = name.path();
