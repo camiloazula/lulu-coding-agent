@@ -1475,7 +1475,8 @@ impl Shell {
     /// Read each workspace's sessions, those put away when `archived`, else
     /// the others (`agent::sessions::listed` is the one place that tells
     /// them). A result is dropped when a change was made since the read was
-    /// issued ([`directory::Fence`]), and leaves out the sessions on their way
+    /// issued or a newer read of the list landed first ([`directory::Fence`]),
+    /// and leaves out the sessions on their way
     /// between the lists.
     fn read_lists(&mut self, archived: bool, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
@@ -1512,7 +1513,7 @@ impl Shell {
                 };
                 let rows = sessions::rows(listed, clock.now_utc(), clock.zone());
                 let _ = this.update(cx, |shell, cx| {
-                    if !shell.fence.admits(stamp) {
+                    if !shell.fence.lands(stamp, &path, archived) {
                         return;
                     }
                     if let Some(at) = directory::position(&shell.groups, &path) {
