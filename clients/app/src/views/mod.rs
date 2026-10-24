@@ -114,6 +114,10 @@ pub struct Workspace {
     /// The saved sessions of every workspace, for the palette's Sessions
     /// group: read when the palette opens and again when a session is saved.
     all_sessions: Vec<SessionMeta>,
+    /// Whether this session is pinned, as the window's lists say (the shell
+    /// hands it over, `Shell::share_pins`): `None` until it is saved, when
+    /// the palette offers no Pin.
+    pinned: Option<bool>,
     /// The search of transcripts for the palette's filter, waiting out the
     /// typing; a newer one replaces it.
     search: Option<gpui_kit::Task<()>>,
@@ -207,6 +211,7 @@ impl Workspace {
             inspector: None,
             lightbox: None,
             all_sessions: Vec::new(),
+            pinned: None,
             search: None,
             shell: None,
             looking: true,

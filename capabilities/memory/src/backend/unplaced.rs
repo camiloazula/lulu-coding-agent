@@ -52,6 +52,14 @@ impl SessionMemory for UnplacedMemory {
         Err(no_storage())
     }
 
+    async fn set_pinned(&self, _session_id: &str, _pinned: bool) -> Result<(), MemoryError> {
+        Err(no_storage())
+    }
+
+    async fn pinned_sessions(&self) -> Vec<SessionMeta> {
+        Vec::new()
+    }
+
     async fn load_transcript(&self, _session_id: &str) -> Result<Vec<Message>, MemoryError> {
         Err(no_storage())
     }

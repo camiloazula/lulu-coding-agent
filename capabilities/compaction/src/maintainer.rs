@@ -232,6 +232,10 @@ mod tests {
             Ok(())
         }
 
+        async fn set_pinned(&self, _session_id: &str, _pinned: bool) -> Result<(), MemoryError> {
+            Ok(())
+        }
+
         async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
             self.accesses.fetch_add(1, Ordering::SeqCst);
             self.transcripts

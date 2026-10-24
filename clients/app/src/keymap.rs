@@ -52,6 +52,11 @@ pub enum Act {
     CloseWorkspace,
     /// Put the session in front away: out of the lists, kept (`⇧⌘A`).
     ArchiveSession,
+    /// Pin the session in front: the sidebar's Pinned section lists it (the
+    /// palette; no key).
+    PinSession,
+    /// Take the pin of the session in front off (the palette; no key).
+    UnpinSession,
     /// The sidebar's column lists this view (the View menu, the palette, the
     /// button at the search).
     View(View),
@@ -86,6 +91,8 @@ impl Act {
             Self::CloseSession => "Close session".to_string(),
             Self::CloseWorkspace => "Close workspace".to_string(),
             Self::ArchiveSession => "Archive session".to_string(),
+            Self::PinSession => "Pin session".to_string(),
+            Self::UnpinSession => "Unpin session".to_string(),
             Self::View(view) => view.words().to_string(),
             Self::RecentNext => "Next recent session".to_string(),
             Self::RecentPrevious => "Previous recent session".to_string(),
@@ -105,6 +112,8 @@ impl Act {
             | Self::CloseTop
             | Self::CloseSession
             | Self::ArchiveSession
+            | Self::PinSession
+            | Self::UnpinSession
             | Self::Command(_) => None,
             Self::CycleMode
             | Self::NewSession
@@ -426,13 +435,13 @@ pub const BINDINGS: &[Binding] = &[
         Sessions,
         "← →",
         "Collapse a workspace",
-        "On a workspace's header in the sidebar: ← collapses it to its header, → opens it, ⏎ or space (or a click) collapses or opens it; Needs you still lists what waits in it",
+        "On a workspace's header in the sidebar: ← collapses it to its header, → opens it, ⏎ or space (or a click) collapses or opens it; Needs you still lists what waits in it. Pinned's heading collapses the same way",
     ),
     Binding::new(
         Sessions,
         "⌘.",
         "Row menu",
-        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Reveal folder, Copy session id, Archive, Close, Delete…, or the selection's on one of several rows selected; ↑ ↓ ⏎ esc inside it",
+        "On a row in the sidebar (also the context-menu key and ⇧F10): Rename, Pin or Unpin, Reveal folder, Copy session id, Archive, Close, Delete…, or the selection's on one of several rows selected; ↑ ↓ ⏎ esc inside it",
     ),
     Binding::new(
         Sessions,

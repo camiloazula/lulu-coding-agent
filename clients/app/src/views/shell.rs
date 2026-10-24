@@ -20,6 +20,7 @@ mod archiving;
 mod arranging;
 mod closing;
 mod git;
+mod pinning;
 mod recent;
 mod rows;
 mod search;
@@ -28,8 +29,8 @@ mod sheet;
 mod trees;
 
 pub(super) use rows::{
-    archived_key, group_key, layer as menu_layer, needs_key, row_key, Renaming, BACK, NEW_BUTTON,
-    STRIP_TITLE, VIEW_MENU,
+    archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
+    PINNED_HEADER, STRIP_TITLE, VIEW_MENU,
 };
 pub(super) use sheet::{
     help_up, open_help, open_settings, search_field, settings_up, Close, SECTIONS_WIDTH,
@@ -133,11 +134,14 @@ struct Slot {
     _watch: Subscription,
 }
 
-/// What the sidebar draws (`app.md` §7): the Needs you section, each row with
-/// the workspace it is listed under, then every workspace's list, or in the By
-/// time view every workspace's rows under the day groups.
+/// What the sidebar draws (`app.md` §7): the Needs you section and the Pinned
+/// section, each row with the workspace it is listed under, then every
+/// workspace's list, or in the By time view every workspace's rows under the
+/// day groups.
 pub(super) struct Sidebar {
     pub needs: Vec<(usize, directory::Entry)>,
+    /// The Pinned section's rows, in pin order, whether it is collapsed or not.
+    pub pinned: Vec<(usize, directory::Entry)>,
     pub groups: Vec<(usize, directory::Listing)>,
     /// The By time view's day groups; empty unless that view is the one drawn.
     pub days: Vec<directory::Day>,
@@ -226,6 +230,8 @@ pub struct Shell {
     group_by: GroupBy,
     /// The By time view's day groups whose fold is open. Not kept.
     unfolded_days: HashSet<sessions::Age>,
+    /// The Pinned section is collapsed to its heading. Kept between launches.
+    pinned_collapsed: bool,
     /// The open sessions by the key of their slot, the one last in front first
     /// (see [`recent`]).
     recent: Vec<u64>,
@@ -292,7 +298,7 @@ pub struct Shell {
     /// its `…` button, which is at the row's right. Written while the sidebar
     /// is drawn.
     row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
-    /// The row the pointer is on (its key, as [`row_key`] says): its meta
+    /// The row the pointer is on (its key, as [`rows::row_key`] says): its meta
     /// gives way to its actions.
     hovered_row: Option<String>,
     pub(super) search: Search,
@@ -397,6 +403,7 @@ impl Shell {
             view: directory::View::of(kept.group_by),
             group_by: kept.group_by,
             unfolded_days: HashSet::new(),
+            pinned_collapsed: kept.pinned_collapsed,
             recent: Vec::new(),
             cycling: None,
             moving: HashSet::new(),
@@ -656,12 +663,16 @@ impl Shell {
             .collect()
     }
 
-    /// What the sidebar draws: the Needs you section on top, then each
-    /// workspace's list with the fold as it stands.
+    /// What the sidebar draws: the Needs you section on top, the Pinned
+    /// section under it, then each workspace's list with the fold as it stands.
     pub(super) fn sidebar(&self, cx: &App) -> Sidebar {
         let all = self.all_entries(cx);
         let names: Vec<String> = self.groups.iter().map(Group::name).collect();
         let needs = directory::needs_you(
+            all.iter()
+                .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
+        );
+        let pinned = directory::pinned(
             all.iter()
                 .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
         );
@@ -682,6 +693,7 @@ impl Shell {
             .collect();
         Sidebar {
             needs,
+            pinned,
             groups,
             days,
         }
@@ -715,13 +727,14 @@ impl Shell {
 
     /// The rows the sidebar draws, in the order `⌘1…9` counts them: what is on
     /// screen (each workspace's, or each day group's, in the order drawn),
-    /// never Needs you's mirror, so the rail's are the open sessions only. A
+    /// never a mirror (Needs you's, Pinned's), so the rail's are the open
+    /// sessions only. A
     /// collapsed workspace draws no rows, so it has no numbers (the rail lists
     /// the open sessions whatever is collapsed).
     pub(super) fn rows(&self, cx: &App) -> Vec<directory::Entry> {
         self.drawn_rows(&self.sidebar(cx))
             .into_iter()
-            .filter(|row| !row.mirror)
+            .filter(|row| row.mirror.is_none())
             .map(|row| row.entry)
             .collect()
     }
@@ -780,6 +793,28 @@ impl Shell {
         {
             self.toggle_collapse(at, cx);
         }
+    }
+
+    /// The Pinned section collapses to its heading, or opens again. Kept
+    /// between launches.
+    pub fn toggle_pinned_collapse(&mut self, cx: &mut Context<Self>) {
+        self.pinned_collapsed = !self.pinned_collapsed;
+        self.keep_soon(cx);
+        cx.notify();
+    }
+
+    /// Collapse the Pinned section, or open it, as `←` and `→` on its heading
+    /// do; nothing when it is so already.
+    pub fn set_pinned_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        if self.pinned_collapsed != collapsed {
+            self.toggle_pinned_collapse(cx);
+        }
+    }
+
+    /// Whether the Pinned section is collapsed to its heading.
+    #[must_use]
+    pub const fn pinned_collapsed(&self) -> bool {
+        self.pinned_collapsed
     }
 
     /// `▸ N more` or `▾ Show fewer` on a day group of the By time view. Not
@@ -1375,6 +1410,8 @@ impl Shell {
                 });
             }
             Act::ArchiveSession => self.archive_front(window, cx),
+            Act::PinSession => self.pin_front(true, cx),
+            Act::UnpinSession => self.pin_front(false, cx),
             Act::View(view) => self.show_view(view, window, cx),
             Act::RecentNext => self.cycle_recent(1, window, cx),
             Act::RecentPrevious => self.cycle_recent(-1, window, cx),
@@ -1447,12 +1484,19 @@ impl Shell {
             let (memory, path) = (Arc::clone(&env.memory), group.path.clone());
             let wanted = path.clone();
             let listed = env.bridge.run(async move {
-                sessions::workspace_sessions_up_to(
+                let mut listed = sessions::workspace_sessions_up_to(
                     |n| agent::sessions::listed(memory.as_ref(), n, archived),
                     &wanted,
                     limit,
                 )
-                .await
+                .await;
+                if !archived {
+                    // A pin is in the Pinned section however long ago it was
+                    // used: one past the list's reach is listed too.
+                    let pins = memory.pinned_sessions().await;
+                    sessions::with_pins(&mut listed, pins, &wanted);
+                }
+                listed
             });
             let clock = self.clock;
             cx.spawn(async move |this, cx| {
@@ -1481,6 +1525,7 @@ impl Shell {
                             shell.groups[at].archived = rows;
                         } else {
                             shell.groups[at].saved = rows;
+                            shell.share_pins(cx);
                         }
                         // A worktree that came into the list is read now, not
                         // at the next round.
@@ -1688,7 +1733,7 @@ impl Shell {
     }
 
     /// Write the window's state: its size, the pane's width, the sidebar, the
-    /// workspaces and which of them are collapsed.
+    /// workspaces, which of them are collapsed and whether Pinned is.
     pub fn keep_now(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
             return;
@@ -1711,6 +1756,7 @@ impl Shell {
                 .filter(|group| group.collapsed)
                 .map(|group| group.path.clone())
                 .collect(),
+            pinned_collapsed: self.pinned_collapsed,
             group_by: self.group_by,
         };
         if state != self.kept {

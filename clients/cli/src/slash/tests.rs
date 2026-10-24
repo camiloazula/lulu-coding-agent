@@ -999,6 +999,31 @@ async fn resume_leaves_archived_sessions_out_and_archived_lists_them_alone() {
     assert_eq!(sheet_ids(&app), ["away"]);
 }
 
+/// `/resume` lists the pinned sessions first, in the order they were pinned,
+/// however old; the `--archived` sheet is not touched by pins.
+#[tokio::test]
+async fn resume_lists_the_pinned_sessions_first_in_pin_order() {
+    let home = tempfile::TempDir::new().unwrap();
+    let (mut app, memory) = app_with_sessions(
+        &home,
+        None,
+        &[("old", "old"), ("mid", "mid"), ("new", "new")],
+    )
+    .await;
+    agent::sessions::pin(memory.as_ref(), "mid", true).await;
+    agent::sessions::pin(memory.as_ref(), "old", true).await;
+    let (op_tx, _op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/resume").await;
+    assert_eq!(sheet_ids(&app), ["mid", "old", "new"]);
+    handle_slash(&mut app, &op_tx, &pending_tx, "/resume list").await;
+    assert_eq!(sheet_ids(&app), ["mid", "old", "new"]);
+
+    handle_slash(&mut app, &op_tx, &pending_tx, "/resume --archived").await;
+    assert!(sheet_ids(&app).is_empty());
+}
+
 /// The palette's recent sessions leave archived ones out: typing an
 /// archived session's words finds nothing to load, a kept one's loads it.
 #[tokio::test]

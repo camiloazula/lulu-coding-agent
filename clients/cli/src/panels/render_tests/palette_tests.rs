@@ -125,6 +125,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
             turns: 14,
             title: Some("Turns end early".to_string()),
             archived: false,
+            pinned: None,
         };
         app.open_palette(&[session]);
         let buffer = live_area_buffer(&mut app, width);

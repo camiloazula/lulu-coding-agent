@@ -19,15 +19,16 @@ use image::RgbaImage;
 /// The boards that have a reference, each in dark and light: `app.md` §11's
 /// eleven (the Light board is Done with its diff inline, `done-diff`), the
 /// Approval board's second picture, with two workspaces, the Close ask
-/// board (a turn running when `⌘W` is pressed), the sidebar's seven (full, the
+/// board (a turn running when `⌘W` is pressed), the sidebar's nine (full, the
 /// rail under 1180 px, a search with its words marked, the Archived view, By
-/// time, a header with its menu, and the strip's menu), and the three that
+/// time, a header with its menu, a selection, the Pinned section, and the
+/// strip's menu), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew, the Markdown board (§9.8), the
 /// Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image.
-pub(crate) const BOARDS: [&str; 31] = [
+pub(crate) const BOARDS: [&str; 32] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -58,6 +59,7 @@ pub(crate) const BOARDS: [&str; 31] = [
     "app-sidebar-time",
     "app-sidebar-workspace",
     "app-sidebar-selection",
+    "app-sidebar-pinned",
     "app-strip",
 ];
 

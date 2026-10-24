@@ -2035,6 +2035,35 @@ async fn the_editors_session_list_leaves_archived_sessions_out() {
     assert_eq!(ids, [kept.as_str()]);
 }
 
+/// `session/list` puts the pinned sessions first, in pin order, ahead of the
+/// newer ones.
+#[tokio::test]
+async fn the_editors_session_list_puts_pinned_sessions_first() {
+    let ((oldest, middle, newest, listed), _harness) =
+        run("allow", Some("openai:alpha"), async |cx, harness| {
+            let oldest = saved_session(harness).await?;
+            let middle = saved_session(harness).await?;
+            let newest = saved_session(harness).await?;
+            agent::sessions::pin(harness.store.as_ref(), &middle, true).await;
+            agent::sessions::pin(harness.store.as_ref(), &oldest, true).await;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let listed = cx
+                .send_request(ListSessionsRequest::new().cwd(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            Ok((oldest, middle, newest, listed))
+        })
+        .await;
+    let ids: Vec<&str> = listed
+        .sessions
+        .iter()
+        .map(|info| info.session_id.0.as_ref())
+        .collect();
+    assert_eq!(ids, [middle.as_str(), oldest.as_str(), newest.as_str()]);
+}
+
 #[tokio::test]
 async fn an_unknown_session_reopens_empty_under_its_id() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -3383,6 +3412,39 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
     );
     assert!(said[1].contains("archived"), "marked: {}", said[1]);
     assert!(said[2].contains("Restored earlier"), "{}", said[2]);
+}
+
+/// `/resume list` puts the pinned sessions first, in pin order, and marks them
+/// `pinned` in a State column; with no pin the table has no State column.
+#[tokio::test]
+async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
+    let ((oldest, newest), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let oldest = saved_session(harness).await?;
+        let newest = saved_session(harness).await?;
+        prompt(&cx, &a, "/resume list").await?;
+        agent::sessions::pin(harness.store.as_ref(), &oldest, true).await;
+        prompt(&cx, &a, "/resume list").await?;
+        Ok((oldest, newest))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let said = agent_messages(&client);
+    assert!(
+        !said[0].contains("State") && !said[0].contains("pinned"),
+        "{}",
+        said[0]
+    );
+    let (first, second) = (
+        said[1].find(&oldest).unwrap(),
+        said[1].find(&newest).unwrap(),
+    );
+    assert!(first < second, "the pinned one first: {}", said[1]);
+    assert!(said[1].contains("State"), "{}", said[1]);
+    let pinned_row = said[1].lines().find(|line| line.contains(&oldest)).unwrap();
+    assert!(pinned_row.contains("pinned"), "{pinned_row}");
+    let other_row = said[1].lines().find(|line| line.contains(&newest)).unwrap();
+    assert!(!other_row.contains("pinned"), "{other_row}");
 }
 
 /// `/resume delete <id>` asks first (§9.11): a permission request titled

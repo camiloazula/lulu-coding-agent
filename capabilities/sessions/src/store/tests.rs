@@ -576,3 +576,164 @@ async fn a_mark_left_without_its_session_goes_at_the_next_prune_and_is_never_rea
     assert!(!stray.exists());
     assert!(sessions.path().join("kept.archived").exists());
 }
+
+async fn saved_store(ids: &[&str]) -> (tempfile::TempDir, SessionStore) {
+    let sessions = tempfile::TempDir::new().unwrap();
+    let store = SessionStore::new(sessions.path().to_path_buf());
+    for id in ids {
+        store
+            .save(&[Message::user(*id)], "m", "/w", id, None)
+            .await
+            .unwrap();
+    }
+    (sessions, store)
+}
+
+#[tokio::test]
+async fn pins_keep_the_order_they_were_made_in_and_a_save_keeps_them() {
+    let (sessions, store) = saved_store(&["a", "b", "c"]).await;
+    assert_eq!(store.meta("a").await.unwrap().pinned, None);
+
+    store.set_pinned("c", true).await.unwrap();
+    store.set_pinned("a", true).await.unwrap();
+    // Pinning a pinned session leaves it where it is.
+    store.set_pinned("c", true).await.unwrap();
+    let ids = |metas: Vec<SessionMeta>| metas.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    assert_eq!(ids(store.pinned().await), ["c", "a"]);
+    assert!(store.meta("c").await.unwrap().pinned < store.meta("a").await.unwrap().pinned);
+
+    // A save of the conversation leaves the pin alone, also for a store
+    // opened again on the same directory.
+    store
+        .save(
+            &[Message::user("c"), Message::assistant_text("ok")],
+            "m",
+            "/w",
+            "c",
+            None,
+        )
+        .await
+        .unwrap();
+    let reopened = SessionStore::new(sessions.path().to_path_buf());
+    assert_eq!(ids(reopened.pinned().await), ["c", "a"]);
+
+    // Taken off and put back, a pin goes last.
+    reopened.set_pinned("c", false).await.unwrap();
+    reopened.set_pinned("c", false).await.unwrap();
+    assert!(!sessions.path().join("c.pinned").exists());
+    reopened.set_pinned("c", true).await.unwrap();
+    reopened.set_pinned("b", true).await.unwrap();
+    assert_eq!(ids(reopened.pinned().await), ["a", "c", "b"]);
+}
+
+#[tokio::test]
+async fn pinning_leaves_the_place_in_the_list_and_needs_a_saved_session() {
+    let (sessions, store) = saved_store(&[]).await;
+    store
+        .save(&[Message::user("first")], "m", "/w", "older", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store
+        .save(&[Message::user("second")], "m", "/w", "newer", None)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store.set_pinned("older", true).await.unwrap();
+    assert_eq!(
+        store
+            .list(10)
+            .await
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["newer", "older"],
+        "pinning is not using"
+    );
+    assert!(matches!(
+        store.set_pinned("gone", true).await.unwrap_err(),
+        SessionError::NotFound(_)
+    ));
+    assert!(!sessions.path().join("gone.pinned").exists());
+    assert!(matches!(
+        store.set_pinned("../older", true).await.unwrap_err(),
+        SessionError::NotFound(_) | SessionError::InvalidId(_)
+    ));
+}
+
+#[tokio::test]
+async fn archiving_takes_the_pin_off_and_pinning_takes_a_session_out_of_the_archive() {
+    let (sessions, store) = saved_store(&["one"]).await;
+    store.set_pinned("one", true).await.unwrap();
+    store.set_archived("one", true).await.unwrap();
+    let meta = store.meta("one").await.unwrap();
+    assert!(meta.archived);
+    assert_eq!(meta.pinned, None);
+    assert!(!sessions.path().join("one.pinned").exists());
+    // Restoring does not pin it again.
+    store.set_archived("one", false).await.unwrap();
+    assert_eq!(store.meta("one").await.unwrap().pinned, None);
+
+    store.set_archived("one", true).await.unwrap();
+    store.set_pinned("one", true).await.unwrap();
+    let meta = store.meta("one").await.unwrap();
+    assert!(!meta.archived);
+    assert!(meta.pinned.is_some());
+}
+
+#[tokio::test]
+async fn a_pin_goes_with_its_session_and_a_stray_one_at_the_next_prune() {
+    let (sessions, store) = saved_store(&["gone", "kept"]).await;
+    store.set_pinned("gone", true).await.unwrap();
+    store.set_pinned("kept", true).await.unwrap();
+    store.delete("gone").await.unwrap();
+    assert!(!sessions.path().join("gone.pinned").exists());
+
+    let stray = sessions.path().join("lost.pinned");
+    tokio::fs::write(&stray, "9").await.unwrap();
+    assert!(
+        store.meta("lost").await.is_none(),
+        "a stray pin is no session"
+    );
+    assert_eq!(
+        store
+            .pinned()
+            .await
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["kept"]
+    );
+    store.prune().await;
+    assert!(!stray.exists());
+    assert!(sessions.path().join("kept.pinned").exists());
+
+    // A pin that says no number is no pin.
+    tokio::fs::write(sessions.path().join("kept.pinned"), "soon")
+        .await
+        .unwrap();
+    assert_eq!(store.meta("kept").await.unwrap().pinned, None);
+}
+
+#[tokio::test]
+async fn a_pinned_session_outlives_the_prune_of_the_oldest() {
+    let (sessions, store) = saved_store(&["pinned-oldest"]).await;
+    store.set_pinned("pinned-oldest", true).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    for n in 0..=500 {
+        store
+            .save(&[Message::user("x")], "m", "/w", &format!("s{n}"), None)
+            .await
+            .unwrap();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    store
+        .save(&[Message::user("x")], "m", "/w", "newest", None)
+        .await
+        .unwrap();
+    let removed = store.prune().await;
+    assert!(!removed.is_empty(), "past the cap the oldest go");
+    assert!(removed.iter().all(|r| r.id != "pinned-oldest"));
+    assert!(store.contains("pinned-oldest"));
+    assert!(sessions.path().join("pinned-oldest.pinned").exists());
+}

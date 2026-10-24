@@ -174,6 +174,9 @@ pub struct Entry {
     /// Its last activity: the newer of when it was saved and when its agent
     /// last did something. What the rows are ordered by.
     pub at: DateTime<Utc>,
+    /// Its place in the pinned order, when it is pinned: what the Pinned
+    /// section orders its mirrors by. `None` for a session not saved yet.
+    pub pinned: Option<u64>,
 }
 
 /// Where each folder stands with git, by the folder as the sidebar lists it: a
@@ -273,6 +276,7 @@ pub fn entries(
                 state: open.state,
                 current: front == Some(open.slot),
                 at: open.active.unwrap_or(DateTime::<Utc>::MAX_UTC),
+                pinned: None,
             }
         });
     let listed = saved.iter().map(|row| {
@@ -299,6 +303,7 @@ pub fn entries(
             at: open
                 .and_then(|open| open.active)
                 .map_or(row.at, |active| active.max(row.at)),
+            pinned: row.pinned,
         }
     });
     let mut rows: Vec<Entry> = unsaved.chain(listed).collect();
@@ -386,6 +391,36 @@ pub fn needs_you<'a>(
         })
         .collect();
     rows.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.at));
+    rows
+}
+
+/// The Pinned section (`app.md` §7): across every workspace, a mirror of the
+/// pinned rows in the order they were pinned (a tie by id), never by activity,
+/// so a pin keeps its place. Each is `(its workspace, the row)` with the
+/// workspace's name in the row's `workspace`, as Needs you's are; the rows
+/// stay in their workspaces too, whether a fold or a collapse hides them or
+/// not. `groups` gives each workspace's place, name and every row.
+#[must_use]
+pub fn pinned<'a>(
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
+) -> Vec<(usize, Entry)> {
+    let mut rows: Vec<(usize, Entry)> = groups
+        .into_iter()
+        .flat_map(|(at, name, entries)| {
+            entries
+                .iter()
+                .filter(|entry| entry.pinned.is_some())
+                .map(move |entry| {
+                    let mut mirror = entry.clone();
+                    // The accent bar marks the one session in front, in its
+                    // workspace's row.
+                    mirror.current = false;
+                    mirror.workspace = Some(name.to_string());
+                    (at, mirror)
+                })
+        })
+        .collect();
+    rows.sort_by(|(_, a), (_, b)| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
     rows
 }
 
@@ -695,6 +730,7 @@ mod tests {
             when: when.to_string(),
             age: Age::Today,
             at: at(saved),
+            pinned: None,
         }
     }
 
@@ -1147,6 +1183,7 @@ mod tests {
             when: when.to_string(),
             age,
             at: at(saved),
+            pinned: None,
         }
     }
 
@@ -1500,5 +1537,59 @@ mod tests {
             Some(0)
         );
         assert_eq!(position(&groups, here.path()), None);
+    }
+
+    fn pinned_row(id: &str, saved: &str, pin: Option<u64>) -> SessionRow {
+        SessionRow {
+            pinned: pin,
+            ..row(id, id, "", saved)
+        }
+    }
+
+    /// Pinned mirrors the pinned rows of every workspace in pin order, not by
+    /// activity, names their workspace, never carries the accent bar, and the
+    /// rows stay in their workspaces.
+    #[test]
+    fn pinned_mirrors_the_pins_across_workspaces_in_pin_order() {
+        let lulu_rows = [
+            pinned_row("new", "2026-10-20T11:00:00Z", Some(3)),
+            pinned_row("plain", "2026-10-20T10:30:00Z", None),
+            pinned_row("old", "2026-10-01T10:00:00Z", Some(1)),
+        ];
+        let coco_rows = [pinned_row("mid", "2026-10-20T09:00:00Z", Some(2))];
+        let open = [Open {
+            slot: 0,
+            ..open(0, Some("new"), "new", State::Waiting)
+        }];
+        let lulu = super::entries(
+            Path::new("/w/lulu"),
+            &GitMap::new(),
+            &lulu_rows,
+            &open,
+            Some(0),
+        );
+        let coco = super::entries(
+            Path::new("/w/coco"),
+            &GitMap::new(),
+            &coco_rows,
+            &[],
+            Some(0),
+        );
+        assert!(
+            lulu.iter().any(|entry| entry.current),
+            "the row in front is lulu's"
+        );
+        let mirror = pinned([(0, "lulu", lulu.as_slice()), (1, "coco", coco.as_slice())]);
+        let ids: Vec<(usize, &str)> = mirror
+            .iter()
+            .map(|(at, entry)| (*at, entry.id.as_deref().unwrap()))
+            .collect();
+        assert_eq!(ids, [(0, "old"), (1, "mid"), (0, "new")]);
+        assert!(mirror.iter().all(|(_, entry)| !entry.current));
+        assert_eq!(mirror[1].1.workspace.as_deref(), Some("coco"));
+        assert_eq!(mirror[2].1.state, State::Waiting, "the row keeps its state");
+        assert_eq!(lulu.len(), 3, "nothing leaves its workspace");
+        assert!(lulu.iter().all(|entry| entry.workspace.is_none()));
+        assert!(pinned([(0, "lulu", &lulu[1..2])]).is_empty());
     }
 }

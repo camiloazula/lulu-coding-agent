@@ -108,6 +108,9 @@ pub struct SessionRow {
     /// When it was saved: what the sidebar orders a workspace's sessions by,
     /// with the agent's last event (`directory::entries`).
     pub at: chrono::DateTime<chrono::Utc>,
+    /// Its place in the pinned order (`SessionMeta::pinned`), when it is
+    /// pinned: what the Pinned section orders its rows by.
+    pub pinned: Option<u64>,
 }
 
 /// This workspace's saved sessions, newest first, [`LIST_LIMIT`] at most.
@@ -156,6 +159,18 @@ where
     }
 }
 
+/// Add to `listed`, a workspace's sessions as [`workspace_sessions`] read
+/// them, the pinned sessions `pins` of the workspace `wanted` it did not
+/// reach (older than its limit), after the rest: the Pinned section lists every
+/// pin, and a mirror's row is in its workspace's list too.
+pub fn with_pins(listed: &mut Vec<SessionMeta>, pins: Vec<SessionMeta>, wanted: &Path) {
+    for pin in pins {
+        if same_directory(&pin.cwd, wanted) && !listed.iter().any(|meta| meta.id == pin.id) {
+            listed.push(pin);
+        }
+    }
+}
+
 /// The branches already read for the worktrees of `known` are kept by the rows
 /// of the same sessions in `fresh`, a listing read again: a branch is read
 /// apart from the listing, and a row without one would flicker until it is.
@@ -193,6 +208,7 @@ pub fn rows(
                     .filter(|title| !title.trim().is_empty())
                     .unwrap_or_else(|| "New session".to_string()),
                 when: agent::present::since(&meta.timestamp, now).unwrap_or_default(),
+                pinned: meta.pinned,
                 id: meta.id,
             }
         })
@@ -232,6 +248,7 @@ mod tests {
             turns: 1,
             title: title.map(str::to_string),
             archived: false,
+            pinned: None,
         }
     }
 
@@ -268,6 +285,7 @@ mod tests {
                     when: "2h ago".to_string(),
                     age: Age::Today,
                     at: at("2026-10-17T10:00:00Z"),
+                    pinned: None,
                 },
                 SessionRow {
                     id: "c".to_string(),
@@ -276,6 +294,7 @@ mod tests {
                     when: "yesterday".to_string(),
                     age: Age::Yesterday,
                     at: at("2026-10-16T09:00:00Z"),
+                    pinned: None,
                 },
             ]
         );
@@ -426,5 +445,29 @@ mod tests {
             here.path(),
         ));
         assert!(none_here.is_empty(), "a store with no more ends the search");
+    }
+
+    /// A pin past the list's reach is listed after the rest, once, and only
+    /// in its own workspace.
+    #[test]
+    fn a_pin_the_list_did_not_reach_is_added_once_in_its_workspace() {
+        let here = tempfile::tempdir().unwrap();
+        let cwd = here.path().to_string_lossy().into_owned();
+        let pinned = |id: &str, cwd: &str| SessionMeta {
+            pinned: Some(1),
+            ..meta(id, cwd, "2026-01-01T00:00:00Z", None)
+        };
+        let mut listed = vec![pinned("near", &cwd)];
+        with_pins(
+            &mut listed,
+            vec![
+                pinned("old", &cwd),
+                pinned("near", &cwd),
+                pinned("away", "/elsewhere"),
+            ],
+            here.path(),
+        );
+        let ids: Vec<&str> = listed.iter().map(|meta| meta.id.as_str()).collect();
+        assert_eq!(ids, ["near", "old"]);
     }
 }

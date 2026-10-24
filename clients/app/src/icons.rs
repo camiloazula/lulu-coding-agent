@@ -197,6 +197,10 @@ pub enum Chrome {
     FolderOpen,
     /// A git branch.
     Branch,
+    /// Pin a session; the Pinned section's heading.
+    Pin,
+    /// Take a session's pin off.
+    Unpin,
     /// Put a session away.
     Archive,
     /// Bring an archived session back.
@@ -213,7 +217,7 @@ pub enum Chrome {
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 28] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -234,6 +238,8 @@ impl Chrome {
         Self::Folder,
         Self::FolderOpen,
         Self::Branch,
+        Self::Pin,
+        Self::Unpin,
         Self::Archive,
         Self::Restore,
         Self::Back,
@@ -264,6 +270,8 @@ impl Chrome {
             Self::Folder => IconName::Folder,
             Self::FolderOpen => IconName::FolderOpen,
             Self::Branch => IconName::GitBranch,
+            Self::Pin => IconName::Pin,
+            Self::Unpin => IconName::PinOff,
             Self::Archive => IconName::Archive,
             Self::Restore => IconName::ArchiveRestore,
             Self::Back => IconName::ArrowLeft,

@@ -7,7 +7,7 @@ use capabilities_core::history::{self, HistoryEvent, HistoryKind};
 use capabilities_core::spill::{self, SpillEntry};
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilityResources, RequestEdit, SessionLayout,
-    SessionMemory,
+    SessionMemory, SessionMeta,
 };
 use model::Message;
 
@@ -535,6 +535,54 @@ async fn a_session_stays_archived_across_saves_and_reloads() {
     reloaded.set_archived(&id, true).await.unwrap();
     assert!(reloaded.delete_session(&id).await.unwrap());
     assert!(!home.path().join(format!("{id}.archived")).exists());
+}
+
+/// A pin is the memory capability's, through the handle every frontend
+/// holds: kept in pin order across saves and a fresh backend, taken off by
+/// archiving, and gone with the session.
+#[tokio::test]
+async fn a_pin_is_kept_in_pin_order_until_it_is_archived_or_deleted() {
+    let home = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let memory = cap.handle();
+    let reserved = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+    assert!(matches!(
+        memory.set_pinned(&reserved, true).await,
+        Err(capabilities_core::MemoryError::NotFound(_))
+    ));
+    let mut ids = Vec::new();
+    for first in ["one", "two", "three"] {
+        let id = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+        memory
+            .save_transcript(&id, &[Message::user(first)], "m", "/w")
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    memory.set_pinned(&ids[2], true).await.unwrap();
+    memory.set_pinned(&ids[0], true).await.unwrap();
+    memory
+        .save_transcript(
+            &ids[2],
+            &[Message::user("three"), Message::assistant_text("ok")],
+            "m",
+            "/w",
+        )
+        .await
+        .unwrap();
+    let reloaded = FileMemory::at(home.path().to_path_buf());
+    let pinned = |metas: Vec<SessionMeta>| metas.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    assert_eq!(
+        pinned(reloaded.pinned_sessions().await),
+        [ids[2].clone(), ids[0].clone()]
+    );
+    assert_eq!(pinned(memory.pinned_sessions().await).len(), 2);
+
+    memory.set_archived(&ids[2], true).await.unwrap();
+    assert_eq!(pinned(memory.pinned_sessions().await), [ids[0].clone()]);
+    assert!(memory.delete_session(&ids[0]).await.unwrap());
+    assert!(memory.pinned_sessions().await.is_empty());
+    assert!(!home.path().join(format!("{}.pinned", ids[0])).exists());
 }
 
 #[tokio::test]

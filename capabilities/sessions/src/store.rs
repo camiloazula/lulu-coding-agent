@@ -239,7 +239,58 @@ impl SessionStore {
     pub async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), SessionError> {
         let path = self.beside_saved(session_id, archive_file_path_in)?;
         self.write_beside(session_id, &path, archived.then(String::new))
-            .await
+            .await?;
+        if archived {
+            // A session put away is not pinned.
+            let pin = pin_file_path_in(&self.dir, session_id)?;
+            self.write_beside(session_id, &pin, None).await?;
+        }
+        Ok(())
+    }
+
+    /// Pin the session `session_id` or take its pin off (see
+    /// [`capabilities_core::SessionMemory::set_pinned`]). The pin is a file of
+    /// its own beside the transcript, `<id>.pinned`, holding its place in the
+    /// pinned order: one more than the latest pin there is. Pinning a pinned
+    /// session leaves the file as it is, so the pin keeps its place; pinning
+    /// an archived one takes the archive mark off. Deleting or pruning the
+    /// session removes it.
+    pub async fn set_pinned(&self, session_id: &str, pinned: bool) -> Result<(), SessionError> {
+        let path = self.beside_saved(session_id, pin_file_path_in)?;
+        if !pinned {
+            return self.write_beside(session_id, &path, None).await;
+        }
+        if read_pin(&path).await.is_none() {
+            let next = pins_in(&self.dir)
+                .await
+                .into_iter()
+                .map(|(_, at)| at)
+                .max()
+                .map_or(1, |latest| latest.saturating_add(1));
+            self.write_beside(session_id, &path, Some(next.to_string()))
+                .await?;
+        }
+        let mark = archive_file_path_in(&self.dir, session_id)?;
+        self.write_beside(session_id, &mark, None).await
+    }
+
+    /// The pinned sessions, in pin order (a tie by id), however old: the
+    /// pins are read apart from the transcripts, so a pin is found past any
+    /// listing's limit.
+    pub async fn pinned(&self) -> Vec<SessionMeta> {
+        let mut out = Vec::new();
+        for (id, _) in pins_in(&self.dir).await {
+            let Ok(path) = session_file_path_in(&self.dir, &id) else {
+                continue;
+            };
+            if let Some(meta) = read_session_meta(&path).await {
+                if meta.pinned.is_some() {
+                    out.push(meta);
+                }
+            }
+        }
+        out.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+        out
     }
 
     /// The path of a file kept beside the saved transcript of `session_id`.
@@ -400,6 +451,48 @@ pub(super) fn archive_file_path_in(dir: &Path, session_id: &str) -> Result<PathB
     Ok(dir.join(format!("{session_id}.archived")))
 }
 
+/// The file pinning a session, `<id>.pinned` beside its transcript, holding
+/// its place in the pinned order.
+pub(super) fn pin_file_path_in(dir: &Path, session_id: &str) -> Result<PathBuf, SessionError> {
+    if !is_valid_session_id(session_id) {
+        return Err(SessionError::InvalidId(session_id.to_string()));
+    }
+    Ok(dir.join(format!("{session_id}.pinned")))
+}
+
+/// The place a pin file holds, or `None` when there is none or it does not
+/// say a number.
+async fn read_pin(path: &Path) -> Option<u64> {
+    tokio::fs::read_to_string(path)
+        .await
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Every pin under `dir` that names a session id, with its place; a pin with
+/// no transcript beside it is still here (the next prune takes it).
+async fn pins_in(dir: &Path) -> Vec<(String, u64)> {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return Vec::new();
+    };
+    let mut pins = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".pinned")) else {
+            continue;
+        };
+        if !is_valid_session_id(id) {
+            continue;
+        }
+        if let Some(at) = read_pin(&entry.path()).await {
+            pins.push((id.to_string(), at));
+        }
+    }
+    pins
+}
+
 #[cfg(test)]
 fn session_file_path(session_id: &str) -> Result<PathBuf, SessionError> {
     session_file_path_in(Path::new("sessions"), session_id)
@@ -545,6 +638,10 @@ async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
         Some(mark) => tokio::fs::try_exists(mark).await.unwrap_or(false),
         None => false,
     };
+    let pinned = match beside.and_then(|(dir, stem)| pin_file_path_in(dir, stem).ok()) {
+        Some(pin) if !archived => read_pin(&pin).await,
+        _ => None,
+    };
     let given = match beside.and_then(|(dir, stem)| title_file_path_in(dir, stem).ok()) {
         Some(named) => tokio::fs::read_to_string(named).await.ok(),
         None => None,
@@ -561,6 +658,7 @@ async fn read_session_meta(path: &Path) -> Option<SessionMeta> {
         turns,
         title,
         archived,
+        pinned,
     })
 }
 

@@ -494,10 +494,16 @@ impl AcpState {
         }
     }
 
-    /// The table `/resume list` answers with: the saved sessions, or with
-    /// `archived` the archived ones alone, each marked.
+    /// The table `/resume list` answers with: the saved sessions, the pinned
+    /// ones first and marked `pinned`, or with `archived` the archived ones
+    /// alone, each marked `archived`. The `State` column appears when a row
+    /// has a mark.
     async fn session_list(&self, archived: bool) -> Resume {
-        let sessions = agent::sessions::listed(self.memory.as_ref(), 20, archived).await;
+        let sessions = if archived {
+            agent::sessions::listed(self.memory.as_ref(), 20, true).await
+        } else {
+            agent::sessions::pinned_first(self.memory.as_ref(), 20).await
+        };
         if sessions.is_empty() {
             let none = if archived {
                 "No archived sessions found."
@@ -506,19 +512,27 @@ impl AcpState {
             };
             return Resume::Done(none.to_string(), false);
         }
+        let marked = archived || sessions.iter().any(|session| session.pinned.is_some());
         let rows = sessions
             .into_iter()
             .map(|session| {
+                let state = if session.archived {
+                    "archived"
+                } else if session.pinned.is_some() {
+                    "pinned"
+                } else {
+                    ""
+                };
                 vec![
                     session.id,
                     session.turns.to_string(),
                     session.timestamp,
                     session.model,
-                    if session.archived { "archived" } else { "" }.to_string(),
+                    state.to_string(),
                 ]
             })
             .collect::<Vec<_>>();
-        let (headers, rows): (&[&str], _) = if archived {
+        let (headers, rows): (&[&str], _) = if marked {
             (&["Session", "Turns", "Saved", "Model", "State"], rows)
         } else {
             (
