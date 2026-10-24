@@ -82,7 +82,8 @@ pub struct Workspace {
     /// The review pane: Steps and Changes (`app.md` §14).
     pane: Pane,
     /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
-    /// it turns the ring and moves the light, and draws the clock of a turn.
+    /// it turns the ring of the conversation and moves the light, and draws the
+    /// clock of a turn.
     /// Nothing animates on a frame callback of its own, which would draw the
     /// whole window at the display's rate.
     tick: u32,
@@ -462,16 +463,12 @@ impl Workspace {
         }
     }
 
-    /// Where the ring beside the session stands: one of `icons::RING_TICKS`
-    /// turns of the window's tick while a turn runs, `0` otherwise. The
-    /// sidebar draws it, and learns of a new turn of it only through this.
+    /// The window's tick (80 ms, once for each step while a turn runs): what
+    /// turns the ring of the live line and of a running step, and moves the
+    /// light. The sidebar's ring stands still and never reads it.
     #[must_use]
-    pub fn ring(&self) -> u32 {
-        if self.conversation.running() {
-            self.tick % crate::icons::RING_TICKS
-        } else {
-            0
-        }
+    pub const fn tick(&self) -> u32 {
+        self.tick
     }
 
     /// When its agent last did something that is yours to see: a turn started,

@@ -23,7 +23,7 @@ use gpui_kit::{
 use super::Shell;
 use crate::theme::tokens;
 use crate::views::popover::{overlay, shell, Place};
-use crate::views::sidebar::state_icon;
+use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
 /// The chooser's width.
 const WIDTH: f32 = 420.;
@@ -153,7 +153,7 @@ impl Shell {
                     title: self.title_of_slot(at, cx),
                     workspace: self.groups[slot.group].name(),
                     state: ws.state(),
-                    ring: ws.ring(),
+                    tree: slot.tree.clone(),
                 })
             })
             .collect();
@@ -161,12 +161,24 @@ impl Shell {
     }
 }
 
-/// One row of the chooser.
+/// One row of the chooser: what a sidebar row of the session draws.
 struct Chosen {
     title: String,
     workspace: String,
     state: crate::directory::State,
-    ring: u32,
+    /// The worktree it works in, for the `⎇` of its slot when it has no state.
+    tree: Option<crate::sessions::Tree>,
+}
+
+impl Chosen {
+    /// What the row says to a screen reader: the state's words and the
+    /// workspace after them, or the workspace alone while the session is idle.
+    fn words(&self) -> String {
+        match self.state.words() {
+            Some(state) => format!("{state} · {}", self.workspace),
+            None => self.workspace.clone(),
+        }
+    }
 }
 
 /// The chooser, while a cycle runs: the overlay shell of `app.md` §9.12,
@@ -187,7 +199,7 @@ pub(in crate::views) fn chooser(
             .id(("recent-row", at))
             .test_support()
             .aria_label(SharedString::from(row.title.clone()))
-            .aria_value(SharedString::from(row.workspace.clone()))
+            .aria_value(SharedString::from(row.words()))
             .aria_selected(on)
             .h(px(30.))
             .pr(px(8.))
@@ -201,28 +213,15 @@ pub(in crate::views) fn chooser(
             }))
             .child(
                 div()
-                    .w(px(14.))
-                    .flex_none()
-                    .children(state_icon(row.state, row.ring, &t)),
-            )
-            .child(
-                div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(TITLE_FLOOR))
                     .truncate()
                     .text_size(px(13.))
                     .text_color(if on { t.text } else { t.muted })
                     .child(SharedString::from(row.title.clone())),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .max_w(px(140.))
-                    .truncate()
-                    .text_size(px(11.))
-                    .text_color(t.hint)
-                    .child(SharedString::from(row.workspace.clone())),
-            )
+            .child(workspace_label("recent-workspace", at, &row.workspace, &t))
+            .child(state_slot(slot_icon(row.state, row.tree.is_some(), &t)))
     });
     let panel = shell("recent", WIDTH, &t)
         .test_support()

@@ -12,16 +12,19 @@
 //! column for the Archived view: the archived sessions alone, by time across
 //! workspaces under the day groups, a `← Back to sessions` row on top, or for
 //! By time: needs you, then every workspace's rows together under the day
-//! groups, each row's meta naming its workspace, with a `+` at the search row
+//! groups, each row naming its workspace, with a `+` at the search row
 //! for a session in the workspace of the one in front.
 //!
-//! A row is a glyph, a title and, at the right, its meta (when it was used,
-//! or what it is doing); under the pointer, or with the keyboard on it, the
-//! meta gives way to `…` (its menu, which holds Rename; also on a right
-//! click). Drag a workspace by its header to arrange the workspaces (kept
-//! between launches); nothing else is arranged by hand. Under 1180 px the
-//! window shows the open sessions as a rail of state icons ([`rail`]), Needs
-//! you's first; `⌘B` hides it as well.
+//! A row is a title, a workspace's name where the row is away from its
+//! workspace's header (Needs you, By time, Archived) and, at the right end, one
+//! 22 px slot: the state's icon, else `⎇` for a session in a worktree, else
+//! nothing. Under the pointer, or with the keyboard on the row, the slot's
+//! content gives way to `…` (its menu, which holds Rename; also on a right
+//! click). What the row would say in words, its state or when it was used and
+//! its whole branch, is its tooltip. Drag a workspace by its header to arrange
+//! the workspaces (kept between launches); nothing else is arranged by hand.
+//! Under 1180 px the window shows the open sessions as a rail of state icons
+//! ([`rail`]), Needs you's first; `⌘B` hides it as well.
 //!
 //! With the sidebar hidden (`⌘B`) the window controls sit at the left of the
 //! strip over the transcript (`views/strip.rs`) with the toggle beside them and
@@ -43,7 +46,7 @@ use agent::commands::Builtin;
 use super::keycap::keycap;
 use super::shell::{archived_key, Hit, Shell, BACK, NEW_BUTTON, VIEW_MENU};
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
-use crate::icons::{self, Chrome, Glyph};
+use crate::icons::{Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::sessions::Age;
 use crate::theme::{mono, tokens, Tokens};
@@ -346,7 +349,6 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
                 group: *at,
                 number,
                 mirror: true,
-                time: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
@@ -368,7 +370,6 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
                 group: at,
                 number,
                 mirror: false,
-                time: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -445,7 +446,7 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
         .test_support()
         .aria_label(words.clone())
         .h(px(28.))
-        .pl(px(37.))
+        .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
@@ -575,7 +576,7 @@ fn header(
             .absolute()
             .size_full(),
         )
-        // Where a row's glyph is: the open folder, the closed one while the
+        // The folder: the open one, the closed one while the
         // workspace is collapsed.
         .child(
             div()
@@ -657,7 +658,8 @@ fn header(
 
 /// The Archived view (`app.md` §7): a `← Back to sessions` row, then the
 /// archived sessions of the open workspaces by time under the day groups, each
-/// row's meta its time and its workspace. Needs you is not drawn here.
+/// row with its workspace's name and the time for its tooltip. Needs you is not
+/// drawn here.
 fn archived_view(
     shell: &Shell,
     window: &Window,
@@ -708,8 +710,8 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
 
 /// The By time view (`app.md` §7): Needs you on top as in the workspaces, then
 /// every workspace's rows together under the day groups, newest first, the
-/// workspace in each row's meta and no workspace header. Each group folds at
-/// six on its own.
+/// workspace named in each row and no workspace header. Each group folds at six
+/// on its own.
 fn time_view(
     shell: &Shell,
     window: &Window,
@@ -725,7 +727,6 @@ fn time_view(
                 group: *at,
                 number,
                 mirror: true,
-                time: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
@@ -738,7 +739,6 @@ fn time_view(
                 group: *group,
                 number,
                 mirror: false,
-                time: true,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -765,7 +765,7 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
         .test_support()
         .aria_label(words.clone())
         .h(px(28.))
-        .pl(px(37.))
+        .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
@@ -835,11 +835,11 @@ fn back_row(
         .on_click(cx.listener(|shell, _, _, cx| shell.leave_archived(cx)))
 }
 
-/// One archived session's row: 30 px as every row, an archive glyph in `hint`
-/// where a state's goes, its title, and at the right its meta (the time whole,
-/// the workspace cut), which under the pointer or with the keyboard on the row
-/// gives way to `…` (its menu holds Restore). A click opens it, which restores
-/// it.
+/// One archived session's row: 30 px as every row, its title, its workspace's
+/// name and an empty slot at the right end (every row of the view is archived,
+/// so no icon says it), which under the pointer or with the keyboard on the row
+/// gives way to `…` (its menu holds Restore). Its tooltip is the time. A click
+/// opens it, which restores it.
 fn archived_row(
     number: usize,
     row: &ArchivedRow,
@@ -872,6 +872,9 @@ fn archived_row(
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
+        .when(!menu_here && !row.meta.is_empty(), |el| {
+            el.tooltip(tooltip(&row.meta))
+        })
         .when(selected, |el| el.bg(accent_soft))
         .when(!selected && menu_here, |el| el.bg(raised))
         .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
@@ -938,36 +941,24 @@ fn archived_row(
         .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(t.clear()))
         .child(
             div()
-                .id(("archived-glyph", number))
-                .test_support()
-                .w(px(14.))
-                .flex_none()
-                .child(Chrome::Archive.painted(t.hint)),
-        )
-        .child(
-            div()
                 .id(("archived-title", number))
                 .test_support()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(TITLE_FLOOR))
                 .truncate()
                 .text_size(px(13.))
                 .text_color(t.muted)
                 .child(SharedString::from(row.title.clone())),
         )
-        .child(meta(
-            &ARCHIVED,
+        .child(workspace_label(
+            ARCHIVED.workspace,
             number,
-            &row.meta,
-            Cut::Mirror,
-            Say {
-                waiting: false,
-                hidden: shown,
-                mono: None,
-            },
+            &row.workspace,
             t,
         ))
-        .child(archived_actions(number, row, shown, menu_here, t, cx))
+        // The empty slot, or in its place, in the same box, the `…`.
+        .children((!shown).then(|| state_slot(None).id((ARCHIVED.state, number)).test_support()))
+        .children(shown.then(|| archived_actions(number, row, menu_here, t, cx)))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || select_click(shell, event, &click_key, Some(&opened.id), cx)
@@ -979,12 +970,11 @@ fn archived_row(
         }))
 }
 
-/// The `…` that replaces an archived row's meta under the pointer or with the
-/// keyboard on it, in the same column: its menu holds Restore.
+/// The `…` that replaces an archived row's empty slot under the pointer or with
+/// the keyboard on it, in the same place: its menu holds Restore.
 fn archived_actions(
     number: usize,
     row: &ArchivedRow,
-    shown: bool,
     menu_here: bool,
     t: &Tokens,
     cx: &mut Context<Shell>,
@@ -993,10 +983,7 @@ fn archived_actions(
     h_flex()
         .id((ARCHIVED.actions, number))
         .test_support()
-        .hidden()
         .flex_none()
-        .mr(px(-4.))
-        .when(shown, gpui_kit::Styled::flex)
         .child(
             more_button(ARCHIVED.more, number, menu_here, "More", t).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
@@ -1008,16 +995,71 @@ fn archived_actions(
 }
 
 /// The icon of a session's state, painted in its token (§5); none for a
-/// session with nothing to say. The ring stands where the session's tick has
-/// it.
-pub(super) fn state_icon(state: State, ring: u32, t: &Tokens) -> Option<AnyElement> {
+/// session with nothing to say. The ring stands still here (`Glyph::Running`):
+/// the sidebar is not drawn for a background session's ticks.
+fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
     match state {
         State::Idle => None,
-        State::Running => Some(icons::ring(t, ring)),
+        State::Running => Some(Glyph::Running.element(t)),
         State::Waiting => Some(Glyph::Waiting.element(t)),
         State::Stopped => Some(Glyph::StoppedEarly.element(t)),
         State::Done => Some(Glyph::Done.element(t)),
     }
+}
+
+/// What a row's slot holds: the state's icon, else, for a session in a
+/// worktree, `⎇` in `hint`, else nothing. A state wins the slot over `⎇`.
+pub(super) fn slot_icon(state: State, in_tree: bool, t: &Tokens) -> Option<AnyElement> {
+    state_icon(state, t)
+        .or_else(|| in_tree.then(|| Chrome::Branch.painted(t.hint).into_any_element()))
+}
+
+/// The slot at a row's right end: 22 px square, the same box as the `…` that
+/// takes its place, holding `content` in the middle of it.
+pub(super) fn state_slot(content: Option<AnyElement>) -> gpui_kit::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(22.))
+        .children(content)
+}
+
+/// A row's workspace, in `hint`, between its title and its slot. The title
+/// keeps [`TITLE_FLOOR`], so the label takes what is left and no more than
+/// [`WORKSPACE_LABEL`], cut to `…` (a name that fits in that room shows whole).
+pub(super) fn workspace_label(
+    id: &'static str,
+    number: usize,
+    name: &str,
+    t: &Tokens,
+) -> impl IntoElement {
+    div()
+        .id((id, number))
+        .test_support()
+        .flex_shrink_1()
+        .min_w_0()
+        .max_w(px(WORKSPACE_LABEL))
+        .truncate()
+        .text_size(px(11.))
+        .text_color(t.hint)
+        .aria_label(SharedString::from(name.to_string()))
+        .child(SharedString::from(name.to_string()))
+}
+
+/// The widest a row's workspace label gets.
+const WORKSPACE_LABEL: f32 = 90.;
+
+/// The least a row's title keeps, whatever its workspace's name needs: the
+/// title says which session the row is, so the label gives way to it.
+pub(super) const TITLE_FLOOR: f32 = 120.;
+
+/// A tooltip that says `words`: what a row says in words, its state or when it
+/// was used and its whole branch.
+fn tooltip(words: &str) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
+    let words = SharedString::from(words.to_string());
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(words.clone()).build(window, cx)
 }
 
 /// Where a row is drawn: its workspace, its number (a workspace row's is its
@@ -1028,9 +1070,6 @@ struct Place {
     group: usize,
     number: usize,
     mirror: bool,
-    /// The row is drawn in the By time view, where its meta names its
-    /// workspace after the time or the state.
-    time: bool,
 }
 
 /// The ids a row's parts are drawn under, by number: a mirrored row has names
@@ -1038,9 +1077,9 @@ struct Place {
 struct Ids {
     row: &'static str,
     title: &'static str,
+    /// The slot at the right end: the state's icon, or `⎇`, or nothing.
     state: &'static str,
-    meta: &'static str,
-    /// The workspace's part of a meta that names one.
+    /// The workspace's name, on a row away from its workspace's header.
     workspace: &'static str,
     actions: &'static str,
     more: &'static str,
@@ -1050,7 +1089,6 @@ const PLAIN: Ids = Ids {
     row: "session",
     title: "session-title",
     state: "session-state",
-    meta: "session-meta",
     workspace: "session-workspace",
     actions: "session-actions",
     more: "session-more",
@@ -1060,7 +1098,6 @@ const MIRROR: Ids = Ids {
     row: "needs-session",
     title: "needs-title",
     state: "needs-state",
-    meta: "needs-meta",
     workspace: "needs-workspace",
     actions: "needs-actions",
     more: "needs-more",
@@ -1069,8 +1106,7 @@ const MIRROR: Ids = Ids {
 const ARCHIVED: Ids = Ids {
     row: "archived-session",
     title: "archived-title",
-    state: "archived-glyph",
-    meta: "archived-meta",
+    state: "archived-state",
     workspace: "archived-workspace",
     actions: "archived-actions",
     more: "archived-more",
@@ -1143,11 +1179,13 @@ fn select_key(
     }
 }
 
-/// One session's row, in the workspace at `place.group`: its state's glyph,
-/// its title and, at the right, its meta; under the pointer or with the
-/// keyboard on it the meta gives way to `…` (the row keeps its height), and
-/// while it is renamed the title is a field. A mirrored row (in Needs you) is
-/// not renamed: the title is edited in the row of its workspace.
+/// One session's row, in the workspace at `place.group`: its title, its
+/// workspace's name where the row is away from the workspace's header, and at
+/// the right end the slot (the state's icon, else `⎇` in a worktree); under the
+/// pointer or with the keyboard on it the slot gives way to `…` (the row keeps
+/// its height). The row's tooltip is its meta, and while it is renamed the
+/// title is a field. A mirrored row (in Needs you) is not renamed: the title is
+/// edited in the row of its workspace.
 fn session(
     place: Place,
     entry: Entry,
@@ -1160,11 +1198,9 @@ fn session(
         group,
         number,
         mirror,
-        time,
     } = place;
     let ids = place.ids();
     let (slot, id) = (entry.slot, entry.id.clone());
-    let waiting = entry.state == State::Waiting;
     let raised = t.raised;
     let accent_soft = t.accent_soft;
     let key = place.key(&entry);
@@ -1193,7 +1229,7 @@ fn session(
             .id((ids.title, number))
             .test_support()
             .flex_1()
-            .min_w_0()
+            .min_w(px(TITLE_FLOOR))
             .truncate()
             .text_size(px(13.))
             .text_color(if entry.current { t.text } else { t.muted })
@@ -1213,6 +1249,9 @@ fn session(
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
+        .when(!renaming && !menu_here && !entry.meta.is_empty(), |el| {
+            el.tooltip(tooltip(&entry.meta))
+        })
         // The current row is `raised` alone (§5: no glyph for focus); a
         // selected row is `accent_soft`, current or not.
         .when(selected, |el| el.bg(accent_soft))
@@ -1296,62 +1335,21 @@ fn session(
                 .rounded(px(2.))
                 .bg(if entry.current { t.accent } else { t.clear() }),
         )
-        .child(
-            div()
+        .child(title)
+        .children(
+            entry
+                .workspace
+                .as_deref()
+                .filter(|_| !renaming)
+                .map(|name| workspace_label(ids.workspace, number, name, t)),
+        )
+        // The slot, or in its place, in the same box, the `…`.
+        .children((!renaming && !acts_shown).then(|| {
+            state_slot(slot_icon(entry.state, entry.tree.is_some(), t))
                 .id((ids.state, number))
                 .test_support()
-                .w(px(14.))
-                .flex_none()
-                .children(
-                    state_icon(entry.state, entry.ring, t)
-                        // Idle in a worktree: `⎇`, in `hint`; a state wins.
-                        .or_else(|| {
-                            entry
-                                .tree
-                                .is_some()
-                                .then(|| Chrome::Branch.painted(t.hint).into_any_element())
-                        }),
-                ),
-        )
-        .child(title)
-        .child(meta(
-            ids,
-            number,
-            &entry.meta,
-            if mirror {
-                Cut::Mirror
-            } else if time {
-                Cut::Time
-            } else {
-                Cut::None
-            },
-            Say {
-                waiting,
-                hidden: renaming || acts_shown,
-                // The branch is a name in the code's own face: only a row
-                // that says it (idle, in its workspace's list).
-                mono: (!mirror
-                    && !time
-                    && entry.state == State::Idle
-                    && entry
-                        .tree
-                        .as_ref()
-                        .is_some_and(|tree| tree.branch.is_some()))
-                .then(|| mono(cx)),
-            },
-            t,
-        ))
-        .child(actions(
-            place,
-            &entry,
-            Look {
-                shown: acts_shown,
-                menu_here,
-                renaming,
-            },
-            t,
-            cx,
-        ))
+        }))
+        .children((acts_shown && !renaming).then(|| actions(place, &entry, menu_here, t, cx)))
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || shell
@@ -1371,110 +1369,6 @@ fn session(
                 (None, None) => {}
             }
         }))
-}
-
-/// The width a mirrored row's meta may take: the title has the rest.
-const MIRROR_META: f32 = 90.;
-
-/// What a By time row's meta may take beyond what its state or time words
-/// need (about 6 px a character at 11 px): room for the workspace's first
-/// dozen characters, which is the one thing the row says that the day group
-/// does not. A time (`2h`, `20d`) leaves it 90 px in all, as a mirrored row's.
-const TIME_META_WORKSPACE: f32 = 70.;
-/// How little of the workspace a By time row's meta ever shows.
-const TIME_META_FLOOR: f32 = 44.;
-
-/// How a row's meta gives way when it names its workspace.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Cut {
-    /// A row of a workspace's list: the time or the state alone.
-    None,
-    /// Needs you's mirror and the Archived view: no more than
-    /// [`MIRROR_META`], the workspace cut first.
-    Mirror,
-    /// The By time view: the state or time words whole and the workspace after
-    /// them, no less than [`TIME_META_FLOOR`] of it.
-    Time,
-}
-
-/// How a row's meta is said: in `warn` while the session waits, hidden while
-/// the row's actions take its place, and in the monospace family when it names
-/// a worktree's branch (`…/chips-wrap · 2h ago`).
-struct Say {
-    waiting: bool,
-    hidden: bool,
-    mono: Option<SharedString>,
-}
-
-/// A row's meta, at the right: when it was used or what it is doing. A
-/// mirrored row (Needs you's) and a row of the By time view name their
-/// workspace after it (`waiting on you · coco-mcp`, `2h ago · coco-mcp`): the
-/// state or time words stay whole, and the ` · workspace` after them is what
-/// gives way to `…` so the title, which says which session it is, keeps the
-/// room.
-fn meta(ids: &Ids, number: usize, words: &str, cut: Cut, say: Say, t: &Tokens) -> AnyElement {
-    let Say {
-        waiting,
-        hidden,
-        mono,
-    } = say;
-    let base = div()
-        .id((ids.meta, number))
-        .test_support()
-        .flex_none()
-        .text_size(px(11.))
-        .text_color(if waiting { t.warn } else { t.hint });
-    if let (Cut::None, Some(family)) = (cut, &mono) {
-        // A worktree's branch, in the code's own face, then the time.
-        let (branch, time) = words
-            .find(" · ")
-            .map_or((words, ""), |at| words.split_at(at));
-        return base
-            .flex()
-            .child(
-                div()
-                    .font_family(family.clone())
-                    .child(SharedString::from(branch.to_string())),
-            )
-            .child(SharedString::from(time.to_string()))
-            .when(hidden, gpui_kit::Styled::hidden)
-            .into_any_element();
-    }
-    if cut == Cut::None {
-        return base
-            .child(SharedString::from(words.to_string()))
-            .when(hidden, gpui_kit::Styled::hidden)
-            .into_any_element();
-    }
-    let (state, workspace) = words
-        .find(" · ")
-        .map_or((words, ""), |at| words.split_at(at));
-    let cap = match cut {
-        Cut::Time => TIME_META_WORKSPACE + 6. * state.chars().count() as f32,
-        _ => MIRROR_META,
-    };
-    let floor = if cut == Cut::Time {
-        TIME_META_FLOOR
-    } else {
-        0.
-    };
-    base.max_w(px(cap))
-        .flex()
-        .child(
-            div()
-                .flex_none()
-                .child(SharedString::from(state.to_string())),
-        )
-        .child(
-            div()
-                .id((ids.workspace, number))
-                .test_support()
-                .min_w(px(floor))
-                .truncate()
-                .child(SharedString::from(workspace.to_string())),
-        )
-        .when(hidden, gpui_kit::Styled::hidden)
-        .into_any_element()
 }
 
 /// The title as a field in its row, with an `accent` border: `⏎` saves it,
@@ -1514,23 +1408,13 @@ fn rename_field(
         )
 }
 
-/// How a row's actions are drawn: shown (the pointer or the keyboard is on the
-/// row, or its menu is open), whether its menu is the open one, and whether
-/// its title is being edited (no actions then).
-#[derive(Clone, Copy)]
-struct Look {
-    shown: bool,
-    menu_here: bool,
-    renaming: bool,
-}
-
-/// The `…` that replaces a row's meta under the pointer or with the keyboard
-/// on it: the same column, one 22 px button, the row's menu (Rename among its
-/// items, and on `F2`).
+/// The `…` that takes a row's slot's place under the pointer or with the
+/// keyboard on it, or while its menu is open: the same 22 px box, one button,
+/// the row's menu (Rename among its items, and on `F2`).
 fn actions(
     place: Place,
     entry: &Entry,
-    look: Look,
+    menu_here: bool,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
@@ -1538,24 +1422,13 @@ fn actions(
         group,
         number,
         mirror,
-        time: _,
     } = place;
     let ids = place.ids();
-    let Look {
-        shown,
-        menu_here,
-        renaming,
-    } = look;
     let menu_entry = entry.clone();
     h_flex()
         .id((ids.actions, number))
         .test_support()
-        .hidden()
         .flex_none()
-        // Over the right padding, as the board's: the button's column ends
-        // where the meta's did.
-        .mr(px(-4.))
-        .when(shown && !renaming, gpui_kit::Styled::flex)
         .child(
             more_button(ids.more, number, menu_here, "More", t).on_click(cx.listener(
                 move |shell, _: &ClickEvent, window, cx| {
@@ -1839,6 +1712,16 @@ fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl In
         .child(initial)
 }
 
+/// What the rail's row says for a screen reader: the row's meta, and the
+/// workspace after it for a row of Needs you, which the rail draws without the
+/// label the sidebar gives it.
+fn rail_words(entry: &Entry) -> String {
+    match &entry.workspace {
+        Some(name) => format!("{} · {name}", entry.meta),
+        None => entry.meta.clone(),
+    }
+}
+
 /// A session in the rail: its state's icon, or a dot. `ids` are the names of
 /// the row in its place: a workspace's (`PLAIN`) or Needs you's (`MIRROR`).
 fn rail_session(
@@ -1855,7 +1738,7 @@ fn rail_session(
         .test_support()
         .relative()
         .aria_label(SharedString::from(entry.title.clone()))
-        .aria_value(SharedString::from(entry.meta.clone()))
+        .aria_value(SharedString::from(rail_words(&entry)))
         .aria_selected(entry.current)
         .h(px(30.))
         .w_full()
@@ -1884,7 +1767,7 @@ fn rail_session(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(state_icon(entry.state, entry.ring, t).unwrap_or_else(|| {
+                .child(state_icon(entry.state, t).unwrap_or_else(|| {
                     div()
                         .size(px(6.))
                         .rounded(px(3.))

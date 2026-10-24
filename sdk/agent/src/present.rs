@@ -121,18 +121,6 @@ pub fn ago(secs: u64) -> String {
     }
 }
 
-/// [`ago`] without the words, for a column too narrow for them: `now`, `5m`,
-/// `2h`, `1d`, `20d`. Rounds down.
-#[must_use]
-pub fn ago_short(secs: u64) -> String {
-    match secs {
-        0..=59 => "now".to_string(),
-        60..=3_599 => format!("{}m", secs / 60),
-        3_600..=86_399 => format!("{}h", secs / 3_600),
-        _ => format!("{}d", secs / 86_400),
-    }
-}
-
 /// [`ago`] for an RFC 3339 `timestamp` (a saved session's) seen at `now`;
 /// `None` when it does not parse. A time ahead of `now` is `just now`.
 #[must_use]

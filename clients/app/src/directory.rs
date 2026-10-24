@@ -130,8 +130,6 @@ pub struct Open {
     /// What to call it until it is saved: its first message.
     pub title: String,
     pub state: State,
-    /// Where the ring stands (`Workspace::ring`): `0` unless a turn runs.
-    pub ring: u32,
     /// When its agent last did something that is yours to see: a turn
     /// started, a question arrived. `None` for a session only clicked open
     /// (it keeps its place), and for one not saved yet, which is as new as the
@@ -147,18 +145,21 @@ pub struct Open {
 pub struct Entry {
     /// The id it is saved under; `None` for a session not saved yet.
     pub id: Option<String>,
-    /// The worktree the session runs or ran in: its glyph, when idle, is `⎇`,
-    /// and its meta names the branch (`app.md` §7).
+    /// The worktree the session runs or ran in: its slot, when it has no state
+    /// to show, is `⎇`, and its meta names the branch (`app.md` §7).
     pub tree: Option<Tree>,
     /// Which open session it is, when it is open.
     pub slot: Option<usize>,
     pub title: String,
-    /// What is beside the title: its state in words, else when it was last
-    /// used.
+    /// The words of the row's tooltip: its state in words, else when it was
+    /// last used, then ` · ` and the whole branch for a session in a worktree
+    /// whose branch is known (`3h ago · lulu/chips-wrap`).
     pub meta: String,
+    /// The workspace a row names beside its title: `None` in its own
+    /// workspace's list, the workspace's name on a row of Needs you or of the
+    /// By time view, which are drawn away from their workspace's header.
+    pub workspace: Option<String>,
     pub state: State,
-    /// Where the ring stands, for a session that runs.
-    pub ring: u32,
     /// The session in front.
     pub current: bool,
     /// Its last activity: the newer of when it was saved and when its agent
@@ -166,32 +167,13 @@ pub struct Entry {
     pub at: DateTime<Utc>,
 }
 
-/// The most characters of a branch a row's meta shows, the `…` that marks a cut
-/// among them.
-pub const BRANCH_SHOWN: usize = 8;
-
-/// `text` cut from the left to `max` characters, with `…` in front of what is
-/// left (the end of a branch says more than its start: `lulu/`).
-#[must_use]
-pub fn cut_left(text: &str, max: usize) -> String {
-    let count = text.chars().count();
-    if count <= max {
-        return text.to_string();
-    }
-    let tail: String = text.chars().skip(count - max.saturating_sub(1)).collect();
-    format!("…{tail}")
-}
-
-/// The meta of a row that is idle in a worktree: its branch before the time
-/// (`…s-wrap · 2h`); a state's words stand alone, since state wins (`app.md`
-/// §7). The time loses its ` ago` here: the row's title keeps the room.
-fn with_branch(tree: Option<&Tree>, state: State, words: String) -> String {
+/// The words of a row's tooltip (`app.md` §7): `words`, the state or when it
+/// was last used, and the session's whole branch after them when it works in a
+/// worktree whose branch is known.
+fn with_branch(tree: Option<&Tree>, words: String) -> String {
     match tree.and_then(|tree| tree.branch.as_deref()) {
-        Some(branch) if state == State::Idle => {
-            let time = words.strip_suffix(" ago").unwrap_or(&words);
-            format!("{} · {time}", cut_left(branch, BRANCH_SHOWN))
-        }
-        _ => words,
+        Some(branch) => format!("{words} · {branch}"),
+        None => words,
     }
 }
 
@@ -234,14 +216,13 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
             title: open.title.clone(),
             meta: with_branch(
                 open.tree.as_ref(),
-                open.state,
                 open.state
                     .words()
                     .map_or_else(|| "now".to_string(), str::to_string),
             ),
+            workspace: None,
             tree: open.tree.clone(),
             state: open.state,
-            ring: open.ring,
             current: front == Some(open.slot),
             at: open.active.unwrap_or(DateTime::<Utc>::MAX_UTC),
         });
@@ -255,14 +236,13 @@ pub fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec
             title: row.title.clone(),
             meta: with_branch(
                 tree.as_ref(),
-                state,
                 state
                     .words()
                     .map_or_else(|| row.when.clone(), str::to_string),
             ),
+            workspace: None,
             tree,
             state,
-            ring: open.map_or(0, |open| open.ring),
             current: open.is_some_and(|open| front == Some(open.slot)),
             at: open
                 .and_then(|open| open.active)
@@ -329,9 +309,10 @@ pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
 /// The Needs you section (`app.md` §7): across every workspace, a mirror of
 /// the rows whose state is `waiting on you`, `stopped early` or `done`,
 /// newest activity first, each as `(its workspace, the row)` with the
-/// workspace's name after the state in its meta (`waiting on you · coco-mcp`).
-/// The rows stay in their workspaces too, whether a fold or a collapse hides
-/// them or not. `groups` gives each workspace's place, name and every row.
+/// workspace's name in the row's `workspace`, which the row draws between its
+/// title and its slot. The rows stay in their workspaces too, whether a fold
+/// or a collapse hides them or not. `groups` gives each workspace's place,
+/// name and every row.
 #[must_use]
 pub fn needs_you<'a>(
     groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
@@ -347,7 +328,7 @@ pub fn needs_you<'a>(
                     // The accent bar marks the one session in front, in its
                     // workspace's row.
                     mirror.current = false;
-                    mirror.meta = format!("{} · {name}", entry.state.words().unwrap_or_default());
+                    mirror.workspace = Some(name.to_string());
                     (at, mirror)
                 })
         })
@@ -402,14 +383,14 @@ impl Day {
 
 /// The By time view (`app.md` §7): the rows of every workspace in one list,
 /// newest activity first, under the day groups of [`Age`] (a group with nothing
-/// in it is left out), each row's meta naming its workspace after the state, or
-/// after how long ago in the short form (`running · lulu`, `2h · lulu`). A row
-/// is in the day its last activity falls in as of `now` by calendar day in
-/// `zone` ([`Age::of`]), so the groups are right whenever they are drawn: a
-/// session that waited since 23:50 is yesterday's at 00:10, and one whose time
-/// is ahead of `now` (an open session not saved yet) is today's. `groups` gives
-/// each workspace's place, name and every row; `unfolded` the day groups whose
-/// fold is open. A tie keeps the order of the workspaces, then of their rows.
+/// in it is left out), each row naming its workspace (`workspace`: there is no
+/// header over it). A row is in the day its last activity falls in as of `now`
+/// by calendar day in `zone` ([`Age::of`]), so the groups are right whenever
+/// they are drawn: a session that waited since 23:50 is yesterday's at 00:10,
+/// and one whose time is ahead of `now` (an open session not saved yet) is
+/// today's. `groups` gives each workspace's place, name and every row;
+/// `unfolded` the day groups whose fold is open. A tie keeps the order of the
+/// workspaces, then of their rows.
 #[must_use]
 pub fn by_time<'a, S: std::hash::BuildHasher>(
     groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
@@ -425,14 +406,7 @@ pub fn by_time<'a, S: std::hash::BuildHasher>(
                 // cannot name).
                 let then = entry.at.min(now);
                 let mut row = entry.clone();
-                let words = entry.state.words().map_or_else(
-                    || {
-                        let secs = now.signed_duration_since(then).num_seconds();
-                        agent::present::ago_short(u64::try_from(secs).unwrap_or_default())
-                    },
-                    str::to_string,
-                );
-                row.meta = format!("{words} · {name}");
+                row.workspace = Some(name.to_string());
                 (Age::of(then, now, zone), at, row)
             })
         })
@@ -555,17 +529,21 @@ pub struct ArchivedRow {
     pub group: usize,
     pub id: String,
     pub title: String,
-    /// When it was last used, then its workspace: `2h ago · coco-mcp`.
+    /// When it was last used, the words of the row's tooltip: `2h ago`, or
+    /// nothing for a session with no time.
     pub meta: String,
+    /// The workspace it was archived from, by its name.
+    pub workspace: String,
     /// When it was saved: what the rows are ordered by.
     pub at: DateTime<Utc>,
 }
 
 /// The Archived view (`app.md` §7): the archived sessions of every open
 /// workspace in one list by time, newest first, under the day groups of
-/// [`Age`] (a group with nothing in it is left out), each row's meta its time
-/// and its workspace. `groups` gives each workspace's place, name and archived
-/// rows. A tie keeps the order of the workspaces, then of their rows.
+/// [`Age`] (a group with nothing in it is left out), each row's `meta` the
+/// time for its tooltip and its `workspace` the name it draws. `groups` gives
+/// each workspace's place, name and archived rows. A tie keeps the order of the
+/// workspaces, then of their rows.
 #[must_use]
 pub fn archived<'a>(
     groups: impl IntoIterator<Item = (usize, &'a str, &'a [SessionRow])>,
@@ -574,18 +552,14 @@ pub fn archived<'a>(
         .into_iter()
         .flat_map(|(group, name, rows)| {
             rows.iter().map(move |row| {
-                let meta = if row.when.is_empty() {
-                    name.to_string()
-                } else {
-                    format!("{} · {name}", row.when)
-                };
                 (
                     row.age,
                     ArchivedRow {
                         group,
                         id: row.id.clone(),
                         title: row.title.clone(),
-                        meta,
+                        meta: row.when.clone(),
+                        workspace: name.to_string(),
                         at: row.at,
                     },
                 )
@@ -669,7 +643,6 @@ mod tests {
             id: id.map(str::to_string),
             title: title.to_string(),
             state,
-            ring: 0,
             active: None,
             tree: None,
         }
@@ -686,29 +659,29 @@ mod tests {
         }
     }
 
-    /// A worktree session's idle meta is its branch before the time; a state's
-    /// words stand alone (state wins); the branch is cut from the left when
-    /// long; one with no branch read yet shows the time only.
+    /// A worktree session's meta, the words of its tooltip, is its state or
+    /// its time and then its whole branch; one with no branch read yet shows
+    /// the state or the time only.
     #[test]
-    fn a_session_in_a_worktree_names_its_branch_before_the_time_while_idle() {
+    fn a_session_in_a_worktree_names_its_whole_branch_after_the_state_or_the_time() {
         let mut in_tree = saved_row("a", "chips", "2h ago");
         in_tree.tree = Some(tree(Some("lulu/chips-wrap")));
         let mut unread = saved_row("b", "unread", "3h ago");
         unread.tree = Some(tree(None));
         let rows = entries(&[in_tree.clone(), unread], &[], None);
         let chips = rows.iter().find(|row| row.title == "chips").unwrap();
-        assert_eq!(chips.meta, "…ps-wrap · 2h");
-        assert!(chips.tree.is_some(), "the glyph needs no branch");
+        assert_eq!(chips.meta, "2h ago · lulu/chips-wrap");
+        assert!(chips.tree.is_some(), "the slot needs no branch");
         let unread = rows.iter().find(|row| row.title == "unread").unwrap();
         assert_eq!(unread.meta, "3h ago");
         assert!(unread.tree.is_some());
 
-        // Open and running: the state alone, and the branch of the agent's
-        // folder, fresher than the row's, is the one kept.
+        // Open and running: the state, then the branch of the agent's folder,
+        // fresher than the row's, which is the one kept.
         let mut running = open(0, Some("a"), "chips", State::Running);
         running.tree = Some(tree(Some("lulu/renamed")));
         let rows = entries(&[in_tree], &[running], None);
-        assert_eq!(rows[0].meta, "running");
+        assert_eq!(rows[0].meta, "running · lulu/renamed");
         assert_eq!(
             rows[0]
                 .tree
@@ -720,28 +693,43 @@ mod tests {
         // Not saved yet: as new as it is.
         let mut fresh = open(0, None, "New session", State::Idle);
         fresh.tree = Some(tree(Some("lulu/ab12cd34")));
-        assert_eq!(entries(&[], &[fresh], Some(0))[0].meta, "…b12cd34 · now");
+        assert_eq!(
+            entries(&[], &[fresh], Some(0))[0].meta,
+            "now · lulu/ab12cd34"
+        );
 
+        // The branch is never cut.
         let mut long = saved_row("c", "long", "5d ago");
         long.tree = Some(tree(Some("lulu/a-very-long-branch-name")));
-        assert_eq!(entries(&[long], &[], None)[0].meta, "…ch-name · 5d");
-        assert_eq!(cut_left("short", BRANCH_SHOWN), "short");
-        assert_eq!(cut_left("abcdef", 4), "…def");
-        assert_eq!(cut_left("ab", 0), "…");
+        assert_eq!(
+            entries(&[long], &[], None)[0].meta,
+            "5d ago · lulu/a-very-long-branch-name"
+        );
     }
 
-    /// Needs you and By time name the workspace after the state or the time,
-    /// not the branch; the worktree's glyph travels with the row.
+    /// Needs you names the workspace in the row's `workspace`, and keeps the
+    /// worktree and its branch in the meta; a row of the workspace's own list
+    /// names none.
     #[test]
-    fn needs_you_and_by_time_keep_the_worktree_but_not_its_branch_in_the_meta() {
+    fn needs_you_names_the_workspace_apart_from_the_meta_and_keeps_the_worktree() {
         let mut row = saved_row("a", "chips", "2h ago");
         row.tree = Some(tree(Some("lulu/chips")));
         let mut done = open(0, Some("a"), "chips", State::Done);
         done.tree = Some(tree(Some("lulu/chips")));
         let rows = entries(&[row], &[done], None);
+        assert_eq!(rows[0].workspace, None);
         let needs = needs_you([(0, "lulu", rows.as_slice())]);
-        assert_eq!(needs[0].1.meta, "done · lulu");
+        assert_eq!(needs[0].1.meta, "done · lulu/chips");
+        assert_eq!(needs[0].1.workspace.as_deref(), Some("lulu"));
         assert!(needs[0].1.tree.is_some());
+        let plain = entries(
+            &[saved_row("b", "plain", "1h ago")],
+            &[open(0, Some("b"), "plain", State::Done)],
+            None,
+        );
+        let needs = needs_you([(0, "lulu", plain.as_slice())]);
+        assert_eq!(needs[0].1.meta, "done");
+        assert_eq!(needs[0].1.workspace.as_deref(), Some("lulu"));
     }
 
     #[test]
@@ -786,25 +774,6 @@ mod tests {
             "a session with nothing to say is just now's"
         );
         assert!(rows[1].current && !rows[0].current);
-    }
-
-    #[test]
-    fn a_running_sessions_row_carries_where_its_ring_stands() {
-        let saved = [
-            saved_row("a", "first", "2h ago"),
-            saved_row("b", "second", "now"),
-        ];
-        let mut running = open(0, Some("b"), "second", State::Running);
-        running.ring = 5;
-        let mut not_saved = open(1, None, "third", State::Running);
-        not_saved.ring = 2;
-        let rows = entries(&saved, &[running, not_saved], None);
-        let mut rings: Vec<_> = rows
-            .iter()
-            .map(|row| (row.title.as_str(), row.ring))
-            .collect();
-        rings.sort_unstable();
-        assert_eq!(rings, [("first", 0), ("second", 5), ("third", 2)]);
     }
 
     #[test]
@@ -945,20 +914,29 @@ mod tests {
         ]);
         let seen: Vec<_> = mirror
             .iter()
-            .map(|(at, entry)| (*at, entry.title.as_str(), entry.meta.as_str()))
+            .map(|(at, entry)| {
+                (
+                    *at,
+                    entry.title.as_str(),
+                    entry.meta.as_str(),
+                    entry.workspace.as_deref().unwrap_or_default(),
+                )
+            })
             .collect();
         assert_eq!(
             seen,
             [
-                (1, "waiting", "waiting on you · coco-mcp"),
-                (0, "done", "done · lulu-coding-agent"),
-                (1, "stopped", "stopped early · coco-mcp"),
+                (1, "waiting", "waiting on you", "coco-mcp"),
+                (0, "done", "done", "lulu-coding-agent"),
+                (1, "stopped", "stopped early", "coco-mcp"),
             ],
             "a running or idle session is not mirrored"
         );
-        // A mirror: the rows keep their place and their own meta.
+        // A mirror: the rows keep their place and their own meta, and name no
+        // workspace in their own list.
         assert_eq!(lulu[0].meta, "running");
         assert_eq!(coco[0].meta, "waiting on you");
+        assert_eq!(coco[0].workspace, None);
         assert_eq!(mirror[0].1.id.as_deref(), Some("waiting"));
         assert_eq!(mirror[0].1.slot, coco[0].slot);
     }
@@ -1049,7 +1027,14 @@ mod tests {
                 (
                     age.heading(),
                     rows.iter()
-                        .map(|row| (row.id.as_str(), row.group, row.meta.as_str()))
+                        .map(|row| {
+                            (
+                                row.id.as_str(),
+                                row.group,
+                                row.meta.as_str(),
+                                row.workspace.as_str(),
+                            )
+                        })
                         .collect::<Vec<_>>(),
                 )
             })
@@ -1060,23 +1045,24 @@ mod tests {
                 (
                     "TODAY",
                     vec![
-                        ("c", 1, "1h ago · coco-mcp"),
-                        ("a", 0, "2h ago · lulu-coding-agent")
+                        ("c", 1, "1h ago", "coco-mcp"),
+                        ("a", 0, "2h ago", "lulu-coding-agent")
                     ]
                 ),
-                ("YESTERDAY", vec![("d", 1, "yesterday · coco-mcp")]),
-                ("OLDER", vec![("b", 0, "10 days ago · lulu-coding-agent")]),
+                ("YESTERDAY", vec![("d", 1, "yesterday", "coco-mcp")]),
+                ("OLDER", vec![("b", 0, "10 days ago", "lulu-coding-agent")]),
             ],
             "newest first across workspaces; LAST 7 DAYS has nothing and is left out"
         );
     }
 
     #[test]
-    fn nothing_archived_is_an_empty_view_and_a_row_without_a_time_names_its_workspace() {
+    fn nothing_archived_is_an_empty_view_and_a_row_without_a_time_has_an_empty_meta() {
         assert!(archived([(0, "lulu", [].as_slice())]).is_empty());
         let rows = [archived_row("a", "2026-10-20T10:00:00Z", "", Age::Today)];
         let view = archived([(0, "lulu", rows.as_slice())]);
-        assert_eq!(view[0].1[0].meta, "lulu");
+        assert_eq!(view[0].1[0].meta, "");
+        assert_eq!(view[0].1[0].workspace, "lulu");
     }
 
     #[test]
@@ -1210,7 +1196,7 @@ mod tests {
     }
 
     #[test]
-    fn a_by_time_rows_meta_names_its_workspace_after_the_short_time_or_the_state() {
+    fn a_by_time_row_names_its_workspace_apart_from_its_tooltip_words() {
         let lulu = entries(
             &[
                 dated("idle", "2h ago", "2026-10-20T10:00:00Z"),
@@ -1222,16 +1208,26 @@ mod tests {
             None,
         );
         let days = by_time_of(&[(0, "lulu", &lulu)]);
-        let metas: Vec<&str> = days
+        let rows: Vec<(&str, Option<&str>)> = days
             .iter()
-            .flat_map(|day| day.rows.iter().map(|(_, entry)| entry.meta.as_str()))
+            .flat_map(|day| {
+                day.rows
+                    .iter()
+                    .map(|(_, entry)| (entry.meta.as_str(), entry.workspace.as_deref()))
+            })
             .collect();
         assert_eq!(
-            metas,
-            ["2h · lulu", "running · lulu", "1d · lulu", "20d · lulu"]
+            rows,
+            [
+                ("2h ago", Some("lulu")),
+                ("running", Some("lulu")),
+                ("26h ago", Some("lulu")),
+                ("20d ago", Some("lulu")),
+            ]
         );
         // The rows of the workspaces' own lists are untouched.
         assert_eq!(lulu[0].meta, "2h ago");
+        assert_eq!(lulu[0].workspace, None);
     }
 
     #[test]
@@ -1268,7 +1264,8 @@ mod tests {
         let rows = entries(&saved, &[waiting], None);
         let days = by_time_of(&[(0, "lulu", &rows)]);
         assert_eq!(days[0].age, Age::Yesterday, "{days:?}");
-        assert_eq!(days[0].rows[0].1.meta, "waiting on you · lulu");
+        assert_eq!(days[0].rows[0].1.meta, "waiting on you");
+        assert_eq!(days[0].rows[0].1.workspace.as_deref(), Some("lulu"));
         // Clicked open and left alone it keeps its day.
         let still = entries(&saved, &[open(0, Some("a"), "a", State::Idle)], None);
         assert_eq!(by_time_of(&[(0, "lulu", &still)])[0].age, Age::Week);
@@ -1276,7 +1273,8 @@ mod tests {
         let fresh = entries(&[], &[open(0, None, "New session", State::Idle)], Some(0));
         let days = by_time_of(&[(0, "lulu", &fresh)]);
         assert_eq!(days[0].age, Age::Today);
-        assert_eq!(days[0].rows[0].1.meta, "now · lulu");
+        assert_eq!(days[0].rows[0].1.meta, "now");
+        assert_eq!(days[0].rows[0].1.workspace.as_deref(), Some("lulu"));
     }
 
     #[test]
@@ -1333,7 +1331,8 @@ mod tests {
         // The mirror is a mirror: the waiting row is in its day group too.
         assert_eq!(needs.len(), 1);
         assert_eq!(day_titles(&days[0]), ["idle", "waiting"]);
-        assert_eq!(days[0].rows[1].1.meta, "waiting on you · lulu");
+        assert_eq!(days[0].rows[1].1.meta, "waiting on you");
+        assert_eq!(days[0].rows[1].1.workspace.as_deref(), Some("lulu"));
     }
 
     #[test]

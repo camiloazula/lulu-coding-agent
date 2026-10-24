@@ -118,9 +118,6 @@ struct Slot {
     /// workspace's (`agent::worktree`), with the branch last read from it.
     tree: Option<Tree>,
     last: Glance,
-    /// Where its ring stood when the sidebar was last told (see
-    /// `Shell::changed`).
-    ring: u32,
     /// When it was opened: how new a session not saved yet is.
     opened: chrono::DateTime<chrono::Utc>,
     _watch: Subscription,
@@ -574,7 +571,6 @@ impl Shell {
                     id: ws.current.clone(),
                     title: self.title_of_slot(slot, cx),
                     state: ws.state(),
-                    ring: ws.ring(),
                     // A session not saved yet is as new as it was opened;
                     // one opened from the list keeps its place until its
                     // agent does something.
@@ -838,7 +834,6 @@ impl Shell {
             group,
             tree,
             last,
-            ring: 0,
             opened: self.clock.stamp(),
             _watch: watch,
         });
@@ -1846,10 +1841,10 @@ impl Render for Shell {
                                     .min_h_0()
                                     .w_full()
                                     .child(match front {
-                                        // Cached: a notice to the shell (a ring turning
-                                        // in the sidebar) draws the sidebar, not the
-                                        // session in front again; the session draws
-                                        // itself when it is notified.
+                                        // Cached: a notice to the shell draws the
+                                        // sidebar, not the session in front again;
+                                        // the session draws itself when it is
+                                        // notified.
                                         Some(front) => front
                                             .cached(StyleRefinement::default().size_full())
                                             .into_any_element(),

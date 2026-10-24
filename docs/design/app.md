@@ -156,7 +156,7 @@ window, that each icon is 14 px wide and high.
 | `▌` | a 3 px `accent` bar | your message |
 | `◇` | sparkles, `hint` | reasoning |
 | `✓` | check in a circle, `ok` | done |
-| `⠋` | a ring arc turning, `accent` | the live line, a running session |
+| `⠋` | a ring arc turning, `accent` | the live line; a running session, whose ring in the sidebar stands still |
 | `⊙` | the same ring, `accent` | a step running |
 | `✗` | x in a circle, `err` | failed |
 | `⊘` | a question mark in a circle, `warn` | waiting on you |
@@ -172,21 +172,21 @@ window, that each icon is 14 px wide and high.
 | `▰` | a bar, 56 × 6 px, `accent` fill on `line`, `warn` past the proactive mark | the context meter |
 | none | a rectangle with a rule down its left (Lucide `panel-left`), `hint` | the sidebar's toggle (§7) |
 | none | a rectangle with a rule down its right (`panel-right`), `hint` | the review pane's toggle (§7) |
-| none | three dots (`ellipsis`), the button's colour | a session row's menu (§7) |
+| none | three dots (`ellipsis`), the button's colour | a session row's menu (§7), drawn where the row's slot is |
 | none | a trash can (`trash`), `err` in the menu | Delete a session (§7) |
 | none | a folder (`folder`), the button's colour | Reveal a session's folder (§7) |
 | none | a folder, closed (`folder`) or open (`folder-open`), `muted` | a workspace's header, collapsed or open (§7) |
-| none | a git branch (`git-branch`), `hint` | the branch in the strip (§7); the idle glyph of a session in a worktree, `⎇` (§7) |
+| none | a git branch (`git-branch`), `hint` | the branch in the strip (§7); what a session in a worktree shows in its row's slot when it has no state to show, `⎇` (§7) |
 
 - **The ring turns with the window's tick**, not with an animation of its
   own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
   spinner), only while a turn runs, because a library animation asks for a
   frame at the display's rate and draws the whole window each time. On a held
   clock or in a card that is only drawn, it stands still. A session's row in
-  the sidebar turns with that session's own tick (`Workspace::ring`), and the
-  sidebar is drawn once for each step of it, and not the session in front
-  (drawn from a cache, §13): with no turn running, or with the sidebar hidden,
-  nothing is drawn for it.
+  the sidebar does not turn: its ring stands still, so the tick of a session
+  that runs in the background draws nothing in the sidebar and tells the shell
+  nothing (the tick, `Workspace::tick`, is read by the conversation's lines
+  and steps alone, §13).
 - **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
@@ -396,7 +396,7 @@ by default.
     list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
     header.) A header begins with a folder icon (14 px,
     `muted` as the name, `folder-open` while the workspace is open and `folder`,
-    closed, while it is collapsed) in the column of a row's glyph. A click on the
+    closed, while it is collapsed). A click on the
     header collapses the workspace to it, or opens it: its session rows and its
     `▸ N more` row are not drawn, the header keeps its gap, its branch, `…` and
     `+`. The `+` and the `…` are buttons of their own and do not collapse, and
@@ -423,10 +423,11 @@ by default.
   - **Needs you** (`hint`, 11 px, semibold, as every heading, with the count in
     an `accent_soft` pill) is a section above the workspace groups that lists,
     across every workspace, the rows whose state is `waiting on you`, `stopped
-    early` or `done` (unseen), newest activity first, each with its workspace's
-    name after the state in its meta (`waiting on you · coco-mcp`: the meta is at
-    most 90 px, the state words whole and only ` · workspace` cut to `…`, so the
-    title, which says which session wants you, has the room). A mirrored row never
+    early` or `done` (unseen), newest activity first, each naming its workspace
+    in a label of `hint` between its title and its slot (`coco-mcp`). The title,
+    which says which session wants you, keeps at least 120 px, and the
+    workspace's name takes what is left, at most 90 px, cut to `…`. A mirrored
+    row never
     carries the `accent` bar: it marks the one session in front, in its
     workspace's row. It **mirrors** them: each row is in
     its workspace too, collapsed or not, and nothing leaves it. A click opens
@@ -436,29 +437,36 @@ by default.
     not drawn when it is empty. A mirrored row's menu has no
     Rename (the title is edited in the row of its workspace, which the fold
     or the collapse opens if it hides it); the dock badge is unchanged.
-  - **One row.** An open or a saved session is drawn the same: a state glyph
-    (§5), its title (what it was named, else its first message) and, at the
-    right, its meta: when it was last used or what it is doing (`running`,
-    `waiting on you`, `stopped early`, `done` for a turn that ended while you
-    were not looking: the session in front is never `done`, so it shows when it
-    was last used); the current session carries the `accent` bar. A session in a
-    worktree (below) has the branch glyph, `⎇` in `hint`, where an idle session
-    has none, and its meta reads its branch before the time (`…ps-wrap · 2h`),
-    the branch in the monospace face and cut from the left past 8 characters
-    (`lulu/chips-wrap` is `…ps-wrap`: the end of a branch says more than its
-    `lulu/`), the time without its `ago`: the title is what says which session
-    it is and keeps the room (a test measures that it is wider than the meta
-    on the board). The `⎇` is the icon alone, never repeated in the words; a
-    state wins over both (`⠋ running`). The
-    row is 30 px and never changes height. Under the pointer, or with
-    the keyboard on the row, the meta is **replaced** (not covered) by one 22 px
-    icon button in its column, `…` (More), the one place a row's actions are:
-    the menu holds Rename, so there is no pencil. The menu, on
+  - **One row.** An open or a saved session is drawn the same: a 3 px bar, its
+    title (what it was named, else its first message) and, at the right end, one
+    22 px **slot** that holds exactly one thing. It is the state's icon (§5: the
+    ring, standing still, for a session that runs; the question mark while it
+    waits on you; the triangle after it stopped early; the check for `done`, a
+    turn that ended while you were not looking: the session in front is never
+    `done`), else the branch icon, `⎇` in `hint`, for a session in a worktree
+    (below), else nothing. A state wins the slot over `⎇`. The current session
+    carries the `accent` bar, and the bar is clear on the others. No row says a
+    time or a state in words. They are the row's **tooltip**, on the whole row,
+    and its value for a screen reader: the state's words (`running`, `waiting on
+    you`, `stopped early`, `done`), else when it was last used as the memory
+    capability gives it (`3h ago`, and `now` for a session not saved yet), and,
+    for a session in a worktree whose branch is known, ` · ` and the whole
+    branch after that (`3h ago · lulu/chips-wrap`, `running · lulu/chips-wrap`).
+    A row that is away from its workspace's header, one of Needs you or of By
+    time, also names its workspace, in `hint` and 11 px between the title and the
+    slot. The title, which says which session it is, keeps at least 120 px, and
+    the workspace's name takes what is left, at most 90 px, cut to `…` (a name
+    that fits in that room shows whole, and in the 260 px column the room is
+    small, so a long name is cut). A test measures that the title is the wider. The
+    row is 30 px and never changes height. Under the pointer, with the keyboard
+    on the row, or with its menu open, the slot's content is **replaced** (not
+    covered) by one 22 px icon button in the same box, `…` (More), the one place
+    a row's actions are: the menu holds Rename, so there is no pencil. The
+    workspace's name stays where it is. The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
     radius, 180 px wide (212 px on a workspace header's, for `New session in a
     worktree`; the key is in the bar, Help and the palette), hung from the row's `…` (its right edge on the
-    button's, so it covers the meta the button replaced; at the pointer for a
-    right click): Rename (`F2`), Reveal folder, Copy session id, Archive
+    button's; at the pointer for a right click): Rename (`F2`), Reveal folder, Copy session id, Archive
     (its key, `⇧⌘A`, shows only on the menu of the session in front, since that is
     the session the key archives), a separator,
     then Close for an open session (it stops the agent; the row stays as a saved
@@ -575,7 +583,7 @@ by default.
     repository's root (`docs/backlog.md`). The session is **listed under its
     workspace**, never as a workspace of its own (`sessions::same_directory`
     folds a `cwd` under `<workspace>/.lulu/worktrees/`; `⌘O` stays a folder you
-    chose), with the glyph and the branch on its row (above); the strip's
+    chose), with `⎇` in its slot and its branch in its tooltip (above); the strip's
     branch is the session's (`Shell::front_branch`) and the workspace header's
     stays the folder's. The branch of an open session and of each saved row is
     read from its worktree off the window's thread every few seconds and after
@@ -633,14 +641,12 @@ by default.
     falls in as of now, by calendar day in the person's zone (`Age::of`, worked
     out each time the column is drawn): a question that has waited since 23:50
     is yesterday's at 00:10, and an open session not saved yet, whose time is
-    ahead of now, is today's. There are no workspace headers: each row's meta
-    names its workspace after the state words or the short time
-    (`agent::present::ago_short`: `now`, `5m`, `2h`, `1d`, `20d`), as
-    `2h · lulu-coding-agent` or `running · lulu-coding-agent`. The state or time
-    stays whole and the workspace gives way to `…`, but never below about 44 px
-    of it (eight characters or so: a meta is 90 px with a time and as wide as
-    its words need plus 70 px with a state), since the workspace is the one
-    thing the row says that its day group does not. A `+` sits on the search
+    ahead of now, is today's. There are no workspace headers: each row names its
+    workspace in the label of a row away from its header (`lulu-coding-agent`:
+    the title keeps at least 120 px and the name takes what is left, at most
+    90 px, cut to `…`), since the workspace is the one thing the row
+    says that its day group does not; the time or the state is the row's
+    tooltip, as everywhere. A `+` sits on the search
     row, after the field and before the view button (the field's `⇧⌘F` key
     gives way to it, so the placeholder keeps its room), and starts a
     session in the workspace of the one in front (`⌘N`'s: the empty session
@@ -655,7 +661,7 @@ by default.
     By time has no headers, so it has nothing to collapse either; coming back
     to By workspace opens the workspace of the session in front, if it was
     collapsed, so its row is in sight.
-    The row is the workspaces' row (glyph, title, `…`, the same
+    The row is the workspaces' row (title, workspace, slot or `…`, the same
     menu), so Rename, Archive, Close and Delete… work in it. `⌘1…9` counts the
     rows as drawn, Needs you's never. The rail (under 1180 px) has no view to
     show and lists the open sessions as ever. The choice between By workspace
@@ -668,13 +674,16 @@ by default.
     sessions of the open workspaces alone (the newest 200 of each, the palette's
     reach; search finds the rest), by time across workspaces under the
     day groups of `sessions::Age` (TODAY, YESTERDAY, LAST 7 DAYS, OLDER; one with
-    nothing in it is not drawn), newest first, each row 30 px with an archive
-    icon in `hint` where a state's glyph goes, its title and its meta, the time
-    whole and the workspace cut after it (`2h ago · coco-mcp`, at most 90 px);
-    `← Back to sessions` with `esc` is the first row and Needs you is not drawn.
+    nothing in it is not drawn), newest first, each row 30 px with its title,
+    its workspace's name (`coco-mcp`, in `hint`: the title keeps at least 120 px
+    and the name takes what is left, at most 90 px, cut to `…`) and an empty
+    slot at the right end: no icon says a row is archived, since every row of
+    the view is, and the time (`2h ago`, or none for a session with no time) is
+    the row's tooltip. `← Back to sessions` with `esc` is the first row and
+    Needs you is not drawn.
     A row's menu is Restore, Reveal folder, Copy session id, a separator and
     Delete… (it asks, as in the column); under the pointer or with the keyboard
-    on it the meta gives way to `…`, whose menu holds Restore (no button of its
+    on it the slot gives way to `…`, whose menu holds Restore (no button of its
     own). Restore puts it back in its
     workspace's list (`Restored <title>`); a click on the row opens it, which
     restores it too and returns the column to the grouping it came from (by
@@ -697,9 +706,13 @@ by default.
     a workspace does not disturb it). `⌃⇥` brings the session before this one
     to the front, across workspaces, and puts up the **chooser**: the overlay
     shell of §9.12, centred in the window, 420 px, a `RECENT SESSIONS`
-    heading and one 30 px row for each open session in that order (the state's
-    glyph, the title, the workspace in `hint`), the one reached `raised` with
-    the `accent` bar. Each press after it, `⌃` still held, goes one further
+    heading and one 30 px row for each open session in that order, the shape
+    of a sidebar row (the title, which keeps at least 120 px, the workspace's
+    name in `hint` in what is left, and at the right end the slot, with the
+    state's icon standing still, or `⎇` for a session in a worktree that has no
+    state), the one reached `raised` with the `accent` bar. A row's value for a
+    screen reader is the state's words and the workspace after them (`running ·
+    coco-mcp`), or the workspace alone while the session is idle. Each press after it, `⌃` still held, goes one further
     along the list as it was when the cycle began (`⌃⇧⇥` the other way, and a
     first `⌃⇧⇥` reaches the session least recently in front); the list is not
     rewritten on the way, so passing through a session does not reorder
@@ -737,8 +750,10 @@ by default.
     them; `⌘1…9` counts the rows the rail draws under the initials, never Needs
     you's), and at the foot the toggle that hides it (the window
     controls fill its top row). A row
-    keeps its title and words as its label and value, so a screen reader reads
-    the rail as it reads the sidebar. `⌘B` hides the rail as it hides the
+    keeps its title as its label and its words as its value, with its
+    workspace's name after them on a row of Needs you (which the rail draws
+    without the label), so a screen reader reads the rail as it reads the
+    sidebar. `⌘B` hides the rail as it hides the
     sidebar. The rail does not drag or close; the keys and the menu do.
   - **Search finds the archived.** A result for an archived session ends its
     meta with `· archived` (`coco-mcp · 2h ago · archived`), and opening it
@@ -811,7 +826,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and bold title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
-| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with scope and `⌘S` where a save applies; a filter on the open-ended lists only (the table under "The composer, the tray and the popovers"); rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key). A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages) under a search field (§10), each with its icon (§5: 14 px, before its name, in the row's text colour), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close  ⌘W`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette (from `/`, its line goes back to the composer), tray popover, context inspector, image lightbox, `@` dialog (what its filter holds goes back too) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after the search field's text, then what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `Workspace::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's ring and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch on its row's right with no word (the Settings pages' rows, §9 "The Settings sheet") | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
+| 9.12 | Sheet | Two shapes. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with scope and `⌘S` where a save applies; a filter on the open-ended lists only (the table under "The composer, the tray and the popovers"); rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key). A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages) under a search field (§10), each with its icon (§5: 14 px, before its name, in the row's text colour), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close  ⌘W`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette (from `/`, its line goes back to the composer), tray popover, context inspector, image lightbox, `@` dialog (what its filter holds goes back too) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after the search field's text, then what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `Workspace::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's row and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch on its row's right with no word (the Settings pages' rows, §9 "The Settings sheet") | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
 | 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (a 27 px filter row, the 430 px list, a 40 px keys row: `palette::TALLEST`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's twelve sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`theme::FILTER_SIZE`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `FILTER_SIZE`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File dialog | An overlay on the shell of §9.12, centred in the window (§9.12) and 640 px wide, opened by an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address, not a mention) and that an edit typed or pasted: a caret that moves into a mention already written (`←` after a file was inserted, a click at its end), a message recalled from the history or put in the box by code, and typing on in a mention `esc` closed open nothing. Shaped like the palette (§9.13): the filter is the first row and the largest thing in it, with no `Files` title and no `filter` label: a search icon in `hint`, then the typed text at 15 px (`theme::FILTER_SIZE`) in mono, a 2 px `accent` caret, and the placeholder `a name, or a folder ending in /` in `hint` (13 px) while nothing is typed. The folder it is in is a `hint` prefix before the typed text, like a shell's prompt (`clients/` before `ap`; nothing at the workspace root), so `←` and `→` visibly move it; it is the part of the filter up to its last `/`, so the SDK's picker is told what it always was. The workspace is the footer's, on its left in `hint`: `in ~/Development/lulu-coding-agent · 2 selected` (the count only when something is selected), cut from the left when long (the window's home folder, fixed to `/Users/you` while its clock is held still, so the board reads the same on every machine); the keys are on its right. It takes the keyboard on the frame it opens, so no key reaches the composer first, and has a filter of its own: what was typed after the `@` when it opened is the filter to begin with, and everything typed after goes to the filter, never to the composer, whose text keeps the `@` until the dialog writes over it. Each row has a checkbox (15 px, a `hint` border, filled in `accent` with a tick in the background's colour when selected), then the TUI's row (`agent::file_picker`, which the TUI calls too, its goldens unchanged) in mono 13 px: a path with the folder it sits in muted and the filter's match in `accent` bold as the palette's, and on the right in `hint` `folder · N files` (every file below it) for a folder or the file's size (`4.1 KB`, from `FileEntry::len`, which the one walk reads) for a file, from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found; it lists up to 200 rows (`file_picker::DIALOG_LIMIT`; the terminal's list is 20) and scrolls, to the focused row when it moves and not on every frame, so a wheel scroll stays where it was put. `↑↓` move, `space` (or a press on a row) selects a file or a folder, any number, and the selection stays while the filter changes; `→` goes into the focused folder (the filter becomes `dir/`) and `←` up one folder (from `src/ma` to the top, from `clients/cli/` to `clients/`); `enter` writes every row selected, in the order they were selected, in place of the whole mention (to its end, not only to the caret: opened in the middle of a word, the rest of the word goes) as `@path` mentions separated by a space and followed by one unless a space already follows (a folder with its `/`), the text after it kept and the caret after the last mention, and with nothing selected it writes the focused file (a folder is gone into instead); `tab` writes the focused file alone, the caret against it and no space, as the terminal's `tab` does, whatever is selected (a folder is gone into); a double press on a row writes exactly that row and nothing else selected (the first press selected it, the second lets it go; a folder is gone into); `backspace` edits the filter and on an empty one backs out of the dialog, the `@` kept, so the next `backspace` takes the `@` away. The footer says where the dialog lists from and counts (`in ~/… · 2 selected`) and has the keys (↑↓ move, space select, ← → up or into a folder, enter insert, esc close; `tab` is bound in the dialog's key context but not listed there, the footer having no room for a sixth key). A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`, `attach::escape`), so the model reads the file and the composer colours it whole. `esc` or a press on the scrim closes it and writes back exactly what was typed after the `@` (`@READ` stays `@READ`, the caret after it), and it stays closed until the caret leaves that mention (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop). A popover, the palette or the inspector opening closes it; a question that arrives does not take the keyboard from it (a letter typed in its filter never answers the question: `surface_open` counts the dialog) and has it once `esc` closes the dialog. Help lists its keys under File picker | `popover::overlay` and `views::files` (the presentation and the keys), over `agent::file_picker::Picker`, which holds the dialog's state for every frontend: the filter, the rows, the selection, going into and up out of folders, the text it writes (`started_by_edit`, `open_dialog`, `enter`, `leave`), with its own tests; the terminal drives the same `Picker` inline, one row, and its goldens are unchanged |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
@@ -1394,11 +1409,11 @@ Thirty-one boards, sixty-two references (each board is `app-<name>-dark.png` and
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred in the window shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
-| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each with its workspace after the state; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; a row under the pointer with its `…` alone in the meta's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
+| Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time (a worktree session shows `⎇` in its slot); a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
 | Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
 | Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
-| Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each meta its time and its workspace, Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
-| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row's meta naming its workspace after the time or the state (`2h ago · lulu-coding-agent`, `running · lulu-coding-agent`; the workspace cut to `…`), the session in front marked, the pointer on a row (its `…` alone in the meta's place), and the `+` at the search row before the view button |
+| Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
+| Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
 | Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
@@ -1459,8 +1474,9 @@ once:
   another. The session in front sets the folder its tools, shell and branch use.
 - A session's state in the sidebar is the agent's: `⠋` while a turn runs,
   `⊘` while an approval or a question waits, `▲` after a turn stopped
-  early, `✓` for a turn finished since you last looked, else when it was
-  last used.
+  early, `✓` for a turn finished since you last looked, else nothing (`⎇`
+  in a worktree); the state's words, or when it was last used, are the
+  row's tooltip.
 - A question in a session that is not in front posts a notification
   (§6) whose Allow once and Deny answer it there, through the permission
   capability, and whose Open session switches to it. Nothing is answered
@@ -1626,7 +1642,7 @@ Where several sessions and workspaces differ from the first design, and why:
   `present::session_in_use` while the session's turn runs or waits, stops an
   open session's agent first, and then calls `delete_session`; a close key
   never answers it. The pointer on a row is `Shell::hovered_row`, not a hover
-  style: the actions replace the meta by being drawn instead of it. A key that
+  style: the actions replace the slot's content by being drawn instead of it. A key that
   reaches the window from a sidebar row (`⌘W`) is handed to the session after
   the window's update ends.
 - **`⌘1…9`** is the nth row the workspaces' groups draw, in order across
@@ -1714,12 +1730,13 @@ Where several sessions and workspaces differ from the first design, and why:
   from the window each time it is drawn) and marks a search's words (§7).
   `views/shell/arranging.rs` holds the workspace moves (`move_workspace` moves
   the open sessions' places with it; an agent on its way is named by its folder
-  and how many times it was closed, never its place), and a
-  session's `ring` reaches the shell through `changed`, which notifies the
-  shell only for a new step of it. The session in front is drawn from a cache
-  (`Entity::cached`), so that notice draws the sidebar and not the transcript,
-  the composer and the pane again; the shell tells the session when what it
-  hands it changes (Pick up's words, the width of what sits left of it:
+  and how many times it was closed, never its place). A session's tick
+  (`Workspace::tick`) is read by its own transcript and pane alone: the
+  sidebar's ring stands still, so `changed` tells the shell nothing of a step
+  and a background session's tick draws nothing outside its own window. The session in front
+  is drawn from a cache (`Entity::cached`), so that a notice to the shell draws
+  the sidebar and not the transcript, the composer and the pane again; the
+  shell tells the session when what it hands it changes (Pick up's words, the width of what sits left of it:
   `Workspace::sidebar_width`, 260, 72 or 0, which the composer's rows, the
   tray's compact widths and the pane's drag limit all subtract).
 - Tests: `tests/screenshots/sessions.rs` draws the two boards and walks the
@@ -1766,8 +1783,8 @@ Where several sessions and workspaces differ from the first design, and why:
   in use left out and counted, the Archived view's Restore N and Delete N…, and
   the worktrees left as Archive all done leaves them) and walks the rail (rows,
   a click, `⌘B`, the search that opens the palette), the ring (stepped by the headless
-  clock: one draw of the sidebar for each step and none of the session in
-  front, none at all while idle or hidden), Needs you (nothing, a session that
+  clock in its workspace, with no draw of the shell for a step and none of the
+  session in front, none at all while idle), Needs you (nothing, a session that
   ended in each workspace, a click that clears the row, the section gone
   when empty, `⌘1…9` never counting it, a waiting row the fold or a collapse hides), that
   a click moves no row and a turn started puts a session on top,
@@ -1775,7 +1792,7 @@ Where several sessions and workspaces differ from the first design, and why:
   no session, and what `app-state.json` keeps of it (no `order`, no
   `show_all`) and the next launch lists; `directory.rs`, `sessions.rs` and
   `window_state.rs` test the pure parts (the activity order, the fold, the
-  mirror and its count, the By time groups with the workspace in each meta and
+  mirror and its count, the By time groups with the workspace named in each row and
   a fold of their own, the keys a file from an earlier build still holds and a
   `group_by` this build does not know). The Sidebar board is the design board (#517); the same file walks
   the rows from the keyboard (`⇥` from the search field, `↓`, `F2`, `⌘.`, `⌘⌫`),

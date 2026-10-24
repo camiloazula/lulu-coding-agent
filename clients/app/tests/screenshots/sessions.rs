@@ -324,6 +324,18 @@ impl Rig {
         (label, value_of(cx, self.handle, ("needs-session", at)))
     }
 
+    /// The workspace the row at `at` of Needs you names: the text of its label,
+    /// empty where the row draws none (the rail).
+    pub(crate) fn needs_workspace(&self, cx: &mut HeadlessAppContext, at: usize) -> String {
+        cx.update_window(self.handle.into(), |_, window, _| {
+            window
+                .try_find(("needs-workspace", at))
+                .and_then(|found| found.label().map(ToString::to_string))
+        })
+        .unwrap()
+        .unwrap_or_default()
+    }
+
     pub(crate) fn row(&self, cx: &mut HeadlessAppContext, at: usize) -> (String, String) {
         let label = cx
             .update_window(self.handle.into(), |_, window, _| {
@@ -505,9 +517,10 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         rig.needs_row(&mut cx, 0),
         (
             "Refactor the bridge".to_string(),
-            "waiting on you · coco-mcp-inspector".to_string()
+            "waiting on you".to_string()
         )
     );
+    assert_eq!(rig.needs_workspace(&mut cx, 0), "coco-mcp-inspector");
     assert!(!has(&mut cx, rig.handle, ("needs-session", 1_usize)));
     assert_eq!(rows[2].0, "Chips take syn_* colours");
     assert_eq!(rows[3].0, "Long paste as a chip");
