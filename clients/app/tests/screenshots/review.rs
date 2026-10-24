@@ -497,14 +497,21 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     );
     // `⌘Q` under the window's Help sheet goes through the session's quit
     // guard: it says the revert would be dropped, and the sheet is gone so
-    // that the notice is seen.
+    // that the notice is seen. One tick each, not `settle`: the slow turn
+    // answers 1.5 s after it was sent, and the revert must still be held
+    // when `⌘Q` asks (Help opens on the next tick, `⌘Q` is handled at once).
+    let tick = |cx: &mut HeadlessAppContext| {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    };
     cx.update(lulu_app::keymap::bind);
     cx.update(|cx| lulu_app::views::help::open(lulu_app::help::Section::Keys, cx));
-    settle(cx, handle);
+    tick(cx);
     cx.update(|cx| assert!(lulu_app::views::help::current(cx).is_some(), "Help is up"));
     cx.update_window(handle, |_, window, cx| window.press("cmd-q", cx))
         .unwrap();
-    settle(cx, handle);
+    tick(cx);
     cx.update(|cx| {
         assert!(
             lulu_app::views::help::current(cx).is_none(),
