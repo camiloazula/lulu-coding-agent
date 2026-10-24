@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::{
-    archive_file_path_in, is_valid_session_id, title_file_path_in, RemovedTranscript,
-    SessionLocation,
+    archive_file_path_in, is_valid_session_id, pin_file_path_in, title_file_path_in,
+    RemovedTranscript, SessionLocation,
 };
 
 /// Last-modified time of a directory entry, or the epoch when it can't be
@@ -36,12 +36,13 @@ pub(super) async fn delete_session_record(
         .map(|location| location.cwd);
 
     tokio::fs::remove_file(path).await?;
-    // The name given to it and its archive mark go with it; ones it never
-    // had are no error.
+    // The name given to it, its archive mark and its pin go with it; ones it
+    // never had are no error.
     if let Some(dir) = path.parent() {
         let beside = [
             title_file_path_in(dir, expected_id),
             archive_file_path_in(dir, expected_id),
+            pin_file_path_in(dir, expected_id),
         ];
         for beside in beside.into_iter().flatten() {
             let _ = tokio::fs::remove_file(beside).await;
@@ -124,14 +125,17 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
         if let Some(id) = name.strip_suffix(".json") {
             count += 1;
             transcripts.insert(id.to_string());
-        } else if name.ends_with(".title") || name.ends_with(".archived") {
+        } else if name.ends_with(".title")
+            || name.ends_with(".archived")
+            || name.ends_with(".pinned")
+        {
             names.push(entry.path());
         } else if is_reservation_sidecar(&name) {
             remove_if_stale_reservation(&entry).await;
         }
     }
-    // A name or a mark on a session whose transcript is gone (a delete raced
-    // the naming) goes too: neither outlives its session.
+    // A name, a mark or a pin on a session whose transcript is gone (a delete
+    // raced the naming) goes too: none outlives its session.
     for path in names {
         let orphan = path
             .file_stem()
@@ -145,14 +149,19 @@ pub(super) async fn prune_sessions(dir: &Path) -> Vec<RemovedTranscript> {
         return Vec::new();
     }
 
-    // Over cap → now pay for the ranked scan and delete the oldest.
+    // Over cap → now pay for the ranked scan and delete the oldest. A pinned
+    // session is kept whatever its age: the pin says it matters.
     let mut removed = Vec::new();
     let files = scan_sessions_by_mtime(dir).await;
     for (path, _) in files.into_iter().skip(MAX_SESSIONS) {
         let Some(session_id) = path.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };
-        if is_valid_session_id(session_id) {
+        let pinned = match pin_file_path_in(dir, session_id) {
+            Ok(pin) => tokio::fs::try_exists(pin).await.unwrap_or(false),
+            Err(_) => false,
+        };
+        if is_valid_session_id(session_id) && !pinned {
             if let Ok(record) = delete_session_record(&path, session_id).await {
                 removed.push(record);
             }

@@ -119,6 +119,46 @@ added by a frontend.
   the TUI's palette leave archived sessions out; `/resume --archived` lists
   them alone, each marked `archived`.
 
+## A session can be pinned
+
+`SessionMeta::pinned` says a session was pinned, and where it is in the pinned
+order: a pin made earlier is lower, and a pin keeps its place until it is taken
+off. `SessionMemory::set_pinned(id, bool)` pins it or takes the pin off
+(`MemoryError::NotFound` for an id with no transcript), and
+`SessionMemory::pinned_sessions()` lists the pinned sessions of every workspace
+in pin order, however long ago each was saved. The memory capability owns it as
+it owns the title and the archive mark. Decided on #539 (pin: yes); in the
+app's sidebar a pinned session moves to a Pinned section that names its
+workspace (`app.md` §7).
+
+- **Where it is kept.** The file backend writes `<id>.pinned` beside
+  `<id>.title`, with the same owner-only mode, holding the pin's place: one
+  more than the latest pin there is. Pinning a pinned session leaves the file
+  as it is. A save of the conversation rewrites the transcript alone, so the
+  pin survives every turn and a reload of the store; pinning leaves the
+  transcript's modified time alone, so it does not move the session in the
+  list. Unpinning removes the file. Deleting or pruning the session removes the
+  pin with it, a pin that a delete raced past is removed by the next prune, and
+  a pin with no transcript beside it, or one that holds no number, is never
+  read. The prune of the oldest sessions past the store's cap keeps a pinned
+  one.
+- **A pinned session is never archived.** Archiving takes the pin off, and
+  restoring does not put it back; pinning an archived session takes it out of
+  the archive. The listing reports `pinned: None` for an archived session.
+- **The words.** `agent::sessions::pin(memory, id, pinned)` says the outcome
+  in one set of words for every frontend: `Pinned <title>`, `Unpinned <title>`
+  (the id for a session with no title), `Session not found: <id>`, or
+  `Pin failed: <why>`. A session in use is pinned as any other: a pin disturbs
+  no turn. `pin_current` is the form for the session a frontend is in
+  (`present::PIN_NOTHING_SAVED`, "send a message first", before anything is
+  saved).
+- **Who sets it, who shows it.** The app's sidebar (a row's menu and the
+  strip's) and its palette pin and unpin; a pinned session moves to the
+  sidebar's Pinned section (`app.md` §7). `agent::sessions::pinned_first(memory, limit)` lists
+  the pinned first, in pin order, then the newest of the others: the TUI's
+  `/resume` sheet marks them `pinned`, and ACP's `session/list` and `/resume
+  list` keep them first. The terminal and an editor have no pin command yet.
+
 ## The agent is a pure appender of turn history
 
 - Only mutate the current turn's tail; never mutate the caller-supplied prefix.

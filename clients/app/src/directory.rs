@@ -174,6 +174,9 @@ pub struct Entry {
     /// Its last activity: the newer of when it was saved and when its agent
     /// last did something. What the rows are ordered by.
     pub at: DateTime<Utc>,
+    /// Its place in the pinned order, when it is pinned: what the Pinned
+    /// section orders its mirrors by. `None` for a session not saved yet.
+    pub pinned: Option<u64>,
 }
 
 /// Where each folder stands with git, by the folder as the sidebar lists it: a
@@ -273,6 +276,7 @@ pub fn entries(
                 state: open.state,
                 current: front == Some(open.slot),
                 at: open.active.unwrap_or(DateTime::<Utc>::MAX_UTC),
+                pinned: None,
             }
         });
     let listed = saved.iter().map(|row| {
@@ -299,6 +303,7 @@ pub fn entries(
             at: open
                 .and_then(|open| open.active)
                 .map_or(row.at, |active| active.max(row.at)),
+            pinned: row.pinned,
         }
     });
     let mut rows: Vec<Entry> = unsaved.chain(listed).collect();
@@ -310,11 +315,17 @@ pub fn entries(
 pub const SHOWN: usize = 6;
 
 /// What one workspace lists (`app.md` §7): its sessions in one list, the
-/// newest [`SHOWN`] of them unless the fold is open.
+/// newest [`SHOWN`] of them unless the fold is open. A pinned session is not
+/// in it: it is drawn in the Pinned section instead ([`pinned`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listing {
-    /// Every session of the workspace, newest activity first.
+    /// Every session of the workspace that is not pinned, newest activity
+    /// first.
     pub entries: Vec<Entry>,
+    /// Its pinned sessions, newest activity first: drawn in the Pinned
+    /// section, not here. The rail lists the open ones with the rest
+    /// ([`Self::by_activity`]).
+    pub pinned: Vec<Entry>,
     /// The fold is open: all of them are shown.
     pub all: bool,
 }
@@ -350,12 +361,29 @@ impl Listing {
             .iter()
             .any(|entry| entry.id.as_deref() == Some(id))
     }
+
+    /// Every session of the workspace, pinned or not, newest activity first:
+    /// what the rail lists the open ones of.
+    #[must_use]
+    pub fn by_activity(&self) -> Vec<Entry> {
+        let mut rows: Vec<Entry> = self.entries.iter().chain(&self.pinned).cloned().collect();
+        rows.sort_by_key(|entry| std::cmp::Reverse(entry.at));
+        rows
+    }
 }
 
-/// The listing of one workspace from its `entries`.
+/// The listing of one workspace from its `entries`: the pinned ones are set
+/// apart, since the Pinned section draws them.
 #[must_use]
 pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
-    Listing { entries, all }
+    let (pinned, entries) = entries
+        .into_iter()
+        .partition(|entry| entry.pinned.is_some());
+    Listing {
+        entries,
+        pinned,
+        all,
+    }
 }
 
 /// The Needs you section (`app.md` §7): across every workspace, a mirror of
@@ -386,6 +414,34 @@ pub fn needs_you<'a>(
         })
         .collect();
     rows.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.at));
+    rows
+}
+
+/// The Pinned section (`app.md` §7): across every workspace, the pinned rows
+/// in the order they were pinned (a tie by id), never by activity, so a pin
+/// keeps its place. A pinned session moves here: this is its one row (its
+/// workspace's list and the By time view leave it out), so it carries the
+/// `accent` bar when it is in front. Each is `(its workspace, the row)` with
+/// the workspace's name in the row's `workspace`, as Needs you's are.
+/// `groups` gives each workspace's place, name and every row.
+#[must_use]
+pub fn pinned<'a>(
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
+) -> Vec<(usize, Entry)> {
+    let mut rows: Vec<(usize, Entry)> = groups
+        .into_iter()
+        .flat_map(|(at, name, entries)| {
+            entries
+                .iter()
+                .filter(|entry| entry.pinned.is_some())
+                .map(move |entry| {
+                    let mut row = entry.clone();
+                    row.workspace = Some(name.to_string());
+                    (at, row)
+                })
+        })
+        .collect();
+    rows.sort_by(|(_, a), (_, b)| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
     rows
 }
 
@@ -442,7 +498,8 @@ impl Day {
 /// and one whose time is ahead of `now` (an open session not saved yet) is
 /// today's. `groups` gives each workspace's place, name and every row;
 /// `unfolded` the day groups whose fold is open. A tie keeps the order of the
-/// workspaces, then of their rows.
+/// workspaces, then of their rows. A pinned session is left out: the Pinned
+/// section above the day groups draws it.
 #[must_use]
 pub fn by_time<'a, S: std::hash::BuildHasher>(
     groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
@@ -453,14 +510,18 @@ pub fn by_time<'a, S: std::hash::BuildHasher>(
     let mut rows: Vec<(Age, usize, Entry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
-            entries.iter().map(move |entry| {
-                // Ahead of now counts as now (and spares the zone a moment it
-                // cannot name).
-                let then = entry.at.min(now);
-                let mut row = entry.clone();
-                row.workspace = Some(name.to_string());
-                (Age::of(then, now, zone), at, row)
-            })
+            // A pinned session is drawn in the Pinned section, not here.
+            entries
+                .iter()
+                .filter(|entry| entry.pinned.is_none())
+                .map(move |entry| {
+                    // Ahead of now counts as now (and spares the zone a moment it
+                    // cannot name).
+                    let then = entry.at.min(now);
+                    let mut row = entry.clone();
+                    row.workspace = Some(name.to_string());
+                    (Age::of(then, now, zone), at, row)
+                })
         })
         .collect();
     rows.sort_by_key(|(_, _, entry)| std::cmp::Reverse(entry.at));
@@ -695,6 +756,7 @@ mod tests {
             when: when.to_string(),
             age: Age::Today,
             at: at(saved),
+            pinned: None,
         }
     }
 
@@ -1147,6 +1209,7 @@ mod tests {
             when: when.to_string(),
             age,
             at: at(saved),
+            pinned: None,
         }
     }
 
@@ -1500,5 +1563,71 @@ mod tests {
             Some(0)
         );
         assert_eq!(position(&groups, here.path()), None);
+    }
+
+    fn pinned_row(id: &str, saved: &str, pin: Option<u64>) -> SessionRow {
+        SessionRow {
+            pinned: pin,
+            ..row(id, id, "", saved)
+        }
+    }
+
+    /// Pinned lists the pinned rows of every workspace in pin order, not by
+    /// activity, naming their workspace; the row in front keeps its bar
+    /// there, and the workspace's list and the By time view leave the pins
+    /// out (the rail still has the open ones).
+    #[test]
+    fn a_pinned_session_moves_to_pinned_in_pin_order() {
+        let lulu_rows = [
+            pinned_row("new", "2026-10-20T11:00:00Z", Some(3)),
+            pinned_row("plain", "2026-10-20T10:30:00Z", None),
+            pinned_row("old", "2026-10-01T10:00:00Z", Some(1)),
+        ];
+        let coco_rows = [pinned_row("mid", "2026-10-20T09:00:00Z", Some(2))];
+        let open = [Open {
+            slot: 0,
+            ..open(0, Some("new"), "new", State::Waiting)
+        }];
+        let lulu = super::entries(
+            Path::new("/w/lulu"),
+            &GitMap::new(),
+            &lulu_rows,
+            &open,
+            Some(0),
+        );
+        let coco = super::entries(
+            Path::new("/w/coco"),
+            &GitMap::new(),
+            &coco_rows,
+            &[],
+            Some(0),
+        );
+        let moved = pinned([(0, "lulu", lulu.as_slice()), (1, "coco", coco.as_slice())]);
+        let ids: Vec<(usize, &str)> = moved
+            .iter()
+            .map(|(at, entry)| (*at, entry.id.as_deref().unwrap()))
+            .collect();
+        assert_eq!(ids, [(0, "old"), (1, "mid"), (0, "new")]);
+        assert!(moved[2].1.current, "the session in front is marked here");
+        assert_eq!(moved[1].1.workspace.as_deref(), Some("coco"));
+        assert_eq!(moved[2].1.state, State::Waiting, "the row keeps its state");
+
+        let list = listing(lulu.clone(), false);
+        assert_eq!(titles(&list.entries), ["plain"], "the pins left the list");
+        assert_eq!(titles(&list.pinned), ["new", "old"]);
+        assert_eq!(titles(&list.by_activity()), ["new", "plain", "old"]);
+        assert!(!list.hides("old"));
+        let days = by_time(
+            [(0, "lulu", lulu.as_slice()), (1, "coco", coco.as_slice())],
+            &HashSet::new(),
+            at("2026-10-20T12:00:00Z"),
+            Zone::Utc,
+        );
+        let in_days: Vec<&str> = days
+            .iter()
+            .flat_map(|day| day.rows.iter().map(|(_, entry)| entry.title.as_str()))
+            .collect();
+        assert_eq!(in_days, ["plain"]);
+        assert!(pinned([(0, "lulu", &lulu[1..2])]).is_empty());
     }
 }

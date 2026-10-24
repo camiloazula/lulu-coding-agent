@@ -28,7 +28,7 @@ use super::sessions::{bridge_question, folder, folder_dir, rig, saved, session, 
 use super::theme::Part;
 
 /// The text of the element `id`: its accessible label.
-fn label_of(
+pub(crate) fn label_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -44,7 +44,7 @@ fn label_of(
 }
 
 /// A turn that ends: the answer, the figures, idle.
-fn finish_turn(rig: &Rig, cx: &mut HeadlessAppContext, at: usize, prompt: &str) {
+pub(crate) fn finish_turn(rig: &Rig, cx: &mut HeadlessAppContext, at: usize, prompt: &str) {
     rig.begin(cx, at, prompt);
     rig.play(
         cx,
@@ -195,7 +195,7 @@ pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow:
 /// capability lists them: forty-four, eleven of them in the last week and
 /// thirty-three older, so that the list shows six and folds thirty-eight.
 /// They are read by the app's own code from timestamps.
-fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
+pub(crate) fn design_rows() -> Vec<lulu_app::sessions::SessionRow> {
     let mut list: Vec<(String, String, String)> = [
         ("s-md", "Markdown in the app's own style", "now"),
         ("s-explain", "Explain capabilities/", "1m ago"),
@@ -252,7 +252,7 @@ const WORKTREE_AHEAD: &str = "ef56ab78";
 /// files changed, the coco one two commits not pushed, one worktree is clean
 /// and the other has two commits of its own. Every state of a row's git icon is
 /// on the board.
-fn board_git(shell: &mut Shell, lulu: &Path, coco: &Path) {
+pub(crate) fn board_git(shell: &mut Shell, lulu: &Path, coco: &Path) {
     let status = |branch: &str, changed: usize, ahead: usize| agent::worktree::Status {
         branch: Some(branch.to_string()),
         changed,
@@ -275,7 +275,7 @@ fn board_git(shell: &mut Shell, lulu: &Path, coco: &Path) {
 /// one in front) with the newest six and `▸ 38 more`, the second workspace's
 /// with its waiting session, and the window behind, so that no card is over
 /// the sidebar.
-fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
+pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = rig(cx, 1440., 0, true, None, |window, cx| {
         vec![
@@ -522,6 +522,7 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
             "Rename",
+            "Pin",
             "Reveal folder",
             "Copy session id",
             "Archive",
@@ -1136,18 +1137,18 @@ fn save_exchange(
 
 /// A window over real memory: the sessions saved in a store, two workspaces
 /// (a git worktree and a repository) with one scripted session open in each.
-struct Memory {
-    env: Env,
+pub(crate) struct Memory {
+    pub(crate) env: Env,
     /// Where the memory capability keeps the transcripts and the titles.
-    sessions: PathBuf,
-    code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
-    state: PathBuf,
-    worktree: PathBuf,
-    repository: PathBuf,
+    pub(crate) sessions: PathBuf,
+    pub(crate) code: Option<Arc<dyn agent::capabilities_core::CodeIntelligence>>,
+    pub(crate) state: PathBuf,
+    pub(crate) worktree: PathBuf,
+    pub(crate) repository: PathBuf,
     _store: tempfile::TempDir,
 }
 
-fn memory() -> Memory {
+pub(crate) fn memory() -> Memory {
     memory_with(0)
 }
 
@@ -1304,7 +1305,7 @@ pub(crate) fn arranging_and_searching(mut cx: HeadlessAppContext, out: &Path, da
 }
 
 /// The titles of the sidebar's rows, in order.
-fn titles(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<String> {
+pub(crate) fn titles(cx: &mut HeadlessAppContext, rig: &Rig, count: usize) -> Vec<String> {
     (0..count).map(|at| rig.row(cx, at).0).collect()
 }
 
@@ -1458,7 +1459,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
 }
 
 /// Wait until `path` holds a window state that `ready` accepts, and read it.
-fn wait_for_state(
+pub(crate) fn wait_for_state(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     path: &Path,
@@ -1542,7 +1543,7 @@ fn asked(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<(String, String)> {
 }
 
 /// A window over real memory at `width`, with the rows' keys at hand.
-fn real_rig_at(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Rig {
+pub(crate) fn real_rig_at(cx: &mut HeadlessAppContext, memory: &Memory, width: f32) -> Rig {
     let rig = open_real_rig(cx, memory, width);
     wait_for(cx, rig.handle, "the lists", |cx| {
         cx.update(|cx| {
@@ -1605,7 +1606,7 @@ fn tab_to_row(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, downs: us
 }
 
 /// The right and top edges of the element `id`.
-fn bounds_of(
+pub(crate) fn bounds_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -1675,6 +1676,7 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
             "Rename",
+            "Pin",
             "Reveal folder",
             "Copy session id",
             "Archive",
@@ -1765,7 +1767,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    click(&mut cx, handle, ("menu-item", 4_usize));
+    click(&mut cx, handle, ("menu-item", 5_usize));
     assert_eq!(
         asked(&mut cx, &rig),
         Some((
@@ -2655,6 +2657,7 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
             "Rename",
+            "Pin",
             "Reveal folder",
             "Copy session id",
             "Archive",
@@ -2771,7 +2774,7 @@ fn archive_through_the_sdk(
 }
 
 /// The notices the session `at` shows.
-fn notices_of(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
+pub(crate) fn notices_of(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
     cx.update(|cx| rig.sessions[at].read(cx).notices.clone())
 }
 
@@ -2787,7 +2790,7 @@ fn shown_notices(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
 }
 
 /// A right click on the element `id`, which opens its menu.
-fn right_click(
+pub(crate) fn right_click(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -2998,13 +3001,14 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
         cx.update(|cx| rig.shell.read(cx).menu_words()),
         [
             "Rename",
+            "Pin",
             "Reveal folder",
             "Copy session id",
             "Archive",
             "Delete…"
         ]
     );
-    click(&mut cx, handle, ("menu-item", 3_usize));
+    click(&mut cx, handle, ("menu-item", 4_usize));
     assert_eq!(asked(&mut cx, &rig), None, "Archive asks nothing");
     // Gone from the column at once, before the lists are read again.
     assert!(

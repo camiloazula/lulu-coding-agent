@@ -344,6 +344,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         turns: 3,
         title: Some("Turns end early".to_string()),
         archived: false,
+        pinned: None,
     };
     let report = agent::StatusReport {
         workspace: vec![agent::StatusRow::new("git", "main")],

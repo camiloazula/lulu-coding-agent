@@ -47,7 +47,9 @@ use agent::commands::Builtin;
 use agent::worktree::Status;
 
 use super::keycap::keycap;
-use super::shell::{archived_key, Hit, Shell, BACK, NEW_BUTTON, VIEW_MENU};
+use super::shell::{
+    archived_key, mirror_key, Hit, Mirror, Shell, BACK, NEW_BUTTON, PINNED_HEADER, VIEW_MENU,
+};
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::glint;
 use crate::icons::{self, Chrome, Glyph};
@@ -352,11 +354,17 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
             let place = Place {
                 group: *at,
                 number,
-                mirror: true,
+                mirror: Some(Mirror::NeedsYou),
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
         out.push(gap(sidebar.groups.len()).into_any_element());
+    }
+    if !sidebar.pinned.is_empty() {
+        let first = out.is_empty();
+        out.extend(pinned_section(&sidebar.pinned, first, shell, window, t, cx));
+        out.push(gap(sidebar.groups.len() + 1).into_any_element());
     }
     let mut number = 0_usize;
     for (at, listing) in &sidebar.groups {
@@ -373,7 +381,8 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
             let place = Place {
                 group: at,
                 number,
-                mirror: false,
+                mirror: None,
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -408,6 +417,137 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
                 .child("NEEDS YOU"),
         )
         .child(count_pill(count, t))
+}
+
+/// The Pinned section (`app.md` §7): its heading, then, unless it is
+/// collapsed, each pinned session's row in pin order. A pinned session moves
+/// here from its workspace, so this is its own row: it names its workspace,
+/// as a row of Needs you does, and carries the `accent` bar when it is in
+/// front.
+fn pinned_section(
+    rows: &[(usize, Entry)],
+    first: bool,
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let collapsed = shell.pinned_collapsed();
+    let heading = pinned_heading(rows.len(), collapsed, first, shell, window, t, cx);
+    let mut out = vec![heading.into_any_element()];
+    if collapsed {
+        return out;
+    }
+    for (number, (at, entry)) in rows.iter().enumerate() {
+        let place = Place {
+            group: *at,
+            number,
+            mirror: None,
+            pinned: true,
+        };
+        out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
+    }
+    out
+}
+
+/// The heading of the Pinned section: a pin, `PINNED` in `hint` as every
+/// heading and, while it is collapsed, how many sessions it holds in `hint`
+/// at its right. A click on it, or `⏎`, space, `←` and `→` with the keyboard
+/// on it, collapses the section to it or opens it, as a workspace's header
+/// does; it has no menu. `first` is the topmost thing in the column.
+fn pinned_heading(
+    count: usize,
+    collapsed: bool,
+    first: bool,
+    shell: &Shell,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let handle = shell.row_handle(PINNED_HEADER).cloned();
+    let raised = t.raised;
+    let focused = handle
+        .as_ref()
+        .is_some_and(|handle| handle.is_focused(window));
+    h_flex()
+        .id("pinned")
+        .test_support()
+        .aria_label("PINNED")
+        .aria_value(if collapsed { "collapsed" } else { "open" })
+        .cursor_pointer()
+        .rounded(px(4.))
+        .when(focused, |heading| heading.bg(raised))
+        .hover(move |heading| heading.bg(raised))
+        .when_some(handle, |heading, handle| {
+            heading
+                .track_focus(&handle)
+                .tab_stop(true)
+                .on_key_down(cx.listener(move |shell, event: &KeyDownEvent, window, cx| {
+                    let stroke = &event.keystroke;
+                    let plain = !stroke.modifiers.modified();
+                    match (stroke.key.as_str(), plain) {
+                        ("up", true) => shell.move_row_focus(PINNED_HEADER, -1, window, cx),
+                        ("down", true) => shell.move_row_focus(PINNED_HEADER, 1, window, cx),
+                        ("tab", _) => {
+                            let by = if stroke.modifiers.shift { -1 } else { 1 };
+                            shell.move_row_focus(PINNED_HEADER, by, window, cx);
+                        }
+                        ("escape", true) => shell.escape_rows(cx),
+                        ("left", true) => shell.set_pinned_collapsed(true, cx),
+                        ("right", true) => shell.set_pinned_collapsed(false, cx),
+                        _ => return,
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
+        })
+        .gap(px(8.))
+        .items_center()
+        .pl(px(11.))
+        .pr(px(8.))
+        // As a workspace's header: the gap after the section above is the
+        // space between.
+        .pt(px(if first { 12. } else { 0. }))
+        .pb(px(4.))
+        .child(
+            div()
+                .id("pinned-icon")
+                .test_support()
+                .flex_none()
+                .child(Chrome::Pin.painted(t.hint)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.hint)
+                .child("PINNED"),
+        )
+        // The heading is a workspace header's height: 24 px, the `+`'s.
+        .child(
+            div()
+                .id("pinned-count")
+                .test_support()
+                .flex_none()
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .text_size(px(11.))
+                .text_color(t.hint)
+                .when(collapsed, |count_box| {
+                    count_box
+                        .aria_label(SharedString::from(format!("{count} pinned")))
+                        .child(SharedString::from(count.to_string()))
+                }),
+        )
+        .on_click(cx.listener(move |shell, event: &ClickEvent, _, cx| {
+            let keys = event.modifiers();
+            if !event.is_right_click() && !keys.platform && !keys.shift {
+                shell.toggle_pinned_collapse(cx);
+            }
+        }))
 }
 
 /// How many rows Needs you has, in a small `accent_soft` pill.
@@ -730,10 +870,15 @@ fn time_view(
             let place = Place {
                 group: *at,
                 number,
-                mirror: true,
+                mirror: Some(Mirror::NeedsYou),
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
         }
+    }
+    if !sidebar.pinned.is_empty() {
+        let first = out.is_empty();
+        out.extend(pinned_section(&sidebar.pinned, first, shell, window, t, cx));
     }
     let mut number = 0_usize;
     for (at, day) in sidebar.days.iter().enumerate() {
@@ -742,7 +887,8 @@ fn time_view(
             let place = Place {
                 group: *group,
                 number,
-                mirror: false,
+                mirror: None,
+                pinned: false,
             };
             out.push(session(place, entry.clone(), shell, window, t, cx).into_any_element());
             number += 1;
@@ -1079,13 +1225,16 @@ fn tooltip(words: &str) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView +
 }
 
 /// Where a row is drawn: its workspace, its number (a workspace row's is its
-/// place in the sidebar, which ids and `⌘1…9` count by; a Needs you row's is
-/// its place in that section) and whether it is Needs you's mirror of the row.
+/// place in the sidebar, which ids and `⌘1…9` count by; a mirror's is its
+/// place in its section) and the section whose mirror of the row it is, if
+/// any (Needs you, Pinned).
 #[derive(Clone, Copy)]
 struct Place {
     group: usize,
     number: usize,
-    mirror: bool,
+    mirror: Option<Mirror>,
+    /// The row is in Pinned: a pinned session's own row.
+    pinned: bool,
 }
 
 /// The ids a row's parts are drawn under, by number: a mirrored row has names
@@ -1120,6 +1269,15 @@ const MIRROR: Ids = Ids {
     more: "needs-more",
 };
 
+const PINNED: Ids = Ids {
+    row: "pinned-session",
+    title: "pinned-title",
+    state: "pinned-state",
+    workspace: "pinned-workspace",
+    actions: "pinned-actions",
+    more: "pinned-more",
+};
+
 const ARCHIVED: Ids = Ids {
     row: "archived-session",
     title: "archived-title",
@@ -1131,30 +1289,26 @@ const ARCHIVED: Ids = Ids {
 
 impl Place {
     const fn ids(self) -> &'static Ids {
-        if self.mirror {
-            &MIRROR
-        } else {
-            &PLAIN
+        match (self.mirror, self.pinned) {
+            (Some(Mirror::NeedsYou), _) => &MIRROR,
+            (None, true) => &PINNED,
+            (None, false) => &PLAIN,
         }
     }
 
     /// The id of the row's slot while it holds the git icon: the state's id
     /// says a state's icon, or nothing.
     const fn git_id(self) -> &'static str {
-        if self.mirror {
-            "needs-git"
-        } else {
-            "session-git"
+        match (self.mirror, self.pinned) {
+            (Some(Mirror::NeedsYou), _) => "needs-git",
+            (None, true) => "pinned-git",
+            (None, false) => "session-git",
         }
     }
 
     /// The key the row's handle, bounds and hover are kept under.
     fn key(self, entry: &Entry) -> String {
-        if self.mirror {
-            super::shell::needs_key(entry)
-        } else {
-            super::shell::row_key(entry)
-        }
+        mirror_key(self.mirror, entry)
     }
 }
 
@@ -1226,6 +1380,7 @@ fn session(
         group,
         number,
         mirror,
+        ..
     } = place;
     let ids = place.ids();
     let (slot, id) = (entry.slot, entry.id.clone());
@@ -1233,7 +1388,7 @@ fn session(
     let accent_soft = t.accent_soft;
     let key = place.key(&entry);
     let click_key = key.clone();
-    let renaming = !mirror
+    let renaming = mirror.is_none()
         && shell
             .renaming()
             .is_some_and(|renaming| id.as_deref() == Some(renaming.id()) && !renaming.in_strip());
@@ -1325,7 +1480,7 @@ fn session(
                             // `esc` clears a selection first.
                             ("escape", _, true) => shell.escape_rows(cx),
                             // `⏎` and space open it: the click GPUI makes of them.
-                            ("f2", _, true) if !mirror => {
+                            ("f2", _, true) if mirror.is_none() => {
                                 if let Some(id) = id {
                                     shell.rename_session(id, window, cx);
                                 }
@@ -1466,6 +1621,7 @@ fn actions(
         group,
         number,
         mirror,
+        ..
     } = place;
     let ids = place.ids();
     let menu_entry = entry.clone();
@@ -1651,8 +1807,10 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
     for (at, listing) in sidebar.groups {
         let group = &shell.groups()[at];
         body.push(rail_group(at, group, t).into_any_element());
+        // A pinned session is listed with its workspace here: the rail has no
+        // Pinned section.
         for entry in listing
-            .entries
+            .by_activity()
             .into_iter()
             .filter(|entry| entry.slot.is_some())
         {

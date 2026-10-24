@@ -1,7 +1,8 @@
-//! Deleting and archiving a saved session, decided once for every frontend
-//! that lists them (the TUI's sheet, `/resume delete` and `/archive`, the
-//! app's sidebar): the refusal while a turn of the session runs, the call to
-//! the memory capability, and the words of every outcome. A frontend keeps
+//! Deleting, archiving and pinning a saved session, decided once for every
+//! frontend that lists them (the TUI's sheet, `/resume delete` and `/archive`,
+//! the app's sidebar): the refusal while a turn of the session runs, the call
+//! to the memory capability, and the words of every outcome. A list puts the
+//! pinned sessions first through [`pinned_first`]. A frontend keeps
 //! what only it can know (is a turn of it running, which window to say it in)
 //! and what follows (the TUI's new conversation, the app's closed agent).
 //!
@@ -23,6 +24,10 @@ pub enum Outcome {
     Archived(String),
     /// The session is back in the lists.
     Restored(String),
+    /// The session is pinned: the lists put it first, in pin order.
+    Pinned(String),
+    /// The session's pin is off: it is listed by its activity alone.
+    Unpinned(String),
     /// Nothing was done, and nothing is wrong: a turn of it runs, or there was
     /// no such session.
     Said(String),
@@ -38,6 +43,8 @@ impl Outcome {
             Self::Deleted(words)
             | Self::Archived(words)
             | Self::Restored(words)
+            | Self::Pinned(words)
+            | Self::Unpinned(words)
             | Self::Said(words)
             | Self::Failed(words) => words,
         }
@@ -116,6 +123,45 @@ pub async fn archive_current(
     }
 }
 
+/// Pin the saved session `id` (`pinned`) or take its pin off. A pin disturbs
+/// nothing a turn does, so a session in use is pinned as any other; a pinned
+/// session is never archived (the memory capability takes an archived one
+/// out of the archive to pin it). The words name the session by its title
+/// (its id when it has none), as [`archive`]'s do.
+pub async fn pin(memory: &dyn SessionMemory, id: &str, pinned: bool) -> Outcome {
+    let Some(meta) = memory.session_meta(id).await else {
+        return Outcome::Said(present::session_not_found(id));
+    };
+    match memory.set_pinned(id, pinned).await {
+        Ok(()) => {
+            let title = meta
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or(id);
+            if pinned {
+                Outcome::Pinned(present::session_pinned(title))
+            } else {
+                Outcome::Unpinned(present::session_unpinned(title))
+            }
+        }
+        Err(MemoryError::NotFound(_)) => Outcome::Said(present::session_not_found(id)),
+        Err(error) => Outcome::Failed(present::session_pin_failed(pinned, &error.to_string())),
+    }
+}
+
+/// Pin the session a frontend is in, or take its pin off. `id` is the session
+/// it is talking to, `None` before its first message is reserved; a session
+/// not saved yet has nothing to pin, and the outcome says to send a message
+/// first.
+pub async fn pin_current(memory: &dyn SessionMemory, id: Option<&str>, pinned: bool) -> Outcome {
+    match id {
+        Some(id) if memory.session_meta(id).await.is_some() => pin(memory, id, pinned).await,
+        _ => Outcome::Said(present::PIN_NOTHING_SAVED.to_string()),
+    }
+}
+
 /// Take the session `id` back when it is archived, as opening one does; `None`
 /// when it is not (or is not saved), so nothing is said.
 pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option<Outcome> {
@@ -151,6 +197,19 @@ pub async fn listed(memory: &dyn SessionMemory, limit: usize, archived: bool) ->
         }
         window = window.saturating_mul(2);
     }
+}
+
+/// The saved sessions a list shows with the pinned ones first: every pinned
+/// session in pin order, however long ago it was used, then the newest of the
+/// others, the list `limit` long (longer only when more than `limit` are
+/// pinned). What the TUI's `/resume` sheet and ACP's `session/list` show.
+pub async fn pinned_first(memory: &dyn SessionMemory, limit: usize) -> Vec<SessionMeta> {
+    let mut sessions = memory.pinned_sessions().await;
+    let pins = sessions.len();
+    let rest = listed(memory, limit, false).await;
+    sessions.extend(rest.into_iter().filter(|meta| meta.pinned.is_none()));
+    sessions.truncate(limit.max(pins));
+    sessions
 }
 
 #[cfg(test)]
@@ -331,5 +390,84 @@ mod tests {
         assert_eq!(ids_of(listed(&memory, 3, true).await).len(), 3);
         assert_eq!(listed(&memory, 10, true).await.len(), 4);
         assert_eq!(listed(&memory, 10, false).await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_session_is_pinned_and_unpinned_by_title_in_use_or_not() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let id = saved(&memory, "fix the bridge").await;
+
+        let pinned = pin(&memory, &id, true).await;
+        assert_eq!(pinned, Outcome::Pinned("Pinned fix the bridge".into()));
+        assert_eq!(pinned.words(), "Pinned fix the bridge");
+        assert!(memory.session_meta(&id).await.unwrap().pinned.is_some());
+
+        memory.set_title(&id, "Bridge rewrite").await.unwrap();
+        let off = pin(&memory, &id, false).await;
+        assert_eq!(off, Outcome::Unpinned("Unpinned Bridge rewrite".into()));
+        assert_eq!(memory.session_meta(&id).await.unwrap().pinned, None);
+
+        assert_eq!(
+            pin(&memory, "never-saved", true).await,
+            Outcome::Said("Session not found: never-saved".into())
+        );
+        assert_eq!(
+            present::session_pin_failed(false, "disk full"),
+            "Unpin failed: disk full"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_current_session_is_pinned_once_something_is_saved_and_before_that_says_so() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let nothing = Outcome::Said(present::PIN_NOTHING_SAVED.to_string());
+        assert_eq!(pin_current(&memory, None, true).await, nothing);
+        let reserved = memory.reserve_session_id(Path::new("/w")).await.unwrap();
+        assert_eq!(pin_current(&memory, Some(&reserved), true).await, nothing);
+        let id = saved(&memory, "fix the bridge").await;
+        assert_eq!(
+            pin_current(&memory, Some(&id), true).await,
+            Outcome::Pinned("Pinned fix the bridge".into())
+        );
+    }
+
+    /// The pinned come first in pin order, however old, and are not listed
+    /// twice; the archived stay out, and the list keeps its length.
+    #[tokio::test]
+    async fn a_list_puts_the_pinned_first_in_pin_order() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = FileMemory::at(home.path().to_path_buf());
+        let mut ids = Vec::new();
+        for n in 0..5 {
+            ids.push(saved(&memory, &format!("session {n}")).await);
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        }
+        pin(&memory, &ids[3], true).await;
+        pin(&memory, &ids[0], true).await;
+        archive(&memory, &ids[4], true, false).await;
+
+        let ids_of = |sessions: Vec<SessionMeta>| -> Vec<String> {
+            sessions.into_iter().map(|meta| meta.id).collect()
+        };
+        assert_eq!(
+            ids_of(pinned_first(&memory, 10).await),
+            [
+                ids[3].clone(),
+                ids[0].clone(),
+                ids[2].clone(),
+                ids[1].clone()
+            ]
+        );
+        assert_eq!(
+            ids_of(pinned_first(&memory, 3).await),
+            [ids[3].clone(), ids[0].clone(), ids[2].clone()]
+        );
+        assert_eq!(
+            ids_of(pinned_first(&memory, 1).await),
+            [ids[3].clone(), ids[0].clone()],
+            "every pin is listed"
+        );
     }
 }

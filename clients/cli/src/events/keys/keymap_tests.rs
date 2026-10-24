@@ -581,6 +581,7 @@ fn session(id: &str) -> agent::capabilities_core::SessionMeta {
         turns: 1,
         title: None,
         archived: false,
+        pinned: None,
     }
 }
 

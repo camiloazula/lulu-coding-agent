@@ -38,6 +38,11 @@ pub struct SessionMeta {
     /// A listing reports it and does not filter on it: each frontend leaves
     /// archived sessions out of the list it shows, or shows them alone.
     pub archived: bool,
+    /// Where the session is in the pinned order
+    /// ([`SessionMemory::set_pinned`]): a pin made earlier is lower, and a
+    /// pin keeps its place until it is taken off. `None` when it is not
+    /// pinned; an archived session never is.
+    pub pinned: Option<u64>,
 }
 
 /// The most characters a session's title keeps; more is cut and marked with
@@ -347,6 +352,30 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// [`MemoryError::NotFound`] when no transcript is saved under the id.
     async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), MemoryError>;
 
+    /// Pin the saved session `session_id` (`pinned`) or take the pin off:
+    /// [`SessionMeta::pinned`] says so from then on, across saves and reloads.
+    /// A new pin goes after every pin there is; pinning a pinned session
+    /// leaves it where it is. A pinned session is never archived: archiving
+    /// takes its pin off ([`Self::set_archived`]) and pinning an archived one
+    /// takes it out of the archive. Pinning moves nothing in the list (when
+    /// it was last saved). [`MemoryError::NotFound`] when no transcript is
+    /// saved under the id.
+    async fn set_pinned(&self, session_id: &str, pinned: bool) -> Result<(), MemoryError>;
+
+    /// The pinned sessions of every workspace, in the order they were pinned
+    /// (a tie by id), however long ago each was last saved. The default reads
+    /// the whole list; a backend that keeps the pins apart overrides it.
+    async fn pinned_sessions(&self) -> Vec<SessionMeta> {
+        let mut pinned: Vec<SessionMeta> = self
+            .list_sessions(usize::MAX)
+            .await
+            .into_iter()
+            .filter(|meta| meta.pinned.is_some())
+            .collect();
+        pinned.sort_by(|a, b| (a.pinned, &a.id).cmp(&(b.pinned, &b.id)));
+        pinned
+    }
+
     /// The durable transcript saved under `session_id`.
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError>;
 
@@ -590,6 +619,10 @@ hands",
             Err(MemoryError::Backend("lists only".into()))
         }
 
+        async fn set_pinned(&self, _session_id: &str, _pinned: bool) -> Result<(), MemoryError> {
+            Err(MemoryError::Backend("lists only".into()))
+        }
+
         async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
             Err(MemoryError::NotFound(session_id.into()))
         }
@@ -612,6 +645,7 @@ hands",
             turns: 1,
             title: None,
             archived: false,
+            pinned: None,
         }
     }
 
@@ -623,5 +657,26 @@ hands",
             Some(meta("older", "/a"))
         );
         assert_eq!(memory.session_meta("gone").await, None);
+    }
+
+    #[tokio::test]
+    async fn pinned_sessions_default_to_the_listed_pins_in_pin_order() {
+        let pin = |id: &str, at: Option<u64>| SessionMeta {
+            pinned: at,
+            ..meta(id, "/a")
+        };
+        let memory = Listed(vec![
+            pin("newest", Some(3)),
+            pin("plain", None),
+            pin("b", Some(1)),
+            pin("a", Some(1)),
+        ]);
+        let ids: Vec<String> = memory
+            .pinned_sessions()
+            .await
+            .into_iter()
+            .map(|meta| meta.id)
+            .collect();
+        assert_eq!(ids, ["a", "b", "newest"]);
     }
 }

@@ -148,10 +148,10 @@ pub(crate) fn copy(app: &mut App) {
 }
 
 /// `/resume` (§10; `/session` and `/sessions` are its aliases): the
-/// sessions sheet, archived sessions left out; `/resume --archived` lists
-/// those alone, and loading one restores it. `/resume <id>` loads that
-/// session. The old sub-commands (`list`, `load <id>`, `delete <id>`) still
-/// work.
+/// sessions sheet, the pinned ones first and archived sessions left out;
+/// `/resume --archived` lists those alone, and loading one restores it.
+/// `/resume <id>` loads that session. The old sub-commands (`list`,
+/// `load <id>`, `delete <id>`) still work.
 pub(crate) async fn resume(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -164,7 +164,7 @@ pub(crate) async fn resume(
             // fast (file metadata only) so we block the slash command
             // briefly rather than splitting load + render.
             let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
-            let list = agent::sessions::listed(memory.as_ref(), limit, false).await;
+            let list = agent::sessions::pinned_first(memory.as_ref(), limit).await;
             app.panel = ActivePanel::Session(panels::SessionsSheet::new(list));
         }
         plan::Resume::PickArchived { limit } => {

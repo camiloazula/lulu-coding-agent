@@ -10,7 +10,9 @@
 //! (`docs/design/sessions.md`). Close stops the agent of an open session and
 //! leaves it saved; it is not delete. Archive puts a session away through
 //! `agent::sessions::archive` (`archiving.rs`), and the same menu code serves
-//! the Archived view's rows (Restore) and the view menu at the search. On a
+//! the Archived view's rows (Restore) and the view menu at the search. Pin and
+//! Unpin are the memory capability's pin through `agent::sessions::pin`
+//! (`pinning.rs`). On a
 //! row that is one of several selected (`selecting.rs`) the menu is the
 //! selection's: the same sheet, whose items name how many sessions they act on.
 
@@ -59,6 +61,10 @@ const EDGE: f32 = 8.;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::views) enum Item {
     Rename,
+    /// Pin the session: the Pinned section lists it, in pin order.
+    Pin,
+    /// Take the session's pin off.
+    Unpin,
     Reveal,
     CopyId,
     /// Put the session away: out of the lists, kept and searchable.
@@ -98,6 +104,8 @@ impl Item {
     pub(in crate::views) const fn words(self) -> &'static str {
         match self {
             Self::Rename => "Rename",
+            Self::Pin => "Pin",
+            Self::Unpin => "Unpin",
             Self::Reveal => "Reveal folder",
             Self::CopyId => "Copy session id",
             Self::Archive => "Archive",
@@ -151,6 +159,8 @@ impl Item {
     const fn chrome(self) -> Chrome {
         match self {
             Self::Rename => Chrome::Edit,
+            Self::Pin => Chrome::Pin,
+            Self::Unpin => Chrome::Unpin,
             Self::Reveal => Chrome::Folder,
             Self::CopyId => Chrome::Copy,
             Self::Archive | Self::ArchiveAll | Self::ViewArchived | Self::ArchiveSelected => {
@@ -201,9 +211,11 @@ pub(in crate::views) struct Target {
     archived: bool,
     /// The target is the view menu at the search field.
     view: bool,
-    /// The row is Needs you's mirror of a session: its title is edited in the
-    /// row of its workspace, so the menu offers no Rename.
-    mirror: bool,
+    /// The row is a mirror of a session (in Needs you): its title is edited
+    /// in the session's own row, so the menu offers no Rename.
+    mirror: Option<Mirror>,
+    /// The session is pinned: the menu offers Unpin, not Pin.
+    pinned: bool,
     /// The row is one of two or more selected: the menu is the selection's.
     selection: Option<Picked>,
     /// The id it is saved under; none until its first message is saved.
@@ -217,7 +229,7 @@ pub(in crate::views) struct Target {
 pub(in crate::views) struct Menu {
     target: Target,
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
-    /// the menu is for, when it is drawn twice (Needs you).
+    /// the menu is for, when it is drawn more than once (Needs you, Pinned).
     key: String,
     /// Where its top-left corner is, in the window.
     at: Point<Pixels>,
@@ -270,22 +282,41 @@ pub(in crate::views) fn row_key(entry: &Entry) -> String {
         .unwrap_or_else(|| format!("open-{}", entry.slot.unwrap_or_default()))
 }
 
-/// The key the row of a session in the Needs you section is kept under: the
-/// session's other row, in its workspace, keeps [`row_key`].
-pub(in crate::views) fn needs_key(entry: &Entry) -> String {
-    format!("needs-{}", row_key(entry))
+/// A section over the workspaces whose rows mirror theirs (`app.md` §7): each
+/// of its rows is a session that is also drawn where it lives (its workspace,
+/// or Pinned). Pinned is not one: a pinned session moves there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::views) enum Mirror {
+    /// What waits on you, newest activity first.
+    NeedsYou,
 }
+
+/// The key the row of a session in a mirroring section is kept under: the
+/// session's own row (in its workspace, or in Pinned) keeps [`row_key`], so a
+/// session shown in Needs you too has two.
+pub(in crate::views) fn mirror_key(mirror: Option<Mirror>, entry: &Entry) -> String {
+    match mirror {
+        None => row_key(entry),
+        Some(Mirror::NeedsYou) => format!("needs-{}", row_key(entry)),
+    }
+}
+
+/// The key the Pinned section's heading is kept under: a stop of the
+/// keyboard, as a workspace's header is.
+pub(in crate::views) const PINNED_HEADER: &str = "pinned-heading";
 
 /// A session's row as the sidebar draws it (see [`Shell::drawn_rows`]).
 #[derive(Debug, Clone)]
 pub(in crate::views) struct Drawn {
-    /// The key its handle is kept under: [`row_key`], or [`needs_key`] for
-    /// Needs you's mirror.
+    /// The key its handle is kept under ([`mirror_key`]).
     pub key: String,
     /// The workspace that lists the session.
     pub group: usize,
-    /// The row is Needs you's mirror of a session its workspace draws too.
-    pub mirror: bool,
+    /// The section whose mirror of a session the row is, when it is one: its
+    /// own row is drawn too.
+    pub mirror: Option<Mirror>,
+    /// The row is in the Pinned section: the pinned session's own row.
+    pub pinned: bool,
     pub entry: Entry,
 }
 
@@ -353,10 +384,15 @@ fn items(target: &Target) -> Vec<Item> {
     }
     let mut out = Vec::new();
     if target.id.is_some() {
+        let pin = if target.pinned {
+            Item::Unpin
+        } else {
+            Item::Pin
+        };
         out.extend(
-            [Item::Rename, Item::Reveal, Item::CopyId, Item::Archive]
+            [Item::Rename, pin, Item::Reveal, Item::CopyId, Item::Archive]
                 .into_iter()
-                .filter(|item| !(target.mirror && *item == Item::Rename)),
+                .filter(|item| !(target.mirror.is_some() && *item == Item::Rename)),
         );
     } else {
         out.push(Item::Reveal);
@@ -378,7 +414,8 @@ impl Shell {
 
     /// The session rows `sidebar` draws, in the order it draws them, with
     /// what hides a row taken out: Needs you's mirrors first (a collapsed
-    /// workspace still has its waiting rows there), then each workspace's
+    /// workspace still has its waiting rows there), then the pinned sessions'
+    /// rows unless Pinned is collapsed, then each workspace's
     /// rows, or each day group's in the By time view, but none of a collapsed
     /// workspace or of what a list's fold hides. The rail lists the open
     /// sessions alone, whatever is collapsed, and no mirror. The one place
@@ -386,46 +423,51 @@ impl Shell {
     /// selection all derive from it. The Archived view's rows are
     /// [`Shell::archived_view`]'s.
     pub(in crate::views) fn drawn_rows(&self, sidebar: &Sidebar) -> Vec<Drawn> {
-        let drawn = |group: usize, entry: &Entry, mirror: bool| Drawn {
-            key: if mirror {
-                needs_key(entry)
-            } else {
-                row_key(entry)
-            },
+        let drawn = |group: usize, entry: &Entry, mirror: Option<Mirror>| Drawn {
+            key: mirror_key(mirror, entry),
             group,
             mirror,
+            pinned: false,
             entry: entry.clone(),
         };
         if self.compact && !self.sidebar_hidden {
+            // The rail: each workspace's open sessions, the pinned among them.
             return sidebar
                 .groups
                 .iter()
                 .flat_map(|(at, listing)| {
                     listing
-                        .entries
-                        .iter()
+                        .by_activity()
+                        .into_iter()
                         .filter(|entry| entry.slot.is_some())
-                        .map(|entry| drawn(*at, entry, false))
+                        .map(|entry| drawn(*at, &entry, None))
+                        .collect::<Vec<_>>()
                 })
                 .collect();
         }
         let mut rows: Vec<Drawn> = sidebar
             .needs
             .iter()
-            .map(|(at, entry)| drawn(*at, entry, true))
+            .map(|(at, entry)| drawn(*at, entry, Some(Mirror::NeedsYou)))
             .collect();
+        if !self.pinned_collapsed {
+            rows.extend(sidebar.pinned.iter().map(|(at, entry)| Drawn {
+                pinned: true,
+                ..drawn(*at, entry, None)
+            }));
+        }
         if self.time_shown() {
             for day in &sidebar.days {
                 rows.extend(
                     day.shown()
                         .iter()
-                        .map(|(at, entry)| drawn(*at, entry, false)),
+                        .map(|(at, entry)| drawn(*at, entry, None)),
                 );
             }
         } else {
             for (at, listing) in &sidebar.groups {
                 if !self.groups[*at].collapsed {
-                    rows.extend(listing.shown().iter().map(|entry| drawn(*at, entry, false)));
+                    rows.extend(listing.shown().iter().map(|entry| drawn(*at, entry, None)));
                 }
             }
         }
@@ -473,7 +515,8 @@ impl Shell {
             strip: false,
             archived: false,
             view: false,
-            mirror: false,
+            mirror: None,
+            pinned: entry.pinned.is_some(),
             selection: None,
             id: entry.id.clone(),
             key: entry
@@ -510,7 +553,8 @@ impl Shell {
             strip: false,
             archived: false,
             view: true,
-            mirror: false,
+            mirror: None,
+            pinned: false,
             selection: None,
             id: None,
             key: None,
@@ -534,7 +578,8 @@ impl Shell {
             strip: false,
             archived: true,
             view: false,
-            mirror: false,
+            mirror: None,
+            pinned: false,
             selection: None,
             id: Some(row.id.clone()),
             key: None,
@@ -585,7 +630,8 @@ impl Shell {
             strip: false,
             archived: false,
             view: false,
-            mirror: false,
+            mirror: None,
+            pinned: false,
             selection: None,
             id: None,
             key: None,
@@ -594,15 +640,15 @@ impl Shell {
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
-    /// Open the menu of `entry`: of its row in Needs you when `mirror`, else of
-    /// its row in its workspace. At the pointer when `pointer` is given (a
+    /// Open the menu of `entry`: of its row in the section `mirror` names, else
+    /// of its row in its workspace. At the pointer when `pointer` is given (a
     /// right click), else hung from the row's `…` button, its right edge on the
     /// button's (it covers the row's meta, which the button replaced).
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
         entry: &Entry,
-        mirror: bool,
+        mirror: Option<Mirror>,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -610,11 +656,7 @@ impl Shell {
         let mut target = self.target_of(group, entry);
         target.mirror = mirror;
         target.selection = self.picked_for(entry.id.as_deref(), cx);
-        let key = if mirror {
-            needs_key(entry)
-        } else {
-            row_key(entry)
-        };
+        let key = mirror_key(mirror, entry);
         self.show_menu(target, key, pointer, window, cx);
     }
 
@@ -689,7 +731,7 @@ impl Shell {
     pub fn open_menu_of(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let found = self.find_entry(cx, |entry| entry.id.as_deref() == Some(id));
         if let Some((group, entry)) = found {
-            self.open_menu(group, &entry, false, None, window, cx);
+            self.open_menu(group, &entry, None, None, window, cx);
         }
     }
 
@@ -756,6 +798,8 @@ impl Shell {
             }
             (Item::Delete, Some(id)) => self.delete_session(id, window, cx),
             (Item::Archive, Some(id)) => self.archive_session(id, window, cx),
+            (Item::Pin, Some(id)) => self.pin_session(id, true, cx),
+            (Item::Unpin, Some(id)) => self.pin_session(id, false, cx),
             (Item::ArchiveSelected, _) => {
                 if let Some(picked) = target.selection {
                     self.archive_many(picked.ids, window, cx);
@@ -826,9 +870,18 @@ impl Shell {
     /// Open what hides the row of the session `id`, so that it is in sight
     /// (the title edited in its row, the session that came to the front): the
     /// workspace's collapse and the list's fold, or in the By time view the day
-    /// group's fold.
+    /// group's fold, or for a pinned session Pinned's collapse.
     pub(in crate::views) fn unfold_for(&mut self, id: &str, cx: &App) {
         let sidebar = self.sidebar(cx);
+        // A pinned session's row is in Pinned, whichever the view.
+        if sidebar
+            .pinned
+            .iter()
+            .any(|(_, entry)| entry.id.as_deref() == Some(id))
+        {
+            self.pinned_collapsed = false;
+            return;
+        }
         if self.time_shown() {
             let hidden: Vec<sessions::Age> = sidebar
                 .days
@@ -1102,7 +1155,8 @@ impl Shell {
         // The selection is never more than the rows drawn.
         self.prune_selection(cx);
         // The stops in the order they are drawn: the view's button, Needs you's
-        // rows, then each workspace's header and its rows.
+        // rows, Pinned's heading and its rows, then each workspace's header
+        // and its rows.
         let keys: Vec<String> = if self.archived_shown() {
             // The Archived view: the way back, then its rows by time.
             [VIEW_MENU.to_string(), BACK.to_string()]
@@ -1116,27 +1170,37 @@ impl Shell {
         } else {
             let sidebar = self.sidebar(cx);
             let drawn = self.drawn_rows(&sidebar);
-            let rows = |mirror: bool, group: Option<usize>| {
+            let rows = |mirror: Option<Mirror>, pinned: bool, group: Option<usize>| {
                 drawn
                     .iter()
                     .filter(move |row| {
-                        row.mirror == mirror && group.is_none_or(|at| row.group == at)
+                        row.mirror == mirror
+                            && row.pinned == pinned
+                            && group.is_none_or(|at| row.group == at)
                     })
                     .map(|row| row.key.clone())
                     .collect::<Vec<_>>()
             };
+            // Pinned's heading, when it is drawn, and its rows.
+            let pinned = (!sidebar.pinned.is_empty())
+                .then(|| PINNED_HEADER.to_string())
+                .into_iter()
+                .chain(rows(None, true, None));
             if self.time_shown() {
-                // By time: the `+` and the view button, then every row; it has
-                // no headers.
+                // By time: the `+` and the view button, then Needs you's and
+                // Pinned's, then every row; it has no headers.
                 [NEW_BUTTON.to_string(), VIEW_MENU.to_string()]
                     .into_iter()
-                    .chain(drawn.iter().map(|row| row.key.clone()))
+                    .chain(rows(Some(Mirror::NeedsYou), false, None))
+                    .chain(pinned)
+                    .chain(rows(None, false, None))
                     .collect()
             } else {
                 std::iter::once(VIEW_MENU.to_string())
-                    .chain(rows(true, None))
+                    .chain(rows(Some(Mirror::NeedsYou), false, None))
+                    .chain(pinned)
                     .chain(sidebar.groups.iter().flat_map(|(at, _)| {
-                        std::iter::once(group_key(*at)).chain(rows(false, Some(*at)))
+                        std::iter::once(group_key(*at)).chain(rows(None, false, Some(*at)))
                     }))
                     .collect()
             }
@@ -1404,7 +1468,8 @@ mod tests {
             strip: false,
             archived: false,
             view: false,
-            mirror: false,
+            mirror: None,
+            pinned: false,
             selection: None,
             id: id.map(str::to_string),
             key,
@@ -1418,6 +1483,7 @@ mod tests {
             items(&target(Some("s-1"), None)),
             [
                 Item::Rename,
+                Item::Pin,
                 Item::Reveal,
                 Item::CopyId,
                 Item::Archive,
@@ -1428,6 +1494,7 @@ mod tests {
             items(&target(Some("s-1"), Some(3))),
             [
                 Item::Rename,
+                Item::Pin,
                 Item::Reveal,
                 Item::CopyId,
                 Item::Archive,
@@ -1439,12 +1506,22 @@ mod tests {
     }
 
     #[test]
+    fn a_pinned_session_offers_unpin_where_pin_was() {
+        let mut pinned = target(Some("s-1"), None);
+        pinned.pinned = true;
+        assert_eq!(items(&pinned)[..2], [Item::Rename, Item::Unpin]);
+        assert_eq!(Item::Unpin.words(), "Unpin");
+        assert_eq!(Item::Pin.words(), "Pin");
+    }
+
+    #[test]
     fn the_mirror_of_a_session_in_needs_you_has_no_rename() {
         let mut mirror = target(Some("s-1"), Some(3));
-        mirror.mirror = true;
+        mirror.mirror = Some(Mirror::NeedsYou);
         assert_eq!(
             items(&mirror),
             [
+                Item::Pin,
                 Item::Reveal,
                 Item::CopyId,
                 Item::Archive,
@@ -1534,7 +1611,7 @@ mod tests {
     #[test]
     fn the_menu_is_as_tall_as_its_items_and_one_separator() {
         let saved = menu_height(&target(Some("s"), None));
-        assert!((saved - (10. + 5. * 28. + 11.)).abs() < f32::EPSILON);
+        assert!((saved - (10. + 6. * 28. + 11.)).abs() < f32::EPSILON);
         let unsaved = menu_height(&target(None, Some(1)));
         assert!((unsaved - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
         let mut view = target(None, None);

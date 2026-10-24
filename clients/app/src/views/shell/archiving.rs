@@ -86,7 +86,12 @@ impl Shell {
         self.close_menu(cx);
         self.clear_selection(cx);
         if view == View::Workspaces && self.view != View::Workspaces {
-            if let Some(group) = self.open.get(self.front).map(|slot| slot.group) {
+            let front = self.open.get(self.front);
+            let pinned = front
+                .and_then(|slot| slot.ws.read(cx).current.clone())
+                .is_some_and(|id| self.is_pinned(&id));
+            // A pinned session's row is in Pinned, not in its workspace.
+            if let Some(group) = front.map(|slot| slot.group).filter(|_| !pinned) {
                 self.reveal_group(group);
             }
         }

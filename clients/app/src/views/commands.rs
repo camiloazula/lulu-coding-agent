@@ -80,6 +80,17 @@ impl Workspace {
         .detach();
     }
 
+    /// Whether this session is pinned, as the window's lists say: `None` until
+    /// it is saved, when there is nothing to pin. The shell hands it over: it
+    /// cannot be read here, since the palette opens inside the shell's own
+    /// update.
+    pub(super) fn set_pinned(&mut self, pinned: Option<bool>, cx: &mut Context<Self>) {
+        if self.pinned != pinned {
+            self.pinned = pinned;
+            self.refresh_palette(cx);
+        }
+    }
+
     /// What the palette lists now.
     fn palette_entries(
         &self,
@@ -122,7 +133,13 @@ impl Workspace {
             })
             .collect();
         (
-            listing::entries(&catalog, &values, &settings, &self.all_sessions),
+            listing::entries(
+                &catalog,
+                &values,
+                &settings,
+                &self.all_sessions,
+                self.pinned,
+            ),
             whens,
         )
     }
@@ -440,6 +457,8 @@ impl Workspace {
             | Act::SearchSessions
             | Act::Switch(_)
             | Act::ArchiveSession
+            | Act::PinSession
+            | Act::UnpinSession
             | Act::View(_)
             | Act::RecentNext
             | Act::RecentPrevious

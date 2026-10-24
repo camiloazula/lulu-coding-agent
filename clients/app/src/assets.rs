@@ -25,6 +25,8 @@ gpui_kit::assets::icon_assets!(
         Folder,
         FolderOpen,
         GitBranch,
+        Pin,
+        PinOff,
         Archive,
         ArchiveRestore,
         ArrowLeft,

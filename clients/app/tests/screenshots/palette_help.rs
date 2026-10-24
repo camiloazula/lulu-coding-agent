@@ -64,6 +64,7 @@ fn sessions() -> Vec<SessionMeta> {
         turns,
         title: Some(title.to_string()),
         archived: false,
+        pinned: None,
     };
     vec![
         session(
@@ -118,6 +119,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
                                 when: "now".to_string(),
                                 age: lulu_app::sessions::Age::Today,
                                 at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
+                                pinned: None,
                             },
                             SessionRow {
                                 tree: None,
@@ -126,6 +128,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
                                 when: "yesterday".to_string(),
                                 age: lulu_app::sessions::Age::Yesterday,
                                 at: chrono::DateTime::UNIX_EPOCH,
+                                pinned: None,
                             },
                         ],
                         Some("s-0".to_string()),

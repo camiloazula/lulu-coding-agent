@@ -56,6 +56,7 @@ fn session(id: &str, title: &str, turns: usize) -> SessionMeta {
         turns,
         title: Some(title.to_string()),
         archived: false,
+        pinned: None,
     }
 }
 

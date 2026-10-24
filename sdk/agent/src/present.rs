@@ -1134,6 +1134,30 @@ pub fn session_archive_failed(archived: bool, why: &str) -> String {
     format!("{verb} failed: {why}")
 }
 
+/// What pinning a session not saved yet says: there is nothing to pin.
+pub const PIN_NOTHING_SAVED: &str =
+    "Nothing is saved yet to pin; send a message first, then pin the session.";
+
+/// `Pinned Bridge rewrite`: the session `title` was pinned.
+#[must_use]
+pub fn session_pinned(title: &str) -> String {
+    format!("Pinned {title}")
+}
+
+/// `Unpinned Bridge rewrite`: the pin of the session `title` was taken off.
+#[must_use]
+pub fn session_unpinned(title: &str) -> String {
+    format!("Unpinned {title}")
+}
+
+/// The memory capability could not pin (or, with `pinned` false, unpin) a
+/// session, for `why`.
+#[must_use]
+pub fn session_pin_failed(pinned: bool, why: &str) -> String {
+    let verb = if pinned { "Pin" } else { "Unpin" };
+    format!("{verb} failed: {why}")
+}
+
 /// The answer to `/title` with no words.
 pub const TITLE_USAGE: &str = "Usage: /title <words>, or /title --clear for the first message";
 

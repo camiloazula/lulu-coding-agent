@@ -1,9 +1,9 @@
 //! What the app keeps between launches (`app.md` §6): the window's size, the
 //! review pane's width, whether it was open and on which tab, whether the
-//! sidebar is shown, the workspaces that were open,
-//! which of them were collapsed and how the sidebar groups the sessions (by
-//! workspace or by time). A small JSON file in the Lulu home, written by the
-//! app and nothing else: the sessions themselves are the memory capability's
+//! sidebar is shown, the workspaces that were open, which of them were
+//! collapsed, whether the Pinned section was, and how the sidebar groups the
+//! sessions (by workspace or by time). A small JSON file in the Lulu home,
+//! written by the app and nothing else: the sessions themselves are the memory capability's
 //! and are not in it, and neither is how they are arranged (the list is by
 //! last activity, the fold is closed at each launch).
 
@@ -46,6 +46,9 @@ pub struct WindowState {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub collapsed: Vec<PathBuf>,
+    /// The sidebar's Pinned section was collapsed to its heading.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned_collapsed: bool,
     /// How the sidebar groups the sessions: by workspace or by time.
     #[serde(
         default,
@@ -147,6 +150,7 @@ mod tests {
             sidebar_hidden: true,
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
             collapsed: vec![PathBuf::from("/b")],
+            pinned_collapsed: true,
             group_by: GroupBy::Time,
         };
         state.save(&path).unwrap();
@@ -193,6 +197,19 @@ mod tests {
         assert_eq!(state.group_by, GroupBy::Workspace);
         state.save(&path).unwrap();
         assert!(!std::fs::read_to_string(&path).unwrap().contains("group_by"));
+    }
+
+    #[test]
+    fn a_collapsed_pinned_section_is_kept_and_an_open_one_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, r#"{"workspaces":["/a"],"pinned_collapsed":true}"#).unwrap();
+        let mut state = WindowState::load(&path);
+        assert!(state.pinned_collapsed);
+        state.pinned_collapsed = false;
+        state.save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("pinned"));
+        assert!(!WindowState::load(&path).pinned_collapsed);
     }
 
     #[test]

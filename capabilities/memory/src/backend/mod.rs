@@ -198,6 +198,14 @@ impl SessionMemory for MemoryHandle {
         self.backend().set_archived(session_id, archived).await
     }
 
+    async fn set_pinned(&self, session_id: &str, pinned: bool) -> Result<(), MemoryError> {
+        self.backend().set_pinned(session_id, pinned).await
+    }
+
+    async fn pinned_sessions(&self) -> Vec<SessionMeta> {
+        self.backend().pinned_sessions().await
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.backend().load_transcript(session_id).await
     }

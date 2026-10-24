@@ -39,6 +39,10 @@ mod review;
 mod sidebar;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/pinned.rs"]
+mod pinned;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/worktrees.rs"]
 mod worktrees;
 
@@ -86,7 +90,7 @@ mod closing;
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        overlays, palette_help, sessions, settings, sheets, sidebar, theme, worktrees,
+        overlays, palette_help, pinned, sessions, settings, sheets, sidebar, theme, worktrees,
     };
     use std::path::PathBuf;
 
@@ -200,6 +204,7 @@ mod macos {
                                     when: "just now".to_string(),
                                     age: lulu_app::sessions::Age::Today,
                                     at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
+                                    pinned: None,
                                 },
                                 SessionRow {
                                     tree: None,
@@ -208,6 +213,7 @@ mod macos {
                                     when: "yesterday".to_string(),
                                     age: lulu_app::sessions::Age::Yesterday,
                                     at: chrono::DateTime::UNIX_EPOCH,
+                                    pinned: None,
                                 },
                             ],
                             Some("s-2".to_string()),
@@ -383,6 +389,7 @@ mod macos {
         sidebar::arranging_and_searching(context(), out, dark);
         sidebar::workspace_board(context(), out, dark);
         sidebar::selection_board(context(), out, dark);
+        pinned::pinned_board(context(), out, dark);
         sidebar::strip_board(context(), out, dark);
         sidebar::archived_board(context(), out, dark);
         sidebar::time_board(context(), out, dark);
@@ -422,8 +429,16 @@ mod macos {
         sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
         sidebar::the_grouping_survives_a_relaunch(context());
         sidebar::the_collapse_survives_a_relaunch(context());
+        pinned_flows();
         selection_flows();
         worktree_flows();
+    }
+
+    /// Pinned sessions: the section, its keys and collapse, and Pin and Unpin.
+    fn pinned_flows() {
+        pinned::a_pinned_session_moves_to_pinned_and_collapses(context());
+        pinned::pinning_from_the_menu_and_the_palette(context());
+        pinned::the_pinned_collapse_survives_a_relaunch(context());
     }
 
     /// Selecting sessions in the sidebar, and what is done to the selection.
@@ -531,6 +546,15 @@ mod macos {
             sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
             sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
             sidebar::the_grouping_survives_a_relaunch(context());
+            golden::finish(false);
+            return;
+        }
+        // `-- pinned`: the Pinned board and the pin's flows.
+        if std::env::args().nth(1).as_deref() == Some("pinned") {
+            for dark in [true, false] {
+                pinned::pinned_board(context(), &out_dir(), dark);
+            }
+            pinned_flows();
             golden::finish(false);
             return;
         }

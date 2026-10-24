@@ -133,6 +133,7 @@ pub(crate) fn window(
                         when: "now".to_string(),
                         age: lulu_app::sessions::Age::Today,
                         at: chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(1),
+                        pinned: None,
                     }],
                     Some("s-1".to_string()),
                 );

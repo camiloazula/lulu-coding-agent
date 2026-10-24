@@ -231,6 +231,17 @@ impl SessionMemory for FileMemory {
             .map_err(backend_error)
     }
 
+    async fn set_pinned(&self, session_id: &str, pinned: bool) -> Result<(), MemoryError> {
+        self.store
+            .set_pinned(session_id, pinned)
+            .await
+            .map_err(backend_error)
+    }
+
+    async fn pinned_sessions(&self) -> Vec<SessionMeta> {
+        self.store.pinned().await
+    }
+
     async fn load_transcript(&self, session_id: &str) -> Result<Vec<Message>, MemoryError> {
         self.store.load(session_id).await.map_err(backend_error)
     }

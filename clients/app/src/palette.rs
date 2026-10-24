@@ -401,14 +401,33 @@ fn view_entries() -> Vec<Entry> {
 }
 
 /// The window's own items the palette offers beside the settings, `Sessions ›
-/// New session in a worktree`, with the key the menu bar shows.
-fn act_entries() -> Vec<Entry> {
+/// New session in a worktree`, with the key the menu bar shows, and for the
+/// session in front once it is saved (`front_pinned` says whether it is
+/// pinned) `Sessions › Pin session` or `Sessions › Unpin session`.
+fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
+    let pin = front_pinned.map(|pinned| {
+        if pinned {
+            (
+                Act::UnpinSession,
+                "Take the pin of this session off",
+                "pin unpin pinned sidebar",
+            )
+        } else {
+            (
+                Act::PinSession,
+                "Keep this session in the sidebar's Pinned section",
+                "pin pinned favourite sidebar keep",
+            )
+        }
+    });
     [(
         Act::NewWorktreeSession,
         "Start a session in a checkout and a branch of its own",
+        "worktree branch isolated parallel",
     )]
     .into_iter()
-    .map(|(act, description)| Entry {
+    .chain(pin)
+    .map(|(act, description, words)| Entry {
         group: Group::Settings,
         target: Target::Act(act),
         label: format!("Sessions › {}", act.name()),
@@ -416,7 +435,7 @@ fn act_entries() -> Vec<Entry> {
         description: description.to_string(),
         aliases: Vec::new(),
         value: String::new(),
-        words: "worktree branch isolated parallel".to_string(),
+        words: words.to_string(),
         archived: false,
         tail: false,
     })
@@ -424,20 +443,23 @@ fn act_entries() -> Vec<Entry> {
 }
 
 /// Every entry the palette can list: the commands the window offers, the
-/// settings (and the sidebar's views), the skills, and the saved sessions of
-/// every workspace, the archived ones included: a query finds them and marks
-/// them, an empty one lists the others.
+/// settings (and the sidebar's views), the window's own items (Pin or Unpin
+/// for the session in front once it is saved: `front_pinned` says whether it
+/// is pinned, `None` before), the skills, and the saved sessions of every
+/// workspace, the archived ones included: a query finds them and marks them,
+/// an empty one lists the others.
 #[must_use]
 pub fn entries(
     catalog: &Catalog,
     values: &SettingValues,
     settings: &[Setting],
     sessions: &[SessionMeta],
+    front_pinned: Option<bool>,
 ) -> Vec<Entry> {
     let mut entries: Vec<Entry> = menus::commands().map(Entry::command).collect();
     entries.extend(setting_entries(values, settings));
     entries.extend(view_entries());
-    entries.extend(act_entries());
+    entries.extend(act_entries(front_pinned));
     entries.extend(catalog.skills.iter().map(|skill| Entry {
         group: Group::Skills,
         target: Target::Skill(skill.name.clone()),
@@ -573,6 +595,7 @@ mod tests {
             turns,
             title: Some(title.to_string()),
             archived: false,
+            pinned: None,
         }
     }
 
@@ -605,7 +628,7 @@ mod tests {
             session("b", "/w/coco-mcp-inspector", "Refactor the bridge", 8),
             session("c", "/w/x", "Long paste as a chip", 3),
         ];
-        entries(&catalog, &values, &settings(), &sessions)
+        entries(&catalog, &values, &settings(), &sessions, None)
     }
 
     /// What the transcripts hold: the memory capability's search answers it.
@@ -717,6 +740,7 @@ mod tests {
             &SettingValues::default(),
             &settings(),
             &many,
+            None,
         );
         let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
         assert_eq!(labels(&rows, Group::Sessions).len(), RECENT_SESSIONS);
@@ -732,6 +756,7 @@ mod tests {
             &SettingValues::default(),
             &settings(),
             &[away, kept],
+            None,
         );
         let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
         assert_eq!(labels(&rows, Group::Sessions), ["Plan the sidebar"]);
@@ -750,6 +775,40 @@ mod tests {
             ["when z · archived", "when y"],
             "marked, the other not"
         );
+    }
+
+    /// The session in front is pinned or unpinned from the palette once it
+    /// is saved: the one row that applies, and none before.
+    #[test]
+    fn the_session_in_front_is_pinned_and_unpinned_from_the_palette() {
+        let sessions = [session("q", "/w/lulu", "Plain one", 2)];
+        let acts = |front: Option<bool>| -> Vec<Act> {
+            entries(
+                &Catalog::default(),
+                &SettingValues::default(),
+                &settings(),
+                &sessions,
+                front,
+            )
+            .into_iter()
+            .filter_map(|entry| match entry.target {
+                Target::Act(act) if act != Act::NewWorktreeSession => Some(act),
+                _ => None,
+            })
+            .collect()
+        };
+        assert_eq!(acts(Some(false)), [Act::PinSession]);
+        assert_eq!(acts(Some(true)), [Act::UnpinSession]);
+        assert!(acts(None).is_empty(), "nothing saved to pin");
+        let entries = entries(
+            &Catalog::default(),
+            &SettingValues::default(),
+            &settings(),
+            &sessions,
+            Some(false),
+        );
+        let (rows, _) = matching(&entries, "pin", Scope::Everything, ago, &HashMap::new());
+        assert!(labels(&rows, Group::Settings).contains(&"Sessions › Pin session"));
     }
 
     #[test]
@@ -846,6 +905,7 @@ mod tests {
             &SettingValues::default(),
             &index::settings(&config, &config, None, "~/.lulu"),
             &[],
+            None,
         );
         let (rows, _) = matching(&with_provider, "api key", Scope::Everything, ago, &quotes());
         assert!(labels(&rows, Group::Settings).contains(&"Providers › API key"));
@@ -871,6 +931,7 @@ mod tests {
             &SettingValues::default(),
             &index::settings(&config, &config, None, "~/.lulu"),
             &[],
+            None,
         );
         let found = |query: &str| {
             let (rows, _) = matching(&entries, query, Scope::Everything, ago, &quotes());

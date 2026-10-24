@@ -1,7 +1,8 @@
-//! The sessions sheet (§10 `/resume`): the saved sessions, newest first,
-//! archived ones left out; `/resume --archived` opens it on those alone, each
-//! row marked. `enter` loads the focused one (an archived one is restored by
-//! it); `ctrl+d` deletes it, after asking.
+//! The sessions sheet (§10 `/resume`): the saved sessions, the pinned ones
+//! first (marked `pinned`) and then the newest, archived ones left out;
+//! `/resume --archived` opens it on those alone, each row marked. `enter`
+//! loads the focused one (an archived one is restored by it); `ctrl+d`
+//! deletes it, after asking.
 
 use std::sync::Arc;
 
@@ -54,10 +55,13 @@ impl SessionsSheet {
 
 /// The word that marks an archived session's row.
 const ARCHIVED: &str = "archived";
+/// The word that marks a pinned session's row.
+const PINNED: &str = "pinned";
 
 /// One row per session, an action that loads it: its title (its id when it
-/// has none), then its turns, when it was last saved and, for an archived
-/// one, `archived`, and its id, model and folder on the detail line.
+/// has none), then its turns, when it was last saved and, for a pinned or an
+/// archived one, `pinned` or `archived`, and its id, model and folder on the
+/// detail line.
 fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
     sessions
         .iter()
@@ -76,6 +80,7 @@ fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
             let value = [
                 turns.as_str(),
                 saved.as_str(),
+                if session.pinned.is_some() { PINNED } else { "" },
                 if session.archived { ARCHIVED } else { "" },
             ]
             .into_iter()

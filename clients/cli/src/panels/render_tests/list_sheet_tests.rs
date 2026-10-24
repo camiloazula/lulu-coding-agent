@@ -61,6 +61,7 @@ fn session(id: &str, title: Option<&str>, turns: usize) -> agent::capabilities_c
         turns,
         title: title.map(str::to_string),
         archived: false,
+        pinned: None,
     }
 }
 
@@ -86,6 +87,31 @@ fn the_archived_sheet_marks_each_row_and_says_how_a_session_gets_there() {
     assert!(
         rows.iter().any(|row| row.contains("No archived sessions")),
         "{rows:#?}"
+    );
+}
+
+/// A pinned session's row carries `pinned` after its turns and its date, the
+/// way an archived one carries `archived`; the sheet keeps the order it is
+/// given (the pinned come first from `agent::sessions::pinned_first`).
+#[test]
+fn the_sessions_sheet_marks_a_pinned_row() {
+    let mut pinned = session("3fa2c1", Some("Turns end early"), 3);
+    pinned.pinned = Some(1);
+    let sheet = SessionsSheet::new(vec![pinned, session("9b0e77", Some("Newer work"), 1)]);
+    let (_, rows) = inner(&sheet);
+    let (first, row) = line(&rows, "Turns end early");
+    assert_eq!(
+        row,
+        format!(
+            "  › {:<17}3 turns · 2026-09-28 14:03 · pinned",
+            "Turns end early"
+        )
+    );
+    let (second, row) = line(&rows, "Newer work");
+    assert!(first < second, "the pinned row is first: {rows:#?}");
+    assert_eq!(
+        row,
+        format!("    {:<17}1 turn · 2026-09-28 14:03", "Newer work")
     );
 }
 
