@@ -26,6 +26,7 @@ use super::keycap::keycap;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
+use crate::icons::Page;
 use crate::theme::{mono, tokens, Tokens};
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
@@ -454,16 +455,20 @@ impl Render for HelpSheet {
                     .py(px(10.))
                     .children(Section::ALL.into_iter().enumerate().map(|(at, item)| {
                         let current = item == section && !searching;
+                        let paint = if current { t.text } else { t.muted };
                         h_flex()
                             .id(("help-section", at))
                             .test_support()
+                            .gap(px(10.))
+                            .items_center()
                             .px(px(20.))
                             .py(px(7.))
                             .cursor_pointer()
-                            .text_color(if current { t.text } else { t.muted })
+                            .text_color(paint)
                             .border_l_2()
                             .border_color(if current { t.accent } else { t.clear() })
                             .when(current, |item| item.bg(t.raised))
+                            .child(Page::Help(item).painted(paint).flex_none())
                             .child(item.name())
                             .on_click(
                                 cx.listener(move |help, _, window, cx| help.show(item, window, cx)),

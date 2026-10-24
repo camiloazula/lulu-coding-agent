@@ -37,6 +37,7 @@ use self::kit::Tone;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, Workspace};
 use crate::bridge::Bridge;
+use crate::icons::Page;
 use crate::sections::{Group, Section};
 use crate::settings::Saver;
 use crate::theme::{tokens, Tokens};
@@ -711,17 +712,21 @@ impl SettingsSheet {
                     )
                     .children(group.sections().map(|section| {
                         let here = section == current;
+                        let paint = if here { t.text } else { t.muted };
                         h_flex()
                             .id(("settings-section", section as usize))
                             .test_support()
+                            .gap(px(10.))
+                            .items_center()
                             .px(px(20.))
                             .py(px(7.))
                             .cursor_pointer()
-                            .text_color(if here { t.text } else { t.muted })
+                            .text_color(paint)
                             .border_l_2()
                             .border_color(if here { t.accent } else { t.clear() })
                             .when(here, |item| item.bg(t.raised))
                             .aria_label(section.name())
+                            .child(Page::Settings(section).painted(paint).flex_none())
                             .child(section.name())
                             .on_click(cx.listener(move |settings, _, window, cx| {
                                 settings.go(section, window, cx);
