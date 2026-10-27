@@ -20,7 +20,10 @@ use capability_memory::WORKSPACE_SESSIONS_DIR;
 
 /// Whether `event` is a call to `edit` that ended in error. The journal
 /// records the tool that ran, so a call the model made under an alias
-/// (`str_replace_editor`) is an `edit` here too.
+/// (`str_replace_editor`) is an `edit` here too. An alias is resolved only
+/// when the run has the tool it maps to: without `edit` among its tools, the
+/// unknown-tool error is journalled under the alias and not counted here; the
+/// bench always registers `edit`.
 fn is_failed_edit(event: &HistoryEvent) -> bool {
     let is_edit = event
         .tool

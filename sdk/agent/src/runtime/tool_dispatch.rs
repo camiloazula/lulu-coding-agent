@@ -60,7 +60,7 @@ where
     /// returned unchanged; otherwise a curated alias (e.g. `str_replace_editor`
     /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
     /// pass through so the unknown-tool error still fires.
-    fn resolve_tool_name<'a>(&self, name: &'a str) -> &'a str {
+    pub(super) fn resolve_tool_name<'a>(&self, name: &'a str) -> &'a str {
         if self.tools.iter().any(|t| t.def.name == name) {
             return name;
         }

@@ -125,7 +125,10 @@ where
         let mut deferred: Vec<DeferredCall> = Vec::new();
 
         for id in tc_order {
-            let name = &tc_starts[id];
+            // The guards below key on the tool that runs, not on the name the
+            // model borrowed for it: `cat` is a `read`, and must be counted,
+            // repeated and budgeted like one.
+            let name = self.resolve_tool_name(&tc_starts[id]);
             let args_str = &tc_args[id];
             // Empty/whitespace args are a legitimate no-arg call → `{}`.
             // Malformed non-empty JSON is handled per-tool below: the
@@ -182,7 +185,7 @@ where
                 } else {
                     deferred.push(DeferredCall {
                         call_id: id.clone(),
-                        tool_name: name.clone(),
+                        tool_name: name.to_string(),
                         args,
                     });
                 }
@@ -292,7 +295,7 @@ where
                 Dispatch::Deferred => {
                     deferred.push(DeferredCall {
                         call_id: id.clone(),
-                        tool_name: name.clone(),
+                        tool_name: name.to_string(),
                         args,
                     });
                     continue;
@@ -334,7 +337,7 @@ where
             let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES {
                 let entry = result_seen
                     .entry(result_hash)
-                    .or_insert_with(|| (name.clone(), 0));
+                    .or_insert_with(|| (name.to_string(), 0));
                 entry.1 += 1;
                 if entry.1 >= REDUNDANT_RESULT_LIMIT {
                     let first = entry.0.clone();

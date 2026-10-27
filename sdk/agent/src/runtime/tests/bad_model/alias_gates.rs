@@ -16,7 +16,19 @@ const EDIT_ALIASES: [&str; 6] = [
 ];
 
 /// The names the run loop maps to `read` that read one file.
-const READ_ALIASES: [&str; 4] = ["read_file", "view", "view_file", "cat"];
+const READ_ALIASES: [&str; 5] = ["read_file", "view", "view_file", "open_file", "cat"];
+
+/// The lists above are the table's: one that drifts from `tool_alias` would
+/// leave an alias the tests below never try.
+#[test]
+fn the_alias_lists_are_the_run_loops_table() {
+    for alias in EDIT_ALIASES {
+        assert_eq!(tool_alias(alias), Some(ToolIdentity::Edit), "{alias}");
+    }
+    for alias in READ_ALIASES {
+        assert_eq!(tool_alias(alias), Some(ToolIdentity::Read), "{alias}");
+    }
+}
 
 fn edit_args(path: &str) -> String {
     serde_json::json!({
@@ -134,4 +146,70 @@ async fn the_journal_records_the_real_tool_name_of_an_aliased_call() {
         .filter_map(|event| event.tool)
         .collect();
     assert_eq!(tools, ["edit", "read", "edit", "bash"]);
+}
+
+/// The run loop's own guards key on the tool that runs too: the same file
+/// read again and again under `cat` is refused as a repeat, as it is under
+/// `read`, and a `read` and a `cat` of it are one call.
+#[tokio::test]
+async fn a_repeated_aliased_read_is_refused_like_a_repeated_read() {
+    for aliases in [["cat", "cat", "cat"], ["read", "cat", "view"]] {
+        let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+        let mut turns: Vec<_> = aliases
+            .iter()
+            .enumerate()
+            .map(|(i, alias)| call_turn(&format!("r{i}"), alias, &read_args("notes.md")))
+            .collect();
+        turns.push(text_turn("notes.md says alpha-marker."));
+
+        let result = runner(ScriptedModel::new(turns), &dir)
+            .run(ctx, "what is in notes.md?", &[])
+            .await
+            .expect("the run ends");
+
+        let results = tool_results(&result.new_messages);
+        assert_eq!(results.len(), 3, "{aliases:?}");
+        assert!(
+            results[0].contains("alpha-marker"),
+            "{aliases:?}: {results:?}"
+        );
+        assert!(
+            results[1..].iter().all(|r| repeated(r)),
+            "{aliases:?}: {results:?}"
+        );
+    }
+}
+
+/// Reads under a borrowed name spend the gathering budget, so a model cannot
+/// read on past it by calling `read` something else.
+#[tokio::test]
+async fn aliased_reads_count_against_the_gathering_budget() {
+    let budget = GATHERING_BUDGET as usize;
+    let files: Vec<(String, String)> = (0..budget + 2)
+        .map(|i| (format!("f{i}.md"), format!("content-{i}\n")))
+        .collect();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, body)| (name.as_str(), body.as_str()))
+        .collect();
+    let (dir, ctx) = workspace(&refs);
+    let mut turns: Vec<_> = (0..budget + 2)
+        .map(|i| call_turn(&format!("r{i}"), "cat", &read_args(&format!("f{i}.md"))))
+        .collect();
+    turns.push(text_turn("Here is what I found."));
+
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "summarise every file", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), budget + 2);
+    for (i, body) in results.iter().enumerate() {
+        if i < budget {
+            assert!(body.contains(&format!("content-{i}")), "call {i}: {body}");
+        } else {
+            assert!(body.contains("gathering budget spent"), "call {i}: {body}");
+        }
+    }
 }
