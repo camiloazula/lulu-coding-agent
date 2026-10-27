@@ -313,9 +313,7 @@ impl AcpState {
         if question.is_empty() {
             return Some(command_failure(present::ASIDE_NEEDS_QUESTION));
         }
-        let cancelled = self.aside_cancel.notified();
-        tokio::pin!(cancelled);
-        cancelled.as_mut().enable();
+        let mut cancelled = self.cancel_watch();
         let side = agent::aside::builder(&self.current_config(), capability_sanitizer::register());
         let ask = agent::aside::ask(
             side,

@@ -248,6 +248,30 @@ async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
     assert_eq!(quiet.output(), "exit 0");
 }
 
+/// A `!cmd` stopped before it ended is the step of a stopped turn: failed,
+/// with the words every frontend gives a step that was stopped.
+#[test]
+fn a_command_stopped_ends_as_a_stopped_step() {
+    let stopped = Run {
+        block: stopped("sleep 30", 1500),
+        during_turn: false,
+        printed: true,
+    };
+    assert_eq!(stopped.command(), "sleep 30");
+    assert!(stopped.failed());
+    assert_eq!(stopped.output(), crate::present::STEP_STOPPED);
+    let Block::ToolCall {
+        result, elapsed_ms, ..
+    } = &stopped.block
+    else {
+        panic!("a step");
+    };
+    assert!(crate::present::is_unfinished_step(
+        result.as_deref().unwrap()
+    ));
+    assert_eq!(*elapsed_ms, Some(1500));
+}
+
 /// A `!cmd` runs in the folder of the session it was typed in, never in the
 /// folder the program was started in: a window with two workspaces runs each
 /// one's commands in its own.

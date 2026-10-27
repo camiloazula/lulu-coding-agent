@@ -1160,7 +1160,14 @@ async fn local_shell(
     folder: &std::path::Path,
     timeout: Duration,
 ) -> (ToolCallStatus, String, String) {
-    let fields = terminal::settle_local_shell(cmd, folder.to_path_buf(), timeout).await;
+    let (fields, stop) = terminal::settle_local_shell(
+        cmd,
+        folder.to_path_buf(),
+        timeout,
+        &mut std::future::pending(),
+    )
+    .await;
+    assert_eq!(stop, StopReason::EndTurn);
     let text = match fields.content.as_deref() {
         Some(
             [ToolCallContent::Content(Content {
@@ -1934,6 +1941,45 @@ async fn a_cancel_stops_an_aside_in_flight() {
     assert_eq!(answer, None);
     assert!(matches!(op_rx.recv().await, Some(AgentOp::Cancel)));
     held.abort();
+}
+
+/// A cancel that lands after a run took its watch but before the run began
+/// waiting is not lost: the run ends at once, `Cancelled`, and a command it
+/// would have run is never started.
+#[tokio::test]
+async fn a_cancel_before_a_run_waits_still_stops_it() {
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let folder = std::env::temp_dir().join(format!("lulu-acp-cancel-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut watch = state.cancel_watch();
+    state.cancel_prompt().await;
+    let (fields, stop) = tokio::time::timeout(
+        Duration::from_secs(5),
+        terminal::settle_local_shell(
+            "touch started; sleep 30",
+            folder.clone(),
+            agent::shell::TIMEOUT,
+            &mut watch,
+        ),
+    )
+    .await
+    .expect("the cancel stops the run");
+    assert_eq!(stop, StopReason::Cancelled);
+    assert_eq!(fields.status, Some(ToolCallStatus::Failed));
+    assert!(matches!(op_rx.recv().await, Some(AgentOp::Cancel)));
+    let started = folder.join("started").exists();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(!started, "a run that was cancelled first never starts");
 }
 
 /// The boot's one-time notices (an ignored `api_key:` line, say) reach the first reply and no other.

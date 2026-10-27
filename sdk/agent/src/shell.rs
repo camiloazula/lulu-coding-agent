@@ -170,6 +170,26 @@ pub async fn run(command: String, folder: PathBuf, timeout: Duration) -> Block {
     )
 }
 
+/// The step a `!cmd` run ends with when it was stopped before it ended: the
+/// result a stopped step carries ([`crate::present::STEP_STOPPED`]), so every
+/// frontend words it as the step of a turn you stopped. `elapsed_ms` is how
+/// long it ran.
+#[must_use]
+pub fn stopped(command: &str, elapsed_ms: u64) -> Block {
+    Block::ToolCall {
+        call_id: "local-command".to_string(),
+        name: LOCAL_RUN.to_string(),
+        label: local_run_label(command),
+        args: json!({ "value": command }),
+        status: ToolStatus::Error,
+        result: Some(crate::present::unfinished_step(
+            crate::present::STEP_STOPPED,
+        )),
+        progress: crate::turn::Progress::default(),
+        elapsed_ms: Some(elapsed_ms),
+    }
+}
+
 /// Stdout then stderr, each without its trailing blank lines, or `None` when
 /// the command printed nothing.
 fn joined(stdout: &str, stderr: &str) -> Option<String> {

@@ -1,7 +1,10 @@
 use std::collections::VecDeque;
+use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
+
+use tokio::sync::futures::Notified;
 
 use agent::turn::{Block, Transcript, Unstarted};
 use agent::{first_line, present, IncompleteReason};
@@ -17,10 +20,21 @@ use super::{
 
 impl AcpState {
     /// `session/cancel`: stop the turn in flight (the session agent's
-    /// `Cancel`) and an `/aside` waiting on its side agent.
+    /// `Cancel`), an `/aside` waiting on its side agent and a running `!cmd`.
     pub(super) async fn cancel_prompt(&self) {
-        self.aside_cancel.notify_waiters();
+        self.cancel_signal.notify_waiters();
         let _ = self.op_tx.send(AgentOp::Cancel).await;
+    }
+
+    /// Start watching for `session/cancel`: ready once one arrives. The watch
+    /// is registered here, before the caller awaits anything, so a cancel
+    /// that lands between this call and the caller's first poll still ends
+    /// it: `notify_waiters` wakes only the waiters already registered, and an
+    /// unregistered `Notified` would miss it.
+    pub(super) fn cancel_watch(&self) -> Pin<Box<Notified<'_>>> {
+        let mut watch = Box::pin(self.cancel_signal.notified());
+        watch.as_mut().enable();
+        watch
     }
 
     pub(super) fn agent_gone() -> Error {

@@ -116,6 +116,20 @@ gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
 editor opens a thread elsewhere (`backlog.md`).
 
+A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
+not reach (a `!cmd` is not the agent's turn). Each path takes a watch on the
+cancel (`cancel_watch`, the one `/aside` waits on) before it awaits anything,
+registered at once, so a cancel that lands while the editor is still creating
+the terminal, or before the wait begins, is not lost, and races its run
+against it. On the fallback the cancel drops the `agent::shell::run` future,
+which kills the child. On the editor's terminal it sends `terminal/kill` and
+then releases the terminal; the terminal keeps what it printed. Either way
+the call ends `failed` with the step a stopped turn leaves behind
+(`agent::shell::stopped`: `present::STEP_STOPPED`, `└ Stopped before it
+finished`, titled with the time it ran), and the prompt ends
+`StopReason::Cancelled`. The TUI's and the app's `!cmd` have no stop yet
+(`backlog.md`).
+
 ## §9.7 Edit and diff
 
 A successful `edit` or `write` whose result carries the file's text ends
