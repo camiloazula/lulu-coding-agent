@@ -301,12 +301,16 @@ impl SettingsSheet {
     }
 
     /// Show what [`capability_rows::set_setting`] did: a change reloads the
-    /// agent; a refused entry says the SDK's reason under the content, and
-    /// nothing was written (the field shows the saved value again).
+    /// agent and ends an earlier refusal's words; a refused entry says the
+    /// SDK's reason under the content, and nothing was written (the field
+    /// shows the saved value again).
     fn setting_changed(&mut self, change: SettingChange, cx: &mut Context<Self>) {
         match change {
             SettingChange::Rejected(reason) => self.say(Tone::Err, reason, cx),
-            other if other.changed() => self.saved(None, Vec::new(), cx),
+            other if other.changed() => {
+                self.status = None;
+                self.saved(None, Vec::new(), cx);
+            }
             _ => {}
         }
     }

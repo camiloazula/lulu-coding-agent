@@ -712,6 +712,11 @@ pub(crate) fn a_refused_setting_keeps_its_value_and_says_why(mut cx: HeadlessApp
         );
     }
 
+    // A good value ends the refusal's words.
+    type_into(&mut cx, handle, &settings, "i.set:sample/limit", "8");
+    assert_eq!(limit(&saver), Some(serde_json::json!(8)));
+    assert_eq!(said(&mut cx), None, "the refusal is gone after a good save");
+
     type_into(&mut cx, handle, &settings, "i.set:sample/limit", "");
     assert_eq!(limit(&saver), None, "an empty box clears it");
 }

@@ -529,7 +529,10 @@ pub fn set_setting(
     };
     let value = match setting.normalize_input(&input) {
         Ok(value) => value,
-        Err(why) => return SettingChange::Rejected(format!("{} {why}.", setting.label())),
+        Err(why) => {
+            let label = crate::text::label(setting.label());
+            return SettingChange::Rejected(format!("{label} {why}."));
+        }
     };
     let change = if value.is_some() {
         SettingChange::Set

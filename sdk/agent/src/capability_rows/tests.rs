@@ -320,7 +320,7 @@ fn a_rejected_input_keeps_the_stored_value_and_says_why() {
             &mut global,
             &writer
         ),
-        SettingChange::Rejected("headless must be true or false.".to_string())
+        SettingChange::Rejected("Headless must be true or false.".to_string())
     );
     assert_eq!(cfg.capability_config_value("browser", "headless"), None);
     assert!(!SettingChange::Rejected(String::new()).changed());
