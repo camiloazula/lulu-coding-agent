@@ -730,9 +730,9 @@ file no longer matches.
 | zerovec-derive | 0.11.6 | Unicode-3.0 |
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
-| zstd | 0.14.0 | BSD-3-Clause |
-| zstd-safe | 8.0.0 | BSD-3-Clause |
-| zstd-sys | 2.1.0+zstd.1.5.7 | BSD-3-Clause |
+| zstd | 0.14.3 | BSD-3-Clause |
+| zstd-safe | 8.2.0 | BSD-3-Clause |
+| zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib |
 | zune-inflate | 0.2.54 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib |
@@ -2260,9 +2260,9 @@ pub(crate) static GB18030_2022_OVERRIDE_BYTES: [[u8; 2]; 18] = [
 ### BSD 3-Clause "New" or "Revised" License
 
 Used by:
-- zstd-safe 8.0.0
-- zstd-sys 2.1.0+zstd.1.5.7
-- zstd 0.14.0
+- zstd-safe 8.2.0
+- zstd-sys 2.1.2+zstd.1.5.7
+- zstd 0.14.3
 
 ```text
 BSD 3-Clause License
@@ -2299,7 +2299,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### BSD 3-Clause "New" or "Revised" License
 
 Used by:
-- zstd-sys 2.1.0+zstd.1.5.7
+- zstd-sys 2.1.2+zstd.1.5.7
 
 ```text
 BSD License
@@ -2570,7 +2570,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### BSD 3-Clause "New" or "Revised" License
 
 Used by:
-- zstd-sys 2.1.0+zstd.1.5.7
+- zstd-sys 2.1.2+zstd.1.5.7
 
 ```text
 The auto-generated bindings are under the 3-clause BSD license:
