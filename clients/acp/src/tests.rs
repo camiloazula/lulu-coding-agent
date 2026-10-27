@@ -2032,11 +2032,18 @@ async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
     let running = state.mark_running(&thread);
     // The queue is full, so the cancel waits for room.
     op_tx.send(AgentOp::NewSession).await.unwrap();
+    // A prompt of the thread waiting for the lock: the cancel marks it in the
+    // same hold of the mutex in which it finds the running prompt, so its
+    // wake says the cancel has found the old one.
+    let waiting = state.queue_prompt(&thread);
     let cancelling = Arc::clone(&state);
     let waiting_thread = thread.clone();
     let cancel = tokio::spawn(async move { cancelling.cancel_prompt(&waiting_thread).await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::timeout(Duration::from_secs(5), waiting.cancelled())
+        .await
+        .expect("the cancel found the running prompt");
     assert!(!cancel.is_finished(), "no room yet");
+    drop(waiting);
     // The prompt ends, and another of the thread runs, before there is room.
     drop(running);
     let later = state.mark_running(&thread);

@@ -2063,7 +2063,8 @@ async fn cancelled_before_its_first_step(
 
 /// A `session/cancel` that finds the prompt running but before its first step
 /// ends it `cancelled` with nothing started: no `Chat` sent to the agent, no
-/// `!cmd` run (in the editor's terminal or by the fallback), no `/aside` asked.
+/// `!cmd` run (in the editor's terminal or by the fallback), no `/aside` asked,
+/// no `/compact` or `/clear` sent to the agent.
 #[tokio::test]
 async fn a_cancel_before_the_first_step_starts_nothing() {
     for terminal in [false, true] {
@@ -2075,17 +2076,20 @@ async fn a_cancel_before_the_first_step_starts_nothing() {
                 "say hi".to_string(),
                 format!("!touch {}", dir.join("ran").display()),
                 "/aside why?".to_string(),
+                "/compact".to_string(),
+                "/clear".to_string(),
             ] {
                 stops.push(cancelled_before_its_first_step(&cx, harness, &thread, text).await?);
             }
             Ok(stops)
         })
         .await;
-        assert_eq!(stops, [StopReason::Cancelled; 3], "terminal: {terminal}");
+        assert_eq!(stops, [StopReason::Cancelled; 5], "terminal: {terminal}");
         assert!(!harness.dir.0.join("ran").exists(), "terminal: {terminal}");
         let seen = harness.seen.lock().unwrap();
         assert!(seen.chats.is_empty(), "{:?}", seen.chats);
-        assert_eq!(seen.cancels, 3, "one for each prompt");
+        assert_eq!(seen.cancels, 5, "one for each prompt");
+        assert!(seen.slashes.is_empty(), "{:?}", seen.slashes);
         let client = harness.client.lock().unwrap();
         assert!(
             client.terminal.asked.is_empty(),

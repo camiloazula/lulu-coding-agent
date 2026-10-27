@@ -166,18 +166,20 @@ impl AcpState {
             None => None,
         };
         let (tx, rx) = oneshot::channel();
-        if self
-            .op_tx
-            .send(AgentOp::Slash {
-                session_id: conversation.clone(),
-                verb: verb.clone(),
-                arg: arg.clone(),
-                reply: tx,
-            })
-            .await
-            .is_err()
-        {
+        // The room on the agent's queue first, then the op as the first step
+        // (see `run_agent_turn`): a cancel that came in before it ends the
+        // prompt here, before a compaction runs or a conversation is cleared.
+        let Ok(room) = self.op_tx.reserve().await else {
             return self.agent_gone_turn(cx, sid);
+        };
+        let slash = AgentOp::Slash {
+            session_id: conversation.clone(),
+            verb: verb.clone(),
+            arg: arg.clone(),
+            reply: tx,
+        };
+        if running.begin_step(|_| room.send(slash)).is_none() {
+            return Ok(StopReason::Cancelled);
         }
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,

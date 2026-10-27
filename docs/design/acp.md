@@ -150,8 +150,9 @@ ends `StopReason::Cancelled`.
 A cancel that finds the prompt running before its first step is not missed. A
 prompt that has taken the lock still has work to start: the `Chat` (or
 `Retry`) to send, the `!cmd` to start, the watch an `/aside` or the editor's
-terminal waits on to take. Each of these is a first step taken through the
-running prompt (`Running::begin_step`), under the mutex that records it. A
+terminal waits on to take, the agent's slash op to send. Each of these is a
+first step taken through the running prompt (`Running::begin_step`), under the
+mutex that records it. A
 cancel for the prompt's thread, under that same mutex, marks the running
 prompt and then sends the agent's `Cancel`, stops the run in the record and
 wakes the signal. So a cancel is either before a first step, which reads the
@@ -166,10 +167,25 @@ goes before the stop of a `!cmd`, so the next prompt, which the stopped
 command lets in, cannot reach the agent ahead of the `Cancel`. The cancel
 names the prompt it found by its place in the queue, so a prompt of the thread
 that was sent after the cancel and runs by the time it has room is not marked.
-The commands that only read or set something (`/mode`, `/settings`, a
-`/title`) have no first step of their own: they finish in a moment and a
-cancel does not stop them, as before; the turn a `/retry` or a skill command
-starts does.
+Which work has a first step is named, not implied. A cancel stops, and a
+cancel before it prevents: a `Chat` or a `Retry` (a `/retry`, a skill command's
+turn, a command whose reply is a chat), a `!cmd` (the fallback's run, the
+editor's terminal's wait), an `/aside`, and the commands the agent runs
+through its slash seam (`AgentOp::Slash`: `/compact`, `/clear`, `/skills` and
+the rest the agent lists), whose op is sent as a first step, so a `/compact`
+or a `/clear` cancelled in the gap neither compacts nor clears; a cancel that
+comes after the op was sent reaches a running compaction through the agent's
+`Cancel`. A cancel does not stop, and does not prevent, the commands ACP
+answers itself and that finish in a moment: the ones that only read (`/keys`,
+`/settings`, `/browser`, `/capabilities`, `/copy`, `/exit`, `/logger`, `/mcp`,
+`/provider`, `/telemetry`, `/websearch`) and the ones that set or change
+something (`/mode`, `/effort`, `/thinking`, `/title`, `/profile`, `/model`,
+and `/archive` and `/resume`, which archive, load or delete a saved session
+and, for a delete, ask first). The editor's terminal that fails before it
+shows falls back to the shell record; the fallback's start is a first step too,
+so a cancel that came in while the terminal was being created, followed by a
+terminal error, ends the prompt `Cancelled` with no call shown, where the
+fallback once showed a stopped call.
 
 Prompts are serialized on the prompt lock, so a prompt can wait behind another
 thread's, and a `session/cancel` for its thread cancels it there. A prompt
