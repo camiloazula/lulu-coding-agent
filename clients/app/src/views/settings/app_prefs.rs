@@ -13,6 +13,7 @@ use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
 use crate::authorization::{self, Authorization};
+use crate::platform::{run, Platform};
 use crate::theme::Tokens;
 
 /// The themes the window offers, each with what it does.
@@ -157,7 +158,7 @@ impl SettingsSheet {
         let editor = self.field(
             "a.editor",
             app.editor().unwrap_or_default(),
-            "default text editor",
+            Platform::current().editor_placeholder(),
             false,
             window,
             cx,
@@ -174,7 +175,7 @@ impl SettingsSheet {
                 "Editor",
                 kit::input_box(&editor, "Editor"),
                 Some((
-                    "The name of an application (Zed, Visual Studio Code) or the path of its bundle; empty opens the default text editor.".to_string(),
+                    Platform::current().editor_words().to_string(),
                     Tone::Hint,
                 )),
                 t,
@@ -335,11 +336,14 @@ impl SettingsSheet {
                     .child(kit::note("logs-folder-path", shown, Tone::Text, t))
                     .child(kit::button(
                         "logs-reveal",
-                        "Show in Finder",
+                        &format!("Show in {}", Platform::current().file_manager()),
                         Kind::Plain,
                         t,
                         move |_, _, _| {
-                            let _ = std::process::Command::new("open").arg(&folder).spawn();
+                            run(
+                                "the logs folder",
+                                &[Platform::current().show_folder(&folder)],
+                            );
                         },
                     )),
                 None,

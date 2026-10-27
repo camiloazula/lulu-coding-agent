@@ -1149,7 +1149,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   in `sdk/config`; a project's config cannot set it, the merge drops it, since
   `app.editor` names the program a path opens in) and `ui.theme`. The editor
   is an application's name or its bundle's path (`open -a`), empty is the
-  default text editor (`open -t`), and one that starts with `-` is refused;
+  default text editor (`open -t`), and one that starts with `-` is refused (on
+  Linux and Windows it is a command, §13 "Platforms");
   the transcript's links read it at once. The theme is applied to every window
   as it is chosen and read at start (`auto` follows the system, live; §4). Notifications and sound are saved and read by the code that posts a
   notification (§13). Under the Notifications switch a row, **macOS**, says
@@ -1179,7 +1180,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   on every focus; they redraw the last answer, so a change made in System
   Settings shows after the next ask or launch. Logs and telemetry are the TUI's
   Logs tab: the switch, the level, the telemetry fields, applied at once, and
-  the folder the daily files go to with `Show in Finder`.
+  the folder the daily files go to with `Show in Finder` (`Show in Explorer` on
+  Windows, `Show in file manager` on Linux).
 - **The sheet**: Settings is a sheet over the window, not a window of its
   own (below, §9.12): one at a time (opening it again shows the section asked
   for, and asking for Help replaces it, and whatever else is up closes first);
@@ -1802,8 +1804,8 @@ Where several sessions and workspaces differ from the first design, and why:
   carries the launch's mark). Open session switches. A notice is taken back when
   its question is over, the session comes to the front, or the app quits. The dock badge counts
   the sessions waiting on you. `app.notifications` off posts nothing; `app.sound`
-  on plays the system's alert (`afplay`) with each; the badge does not depend on
-  either. The finished-turn card goes by itself after eight seconds.
+  on plays the system's alert (`afplay` on macOS, §13 "Platforms" for the others)
+  with each; the badge does not depend on either. The finished-turn card goes by itself after eight seconds.
 - **The empty session** draws when a session has no turn and nothing runs, waits
   or is open at its side. What it offers is read once the workspace's saved
   sessions have been listed (those the sidebar lists: an archived session is
@@ -1973,6 +1975,59 @@ Where several sessions and workspaces differ from the first design, and why:
   repository (the rule, the git config that hides untracked files, a gone
   folder), the terminal's `--worktree` and `/resume` delete on the real binary
   and the app's slash tests.
+
+### Platforms
+
+The app was designed on macOS and is built, run and gated only there
+(`just verify`; CONTRIBUTING, "What is built and tested where"). What the
+system must be asked for, and has no portable crate for, is behind one seam,
+`platform.rs`: `Platform` (`MacOs`, `Linux`, `Windows`) is plain data and
+`Platform::current()` is the only place the build's target is read; each
+answer is a pure function of it that returns what to run (`Launch`: a program
+and its arguments) and `platform::run` starts the first that can, without
+waiting, logging a refusal and never panicking. The unit tests read all three
+platforms' answers on any host. `cfg` attributes stay only where the code does
+not compile elsewhere: the dock tile and the permission request (Objective-C).
+Nothing on Linux or Windows has been run; the rows are written from the tools'
+documentation, and the backlog entry "Linux and Windows builds" says what the
+machines still have to show.
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| A web address (`http`, `https` only) | `open <url>` | `xdg-open <url>` | `explorer.exe <url>` |
+| The logs folder (Settings › Logs; the button says `Show in Finder`, `Show in file manager`, `Show in Explorer`) | `open <folder>` | `xdg-open <folder>` | `explorer.exe <folder>` |
+| A file, with no editor named in Settings | `open -t <file>` | nothing opens (the log says to name an editor) | `notepad.exe <file>` |
+| A file, with an editor named | `open -a <editor> <file>` | `<editor> <file>` | `<editor> <file>` |
+| The alert sound (`app.sound`) | `afplay Glass.aiff` | `canberra-gtk-play --id message-new-instant`, else `paplay` on the freedesktop theme's file | `powershell.exe` playing the `Asterisk` system sound |
+| The notification settings | `open x-apple.systempreferences:…?id=<bundle id>` | none: no page is shared by the desktops | `explorer.exe ms-settings:notifications` |
+| The count on the app's icon | the dock tile | none | none |
+| A double click on the strip | the system's title bar setting | zooms the window | zooms the window |
+
+- **A file with no editor on Linux opens nothing.** §15 says links open files
+  and never programs. macOS's `open -t` and Notepad read a file as text; Linux
+  has no opener that does (`xdg-open` starts what the file's type names, a
+  `.desktop` file or a script among them), so the person names an editor first
+  and Settings' Editor box says so. The editor of Linux and Windows is a
+  command (`gedit`, `code`, `Code.exe`) or a full path, started with the file
+  as its one argument.
+- **The sound** tries `canberra-gtk-play` (libcanberra, which plays a sound
+  theme's event by id through the desktop's own sound server) and then `paplay`
+  (PulseAudio's, and PipeWire's compatible tool). A system with neither logs
+  that a program did not start and stays silent. Windows uses PowerShell's
+  `SystemSounds` because no sound file path is stable across versions; the
+  process sleeps while the sound plays.
+- **A web address** goes to `explorer.exe`, not `cmd /c start`, on Windows:
+  `start` reads an `&` in an address as a second command.
+- **No badge outside macOS.** Windows (a taskbar overlay) and Linux (a
+  launcher entry, on some desktops only) need either a new dependency or a
+  D-Bus call; the count stays in the sidebar, the notifications and the cards,
+  which every platform has. `Platform::has_badge` says so, and the dock tile
+  call is the macOS build's alone.
+- **Left to the machines** (backlog): what the Settings row named `macOS` says
+  off macOS (it reads `Notifications need the Lulu app` today and means the
+  bundle), whether gpui's notifications arrive on Linux and Windows with the
+  same buttons, the Windows build's console window (no `windows_subsystem`
+  attribute), and a set of screenshot references for each.
 
 ## 14. Review
 
@@ -2231,7 +2286,8 @@ How the transcript differs from the first design, and what it adds:
   target, a code span in its answer), so a link opens only a regular file
   inside the workspace, resolved without following links
   (`capabilities_core::workspace_fs`), as text: `open -t`, the default text
-  editor, until Settings › Editor names one. A folder, an application bundle, a
+  editor (Notepad on Windows; Linux has none, §13 "Platforms"), until Settings ›
+  Editor names one. A folder, an application bundle, a
   path outside the workspace or a link does not open. An answer's `lulu-file:`
   link is followed only if the app itself made it from a code span that names
   such a file; one the model wrote is not.

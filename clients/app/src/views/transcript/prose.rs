@@ -23,6 +23,7 @@ use gpui_kit::{
 use super::button::{open_in_editor, openable, Copier};
 use super::Paint;
 use crate::icons::Glyph;
+use crate::platform::{run, Platform};
 use crate::theme::{self, Tokens};
 
 /// The scheme the app gives a path it turned into a link, so that a click
@@ -136,13 +137,8 @@ fn code_corner(
 
 /// A web address opens in the browser.
 fn open_url(url: &str) {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return;
-    }
-    if let Ok(mut child) = std::process::Command::new("open").arg(url).spawn() {
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+    if let Some(launch) = Platform::current().open_url(url) {
+        run("a web address", &[launch]);
     }
 }
 

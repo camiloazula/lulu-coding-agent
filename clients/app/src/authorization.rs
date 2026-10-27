@@ -18,6 +18,8 @@
 
 use gpui_kit::{App, Global};
 
+use crate::platform::{run, Platform};
+
 /// What macOS says about Lulu's notifications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Authorization {
@@ -88,9 +90,13 @@ pub fn refresh(cx: &mut App) {
     .detach();
 }
 
-/// Open System Settings on Lulu's notifications.
+/// Open the system's notification settings: on macOS, Lulu's own row of them.
 pub fn open_system_settings() {
-    platform::open_system_settings();
+    let bundle = platform::bundle_id();
+    let Some(launch) = Platform::current().notification_settings(bundle.as_deref()) else {
+        return;
+    };
+    run("the notification settings", &[launch]);
 }
 
 #[cfg(target_os = "macos")]
@@ -145,18 +151,6 @@ mod platform {
             );
         receiver
     }
-
-    /// Open System Settings › Notifications on this app's own row.
-    pub(super) fn open_system_settings() {
-        let Some(id) = bundle_id() else {
-            return;
-        };
-        let pane =
-            format!("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={id}");
-        if let Err(error) = std::process::Command::new("open").arg(pane).spawn() {
-            tracing::warn!(%error, "System Settings did not open");
-        }
-    }
 }
 
 /// There is no notification permission to ask for outside macOS.
@@ -175,8 +169,6 @@ mod platform {
         let _ = sender.send(Authorization::NoBundle);
         receiver
     }
-
-    pub(super) fn open_system_settings() {}
 }
 
 #[cfg(test)]

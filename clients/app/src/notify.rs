@@ -17,6 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use agent::question::{Preview, Prompt};
 use gpui_kit::{App, SharedString};
 
+use crate::platform::{self, Platform};
+
 /// What a notification can be answered with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -213,37 +215,15 @@ impl Poster for System {
     }
 
     fn badge(&mut self, count: usize) {
-        set_dock_badge(count);
+        if Platform::current().has_badge() {
+            set_dock_badge(count);
+        }
     }
 
     fn chime(&mut self) {
-        play_chime();
+        platform::run("the notification sound", &Platform::current().chime());
     }
 }
-
-/// Play the system's alert sound, without waiting for it.
-#[cfg(target_os = "macos")]
-fn play_chime() {
-    let played = std::process::Command::new("afplay")
-        .arg("/System/Library/Sounds/Glass.aiff")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    match played {
-        // Reaped off the UI thread; `afplay` ends with the sound.
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
-        Err(error) => tracing::warn!(%error, "the notification sound did not play"),
-    }
-}
-
-/// There is no sound outside macOS.
-#[cfg(not(target_os = "macos"))]
-fn play_chime() {}
 
 /// Put `count` on the dock icon, or take the badge away at 0.
 #[cfg(target_os = "macos")]
@@ -260,7 +240,8 @@ fn set_dock_badge(count: usize) {
         .setBadgeLabel(label.as_deref());
 }
 
-/// There is no dock badge outside macOS.
+/// There is no dock badge outside macOS ([`Platform::has_badge`] says so, and
+/// [`System::badge`] does not call this there): it exists for the build.
 #[cfg(not(target_os = "macos"))]
 fn set_dock_badge(_count: usize) {}
 
