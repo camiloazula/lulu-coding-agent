@@ -204,13 +204,10 @@ mod tests {
             MAX_STREAM_BYTES * 2
         ));
         command.kill_on_drop(true);
-        let output = tokio::time::timeout(
-            Duration::from_secs(30),
-            output_capped(&mut command),
-        )
-        .await
-        .expect("a capped read cannot stall on the child")
-        .expect("spawns");
+        let output = tokio::time::timeout(Duration::from_secs(30), output_capped(&mut command))
+            .await
+            .expect("a capped read cannot stall on the child")
+            .expect("spawns");
         assert_eq!(output.stdout.len(), MAX_STREAM_BYTES);
         assert_eq!(output.stderr, b"err\n");
         assert_eq!(output.status.code(), Some(3));
@@ -228,11 +225,8 @@ mod tests {
             .arg("-c")
             .arg(format!("sleep 30 & echo $! > {}; wait", pidfile.display()))
             .kill_on_drop(true);
-        let timed_out = tokio::time::timeout(
-            Duration::from_millis(500),
-            output_capped(&mut command),
-        )
-        .await;
+        let timed_out =
+            tokio::time::timeout(Duration::from_millis(500), output_capped(&mut command)).await;
         assert!(timed_out.is_err(), "the run is cut short");
         let pid = std::fs::read_to_string(&pidfile)
             .unwrap()
