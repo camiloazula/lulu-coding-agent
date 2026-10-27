@@ -8,7 +8,7 @@ use agent::capabilities_core::CapabilityGroup;
 use agent::capability_rows::{
     self, build_rows, choose_member, members_of, setting_fields, slot_members, slot_on,
     toggle_capability, toggle_slot, web_search_note, CapabilityNode, GroupState, Row,
-    SettingFieldKind, WEB_SEARCH,
+    SettingChange, SettingFieldKind, WEB_SEARCH,
 };
 use agent::mcp_config::{self, Field, ServerFormKind, ServerStatus};
 use agent::present::Frontend;
@@ -110,13 +110,11 @@ impl SettingsSheet {
             let Some(integ) = integ else {
                 return;
             };
-            let changed = saver.with_docs(|cfg, global, writer| {
+            let change = saver.with_docs(|cfg, global, writer| {
                 let nodes = build_rows(cfg, &integ.registry);
                 capability_rows::set_setting(&nodes, field, Some(text), cfg, global, writer)
             });
-            if changed {
-                self.saved(None, Vec::new(), cx);
-            }
+            self.setting_changed(change, cx);
         } else if field == "browser.window" || field == "browser.chrome" {
             let Some(integ) = integ else {
                 return;
@@ -295,12 +293,21 @@ impl SettingsSheet {
             return;
         };
         let saver = self.backend.saver.clone();
-        let changed = saver.with_docs(|cfg, global, writer| {
+        let change = saver.with_docs(|cfg, global, writer| {
             let nodes = build_rows(cfg, &integ.registry);
             capability_rows::set_setting(&nodes, row_id, None, cfg, global, writer)
         });
-        if changed {
-            self.saved(None, Vec::new(), cx);
+        self.setting_changed(change, cx);
+    }
+
+    /// Show what [`capability_rows::set_setting`] did: a change reloads the
+    /// agent; a refused entry says the SDK's reason under the content, and
+    /// nothing was written (the field shows the saved value again).
+    fn setting_changed(&mut self, change: SettingChange, cx: &mut Context<Self>) {
+        match change {
+            SettingChange::Rejected(reason) => self.say(Tone::Err, reason, cx),
+            other if other.changed() => self.saved(None, Vec::new(), cx),
+            _ => {}
         }
     }
 

@@ -250,6 +250,15 @@ under the canonical names with the old ones as aliases, as the TUI does:
 
 `/expand` is terminal-only and never advertised.
 
+ACP changes no capability setting: `/browser`, `/capabilities` and
+`/websearch` only list them, and the editor has no sheet to type one into, so
+there is no input to refuse. A command that sets one would go through
+`agent::capability_rows::set_setting`, which keeps the stored value on input a
+setting refuses and returns the words to send (`Max results per search must be
+between 1 and 20.`); empty input for a number or a switch would clear it, back
+to the default. The TUI and the app use that rule today
+([tui.md](tui.md) §9.12).
+
 The words a setting's notice says come from `agent::present` (`Setting`,
 `for_this_session`, `saved_as_default`), and so does the error for a value
 `/mode`, `/effort`, `/thinking` or `/profile` does not know (`present::unknown_setting`,

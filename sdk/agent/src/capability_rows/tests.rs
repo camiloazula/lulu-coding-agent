@@ -245,46 +245,122 @@ fn a_setting_is_saved_normalized_or_reset() {
     let rows = build_rows(&cfg, &registry());
     let id = setting_id("web-search-ddg", "max_results");
 
-    assert!(set_setting(
-        &rows,
-        &id,
-        Some(" 15 "),
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
+    assert_eq!(
+        set_setting(&rows, &id, Some(" 15 "), &mut cfg, &mut global, &writer),
+        SettingChange::Set
+    );
     assert_eq!(
         cfg.capability_config_value("web-search-ddg", "max_results"),
         Some(&serde_json::json!(15))
     );
-    assert!(set_setting(
-        &rows,
-        &id,
-        Some("0"),
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
+    // Empty input is a deliberate clear, not a refusal.
+    assert_eq!(
+        set_setting(&rows, &id, Some("  "), &mut cfg, &mut global, &writer),
+        SettingChange::Reset
+    );
     assert_eq!(
         cfg.capability_config_value("web-search-ddg", "max_results"),
         None
     );
-    assert!(!set_setting(
-        &rows,
-        "set:web-search-ddg/nope",
-        Some("1"),
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    assert!(!set_setting(
-        &rows,
-        "cap:browser",
-        None,
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
+    assert_eq!(
+        set_setting(
+            &rows,
+            "set:web-search-ddg/nope",
+            Some("1"),
+            &mut cfg,
+            &mut global,
+            &writer
+        ),
+        SettingChange::NotFound
+    );
+    assert_eq!(
+        set_setting(&rows, "cap:browser", None, &mut cfg, &mut global, &writer),
+        SettingChange::NotFound
+    );
+}
+
+/// Input a setting refuses leaves what is stored and says why, in the
+/// setting's words: no number, zero and a boolean that is neither word.
+#[test]
+fn a_rejected_input_keeps_the_stored_value_and_says_why() {
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    let rows = build_rows(&cfg, &registry());
+    let id = setting_id("web-search-ddg", "max_results");
+    let stored = |cfg: &Config| {
+        cfg.capability_config_value("web-search-ddg", "max_results")
+            .cloned()
+    };
+
+    set_setting(&rows, &id, Some("7"), &mut cfg, &mut global, &writer);
+    for bad in ["many", "0", "-3", "2.5", "99999999999999999999999"] {
+        assert_eq!(
+            set_setting(&rows, &id, Some(bad), &mut cfg, &mut global, &writer),
+            SettingChange::Rejected(
+                "Max results per search must be a whole number from 1.".to_string()
+            ),
+            "{bad}"
+        );
+        assert_eq!(stored(&cfg), Some(serde_json::json!(7)), "{bad} kept it");
+        assert_eq!(
+            global.capability_config_value("web-search-ddg", "max_results"),
+            Some(&serde_json::json!(7)),
+            "{bad} kept it on disk"
+        );
+    }
+
+    let headless = setting_id("browser", "headless");
+    assert_eq!(
+        set_setting(
+            &rows,
+            &headless,
+            Some("maybe"),
+            &mut cfg,
+            &mut global,
+            &writer
+        ),
+        SettingChange::Rejected("headless must be true or false.".to_string())
+    );
+    assert_eq!(cfg.capability_config_value("browser", "headless"), None);
+    assert!(!SettingChange::Rejected(String::new()).changed());
+    assert!(SettingChange::Set.changed() && SettingChange::Reset.changed());
+    assert!(!SettingChange::NotFound.changed());
+}
+
+/// A capped setting names its range, above the cap as much as below 1.
+#[test]
+fn a_capped_setting_names_its_range_when_it_rejects() {
+    const CAPPED: &[CapabilitySetting] = &[CapabilitySetting::optional_positive_integer(
+        "max_results",
+        "Max results per search",
+        10,
+    )
+    .with_max(20)];
+    let registry = Registry::new();
+    registry.register(|_| Arc::new(Open("search", CAPPED)));
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    let rows = build_rows(&cfg, &registry);
+    let id = setting_id("search", "max_results");
+
+    assert_eq!(
+        set_setting(&rows, &id, Some("20"), &mut cfg, &mut global, &writer),
+        SettingChange::Set
+    );
+    for bad in ["21", "0", "lots"] {
+        assert_eq!(
+            set_setting(&rows, &id, Some(bad), &mut cfg, &mut global, &writer),
+            SettingChange::Rejected("Max results per search must be between 1 and 20.".to_string()),
+            "{bad}"
+        );
+        assert_eq!(
+            cfg.capability_config_value("search", "max_results"),
+            Some(&serde_json::json!(20)),
+            "{bad} kept it"
+        );
+    }
 }
 
 /// A boolean with no text flips to the other value, its default when unset.
@@ -299,23 +375,9 @@ fn a_boolean_setting_flips() {
         cfg.capability_config_value("browser", "headless")
             .map(ToString::to_string)
     };
-    assert!(set_setting(
-        &rows,
-        &id,
-        None,
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
+    assert!(set_setting(&rows, &id, None, &mut cfg, &mut global, &writer).changed());
     assert_eq!(headless(&cfg).as_deref(), Some("false"));
-    assert!(set_setting(
-        &rows,
-        &id,
-        None,
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
+    assert!(set_setting(&rows, &id, None, &mut cfg, &mut global, &writer).changed());
     assert_eq!(headless(&cfg).as_deref(), Some("true"));
 }
 

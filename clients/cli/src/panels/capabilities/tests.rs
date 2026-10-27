@@ -414,8 +414,9 @@ fn a_providers_settings_open_on_the_first() {
     assert_eq!(setting_of(&rows[1].id), Some(("web-search-exa", "api_key")));
 }
 
-/// A number saved through the field editor is normalized; anything but a
-/// positive number resets it to its default.
+/// A number saved through the field editor is normalized; an empty field
+/// resets it to its default, and anything else but a positive number is
+/// refused with a notice and leaves the saved value alone.
 #[test]
 fn a_setting_saves_through_the_field_editor() {
     let mut cfg = Arc::new(Config::default());
@@ -434,13 +435,38 @@ fn a_setting_saves_through_the_field_editor() {
     sheet
         .sheet_mut()
         .set_focus("set:web-search-ddg/max_results");
+    for bad in ["0", "many"] {
+        let mut keys = vec![
+            key(KeyCode::Enter),
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        ];
+        keys.extend(bad.chars().map(|ch| key(KeyCode::Char(ch))));
+        keys.push(key(KeyCode::Enter));
+        let PanelAction::Message(words) = drive(&mut sheet, &mut cfg, &keys) else {
+            panic!("{bad} is refused with a notice");
+        };
+        assert_eq!(
+            words,
+            "Max results per search must be a whole number from 1."
+        );
+        assert_eq!(
+            cfg.capability_config_value("web-search-ddg", "max_results"),
+            Some(&serde_json::json!(15)),
+            "{bad} kept the saved value"
+        );
+        sheet
+            .sheet_mut()
+            .set_focus("set:web-search-ddg/max_results");
+    }
     let keys = [
         key(KeyCode::Enter),
         KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
-        key(KeyCode::Char('0')),
         key(KeyCode::Enter),
     ];
-    drive(&mut sheet, &mut cfg, &keys);
+    assert!(matches!(
+        drive(&mut sheet, &mut cfg, &keys),
+        PanelAction::ReloadConfig
+    ));
     assert_eq!(
         cfg.capability_config_value("web-search-ddg", "max_results"),
         None
@@ -450,10 +476,13 @@ fn a_setting_saves_through_the_field_editor() {
 #[test]
 fn typed_setting_normalizes_positive_integers_or_resets() {
     let setting = KEYLESS_SETTINGS[0];
-    assert_eq!(setting.normalize_input(" 15 "), Some(serde_json::json!(15)));
-    assert_eq!(setting.normalize_input("0"), None);
-    assert_eq!(setting.normalize_input("many"), None);
-    assert_eq!(setting.normalize_input(""), None);
+    assert_eq!(
+        setting.normalize_input(" 15 "),
+        Ok(Some(serde_json::json!(15)))
+    );
+    assert!(setting.normalize_input("0").is_err());
+    assert!(setting.normalize_input("many").is_err());
+    assert_eq!(setting.normalize_input(""), Ok(None));
 }
 
 /// A paste lands in the field being edited, control characters dropped,

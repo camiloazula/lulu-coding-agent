@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use agent::capability_rows::{
     self, build_rows, cap_id, find_capability, members_of, setting_fields, slot_id, slot_on,
-    CapabilityNode, GroupState, Row as Node, SettingField, SettingFieldKind, CAPABILITY, SETTING,
-    SLOT, SLOT_DESCRIPTION,
+    CapabilityNode, GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind,
+    CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
 };
 use agent::config_writer::ConfigWriter;
 use agent::Config;
@@ -123,6 +123,16 @@ impl CapabilitiesSheet {
         }
         self.rebuild(cfg);
         PanelAction::ReloadConfig
+    }
+
+    /// Show what [`capability_rows::set_setting`] did: a refused entry is a
+    /// notice with the SDK's reason, and nothing was written, so the row
+    /// keeps its value and the agent is not reloaded.
+    fn setting_changed(&mut self, change: SettingChange, cfg: &Config) -> PanelAction {
+        match change {
+            SettingChange::Rejected(reason) => PanelAction::Message(reason),
+            other => self.changed(other.changed(), cfg),
+        }
     }
 }
 
@@ -271,7 +281,9 @@ impl SheetOwner for CapabilitiesSheet {
                 return PanelAction::None;
             }
             SheetEvent::Toggle(row) if row.starts_with(SETTING) => {
-                capability_rows::set_setting(&self.nodes, &row, None, cfg, global_cfg, writer)
+                let change =
+                    capability_rows::set_setting(&self.nodes, &row, None, cfg, global_cfg, writer);
+                return self.setting_changed(change, cfg);
             }
             SheetEvent::Toggle(row) => {
                 if let Some(slot) = row.strip_prefix(SLOT) {
@@ -282,14 +294,17 @@ impl SheetOwner for CapabilitiesSheet {
                     false
                 }
             }
-            SheetEvent::Save { row, value } => capability_rows::set_setting(
-                &self.nodes,
-                &row,
-                Some(&value),
-                cfg,
-                global_cfg,
-                writer,
-            ),
+            SheetEvent::Save { row, value } => {
+                let change = capability_rows::set_setting(
+                    &self.nodes,
+                    &row,
+                    Some(&value),
+                    cfg,
+                    global_cfg,
+                    writer,
+                );
+                return self.setting_changed(change, cfg);
+            }
             _ => false,
         };
         self.changed(changed, cfg)

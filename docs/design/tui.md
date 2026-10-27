@@ -711,6 +711,15 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   points at Bearer token, and never repeats the text. The token wins when both
   are set; a variable that is named and not set fails the connect, the same for
   a variable named in Headers from.
+- A capability's setting that takes a number or a switch word checks what is
+  saved (`CapabilitySetting::normalize_input`, the SDK's, so the app and ACP
+  say the same). Input it refuses (no whole number, `0`, above the setting's
+  cap, a word that is not `true` or `false`) writes nothing and leaves the row
+  as it was; a notice in `err` says why, the setting's label and the SDK's
+  reason (`Max results per search must be between 1 and 20.`, `… must be a
+  whole number from 1.`, `… must be true or false.`). Empty input is not a
+  refusal but a clear: the stored value is removed and the declared default
+  applies again. A text setting takes anything, empty included.
 - Editing a value: the field follows its label, underlined, the caret the
   terminal cursor; the hint row becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed; while a
