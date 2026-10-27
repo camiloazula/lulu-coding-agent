@@ -18,11 +18,12 @@ use agent::capabilities_core::SessionRule;
 use agent::model::{Message, Part, Role};
 use agent::AgentErrorSource;
 use agent_client_protocol::schema::v1::{
-    EmbeddedResource, EmbeddedResourceResource, InitializeRequest, ListSessionsRequest,
-    LoadSessionRequest, NewSessionRequest, PromptRequest, RequestPermissionOutcome,
-    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-    SessionConfigOption, SetSessionConfigOptionRequest, SetSessionModeRequest,
-    TextResourceContents,
+    ClientCapabilities, CreateTerminalResponse, EmbeddedResource, EmbeddedResourceResource,
+    InitializeRequest, ListSessionsRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
+    ReleaseTerminalResponse, RequestPermissionOutcome, RequestPermissionRequest,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigOption,
+    SetSessionConfigOptionRequest, SetSessionModeRequest, TerminalExitStatus, TextResourceContents,
+    WaitForTerminalExitResponse,
 };
 use agent_client_protocol::{Channel, ConnectionTo};
 use serde_json::json;
@@ -1335,6 +1336,28 @@ async fn run_with<R: Send + 'static>(
                 },
                 on_receive_notification!(),
             )
+            // The editor's terminal, for a client that offers one: a command that
+            // ends at once with exit 0.
+            .on_receive_request(
+                async move |_: CreateTerminalRequest, responder, _cx: ConnectionTo<Agent>| {
+                    responder.respond(CreateTerminalResponse::new("editor-terminal"))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |_: WaitForTerminalExitRequest, responder, _cx: ConnectionTo<Agent>| {
+                    responder.respond(WaitForTerminalExitResponse::new(
+                        TerminalExitStatus::new().exit_code(0_u32),
+                    ))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |_: ReleaseTerminalRequest, responder, _cx: ConnectionTo<Agent>| {
+                    responder.respond(ReleaseTerminalResponse::new())
+                },
+                on_receive_request!(),
+            )
             .on_receive_request(
                 async move |req: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
                     requests_sink.lock().unwrap().permission_requests.push(req);
@@ -1414,6 +1437,70 @@ fn update_kinds(updates: &[SessionUpdate]) -> Vec<&'static str> {
             _ => "other",
         })
         .collect()
+}
+
+/// The calls a `!cmd` made, in order: each `tool_call` and `tool_call_update`
+/// as `(kind, id, title)`, the title being the one that update set.
+fn bang_calls(updates: &[SessionUpdate]) -> Vec<(&'static str, String, Option<String>)> {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::ToolCall(call) => Some((
+                "call",
+                call.tool_call_id.0.to_string(),
+                Some(call.title.clone()),
+            )),
+            SessionUpdate::ToolCallUpdate(update) => Some((
+                "call_update",
+                update.tool_call_id.0.to_string(),
+                update.fields.title.clone(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A `!cmd` is one call that starts `in_progress` and ends in an update to
+/// the same id, `completed`, titled with the SDK's words and the time, whether
+/// the editor has a terminal or not.
+#[tokio::test]
+async fn a_bang_command_is_one_call_that_starts_and_ends_on_either_path() {
+    for terminal in [false, true] {
+        let ((), harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
+            cx.send_request(
+                InitializeRequest::new(ProtocolVersion::LATEST)
+                    .client_capabilities(ClientCapabilities::new().terminal(terminal)),
+            )
+            .block_task()
+            .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            cx.send_request(PromptRequest::new(
+                session.session_id,
+                vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        })
+        .await;
+        let client = harness.client.lock().unwrap();
+        let calls = bang_calls(&client.updates);
+        let kinds: Vec<&str> = calls.iter().map(|(kind, ..)| *kind).collect();
+        assert_eq!(kinds, ["call", "call_update"], "terminal: {terminal}");
+        assert_eq!(calls[0].1, calls[1].1, "one call, terminal: {terminal}");
+        assert_eq!(calls[0].2.as_deref(), Some("Run pwd"), "{terminal}");
+        let ended = calls[1].2.as_deref().unwrap_or_default();
+        assert!(ended.starts_with("Run pwd · "), "{ended}");
+        let id = &calls[0].1;
+        assert_eq!(
+            call_statuses(&client.updates, id),
+            ["in_progress", "completed"],
+            "terminal: {terminal}"
+        );
+    }
 }
 
 /// A `!cmd` runs in the folder of its own thread: with two threads open, the

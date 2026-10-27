@@ -1210,6 +1210,18 @@ async fn a_local_shell_run_shows_what_it_printed() {
     assert_eq!(text, "acp-bang");
 }
 
+/// A line ending the command printed as `\r\n` is shown as the TUI shows it,
+/// a row to a line: the step's rows, not the raw summary.
+#[tokio::test]
+async fn a_local_shell_run_shows_its_lines_as_the_tui_does() {
+    let folder = std::env::temp_dir();
+    let cmd = "printf 'a\\r\\nb'";
+    let (_, _, text) = local_shell(cmd, &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(text, "a\nb");
+    let (_, rows) = tui_shows(cmd, &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(text, rows);
+}
+
 /// Exit 0 with no output says `exit 0`, the SDK's words, as the TUI's row.
 #[tokio::test]
 async fn a_local_shell_run_with_no_output_says_exit_0() {

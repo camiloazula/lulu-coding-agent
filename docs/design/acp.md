@@ -95,8 +95,10 @@ ACP never saw keeps its title and carries the summary.
 `!cmd` runs the user's own command (`terminal.rs`) in the folder the editor
 opened that thread in: in the editor's terminal when it offers one, else
 (or when that terminal fails before it shows) as `agent::shell::run`, the
-run the TUI and the app make, with no copy of it here. The fallback is a
-tool call titled `Run <command>` that starts `in_progress` and ends with the
+run the TUI and the app make, with no copy of it here. Either way the
+call is titled `Run <command>` (`agent::shell::local_run_label`) and starts
+`in_progress`; the editor's terminal path ends it with its status and the
+title with the time (`Run false · 5ms`). The fallback ends with the
 step's own update (`step::settled`, the same words as any step, with the
 `!cmd` rows of `present::output`): the title carries the time (`Run false ·
 5ms`), the status is `completed` for exit 0 and `failed` for anything else,
@@ -107,9 +109,10 @@ out after 120s` for a timeout, and `The folder of this session is gone
 nothing anywhere else. The timeout is `agent::shell::TIMEOUT`, 2 minutes,
 the one the TUI and the app use; ACP's own constant had the same value and
 is gone, and the wait on the editor's terminal uses it too. A thread the
-server has no record of runs in the folder the server runs in, as the
-editor's terminal does, and that folder goes to `agent::shell::run`, so a
-folder the server lost reads as gone like any other. The server's own tools
+server has no record of runs in the folder the server runs in, on both paths;
+a relative folder is dropped on both (the fallback then runs where the
+server runs). The folder goes to `agent::shell::run`, so a folder the server lost reads as
+gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
 editor opens a thread elsewhere (`backlog.md`).
 
