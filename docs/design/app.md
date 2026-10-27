@@ -153,7 +153,7 @@ window, that each icon is 14 px wide and high.
 
 | TUI glyph | Icon | Meaning |
 |---|---|---|
-| `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn runs, and `hint` under a question | the input |
+| `❯` | none; the composer has a round `accent` send button with an up arrow, which is a square Stop while a turn or a `!cmd` runs, and `hint` under a question | the input |
 | `▌` | a 3 px `accent` bar | your message |
 | `◇` | sparkles, `hint` | reasoning |
 | `✓` | check in a circle, `ok` | done |
@@ -201,7 +201,9 @@ window, that each icon is 14 px wide and high.
 - **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
-  `accent`, Stop a square in `accent` while a turn runs, and `hint` and inert
+  `accent`, Stop a square in `accent` while a turn or a `!cmd` runs (so a
+  click does not send while a `!cmd` runs between turns; `enter` still does),
+  and `hint` and inert
   whenever a question waits (a running turn's, or the pane's own run).
 - **Controls that are not a meaning of the TUI** are `Chrome`, each with a
   shape no glyph uses, painted by the control: a search field's magnifier,
@@ -1275,7 +1277,15 @@ card, and how they differ from the first design:
   message as a text part of its own after the words, exactly as the TUI sends
   it (the test compares the parts), cut to the window's tool-output budget; a
   run that ended during a turn waits in the card and is printed after the
-  turn's rows. A run still going stops with the conversation or the window.
+  turn's rows. A run still going stops with the conversation or the window,
+  or with Stop: the send button is the square Stop while a command runs (a
+  click then stops it instead of sending, `enter` still sends), and
+  `esc` and Stop do the same as the TUI's `esc` (tui.md §6.2, §9.18,
+  `agent::shell::Runs::stop`): a command going stops before the turn does, so
+  with both running the first Stop (or `esc`) stops the command and the next
+  stops the turn. The run is dropped, which kills the shell and what it
+  started, and ends as the stopped step, printed like any run (during a turn,
+  after the turn's rows) with no card, since it kept no output.
   Before the first turn a run, a notice or a kept aside belongs to a turn of
   its own that nobody asked for.
 - **`/aside question`** opens its card at once and asks a side agent

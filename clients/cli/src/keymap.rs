@@ -463,6 +463,9 @@ pub(crate) struct InputState {
     pub(crate) answered: bool,
     /// The shell card asks to save `!cmd` runs or leave them out (§9.18).
     pub(crate) shell: bool,
+    /// A `!cmd` run is going, which `esc` stops before it stops the turn
+    /// (§6.2, §9.18).
+    pub(crate) command: bool,
     /// The last turn ended on a problem `enter` answers (§9.10).
     pub(crate) redo: Option<Redo>,
     /// The conversation has a step `ctrl+o` opens in the detail view
@@ -474,7 +477,7 @@ impl InputState {
     /// Every state the input can be in: each combination of its facts, with
     /// each redo.
     pub(crate) fn every() -> Vec<Self> {
-        (0..=255_u8)
+        (0..=511_u16)
             .flat_map(|bits| {
                 std::iter::once(None)
                     .chain(Redo::ALL.map(Some))
@@ -486,6 +489,7 @@ impl InputState {
                         aside: bits & 32 != 0,
                         answered: bits & 64 != 0,
                         shell: bits & 128 != 0,
+                        command: bits & 256 != 0,
                         redo,
                         step: bits & 16 != 0,
                     })
@@ -612,13 +616,13 @@ impl Keymap {
                 bindings.push(Binding::new(MOVE_KEYS, Action::History));
             }
             // The ladder's order (§6.2): the shell card, then the aside card,
-            // close before the turn stops, and the turn stops before the text
-            // clears.
+            // close before a `!cmd` stops, the command stops before the turn
+            // does, and the turn stops before the text clears.
             if state.shell {
                 Some(Action::Skip)
             } else if state.aside {
                 Some(Action::Dismiss)
-            } else if state.running {
+            } else if state.command || state.running {
                 Some(Action::Stop)
             } else {
                 (!state.empty).then_some(Action::ClearInput)

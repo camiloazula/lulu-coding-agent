@@ -438,7 +438,7 @@ pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
 }
 
 /// The send button's icon, its fill's role and its label (§5): a round
-/// `accent` button with an up arrow; a square Stop while a turn runs; `hint`
+/// `accent` button with an up arrow; a square Stop while a turn or a `!cmd` runs; `hint`
 /// under a question, whether a turn runs or not.
 #[must_use]
 pub fn send_look(running: bool, waiting: bool) -> (Chrome, Role, &'static str) {

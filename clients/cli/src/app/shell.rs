@@ -7,6 +7,7 @@
 //! frontend. What is here is the terminal's: where a printed run goes (the
 //! blocks the view prints) and when the turn is over.
 
+use agent::shell::Ended;
 use agent::Part;
 
 use super::App;
@@ -18,6 +19,29 @@ impl App {
     pub(crate) fn shell_run_finished(&mut self, block: TurnBlock) {
         let printed = self.shell.finished(block, self.turn.is_streaming);
         self.print_shell(printed);
+    }
+
+    /// A `!cmd` run ended as `ended`: a finished one asks like
+    /// [`Self::shell_run_finished`]; one you stopped is printed (during a
+    /// turn, when it ends) and asks nothing.
+    pub(crate) fn shell_run_ended(&mut self, ended: Ended) {
+        match ended {
+            // The notice of a background operation shares the run loop's
+            // channel; it is no run's end, so it is not counted as one.
+            Ended::Finished(block, _) if !matches!(block, TurnBlock::ToolCall { .. }) => {
+                self.shell_run_finished(block);
+            }
+            ended => {
+                let printed = self.shell.ended(ended, self.turn.is_streaming);
+                self.print_shell(printed);
+            }
+        }
+    }
+
+    /// `esc`: stop the `!cmd` runs going. Each ends as the stopped step,
+    /// which comes back through the run's channel like any other end.
+    pub(crate) fn stop_shell_runs(&mut self) {
+        self.shell.stop();
     }
 
     /// `enter save`, or a message sent or queued with the card up: every

@@ -369,3 +369,211 @@ fn output_keeps_every_line_of_both_streams() {
     );
     assert_eq!(joined("\n", ""), None, "nothing printed");
 }
+
+/// Whether process `pid` is alive (`kill -0`).
+#[cfg(unix)]
+fn alive(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Wait, polling, for `file` to hold a pid, and give it.
+#[cfg(unix)]
+async fn pid_in(file: &std::path::Path) -> String {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(pid) = std::fs::read_to_string(file) {
+                if !pid.trim().is_empty() {
+                    return pid.trim().to_string();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{} was never written", file.display()))
+}
+
+/// Wait, polling, until none of `pids` is alive.
+#[cfg(unix)]
+async fn gone(pids: &[&str]) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pids.iter().any(|pid| alive(pid)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{pids:?} outlived the run"));
+}
+
+/// A stopped run kills the shell and the `sleep` it started, and ends as
+/// the stopped step.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runs = Runs::default();
+    let command = "echo $$ > shell; sleep 30 & echo $! > child; wait";
+    let task = tokio::spawn(runs.start(command.to_string(), dir.path().to_path_buf(), TIMEOUT));
+    let shell = pid_in(&dir.path().join("shell")).await;
+    let child = pid_in(&dir.path().join("child")).await;
+    assert!(runs.is_running());
+
+    assert!(runs.stop());
+    let ended = tokio::time::timeout(Duration::from_secs(10), task)
+        .await
+        .expect("a stopped run ends")
+        .expect("the task did not panic")
+        .expect("a stop ends the run as a step");
+    assert!(runs.is_running(), "going until its end is handed in");
+    let Ended::Stopped(block, epoch) = ended else {
+        panic!("{ended:?}");
+    };
+    runs.ended(Ended::Stopped(block.clone(), epoch), false);
+    assert!(!runs.is_running());
+    assert!(!runs.stop(), "nothing is going");
+    let run = Run {
+        block,
+        during_turn: false,
+        printed: true,
+    };
+    assert_eq!(run.command(), command);
+    assert!(run.failed());
+    assert_eq!(run.output(), crate::present::STEP_STOPPED);
+
+    gone(&[&shell, &child]).await;
+}
+
+/// A run nobody stops ends as itself. Going until its end is handed in, even
+/// when it is done, it takes the press of `esc` and the turn is not stopped.
+#[tokio::test]
+async fn a_run_nobody_stops_finishes_as_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runs = Runs::default();
+    let run = runs.start("echo hi".to_string(), dir.path().to_path_buf(), TIMEOUT);
+    let ended = tokio::time::timeout(Duration::from_secs(10), run)
+        .await
+        .expect("a command that prints ends");
+    let Some(Ended::Finished(block, epoch)) = ended else {
+        panic!("{ended:?}");
+    };
+
+    // It is done, but its end is not handed in: it is still the run `esc`
+    // answers, so the press is used up here and never reaches the turn.
+    assert!(runs.is_running());
+    assert!(runs.stop(), "the press is the run's");
+    let printed = runs.ended(Ended::Finished(block, epoch), true);
+    assert!(printed.is_empty(), "it waits out the turn");
+    assert!(runs.is_asking(), "its card asks as normal");
+    assert!(!runs.is_running());
+    assert!(!runs.stop(), "the next press is the turn's");
+}
+
+/// A conversation left drops a run going, and the run ends as nothing.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_conversation_left_kills_a_run_going_and_ends_it_as_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runs = Runs::default();
+    let task = tokio::spawn(runs.start(
+        "echo $$ > shell; sleep 30".to_string(),
+        dir.path().to_path_buf(),
+        TIMEOUT,
+    ));
+    let shell = pid_in(&dir.path().join("shell")).await;
+    runs.clear();
+    assert!(!runs.is_running());
+    let ended = tokio::time::timeout(Duration::from_secs(10), task)
+        .await
+        .expect("ends")
+        .expect("no panic");
+    assert!(ended.is_none(), "{ended:?}");
+    gone(&[&shell]).await;
+}
+
+/// A stopped run asks nothing. Between turns its row is printed at once;
+/// during a turn it waits, and is printed with the saved runs when the turn
+/// ends. It is never sent with a message.
+#[test]
+fn a_stopped_run_is_printed_and_asks_nothing() {
+    let mut runs = Runs::default();
+    let printed = runs.ended(
+        Ended::Stopped(stopped("sleep 30", 900), Epoch::default()),
+        false,
+    );
+    assert_eq!(commands(&printed), ["sleep 30"]);
+    assert!(!runs.is_asking());
+
+    let printed = runs.ended(Ended::Stopped(stopped("make", 400), Epoch::default()), true);
+    assert!(printed.is_empty(), "not between the agent's steps");
+    assert!(!runs.is_asking());
+    assert_eq!(commands(&runs.print_saved()), ["make"]);
+    assert!(runs.print_saved().is_empty(), "printed once");
+    assert!(runs.take_parts(false, 10_000).parts.is_empty());
+
+    runs.ended(Ended::Stopped(stopped("make", 400), Epoch::default()), true);
+    runs.clear();
+    assert!(
+        runs.print_saved().is_empty(),
+        "a conversation left drops it"
+    );
+}
+
+/// A run that finished asks, as it always did.
+#[test]
+fn a_finished_run_still_asks() {
+    let mut runs = Runs::default();
+    let printed = runs.ended(
+        Ended::Finished(block("ls", ToolStatus::Done, "a"), Epoch::default()),
+        false,
+    );
+    assert_eq!(commands(&printed), ["ls"]);
+    assert!(runs.is_asking());
+}
+
+/// The end of a run from a conversation left is ignored: it is not counted,
+/// printed or asked about, so it cannot lower the count of the run started
+/// since, and `esc` still stops that one.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stale_end_does_not_count_print_or_ask() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runs = Runs::default();
+    let first = runs.start("echo old".to_string(), dir.path().to_path_buf(), TIMEOUT);
+    let stale = tokio::time::timeout(Duration::from_secs(10), first)
+        .await
+        .expect("a command that prints ends")
+        .expect("it ended");
+
+    runs.clear();
+    let second = tokio::spawn(runs.start(
+        "echo $$ > shell; sleep 30".to_string(),
+        dir.path().to_path_buf(),
+        TIMEOUT,
+    ));
+    let shell = pid_in(&dir.path().join("shell")).await;
+
+    assert!(
+        runs.ended(stale, false).is_empty(),
+        "nothing lands in the new conversation"
+    );
+    assert!(!runs.is_asking());
+    assert!(runs.is_running(), "the second run is still going");
+
+    assert!(runs.stop());
+    let ended = tokio::time::timeout(Duration::from_secs(10), second)
+        .await
+        .expect("the second run was stopped")
+        .expect("no panic")
+        .expect("ended");
+    assert!(matches!(ended, Ended::Stopped(..)), "{ended:?}");
+    assert_eq!(
+        commands(&runs.ended(ended, false)),
+        ["echo $$ > shell; sleep 30"]
+    );
+    assert!(!runs.is_running());
+    gone(&[&shell]).await;
+}

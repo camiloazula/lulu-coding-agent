@@ -23,10 +23,9 @@ use agent::aside::{Asides, Card};
 use agent::ladder;
 use agent::present::{self, Way};
 use agent::question::{Choice, Prompt};
-use agent::shell::Runs;
+use agent::shell::{Ended, Runs};
 use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
-use futures::channel::oneshot;
 use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
 use super::diff::EditInfo;
@@ -54,9 +53,6 @@ pub(super) struct Cards {
     /// The window of the model's context, as the agent last said it: the
     /// budget a run's output is cut to when it goes with a message.
     window_tokens: usize,
-    /// One for each `!cmd` still running. Dropping it kills the command, so a
-    /// conversation left or a window closed takes its runs with it.
-    running: Vec<oneshot::Sender<()>>,
 }
 
 impl Cards {
@@ -66,7 +62,7 @@ impl Cards {
         self.runs.is_asking()
             || !self.runs.saved().is_empty()
             || self.asides.is_open()
-            || !self.running.is_empty()
+            || self.runs.is_running()
     }
 
     pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
@@ -79,16 +75,14 @@ impl Cards {
             preview: None,
             whole: false,
             window_tokens: 0,
-            running: Vec::new(),
         }
     }
 
     /// A new conversation: its runs, its side question and what it asked are
-    /// gone, and a command still running stops.
+    /// gone, and a command still running is dropped, which kills it.
     pub(super) fn reset(&mut self) {
         self.runs.clear();
         self.asides.dismiss();
-        self.running.clear();
         self.why = false;
         self.met = None;
         self.preview = None;
@@ -259,6 +253,7 @@ impl Workspace {
             confirmation: false,
             shell: self.transcript.cards.runs.is_asking(),
             aside: self.transcript.cards.asides.is_open(),
+            command: self.transcript.cards.runs.is_running(),
             running: self.conversation.running(),
             typed,
         })
@@ -333,30 +328,55 @@ impl Workspace {
             return;
         };
         let folder = self.folder().to_path_buf();
-        let (cancel, cancelled) = oneshot::channel::<()>();
-        let running = &mut self.transcript.cards.running;
-        running.retain(|run| !run.is_canceled());
-        running.push(cancel);
-        let ran = link.bridge.run(async move {
-            tokio::select! {
-                biased;
-                // The sender went away: the conversation was left or the
-                // window closed, and the command goes with it.
-                _ = cancelled => None,
-                block = agent::shell::run(command, folder, agent::shell::TIMEOUT) => Some(block),
-            }
-        });
+        // The run is dropped, which kills the command, when the conversation
+        // is left (`reset`) or the window closes: it then ends as nothing.
+        let run = self
+            .transcript
+            .cards
+            .runs
+            .start(command, folder, agent::shell::TIMEOUT);
+        let ran = link.bridge.run(run);
         cx.spawn(async move |this, cx| {
-            if let Ok(Some(block)) = ran.await {
-                let _ = this.update(cx, |ws, cx| ws.shell_finished(block, cx));
+            if let Ok(Some(ended)) = ran.await {
+                let _ = this.update(cx, |ws, cx| ws.shell_ended(ended, cx));
             }
         })
         .detach();
+        // The send button is Stop while a command runs.
+        cx.notify();
     }
 
-    /// A `!cmd` run ended with `block`. Between turns its row is in the
+    /// A `!cmd` run is going: the send button is Stop.
+    #[must_use]
+    pub fn shell_running(&self) -> bool {
+        self.transcript.cards.runs.is_running()
+    }
+
+    /// Stop the `!cmd` runs going (`esc`, the Stop button): each ends as the
+    /// stopped step, which comes back through its run. Whether there was one.
+    pub fn stop_shell(&mut self, cx: &mut Context<Self>) -> bool {
+        let stopped = self.transcript.cards.runs.stop();
+        if stopped {
+            cx.notify();
+        }
+        stopped
+    }
+
+    /// A `!cmd` run ended as `ended`. Between turns its row is in the
     /// conversation at once; during a turn it waits in the card, never between
-    /// the agent's own steps. Either way it asks.
+    /// the agent's own steps. A finished one asks what to do with its output;
+    /// a stopped one asks nothing.
+    pub fn shell_ended(&mut self, ended: Ended, cx: &mut Context<Self>) {
+        let printed = self
+            .transcript
+            .cards
+            .runs
+            .ended(ended, self.conversation.running());
+        self.print(printed, cx);
+    }
+
+    /// A `!cmd` run finished with `block`, as [`Self::shell_ended`] has a
+    /// finished one.
     pub fn shell_finished(&mut self, block: Block, cx: &mut Context<Self>) {
         let printed = self
             .transcript
@@ -515,6 +535,9 @@ impl Workspace {
             ladder::Rung::Deny => self.answer_question(Choice::SAFE, window, cx),
             ladder::Rung::Shell => self.skip_shell(cx),
             ladder::Rung::Aside => self.dismiss_aside(cx),
+            ladder::Rung::StopCommand => {
+                self.stop_shell(cx);
+            }
             _ => return false,
         }
         true

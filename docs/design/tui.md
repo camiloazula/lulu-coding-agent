@@ -197,11 +197,16 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 3. Answer an open question with its safe choice.
 4. Leave the shell card's runs out (§9.18), then close the aside card
    (§9.17). The turn goes on.
-5. Stop the running turn. Your typed text stays.
-6. Clear the input, on the second press in a row within two seconds: the
+5. Stop the `!cmd` runs going (§9.18). The turn goes on. A command is
+   smaller than a turn, so with both running one `esc` stops the command and
+   the next stops the turn: a press never loses a turn by accident. Between
+   turns `esc` stops the command alone. The hint row says `esc stop` for
+   either.
+6. Stop the running turn. Your typed text stays.
+7. Clear the input, on the second press in a row within two seconds: the
    first only arms it (the status line says `press esc again to clear`),
    and any other key disarms it. The hint row shows `esc esc/ctrl+c clear`.
-7. Nothing.
+8. Nothing.
 
 ### 6.3 Rules
 
@@ -1205,7 +1210,16 @@ folder, where its `bash` starts (`agent::shell::run` takes it, so a frontend
 with several sessions never runs it in the folder its process happens to have
 been started in). The run is its own process group, killed whole at the
 2-minute timeout: what the shell started (`sleep 30; echo done`, a dev server)
-goes with it, as with the `bash` tool. Each run
+goes with it, as with the `bash` tool. `esc` stops a run still going
+(rung 5 of the esc ladder, §6.2): the run is dropped, which kills the shell
+and what it started, and it ends as the stopped step (`agent::shell::stopped`:
+`Run` and the command, `└ Stopped before it finished`, the words a stopped
+turn's step has). The stop is `agent::shell::Runs::stop`, the same in the app
+and in the editor's `session/cancel`; a stopped run is printed like any run
+(during a turn, after the turn's rows) but asks nothing, since it kept no
+output: no card, nothing to save or skip, never sent with a message. A card
+asking about earlier runs closes first (`esc` skips them), then the command
+stops. Each run that ends by itself
 ends with a choice, made with its output in front of you: `enter` saves it into the
 conversation, `esc` skips it. Save is the default (`app/shell.rs`,
 `tui/shell.rs`).
@@ -1249,8 +1263,10 @@ conversation, `esc` skips it. Save is the default (`app/shell.rs`,
   them. `/retry` keeps the runs, with the question they went with.
 - **Skipped**: a printed run gets a notice (§9.9), `!cmd skipped, not saved
   into the conversation`; one that waited out a turn leaves nothing behind.
-- **A conversation left**: `/clear` and `/resume` drop the runs asking or
-  saved, with the conversation they belonged to; so does quitting.
+- **A conversation left**: `/clear`, `/archive` and `/resume` drop the runs
+  asking or saved, with the conversation they belonged to, and kill a run
+  still going; a run that ended just before, its end not yet shown, is dropped
+  too and never lands in the new conversation. Quitting does the same.
 - **Not shed**: saved output is part of a user message, so the shedding of
   old tool output does not reach it; the budget cut is its bound.
 - **TUI only**: ACP editors run commands in their own terminal, and

@@ -37,16 +37,18 @@ on their own.
   *From:* the #579 review. *Done when:* a cancel that finds the prompt running
   but not yet started ends it `cancelled` without running (for example a flag
   `start` sets that the turn's first step checks), with a test.
-- **Neither the TUI nor the app can stop a running `!cmd`.** In the TUI `esc`
-  while a `!cmd` runs stops the turn (or does nothing between turns): its
-  `Escape::Shell` only skips a run that has ended (`skip_shell_runs`), and
-  `spawn_local_shell` ends the run only when the run loop goes. In the app the
-  run's cancel is the card's sender (`Cards::running`), dropped only when the
-  conversation is left (`reset`) or the window closes; the stop button sends
-  the agent's `Cancel`. `lulu acp` stops it on `session/cancel` (#576), so the
-  frontends differ. *From:* #576. *Done when:* each has a way to stop a
-  running `!cmd` (the stopped step is `agent::shell::stopped`, the one ACP
-  ends its call with), with the words in `agent`, and a test.
+- **The TUI's panel-operation notices raise the shell card.** The notices
+  of a background panel operation (`Browser restarted.`, `MCP sessions
+  disconnected.`, `events/key_action.rs`) go through the run loop's `!cmd`
+  channel as `Ended::Finished`, and `App::shell_run_ended` hands them to
+  `Runs::finished`, which raises the shell card with an empty command that can
+  be saved into the next message. They need a channel variant of their own, and
+  a notice printed as a notice. *From:* #578. *Done when:* such a notice is a
+  system row and raises no card, with a test.
+- **ACP's `settle_local_shell` races `agent::shell::run` by hand.** It could
+  use `Runs::start` and `Runs::stop` (#578) so the three frontends share the
+  stop instead of two of them. *From:* #578. *Done when:* `clients/acp` stops a
+  `!cmd` through `Runs`, its tests unchanged.
 
 ### `/model` and the settings sheets
 

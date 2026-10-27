@@ -632,7 +632,7 @@ impl Workspace {
     /// close the palette, the inspector, the file dialog, the lightbox or the
     /// popover; answer an open question with its safe choice, a
     /// deny; leave the shell card's runs out, then close the aside card; stop
-    /// the running turn; clear the text on the second press in a row within
+    /// the `!cmd` runs going; stop the running turn; clear the text on the second press in a row within
     /// two seconds. Whether it did anything.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use agent::ladder::Rung;
@@ -662,7 +662,9 @@ impl Workspace {
                 // Else the window's sheet, which the shell closes.
                 true
             }
-            Rung::Deny | Rung::Shell | Rung::Aside => self.escape_card(rung, window, cx),
+            Rung::Deny | Rung::Shell | Rung::Aside | Rung::StopCommand => {
+                self.escape_card(rung, window, cx)
+            }
             Rung::Stop => {
                 self.stop(cx);
                 true
@@ -1242,7 +1244,7 @@ pub(super) fn render(
     // A revert or a commit from the review pane that waits on a question has
     // no turn to stop, and Stop is what cancels it.
     let pane_waits = ws.pane_run_waits();
-    let running = ws.conversation.running() || pane_waits;
+    let running = ws.conversation.running() || pane_waits || ws.shell_running();
     let waiting = ws.conversation.waiting.is_some();
     sync_editor(ws, waiting, window, cx);
     // The caret may have moved without the text changing.
@@ -1529,7 +1531,11 @@ fn send_button(
                 })
                 .on_click(cx.listener(move |ws, _, window, cx| {
                     if running {
-                        ws.stop(cx);
+                        // The ladder's order (`esc`): a command going stops
+                        // before the turn does.
+                        if !ws.stop_shell(cx) {
+                            ws.stop(cx);
+                        }
                     } else {
                         ws.send(window, cx);
                     }

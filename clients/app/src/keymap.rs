@@ -355,7 +355,7 @@ pub const BINDINGS: &[Binding] = &[
         Composer,
         "esc",
         "Back one level",
-        "Cancel the edit, close, deny, skip, stop the turn, then clear on a second press",
+        "Cancel the edit, close, deny, skip, stop a `!cmd`, then the turn, then clear on a second press",
     ),
     Binding::new(
         Question,

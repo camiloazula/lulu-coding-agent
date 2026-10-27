@@ -154,8 +154,8 @@ struct Session {
     shots: Vec<Shot>,
     op_tx: mpsc::Sender<AgentOp>,
     _op_rx: mpsc::Receiver<AgentOp>,
-    local_tx: mpsc::UnboundedSender<TurnBlock>,
-    _local_rx: mpsc::UnboundedReceiver<TurnBlock>,
+    local_tx: mpsc::UnboundedSender<agent::shell::Ended>,
+    _local_rx: mpsc::UnboundedReceiver<agent::shell::Ended>,
     pending_tx: mpsc::UnboundedSender<PendingReplyEvent>,
     _pending_rx: mpsc::UnboundedReceiver<PendingReplyEvent>,
     /// The duration the next settled tool call is pinned to.
