@@ -27,12 +27,16 @@ on their own.
   but the bundle's io root is the process's, so a `bash pwd` of the model and
   the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
   fix. *Done when:* the io root follows the thread's folder.
-- **A `session/cancel` does not cancel a prompt still queued in `lulu acp`.**
-  Prompts are serialized on the prompt lock; `cancel_prompt` stops only the
-  prompt that holds it, so a cancel for a thread whose prompt waits behind
-  another thread's does nothing, and the prompt runs when its turn comes.
-  *From:* #576. *Done when:* a queued prompt a `session/cancel` named ends
-  `cancelled` without running, with a test.
+- **A `session/cancel` right after a `lulu acp` prompt starts can miss it.**
+  `cancel_prompt` (`turn.rs`) sends the agent's `Cancel` when `running` names
+  the thread, but `Waiting::start` sets `running` before `run_agent_turn` sends
+  the `Chat` and before a `!cmd` or `/aside` path takes its `cancel_watch`. A
+  cancel in that window sends `Cancel` to an idle agent (a no-op) and the
+  signal to no one, and may reach `op_tx` ahead of the `Chat`, so the turn runs
+  in full although the editor showed it cancelled. Pre-existing (#577).
+  *From:* the #579 review. *Done when:* a cancel that finds the prompt running
+  but not yet started ends it `cancelled` without running (for example a flag
+  `start` sets that the turn's first step checks), with a test.
 - **Neither the TUI nor the app can stop a running `!cmd`.** In the TUI `esc`
   while a `!cmd` runs stops the turn (or does nothing between turns): its
   `Escape::Shell` only skips a run that has ended (`skip_shell_runs`), and

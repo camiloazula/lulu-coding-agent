@@ -1,10 +1,11 @@
 use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use tokio::sync::futures::Notified;
+use tokio::sync::Notify;
 
 use agent::turn::{Block, Transcript, Unstarted};
 use agent::{first_line, present, IncompleteReason};
@@ -18,49 +19,157 @@ use super::{
     StdMutex, StopReason, ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
 
-/// The thread whose prompt runs, as [`AcpState::mark_running`] recorded it;
-/// forgotten when this drops.
-pub(super) struct Running<'a>(&'a StdMutex<Option<SessionId>>);
+/// Which prompts run and which wait, by thread: what a `session/cancel`, which
+/// names a thread, needs to stop the prompts that are its.
+#[derive(Default)]
+pub(super) struct Prompts {
+    /// The thread whose prompt holds the prompt lock, as [`Waiting::start`]
+    /// recorded it.
+    running: Option<SessionId>,
+    /// The prompts waiting for the prompt lock.
+    queued: Vec<Queued>,
+    /// The id the next queued prompt takes.
+    issued: u64,
+}
 
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut running) = self.0.lock() {
-            *running = None;
+/// A prompt waiting for the prompt lock, which a `session/cancel` for its
+/// thread marks. It is forgotten when the wait ends, so a cancel never
+/// outlives the wait it came in: a prompt sent after it is not marked.
+struct Queued {
+    id: u64,
+    thread: SessionId,
+    cancelled: bool,
+    /// Woken by the cancel; a wake before the wait begins is kept.
+    wake: Arc<Notify>,
+}
+
+/// The prompts' record, locked. A poisoned lock is taken as it is: a panic
+/// elsewhere must not change which prompts run, so poison is never an answer.
+fn locked(prompts: &StdMutex<Prompts>) -> MutexGuard<'_, Prompts> {
+    prompts.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A prompt's place in the queue for the prompt lock, from
+/// [`AcpState::queue_prompt`] until the wait ends; forgotten when this drops.
+/// It owns its share of the record, so the request handler can take it before
+/// the prompt's task is spawned and hand it over.
+pub(super) struct Waiting {
+    prompts: Arc<StdMutex<Prompts>>,
+    id: u64,
+    wake: Arc<Notify>,
+}
+
+impl Waiting {
+    /// Ready once a `session/cancel` named this prompt's thread while it waited.
+    pub(super) async fn cancelled(&self) {
+        self.wake.notified().await;
+    }
+
+    /// The prompt lock is held: record the thread as the one that runs, unless
+    /// a cancel marked the prompt, which then gives `None` and must end
+    /// `Cancelled` before anything runs. The queue and `running` change under
+    /// one lock, so a cancel finds the prompt waiting or running, never
+    /// neither.
+    pub(super) fn start(self) -> Option<Running> {
+        let mut prompts = locked(&self.prompts);
+        let at = prompts
+            .queued
+            .iter()
+            .position(|queued| queued.id == self.id)?;
+        let queued = prompts.queued.remove(at);
+        if queued.cancelled {
+            return None;
         }
+        prompts.running = Some(queued.thread);
+        Some(Running(Arc::clone(&self.prompts)))
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        locked(&self.prompts)
+            .queued
+            .retain(|queued| queued.id != self.id);
+    }
+}
+
+/// The thread whose prompt runs, as [`Waiting::start`] recorded it; forgotten
+/// when this drops.
+pub(super) struct Running(Arc<StdMutex<Prompts>>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        locked(&self.0).running = None;
     }
 }
 
 impl AcpState {
     /// `session/cancel` for thread `sid`: stop the turn in flight (the session
     /// agent's `Cancel`), an `/aside` waiting on its side agent and a running
-    /// `!cmd`, when it is `sid`'s prompt that runs. A cancel for another
-    /// thread, or one with no prompt running, stops nothing: the agent's
-    /// `Cancel` and the signal reach whatever runs, whichever thread it is.
+    /// `!cmd`, when it is `sid`'s prompt that runs, and mark each of `sid`'s
+    /// prompts still waiting for the prompt lock, which then ends `Cancelled`
+    /// without running. A cancel for another thread, or for one with nothing
+    /// running and nothing waiting, stops nothing and is not remembered: the
+    /// agent's `Cancel` and the signal reach whatever runs, whichever thread
+    /// it is.
     ///
     /// The agent's `Cancel` goes first (an idle one is a no-op), so a `!cmd`
     /// the signal then ends cannot release the prompt lock and let the next
     /// prompt's `Chat` reach the agent ahead of the `Cancel`.
     pub(super) async fn cancel_prompt(&self, sid: &SessionId) {
-        if self
-            .running
-            .lock()
-            .ok()
-            .is_none_or(|running| running.as_ref() != Some(sid))
-        {
+        let running = {
+            let mut prompts = locked(&self.prompts);
+            for queued in prompts
+                .queued
+                .iter_mut()
+                .filter(|queued| queued.thread == *sid)
+            {
+                queued.cancelled = true;
+                queued.wake.notify_one();
+            }
+            prompts.running.as_ref() == Some(sid)
+        };
+        if !running {
             return;
         }
         let _ = self.op_tx.send(AgentOp::Cancel).await;
         self.cancel_signal.notify_waiters();
     }
 
-    /// Record `sid` as the thread whose prompt runs now, until the guard
-    /// drops. Taken right after the prompt lock, so it is released before the
-    /// lock is, on every way out of the prompt.
-    pub(super) fn mark_running(&self, sid: &SessionId) -> Running<'_> {
-        if let Ok(mut running) = self.running.lock() {
-            *running = Some(sid.clone());
+    /// Join the queue for the prompt lock as thread `sid`'s prompt. The
+    /// request handler takes it as the request arrives, on the serial dispatch
+    /// loop and before the prompt's task is spawned, so a `session/cancel`
+    /// right behind the request on the wire finds the prompt waiting.
+    pub(super) fn queue_prompt(&self, sid: &SessionId) -> Waiting {
+        let wake = Arc::new(Notify::new());
+        let mut prompts = locked(&self.prompts);
+        let id = prompts.issued;
+        prompts.issued += 1;
+        prompts.queued.push(Queued {
+            id,
+            thread: sid.clone(),
+            cancelled: false,
+            wake: Arc::clone(&wake),
+        });
+        Waiting {
+            prompts: Arc::clone(&self.prompts),
+            id,
+            wake,
         }
-        Running(&self.running)
+    }
+
+    /// How many prompts wait for the prompt lock now.
+    #[cfg(test)]
+    pub(super) fn queued_prompts(&self) -> usize {
+        locked(&self.prompts).queued.len()
+    }
+
+    /// Record `sid` as the thread whose prompt runs now, until the guard
+    /// drops, for a test that runs without queueing.
+    #[cfg(test)]
+    pub(super) fn mark_running(&self, sid: &SessionId) -> Running {
+        locked(&self.prompts).running = Some(sid.clone());
+        Running(Arc::clone(&self.prompts))
     }
 
     /// Start watching for `session/cancel`: ready once one arrives after this
@@ -79,14 +188,27 @@ impl AcpState {
     /// `session/update` notifications, bridge approvals to
     /// `session/request_permission`, and resolve to a `StopReason` when the turn
     /// settles. Holds the event receiver for the whole turn.
+    ///
+    /// `waiting` is the prompt's place in the queue, taken when its request
+    /// arrived (see [`AcpState::queue_prompt`]). A `session/cancel` for the
+    /// thread while the prompt waits ends it at once, without the lock; one
+    /// that lands as the lock is won marks the prompt for `start`. Either way
+    /// it ends `Cancelled` before anything runs, the boot's notices included,
+    /// which the next prompt still shows.
     pub(super) async fn run_prompt(
         &self,
         req: &PromptRequest,
         cx: &ConnectionTo<Client>,
+        waiting: Waiting,
     ) -> Result<StopReason> {
-        let _prompt = self.prompt.lock().await;
         let sid = req.session_id.clone();
-        let _running = self.mark_running(&sid);
+        let _prompt = tokio::select! {
+            prompt = self.prompt.lock() => prompt,
+            () = waiting.cancelled() => return Ok(StopReason::Cancelled),
+        };
+        let Some(_running) = waiting.start() else {
+            return Ok(StopReason::Cancelled);
+        };
         // The boot's one-time notices come before the first reply, once.
         for notice in self.take_startup_notices() {
             self.chunk(

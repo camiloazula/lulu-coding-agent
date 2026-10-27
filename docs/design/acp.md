@@ -118,10 +118,10 @@ editor opens a thread elsewhere (`backlog.md`).
 
 A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
 not reach (a `!cmd` is not the agent's turn). The cancel names a thread, and
-it stops only that thread's prompt: the thread whose prompt holds the prompt
-lock is recorded while it runs (`mark_running`), and a cancel for another
-thread, or with nothing running, does nothing, to a turn, an `/aside` or a
-`!cmd` alike. The agent's `Cancel` goes out before the `!cmd` is woken, so
+it stops only that thread's prompts: the thread whose prompt holds the prompt
+lock is recorded while it runs, and a cancel for another thread, or with
+nothing running, does nothing to it, to a turn, an `/aside` or a `!cmd` alike
+(a prompt still waiting for the lock is the next paragraph's). The agent's `Cancel` goes out before the `!cmd` is woken, so
 the next prompt cannot reach the agent ahead of it. Each `!cmd` path takes a
 watch on the cancel (`cancel_watch`, the one `/aside` waits on) before it
 awaits anything; a `Notified` receives a cancel from the moment it is
@@ -136,9 +136,27 @@ it sends `terminal/kill` and then releases the terminal; the terminal keeps
 what it printed. Either way the call ends `failed` with the step a stopped
 turn leaves behind (`agent::shell::stopped`: `present::STEP_STOPPED`, `└
 Stopped before it finished`, titled with the time it ran), and the prompt
-ends `StopReason::Cancelled`. A prompt still queued behind another thread's
-is not cancelled by `session/cancel` for its own thread (`backlog.md`). The
-TUI's and the app's `!cmd` have no stop yet (`backlog.md`).
+ends `StopReason::Cancelled`. The TUI's and the app's `!cmd` have no stop yet
+(`backlog.md`).
+
+Prompts are serialized on the prompt lock, so a prompt can wait behind another
+thread's, and a `session/cancel` for its thread cancels it there. A prompt
+joins the queue (`queue_prompt`) in the request handler, on the serial dispatch
+loop and before the prompt's task is spawned (the task is polled only after
+the next message, a `session/cancel` right behind the request, has been
+handled), and leaves it when the wait ends, whichever way; a cancel marks every
+prompt of the thread in the queue, and a cancel with nothing queued and nothing
+running is not kept, so it never reaches a prompt sent after it. The prompt
+waits for the lock or for the mark, whichever comes first: the mark ends it at
+once, `Cancelled`, without waiting for the thread ahead of it, as an editor
+expects. A mark that lands as the lock is won is read under the same mutex that
+moves the prompt from the queue to running (`Waiting::start`), so from the
+moment its request is handled a cancel finds the prompt waiting or running,
+never neither; the prompt ends `Cancelled` there before anything runs. A
+poisoned record is used as it is, never read as "nothing queued".
+A cancelled prompt does nothing at all: no notice chunk, no model call, no
+`!cmd`, no slash command. It does not take the boot's startup notices either,
+which the next prompt to run shows, once.
 
 ## §9.7 Edit and diff
 

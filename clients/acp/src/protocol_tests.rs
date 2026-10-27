@@ -273,13 +273,14 @@ fn scripted_agent(
                     let id = {
                         let mut seen = record.lock().unwrap();
                         seen.reservations += 1;
-                        if seen.reservations == 1 {
-                            RESERVED_ID
-                        } else {
-                            NEXT_RESERVED_ID
+                        match seen.reservations {
+                            1 => RESERVED_ID.to_string(),
+                            2 => NEXT_RESERVED_ID.to_string(),
+                            // A store reserves a new id each time.
+                            n => format!("{NEXT_RESERVED_ID}-{n}"),
                         }
                     };
-                    let _ = reply.send(Ok(id.to_string()));
+                    let _ = reply.send(Ok(id));
                 }
                 AgentOp::LoadSession { session_id, reply } => {
                     modes.remove(&session_id);
@@ -1241,6 +1242,8 @@ struct Harness {
     seen: Arc<StdMutex<Seen>>,
     client: Arc<StdMutex<ClientSide>>,
     store: Arc<dyn agent::capabilities_core::SessionMemory>,
+    /// The server's state, to see what its prompts do (how many wait).
+    state: Arc<AcpState>,
     dir: TempDir,
 }
 
@@ -1331,7 +1334,7 @@ async fn run_with<R: Send + 'static>(
         Arc::new(agent::Registry::new()),
     );
     let (agent_side, client_side) = Channel::duplex();
-    let server = tokio::spawn(serve_on(agent_side, state));
+    let server = tokio::spawn(serve_on(agent_side, state.clone()));
 
     let client = Arc::new(StdMutex::new(ClientSide::default()));
     let harness = Harness {
@@ -1339,6 +1342,7 @@ async fn run_with<R: Send + 'static>(
         seen,
         client: client.clone(),
         store,
+        state,
         dir,
     };
     let (updates_sink, requests_sink) = (client.clone(), client.clone());
@@ -1787,6 +1791,223 @@ async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
         call_statuses(&client.updates, ids[1]),
         ["in_progress", "failed"]
     );
+}
+
+/// Send `text` as thread `session`'s prompt now, and give the future of how it
+/// ends.
+fn send_prompt(
+    cx: &ConnectionTo<Agent>,
+    session: &SessionId,
+    text: String,
+) -> impl std::future::Future<Output = Result<StopReason>> {
+    let response = cx
+        .send_request(PromptRequest::new(
+            session.clone(),
+            vec![ContentBlock::Text(TextContent::new(text))],
+        ))
+        .block_task();
+    async move { Ok(response.await?.stop_reason) }
+}
+
+/// Wait, polling, until `ready`; a scenario that never gets there fails here
+/// and not at the end of the 10 seconds it runs in.
+async fn until(what: &str, ready: impl Fn() -> bool) {
+    let waited = tokio::time::timeout(Duration::from_secs(5), async {
+        while !ready() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert!(waited.is_ok(), "never got to: {what}");
+}
+
+/// A `!cmd` that has begun when `started` exists and ends when `release` does.
+fn held_command(started: &Path, release: &Path) -> String {
+    format!(
+        "!echo up > {}; while [ ! -e {} ]; do sleep 0.02; done",
+        started.display(),
+        release.display()
+    )
+}
+
+/// How `prompt` ended, within a budget a hung one does not outlast.
+async fn ends(prompt: impl std::future::Future<Output = Result<StopReason>>) -> StopReason {
+    tokio::time::timeout(Duration::from_secs(5), prompt)
+        .await
+        .expect("the prompt ends")
+        .expect("the prompt is answered")
+}
+
+/// A `session/cancel` for a thread whose prompt waits behind another thread's
+/// `!cmd` ends that prompt `cancelled` at once, with A's command still
+/// running, and it never runs: no command, no call, and A ends as it would.
+#[tokio::test]
+async fn a_cancel_ends_a_queued_prompt_without_running_it() {
+    let ((a, b), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = &harness.dir.0;
+        let (started, release) = (dir.join("started"), dir.join("release"));
+        let thread_a = open_thread(&cx, false, dir).await?;
+        let thread_b = new_thread(&cx, dir).await?;
+        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+        until("A's command runs", || started.exists()).await;
+        let b = send_prompt(
+            &cx,
+            &thread_b,
+            format!("!touch {}", dir.join("b-ran").display()),
+        );
+        until("B waits", || harness.state.queued_prompts() == 1).await;
+        cx.send_notification(CancelNotification::new(thread_b))?;
+        // A's command is held until `release`, so B ends before A does or
+        // not within the bound.
+        let b = ends(b).await;
+        std::fs::write(&release, "").unwrap();
+        Ok((ends(a).await, b))
+    })
+    .await;
+    assert_eq!(b, StopReason::Cancelled);
+    assert_eq!(a, StopReason::EndTurn);
+    assert!(!harness.dir.0.join("b-ran").exists(), "B never ran");
+    let client = harness.client.lock().unwrap();
+    let kinds: Vec<&str> = bang_calls(&client.updates)
+        .iter()
+        .map(|(kind, ..)| *kind)
+        .collect();
+    assert_eq!(kinds, ["call", "call_update"], "A's call alone");
+    assert_eq!(harness.state.queued_prompts(), 0);
+}
+
+/// A cancel lasts as long as the wait it came in. After one, B's next prompt
+/// queues and runs like any other, and the boot's notices, which the cancelled
+/// prompt did not take, are shown by the one that runs.
+#[tokio::test]
+async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
+    let (texts, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = &harness.dir.0;
+        let (started, release) = (dir.join("started"), dir.join("release"));
+        let thread_a = open_thread(&cx, false, dir).await?;
+        let thread_b = new_thread(&cx, dir).await?;
+        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+        until("A's command runs", || started.exists()).await;
+        harness
+            .state
+            .set_startup_notices(vec!["a boot notice".into()]);
+        let touch = format!("!touch {}", dir.join("b-ran").display());
+        let first = send_prompt(&cx, &thread_b, touch.clone());
+        until("B waits", || harness.state.queued_prompts() == 1).await;
+        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+        assert_eq!(ends(first).await, StopReason::Cancelled);
+        let seen = message_texts(&harness.client.lock().unwrap().updates);
+        let second = send_prompt(&cx, &thread_b, touch);
+        until("B waits again", || harness.state.queued_prompts() == 1).await;
+        std::fs::write(&release, "").unwrap();
+        assert_eq!(ends(a).await, StopReason::EndTurn);
+        assert_eq!(ends(second).await, StopReason::EndTurn);
+        Ok(seen)
+    })
+    .await;
+    assert!(texts.is_empty(), "the cancelled prompt showed {texts:?}");
+    assert!(harness.dir.0.join("b-ran").exists(), "the new prompt ran");
+    let shown = message_texts(&harness.client.lock().unwrap().updates);
+    assert_eq!(shown, ["a boot notice\n\n"], "once, by the prompt that ran");
+}
+
+/// A cancel for a thread with nothing running and nothing queued does nothing,
+/// and is not kept for a prompt that comes later: not when the agent is idle,
+/// nor when only another thread's prompt runs.
+#[tokio::test]
+async fn a_cancel_with_nothing_queued_is_not_kept() {
+    let ((idle, busy), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = &harness.dir.0;
+        let (started, release) = (dir.join("started"), dir.join("release"));
+        let thread_a = open_thread(&cx, false, dir).await?;
+        let thread_b = new_thread(&cx, dir).await?;
+        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+        let idle = ends(send_prompt(&cx, &thread_b, touch("idle"))).await;
+        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+        until("A's command runs", || started.exists()).await;
+        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+        let busy = send_prompt(&cx, &thread_b, touch("busy"));
+        until("B waits", || harness.state.queued_prompts() == 1).await;
+        std::fs::write(&release, "").unwrap();
+        assert_eq!(ends(a).await, StopReason::EndTurn);
+        Ok((idle, ends(busy).await))
+    })
+    .await;
+    assert_eq!((idle, busy), (StopReason::EndTurn, StopReason::EndTurn));
+    assert!(harness.dir.0.join("idle").exists());
+    assert!(harness.dir.0.join("busy").exists());
+}
+
+/// A `session/cancel` sent right behind its prompt, before anything has
+/// polled the server to see it queued, still finds the prompt: the request
+/// handler queues it as the request arrives. Both with nothing running and
+/// with A's `!cmd` running, B ends `cancelled` and never runs.
+#[tokio::test]
+async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
+    let ((idle, busy, a), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = &harness.dir.0;
+        let (started, release) = (dir.join("started"), dir.join("release"));
+        let thread_a = open_thread(&cx, false, dir).await?;
+        let thread_b = new_thread(&cx, dir).await?;
+        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+        let idle = send_prompt(&cx, &thread_b, touch("idle"));
+        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+        let idle = ends(idle).await;
+        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+        until("A's command runs", || started.exists()).await;
+        let busy = send_prompt(&cx, &thread_b, touch("busy"));
+        cx.send_notification(CancelNotification::new(thread_b))?;
+        let busy = ends(busy).await;
+        std::fs::write(&release, "").unwrap();
+        Ok((idle, busy, ends(a).await))
+    })
+    .await;
+    assert_eq!(
+        (idle, busy, a),
+        (
+            StopReason::Cancelled,
+            StopReason::Cancelled,
+            StopReason::EndTurn
+        )
+    );
+    assert!(!harness.dir.0.join("idle").exists(), "B never ran");
+    assert!(!harness.dir.0.join("busy").exists(), "B never ran");
+}
+
+/// A cancel names a thread: of two prompts queued behind A's `!cmd`, from B
+/// and from C, the one for B is skipped and C's runs in its turn.
+#[tokio::test]
+async fn a_cancel_skips_only_the_queued_prompt_of_its_thread() {
+    let ((a, b, c), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = &harness.dir.0;
+        let (started, release) = (dir.join("started"), dir.join("release"));
+        let thread_a = open_thread(&cx, false, dir).await?;
+        let thread_b = new_thread(&cx, dir).await?;
+        let thread_c = new_thread(&cx, dir).await?;
+        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+        until("A's command runs", || started.exists()).await;
+        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+        let b = send_prompt(&cx, &thread_b, touch("b-ran"));
+        until("B waits", || harness.state.queued_prompts() == 1).await;
+        let c = send_prompt(&cx, &thread_c, touch("c-ran"));
+        until("C waits", || harness.state.queued_prompts() == 2).await;
+        cx.send_notification(CancelNotification::new(thread_b))?;
+        let b = ends(b).await;
+        std::fs::write(&release, "").unwrap();
+        Ok((ends(a).await, b, ends(c).await))
+    })
+    .await;
+    assert_eq!(
+        (a, b, c),
+        (
+            StopReason::EndTurn,
+            StopReason::Cancelled,
+            StopReason::EndTurn
+        )
+    );
+    assert!(!harness.dir.0.join("b-ran").exists(), "B never ran");
+    assert!(harness.dir.0.join("c-ran").exists(), "C ran in its turn");
 }
 
 /// A `!cmd` runs in the folder of its own thread: with two threads open, the
