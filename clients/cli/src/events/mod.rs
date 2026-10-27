@@ -28,7 +28,7 @@ pub(crate) mod viewport;
 
 use agent_events::{handle_agent_disconnect, handle_agent_event};
 use config_reload::maybe_reload_config;
-use key_action::dispatch_key_action;
+use key_action::{dispatch_key_action, settle_operation, OperationResult};
 use keys::handle_key;
 use pending_reply::handle_pending_reply;
 use submit::handle_submit;
@@ -97,6 +97,9 @@ pub(crate) async fn run_loop(
     // Output from spawned `!cmd` shell escapes flows back here so the loop
     // can push it into scrollback without the command blocking the loop.
     let (local_tx, mut local_rx) = mpsc::unbounded_channel::<agent::shell::Ended>();
+    // How a panel-started background operation (a browser restart, an MCP
+    // disconnect) settled: a notice row, none of the `!cmd` runs'.
+    let (notice_tx, mut notice_rx) = mpsc::unbounded_channel::<OperationResult>();
     let (pending_tx, mut pending_rx) =
         mpsc::unbounded_channel::<pending_reply::PendingReplyEvent>();
     let _key_thread = std::thread::spawn(move || {
@@ -203,7 +206,7 @@ pub(crate) async fn run_loop(
                     terminal.draw(|f| tui::render(app, f))?;
                 }
 
-                if dispatch_key_action(app, op_tx, &local_tx, &pending_tx, terminal, action)
+                if dispatch_key_action(app, op_tx, &local_tx, &notice_tx, &pending_tx, terminal, action)
                     .await?
                     .is_break()
                 {
@@ -267,6 +270,15 @@ pub(crate) async fn run_loop(
                 app.shell_run_ended(ended);
                 while let Ok(ended) = local_rx.try_recv() {
                     app.shell_run_ended(ended);
+                }
+            }
+
+            // A panel-started background operation settled: its notice row, no
+            // run's end, so no card and nothing to save.
+            Some(result) = notice_rx.recv() => {
+                settle_operation(app, result);
+                while let Ok(result) = notice_rx.try_recv() {
+                    settle_operation(app, result);
                 }
             }
 
