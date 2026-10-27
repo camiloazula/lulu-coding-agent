@@ -1221,6 +1221,7 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
     }
 }
 
+mod alias_gates;
 mod guide_guard;
 mod recovery;
 mod stable_prefix;
