@@ -16,12 +16,16 @@
 
 # Audit the platforms lulu is built for. A platform's own dependencies (a
 # keyring store, GPUI's backends) are pulled in only for these targets, so a
-# Windows-only crate is not audited.
+# platform left out is not audited. The desktop app is built and gated on
+# macOS; Linux and Windows are audited here (and in about.toml) so their
+# crates and licences are known before either is built (CONTRIBUTING, "What is
+# built and tested where").
 [graph]
 targets = [
     { triple = "aarch64-apple-darwin" },
     { triple = "x86_64-apple-darwin" },
     { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "x86_64-pc-windows-msvc" },
 ]
 
 [licenses]

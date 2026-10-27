@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
+use crate::platform::{run, Platform};
 use crate::theme::Tokens;
 use crate::views::Workspace;
 
@@ -160,34 +161,20 @@ pub(in crate::views) fn openable(workspace: &Path, path: &str) -> Option<PathBuf
 }
 
 /// Open `path` as text, in the editor Settings names (`app.editor`, the
-/// user's own choice: a project config cannot set it), else, as `open -t`
-/// does on the Mac, in the default text editor, so a file is read and never
-/// run (a bare `open` would start an application or a script).
+/// user's own choice: a project config cannot set it), else in the platform's
+/// default text editor (`Platform::edit_file`), so a file is read and never run
+/// (a bare `open` would start an application or a script).
 pub(in crate::views) fn open_in_editor(workspace: &Path, path: &str, cx: &App) {
     let Some(file) = openable(workspace, path) else {
         tracing::warn!(path, "not opened: it is not a file of the workspace");
         return;
     };
-    let mut open = std::process::Command::new("open");
-    match crate::settings::Editor::current(cx) {
-        Some(editor) => open.arg("-a").arg(editor),
-        None => open.arg("-t"),
+    let editor = crate::settings::Editor::current(cx);
+    let Some(launch) = Platform::current().edit_file(&file, editor.as_deref()) else {
+        tracing::warn!(file = %file.display(), "not opened: name an editor in Settings › Editor");
+        return;
     };
-    let spawned = open
-        .arg(&file)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    match spawned {
-        // Reaped off the UI thread; `open` returns at once.
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-        }
-        Err(failed) => tracing::warn!(%failed, file = %file.display(), "could not open the file"),
-    }
+    run("a file", &[launch]);
 }
 
 #[cfg(test)]

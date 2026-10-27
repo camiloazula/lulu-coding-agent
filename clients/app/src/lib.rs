@@ -29,6 +29,7 @@ pub mod menus;
 pub mod notify;
 pub mod palette;
 pub mod pictures;
+pub mod platform;
 pub mod popover;
 pub mod popovers;
 pub mod review;

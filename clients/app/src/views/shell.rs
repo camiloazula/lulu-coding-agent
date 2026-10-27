@@ -59,6 +59,7 @@ use crate::directory::{self, Group, GroupBy, Open, State};
 use crate::fleet::{Fleet, Started};
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Notice, Poster};
+use crate::platform::Platform;
 use crate::sessions::{self, SessionRow, Tree};
 use crate::settings::Saver;
 use crate::starters;
@@ -560,7 +561,7 @@ impl Shell {
     /// system's setting for the title bar says).
     pub(super) fn zoom(&mut self, window: &mut Window) {
         self.zoomed += 1;
-        if cfg!(target_os = "macos") {
+        if Platform::current().follows_titlebar_setting() {
             window.titlebar_double_click();
         } else {
             window.zoom_window();

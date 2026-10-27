@@ -115,6 +115,28 @@ lulu's own log when `logger.enabled` is on in the config
 `log show --last 2m --predicate 'process == "usernoted" AND eventMessage CONTAINS
 "io.github.camiloazula.lulu"'`.
 
+## What is built and tested where
+
+| | Built | Tested | Audited (`just deny`, `just notices`) |
+|---|---|---|---|
+| macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
+| Linux (`x86_64-unknown-linux-gnu`) | nothing (neither the app nor `lulu`) | nothing run | yes |
+| Windows (`x86_64-pc-windows-msvc`) | nothing (neither the app nor `lulu`) | nothing run | yes |
+
+`just verify` runs on a Mac and CI's `verify` job is a macOS runner (CI is out
+of budget for now, so the local gate is the evidence). Linux and Windows have
+been audited only: their dependencies are licence- and advisory-checked and
+their crates are in `THIRD-PARTY-NOTICES-lulu-app.md`, so adding a build later
+meets no surprise there. What the app asks of the system (opening an address,
+a folder or a file, the alert sound, the icon's count) has an answer for each
+of the three platforms in `clients/app/src/platform.rs`, and its unit tests
+read all three on any host, but nothing on Linux or Windows has been run. A
+`cargo check -p lulu-app` for either target from a Mac stops in the
+dependencies' C build scripts (`aws-lc-sys` and the tree-sitter grammars need a
+cross C compiler; on Windows `gpui-pre`'s `build.rs` also needs `llvm-rc`),
+before the app's own code. What the Linux and Windows machines still have to
+show is in [docs/backlog.md](docs/backlog.md), "Linux and Windows builds".
+
 ## Submitting a change
 
 - `main` takes pull requests only.

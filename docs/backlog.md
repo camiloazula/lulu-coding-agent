@@ -657,14 +657,43 @@ pane's and the sessions'). The app is macOS first; its screenshots, its dock
 badge and its notifications are written against the Metal path.
 
 - **Linux and Windows builds.** GPUI's Metal path is the mature one and the
-  design assumed macOS. The app's `open`, `afplay` and dock-tile calls are
-  macOS's, the screenshot tests run on macOS only, and `deny.toml` audits the
-  two Apple targets and `x86_64-unknown-linux-gnu`, not Windows. *From:* epic
-  #449, #451 (PR #468), #458 (PR #477). *Where:* `clients/app`, `deny.toml`'s
-  `[graph]`, `THIRD-PARTY-NOTICES-lulu-app.md` (the union of the three
-  audited platforms). *Done when:* `just verify` passes on
-  Linux (the boards compared, or a Linux set of references) and on Windows, and
-  the opener, the sound and the badge have a platform each.
+  design assumed macOS; the app is built, run and gated only there. Done from
+  a Mac (#496, part one): `deny.toml` and `about.toml` audit
+  `x86_64-pc-windows-msvc` as well (dwrote, MPL-2.0, appears; `just deny` is
+  green), the notices cover the Windows crates, and the opener, the sound and
+  the badge have a platform each behind `clients/app/src/platform.rs`, read for
+  all three platforms by unit tests (`app.md` §13, "Platforms"). A build for
+  the two targets was tried from the Mac and stops before the app's own code:
+  the C build scripts (`aws-lc-sys`, `freetype-sys`, the tree-sitter grammars)
+  need a cross C toolchain, and on Windows `gpui-pre`'s `build.rs` needs
+  `llvm-rc`. *From:* epic #449, #451 (PR #468), #458 (PR #477). *Where:*
+  `clients/app`, `deny.toml`'s `[graph]`, `THIRD-PARTY-NOTICES-lulu-app.md`
+  (the union of the four audited platforms). *Left, on the machines:*
+  - **Linux:** `just clippy-app` and `just test-app` on
+    `x86_64-unknown-linux-gnu` (GPUI's Vulkan path; the system packages gpui
+    needs are not recorded yet), then `just verify`; a Linux set of screenshot
+    references or the boards compared with a stated tolerance (they are
+    macOS-only today, `tests/screenshots.rs`); what `xdg-open`, the sound
+    (`canberra-gtk-play`, `paplay`) and a named editor do on a real desktop; a
+    first-run answer for the Settings row named `macOS`, which reads `Notifications
+    need the Lulu app` off macOS and means the bundle.
+  - **Windows:** the build itself (MSVC, `llvm-rc`), then `just clippy-app` and
+    `just test-app`; `windows_subsystem = "windows"` in `main.rs` so that no
+    console opens (and `CREATE_NO_WINDOW` on the programs the app starts, once
+    it is set); `explorer.exe`, PowerShell's `SystemSounds` and Notepad on a
+    real machine; that an editor named `code` is found (Rust starts `code.cmd`
+    only by its extension; the editor box now asks for an `.exe`'s full path);
+    explorer's own argument parsing (commas, switches): an address has its
+    commas percent-encoded, but a comma in a folder path such as
+    `C:\Users\Doe, John\` breaks `show_folder` the same way, so check it on a
+    real box; the editors get paths without the verbatim `\\?\` prefix that
+    `std::fs::canonicalize` gives (`Platform::shown` strips it): check it
+    on a real box; the tests that run `sh` (`review.rs`) and the SDK's shell
+    backend under Windows.
+  - **Both:** whether gpui's system notifications arrive with Allow once and
+    Deny; a taskbar overlay or launcher count if the missing badge is missed.
+  *Done when:* `just verify` passes on Linux (the boards compared, or a Linux
+  set of references) and on Windows.
 - **Re-check the zbus advisories on 2026-11-18.** `deny.toml` ignores
   RUSTSEC-2026-0370 (`zvariant`), -0371 (`zbus_names`) and -0372
   (`zvariant_derive`): unmaintained, merged into zbus 6, reached through
