@@ -337,10 +337,16 @@ pub(crate) async fn serve_on(
                 // `cx.spawn` moves the turn onto the SDK's task actor; the handler
                 // returns immediately and the spawned task replies via `responder`
                 // when the turn settles.
+                //
+                // The prompt joins the queue here, on the dispatch loop, not in
+                // the task: `cx.spawn` only enqueues the task, and the next
+                // message, a `session/cancel` for this prompt, is handled
+                // before it is polled.
                 let state = s_prompt.clone();
                 let turn_cx = cx.clone();
+                let waiting = state.queue_prompt(&req.session_id);
                 cx.spawn(async move {
-                    match state.run_prompt(&req, &turn_cx).await {
+                    match state.run_prompt(&req, &turn_cx, waiting).await {
                         Ok(stop) => responder.respond(PromptResponse::new(stop)),
                         Err(e) => responder.respond_with_error(e),
                     }

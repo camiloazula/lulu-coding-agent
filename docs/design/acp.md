@@ -141,15 +141,19 @@ ends `StopReason::Cancelled`. The TUI's and the app's `!cmd` have no stop yet
 
 Prompts are serialized on the prompt lock, so a prompt can wait behind another
 thread's, and a `session/cancel` for its thread cancels it there. A prompt
-joins the queue (`queue_prompt`) before it awaits the lock, and leaves it when
-the wait ends, whichever way; a cancel marks every prompt of the thread in the
-queue, and a cancel with nothing queued and nothing running is not kept, so it
-never reaches a prompt sent after it. The prompt waits for the lock or for the
-mark, whichever comes first: the mark ends it at once, `Cancelled`, without
-waiting for the thread ahead of it, as an editor expects. A mark that lands as
-the lock is won is read under the same lock that moves the prompt from the
-queue to running (`Waiting::start`), so a cancel finds the prompt waiting or
-running, never neither; the prompt ends `Cancelled` there before anything runs.
+joins the queue (`queue_prompt`) in the request handler, on the serial dispatch
+loop and before the prompt's task is spawned (the task is polled only after
+the next message, a `session/cancel` right behind the request, has been
+handled), and leaves it when the wait ends, whichever way; a cancel marks every
+prompt of the thread in the queue, and a cancel with nothing queued and nothing
+running is not kept, so it never reaches a prompt sent after it. The prompt
+waits for the lock or for the mark, whichever comes first: the mark ends it at
+once, `Cancelled`, without waiting for the thread ahead of it, as an editor
+expects. A mark that lands as the lock is won is read under the same mutex that
+moves the prompt from the queue to running (`Waiting::start`), so from the
+moment its request is handled a cancel finds the prompt waiting or running,
+never neither; the prompt ends `Cancelled` there before anything runs. A
+poisoned record is used as it is, never read as "nothing queued".
 A cancelled prompt does nothing at all: no notice chunk, no model call, no
 `!cmd`, no slash command. It does not take the boot's startup notices either,
 which the next prompt to run shows, once.

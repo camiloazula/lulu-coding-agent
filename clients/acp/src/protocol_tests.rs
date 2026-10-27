@@ -1857,8 +1857,9 @@ async fn a_cancel_ends_a_queued_prompt_without_running_it() {
         );
         until("B waits", || harness.state.queued_prompts() == 1).await;
         cx.send_notification(CancelNotification::new(thread_b))?;
+        // A's command is held until `release`, so B ends before A does or
+        // not within the bound.
         let b = ends(b).await;
-        assert!(!release.exists(), "B did not wait for A");
         std::fs::write(&release, "").unwrap();
         Ok((ends(a).await, b))
     })
@@ -1936,6 +1937,42 @@ async fn a_cancel_with_nothing_queued_is_not_kept() {
     assert_eq!((idle, busy), (StopReason::EndTurn, StopReason::EndTurn));
     assert!(harness.dir.0.join("idle").exists());
     assert!(harness.dir.0.join("busy").exists());
+}
+
+/// A `session/cancel` sent right behind its prompt, before anything has
+/// polled the server to see it queued, still finds the prompt: the request
+/// handler queues it as the request arrives. Both with nothing running and
+/// with A's `!cmd` running, B ends `cancelled` and never runs.
+#[tokio::test]
+async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
+    let ((idle, busy, a), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = &harness.dir.0;
+        let (started, release) = (dir.join("started"), dir.join("release"));
+        let thread_a = open_thread(&cx, false, dir).await?;
+        let thread_b = new_thread(&cx, dir).await?;
+        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+        let idle = send_prompt(&cx, &thread_b, touch("idle"));
+        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+        let idle = ends(idle).await;
+        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+        until("A's command runs", || started.exists()).await;
+        let busy = send_prompt(&cx, &thread_b, touch("busy"));
+        cx.send_notification(CancelNotification::new(thread_b))?;
+        let busy = ends(busy).await;
+        std::fs::write(&release, "").unwrap();
+        Ok((idle, busy, ends(a).await))
+    })
+    .await;
+    assert_eq!(
+        (idle, busy, a),
+        (
+            StopReason::Cancelled,
+            StopReason::Cancelled,
+            StopReason::EndTurn
+        )
+    );
+    assert!(!harness.dir.0.join("idle").exists(), "B never ran");
+    assert!(!harness.dir.0.join("busy").exists(), "B never ran");
 }
 
 /// A cancel names a thread: of two prompts queued behind A's `!cmd`, from B
