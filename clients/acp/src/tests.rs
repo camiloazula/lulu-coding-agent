@@ -4,6 +4,7 @@ use agent::present;
 use agent::AgentErrorSource;
 use agent::ProviderName;
 use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
+use std::time::Duration;
 
 const SEARCH_SETTINGS: &[CapabilitySetting] = &[
     CapabilitySetting::text("api_key", "API key", "", true),
@@ -1153,39 +1154,142 @@ fn a_rejected_draft_notice_belongs_to_the_turn() {
     assert!(!is_terminal_event(&rejected), "the retry follows");
 }
 
-#[tokio::test]
-async fn local_shell_executes_directly() {
-    let output = run_local_shell("printf acp-bang", None).await;
-    assert_eq!(output.text, "acp-bang");
-    assert!(output.success);
+/// What the call's update carries: its status, its title and its one text.
+async fn local_shell(
+    cmd: &str,
+    folder: &std::path::Path,
+    timeout: Duration,
+) -> (ToolCallStatus, String, String) {
+    let fields = terminal::settle_local_shell(cmd, folder.to_path_buf(), timeout).await;
+    let text = match fields.content.as_deref() {
+        Some(
+            [ToolCallContent::Content(Content {
+                content: ContentBlock::Text(text),
+                ..
+            })],
+        ) => text.text.clone(),
+        other => panic!("one text content, got {other:?}"),
+    };
+    (
+        fields.status.expect("a status"),
+        fields.title.expect("a title"),
+        text,
+    )
 }
 
-/// A `!cmd` runs in the folder the session was opened in, not in the one the
-/// server was started in: two sessions of one server have a folder each.
+/// What the TUI shows for the same command: the step row's words and the
+/// rows under it, from the step `agent::shell::run` ends with.
+async fn tui_shows(cmd: &str, folder: &std::path::Path, timeout: Duration) -> (String, String) {
+    let block = agent::shell::run(cmd.to_string(), folder.to_path_buf(), timeout).await;
+    let agent::turn::Block::ToolCall {
+        name,
+        label,
+        status,
+        result,
+        ..
+    } = block
+    else {
+        panic!("a step");
+    };
+    let rows = agent::turn::steps::output(&name, status, result.as_deref())
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect::<Vec<_>>()
+        .join("\n");
+    (label.text(), rows)
+}
+
+/// A `!cmd` that exits 0 and prints something shows what it printed.
 #[tokio::test]
-async fn local_shell_runs_in_the_sessions_folder() {
+async fn a_local_shell_run_shows_what_it_printed() {
+    let folder = std::env::temp_dir();
+    let (status, title, text) =
+        local_shell("printf acp-bang", &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(status, ToolCallStatus::Completed);
+    assert!(title.starts_with("Run printf acp-bang · "), "{title}");
+    assert_eq!(text, "acp-bang");
+}
+
+/// A line ending the command printed as `\r\n` is shown as the TUI shows it,
+/// a row to a line: the step's rows, not the raw summary.
+#[tokio::test]
+async fn a_local_shell_run_shows_its_lines_as_the_tui_does() {
+    let folder = std::env::temp_dir();
+    let cmd = "printf 'a\\r\\nb'";
+    let (_, _, text) = local_shell(cmd, &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(text, "a\nb");
+    let (_, rows) = tui_shows(cmd, &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(text, rows);
+}
+
+/// Exit 0 with no output says `exit 0`, the SDK's words, as the TUI's row.
+#[tokio::test]
+async fn a_local_shell_run_with_no_output_says_exit_0() {
+    let folder = std::env::temp_dir();
+    let (status, title, text) = local_shell("true", &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(status, ToolCallStatus::Completed);
+    assert_eq!(text, "exit 0");
+    let (label, rows) = tui_shows("true", &folder, agent::shell::TIMEOUT).await;
+    assert!(title.starts_with(&format!("{label} · ")), "{title}");
+    assert_eq!(text, rows);
+}
+
+/// A non-zero exit fails with `exit N`, and with the output after it.
+#[tokio::test]
+async fn a_local_shell_run_that_exits_non_zero_fails_with_its_exit() {
+    let folder = std::env::temp_dir();
+    for (cmd, wanted) in [
+        ("exit 7", "exit 7"),
+        ("echo out; echo err >&2; exit 3", "exit 3: out\nerr"),
+    ] {
+        let (status, _, text) = local_shell(cmd, &folder, agent::shell::TIMEOUT).await;
+        assert_eq!(status, ToolCallStatus::Failed, "{cmd}");
+        assert_eq!(text, wanted, "{cmd}");
+        let (_, rows) = tui_shows(cmd, &folder, agent::shell::TIMEOUT).await;
+        assert_eq!(text, rows, "{cmd}");
+    }
+}
+
+/// A command that runs past the timeout is killed and fails with the SDK's
+/// words for it.
+#[tokio::test]
+async fn a_local_shell_run_past_its_timeout_fails() {
+    let folder = std::env::temp_dir();
+    let timeout = Duration::from_millis(100);
+    let (status, _, text) = local_shell("sleep 30", &folder, timeout).await;
+    assert_eq!(status, ToolCallStatus::Failed);
+    assert_eq!(text, "command timed out after 0s");
+    let (_, rows) = tui_shows("sleep 30", &folder, timeout).await;
+    assert_eq!(text, rows);
+}
+
+/// A folder that is gone is not run in: the step says so, as the TUI's does.
+#[tokio::test]
+async fn a_local_shell_run_in_a_missing_folder_is_not_run() {
+    let folder = std::env::temp_dir().join(format!("lulu-acp-gone-{}", std::process::id()));
+    let (status, _, text) = local_shell("pwd", &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(status, ToolCallStatus::Failed);
+    assert_eq!(text, present::shell_folder_gone(&folder.to_string_lossy()));
+    let (_, rows) = tui_shows("pwd", &folder, agent::shell::TIMEOUT).await;
+    assert_eq!(text, rows);
+}
+
+/// A `!cmd` runs in the folder it is given: two sessions of one server have
+/// a folder each.
+#[tokio::test]
+async fn a_local_shell_run_is_in_the_folder_it_is_given() {
     for which in 0..2 {
         let folder = std::env::temp_dir().join(format!(
             "lulu-acp-shell-folder-{}-{which}",
             std::process::id()
         ));
         std::fs::create_dir_all(&folder).unwrap();
-        let output = run_local_shell("pwd", Some(&folder)).await;
+        let (status, _, text) = local_shell("pwd", &folder, agent::shell::TIMEOUT).await;
         let wanted = folder.canonicalize().unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(output.success, "{}", output.text);
-        assert_eq!(output.text.trim_end(), wanted.to_string_lossy());
+        assert_eq!(status, ToolCallStatus::Completed, "{text}");
+        assert_eq!(text, wanted.to_string_lossy());
     }
-}
-
-#[tokio::test]
-async fn local_shell_marks_nonzero_as_failed() {
-    let output = run_local_shell("exit 7", None).await;
-    assert_eq!(
-        output.text,
-        "Command exited with status 7 and produced no output."
-    );
-    assert!(!output.success);
 }
 
 /// Zed renders config options in place of `modes` once an agent provides

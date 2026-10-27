@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use agent::capabilities_core::ToolIdentity;
 use agent::present::{self, Step};
+use agent::turn::steps;
 use agent::ToolLabel;
 use agent_client_protocol::schema::v1::Diff;
 
@@ -30,7 +31,7 @@ pub(super) fn settled(
 ) -> ToolCallUpdateFields {
     let failed = agent::capabilities_core::is_error_result(result);
     let identity = ToolIdentity::parse(name);
-    let step = Step::Call(identity);
+    let step = steps::present_step(name);
     let change = identity.and_then(|tool| present::file_change(tool, result));
     // A write that replaced a file reads `Edit`, as its card asked (§9.7).
     let words = match &change {
@@ -76,10 +77,11 @@ pub(super) fn unstarted(result: &str) -> ToolCallUpdateFields {
 }
 
 /// What a step with no diff shows: a failure's rows, else the result's
-/// summary.
+/// summary; the user's own `!cmd` shows the rows of what it printed, as the
+/// TUI does.
 fn text_content(step: Step, failed: bool, result: &str) -> ToolCallContent {
-    let rows = if failed {
-        present::output(step, true, result)
+    let rows = if failed || step == Step::Shell {
+        present::output(step, failed, result)
     } else {
         Vec::new()
     };

@@ -65,8 +65,10 @@ impl Verb {
 }
 
 /// What a step is to [`present`]: the user's own `!cmd`, or a call to the
-/// tool `name` (by its identity, when it has one).
-fn present_step(name: &str) -> present::Step {
+/// tool `name` (by its identity, when it has one). Every frontend names a
+/// step through it, so a `!cmd` reads the same in each.
+#[must_use]
+pub fn present_step(name: &str) -> present::Step {
     if name == LOCAL_RUN {
         present::Step::Shell
     } else {

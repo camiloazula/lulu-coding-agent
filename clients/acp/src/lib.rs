@@ -28,8 +28,6 @@ use presentation::{format_profiles_markdown, markdown_table};
 use server::text_chunk;
 use terminal::bang_shell_command;
 #[cfg(test)]
-use terminal::run_local_shell;
-#[cfg(test)]
 use turn::{
     is_terminal_event, is_turn_event, wait_for_permission_or_terminal, PermissionResolution,
 };
@@ -62,7 +60,6 @@ pub fn advertised_command_names(commands: Vec<SlashCommandSpec>) -> Vec<String> 
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
-use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
     AgentCapabilities, AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate,
@@ -95,10 +92,6 @@ use session_settings::SessionSettings;
 use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
 use tokio::sync::{mpsc, oneshot, Mutex};
-
-/// Same hard cap as the TUI's `!cmd` shell escape, so a runaway editor command
-/// cannot keep an ACP prompt task alive forever.
-const LOCAL_SHELL_TIMEOUT: Duration = Duration::from_mins(2);
 
 #[derive(Clone)]
 struct ActiveSession {

@@ -9,11 +9,10 @@ use agent::{first_line, present, IncompleteReason};
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, step,
     text_chunk, translate, util, AcpState, ActiveSession, AgentEvent, AgentOp, ApprovalAnswer,
-    AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
-    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
-    RequestPermissionRequest, Result, SessionId, SessionNotification, SessionSettings,
-    SessionUpdate, SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent,
-    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    AvailableCommandsUpdate, Client, ConnectionTo, Error, Mode, PermissionOption,
+    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
+    Result, SessionId, SessionNotification, SessionSettings, SessionUpdate, SlashCommandSpec,
+    StdMutex, StopReason, ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
 
 impl AcpState {
@@ -659,24 +658,6 @@ impl AcpState {
     pub(super) fn next_tool_call_id(&self, prefix: &str) -> String {
         let n = self.next_call.fetch_add(1, Ordering::Relaxed);
         format!("lulu-{prefix}-{n}")
-    }
-
-    pub(super) fn emit_tool_text(
-        &self,
-        cx: &ConnectionTo<Client>,
-        sid: &SessionId,
-        title: impl Into<String>,
-        kind: ToolKind,
-        text: impl Into<String>,
-        status: ToolCallStatus,
-    ) -> Result<()> {
-        let call = ToolCall::new(self.next_tool_call_id("command"), title.into())
-            .kind(kind)
-            .status(status)
-            .content(vec![ToolCallContent::Content(Content::new(
-                ContentBlock::Text(TextContent::new(text.into())),
-            ))]);
-        self.chunk(cx, sid, SessionUpdate::ToolCall(call))
     }
 
     /// Ask the client to authorize a tool call, with the question card's

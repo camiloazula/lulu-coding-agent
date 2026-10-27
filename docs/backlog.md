@@ -27,10 +27,13 @@ on their own.
   but the bundle's io root is the process's, so a `bash pwd` of the model and
   the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
   fix. *Done when:* the io root follows the thread's folder.
-- **`lulu acp` keeps its own copy of the `!cmd` run** (`terminal.rs`) beside
-  `agent::shell::run`, with texts of its own (`Command exited with status 7…`)
-  and its own timeout constant. *From:* the `!cmd` folder fix. *Done when:*
-  the local run is `agent::shell::run` and the ACP texts follow its steps.
+- **`session/cancel` cannot stop a running `!cmd` in `lulu acp`.**
+  `cancel_prompt` (`turn.rs`) only sends `AgentOp::Cancel` or wakes an
+  `/aside`; a `!cmd` run by `agent::shell::run` (`settle_local_shell` in
+  `terminal.rs`) is neither, so its `in_progress` call stays up until the
+  command ends or the 2-minute timeout kills it. *From:* #573 (the fallback
+  now shows the call while it runs). *Done when:* a cancel drops the run (the
+  child is killed on drop) and the call ends `failed`, with a test.
 
 ### `/model` and the settings sheets
 
