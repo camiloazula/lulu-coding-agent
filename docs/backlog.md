@@ -27,12 +27,6 @@ on their own.
   but the bundle's io root is the process's, so a `bash pwd` of the model and
   the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
   fix. *Done when:* the io root follows the thread's folder.
-- **A `session/cancel` does not cancel a prompt still queued in `lulu acp`.**
-  Prompts are serialized on the prompt lock; `cancel_prompt` stops only the
-  prompt that holds it, so a cancel for a thread whose prompt waits behind
-  another thread's does nothing, and the prompt runs when its turn comes.
-  *From:* #576. *Done when:* a queued prompt a `session/cancel` named ends
-  `cancelled` without running, with a test.
 - **Neither the TUI nor the app can stop a running `!cmd`.** In the TUI `esc`
   while a `!cmd` runs stops the turn (or does nothing between turns): its
   `Escape::Shell` only skips a run that has ended (`skip_shell_runs`), and

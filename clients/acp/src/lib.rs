@@ -116,10 +116,10 @@ struct AcpState {
     /// agent turn. Serialize at the adapter boundary so each request consumes
     /// exactly its own ordered segment of the shared agent event stream.
     prompt: Mutex<()>,
-    /// The thread whose prompt holds [`Self::prompt`] now (see
-    /// [`AcpState::mark_running`]): a `session/cancel` names a thread, and
-    /// only that thread's prompt is stopped by it.
-    running: StdMutex<Option<SessionId>>,
+    /// The thread whose prompt holds [`Self::prompt`] now, and the prompts
+    /// waiting for it: a `session/cancel` names a thread, and stops only that
+    /// thread's prompts, the running one and the waiting alike.
+    prompts: StdMutex<turn::Prompts>,
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode,
     /// effort and profile changes (per-session live settings, no rebuild) are
@@ -232,7 +232,7 @@ impl AcpState {
             Self {
                 op_tx,
                 prompt: Mutex::new(()),
-                running: StdMutex::new(None),
+                prompts: StdMutex::default(),
                 settings: Mutex::new(()),
                 turn: Mutex::new(turn_rx),
                 next_session: AtomicU64::new(1),
