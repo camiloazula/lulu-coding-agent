@@ -42,7 +42,7 @@ providers:
 
 `Config.providers` is a `BTreeMap<ProviderName, ProviderConfig>`. A provider's
 protocol is `Config::protocol_of(name)`: its entry's `protocol`, else the protocol
-the two default names `anthropic` and `openai` stand for (so `model: openai:gpt-5`
+the two cloud names `anthropic` and `openai` stand for (so `model: openai:gpt-5`
 needs no `protocol`), else `None`. A provider with an entry whose protocol is `None` is a
 **load-time error** naming it (`provider "Groq" has no protocol; set protocol:
 openai-compatible or anthropic-compatible`); the check runs on the merged

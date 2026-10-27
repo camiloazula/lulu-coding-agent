@@ -460,10 +460,11 @@ async fn without_a_keyring_a_missing_key_says_so() {
     );
 }
 
-/// The first start (no config file) offers `anthropic` and `openai`, each with
-/// its protocol and no key; the next start leaves a deleted one deleted.
+/// The first start (no config file) writes no provider: `anthropic` and
+/// `openai` are the user's to add, like any other, so a local server is never
+/// listed a second time under a cloud's name.
 #[tokio::test]
-async fn the_first_start_offers_anthropic_and_openai_once() {
+async fn the_first_start_writes_no_provider() {
     let home = tempfile::TempDir::new().expect("a home");
     let workspace = tempfile::tempdir().expect("a workspace");
     let config_path = home.path().join(".lulu/config.yaml");
@@ -472,44 +473,10 @@ async fn the_first_start_offers_anthropic_and_openai_once() {
     one_shot(home.path(), workspace.path(), &["--model", "openai:m"], &[]).await;
     let written = std::fs::read_to_string(&config_path).expect("the first start wrote a config");
     let doc: serde_yaml::Value = serde_yaml::from_str(&written).unwrap();
-    assert_eq!(
-        doc["providers"]["anthropic"]["protocol"], "anthropic-compatible",
-        "{written}"
-    );
-    assert_eq!(
-        doc["providers"]["openai"]["protocol"], "openai-compatible",
-        "{written}"
-    );
-    for provider in ["anthropic", "openai"] {
-        assert!(
-            doc["providers"][provider].get("api_key").is_none()
-                && doc["providers"][provider]
-                    .get("has_keyring_secret")
-                    .is_none(),
-            "{written}"
-        );
-    }
-
-    // The user deletes every provider (the Providers tab allows it): the next
-    // start does not give them back.
-    let mut edited = doc.clone();
-    edited.as_mapping_mut().unwrap().remove("providers");
-    std::fs::write(&config_path, serde_yaml::to_string(&edited).unwrap()).unwrap();
-    one_shot(
-        home.path(),
-        workspace.path(),
-        &["--model", "anthropic:m"],
-        &[],
-    )
-    .await;
-    let again: serde_yaml::Value =
-        serde_yaml::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
-    let providers = again
-        .get("providers")
-        .and_then(serde_yaml::Value::as_mapping);
+    let providers = doc.get("providers").and_then(serde_yaml::Value::as_mapping);
     assert!(
         providers.is_none_or(serde_yaml::Mapping::is_empty),
-        "{again:?}"
+        "{written}"
     );
 }
 

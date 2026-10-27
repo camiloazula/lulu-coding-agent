@@ -85,44 +85,15 @@ fn renaming_a_provider_moves_everything_that_names_it() {
     assert_eq!(elsewhere.model.unwrap().to_string(), "Other:m");
 }
 
-/// A first start offers `anthropic` and `openai`, once: only to a config with no
-/// provider, each with its protocol and no key.
+/// A fresh config lists no provider: `anthropic` and `openai` are names the
+/// user adds like any other, never entries lulu writes on its own.
 #[test]
-fn default_providers_are_added_once_to_an_empty_config() {
-    let mut cfg = Config::default();
+fn a_fresh_config_lists_no_provider() {
+    let cfg = Config::default();
     assert!(
         cfg.provider_names().is_empty(),
         "nothing is listed by default"
     );
-    assert!(cfg.with_default_providers());
-    assert_eq!(
-        cfg.provider_names()
-            .iter()
-            .map(ProviderName::as_str)
-            .collect::<Vec<_>>(),
-        ["anthropic", "openai"]
-    );
-    assert_eq!(
-        cfg.protocol_of(&ProviderName::anthropic()),
-        Some(model::BackendProtocol::Anthropic)
-    );
-    assert!(cfg
-        .providers
-        .values()
-        .all(|section| !section.has_keyring_secret && section.base_url.is_none()));
-
-    // Nothing is added to a config that has providers (even only its own),
-    // and a name the user removed is not brought back.
-    let mut kept = Config::default();
-    kept.providers.insert(
-        ProviderName::new("Groq").unwrap(),
-        ProviderConfig::default(),
-    );
-    assert!(!kept.with_default_providers());
-    assert_eq!(kept.provider_names().len(), 1);
-    cfg.providers.remove(&ProviderName::openai());
-    assert!(!cfg.with_default_providers());
-    assert_eq!(cfg.provider_names().len(), 1);
 }
 
 #[test]

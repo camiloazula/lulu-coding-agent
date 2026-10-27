@@ -467,9 +467,9 @@ async fn a_withheld_key_is_announced_before_the_first_reply_only() {
 }
 
 /// The first start (no global config) beside a project that declares its own
-/// provider: `/provider` lists the project's and the two a first start offers.
+/// provider: `/provider` lists the project's alone; a first start adds none.
 #[tokio::test]
-async fn the_first_start_offers_its_providers_beside_a_projects() {
+async fn the_first_start_lists_only_a_projects_providers() {
     let home = tempfile::TempDir::new().expect("temp home");
     let workspace = tempfile::tempdir().expect("a workspace");
     let project = workspace.path().join(".lulu/config.yaml");
@@ -492,8 +492,9 @@ async fn the_first_start_offers_its_providers_beside_a_projects() {
     .await
     .expect("the prompt finishes");
     let table = &seen[0].answer;
-    for provider in ["Groq", "anthropic", "openai"] {
-        assert!(table.contains(&format!("| {provider} |")), "{table}");
+    assert!(table.contains("| Groq |"), "{table}");
+    for provider in ["anthropic", "openai"] {
+        assert!(!table.contains(&format!("| {provider} |")), "{table}");
     }
 }
 

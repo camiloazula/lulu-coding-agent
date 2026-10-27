@@ -386,7 +386,7 @@ async fn a_model_setting_opens_its_sub_screen_focused() {
 #[test]
 fn the_palette_finds_a_named_provider_on_both_tabs() {
     let mut cfg = Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     cfg.providers.insert(
         agent::ProviderName::new("Groq").unwrap(),
         agent::config::schema::ProviderConfig {
@@ -421,7 +421,7 @@ fn the_palette_finds_a_named_provider_on_both_tabs() {
 #[test]
 fn the_palette_finds_each_configured_provider() {
     let mut cfg = Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     let entries = setting_entries(crate::panels::every_row(
         &SettingsContext::for_test(),
         &cfg,

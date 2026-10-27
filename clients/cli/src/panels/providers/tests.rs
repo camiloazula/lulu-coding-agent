@@ -222,7 +222,7 @@ fn a_key_a_project_took_away_is_named_in_the_list() {
 #[test]
 fn a_provider_without_a_base_url_shows_its_protocols_own_address() {
     let mut cfg = Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     let sheet = ProvidersSheet::new(&cfg);
     let rows = sheet.sheet().rows();
     assert_eq!(rows[0].label, "anthropic");
@@ -1110,7 +1110,7 @@ fn a_picker_states_its_trail_and_esc_goes_back_one_level() {
 #[test]
 fn renaming_a_legacy_provider_keeps_it_loadable() {
     let mut cfg = Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     cfg.providers
         .get_mut(&ProviderName::anthropic())
         .unwrap()
@@ -1140,7 +1140,7 @@ fn a_provider_is_never_left_pointing_at_another_vendors_cloud() {
     // `anthropic` with a key and no base URL: openai-compatible would send the
     // Anthropic key to OpenAI.
     let mut cfg = Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     cfg.set_resolved_key(&ProviderName::anthropic(), Some("sk-a".to_string().into()));
     let mut setup = Setup::new(cfg);
     setup.focus("provider:anthropic");
@@ -1170,7 +1170,7 @@ fn a_provider_is_never_left_pointing_at_another_vendors_cloud() {
 
     // With a base URL the protocol may change.
     let mut with_url = Config::default();
-    with_url.with_default_providers();
+    crate::app::with_cloud_providers(&mut with_url);
     with_url
         .providers
         .get_mut(&ProviderName::anthropic())

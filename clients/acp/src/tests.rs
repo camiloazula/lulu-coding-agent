@@ -1405,17 +1405,6 @@ async fn the_model_picker_lists_every_configured_providers_models() {
             },
         );
     }
-    // The two default providers are listed too: keep an environment key from
-    // routing this test to a real cloud.
-    for name in [ProviderName::anthropic(), ProviderName::openai()] {
-        cfg.providers.insert(
-            name,
-            agent::config::schema::ProviderConfig {
-                base_url: Some(serve_models(r#"{"data":[]}"#).await),
-                ..Default::default()
-            },
-        );
-    }
     let (op_tx, _op_rx) = mpsc::channel(1);
     let (_event_tx, event_rx) = mpsc::channel(1);
     let state = AcpState::new(

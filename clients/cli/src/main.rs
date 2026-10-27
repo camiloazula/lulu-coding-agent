@@ -411,10 +411,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // Load config first — telemetry, capability registration, and the agent
     // bundle all read from it. No env vars: the config file is the single
     // source of truth for logger + telemetry settings.
-    // No config file yet: the first start, which gets `anthropic` and `openai`
-    // providers once. A user who later deletes them is not given them again.
-    let first_start = !agent::config::user_config_path().exists();
-    let mut cfg = agent::config::load_config();
+    let cfg = agent::config::load_config();
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
@@ -457,17 +454,7 @@ async fn main() -> Result<std::process::ExitCode> {
         hard_exit(signal.exit_code());
     }
 
-    let mut global_cfg = agent::config::load_global_config();
-    let mut defaults_added = false;
-    if first_start {
-        defaults_added = global_cfg.with_default_providers();
-        // The session's own config gets them too, beside a project's providers.
-        for (name, section) in &global_cfg.providers {
-            cfg.providers
-                .entry(name.clone())
-                .or_insert_with(|| section.clone());
-        }
-    }
+    let global_cfg = agent::config::load_global_config();
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
     // lists models: fetch the keys of the providers the global file marks (and
@@ -541,7 +528,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // the defaults.
     let keeps_global_file = ignored_keys.iter().any(|file| file.global);
     let materialized = agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry);
-    if (materialized || defaults_added) && !keeps_global_file {
+    if materialized && !keeps_global_file {
         // The document takes what the save wrote, which also gives a first start
         // (no file to read) the record of the file that later saves merge by.
         if let Ok(settled) = agent::config::save_config_to_path_settling(

@@ -121,8 +121,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
     let logs = storage.logs();
     let folder = workspace.clone();
     let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
-        let first_start = !agent::config::user_config_path().exists();
-        let mut global = agent::config::load_global_config();
+        let global = agent::config::load_global_config();
         // The project config of the workspace itself, not of the folder the
         // process happens to run in (the Finder starts an app in `/`).
         let read = agent::project_config::read_folder(&folder, &global);
@@ -137,17 +136,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
                 .as_ref()
                 .and_then(|file| file.ignored(&global, &read.config).api_keys),
         );
-        let mut cfg = read.config;
-        if first_start {
-            // The first start gets the default providers, as the TUI's does;
-            // the TUI is what writes them to the file.
-            global.with_default_providers();
-            for (name, section) in &global.providers {
-                cfg.providers
-                    .entry(name.clone())
-                    .or_insert_with(|| section.clone());
-            }
-        }
+        let cfg = read.config;
         let telemetry = agent::telemetry::init(&cfg, &logs);
         (cfg, global, ignored, telemetry)
     })

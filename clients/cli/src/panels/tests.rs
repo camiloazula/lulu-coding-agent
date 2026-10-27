@@ -38,7 +38,7 @@ fn scroll_offset_keeps_selection_in_view() {
 fn narrow_hint_rows_keep_navigation_and_close_visible() {
     // The model tab has the longest list hint row: five keys.
     let mut cfg = agent::Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     let model = ActivePanel::settings(ModelSheet::with_loaded_models(
         &cfg,
         &[(
