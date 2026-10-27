@@ -27,13 +27,22 @@ on their own.
   but the bundle's io root is the process's, so a `bash pwd` of the model and
   the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
   fix. *Done when:* the io root follows the thread's folder.
-- **`session/cancel` cannot stop a running `!cmd` in `lulu acp`.**
-  `cancel_prompt` (`turn.rs`) only sends `AgentOp::Cancel` or wakes an
-  `/aside`; a `!cmd` run by `agent::shell::run` (`settle_local_shell` in
-  `terminal.rs`) is neither, so its `in_progress` call stays up until the
-  command ends or the 2-minute timeout kills it. *From:* #573 (the fallback
-  now shows the call while it runs). *Done when:* a cancel drops the run (the
-  child is killed on drop) and the call ends `failed`, with a test.
+- **A `session/cancel` does not cancel a prompt still queued in `lulu acp`.**
+  Prompts are serialized on the prompt lock; `cancel_prompt` stops only the
+  prompt that holds it, so a cancel for a thread whose prompt waits behind
+  another thread's does nothing, and the prompt runs when its turn comes.
+  *From:* #576. *Done when:* a queued prompt a `session/cancel` named ends
+  `cancelled` without running, with a test.
+- **Neither the TUI nor the app can stop a running `!cmd`.** In the TUI `esc`
+  while a `!cmd` runs stops the turn (or does nothing between turns): its
+  `Escape::Shell` only skips a run that has ended (`skip_shell_runs`), and
+  `spawn_local_shell` ends the run only when the run loop goes. In the app the
+  run's cancel is the card's sender (`Cards::running`), dropped only when the
+  conversation is left (`reset`) or the window closes; the stop button sends
+  the agent's `Cancel`. `lulu acp` stops it on `session/cancel` (#576), so the
+  frontends differ. *From:* #576. *Done when:* each has a way to stop a
+  running `!cmd` (the stopped step is `agent::shell::stopped`, the one ACP
+  ends its call with), with the words in `agent`, and a test.
 
 ### `/model` and the settings sheets
 

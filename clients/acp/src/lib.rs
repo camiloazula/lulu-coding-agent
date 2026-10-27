@@ -6,9 +6,10 @@
 //! v2.2 of `agent-client-protocol` has no `Agent` trait: you build a role
 //! connection (`Agent.builder()`) and register one handler per message TYPE,
 //! then `connect_to(Stdio::new())` drives the JSON-RPC I/O. Handlers share an
-//! `AcpState` via `Arc`. This is a single-session adapter: one editor process
-//! = one lulu agent = one active conversation (a second `session/new` resets
-//! it); multiple concurrent sessions in one process is a documented follow-up.
+//! `AcpState` via `Arc`. One editor process is one lulu agent serving
+//! several threads (`session/new` opens another, each with its own folder and
+//! conversation), but one prompt at a time: prompts are serialized, and a
+//! `session/cancel` stops the thread it names, never another's.
 
 mod commands;
 mod history;
@@ -115,6 +116,10 @@ struct AcpState {
     /// agent turn. Serialize at the adapter boundary so each request consumes
     /// exactly its own ordered segment of the shared agent event stream.
     prompt: Mutex<()>,
+    /// The thread whose prompt holds [`Self::prompt`] now (see
+    /// [`AcpState::mark_running`]): a `session/cancel` names a thread, and
+    /// only that thread's prompt is stopped by it.
+    running: StdMutex<Option<SessionId>>,
     /// Serialize settings transactions that rebuild the bundle or update a
     /// process-global capability knob. This is separate from `prompt`: mode,
     /// effort and profile changes (per-session live settings, no rebuild) are
@@ -172,9 +177,10 @@ struct AcpState {
     /// Where [`Self::global_config`] is saved: the client's choice, the
     /// user's `config.yaml` in the Lulu home for `lulu acp`.
     config_file: std::path::PathBuf,
-    /// Woken by `session/cancel`: an `/aside` waiting on its side agent,
-    /// which the session agent's `Cancel` does not reach, stops too.
-    aside_cancel: tokio::sync::Notify,
+    /// Woken by `session/cancel`: what the session agent's `Cancel` does not
+    /// reach, an `/aside` waiting on its side agent and a running `!cmd`,
+    /// stops too. A run takes it with [`AcpState::cancel_watch`].
+    cancel_signal: tokio::sync::Notify,
     /// The permission mode and reasoning effort each conversation chose, as
     /// the agent confirmed them, shared with the event router. A boundary for
     /// one conversation drops its own only, as the agent does (see
@@ -226,6 +232,7 @@ impl AcpState {
             Self {
                 op_tx,
                 prompt: Mutex::new(()),
+                running: StdMutex::new(None),
                 settings: Mutex::new(()),
                 turn: Mutex::new(turn_rx),
                 next_session: AtomicU64::new(1),
@@ -242,7 +249,7 @@ impl AcpState {
                 config: StdMutex::new((*config).clone()),
                 global_config: StdMutex::new((*global_config.config).clone()),
                 config_file: global_config.file,
-                aside_cancel: tokio::sync::Notify::new(),
+                cancel_signal: tokio::sync::Notify::new(),
                 session_settings,
                 sent_option_ids: StdMutex::new(BTreeMap::new()),
             }

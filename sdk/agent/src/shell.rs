@@ -103,9 +103,10 @@ pub fn local_tool_block(
 
 /// Run `command` with `sh -c` in `folder`, the folder the session works in,
 /// and give the step it ended as. A folder that is gone ends as a failed step
-/// that says so: the command is not run somewhere else instead. The child is
-/// killed when this future is dropped or `timeout` passes, so a cancelled
-/// run or a runaway one never outlives the caller. Its output is read with a
+/// that says so: the command is not run somewhere else instead. The shell and
+/// everything it started (its process group) are killed when this future is
+/// dropped or `timeout` passes, so a cancelled run or a runaway one never
+/// outlives the caller, `sleep 30; echo done` included. Its output is read with a
 /// cap (the reader the `bash` tool uses): a `!yes` or an uncapped build log
 /// must not grow memory for two minutes.
 pub async fn run(command: String, folder: PathBuf, timeout: Duration) -> Block {
@@ -168,6 +169,26 @@ pub async fn run(command: String, folder: PathBuf, timeout: Duration) -> Block {
         summary,
         Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)),
     )
+}
+
+/// The step a `!cmd` run ends with when it was stopped before it ended: the
+/// result a stopped step carries ([`crate::present::STEP_STOPPED`]), so every
+/// frontend words it as the step of a turn you stopped. `elapsed_ms` is how
+/// long it ran.
+#[must_use]
+pub fn stopped(command: &str, elapsed_ms: u64) -> Block {
+    Block::ToolCall {
+        call_id: "local-command".to_string(),
+        name: LOCAL_RUN.to_string(),
+        label: local_run_label(command),
+        args: json!({ "value": command }),
+        status: ToolStatus::Error,
+        result: Some(crate::present::unfinished_step(
+            crate::present::STEP_STOPPED,
+        )),
+        progress: crate::turn::Progress::default(),
+        elapsed_ms: Some(elapsed_ms),
+    }
 }
 
 /// Stdout then stderr, each without its trailing blank lines, or `None` when

@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -12,16 +13,30 @@ use super::{
     WaitForTerminalExitRequest,
 };
 
+/// How a wait on the editor's terminal ended.
+enum Waited {
+    /// The command ended, or the wait did, with this status.
+    Ended(ToolCallStatus),
+    /// `session/cancel` came first and the terminal was killed.
+    Stopped,
+}
+
 impl AcpState {
+    /// A `!cmd` is not the agent's turn, so the session agent's `Cancel` does
+    /// not reach it: each path races its run against `session/cancel`
+    /// ([`Self::cancel_watch`], taken before anything is awaited, so a cancel
+    /// that lands while the terminal is still being created is not lost) and
+    /// the prompt answers `Cancelled` when the cancel won.
     pub(super) async fn run_bang_shell(
         &self,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         cmd: &str,
     ) -> Result<StopReason> {
+        let mut cancelled = self.cancel_watch();
         if self.client_terminal.load(Ordering::Relaxed) {
-            match self.run_client_terminal(sid, cx, cmd).await {
-                Ok(()) => return Ok(StopReason::EndTurn),
+            match self.run_client_terminal(sid, cx, cmd, &mut cancelled).await {
+                Ok(stop) => return Ok(stop),
                 Err(error) => {
                     tracing::warn!(
                         error = %error,
@@ -31,8 +46,7 @@ impl AcpState {
             }
         }
 
-        self.run_local_shell(sid, cx, cmd).await?;
-        Ok(StopReason::EndTurn)
+        self.run_local_shell(sid, cx, cmd, &mut cancelled).await
     }
 
     /// The folder a `!cmd` runs in, in the editor's terminal and without it:
@@ -51,12 +65,15 @@ impl AcpState {
     /// makes of the step it ends with, so the words are the SDK's. It runs in
     /// the folder the editor opened the thread in; a thread the server has no
     /// record of runs where the server runs, as the editor's terminal does.
+    /// A cancel drops the run, which kills the child, and the call ends as a
+    /// stopped step.
     async fn run_local_shell(
         &self,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         cmd: &str,
-    ) -> Result<()> {
+        cancelled: &mut (impl Future<Output = ()> + Unpin),
+    ) -> Result<StopReason> {
         let folder = self.shell_folder(sid).unwrap_or_else(|| PathBuf::from("."));
         let call_id = self.next_tool_call_id("shell");
         let call = ToolCall::new(call_id.clone(), call_title(cmd))
@@ -65,20 +82,26 @@ impl AcpState {
             .raw_input(serde_json::json!({ "command": cmd }));
         self.chunk(cx, sid, SessionUpdate::ToolCall(call))?;
 
-        let fields = settle_local_shell(cmd, folder, agent::shell::TIMEOUT).await;
+        let (fields, stop) =
+            settle_local_shell(cmd, folder, agent::shell::TIMEOUT, cancelled).await;
         self.chunk(
             cx,
             sid,
             SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id, fields)),
-        )
+        )?;
+        Ok(stop)
     }
 
+    /// The editor's terminal runs `cmd`. A cancel kills it (`terminal/kill`),
+    /// the call ends `failed` with the title of a stopped step (the terminal
+    /// keeps what it printed), and the terminal is released as after any end.
     pub(super) async fn run_client_terminal(
         &self,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         cmd: &str,
-    ) -> Result<()> {
+        cancelled: &mut (impl Future<Output = ()> + Unpin),
+    ) -> Result<StopReason> {
         let mut create = CreateTerminalRequest::new(sid.clone(), "sh")
             .args(vec!["-c".to_string(), cmd.to_string()])
             .output_byte_limit(1_048_576_u64);
@@ -99,11 +122,21 @@ impl AcpState {
         self.chunk(cx, sid, SessionUpdate::ToolCall(call))?;
 
         let started = Instant::now();
-        let status = self
-            .wait_for_terminal(cx, sid, &terminal_id)
+        let (status, title, stop) = match self
+            .wait_for_terminal(cx, sid, &terminal_id, cancelled)
             .await
-            .unwrap_or(ToolCallStatus::Failed);
-        let title = ended_title(cmd, status, started.elapsed());
+        {
+            Waited::Ended(status) => (
+                status,
+                ended_title(cmd, status, started.elapsed()),
+                StopReason::EndTurn,
+            ),
+            Waited::Stopped => (
+                ToolCallStatus::Failed,
+                stopped_title(cmd, started.elapsed()),
+                StopReason::Cancelled,
+            ),
+        };
         self.chunk(
             cx,
             sid,
@@ -119,40 +152,47 @@ impl AcpState {
             ))
             .block_task()
             .await;
-        Ok(())
+        Ok(stop)
     }
 
-    pub(super) async fn wait_for_terminal(
+    /// Wait for the terminal's command to end, for at most
+    /// [`agent::shell::TIMEOUT`]; a cancel or the timeout kills it.
+    async fn wait_for_terminal(
         &self,
         cx: &ConnectionTo<Client>,
         sid: &SessionId,
         terminal_id: &TerminalId,
-    ) -> Option<ToolCallStatus> {
+        cancelled: &mut (impl Future<Output = ()> + Unpin),
+    ) -> Waited {
         let wait = cx
             .send_request(WaitForTerminalExitRequest::new(
                 sid.clone(),
                 terminal_id.clone(),
             ))
             .block_task();
-        match tokio::time::timeout(agent::shell::TIMEOUT, wait).await {
-            Ok(Ok(resp)) => {
-                if resp.exit_status.exit_code == Some(0) && resp.exit_status.signal.is_none() {
-                    Some(ToolCallStatus::Completed)
-                } else {
-                    Some(ToolCallStatus::Failed)
+        tokio::select! {
+            biased;
+            () = cancelled => {
+                kill_terminal(cx, sid, terminal_id).await;
+                Waited::Stopped
+            }
+            waited = tokio::time::timeout(agent::shell::TIMEOUT, wait) => match waited {
+                Ok(Ok(resp)) => {
+                    if resp.exit_status.exit_code == Some(0) && resp.exit_status.signal.is_none() {
+                        Waited::Ended(ToolCallStatus::Completed)
+                    } else {
+                        Waited::Ended(ToolCallStatus::Failed)
+                    }
                 }
-            }
-            Ok(Err(error)) => {
-                tracing::warn!(error = %error, "ACP terminal wait failed");
-                Some(ToolCallStatus::Failed)
-            }
-            Err(_) => {
-                let _ = cx
-                    .send_request(KillTerminalRequest::new(sid.clone(), terminal_id.clone()))
-                    .block_task()
-                    .await;
-                Some(ToolCallStatus::Failed)
-            }
+                Ok(Err(error)) => {
+                    tracing::warn!(error = %error, "ACP terminal wait failed");
+                    Waited::Ended(ToolCallStatus::Failed)
+                }
+                Err(_) => {
+                    kill_terminal(cx, sid, terminal_id).await;
+                    Waited::Ended(ToolCallStatus::Failed)
+                }
+            },
         }
     }
 }
@@ -168,21 +208,52 @@ fn call_title(cmd: &str) -> String {
 /// editor draws the output itself, so the result has no size to add).
 fn ended_title(cmd: &str, status: ToolCallStatus, elapsed: Duration) -> String {
     let failed = status == ToolCallStatus::Failed;
-    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
     present::with_meta(
         &call_title(cmd),
-        &present::meta(Step::Shell, failed, "", Some(elapsed_ms)),
+        &present::meta(Step::Shell, failed, "", Some(millis(elapsed))),
     )
 }
 
+/// The title of a `!cmd` call the editor's terminal ran, once a cancel
+/// stopped it: the title of the stopped step the fallback ends with, the
+/// SDK's words and the time it ran.
+fn stopped_title(cmd: &str, elapsed: Duration) -> String {
+    let block = agent::shell::stopped(cmd, millis(elapsed));
+    settled_fields(block, None).title.unwrap_or_default()
+}
+
+fn millis(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
 /// Run `cmd` with `agent::shell::run` in `folder` and give the update that ends
-/// its call: the status, title and text the TUI shows for the same step.
+/// its call: the status, title and text the TUI shows for the same step. A
+/// `cancelled` that is ready first drops the run, which kills the child, and
+/// the call ends as the stopped step (`agent::shell::stopped`), with the
+/// prompt's stop reason `Cancelled`.
 pub(super) async fn settle_local_shell(
     cmd: &str,
     folder: PathBuf,
     timeout: Duration,
-) -> ToolCallUpdateFields {
-    let block = agent::shell::run(cmd.to_string(), folder.clone(), timeout).await;
+    cancelled: &mut (impl Future<Output = ()> + Unpin),
+) -> (ToolCallUpdateFields, StopReason) {
+    let started = Instant::now();
+    let (block, stop) = tokio::select! {
+        biased;
+        () = cancelled => (
+            agent::shell::stopped(cmd, millis(started.elapsed())),
+            StopReason::Cancelled,
+        ),
+        block = agent::shell::run(cmd.to_string(), folder.clone(), timeout) => {
+            (block, StopReason::EndTurn)
+        }
+    };
+    (settled_fields(block, Some(&folder)), stop)
+}
+
+/// The update that ends the call of a `!cmd` step: what `step::settled`
+/// makes of it.
+fn settled_fields(block: Block, folder: Option<&Path>) -> ToolCallUpdateFields {
     // The run always ends as a step with its result; anything else is a bug
     // that must not leave the call running.
     let Block::ToolCall {
@@ -195,8 +266,17 @@ pub(super) async fn settle_local_shell(
     else {
         return ToolCallUpdateFields::new().status(ToolCallStatus::Failed);
     };
-    step::settled(&name, &label, &result, elapsed_ms, Some(&folder))
+    step::settled(&name, &label, &result, elapsed_ms, folder)
         .raw_output(serde_json::from_str(&result).ok())
+}
+
+/// Ask the editor to kill the terminal's command. The call ends either way,
+/// so a failed request has nothing more to do.
+async fn kill_terminal(cx: &ConnectionTo<Client>, sid: &SessionId, terminal_id: &TerminalId) {
+    let _ = cx
+        .send_request(KillTerminalRequest::new(sid.clone(), terminal_id.clone()))
+        .block_task()
+        .await;
 }
 
 pub(super) fn bang_shell_command(text: &str, has_images: bool) -> Option<&str> {

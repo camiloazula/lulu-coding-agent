@@ -19,11 +19,11 @@ use agent::model::{Message, Part, Role};
 use agent::AgentErrorSource;
 use agent_client_protocol::schema::v1::{
     ClientCapabilities, CreateTerminalResponse, EmbeddedResource, EmbeddedResourceResource,
-    InitializeRequest, ListSessionsRequest, LoadSessionRequest, NewSessionRequest, PromptRequest,
-    ReleaseTerminalResponse, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigOption,
-    SetSessionConfigOptionRequest, SetSessionModeRequest, TerminalExitStatus, TextResourceContents,
-    WaitForTerminalExitResponse,
+    InitializeRequest, KillTerminalResponse, ListSessionsRequest, LoadSessionRequest,
+    NewSessionRequest, PromptRequest, ReleaseTerminalResponse, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+    SessionConfigOption, SetSessionConfigOptionRequest, SetSessionModeRequest, TerminalExitStatus,
+    TextResourceContents, WaitForTerminalExitResponse,
 };
 use agent_client_protocol::{Channel, ConnectionTo};
 use serde_json::json;
@@ -1211,6 +1211,27 @@ fn scripted_agent(
 struct ClientSide {
     updates: Vec<SessionUpdate>,
     permission_requests: Vec<RequestPermissionRequest>,
+    terminal: EditorTerminal,
+}
+
+/// The editor's terminal, as a scenario scripts it: by default a command
+/// that ends at once with exit 0.
+#[derive(Default)]
+struct EditorTerminal {
+    /// `terminal/create` answers only after this long.
+    create_delay: Duration,
+    /// The command never ends by itself: `terminal/wait_for_exit` answers
+    /// once the terminal is killed.
+    hold: bool,
+    /// What the editor was asked, in order: `create`, `wait`, `kill`,
+    /// `release`.
+    asked: Vec<&'static str>,
+}
+
+impl ClientSide {
+    fn asked(&self, what: &'static str) -> bool {
+        self.terminal.asked.contains(&what)
+    }
 }
 
 struct Harness {
@@ -1321,6 +1342,8 @@ async fn run_with<R: Send + 'static>(
         dir,
     };
     let (updates_sink, requests_sink) = (client.clone(), client.clone());
+    let (terminal_create, terminal_wait) = (client.clone(), client.clone());
+    let (terminal_kill, terminal_release) = (client.clone(), client.clone());
     let result = tokio::time::timeout(
         Duration::from_secs(10),
         Client
@@ -1336,24 +1359,61 @@ async fn run_with<R: Send + 'static>(
                 },
                 on_receive_notification!(),
             )
-            // The editor's terminal, for a client that offers one: a command that
-            // ends at once with exit 0.
+            // The editor's terminal, for a client that offers one (see
+            // `EditorTerminal`). Each answer is its own task, so a wait that
+            // is held does not stop the kill that ends it from being read.
             .on_receive_request(
-                async move |_: CreateTerminalRequest, responder, _cx: ConnectionTo<Agent>| {
-                    responder.respond(CreateTerminalResponse::new("editor-terminal"))
+                async move |_: CreateTerminalRequest, responder, cx: ConnectionTo<Agent>| {
+                    let editor = terminal_create.clone();
+                    cx.spawn(async move {
+                        let delay = {
+                            let mut editor = editor.lock().unwrap();
+                            editor.terminal.asked.push("create");
+                            editor.terminal.create_delay
+                        };
+                        tokio::time::sleep(delay).await;
+                        responder.respond(CreateTerminalResponse::new("editor-terminal"))
+                    })
                 },
                 on_receive_request!(),
             )
             .on_receive_request(
-                async move |_: WaitForTerminalExitRequest, responder, _cx: ConnectionTo<Agent>| {
-                    responder.respond(WaitForTerminalExitResponse::new(
-                        TerminalExitStatus::new().exit_code(0_u32),
-                    ))
+                async move |_: WaitForTerminalExitRequest, responder, cx: ConnectionTo<Agent>| {
+                    let editor = terminal_wait.clone();
+                    cx.spawn(async move {
+                        let hold = {
+                            let mut editor = editor.lock().unwrap();
+                            editor.terminal.asked.push("wait");
+                            editor.terminal.hold
+                        };
+                        while hold && !editor.lock().unwrap().asked("kill") {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                        let status = if hold {
+                            TerminalExitStatus::new().signal("SIGKILL".to_string())
+                        } else {
+                            TerminalExitStatus::new().exit_code(0_u32)
+                        };
+                        responder.respond(WaitForTerminalExitResponse::new(status))
+                    })
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |_: KillTerminalRequest, responder, _cx: ConnectionTo<Agent>| {
+                    terminal_kill.lock().unwrap().terminal.asked.push("kill");
+                    responder.respond(KillTerminalResponse::new())
                 },
                 on_receive_request!(),
             )
             .on_receive_request(
                 async move |_: ReleaseTerminalRequest, responder, _cx: ConnectionTo<Agent>| {
+                    terminal_release
+                        .lock()
+                        .unwrap()
+                        .terminal
+                        .asked
+                        .push("release");
                     responder.respond(ReleaseTerminalResponse::new())
                 },
                 on_receive_request!(),
@@ -1501,6 +1561,232 @@ async fn a_bang_command_is_one_call_that_starts_and_ends_on_either_path() {
             "terminal: {terminal}"
         );
     }
+}
+
+/// Initialize the editor, with or without a terminal, and open a thread in
+/// `folder`.
+async fn open_thread(cx: &ConnectionTo<Agent>, terminal: bool, folder: &Path) -> Result<SessionId> {
+    cx.send_request(
+        InitializeRequest::new(ProtocolVersion::LATEST)
+            .client_capabilities(ClientCapabilities::new().terminal(terminal)),
+    )
+    .block_task()
+    .await?;
+    new_thread(cx, folder).await
+}
+
+/// Open another thread in `folder`.
+async fn new_thread(cx: &ConnectionTo<Agent>, folder: &Path) -> Result<SessionId> {
+    Ok(cx
+        .send_request(NewSessionRequest::new(folder.to_path_buf()))
+        .block_task()
+        .await?
+        .session_id)
+}
+
+/// Type `!cmd` into thread `session`, and send `session/cancel` for thread
+/// `cancels` once `running` says the command runs. Gives how the prompt
+/// ended, within a budget a hung prompt does not outlast.
+async fn bang_then_cancel(
+    cx: &ConnectionTo<Agent>,
+    session: &SessionId,
+    cancels: &SessionId,
+    cmd: String,
+    running: impl Fn() -> bool,
+) -> Result<StopReason> {
+    let prompt = cx
+        .send_request(PromptRequest::new(
+            session.clone(),
+            vec![ContentBlock::Text(TextContent::new(cmd))],
+        ))
+        .block_task();
+    let cancel = async {
+        while !running() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        cx.send_notification(CancelNotification::new(cancels.clone()))
+    };
+    let (response, sent) =
+        tokio::join!(tokio::time::timeout(Duration::from_secs(5), prompt), cancel);
+    sent?;
+    Ok(response
+        .expect("the prompt ends well before the 2 minutes of a `!cmd`'s timeout")?
+        .stop_reason)
+}
+
+/// Whether `pid` is a process that still runs.
+fn process_runs(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Wait for `pid` to be gone, which a kill needs a moment for.
+async fn gone_soon(pid: &str) -> bool {
+    for _ in 0..100 {
+        if !process_runs(pid) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+/// A `session/cancel` while the fallback runs a `!cmd` kills the shell and what
+/// it started (the command is no `exec`: its `sleep` is a grandchild), ends the
+/// call `failed` with the SDK's words for a stopped step, and ends the prompt
+/// `cancelled`, long before the 2 minutes of the command's timeout.
+#[tokio::test]
+async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
+    let started = std::time::Instant::now();
+    let ((stop, pids), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let (shell, child) = (harness.dir.0.join("shell"), harness.dir.0.join("child"));
+        let cmd = format!(
+            "!echo $$ > {}; sleep 30 & echo $! > {}; wait",
+            shell.display(),
+            child.display()
+        );
+        let thread = open_thread(&cx, false, &harness.dir.0).await?;
+        let stop = bang_then_cancel(&cx, &thread, &thread, cmd, || {
+            std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'))
+        })
+        .await?;
+        let pid = |file: &Path| std::fs::read_to_string(file).unwrap().trim().to_string();
+        Ok((stop, [pid(&shell), pid(&child)]))
+    })
+    .await;
+    assert_eq!(stop, StopReason::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    for pid in &pids {
+        assert!(
+            gone_soon(pid).await,
+            "{pid} is killed, the shell and its grandchild alike"
+        );
+    }
+    let client = harness.client.lock().unwrap();
+    let calls = bang_calls(&client.updates);
+    let kinds: Vec<&str> = calls.iter().map(|(kind, ..)| *kind).collect();
+    assert_eq!(kinds, ["call", "call_update"]);
+    assert_eq!(
+        call_statuses(&client.updates, &calls[0].1),
+        ["in_progress", "failed"]
+    );
+    let ended = calls[1].2.as_deref().unwrap_or_default();
+    assert!(ended.starts_with("Run echo "), "{ended}");
+    assert_eq!(
+        last_call_text(&client.updates).as_deref(),
+        Some(agent::present::STEP_STOPPED)
+    );
+}
+
+/// The text the last `tool_call_update` that carries one shows.
+fn last_call_text(updates: &[SessionUpdate]) -> Option<String> {
+    updates.iter().rev().find_map(|update| match update {
+        SessionUpdate::ToolCallUpdate(update) => {
+            update
+                .fields
+                .content
+                .iter()
+                .flatten()
+                .find_map(|content| match content {
+                    ToolCallContent::Content(content) => match &content.content {
+                        ContentBlock::Text(text) => Some(text.text.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+        }
+        _ => None,
+    })
+}
+
+/// A `session/cancel` while the editor's terminal runs a `!cmd` asks the
+/// editor to kill it and then to release it, ends the call `failed` with the
+/// title of a stopped step, and ends the prompt `cancelled`. The second case
+/// cancels while the terminal is still being created: the cancel lands before
+/// the wait begins and still stops it.
+#[tokio::test]
+async fn a_cancel_stops_a_bang_command_the_editors_terminal_runs() {
+    for (create_delay, started) in [
+        (Duration::ZERO, "wait"),
+        (Duration::from_millis(300), "create"),
+    ] {
+        let (stop, harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
+            {
+                let mut client = harness.client.lock().unwrap();
+                client.terminal.hold = true;
+                client.terminal.create_delay = create_delay;
+            }
+            let client = harness.client.clone();
+            let thread = open_thread(&cx, true, &harness.dir.0).await?;
+            let stop = bang_then_cancel(&cx, &thread, &thread, "!sleep 30".into(), || {
+                client.lock().unwrap().asked(started)
+            })
+            .await?;
+            Ok(stop)
+        })
+        .await;
+        assert_eq!(stop, StopReason::Cancelled, "{started}");
+        let client = harness.client.lock().unwrap();
+        // The wait request goes out before the cancel is seen, but a cancel
+        // that was already in lets the kill overtake it on the wire.
+        let asked = &client.terminal.asked;
+        assert_eq!(asked.first(), Some(&"create"), "{asked:?}");
+        assert_eq!(asked.last(), Some(&"release"), "{asked:?}");
+        assert_eq!(asked.iter().filter(|ask| **ask == "kill").count(), 1);
+        assert!(asked.contains(&"wait"), "{asked:?}");
+        let calls = bang_calls(&client.updates);
+        let kinds: Vec<&str> = calls.iter().map(|(kind, ..)| *kind).collect();
+        assert_eq!(kinds, ["call", "call_update"], "{started}");
+        assert_eq!(
+            call_statuses(&client.updates, &calls[0].1),
+            ["in_progress", "failed"],
+            "{started}"
+        );
+        let ended = calls[1].2.as_deref().unwrap_or_default();
+        assert!(ended.starts_with("Run sleep 30 · "), "{ended}");
+    }
+}
+
+/// A `session/cancel` names a thread: with `!cmd` running in thread A, a cancel
+/// for thread B leaves it running to its end, and a cancel for A stops it.
+#[tokio::test]
+async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
+    let ((first, second), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let started = harness.dir.0.join("started");
+        let ready = || std::fs::read_to_string(&started).is_ok_and(|text| text.ends_with('\n'));
+        let (a, b) = (TempDir::new(), TempDir::new());
+        let thread_a = open_thread(&cx, false, &a.0).await?;
+        let thread_b = new_thread(&cx, &b.0).await?;
+        let cmd = format!("!echo up > {}; sleep 1; echo finished", started.display());
+        // B's cancel arrives while A's command runs.
+        let first = bang_then_cancel(&cx, &thread_a, &thread_b, cmd, ready).await?;
+        std::fs::remove_file(&started).unwrap();
+        let cmd = format!("!echo up > {}; exec sleep 30", started.display());
+        let second = bang_then_cancel(&cx, &thread_a, &thread_a, cmd, ready).await?;
+        Ok((first, second))
+    })
+    .await;
+    assert_eq!(first, StopReason::EndTurn);
+    assert_eq!(second, StopReason::Cancelled);
+    let client = harness.client.lock().unwrap();
+    let calls = bang_calls(&client.updates);
+    let ids: Vec<&String> = calls
+        .iter()
+        .filter(|(kind, ..)| *kind == "call")
+        .map(|(_, id, _)| id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        call_statuses(&client.updates, ids[0]),
+        ["in_progress", "completed"]
+    );
+    assert_eq!(
+        call_statuses(&client.updates, ids[1]),
+        ["in_progress", "failed"]
+    );
 }
 
 /// A `!cmd` runs in the folder of its own thread: with two threads open, the

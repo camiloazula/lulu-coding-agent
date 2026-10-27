@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use capabilities_core::process::{read_capped_each, MAX_STREAM_BYTES};
+use capabilities_core::process::{
+    own_process_group, process_group_id, read_capped_each, terminate_and_reap, MAX_STREAM_BYTES,
+};
 use capabilities_core::CapabilityContext;
 
 pub(crate) const CWD_MARKER: &str = "__LULU_CWD__:";
@@ -25,26 +27,6 @@ pub(crate) const MAX_UNRANGED_READ_BYTES: u64 = 1_000_000;
 /// `edit`/`write` pre-reads included. A ranged read still needs the whole
 /// file to count lines; this keeps "the whole file" bounded.
 pub(crate) const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
-
-const PROCESS_REAP_TIMEOUT: Duration = Duration::from_secs(2);
-
-async fn terminate_and_reap(child: &mut tokio::process::Child, process_group_id: Option<i32>) {
-    #[cfg(unix)]
-    if let Some(process_group_id) = process_group_id {
-        let _ = nix::sys::signal::killpg(
-            nix::unistd::Pid::from_raw(process_group_id),
-            nix::sys::signal::Signal::SIGKILL,
-        );
-    }
-    #[cfg(not(unix))]
-    let _ = process_group_id;
-
-    // The group signal handles descendants; this is the direct-child fallback
-    // and explicit reap. `kill_on_drop` remains a final guard if reaping itself
-    // cannot complete within the cleanup bound.
-    let _ = child.start_kill();
-    let _ = tokio::time::timeout(PROCESS_REAP_TIMEOUT, child.wait()).await;
-}
 
 pub(crate) struct Inner {
     /// Absolute, frozen-per-session workspace roots. First entry is the
@@ -375,15 +357,10 @@ impl Inner {
         self.scrub_secrets(&mut cmd);
         // Put the shell in its own process group so a timeout can signal the
         // entire tree — backgrounded children included — not just the shell.
-        // unix-only: on non-unix targets there is no process-group kill, so a
-        // timeout only `kill_on_drop`s the shell itself — any of its
-        // background children (`cmd &`) survive the timeout. No Windows Job
-        // Object equivalent is implemented; this is a known gap there.
-        #[cfg(unix)]
-        cmd.process_group(0);
+        own_process_group(&mut cmd);
 
         let mut child = cmd.spawn().map_err(SandboxError::Io)?;
-        let process_group_id = child.id().and_then(|id| i32::try_from(id).ok());
+        let process_group_id = process_group_id(&child);
         // Read stdout/stderr ourselves (capped — see `read_capped`) instead
         // of `wait_with_output`, which buffers both streams with no size
         // bound; only `timeout` below would otherwise guard memory. `take()`

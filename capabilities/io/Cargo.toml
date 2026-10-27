@@ -43,9 +43,6 @@ grep-regex         = { workspace = true }
 ast-grep-core      = "=0.45.2"
 ast-grep-language  = "=0.45.2"
 
-[target.'cfg(unix)'.dependencies]
-nix = { workspace = true }
-
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tempfile = "3"

@@ -116,6 +116,30 @@ gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
 editor opens a thread elsewhere (`backlog.md`).
 
+A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
+not reach (a `!cmd` is not the agent's turn). The cancel names a thread, and
+it stops only that thread's prompt: the thread whose prompt holds the prompt
+lock is recorded while it runs (`mark_running`), and a cancel for another
+thread, or with nothing running, does nothing, to a turn, an `/aside` or a
+`!cmd` alike. The agent's `Cancel` goes out before the `!cmd` is woken, so
+the next prompt cannot reach the agent ahead of it. Each `!cmd` path takes a
+watch on the cancel (`cancel_watch`, the one `/aside` waits on) before it
+awaits anything; a `Notified` receives a cancel from the moment it is
+created, so one that lands while the editor is still creating the terminal,
+or before the wait begins, is not lost. The path races its run against the
+watch. On the fallback the cancel drops the `agent::shell::run` future,
+which kills the shell and what it started: the run is its own process group
+(`capabilities_core::process`, the one the `bash` tool uses), so a
+`sleep 30; echo done` leaves no `sleep` behind, and the 2-minute timeout
+kills the group alike, in the TUI and the app too. On the editor's terminal
+it sends `terminal/kill` and then releases the terminal; the terminal keeps
+what it printed. Either way the call ends `failed` with the step a stopped
+turn leaves behind (`agent::shell::stopped`: `present::STEP_STOPPED`, `└
+Stopped before it finished`, titled with the time it ran), and the prompt
+ends `StopReason::Cancelled`. A prompt still queued behind another thread's
+is not cancelled by `session/cancel` for its own thread (`backlog.md`). The
+TUI's and the app's `!cmd` have no stop yet (`backlog.md`).
+
 ## §9.7 Edit and diff
 
 A successful `edit` or `write` whose result carries the file's text ends
