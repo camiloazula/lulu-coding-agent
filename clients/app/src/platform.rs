@@ -57,7 +57,7 @@ impl Platform {
         match self {
             Self::MacOs => "The name of an application (Zed, Visual Studio Code) or the path of its bundle; empty opens the default text editor.",
             Self::Linux => "The command of an editor (gedit, code) or its full path; with none named, a file does not open.",
-            Self::Windows => "The program of an editor (Code.exe) or its full path; empty opens Notepad.",
+            Self::Windows => "The full path of an editor's .exe (C:\\Program Files\\Notepad++\\notepad++.exe) or a command that is one; empty opens Notepad.",
         }
     }
 
@@ -88,11 +88,23 @@ impl Platform {
 
     /// Open a web address in the browser. Only `http` and `https` open: a
     /// link in an answer is the model's, and the system's opener would
-    /// otherwise start whatever program a scheme names.
+    /// otherwise start whatever program a scheme names. An address with a
+    /// space or a control character is not one (a valid address has none) and
+    /// is refused on every platform. On Windows `explorer.exe` parses its own
+    /// command line (commas split it; `/root,` and `/select,` are switches
+    /// that start programs) and Rust hands it an argument with no space
+    /// unquoted, so the comma and the quote are percent-encoded there: it is
+    /// the same address, and nothing in it can read as a switch.
     #[must_use]
     pub fn open_url(self, url: &str) -> Option<Launch> {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
             return None;
+        }
+        if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return None;
+        }
+        if self == Self::Windows {
+            return Some(self.open(url.replace(',', "%2C").replace('"', "%22")));
         }
         Some(self.open(url))
     }
@@ -100,7 +112,7 @@ impl Platform {
     /// Show a folder in the file manager.
     #[must_use]
     pub fn show_folder(self, folder: &Path) -> Launch {
-        self.open(folder)
+        self.open(self.shown(folder))
     }
 
     /// Open `file` as text, in `editor` when the person named one (Settings ›
@@ -116,8 +128,9 @@ impl Platform {
                 ["-a".into(), editor.into(), file.into()],
             )),
             (Self::MacOs, None) => Some(Launch::new("open", ["-t".into(), file.into()])),
-            (Self::Linux | Self::Windows, Some(editor)) => Some(Launch::new(editor, [file.into()])),
-            (Self::Windows, None) => Some(Launch::new("notepad.exe", [file.into()])),
+            (Self::Linux, Some(editor)) => Some(Launch::new(editor, [file.into()])),
+            (Self::Windows, Some(editor)) => Some(Launch::new(editor, [self.shown(file)])),
+            (Self::Windows, None) => Some(Launch::new("notepad.exe", [self.shown(file)])),
             (Self::Linux, None) => None,
         }
     }
@@ -184,13 +197,28 @@ impl Platform {
         }
     }
 
+    /// `path` as the platform's programs take it. Windows' canonical paths
+    /// carry the verbatim prefix (`\\?\C:\work`, `\\?\UNC\host\share`), which
+    /// editors and Explorer do not all accept, so it is dropped there; every
+    /// other platform leaves a path as it is.
+    fn shown(self, path: &Path) -> OsString {
+        let Some(text) = path.to_str().filter(|_| self == Self::Windows) else {
+            return path.into();
+        };
+        match text.strip_prefix(r"\\?\UNC\") {
+            Some(rest) => format!(r"\\{rest}").into(),
+            None => text.strip_prefix(r"\\?\").unwrap_or(text).into(),
+        }
+    }
+
     /// The system's opener on one argument: a web address, a folder.
     fn open(self, what: impl Into<OsString>) -> Launch {
         match self {
             Self::MacOs => Launch::new("open", [what.into()]),
             Self::Linux => Launch::new("xdg-open", [what.into()]),
-            // `explorer.exe` hands the argument to the shell without a
-            // command line to parse (`start` would read `&` in an address).
+            // `explorer.exe`, not `cmd /c start`, which would read an `&` in
+            // an address as a second command. Explorer parses its own
+            // command line too: `open_url` keeps a comma out of it.
             Self::Windows => Launch::new("explorer.exe", [what.into()]),
         }
     }
@@ -215,21 +243,22 @@ impl Launch {
 /// Start the first of `launches` that can start, without waiting for it, and
 /// say whether one did. What failed is logged, with `what` it was for (a noun
 /// phrase): a missing opener or player is the person's system lacking a tool,
-/// never a reason to panic.
+/// never a reason to panic. A program that starts and then exits with a
+/// failure is logged by its reaper, which is all that waits for it.
 pub fn run(what: &str, launches: &[Launch]) -> bool {
     for launch in launches {
-        let spawned = Command::new(&launch.program)
-            .args(&launch.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        match spawned {
-            // Reaped off the UI thread; the opener or the player ends by
-            // itself.
+        match start(launch) {
             Ok(mut child) => {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
+                // Reaped off the UI thread. `open`, `xdg-open` and the sound
+                // players end by themselves; an editor started directly
+                // (Linux, Windows) is waited on for as long as it runs, one
+                // parked thread for each file opened in it.
+                let program = launch.program.clone();
+                let what = what.to_string();
+                std::thread::spawn(move || match child.wait() {
+                    Ok(status) if status.success() => {}
+                    Ok(status) => tracing::warn!(%status, ?program, what, "a program failed"),
+                    Err(error) => tracing::warn!(%error, ?program, what, "a program was lost"),
                 });
                 return true;
             }
@@ -242,6 +271,46 @@ pub fn run(what: &str, launches: &[Launch]) -> bool {
         tracing::warn!(what, "this system has no program for it");
     }
     false
+}
+
+/// Play a sound: try each of `launches` in turn, on a thread of its own, until
+/// one ends well. Unlike [`run`], a program that starts and then exits with a
+/// failure (libcanberra with no sound server, say) is followed by the next.
+/// Each player ends with its sound, so the thread is short.
+pub fn play(what: &str, launches: Vec<Launch>) {
+    let what = what.to_string();
+    std::thread::spawn(move || {
+        if !try_each(&what, &launches) {
+            tracing::warn!(what, "no program played it");
+        }
+    });
+}
+
+/// Run `launches` one after the other, waiting for each, until one exits
+/// successfully; whether one did.
+fn try_each(what: &str, launches: &[Launch]) -> bool {
+    for launch in launches {
+        match start(launch).and_then(|mut child| child.wait()) {
+            Ok(status) if status.success() => return true,
+            Ok(status) => {
+                tracing::warn!(%status, program = ?launch.program, what, "a program failed");
+            }
+            Err(error) => {
+                tracing::warn!(%error, program = ?launch.program, what, "a program did not run");
+            }
+        }
+    }
+    false
+}
+
+/// Start `launch` with no input and no output of its own.
+fn start(launch: &Launch) -> std::io::Result<std::process::Child> {
+    Command::new(&launch.program)
+        .args(&launch.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
 }
 
 #[cfg(test)]
@@ -347,8 +416,14 @@ mod tests {
             ["gedit", "/work/src/lib.rs"]
         );
         assert_eq!(
-            words(Platform::Windows.edit_file(file, Some("Code.exe"))),
-            ["Code.exe", "/work/src/lib.rs"]
+            words(
+                Platform::Windows
+                    .edit_file(file, Some(r"C:\Program Files\Notepad++\notepad++.exe"))
+            ),
+            [
+                r"C:\Program Files\Notepad++\notepad++.exe",
+                "/work/src/lib.rs"
+            ]
         );
     }
 
@@ -413,6 +488,83 @@ mod tests {
             assert!(!platform.editor_words().is_empty());
             assert!(!platform.editor_placeholder().is_empty());
         }
+    }
+
+    #[test]
+    fn an_address_with_a_space_or_a_control_character_is_not_one() {
+        for platform in ALL {
+            for refused in [
+                "https://example.com/a b",
+                "https://example.com/a\tb",
+                "https://example.com/\n",
+                "https://example.com/\u{7f}",
+                "http://x/ /root,C:\\Windows\\System32\\calc.exe",
+            ] {
+                assert_eq!(platform.open_url(refused), None, "{platform:?} {refused:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn explorer_is_given_no_comma_or_quote_to_read_as_a_switch() {
+        // `explorer.exe /root,C:\...\calc.exe` starts a program; an address
+        // that carries the same text must reach it with the commas encoded.
+        let url = r"https://x/,/root,C:\Windows\System32\calc.exe?q=a,b&r=%22";
+        let windows = words(Platform::Windows.open_url(url));
+        assert_eq!(windows[0], "explorer.exe");
+        assert_eq!(
+            windows[1],
+            r"https://x/%2C/root%2CC:\Windows\System32\calc.exe?q=a%2Cb&r=%22"
+        );
+        assert!(!windows[1].contains(','));
+        assert_eq!(
+            words(Platform::Windows.open_url(r#"https://x/"y"#))[1],
+            "https://x/%22y"
+        );
+        // The other systems pass the address as it is.
+        assert_eq!(words(Platform::MacOs.open_url(url))[1], url);
+        assert_eq!(words(Platform::Linux.open_url(url))[1], url);
+    }
+
+    #[test]
+    fn windows_programs_are_not_given_the_verbatim_prefix() {
+        let verbatim = Path::new(r"\\?\C:\work\src\lib.rs");
+        assert_eq!(
+            words(Platform::Windows.edit_file(verbatim, None)),
+            ["notepad.exe", r"C:\work\src\lib.rs"]
+        );
+        assert_eq!(
+            words(Platform::Windows.edit_file(verbatim, Some("ed.exe"))),
+            ["ed.exe", r"C:\work\src\lib.rs"]
+        );
+        assert_eq!(
+            said(&Platform::Windows.show_folder(Path::new(r"\\?\UNC\host\share\logs"))),
+            ["explorer.exe", r"\\host\share\logs"]
+        );
+        assert_eq!(
+            said(&Platform::Windows.show_folder(Path::new(r"C:\plain"))),
+            ["explorer.exe", r"C:\plain"]
+        );
+        // Another system's path is left alone, whatever it looks like.
+        assert_eq!(
+            words(Platform::Linux.edit_file(verbatim, Some("gedit"))),
+            ["gedit", r"\\?\C:\work\src\lib.rs"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sound_falls_to_the_next_program_when_one_fails() {
+        let failing = Launch::new("false", []);
+        let playing = Launch::new("true", []);
+        let missing = Launch::new("lulu-no-such-program", []);
+        assert!(try_each("test", &[failing.clone(), playing.clone()]));
+        assert!(try_each(
+            "test",
+            &[missing.clone(), failing.clone(), playing]
+        ));
+        assert!(!try_each("test", &[failing, missing]));
+        assert!(!try_each("test", &[]));
     }
 
     #[cfg(unix)]

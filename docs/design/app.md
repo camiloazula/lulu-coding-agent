@@ -2008,16 +2008,25 @@ machines still have to show.
   has no opener that does (`xdg-open` starts what the file's type names, a
   `.desktop` file or a script among them), so the person names an editor first
   and Settings' Editor box says so. The editor of Linux and Windows is a
-  command (`gedit`, `code`, `Code.exe`) or a full path, started with the file
-  as its one argument.
+  command (`gedit`, `code`) or a full path on Linux, the full path of an `.exe`
+  on Windows (`code` there is `code.cmd`, which is not started by its name),
+  started with the file as its one argument. A Windows path loses the
+  verbatim prefix (`\\?\`) the file system gave it before an editor or Explorer
+  sees it. An editor started directly is waited on for as long as it runs, one
+  parked thread for each file; a program that exits with a failure is logged.
 - **The sound** tries `canberra-gtk-play` (libcanberra, which plays a sound
   theme's event by id through the desktop's own sound server) and then `paplay`
   (PulseAudio's, and PipeWire's compatible tool). A system with neither logs
   that a program did not start and stays silent. Windows uses PowerShell's
   `SystemSounds` because no sound file path is stable across versions; the
-  process sleeps while the sound plays.
+  process sleeps while the sound plays. If a player starts and exits with a
+  failure the next is tried.
 - **A web address** goes to `explorer.exe`, not `cmd /c start`, on Windows:
-  `start` reads an `&` in an address as a second command.
+  `start` reads an `&` in an address as a second command. Explorer parses its
+  own command line too (commas split it; `/root,` and `/select,` start
+  programs), so a comma and a quote in an address are percent-encoded there,
+  and an address with a space or a control character opens nowhere (§15: links
+  open files, never programs).
 - **No badge outside macOS.** Windows (a taskbar overlay) and Linux (a
   launcher entry, on some desktops only) need either a new dependency or a
   D-Bus call; the count stays in the sidebar, the notifications and the cards,

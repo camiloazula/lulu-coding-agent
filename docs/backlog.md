@@ -682,8 +682,14 @@ badge and its notifications are written against the Metal path.
     console opens (and `CREATE_NO_WINDOW` on the programs the app starts, once
     it is set); `explorer.exe`, PowerShell's `SystemSounds` and Notepad on a
     real machine; that an editor named `code` is found (Rust starts `code.cmd`
-    only by its extension); the tests that run `sh` (`review.rs`) and the SDK's
-    shell backend under Windows.
+    only by its extension; the editor box now asks for an `.exe`'s full path);
+    explorer's own argument parsing (commas, switches): an address has its
+    commas percent-encoded, but a comma in a folder path such as
+    `C:\Users\Doe, John\` breaks `show_folder` the same way, so check it on a
+    real box; the editors get paths without the verbatim `\\?\` prefix that
+    `std::fs::canonicalize` gives (`Platform::shown` strips it): check it
+    on a real box; the tests that run `sh` (`review.rs`) and the SDK's shell
+    backend under Windows.
   - **Both:** whether gpui's system notifications arrive with Allow once and
     Deny; a taskbar overlay or launcher count if the missing badge is missed.
   *Done when:* `just verify` passes on Linux (the boards compared, or a Linux

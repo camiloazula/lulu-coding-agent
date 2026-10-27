@@ -221,7 +221,7 @@ impl Poster for System {
     }
 
     fn chime(&mut self) {
-        platform::run("the notification sound", &Platform::current().chime());
+        platform::play("the notification sound", Platform::current().chime());
     }
 }
 
