@@ -4,13 +4,13 @@
 //! of `edit` calls that failed in a run is a steadier signal of a prompt that
 //! teaches the call better or worse.
 //!
-//! What is counted, exactly: calls to `edit` (or one of its aliases, below)
-//! that ran or were denied and whose result was an error: the text was not
-//! found, matched twice, the file was too large, a permission denial. What the
-//! journal never sees is not counted: a call whose arguments were not valid
-//! JSON, and a repeated call the run refused before it ran. A denial such as
-//! "read it before editing it" is counted although it is a read-order slip,
-//! not a bad `old_str`.
+//! What is counted, exactly: calls to `edit` (under its own name or an
+//! alias's: the journal records the tool that ran) that ran or were denied and
+//! whose result was an error: the text was not found, matched twice, the file
+//! was too large, a permission denial. What the journal never sees is not
+//! counted: a call whose arguments were not valid JSON, and a repeated call
+//! the run refused before it ran. A denial such as "read it before editing it"
+//! is counted although it is a read-order slip, not a bad `old_str`.
 
 use std::path::Path;
 
@@ -18,24 +18,17 @@ use agent::capabilities_core::history::{self, HistoryEvent, HistoryKind};
 use agent::capabilities_core::{SessionLayout, ToolIdentity};
 use capability_memory::WORKSPACE_SESSIONS_DIR;
 
-/// The names the run loop maps to `edit` when a weak model calls one of them
-/// (`tool_alias` in `sdk/agent/src/runtime/tool_recovery.rs`). The journal
-/// records the name the model used, not `edit`, so these are counted too.
-/// A test pins this list to the SDK's table.
-const EDIT_ALIASES: [&str; 6] = [
-    "str_replace_editor",
-    "str_replace",
-    "str_replace_based_edit_tool",
-    "text_editor",
-    "edit_file",
-    "apply_patch",
-];
-
-/// Whether `event` is a call to `edit` or an alias of it that ended in error.
+/// Whether `event` is a call to `edit` that ended in error. The journal
+/// records the tool that ran, so a call the model made under an alias
+/// (`str_replace_editor`) is an `edit` here too. An alias is resolved only
+/// when the run has the tool it maps to: without `edit` among its tools, the
+/// unknown-tool error is journalled under the alias and not counted here; the
+/// bench always registers `edit`.
 fn is_failed_edit(event: &HistoryEvent) -> bool {
-    let is_edit = event.tool.as_deref().is_some_and(|tool| {
-        ToolIdentity::parse(tool) == Some(ToolIdentity::Edit) || EDIT_ALIASES.contains(&tool)
-    });
+    let is_edit = event
+        .tool
+        .as_deref()
+        .is_some_and(|tool| ToolIdentity::parse(tool) == Some(ToolIdentity::Edit));
     event.kind == HistoryKind::ToolCompleted && is_edit && event.status.as_deref() == Some("error")
 }
 
@@ -108,90 +101,12 @@ mod tests {
     }
 
     #[test]
-    fn an_alias_of_edit_is_counted_under_the_name_the_model_used() {
-        let workspace = tempfile::tempdir().expect("a workspace");
-        for alias in EDIT_ALIASES {
-            record_tool(workspace.path(), "one", alias, true);
-        }
-        // An alias of another tool is not an edit.
-        record_tool(workspace.path(), "one", "write_file", true);
-        assert_eq!(failed_edits(workspace.path()), EDIT_ALIASES.len());
-    }
-
-    /// The quoted names in the patterns of a `tool_alias` arm's text (an arm's
-    /// patterns start at its first quote).
-    fn quoted(arm: &str) -> Vec<&str> {
-        arm.find('"')
-            .map(|at| arm[at..].split('"').skip(1).step_by(2).collect())
-            .unwrap_or_default()
-    }
-
-    /// The names of every arm of `tool_alias`'s body that ends in
-    /// `ToolIdentity::Edit`, one list per arm.
-    fn edit_arms(body: &str) -> Vec<Vec<&str>> {
-        let arms: Vec<&str> = body.split("=>").collect();
-        (1..arms.len())
-            .filter(|&at| {
-                let result = arms[at].split('"').next().unwrap_or_default();
-                result.contains("ToolIdentity::Edit")
-            })
-            .map(|at| quoted(arms[at - 1]))
-            .collect()
-    }
-
-    /// The aliases are the names of the SDK's `tool_alias` arms for `edit`; the
-    /// table is private to the agent crate, so this reads its source and fails
-    /// when the list here and there drift apart, whatever the number of arms.
-    #[test]
-    fn the_alias_list_is_the_sdks() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../sdk/agent/src/runtime/tool_recovery.rs");
-        let source = std::fs::read_to_string(path).expect("the SDK's alias table");
-        let body = source
-            .split("fn tool_alias")
-            .nth(1)
-            .and_then(|rest| rest.split("\n}").next())
-            .expect("the SDK has a tool_alias function");
-        let arms = edit_arms(body);
-        assert!(!arms.is_empty(), "tool_alias has no arm for edit: {body}");
-        let mut names: Vec<&str> = arms.concat();
-        names.sort_unstable();
-        let mut pinned = EDIT_ALIASES.to_vec();
-        pinned.sort_unstable();
-        assert_eq!(names, pinned);
-    }
-
-    /// The reader of the table sees a second arm for `edit`, and one written
-    /// with a block.
-    #[test]
-    fn every_arm_for_edit_is_read_from_the_table() {
-        let body = r#"(name: &str) {
-    Some(match name {
-        "a" | "b" => ToolIdentity::Edit,
-        "c" => ToolIdentity::Write,
-        "d" => {
-            ToolIdentity::Edit
-        }
-        "e" | "f" => ToolIdentity::Edit,
-        _ => return None,
-    })"#;
-        assert_eq!(
-            edit_arms(body),
-            vec![vec!["a", "b"], vec!["d"], vec!["e", "f"]]
-        );
-        assert!(
-            edit_arms("Some(match name { \"c\" => ToolIdentity::Write, _ => return None })")
-                .is_empty()
-        );
-    }
-
-    #[test]
     fn the_sessions_of_a_workspace_are_summed() {
         let workspace = tempfile::tempdir().expect("a workspace");
         let root = workspace.path();
         record_tool(root, "one", "edit", true);
         record_tool(root, "two", "edit", true);
-        record_tool(root, "two", "str_replace", true);
+        record_tool(root, "two", "edit", true);
         // A session with no journal, and a stray file, add nothing.
         std::fs::create_dir_all(root.join(WORKSPACE_SESSIONS_DIR).join("three")).expect("a dir");
         std::fs::write(root.join(WORKSPACE_SESSIONS_DIR).join("stray.txt"), "x").expect("a file");

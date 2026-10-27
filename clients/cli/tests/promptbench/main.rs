@@ -7,7 +7,7 @@
 //! hurt.
 //!
 //! "Failed edits" is read from the session journal, a steadier signal than a
-//! pass rate over a few runs: the calls to `edit` (or an alias of it) that ran
+//! pass rate over a few runs: the calls to `edit` that ran
 //! or were denied and came back an error. A call with unparseable arguments,
 //! and a repeat the run refused, never reach the journal and are not counted;
 //! a denial such as "read it before editing it" is (`journal.rs`).

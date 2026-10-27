@@ -1186,21 +1186,21 @@ differs per model only where a measurement asks for it). 24,576 is the only
 window measured: `edit` finished there 2 of 2 and `rename` 1 of 2.
 
 The bench also counts failed `edit` calls from the session journal (a column
-of its table). It counts the calls to `edit`, or one of its aliases
-(`str_replace_editor`, `apply_patch`, …), that ran or were denied and came
-back an error; a call with unparseable arguments and a repeat the run refused
-never reach the journal and are not counted, and a denial such as "read it
-before editing it" is. On Nemotron 3.5 Lightning at 24,576 (all four tasks, 2
-runs) it was 1 failed call in 8 runs. The worked `edit` example that PR 6 of
-the prompts roadmap (#171) tried (`old_str` copied from a `read`'s numbered
-line, number left off) was tried again on `edit`, `fix` and `rename`, 2 runs
-a task: 1 failed call in 6 runs against 1 in 6 for the same three tasks
-without it, and 5/6 passed in both (the example arm's one miss was a "context
-full", the baseline's a changed file, neither an `edit` call). That is two
-runs a task, not the rename A/B at 4 a side, so it shows no difference, not
-no effect. What the journal sees sits at its floor on this model: it would show
-a prompt that makes `edit` worse, hardly one that makes it better. The example
-is not adopted.
+of its table). It counts the calls to `edit` (the journal records the tool
+that ran, so a call under an alias such as `str_replace_editor` is one too)
+that ran or were denied and came back an error; a call with unparseable
+arguments and a repeat the run refused never reach the journal and are not
+counted, and a denial such as "read it before editing it" is. On Nemotron 3.5
+Lightning at 24,576 (all four tasks, 2 runs) it was 1 failed call in 8 runs.
+The worked `edit` example that PR 6 of the prompts roadmap (#171) tried
+(`old_str` copied from a `read`'s numbered line, number left off) was tried
+again on `edit`, `fix` and `rename`, 2 runs a task: 1 failed call in 6 runs
+against 1 in 6 for the same three tasks without it, and 5/6 passed in both
+(the example arm's one miss was a "context full", the baseline's a changed
+file, neither an `edit` call). That is two runs a task, not the rename A/B at
+4 a side, so it shows no difference, not no effect. What the journal sees
+sits at its floor on this model: it would show a prompt that makes `edit`
+worse, hardly one that makes it better. The example is not adopted.
 
 
 ## Fixtures

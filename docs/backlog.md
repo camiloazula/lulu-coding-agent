@@ -114,29 +114,6 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   with a `reasoning_budget`, finishes in under the bench's limit more often
   than the default does, recorded in the engines doc; otherwise the item is
   dropped.
-- **A tool alias goes around grounding's gates.** A weak model's
-  `str_replace_editor` (or another alias in `tool_alias`) is resolved to
-  `edit` only when the tool runs; the gates and the journal get the name the
-  model used. Grounding's `before_tool`
-  (`capabilities/grounding/src/hooks.rs`) runs `gate_write` (`lib.rs`) only
-  for a canonical `edit` or `write`, so both its checks are skipped: the
-  read-before-edit gate and the test-file guard (no edit of a test file after
-  a failing test this turn). Seen in the prompt bench: an aliased
-  `str_replace_editor` call with a matching `old_str` edited a file with no
-  prior `read`, while a plain `edit` of the same file was denied "read
-  `a.txt` before editing it". Permission still asks: the alias is an unknown,
-  so writable, tool, and only bypass mode (which the bench uses) runs it
-  unasked. An aliased `read` or `edit` is not recorded as grounding evidence
-  either (`after_tool`, `hooks.rs` lines 70 and 88, keys on the canonical
-  `read`): a model that reads through `read_file`, `view` or `cat` and then
-  makes a plain `edit` is denied "read … before editing it". The journal
-  also records the alias, not `edit`, so a reader of it has to know the
-  aliases (the prompt bench keeps a list, pinned to the SDK's table).
-  *Where:* `sdk/agent/src/runtime/tool_dispatch.rs` (`dispatch_tool_call`
-  passes `name` to the gates and to `finalize_tool_result`; only `call_tool`
-  calls `resolve_tool_name`). *Done when:* the alias is resolved before the
-  call is gated and journalled, and a test shows an aliased edit denied
-  without a read, and journalled as `edit`.
 
 ## 2. Needs live answers or the cloud
 
