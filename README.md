@@ -219,13 +219,12 @@ Two wire protocols, over HTTP, and any number of providers you name on top
 of them. A provider has a `protocol` (`anthropic-compatible` or
 `openai-compatible`), its own `base_url`, and a model is written
 `<provider>:<model>` (`Local Ollama:qwen3:latest`; a name may contain
-spaces, so quote it for `-m`). The names `anthropic` and `openai` need no
-`protocol`:
-
-- `anthropic:<model>` for Anthropic's cloud, or an Anthropic-compatible
-  proxy with a custom `base_url`.
-- `openai:<model>` for OpenAI's cloud, or any OpenAI-compatible server
-  (Ollama, llama.cpp, vLLM and the like) with a custom `base_url`.
+spaces, so quote it for `-m`). Nothing is configured at the first start, not
+even the clouds: you add the providers you use. A local server (Ollama,
+llama.cpp, vLLM, oMLX and the like) gets a name of its own, the protocol it
+speaks and its `base_url`. The names `anthropic` and `openai` are the clouds:
+added with no `protocol` and no `base_url`, they reach Anthropic's and
+OpenAI's own endpoints.
 
 The setup path is the TUI: `/provider` lists the providers; `Add provider`
 opens a form for the name, protocol, base URL, API key, API key variable,

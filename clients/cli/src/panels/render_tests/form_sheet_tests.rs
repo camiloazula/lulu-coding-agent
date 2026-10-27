@@ -25,7 +25,7 @@ pub(super) fn model_cfg() -> Config {
         ),
         ..Config::default()
     };
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     cfg.providers
         .entry(agent::ProviderName::openai())
         .or_default()

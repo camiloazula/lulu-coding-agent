@@ -17,7 +17,7 @@ fn name(who: &str) -> ProviderName {
 #[test]
 fn a_name_is_free_the_same_or_refused() {
     let mut cfg = Config::default();
-    cfg.with_default_providers();
+    cfg.provider_mut(&name("openai"));
     assert_eq!(
         check_name("local", None, &cfg, &cfg),
         NameCheck::Free(name("local"))

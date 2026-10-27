@@ -636,7 +636,7 @@ fn model_app(keys: &[KeyEvent]) -> App {
         model: Some("openai:gpt-a".parse().unwrap()),
         ..agent::Config::default()
     };
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     let cfg = Arc::new(cfg);
     app.settings.config = Arc::clone(&cfg);
     app.settings.global_config = cfg;

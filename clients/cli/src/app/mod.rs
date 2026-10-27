@@ -212,6 +212,25 @@ pub(crate) fn test_effort_levels() -> Vec<String> {
         .collect()
 }
 
+/// Give `cfg` the `anthropic` and `openai` providers a user adds for the clouds,
+/// each with its protocol and no key, for fixtures that list them.
+#[cfg(test)]
+pub(crate) fn with_cloud_providers(cfg: &mut Config) {
+    for name in [
+        agent::ProviderName::anthropic(),
+        agent::ProviderName::openai(),
+    ] {
+        let protocol = name.legacy_protocol();
+        cfg.providers.insert(
+            name,
+            agent::config::schema::ProviderConfig {
+                protocol,
+                ..Default::default()
+            },
+        );
+    }
+}
+
 /// Runtime settings and the agent-authoritative command/model catalog.
 pub(crate) struct ConfigState {
     pub(crate) model: Option<agent::ModelRef>,

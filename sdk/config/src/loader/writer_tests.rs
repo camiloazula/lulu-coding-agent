@@ -424,38 +424,6 @@ fn a_stale_writer_never_sends_a_local_key_to_the_official_cloud() {
     assert!(!saved.providers[&openai].has_keyring_secret);
 }
 
-/// The first start's defaults are not claimed: a document that only has them
-/// gets the file's mark for `openai` while the file's address is the same
-/// (the protocol resolves the same with or without it written), and none when
-/// the other process moved it.
-#[test]
-fn the_first_start_defaults_follow_the_address_rule() {
-    let home = Home::new();
-    let openai = ProviderName::openai();
-    let mut other = Config::default();
-    other.add_provider(openai.clone(), ProviderConfig::default());
-    other.apply_key_change(&openai, Some(key()));
-    persist(&home, &mut other);
-
-    let mut defaults = Config::default();
-    assert!(defaults.with_default_providers());
-    persist(&home, &mut defaults);
-    assert!(
-        home.load().providers[&openai].has_keyring_secret,
-        "the same address (the cloud): the file's mark stays"
-    );
-
-    // Now the file's `openai` points at a local server.
-    let mut moved = home.load();
-    moved.claim_key_mark(&openai);
-    moved.provider_mut(&openai).base_url = Some("http://localhost:3/v1".to_string());
-    persist(&home, &mut moved);
-    let mut defaults = Config::default();
-    assert!(defaults.with_default_providers());
-    persist(&home, &mut defaults);
-    assert!(!home.load().providers[&openai].has_keyring_secret);
-}
-
 /// One process, a deliberate edit: the address of a provider with a key moves,
 /// the file still has the old one when the save is made, and the mark stays
 /// with its key, because this process chose the address.

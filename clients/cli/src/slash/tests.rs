@@ -1512,7 +1512,7 @@ async fn retry_starts_a_turn_over_the_last_question() {
 #[tokio::test]
 async fn provider_opens_the_providers_tab() {
     let mut cfg = agent::Config::default();
-    cfg.with_default_providers();
+    crate::app::with_cloud_providers(&mut cfg);
     let mut app = App::new(
         Some(agent::ModelRef::new(
             agent::ProviderName::openai(),

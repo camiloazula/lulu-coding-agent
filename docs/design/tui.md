@@ -747,7 +747,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   delete: `ctrl+d` (and the form's `Delete this provider`) asks nothing and says
   `<name> comes from this project's config; remove it there.` The deleted
   provider's saved effort and thinking default are removed with it, and so are the
-  session's own choices for it. A fresh config starts with `anthropic` and `openai`; nothing
+  session's own choices for it. A fresh config lists no provider, `anthropic` and `openai` included; nothing
   re-adds a provider the user deleted. With no provider the list is `Add
   provider`, focused, and its detail line says `No providers yet. Add one to
   get started.` (the Model tab says `no providers yet: add one in the
