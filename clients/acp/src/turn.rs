@@ -1,12 +1,15 @@
 use std::collections::VecDeque;
+use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::futures::Notified;
 use tokio::sync::Notify;
 
+use agent::shell::{Ended, Runs};
 use agent::turn::{Block, Transcript, Unstarted};
 use agent::{first_line, present, IncompleteReason};
 
@@ -23,13 +26,28 @@ use super::{
 /// names a thread, needs to stop the prompts that are its.
 #[derive(Default)]
 pub(super) struct Prompts {
-    /// The thread whose prompt holds the prompt lock, as [`Waiting::start`]
-    /// recorded it.
-    running: Option<SessionId>,
+    /// The prompt that holds the prompt lock, as [`Waiting::start`] recorded
+    /// it.
+    running: Option<RunningPrompt>,
     /// The prompts waiting for the prompt lock.
     queued: Vec<Queued>,
     /// The id the next queued prompt takes.
     issued: u64,
+    /// The `!cmd` the fallback runs (`agent::shell::Runs`, the stop the TUI and
+    /// the app use). One for the server, not one for each thread: the prompt
+    /// lock lets one prompt run at a time, so at most one command is going,
+    /// and a cancel stops it only when it names that prompt's thread.
+    shells: Runs,
+}
+
+/// The prompt that runs.
+struct RunningPrompt {
+    /// The id it had in the queue.
+    id: u64,
+    thread: SessionId,
+    /// A `session/cancel` for the thread came in while it ran. Its first step
+    /// reads this under the mutex it is started under ([`Running::begin_step`]).
+    cancelled: bool,
 }
 
 /// A prompt waiting for the prompt lock, which a `session/cancel` for its
@@ -80,7 +98,11 @@ impl Waiting {
         if queued.cancelled {
             return None;
         }
-        prompts.running = Some(queued.thread);
+        prompts.running = Some(RunningPrompt {
+            id: queued.id,
+            thread: queued.thread,
+            cancelled: false,
+        });
         Some(Running(Arc::clone(&self.prompts)))
     }
 }
@@ -93,9 +115,59 @@ impl Drop for Waiting {
     }
 }
 
-/// The thread whose prompt runs, as [`Waiting::start`] recorded it; forgotten
-/// when this drops.
+/// The prompt that runs, as [`Waiting::start`] recorded it; forgotten when this
+/// drops. Every step that starts the prompt's work goes through it.
 pub(super) struct Running(Arc<StdMutex<Prompts>>);
+
+impl Running {
+    /// Take the first step of a piece of work the prompt starts (the `Chat`
+    /// sent, a `!cmd` started, the watch an `/aside` or the editor's terminal
+    /// waits on taken), unless a `session/cancel` for the thread already came
+    /// in: then `None`, and the prompt ends `Cancelled` without having done it.
+    ///
+    /// `first` runs under the mutex `cancel_prompt` sets the flag under, so a
+    /// cancel is either before it (read here, nothing starts) or after it,
+    /// and then `first` has left whatever the cancel reaches in place: the
+    /// `Chat` already on the agent's queue ahead of the cancel's `Cancel`, the
+    /// run in the shell record, the watch taken before the signal. No cancel
+    /// falls between the check and the start.
+    pub(super) fn begin_step<T>(&self, first: impl FnOnce(&mut Runs) -> T) -> Option<T> {
+        let mut prompts = locked(&self.0);
+        if prompts
+            .running
+            .as_ref()
+            .is_none_or(|prompt| prompt.cancelled)
+        {
+            return None;
+        }
+        Some(first(&mut prompts.shells))
+    }
+
+    /// Begin running `command` in `folder` as the fallback does
+    /// (`agent::shell::Runs::start`), as a first step; `None` when the prompt
+    /// was cancelled first and nothing started.
+    pub(super) fn start_shell(
+        &self,
+        command: &str,
+        folder: PathBuf,
+        timeout: Duration,
+    ) -> Option<impl Future<Output = Option<Ended>> + Send + 'static> {
+        self.begin_step(|shells| shells.start(command.to_string(), folder, timeout))
+    }
+
+    /// A command started with [`Self::start_shell`] ended as `ended`: the step
+    /// it ends as. ACP has no card to ask about the output, and a `!cmd` is not
+    /// saved into the conversation, so the run is skipped as the card's Skip
+    /// does, which leaves nothing in the record.
+    pub(super) fn shell_ended(&self, ended: Ended) -> Block {
+        let (Ended::Finished(block, _) | Ended::Stopped(block, _)) = &ended;
+        let block = block.clone();
+        let mut prompts = locked(&self.0);
+        prompts.shells.ended(ended, false);
+        prompts.shells.skip();
+        block
+    }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -113,9 +185,16 @@ impl AcpState {
     /// agent's `Cancel` and the signal reach whatever runs, whichever thread
     /// it is.
     ///
-    /// The agent's `Cancel` goes first (an idle one is a no-op), so a `!cmd`
-    /// the signal then ends cannot release the prompt lock and let the next
-    /// prompt's `Chat` reach the agent ahead of the `Cancel`.
+    /// A running prompt is marked too ([`RunningPrompt::cancelled`]), so one
+    /// that has not taken its first step yet never takes it
+    /// ([`Running::begin_step`]). Everything a cancel does to the running
+    /// prompt is done under one hold of the mutex, after the agent's queue has
+    /// a place for the `Cancel` (`reserve`, which waits for room outside the
+    /// mutex): the mark, the `Cancel`, the stop of the `!cmd` and the signal.
+    /// So a `Chat` sent before the mark is ahead of the `Cancel` on the queue,
+    /// the `Cancel` is ahead of whatever the stopped `!cmd` lets in (the next
+    /// prompt's `Chat`), and the stop cannot reach a command a later prompt
+    /// of the thread started.
     pub(super) async fn cancel_prompt(&self, sid: &SessionId) {
         let running = {
             let mut prompts = locked(&self.prompts);
@@ -127,12 +206,32 @@ impl AcpState {
                 queued.cancelled = true;
                 queued.wake.notify_one();
             }
-            prompts.running.as_ref() == Some(sid)
+            prompts
+                .running
+                .as_ref()
+                .filter(|prompt| prompt.thread == *sid)
+                .map(|prompt| prompt.id)
         };
-        if !running {
+        let Some(running) = running else {
             return;
+        };
+        // An agent that is gone has no turn to stop; the rest still holds.
+        let cancel = self.op_tx.reserve().await.ok();
+        let mut prompts = locked(&self.prompts);
+        // The prompt ended while this waited for room: it is over, and a
+        // prompt of the thread that runs now was sent after this cancel.
+        let Some(prompt) = prompts
+            .running
+            .as_mut()
+            .filter(|prompt| prompt.id == running)
+        else {
+            return;
+        };
+        prompt.cancelled = true;
+        if let Some(cancel) = cancel {
+            cancel.send(AgentOp::Cancel);
         }
-        let _ = self.op_tx.send(AgentOp::Cancel).await;
+        prompts.shells.stop();
         self.cancel_signal.notify_waiters();
     }
 
@@ -168,8 +267,24 @@ impl AcpState {
     /// drops, for a test that runs without queueing.
     #[cfg(test)]
     pub(super) fn mark_running(&self, sid: &SessionId) -> Running {
-        locked(&self.prompts).running = Some(sid.clone());
+        let mut prompts = locked(&self.prompts);
+        let id = prompts.issued;
+        prompts.issued += 1;
+        prompts.running = Some(RunningPrompt {
+            id,
+            thread: sid.clone(),
+            cancelled: false,
+        });
         Running(Arc::clone(&self.prompts))
+    }
+
+    /// The thread whose prompt runs now.
+    #[cfg(test)]
+    pub(super) fn running_thread(&self) -> Option<SessionId> {
+        locked(&self.prompts)
+            .running
+            .as_ref()
+            .map(|prompt| prompt.thread.clone())
     }
 
     /// Start watching for `session/cancel`: ready once one arrives after this
@@ -206,9 +321,13 @@ impl AcpState {
             prompt = self.prompt.lock() => prompt,
             () = waiting.cancelled() => return Ok(StopReason::Cancelled),
         };
-        let Some(_running) = waiting.start() else {
+        let Some(running) = waiting.start() else {
             return Ok(StopReason::Cancelled);
         };
+        // A test holds the prompt here, after it started and before its first
+        // step.
+        #[cfg(test)]
+        drop(self.before_first_step.lock().await);
         // The boot's one-time notices come before the first reply, once.
         for notice in self.take_startup_notices() {
             self.chunk(
@@ -223,20 +342,20 @@ impl AcpState {
         // execute it directly, do not send it to the model, and do not route it
         // through the approval-gated bash tool.
         if let Some(cmd) = bang_shell_command(&text, !images.is_empty()) {
-            return self.run_bang_shell(&sid, cx, cmd).await;
+            return self.run_bang_shell(&running, &sid, cx, cmd).await;
         }
 
         // A bare `/verb …` invoking an advertised command runs headlessly via
         // the agent's slash seam rather than being sent to the model.
         if images.is_empty() {
             if let Some((verb, arg)) = self.parse_command(&text) {
-                return self.run_command(&sid, cx, verb, arg).await;
+                return self.run_command(&running, &sid, cx, verb, arg).await;
             }
             if let Some((verb, _)) = command_parts(&text) {
                 let commands = self.refresh_commands(&self.conversation_for(&sid)).await;
                 self.advertise_commands(cx, &sid, commands)?;
                 if let Some((verb, arg)) = self.parse_command(&text) {
-                    return self.run_command(&sid, cx, verb, arg).await;
+                    return self.run_command(&running, &sid, cx, verb, arg).await;
                 }
                 tracing::debug!(
                     verb = %verb,
@@ -245,11 +364,12 @@ impl AcpState {
             }
         }
 
-        self.run_agent_chat(&sid, cx, text, images).await
+        self.run_agent_chat(&running, &sid, cx, text, images).await
     }
 
     pub(super) async fn run_agent_chat(
         &self,
+        running: &Running,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         text: String,
@@ -260,20 +380,29 @@ impl AcpState {
             text,
             images,
         };
-        self.run_agent_turn(sid, cx, op).await
+        self.run_agent_turn(running, sid, cx, op).await
     }
 
     /// Send `op`, which starts a turn (a `Chat` or a `Retry`), and relay the
     /// turn to the editor until it settles.
     pub(super) async fn run_agent_turn(
         &self,
+        running: &Running,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         op: AgentOp,
     ) -> Result<StopReason> {
         let prompt_start = Instant::now();
-        if self.op_tx.send(op).await.is_err() {
+        // The room on the agent's queue is taken first (it may have to be
+        // waited for), then the `Chat` goes out in the first step, under the
+        // mutex a cancel marks the prompt under: a cancel that came in before
+        // it ends the prompt here with nothing sent, and one after it queues
+        // its `Cancel` behind the `Chat`.
+        let Ok(room) = self.op_tx.reserve().await else {
             return self.agent_gone_turn(cx, sid);
+        };
+        if running.begin_step(|_| room.send(op)).is_none() {
+            return Ok(StopReason::Cancelled);
         }
 
         let mut rx = self.turn.lock().await;
@@ -1080,7 +1209,7 @@ pub(super) enum PermissionResolution {
 /// arrives; waiting only on the client request would otherwise wedge the ACP
 /// prompt until the permission dialog eventually answered.
 pub(super) async fn wait_for_permission_or_terminal(
-    permission: impl std::future::Future<Output = Result<ApprovalAnswer>>,
+    permission: impl Future<Output = Result<ApprovalAnswer>>,
     rx: &mut mpsc::Receiver<AgentEvent>,
     held: &mut VecDeque<(AgentEvent, Instant)>,
 ) -> PermissionResolution {

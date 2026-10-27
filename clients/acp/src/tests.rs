@@ -1154,19 +1154,35 @@ fn a_rejected_draft_notice_belongs_to_the_turn() {
     assert!(!is_terminal_event(&rejected), "the retry follows");
 }
 
+/// A server with no model and no agent behind it, and a prompt of `thread`
+/// running on it, for a test that works below the protocol.
+fn state_running(thread: &SessionId) -> (Arc<AcpState>, turn::Running, mpsc::Receiver<AgentOp>) {
+    let (op_tx, op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let running = state.mark_running(thread);
+    (state, running, op_rx)
+}
+
 /// What the call's update carries: its status, its title and its one text.
 async fn local_shell(
     cmd: &str,
     folder: &std::path::Path,
     timeout: Duration,
 ) -> (ToolCallStatus, String, String) {
-    let (fields, stop) = terminal::settle_local_shell(
-        cmd,
-        folder.to_path_buf(),
-        timeout,
-        &mut std::future::pending(),
-    )
-    .await;
+    let (_state, running, _ops) = state_running(&SessionId::new("thread-a"));
+    let run = running
+        .start_shell(cmd, folder.to_path_buf(), timeout)
+        .expect("the prompt was not cancelled");
+    let (fields, stop) = terminal::settle_local_shell(&running, cmd, folder, run).await;
     assert_eq!(stop, StopReason::EndTurn);
     let text = match fields.content.as_deref() {
         Some(
@@ -1929,9 +1945,9 @@ async fn a_cancel_stops_an_aside_in_flight() {
         Arc::new(agent::Registry::new()),
     );
     let thread = SessionId::new("thread-a");
-    let _running = state.mark_running(&thread);
+    let running = state.mark_running(&thread);
     let asking = Arc::clone(&state);
-    let aside = tokio::spawn(async move { asking.aside_command("", "why?").await });
+    let aside = tokio::spawn(async move { asking.aside_command(&running, "", "why?").await });
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!aside.is_finished(), "the provider never answers");
 
@@ -1945,36 +1961,23 @@ async fn a_cancel_stops_an_aside_in_flight() {
     held.abort();
 }
 
-/// A cancel that lands after a run took its watch but before the run began
-/// waiting is not lost: the run ends at once, `Cancelled`, and a command it
-/// would have run is never started.
+/// A cancel that lands after a run was started in the shell record but before
+/// the run began waiting is not lost: the run ends at once, `Cancelled`, and a
+/// command it would have run is never started.
 #[tokio::test]
 async fn a_cancel_before_a_run_waits_still_stops_it() {
-    let (op_tx, mut op_rx) = mpsc::channel(4);
-    let (_event_tx, event_rx) = mpsc::channel(1);
-    let state = AcpState::new(
-        op_tx,
-        event_rx,
-        None,
-        Arc::new(Config::default()),
-        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
-        test_memory(),
-        Arc::new(agent::Registry::new()),
-    );
     let folder = std::env::temp_dir().join(format!("lulu-acp-cancel-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let thread = SessionId::new("thread-a");
-    let _running = state.mark_running(&thread);
-    let mut watch = state.cancel_watch();
+    let (state, running, mut op_rx) = state_running(&thread);
+    let cmd = "touch started; sleep 30";
+    let run = running
+        .start_shell(cmd, folder.clone(), agent::shell::TIMEOUT)
+        .expect("not cancelled yet");
     state.cancel_prompt(&thread).await;
     let (fields, stop) = tokio::time::timeout(
         Duration::from_secs(5),
-        terminal::settle_local_shell(
-            "touch started; sleep 30",
-            folder.clone(),
-            agent::shell::TIMEOUT,
-            &mut watch,
-        ),
+        terminal::settle_local_shell(&running, cmd, &folder, run),
     )
     .await
     .expect("the cancel stops the run");
@@ -1984,6 +1987,69 @@ async fn a_cancel_before_a_run_waits_still_stops_it() {
     let started = folder.join("started").exists();
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(!started, "a run that was cancelled first never starts");
+}
+
+/// A cancel that finds the prompt running before its first step marks it, and
+/// the step is not taken: no run starts, no watch is taken. A cancel for
+/// another thread marks nothing, and the mark lasts as long as the prompt: the
+/// next one is not cancelled.
+#[tokio::test]
+async fn a_cancel_before_the_first_step_keeps_it_from_starting() {
+    let (thread, other) = (SessionId::new("thread-a"), SessionId::new("thread-b"));
+    let (state, running, mut op_rx) = state_running(&thread);
+    state.cancel_prompt(&other).await;
+    assert!(running.begin_step(|_| ()).is_some(), "another thread's");
+    state.cancel_prompt(&thread).await;
+    assert!(matches!(op_rx.recv().await, Some(AgentOp::Cancel)));
+    assert!(running.begin_step(|_| ()).is_none());
+    let folder = std::env::temp_dir();
+    assert!(running
+        .start_shell("touch never", folder, agent::shell::TIMEOUT)
+        .is_none());
+    drop(running);
+    let next = state.mark_running(&thread);
+    assert!(next.begin_step(|_| ()).is_some(), "a new prompt");
+    assert!(op_rx.try_recv().is_err(), "only the one `Cancel`");
+}
+
+/// A cancel waits for room on the agent's queue outside the mutex, and a
+/// prompt that ended while it waited is not marked: a prompt of the thread that
+/// runs by then was sent after the cancel and is left alone.
+#[tokio::test]
+async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
+    let thread = SessionId::new("thread-a");
+    let (op_tx, mut op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let state = AcpState::new(
+        op_tx.clone(),
+        event_rx,
+        None,
+        Arc::new(Config::default()),
+        GlobalConfig::new(Arc::new(Config::default()), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let running = state.mark_running(&thread);
+    // The queue is full, so the cancel waits for room.
+    op_tx.send(AgentOp::NewSession).await.unwrap();
+    let cancelling = Arc::clone(&state);
+    let waiting_thread = thread.clone();
+    let cancel = tokio::spawn(async move { cancelling.cancel_prompt(&waiting_thread).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!cancel.is_finished(), "no room yet");
+    // The prompt ends, and another of the thread runs, before there is room.
+    drop(running);
+    let later = state.mark_running(&thread);
+    assert!(matches!(op_rx.recv().await, Some(AgentOp::NewSession)));
+    tokio::time::timeout(Duration::from_secs(2), cancel)
+        .await
+        .expect("the cancel gets its room")
+        .unwrap();
+    assert!(later.begin_step(|_| ()).is_some(), "sent after the cancel");
+    assert!(
+        op_rx.try_recv().is_err(),
+        "no `Cancel` for a prompt it missed"
+    );
 }
 
 /// The boot's one-time notices (an ignored `api_key:` line, say) reach the first reply and no other.

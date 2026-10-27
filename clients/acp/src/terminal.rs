@@ -4,7 +4,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use agent::present::{self, Step};
+use agent::shell::Ended;
 use agent::turn::Block;
+
+use crate::turn::Running;
 
 use super::{
     step, AcpState, Client, ConnectionTo, CreateTerminalRequest, KillTerminalRequest,
@@ -23,18 +26,26 @@ enum Waited {
 
 impl AcpState {
     /// A `!cmd` is not the agent's turn, so the session agent's `Cancel` does
-    /// not reach it: each path races its run against `session/cancel`
-    /// ([`Self::cancel_watch`], taken before anything is awaited, so a cancel
-    /// that lands while the terminal is still being created is not lost) and
-    /// the prompt answers `Cancelled` when the cancel won.
+    /// not reach it. The fallback is a run in the shell record
+    /// (`agent::shell::Runs`), which `session/cancel` stops; the editor's
+    /// terminal races its wait against `session/cancel`
+    /// ([`Self::cancel_watch`]). Either way the first step is taken through
+    /// `running` ([`Running::begin_step`]): a cancel that came in before it
+    /// ends the prompt `Cancelled` with nothing started, and one that comes
+    /// after it finds the run or the watch in place, even while the terminal
+    /// is still being created. The prompt answers `Cancelled` when the cancel
+    /// won.
     pub(super) async fn run_bang_shell(
         &self,
+        running: &Running,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         cmd: &str,
     ) -> Result<StopReason> {
-        let mut cancelled = self.cancel_watch();
         if self.client_terminal.load(Ordering::Relaxed) {
+            let Some(mut cancelled) = running.begin_step(|_| self.cancel_watch()) else {
+                return Ok(StopReason::Cancelled);
+            };
             match self.run_client_terminal(sid, cx, cmd, &mut cancelled).await {
                 Ok(stop) => return Ok(stop),
                 Err(error) => {
@@ -46,7 +57,7 @@ impl AcpState {
             }
         }
 
-        self.run_local_shell(sid, cx, cmd, &mut cancelled).await
+        self.run_local_shell(running, sid, cx, cmd).await
     }
 
     /// The folder a `!cmd` runs in, in the editor's terminal and without it:
@@ -65,16 +76,21 @@ impl AcpState {
     /// makes of the step it ends with, so the words are the SDK's. It runs in
     /// the folder the editor opened the thread in; a thread the server has no
     /// record of runs where the server runs, as the editor's terminal does.
-    /// A cancel drops the run, which kills the child, and the call ends as a
-    /// stopped step.
+    /// A cancel stops the run ([`Running::start_shell`], which `cancel_prompt`
+    /// stops through the record), which kills the child, and the call ends as
+    /// a stopped step. One that came in before the run started ends the
+    /// prompt with no call at all.
     async fn run_local_shell(
         &self,
+        running: &Running,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         cmd: &str,
-        cancelled: &mut (impl Future<Output = ()> + Unpin),
     ) -> Result<StopReason> {
         let folder = self.shell_folder(sid).unwrap_or_else(|| PathBuf::from("."));
+        let Some(run) = running.start_shell(cmd, folder.clone(), agent::shell::TIMEOUT) else {
+            return Ok(StopReason::Cancelled);
+        };
         let call_id = self.next_tool_call_id("shell");
         let call = ToolCall::new(call_id.clone(), call_title(cmd))
             .kind(ToolKind::Execute)
@@ -82,8 +98,7 @@ impl AcpState {
             .raw_input(serde_json::json!({ "command": cmd }));
         self.chunk(cx, sid, SessionUpdate::ToolCall(call))?;
 
-        let (fields, stop) =
-            settle_local_shell(cmd, folder, agent::shell::TIMEOUT, cancelled).await;
+        let (fields, stop) = settle_local_shell(running, cmd, &folder, run).await;
         self.chunk(
             cx,
             sid,
@@ -226,29 +241,32 @@ fn millis(elapsed: Duration) -> u64 {
     u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Run `cmd` with `agent::shell::run` in `folder` and give the update that ends
-/// its call: the status, title and text the TUI shows for the same step. A
-/// `cancelled` that is ready first drops the run, which kills the child, and
-/// the call ends as the stopped step (`agent::shell::stopped`), with the
-/// prompt's stop reason `Cancelled`.
+/// Wait for `run`, the `cmd` that [`Running::start_shell`] began in `folder`,
+/// and give the update that ends its call: the status, title and text the TUI
+/// shows for the same step. A `session/cancel` stops the run in the shell
+/// record, which kills the child, and the call ends as the stopped step
+/// (`agent::shell::stopped`), with the prompt's stop reason `Cancelled`.
 pub(super) async fn settle_local_shell(
+    running: &Running,
     cmd: &str,
-    folder: PathBuf,
-    timeout: Duration,
-    cancelled: &mut (impl Future<Output = ()> + Unpin),
+    folder: &Path,
+    run: impl Future<Output = Option<Ended>>,
 ) -> (ToolCallUpdateFields, StopReason) {
     let started = Instant::now();
-    let (block, stop) = tokio::select! {
-        biased;
-        () = cancelled => (
-            agent::shell::stopped(cmd, millis(started.elapsed())),
-            StopReason::Cancelled,
-        ),
-        block = agent::shell::run(cmd.to_string(), folder.clone(), timeout) => {
-            (block, StopReason::EndTurn)
-        }
+    let Some(ended) = run.await else {
+        // The record went before the run ended (the server is going away),
+        // which stops it.
+        let block = agent::shell::stopped(cmd, millis(started.elapsed()));
+        return (settled_fields(block, Some(folder)), StopReason::Cancelled);
     };
-    (settled_fields(block, Some(&folder)), stop)
+    let stop = match ended {
+        Ended::Finished(..) => StopReason::EndTurn,
+        Ended::Stopped(..) => StopReason::Cancelled,
+    };
+    (
+        settled_fields(running.shell_ended(ended), Some(folder)),
+        stop,
+    )
 }
 
 /// The update that ends the call of a `!cmd` step: what `step::settled`

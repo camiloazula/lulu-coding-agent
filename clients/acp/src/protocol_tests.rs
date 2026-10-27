@@ -41,6 +41,8 @@ const NEXT_RESERVED_ID: &str = "20260101-000000-proto-test-0001";
 #[derive(Default, Debug)]
 struct Seen {
     chats: Vec<String>,
+    /// `Cancel`s the agent was sent, in a turn or not.
+    cancels: usize,
     approvals: Vec<ApprovalAnswer>,
     loaded: Vec<String>,
     /// The sessions the adapter reset (`ResetSession`), in order.
@@ -140,6 +142,8 @@ const COMPACTING_PROMPT: &str = "answer, then compact";
 const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
 /// A prompt whose call is still running when the turn stops.
 const STOPPED_MID_CALL_PROMPT: &str = "stop while it runs";
+/// A prompt whose turn works until the agent is sent a `Cancel`.
+const HELD_TURN_PROMPT: &str = "work until stopped";
 /// A prompt whose call is announced by its permission request, and starts
 /// [`SLOW_APPROVAL_WAIT`] later.
 const SLOW_APPROVAL_PROMPT: &str = "ask, then start late";
@@ -303,6 +307,7 @@ fn scripted_agent(
                     profiles.clear();
                     record.lock().unwrap().global_resets += 1;
                 }
+                AgentOp::Cancel => record.lock().unwrap().cancels += 1,
                 AgentOp::SlashCommands { session_id, reply } => {
                     let profile = profiles.get(&session_id).map_or("agents", String::as_str);
                     let _ = reply.send(vec![
@@ -408,6 +413,7 @@ fn scripted_agent(
                     let compacts = text == COMPACTING_PROMPT;
                     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
                     let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
+                    let held_turn = text == HELD_TURN_PROMPT;
                     let slow_approval = text == SLOW_APPROVAL_PROMPT;
                     let start_first = text == START_FIRST_PROMPT;
                     let lost_end = LOST_END_PROMPTS
@@ -919,6 +925,25 @@ fn scripted_agent(
                         });
                         events.push(AgentEvent::TurnIdle);
                         for event in events {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if held_turn {
+                        let _ = event_tx
+                            .send(AgentEvent::TextDelta {
+                                data: "Working.".to_string(),
+                            })
+                            .await;
+                        while !matches!(op_rx.recv().await, Some(AgentOp::Cancel) | None) {}
+                        record.lock().unwrap().cancels += 1;
+                        for event in [
+                            AgentEvent::Error {
+                                source: AgentErrorSource::Cancel,
+                                message: "Cancelled".to_string(),
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
                             let _ = event_tx.send(event).await;
                         }
                         continue;
@@ -2008,6 +2033,89 @@ async fn a_cancel_skips_only_the_queued_prompt_of_its_thread() {
     );
     assert!(!harness.dir.0.join("b-ran").exists(), "B never ran");
     assert!(harness.dir.0.join("c-ran").exists(), "C ran in its turn");
+}
+
+/// Hold a prompt of `thread` after it started and before its first step, send
+/// `session/cancel` for the thread there, wait until the server has handled it
+/// (its `Cancel` is at the agent), then let the prompt go on. Gives how the
+/// prompt ended.
+async fn cancelled_before_its_first_step(
+    cx: &ConnectionTo<Agent>,
+    harness: &Harness,
+    thread: &SessionId,
+    text: String,
+) -> Result<StopReason> {
+    let held = harness.state.before_first_step.lock().await;
+    let prompt = send_prompt(cx, thread, text);
+    until("the prompt starts", || {
+        harness.state.running_thread().as_ref() == Some(thread)
+    })
+    .await;
+    let before = harness.seen.lock().unwrap().cancels;
+    cx.send_notification(CancelNotification::new(thread.clone()))?;
+    until("the cancel reaches the agent", || {
+        harness.seen.lock().unwrap().cancels > before
+    })
+    .await;
+    drop(held);
+    Ok(ends(prompt).await)
+}
+
+/// A `session/cancel` that finds the prompt running but before its first step
+/// ends it `cancelled` with nothing started: no `Chat` sent to the agent, no
+/// `!cmd` run (in the editor's terminal or by the fallback), no `/aside` asked.
+#[tokio::test]
+async fn a_cancel_before_the_first_step_starts_nothing() {
+    for terminal in [false, true] {
+        let (stops, harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
+            let dir = &harness.dir.0;
+            let thread = open_thread(&cx, terminal, dir).await?;
+            let mut stops = Vec::new();
+            for text in [
+                "say hi".to_string(),
+                format!("!touch {}", dir.join("ran").display()),
+                "/aside why?".to_string(),
+            ] {
+                stops.push(cancelled_before_its_first_step(&cx, harness, &thread, text).await?);
+            }
+            Ok(stops)
+        })
+        .await;
+        assert_eq!(stops, [StopReason::Cancelled; 3], "terminal: {terminal}");
+        assert!(!harness.dir.0.join("ran").exists(), "terminal: {terminal}");
+        let seen = harness.seen.lock().unwrap();
+        assert!(seen.chats.is_empty(), "{:?}", seen.chats);
+        assert_eq!(seen.cancels, 3, "one for each prompt");
+        let client = harness.client.lock().unwrap();
+        assert!(
+            client.terminal.asked.is_empty(),
+            "{:?}",
+            client.terminal.asked
+        );
+        assert!(bang_calls(&client.updates).is_empty(), "no call is shown");
+        assert!(message_texts(&client.updates).is_empty());
+    }
+}
+
+/// A cancel that comes after the first step keeps its path: the `Chat` is at
+/// the agent and the turn stops on the agent's `Cancel`.
+#[tokio::test]
+async fn a_cancel_after_the_chat_still_stops_the_turn() {
+    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let thread = open_thread(&cx, false, &harness.dir.0).await?;
+        let prompt = send_prompt(&cx, &thread, HELD_TURN_PROMPT.to_string());
+        until("the turn runs", || {
+            !harness.seen.lock().unwrap().chats.is_empty()
+        })
+        .await;
+        cx.send_notification(CancelNotification::new(thread))?;
+        Ok(ends(prompt).await)
+    })
+    .await;
+    assert_eq!(stop, StopReason::Cancelled);
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.chats, [HELD_TURN_PROMPT]);
+    assert_eq!(seen.cancels, 1);
 }
 
 /// A `!cmd` runs in the folder of its own thread: with two threads open, the
