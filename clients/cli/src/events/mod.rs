@@ -96,7 +96,7 @@ pub(crate) async fn run_loop(
     let (resize_tx, mut resize_rx) = mpsc::unbounded_channel::<()>();
     // Output from spawned `!cmd` shell escapes flows back here so the loop
     // can push it into scrollback without the command blocking the loop.
-    let (local_tx, mut local_rx) = mpsc::unbounded_channel::<crate::turn::TurnBlock>();
+    let (local_tx, mut local_rx) = mpsc::unbounded_channel::<agent::shell::Ended>();
     let (pending_tx, mut pending_rx) =
         mpsc::unbounded_channel::<pending_reply::PendingReplyEvent>();
     let _key_thread = std::thread::spawn(move || {
@@ -263,10 +263,10 @@ pub(crate) async fn run_loop(
             // held in the shell card during one, and asking either way to be
             // saved into the conversation or skipped (§9.18). Draining
             // extras coalesces a burst.
-            Some(block) = local_rx.recv() => {
-                app.shell_run_finished(block);
-                while let Ok(block) = local_rx.try_recv() {
-                    app.shell_run_finished(block);
+            Some(ended) = local_rx.recv() => {
+                app.shell_run_ended(ended);
+                while let Ok(ended) = local_rx.try_recv() {
+                    app.shell_run_ended(ended);
                 }
             }
 

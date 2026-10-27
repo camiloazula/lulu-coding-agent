@@ -6,6 +6,7 @@
 use std::io;
 use std::ops::ControlFlow;
 
+use agent::shell::Ended;
 use agent::AgentOp;
 use anyhow::Result;
 use ratatui::backend::CrosstermBackend;
@@ -33,7 +34,7 @@ const MAX_PENDING_USER_MSGS: usize = 100;
 pub(crate) async fn dispatch_key_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
-    local_tx: &mpsc::UnboundedSender<TurnBlock>,
+    local_tx: &mpsc::UnboundedSender<Ended>,
     pending_tx: &PendingReplySender,
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     action: KeyAction,
@@ -221,7 +222,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 pub(super) async fn dispatch_panel_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
-    local_tx: &mpsc::UnboundedSender<TurnBlock>,
+    local_tx: &mpsc::UnboundedSender<Ended>,
     pending_tx: &PendingReplySender,
     action: PanelAction,
 ) {
@@ -287,7 +288,7 @@ pub(super) async fn dispatch_panel_action(
                     .await
                     .map(|()| "Browser restarted.".to_string())
                     .map_err(|error| agent::settings_fields::browser::restart_failed(&error));
-                let _ = local_tx.send(operation_result_block(result));
+                let _ = local_tx.send(Ended::Finished(operation_result_block(result)));
             });
             sys_msg(app, "Browser restart requested.");
         }
@@ -303,9 +304,9 @@ pub(super) async fn dispatch_panel_action(
             let browser = app.settings.capabilities.browser.clone();
             tokio::spawn(async move {
                 browser.stop().await;
-                let _ = local_tx.send(operation_result_block(Ok(
+                let _ = local_tx.send(Ended::Finished(operation_result_block(Ok(
                     agent::settings_fields::browser::STOPPED.to_string(),
-                )));
+                ))));
             });
             sys_msg(app, "Browser stop requested.");
         }
@@ -391,7 +392,7 @@ pub(super) async fn dispatch_panel_action(
                     .await
                     .map(|()| agent::mcp_config::DISCONNECTED.to_string())
                     .map_err(|error| agent::mcp_config::disconnect_failed(&error));
-                let _ = local_tx.send(operation_result_block(result));
+                let _ = local_tx.send(Ended::Finished(operation_result_block(result)));
             });
             sys_msg(app, "MCP disconnect requested.");
         }

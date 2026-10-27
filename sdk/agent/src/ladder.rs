@@ -11,9 +11,12 @@
 //!    ([`crate::question::Choice::SAFE`]);
 //! 3. leave the shell card's runs out of the conversation, then close the
 //!    aside card (the turn goes on);
-//! 4. stop the running turn (the typed text stays);
-//! 5. clear the typed text, on the second press in a row;
-//! 6. nothing.
+//! 4. stop the `!cmd` runs going (the turn goes on: a command is smaller than
+//!    a turn, so one press never loses a turn by accident, and the next press
+//!    stops the turn);
+//! 5. stop the running turn (the typed text stays);
+//! 6. clear the typed text, on the second press in a row;
+//! 7. nothing.
 //!
 //! `enter` on an empty input has one meaning at a time: the shell card's runs
 //! are saved before the aside's answer is kept, and that before a problem
@@ -41,6 +44,8 @@ pub struct Escape {
     pub shell: bool,
     /// The aside card is open.
     pub aside: bool,
+    /// A `!cmd` run is going.
+    pub command: bool,
     /// A turn runs.
     pub running: bool,
     /// The input holds text or an attachment.
@@ -62,6 +67,8 @@ pub enum Rung {
     Shell,
     /// Close the aside card. The turn goes on.
     Aside,
+    /// Stop the `!cmd` runs going. The turn goes on.
+    StopCommand,
     /// Stop the running turn. The typed text stays.
     Stop,
     /// Clear the input, on the second press in a row; the first arms it.
@@ -85,6 +92,8 @@ pub const fn escape(on: Escape) -> Rung {
         Rung::Shell
     } else if on.aside {
         Rung::Aside
+    } else if on.command {
+        Rung::StopCommand
     } else if on.running {
         Rung::Stop
     } else if on.typed {
@@ -150,6 +159,7 @@ mod tests {
             confirmation: true,
             shell: true,
             aside: true,
+            command: true,
             running: true,
             typed: true,
         };
@@ -161,6 +171,7 @@ mod tests {
             |on: &mut Escape| on.confirmation = false,
             |on: &mut Escape| on.shell = false,
             |on: &mut Escape| on.aside = false,
+            |on: &mut Escape| on.command = false,
             |on: &mut Escape| on.running = false,
             |on: &mut Escape| on.typed = false,
         ] {
@@ -177,6 +188,7 @@ mod tests {
                 Rung::Keep,
                 Rung::Shell,
                 Rung::Aside,
+                Rung::StopCommand,
                 Rung::Stop,
                 Rung::Clear,
                 Rung::Nothing,
@@ -215,6 +227,41 @@ mod tests {
                 ..running
             }),
             Rung::Deny
+        );
+    }
+
+    /// A command stops before the turn does, whichever of them was started
+    /// first: the turn goes on until the next press.
+    #[test]
+    fn a_command_stops_before_the_turn() {
+        let both = Escape {
+            command: true,
+            running: true,
+            ..Escape::default()
+        };
+        assert_eq!(escape(both), Rung::StopCommand);
+        assert_eq!(
+            escape(Escape {
+                command: false,
+                ..both
+            }),
+            Rung::Stop
+        );
+        assert_eq!(
+            escape(Escape {
+                command: true,
+                ..Escape::default()
+            }),
+            Rung::StopCommand,
+            "between turns too"
+        );
+        assert_eq!(
+            escape(Escape {
+                shell: true,
+                ..both
+            }),
+            Rung::Shell,
+            "a card closes before a command stops"
         );
     }
 

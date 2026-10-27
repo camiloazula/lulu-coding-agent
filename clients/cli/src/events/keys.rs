@@ -79,12 +79,14 @@ pub(crate) enum Escape {
     Shell,
     /// Step 4: close the aside card. The turn goes on.
     Aside,
-    /// Step 5: stop the running turn. The typed text stays.
+    /// Step 5: stop the `!cmd` runs going. The turn goes on.
+    StopCommand,
+    /// Step 6: stop the running turn. The typed text stays.
     Stop,
-    /// Step 6: clear the input on the second press in a row; the first
+    /// Step 7: clear the input on the second press in a row; the first
     /// arms it.
     Clear,
-    /// Step 7: nothing.
+    /// Step 8: nothing.
     Nothing,
 }
 
@@ -118,6 +120,7 @@ pub(crate) fn escape_step(app: &App) -> Escape {
         confirmation: app.confirmation.is_some(),
         shell: app.shell.is_asking(),
         aside: app.aside.is_open(),
+        command: app.shell.is_running(),
         running: app.turn.is_streaming,
         typed: !input_empty(app),
     });
@@ -132,6 +135,7 @@ pub(crate) fn escape_step(app: &App) -> Escape {
         Rung::Keep => Escape::Keep,
         Rung::Shell => Escape::Shell,
         Rung::Aside => Escape::Aside,
+        Rung::StopCommand => Escape::StopCommand,
         Rung::Stop => Escape::Stop,
         Rung::Clear => Escape::Clear,
         Rung::Nothing => Escape::Nothing,
@@ -201,6 +205,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
         aside: app.aside.is_open(),
         answered: app.aside.has_answer(),
         shell: app.shell.is_asking(),
+        command: app.shell.is_running(),
         redo: app.turn.redo,
         step: app.has_detail_step(),
     })
@@ -313,6 +318,10 @@ fn escape(app: &mut App) -> KeyAction {
         }
         Escape::Aside => {
             app.dismiss_aside();
+            KeyAction::None
+        }
+        Escape::StopCommand => {
+            app.stop_shell_runs();
             KeyAction::None
         }
         Escape::Stop => KeyAction::Cancel,

@@ -1,8 +1,10 @@
 //! Submit handler — slash dispatch, !shell-bang, normal chat kick-off.
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use agent::shell::Ended;
 use agent::AgentOp;
 use agent::Part;
 use tokio::sync::mpsc;
@@ -11,50 +13,49 @@ use crate::app::App;
 use crate::events::pending_reply::PendingReplySender;
 use crate::slash;
 use crate::slash::SlashAction;
-use crate::turn::TurnBlock;
 #[cfg(test)]
-use crate::turn::{local_tool_block, ToolStatus};
+use crate::turn::{local_tool_block, ToolStatus, TurnBlock};
 
 /// Hard cap on a `!cmd` shell escape so a runaway command (`!sleep 999`,
 /// `!cat /dev/zero`) can't tie up the spawned task forever.
 const LOCAL_SHELL_TIMEOUT: Duration = agent::shell::TIMEOUT;
 
-/// Spawn a `!cmd` shell escape off the run loop. The command output is
-/// delivered back as a local tool-style block over `local_tx`, which the run
-/// loop drains and pushes into scrollback. Running it on a task (rather than
-/// awaiting inline) keeps the UI responsive while the command runs.
+/// Spawn a `!cmd` shell escape off the run loop. How it ends is delivered
+/// back over `local_tx`, which the run loop drains and pushes into
+/// scrollback. Running it on a task (rather than awaiting inline) keeps the UI
+/// responsive while the command runs.
 pub(crate) fn spawn_local_shell(
-    cmd: String,
-    folder: PathBuf,
-    local_tx: &mpsc::UnboundedSender<TurnBlock>,
+    run: impl Future<Output = Option<Ended>> + Send + 'static,
+    local_tx: &mpsc::UnboundedSender<Ended>,
 ) {
-    let local_tx = local_tx.clone();
-    tokio::spawn(run_local_shell(cmd, folder, local_tx, LOCAL_SHELL_TIMEOUT));
+    tokio::spawn(run_local_shell(run, local_tx.clone()));
 }
 
-/// The run itself is `agent::shell::run`, the same in every frontend; what is
-/// the terminal's is that the run goes with the UI: `local_rx` belongs to the
-/// run loop, so its closure means quit, signal, or run-loop failure, and the
-/// shell escape is cancelled with it (the child is killed on drop).
+/// The run itself is `agent::shell::Runs::start`, the same in every frontend,
+/// which `esc` stops through `Runs::stop`; what is the terminal's is that the
+/// run goes with the UI: `local_rx` belongs to the run loop, so its closure
+/// means quit, signal, or run-loop failure, and the shell escape is cancelled
+/// with it (the child is killed on drop).
 async fn run_local_shell(
-    cmd: String,
-    folder: PathBuf,
-    local_tx: mpsc::UnboundedSender<TurnBlock>,
-    timeout: Duration,
+    run: impl Future<Output = Option<Ended>>,
+    local_tx: mpsc::UnboundedSender<Ended>,
 ) {
-    let block = tokio::select! {
+    let ended = tokio::select! {
         biased;
         () = local_tx.closed() => return,
-        block = agent::shell::run(cmd, folder, timeout) => block,
+        ended = run => ended,
     };
-    // Receiver gone only if the loop is shutting down — nothing to do.
-    let _ = local_tx.send(block);
+    // Receiver gone only if the loop is shutting down — nothing to do. A run
+    // that ends as nothing was dropped with its conversation.
+    if let Some(ended) = ended {
+        let _ = local_tx.send(ended);
+    }
 }
 
 pub(crate) async fn handle_submit(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
-    local_tx: &mpsc::UnboundedSender<TurnBlock>,
+    local_tx: &mpsc::UnboundedSender<Ended>,
     pending_tx: &PendingReplySender,
     text: String,
     images: Vec<Part>,
@@ -109,7 +110,8 @@ pub(crate) async fn handle_submit(
             .first()
             .cloned()
             .unwrap_or_else(|| PathBuf::from("."));
-        spawn_local_shell(cmd, folder, local_tx);
+        let run = app.shell.start(cmd, folder, LOCAL_SHELL_TIMEOUT);
+        spawn_local_shell(run, local_tx);
         return SlashAction::Continue;
     }
 
@@ -213,6 +215,24 @@ mod tests {
             None,
             Vec::new(),
         )
+    }
+
+    /// The block a run that finished ended as.
+    fn finished(ended: Ended) -> TurnBlock {
+        match ended {
+            Ended::Finished(block) => block,
+            Ended::Stopped(block) => panic!("stopped: {block:?}"),
+        }
+    }
+
+    /// A run of `command` in `folder`, as the run loop starts it.
+    fn started(
+        runs: &mut agent::shell::Runs,
+        command: String,
+        folder: &Path,
+        timeout: Duration,
+    ) -> impl Future<Output = Option<Ended>> + Send + 'static {
+        runs.start(command, folder.to_path_buf(), timeout)
     }
 
     fn delayed_marker_command(ready: &Path, completed: &Path) -> String {
@@ -436,7 +456,7 @@ mod tests {
             .expect("local shell result timed out")
             .expect("local shell result channel closed");
         assert!(matches!(
-            block,
+            finished(block),
             TurnBlock::ToolCall {
                 name,
                 args,
@@ -476,6 +496,7 @@ mod tests {
             .expect("local shell result timed out")
             .expect("local shell result channel closed");
         let wanted = folder.path().canonicalize().unwrap();
+        let block = finished(block);
         assert!(
             matches!(
                 &block,
@@ -492,11 +513,15 @@ mod tests {
         let ready = dir.path().join("ready");
         let completed = dir.path().join("completed");
         let (local_tx, local_rx) = mpsc::unbounded_channel();
+        let mut runs = agent::shell::Runs::default();
         let task = tokio::spawn(run_local_shell(
-            delayed_marker_command(&ready, &completed),
-            dir.path().to_path_buf(),
+            started(
+                &mut runs,
+                delayed_marker_command(&ready, &completed),
+                dir.path(),
+                Duration::from_secs(10),
+            ),
             local_tx,
-            Duration::from_secs(10),
         ));
 
         wait_for_file(&ready).await;
@@ -516,11 +541,15 @@ mod tests {
         let ready = dir.path().join("ready");
         let completed = dir.path().join("completed");
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
+        let mut runs = agent::shell::Runs::default();
         let task = tokio::spawn(run_local_shell(
-            delayed_marker_command(&ready, &completed),
-            dir.path().to_path_buf(),
+            started(
+                &mut runs,
+                delayed_marker_command(&ready, &completed),
+                dir.path(),
+                Duration::from_secs(10),
+            ),
             local_tx,
-            Duration::from_secs(10),
         ));
 
         wait_for_file(&ready).await;
@@ -540,15 +569,19 @@ mod tests {
         let ready = dir.path().join("ready");
         let completed = dir.path().join("completed");
         let (local_tx, mut local_rx) = mpsc::unbounded_channel();
+        let mut runs = agent::shell::Runs::default();
         run_local_shell(
-            delayed_marker_command(&ready, &completed),
-            dir.path().to_path_buf(),
+            started(
+                &mut runs,
+                delayed_marker_command(&ready, &completed),
+                dir.path(),
+                Duration::from_millis(50),
+            ),
             local_tx,
-            Duration::from_millis(50),
         )
         .await;
 
-        let block = local_rx.recv().await.expect("timeout result missing");
+        let block = finished(local_rx.recv().await.expect("timeout result missing"));
         assert!(matches!(
             block,
             TurnBlock::ToolCall {
@@ -810,7 +843,7 @@ mod tests {
         app: &mut App,
         typed: &str,
         pasted: &str,
-    ) -> (Option<AgentOp>, mpsc::UnboundedReceiver<TurnBlock>) {
+    ) -> (Option<AgentOp>, mpsc::UnboundedReceiver<Ended>) {
         app.paste_into_input(pasted);
         let chip = app.composer.input_buf.clone();
         app.composer.input_buf.clear();
@@ -884,5 +917,108 @@ mod tests {
         assert!(op.is_none(), "a !cmd is not a model turn");
         let ran = local.recv().await.expect("the run's block");
         assert!(format!("{ran:?}").contains("done"), "{ran:?}");
+    }
+
+    /// Whether process `pid` is alive (`kill -0`).
+    fn alive(pid: &str) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    /// Poll until `file` holds a pid, and give it.
+    async fn pid_in(file: &Path) -> String {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(pid) = std::fs::read_to_string(file) {
+                    if !pid.trim().is_empty() {
+                        return pid.trim().to_string();
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the command never wrote its pid")
+    }
+
+    fn esc(app: &mut App) -> crate::events::keys::KeyAction {
+        crate::events::keys::handle_key(
+            app,
+            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
+        )
+    }
+
+    /// `esc` during a running `!cmd` stops it, between turns and during one
+    /// (§6.2, §9.18): the shell and what it started are killed and the run
+    /// ends as the stopped step, which asks nothing. During a turn the turn
+    /// goes on, and only the next `esc` stops it.
+    #[tokio::test]
+    async fn esc_stops_a_running_command_and_then_the_turn() {
+        use crate::events::keys::{escape_step, Escape, KeyAction};
+        for turn_running in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let mut app = test_app();
+            app.settings.workspace_dirs = Arc::from(vec![folder.path().to_path_buf()]);
+            if turn_running {
+                app.start_stream();
+            }
+            let (op_tx, _op_rx) = mpsc::channel(1);
+            let (local_tx, mut local_rx) = mpsc::unbounded_channel();
+            let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+            handle_submit(
+                &mut app,
+                &op_tx,
+                &local_tx,
+                &pending_tx,
+                "!echo $$ > shell; sleep 30 & echo $! > child; wait".to_string(),
+                Vec::new(),
+            )
+            .await;
+            let shell = pid_in(&folder.path().join("shell")).await;
+            let child = pid_in(&folder.path().join("child")).await;
+            assert!(app.shell.is_running());
+            assert_eq!(escape_step(&app), Escape::StopCommand);
+
+            assert!(matches!(esc(&mut app), KeyAction::None), "the turn goes on");
+            let ended = tokio::time::timeout(Duration::from_secs(10), local_rx.recv())
+                .await
+                .expect("a stopped run ends")
+                .expect("the channel is open");
+            assert!(matches!(ended, Ended::Stopped(_)), "{ended:?}");
+            app.shell_run_ended(ended);
+            assert!(!app.shell.is_running());
+            assert!(!app.shell.is_asking(), "a stopped run asks nothing");
+            let printed = &app.conversation.transcript.pending_blocks;
+            if turn_running {
+                assert!(printed.is_empty(), "it waits for the turn to end");
+                app.turn.is_streaming = false;
+                app.print_saved_shell_runs();
+            }
+            let printed = &app.conversation.transcript.pending_blocks;
+            assert!(
+                matches!(
+                    printed.as_slice(),
+                    [TurnBlock::ToolCall { result: Some(result), .. }]
+                        if agent::present::is_unfinished_step(result)
+                ),
+                "{printed:?}"
+            );
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while alive(&shell) || alive(&child) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the shell or its child outlived the stop");
+
+            if turn_running {
+                app.turn.is_streaming = true;
+                assert_eq!(escape_step(&app), Escape::Stop);
+                assert!(matches!(esc(&mut app), KeyAction::Cancel));
+            }
+        }
     }
 }

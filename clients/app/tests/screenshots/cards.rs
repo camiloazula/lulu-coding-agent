@@ -1522,10 +1522,110 @@ fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAppContext) {
     }
 }
 
+/// Whether process `pid` is alive (`kill -0`).
+fn alive(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// The pid `file` holds, once it holds one.
+fn pid_in(file: &Path) -> Option<String> {
+    std::fs::read_to_string(file)
+        .ok()
+        .map(|pid| pid.trim().to_string())
+        .filter(|pid| !pid.is_empty())
+}
+
+/// The Stop button and `esc` stop a running `!cmd` (tui.md §6.2, §9.18): the
+/// shell and the `sleep` it started are killed, and the run ends as the
+/// stopped step, which asks nothing. While a turn runs the first press stops
+/// the command and the turn goes on; the next stops the turn.
+fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
+    for (stop, turn) in [
+        ("send", false),
+        ("escape", false),
+        ("send", true),
+        ("escape", true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = linked(&mut cx, dir.path().to_path_buf());
+        let ws = &agent.ws;
+        let press_stop = |cx: &mut HeadlessAppContext| {
+            if stop == "send" {
+                click(cx, agent.handle, "send");
+            } else {
+                press(cx, agent.handle, "escape");
+            }
+        };
+        if turn {
+            agent.begin(&mut cx, "work");
+        }
+        cx.update_window(agent.handle.into(), |_, window, cx| {
+            window.input("!echo $$ > shell; sleep 30 & echo $! > child; wait", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        press(&mut cx, agent.handle, "enter");
+        wait_for(&mut cx, agent.handle, "the command to start", |_| {
+            pid_in(&dir.path().join("shell")).is_some()
+                && pid_in(&dir.path().join("child")).is_some()
+        });
+        let shell = pid_in(&dir.path().join("shell")).unwrap();
+        let child = pid_in(&dir.path().join("child")).unwrap();
+        cx.update(|cx| assert!(ws.read(cx).shell_running()));
+
+        press_stop(&mut cx);
+        wait_for(&mut cx, agent.handle, "the command to stop", |cx| {
+            cx.update(|cx| !ws.read(cx).shell_running())
+        });
+        wait_for(
+            &mut cx,
+            agent.handle,
+            "the shell and its child to die",
+            |_| !alive(&shell) && !alive(&child),
+        );
+        let stopped_rows = |cx: &mut HeadlessAppContext| {
+            agent
+                .blocks(cx)
+                .iter()
+                .filter(|block| {
+                    matches!(
+                        block,
+                        Block::ToolCall { name, result: Some(result), .. }
+                            if name == "run" && agent::present::is_unfinished_step(result)
+                    )
+                })
+                .count()
+        };
+        if turn {
+            // The turn goes on, nothing was sent to the agent, and the run
+            // waits out the turn instead of landing between its steps.
+            cx.update(|cx| assert!(ws.read(cx).conversation.running()));
+            assert!(agent.seen().is_empty(), "{:?}", agent.seen());
+            assert_eq!(stopped_rows(&mut cx), 0);
+            press_stop(&mut cx);
+            assert_eq!(agent.wait_for_seen(&mut cx, 1)[0], Seen::Cancel);
+            agent.apply(&mut cx, vec![AgentEvent::TurnIdle]);
+        } else {
+            wait_for(&mut cx, agent.handle, "the stopped step", |cx| {
+                stopped_rows(cx) == 1
+            });
+        }
+        wait_for(&mut cx, agent.handle, "the stopped step", |cx| {
+            stopped_rows(cx) == 1
+        });
+        cx.update(|cx| assert!(!ws.read(cx).shell_runs().is_asking(), "nothing to save"));
+    }
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
     shell_runs_go_with_the_next_message(context());
     a_shell_command_runs_in_the_sessions_own_folder(context());
+    stop_stops_a_running_command(context());
     the_aside_is_kept_or_dismissed(context());
     esc_walks_the_ladder(context());
     the_keyboard_is_never_the_questions_while_something_is_open(context());

@@ -16,6 +16,10 @@
 //!   budget with the head and the tail kept ([`Runs::take_parts`]);
 //! - nothing is appended to the conversation by itself, and `@` mentions in
 //!   the output are never expanded;
+//! - `esc` (the stop button in the app) stops the runs still going: the run is
+//!   dropped, which kills the shell and everything it started, and it ends as
+//!   the stopped step ([`stopped`]), printed like any run but asking nothing,
+//!   since there is no output to keep ([`Runs::start`], [`Runs::stop`]);
 //! - the command runs in the session's own folder, the one its tools and its
 //!   `bash` run in, never in the folder the program happens to have been
 //!   started in (a window with several workspaces has one folder for each,
@@ -29,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use model::{LabelTarget, Part, ToolLabel};
 use serde_json::{json, Value};
+use tokio::sync::oneshot;
 
 use crate::turn::{Block, ToolStatus, LOCAL_RUN};
 
@@ -188,6 +193,40 @@ pub fn stopped(command: &str, elapsed_ms: u64) -> Block {
         )),
         progress: crate::turn::Progress::default(),
         elapsed_ms: Some(elapsed_ms),
+    }
+}
+
+/// How a `!cmd` run ended: on its own, or stopped by you.
+#[derive(Clone, Debug)]
+pub enum Ended {
+    /// It ended by itself (a success, a failure or the timeout): its output
+    /// asks to be saved or skipped.
+    Finished(Block),
+    /// You stopped it ([`stopped`]): nothing is asked.
+    Stopped(Block),
+}
+
+/// [`run`] until `stop` fires: then the run is dropped, which kills the shell
+/// and everything it started, and the run ends as [`stopped`]. `None` when
+/// `stop` was dropped without firing, the conversation having been left: the
+/// run is dropped the same way and ends as nothing.
+async fn run_until(
+    command: String,
+    folder: PathBuf,
+    timeout: Duration,
+    stop: oneshot::Receiver<()>,
+) -> Option<Ended> {
+    let started = Instant::now();
+    let ran = run(command.clone(), folder, timeout);
+    tokio::select! {
+        biased;
+        asked = stop => asked.ok().map(|()| {
+            Ended::Stopped(stopped(
+                &command,
+                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            ))
+        }),
+        block = ran => Some(Ended::Finished(block)),
     }
 }
 
@@ -351,12 +390,18 @@ pub fn tail(output: &str) -> Tail<'_> {
 pub type Print = Vec<Block>;
 
 /// The runs waiting on a choice and the ones saved for the next message.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Runs {
     /// Finished, no choice made yet: the card shows them.
     asking: Vec<Run>,
     /// Saved, in the order they ran, to go with the next message.
     saved: Vec<Run>,
+    /// Stopped while a turn ran, so not printed yet; they ask nothing and
+    /// are never sent.
+    stopped: Vec<Block>,
+    /// One for each run going: firing it stops the run. A sender whose
+    /// receiver is gone is a run that has ended.
+    going: Vec<oneshot::Sender<()>>,
 }
 
 /// The saved runs taken for a message being sent.
@@ -369,6 +414,53 @@ pub struct Taken {
 }
 
 impl Runs {
+    /// Begin running `command` in `folder` (see [`run`]). The caller drives
+    /// the returned run on its runtime and hands what it ends as to
+    /// [`Self::ended`]; it ends as `None` (nothing to hand over) when the
+    /// conversation was left ([`Self::clear`]) first. Dropping the run kills
+    /// the command, so a runtime that goes takes its commands with it.
+    pub fn start(
+        &mut self,
+        command: String,
+        folder: PathBuf,
+        timeout: Duration,
+    ) -> impl std::future::Future<Output = Option<Ended>> + Send + 'static {
+        let (stop, stopped) = oneshot::channel();
+        self.going.retain(|going| !going.is_closed());
+        self.going.push(stop);
+        run_until(command, folder, timeout, stopped)
+    }
+
+    /// Whether a run is going.
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.going.iter().any(|going| !going.is_closed())
+    }
+
+    /// Stop every run going; each ends as [`Ended::Stopped`]. Whether there
+    /// was one.
+    pub fn stop(&mut self) -> bool {
+        let was = self.is_running();
+        for going in self.going.drain(..) {
+            let _ = going.send(());
+        }
+        was
+    }
+
+    /// A run ended as `ended`: a finished one asks ([`Self::finished`]); a
+    /// stopped one is printed between turns and held to be printed after the
+    /// turn's rows during one, and asks nothing.
+    pub fn ended(&mut self, ended: Ended, turn_running: bool) -> Print {
+        match ended {
+            Ended::Finished(block) => self.finished(block, turn_running),
+            Ended::Stopped(block) if turn_running => {
+                self.stopped.push(block);
+                Vec::new()
+            }
+            Ended::Stopped(block) => vec![block],
+        }
+    }
+
     /// Whether the card is up.
     #[must_use]
     pub fn is_asking(&self) -> bool {
@@ -438,14 +530,17 @@ impl Runs {
     /// The saved runs that waited out a turn, now to be printed: called when
     /// the turn ends, after its own rows.
     pub fn print_saved(&mut self) -> Print {
-        self.saved
+        let mut print: Print = self
+            .saved
             .iter_mut()
             .filter(|run| !run.printed)
             .map(|run| {
                 run.printed = true;
                 run.block.clone()
             })
-            .collect()
+            .collect();
+        print.append(&mut self.stopped);
+        print
     }
 
     /// The saved runs as parts for the message being sent (a card still up
@@ -462,10 +557,13 @@ impl Runs {
         Taken { print, parts }
     }
 
-    /// A conversation left: the runs asking or saved go with it.
+    /// A conversation left: the runs asking or saved go with it, and a run
+    /// going is dropped, which kills it.
     pub fn clear(&mut self) {
         self.asking.clear();
         self.saved.clear();
+        self.stopped.clear();
+        self.going.clear();
     }
 }
 
