@@ -1578,9 +1578,14 @@ fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
         cx.update(|cx| assert!(ws.read(cx).shell_running()));
 
         press_stop(&mut cx);
-        wait_for(&mut cx, agent.handle, "the command to stop", |cx| {
-            cx.update(|cx| !ws.read(cx).shell_running())
-        });
+        // A run is going until its end is handed in, so this is the stopped
+        // step delivered: what follows is about where it was put.
+        wait_for(
+            &mut cx,
+            agent.handle,
+            "the stopped step to be delivered",
+            |cx| cx.update(|cx| !ws.read(cx).shell_running()),
+        );
         wait_for(
             &mut cx,
             agent.handle,
@@ -1602,7 +1607,8 @@ fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
         };
         if turn {
             // The turn goes on, nothing was sent to the agent, and the run
-            // waits out the turn instead of landing between its steps.
+            // waits out the turn instead of landing between its steps (it was
+            // delivered above).
             cx.update(|cx| assert!(ws.read(cx).conversation.running()));
             assert!(agent.seen().is_empty(), "{:?}", agent.seen());
             assert_eq!(stopped_rows(&mut cx), 0);

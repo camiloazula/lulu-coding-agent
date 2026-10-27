@@ -399,9 +399,12 @@ pub struct Runs {
     /// Stopped while a turn ran, so not printed yet; they ask nothing and
     /// are never sent.
     stopped: Vec<Block>,
-    /// One for each run going: firing it stops the run. A sender whose
-    /// receiver is gone is a run that has ended.
+    /// One for each run going: firing it stops the run.
     going: Vec<oneshot::Sender<()>>,
+    /// The runs started whose end was not handed to [`Runs::ended`] yet. A run
+    /// counts until then, not until it is done: between the two a press of
+    /// `esc` is still the run's, and never the turn's.
+    pending: usize,
 }
 
 /// The saved runs taken for a message being sent.
@@ -428,29 +431,32 @@ impl Runs {
         let (stop, stopped) = oneshot::channel();
         self.going.retain(|going| !going.is_closed());
         self.going.push(stop);
+        self.pending += 1;
         run_until(command, folder, timeout, stopped)
     }
 
-    /// Whether a run is going.
+    /// Whether a run is going: started, and its end not handed to
+    /// [`Self::ended`] yet.
     #[must_use]
     pub fn is_running(&self) -> bool {
-        self.going.iter().any(|going| !going.is_closed())
+        self.pending > 0
     }
 
-    /// Stop every run going; each ends as [`Ended::Stopped`]. Whether there
-    /// was one.
+    /// Stop every run going; each ends as [`Ended::Stopped`], unless it had
+    /// ended already, and then the press is used up and its end is handed in
+    /// as it was. Whether there was a run to take the press.
     pub fn stop(&mut self) -> bool {
-        let was = self.is_running();
         for going in self.going.drain(..) {
             let _ = going.send(());
         }
-        was
+        self.is_running()
     }
 
     /// A run ended as `ended`: a finished one asks ([`Self::finished`]); a
     /// stopped one is printed between turns and held to be printed after the
     /// turn's rows during one, and asks nothing.
     pub fn ended(&mut self, ended: Ended, turn_running: bool) -> Print {
+        self.pending = self.pending.saturating_sub(1);
         match ended {
             Ended::Finished(block) => self.finished(block, turn_running),
             Ended::Stopped(block) if turn_running => {
@@ -564,6 +570,7 @@ impl Runs {
         self.saved.clear();
         self.stopped.clear();
         self.going.clear();
+        self.pending = 0;
     }
 }
 

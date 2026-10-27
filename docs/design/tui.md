@@ -1263,8 +1263,9 @@ conversation, `esc` skips it. Save is the default (`app/shell.rs`,
   them. `/retry` keeps the runs, with the question they went with.
 - **Skipped**: a printed run gets a notice (§9.9), `!cmd skipped, not saved
   into the conversation`; one that waited out a turn leaves nothing behind.
-- **A conversation left**: `/clear` and `/resume` drop the runs asking or
-  saved, with the conversation they belonged to; so does quitting.
+- **A conversation left**: `/clear`, `/archive` and `/resume` drop the runs
+  asking or saved, with the conversation they belonged to, and kill a run
+  still going (it no longer lands in the new conversation); so does quitting.
 - **Not shed**: saved output is part of a user message, so the shedding of
   old tool output does not reach it; the budget cut is its bound.
 - **TUI only**: ACP editors run commands in their own terminal, and

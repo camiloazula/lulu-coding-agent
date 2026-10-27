@@ -201,7 +201,9 @@ window, that each icon is 14 px wide and high.
 - **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
-  `accent`, Stop a square in `accent` while a turn or a `!cmd` runs, and `hint` and inert
+  `accent`, Stop a square in `accent` while a turn or a `!cmd` runs (so a
+  click does not send while a `!cmd` runs between turns; `enter` still does),
+  and `hint` and inert
   whenever a question waits (a running turn's, or the pane's own run).
 - **Controls that are not a meaning of the TUI** are `Chrome`, each with a
   shape no glyph uses, painted by the control: a search field's magnifier,
@@ -1276,7 +1278,8 @@ card, and how they differ from the first design:
   it (the test compares the parts), cut to the window's tool-output budget; a
   run that ended during a turn waits in the card and is printed after the
   turn's rows. A run still going stops with the conversation or the window,
-  or with Stop: the send button is the square Stop while a command runs, and
+  or with Stop: the send button is the square Stop while a command runs (a
+  click then stops it instead of sending, `enter` still sends), and
   `esc` and Stop do the same as the TUI's `esc` (tui.md §6.2, §9.18,
   `agent::shell::Runs::stop`): a command going stops before the turn does, so
   with both running the first Stop (or `esc`) stops the command and the next

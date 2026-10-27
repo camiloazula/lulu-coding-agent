@@ -423,16 +423,18 @@ async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_ste
     assert!(runs.is_running());
 
     assert!(runs.stop());
-    assert!(!runs.is_running(), "a stop is not asked twice");
-    assert!(!runs.stop());
     let ended = tokio::time::timeout(Duration::from_secs(10), task)
         .await
         .expect("a stopped run ends")
         .expect("the task did not panic")
         .expect("a stop ends the run as a step");
+    assert!(runs.is_running(), "going until its end is handed in");
     let Ended::Stopped(block) = ended else {
         panic!("{ended:?}");
     };
+    runs.ended(Ended::Stopped(block.clone()), false);
+    assert!(!runs.is_running());
+    assert!(!runs.stop(), "nothing is going");
     let run = Run {
         block,
         during_turn: false,
@@ -445,7 +447,8 @@ async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_ste
     gone(&[&shell, &child]).await;
 }
 
-/// A run nobody stops ends as itself, and is no longer going.
+/// A run nobody stops ends as itself. Going until its end is handed in, even
+/// when it is done, it takes the press of `esc` and the turn is not stopped.
 #[tokio::test]
 async fn a_run_nobody_stops_finishes_as_itself() {
     let dir = tempfile::tempdir().unwrap();
@@ -454,9 +457,19 @@ async fn a_run_nobody_stops_finishes_as_itself() {
     let ended = tokio::time::timeout(Duration::from_secs(10), run)
         .await
         .expect("a command that prints ends");
-    assert!(matches!(ended, Some(Ended::Finished(_))), "{ended:?}");
+    let Some(Ended::Finished(block)) = ended else {
+        panic!("{ended:?}");
+    };
+
+    // It is done, but its end is not handed in: it is still the run `esc`
+    // answers, so the press is used up here and never reaches the turn.
+    assert!(runs.is_running());
+    assert!(runs.stop(), "the press is the run's");
+    let printed = runs.ended(Ended::Finished(block), true);
+    assert!(printed.is_empty(), "it waits out the turn");
+    assert!(runs.is_asking(), "its card asks as normal");
     assert!(!runs.is_running());
-    assert!(!runs.stop(), "nothing was going");
+    assert!(!runs.stop(), "the next press is the turn's");
 }
 
 /// A conversation left drops a run going, and the run ends as nothing.

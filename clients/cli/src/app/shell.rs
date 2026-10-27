@@ -26,9 +26,13 @@ impl App {
     /// turn, when it ends) and asks nothing.
     pub(crate) fn shell_run_ended(&mut self, ended: Ended) {
         match ended {
-            Ended::Finished(block) => self.shell_run_finished(block),
-            stopped @ Ended::Stopped(_) => {
-                let printed = self.shell.ended(stopped, self.turn.is_streaming);
+            // The notice of a background operation shares the run loop's
+            // channel; it is no run's end, so it is not counted as one.
+            Ended::Finished(block) if !matches!(block, TurnBlock::ToolCall { .. }) => {
+                self.shell_run_finished(block);
+            }
+            ended => {
+                let printed = self.shell.ended(ended, self.turn.is_streaming);
                 self.print_shell(printed);
             }
         }
