@@ -663,6 +663,62 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     commands_open_their_section(context());
     an_http_servers_bearer_token_is_masked_and_saved(context());
     a_servers_failure_is_said_in_its_list_and_form(context(), out);
+    a_refused_setting_keeps_its_value_and_says_why(context());
+}
+
+/// A number a capability's setting refuses is said under the content in the
+/// setting's words, leaves the saved value as it was and shows it again in
+/// the box; an empty box is a clear, back to the default.
+pub(crate) fn a_refused_setting_keeps_its_value_and_says_why(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = with_sample_registry(&whole_config(), dir.path());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Capabilities));
+    go_to(
+        &mut cx,
+        handle,
+        &settings,
+        "sample limit",
+        Section::Capabilities,
+        "Sample limit",
+    );
+    let limit = |saver: &Arc<Saver>| {
+        saver
+            .global()
+            .capability_config_value("sample", "limit")
+            .cloned()
+    };
+    let said = |cx: &mut HeadlessAppContext| cx.update(|cx| settings.read(cx).status().cloned());
+
+    type_into(&mut cx, handle, &settings, "i.set:sample/limit", "12");
+    assert_eq!(limit(&saver), Some(serde_json::json!(12)));
+
+    for bad in ["21", "0", "lots"] {
+        type_into(&mut cx, handle, &settings, "i.set:sample/limit", bad);
+        frame(&mut cx, handle);
+        assert_eq!(
+            said(&mut cx),
+            Some((
+                settings::kit::Tone::Err,
+                "Sample limit must be between 1 and 20.".to_string()
+            )),
+            "{bad}"
+        );
+        assert_eq!(limit(&saver), Some(serde_json::json!(12)), "{bad} kept it");
+        assert_eq!(
+            value_of(&mut cx, &settings, "i.set:sample/limit"),
+            "12",
+            "{bad}: the box shows the saved value again"
+        );
+    }
+
+    // A good value ends the refusal's words.
+    type_into(&mut cx, handle, &settings, "i.set:sample/limit", "8");
+    assert_eq!(limit(&saver), Some(serde_json::json!(8)));
+    assert_eq!(said(&mut cx), None, "the refusal is gone after a good save");
+
+    type_into(&mut cx, handle, &settings, "i.set:sample/limit", "");
+    assert_eq!(limit(&saver), None, "an empty box clears it");
 }
 
 /// The other eleven sections, drawn dark, for review: each is a page with its
@@ -858,6 +914,8 @@ struct Sample;
 const SAMPLE_SETTINGS: &[agent::capabilities_core::CapabilitySetting] = &[
     agent::capabilities_core::CapabilitySetting::boolean("fast", "Fast mode", false),
     agent::capabilities_core::CapabilitySetting::text("folder", "Sample folder", "auto", false),
+    agent::capabilities_core::CapabilitySetting::positive_integer("limit", "Sample limit", 5)
+        .with_max(20),
 ];
 
 impl agent::capabilities_core::Capability for Sample {

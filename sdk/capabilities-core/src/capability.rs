@@ -350,29 +350,65 @@ impl CapabilitySetting {
     }
 
     /// Normalize text entered by a frontend into the setting's JSON type.
-    /// `None` resets a non-text setting to its declared default.
-    #[must_use]
-    pub fn normalize_input(self, input: &str) -> Option<Value> {
+    ///
+    /// `Ok(None)` is a deliberate clear: empty input for a non-text setting
+    /// means "use the declared default", so a caller removes the stored value.
+    /// Input the setting refuses is an `Err` naming why, and a caller keeps
+    /// what is stored.
+    ///
+    /// # Errors
+    ///
+    /// [`SettingInputError::PositiveInteger`] for text that is not a whole
+    /// number from 1 up to the setting's `max`, [`SettingInputError::Boolean`]
+    /// for a boolean that is not `true` or `false`.
+    pub fn normalize_input(self, input: &str) -> Result<Option<Value>, SettingInputError> {
         let input = input.trim();
+        if input.is_empty() && self.kind != CapabilitySettingKind::Text {
+            return Ok(None);
+        }
         match self.kind {
-            CapabilitySettingKind::Text => Some(Value::String(input.to_string())),
+            CapabilitySettingKind::Text => Ok(Some(Value::String(input.to_string()))),
             CapabilitySettingKind::PositiveInteger => input
                 .parse::<u64>()
                 .ok()
                 .filter(|value| *value > 0 && self.max.is_none_or(|max| *value <= max))
-                .map(|value| Value::Number(value.into())),
+                .map(|value| Some(Value::Number(value.into())))
+                .ok_or(SettingInputError::PositiveInteger { max: self.max }),
             CapabilitySettingKind::Boolean => {
                 if input.eq_ignore_ascii_case("true") {
-                    Some(Value::Bool(true))
+                    Ok(Some(Value::Bool(true)))
                 } else if input.eq_ignore_ascii_case("false") {
-                    Some(Value::Bool(false))
+                    Ok(Some(Value::Bool(false)))
                 } else {
-                    None
+                    Err(SettingInputError::Boolean)
                 }
             }
         }
     }
 }
+
+/// Why a setting refused the text a frontend entered. Its `Display` is the
+/// reason every frontend shows after the setting's label (`must be between 1
+/// and 20`), so the words are written once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingInputError {
+    /// Not a whole number from 1 (up to `max`, when the setting has a cap).
+    PositiveInteger { max: Option<u64> },
+    /// Neither `true` nor `false`.
+    Boolean,
+}
+
+impl std::fmt::Display for SettingInputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PositiveInteger { max: Some(max) } => write!(f, "must be between 1 and {max}"),
+            Self::PositiveInteger { max: None } => f.write_str("must be a whole number from 1"),
+            Self::Boolean => f.write_str("must be true or false"),
+        }
+    }
+}
+
+impl std::error::Error for SettingInputError {}
 
 /// A capability can add tools, modify requests, react to responses,
 /// and contribute slash commands.

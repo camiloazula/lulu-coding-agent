@@ -488,7 +488,11 @@ mod tests {
         );
         assert_eq!(setting.default_config_value(), serde_json::json!(""));
         assert_eq!(setting.max(), Some(20));
-        assert_eq!(setting.normalize_input("21"), None, "above the backend");
+        assert_eq!(
+            setting.normalize_input("21").unwrap_err().to_string(),
+            "must be between 1 and 20",
+            "above the backend"
+        );
         assert_eq!(API_KEY_SETTING.key(), CONFIG_API_KEY);
         assert!(API_KEY_SETTING.sensitive());
     }

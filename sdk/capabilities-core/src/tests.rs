@@ -322,10 +322,13 @@ fn typed_settings_supply_defaults_and_normalize_values() {
         SETTINGS[1].value_text(&serde_json::json!("12")),
         Some("12".to_string())
     );
-    assert_eq!(SETTINGS[1].normalize_input("0"), None);
     assert_eq!(
         SETTINGS[1].normalize_input(" 15 "),
-        Some(serde_json::json!(15))
+        Ok(Some(serde_json::json!(15)))
+    );
+    assert_eq!(
+        SETTINGS[1].normalize_input("0"),
+        Err(SettingInputError::PositiveInteger { max: None })
     );
 }
 
@@ -333,11 +336,16 @@ fn typed_settings_supply_defaults_and_normalize_values() {
 fn a_capped_integer_setting_rejects_input_above_its_maximum() {
     const CAPPED: CapabilitySetting =
         CapabilitySetting::optional_positive_integer("max_results", "Max results", 10).with_max(20);
+    let capped = SettingInputError::PositiveInteger { max: Some(20) };
 
     assert_eq!(CAPPED.max(), Some(20));
-    assert_eq!(CAPPED.normalize_input("20"), Some(serde_json::json!(20)));
-    assert_eq!(CAPPED.normalize_input("21"), None, "above the cap");
-    assert_eq!(CAPPED.normalize_input("0"), None, "below 1");
+    assert_eq!(
+        CAPPED.normalize_input("20"),
+        Ok(Some(serde_json::json!(20)))
+    );
+    assert_eq!(CAPPED.normalize_input("21"), Err(capped), "above the cap");
+    assert_eq!(CAPPED.normalize_input("0"), Err(capped), "below 1");
+    assert_eq!(CAPPED.normalize_input("lots"), Err(capped), "not a number");
     assert_eq!(
         CapabilitySetting::positive_integer("n", "N", 1).max(),
         None,
@@ -345,8 +353,43 @@ fn a_capped_integer_setting_rejects_input_above_its_maximum() {
     );
     assert_eq!(
         CapabilitySetting::positive_integer("n", "N", 1).normalize_input("999999"),
-        Some(serde_json::json!(999_999))
+        Ok(Some(serde_json::json!(999_999)))
     );
+}
+
+/// Each refusal reads as a reason after the setting's label, written once
+/// here for every frontend.
+#[test]
+fn a_refused_input_says_why_in_the_words_every_frontend_shows() {
+    const CAPPED: CapabilitySetting = CapabilitySetting::positive_integer("n", "N", 1).with_max(20);
+    const UNCAPPED: CapabilitySetting = CapabilitySetting::positive_integer("n", "N", 1);
+    const FLAG: CapabilitySetting = CapabilitySetting::boolean("flag", "Flag", true);
+    let why = |setting: CapabilitySetting, input: &str| {
+        setting.normalize_input(input).unwrap_err().to_string()
+    };
+
+    assert_eq!(why(CAPPED, "21"), "must be between 1 and 20");
+    assert_eq!(why(CAPPED, "x"), "must be between 1 and 20");
+    assert_eq!(why(UNCAPPED, "0"), "must be a whole number from 1");
+    assert_eq!(why(UNCAPPED, "-1"), "must be a whole number from 1");
+    assert_eq!(why(UNCAPPED, "1.5"), "must be a whole number from 1");
+    assert_eq!(why(FLAG, "yes"), "must be true or false");
+    assert_eq!(FLAG.normalize_input(" TRUE "), Ok(Some(true.into())));
+}
+
+/// Empty input is a clear, not a refusal: a number or a boolean goes back to
+/// its declared default (`Ok(None)`); a text setting is set to empty.
+#[test]
+fn empty_input_clears_a_non_text_setting_and_empties_a_text_one() {
+    let number = CapabilitySetting::positive_integer("n", "N", 1).with_max(20);
+    let flag = CapabilitySetting::boolean("flag", "Flag", true);
+    let text = CapabilitySetting::text("t", "T", "dflt", false);
+
+    for empty in ["", "   "] {
+        assert_eq!(number.normalize_input(empty), Ok(None));
+        assert_eq!(flag.normalize_input(empty), Ok(None));
+        assert_eq!(text.normalize_input(empty), Ok(Some("".into())));
+    }
 }
 
 #[test]

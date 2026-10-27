@@ -1125,7 +1125,12 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
-  settings has a `Settings` button that shows them under its row. Web search
+  settings has a `Settings` button that shows them under its row. A number a
+  setting refuses (not a whole number, `0`, above its cap) is a refusal like the
+  providers': the box shows the saved value again and the status line says why
+  in `err`, in the SDK's words (`Max results per search must be between 1 and
+  20.`, `agent::capability_rows::set_setting`); an empty box is not a refusal
+  but a clear, back to the setting's default. Web search
   is one switch there (its note, while it is off, says `Settings › Capabilities
   turns it on` where the TUI says `the Capabilities tab`); **Web search**
   chooses the provider and holds each one's settings (the key is masked and never read back). **MCP servers** is a

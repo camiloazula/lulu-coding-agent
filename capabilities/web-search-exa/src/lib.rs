@@ -470,7 +470,10 @@ mod tests {
         let setting = cap.settings()[1];
         assert_eq!(setting.key(), CONFIG_MAX_RESULTS);
         assert_eq!(setting.max(), Some(MAX_RESULTS));
-        assert_eq!(setting.normalize_input("101"), None);
+        assert_eq!(
+            setting.normalize_input("101").unwrap_err().to_string(),
+            "must be between 1 and 100"
+        );
     }
 
     #[tokio::test]

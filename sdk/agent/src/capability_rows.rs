@@ -479,10 +479,33 @@ pub fn toggle_slot(
     true
 }
 
+/// What [`set_setting`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingChange {
+    /// The value was saved.
+    Set,
+    /// Empty input removed the stored value: the declared default applies.
+    Reset,
+    /// The setting refused the input: the words to show (`Max results per
+    /// search must be between 1 and 20.`). The config is untouched.
+    Rejected(String),
+    /// No such capability or setting.
+    NotFound,
+}
+
+impl SettingChange {
+    /// Whether the config changed, so the agent reloads.
+    #[must_use]
+    pub const fn changed(&self) -> bool {
+        matches!(self, Self::Set | Self::Reset)
+    }
+}
+
 /// A setting's new value, from the field editor (`text`) or a toggle
 /// (`None`: the other boolean). `row_id` is the setting's row id
-/// ([`setting_id`]). Whether anything changed: none does for an unknown
-/// setting.
+/// ([`setting_id`]). Empty text for a number or a boolean is a clear, back to
+/// the declared default; text the setting refuses leaves the stored value as
+/// it is and says why.
 pub fn set_setting(
     nodes: &[Row],
     row_id: &str,
@@ -490,26 +513,37 @@ pub fn set_setting(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> bool {
+) -> SettingChange {
     let Some((id, key)) = setting_of(row_id) else {
-        return false;
+        return SettingChange::NotFound;
     };
     let Some(setting) = find_capability(nodes, id)
         .and_then(|cap| cap.settings.iter().find(|setting| setting.key() == key))
         .copied()
     else {
-        return false;
+        return SettingChange::NotFound;
     };
     let input = match text {
         Some(text) => text.to_string(),
         None => (!boolean_value(cfg, id, setting)).to_string(),
     };
-    let value = setting.normalize_input(&input);
+    let value = match setting.normalize_input(&input) {
+        Ok(value) => value,
+        Err(why) => {
+            let label = crate::text::label(setting.label());
+            return SettingChange::Rejected(format!("{label} {why}."));
+        }
+    };
+    let change = if value.is_some() {
+        SettingChange::Set
+    } else {
+        SettingChange::Reset
+    };
     apply_config_change(cfg, global_cfg, writer, |c| match &value {
         Some(value) => c.set_capability_config_value(id, setting.key(), value.clone()),
         None => c.remove_capability_config(id, setting.key()),
     });
-    true
+    change
 }
 
 /// The slot whose members are the web search providers.

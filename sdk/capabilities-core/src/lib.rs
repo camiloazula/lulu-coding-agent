@@ -37,7 +37,7 @@ pub mod workspace_fs;
 pub use capability::{
     check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, Instruction, Position,
-    WorkflowStep,
+    SettingInputError, WorkflowStep,
 };
 pub use code_fence::CodeFence;
 pub use code_intelligence::{
