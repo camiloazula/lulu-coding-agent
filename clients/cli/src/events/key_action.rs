@@ -286,7 +286,7 @@ pub(super) async fn dispatch_panel_action(
                 let result = browser
                     .restart()
                     .await
-                    .map(|()| "Browser restarted.".to_string())
+                    .map(|()| agent::settings_fields::browser::RESTARTED.to_string())
                     .map_err(|error| agent::settings_fields::browser::restart_failed(&error));
                 let _ = notice_tx.send(result);
             });
@@ -518,12 +518,12 @@ mod tests {
     fn a_settled_operation_is_a_row_and_no_run_ends() {
         let mut app = app();
         with_a_run_going(&mut app);
-        settle_operation(&mut app, Ok("MCP sessions disconnected.".to_string()));
+        settle_operation(&mut app, Ok(agent::mcp_config::DISCONNECTED.to_string()));
         settle_operation(&mut app, Err("Browser restart failed: offline".to_string()));
         assert!(matches!(
             app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }, TurnBlock::Error { text: error }]
-                if text == "MCP sessions disconnected." && error.contains("offline")
+                if text == agent::mcp_config::DISCONNECTED && error.contains("offline")
         ));
         assert_only_rows(&app);
     }

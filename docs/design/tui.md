@@ -541,6 +541,10 @@ thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice
 stands for it, and `/copy` and the saved reply end before it. Errors from a command take the problem shape without keys.
+A panel operation that settles in the background (the browser restarted or
+stopped, MCP disconnected) prints its notice as soon as it settles, as a
+system row and never a shell card, even if a turn has started since, like every
+other system notice.
 
 The boot's key notices (`agent::boot_keys`) are the first notices of the session,
 above the first prompt, in the same muted `→ ` shape (nothing broke, so no
