@@ -429,10 +429,10 @@ async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_ste
         .expect("the task did not panic")
         .expect("a stop ends the run as a step");
     assert!(runs.is_running(), "going until its end is handed in");
-    let Ended::Stopped(block) = ended else {
+    let Ended::Stopped(block, epoch) = ended else {
         panic!("{ended:?}");
     };
-    runs.ended(Ended::Stopped(block.clone()), false);
+    runs.ended(Ended::Stopped(block.clone(), epoch), false);
     assert!(!runs.is_running());
     assert!(!runs.stop(), "nothing is going");
     let run = Run {
@@ -457,7 +457,7 @@ async fn a_run_nobody_stops_finishes_as_itself() {
     let ended = tokio::time::timeout(Duration::from_secs(10), run)
         .await
         .expect("a command that prints ends");
-    let Some(Ended::Finished(block)) = ended else {
+    let Some(Ended::Finished(block, epoch)) = ended else {
         panic!("{ended:?}");
     };
 
@@ -465,7 +465,7 @@ async fn a_run_nobody_stops_finishes_as_itself() {
     // answers, so the press is used up here and never reaches the turn.
     assert!(runs.is_running());
     assert!(runs.stop(), "the press is the run's");
-    let printed = runs.ended(Ended::Finished(block), true);
+    let printed = runs.ended(Ended::Finished(block, epoch), true);
     assert!(printed.is_empty(), "it waits out the turn");
     assert!(runs.is_asking(), "its card asks as normal");
     assert!(!runs.is_running());
@@ -500,18 +500,21 @@ async fn a_conversation_left_kills_a_run_going_and_ends_it_as_nothing() {
 #[test]
 fn a_stopped_run_is_printed_and_asks_nothing() {
     let mut runs = Runs::default();
-    let printed = runs.ended(Ended::Stopped(stopped("sleep 30", 900)), false);
+    let printed = runs.ended(
+        Ended::Stopped(stopped("sleep 30", 900), Epoch::default()),
+        false,
+    );
     assert_eq!(commands(&printed), ["sleep 30"]);
     assert!(!runs.is_asking());
 
-    let printed = runs.ended(Ended::Stopped(stopped("make", 400)), true);
+    let printed = runs.ended(Ended::Stopped(stopped("make", 400), Epoch::default()), true);
     assert!(printed.is_empty(), "not between the agent's steps");
     assert!(!runs.is_asking());
     assert_eq!(commands(&runs.print_saved()), ["make"]);
     assert!(runs.print_saved().is_empty(), "printed once");
     assert!(runs.take_parts(false, 10_000).parts.is_empty());
 
-    runs.ended(Ended::Stopped(stopped("make", 400)), true);
+    runs.ended(Ended::Stopped(stopped("make", 400), Epoch::default()), true);
     runs.clear();
     assert!(
         runs.print_saved().is_empty(),
@@ -523,7 +526,54 @@ fn a_stopped_run_is_printed_and_asks_nothing() {
 #[test]
 fn a_finished_run_still_asks() {
     let mut runs = Runs::default();
-    let printed = runs.ended(Ended::Finished(block("ls", ToolStatus::Done, "a")), false);
+    let printed = runs.ended(
+        Ended::Finished(block("ls", ToolStatus::Done, "a"), Epoch::default()),
+        false,
+    );
     assert_eq!(commands(&printed), ["ls"]);
     assert!(runs.is_asking());
+}
+
+/// The end of a run from a conversation left is ignored: it is not counted,
+/// printed or asked about, so it cannot lower the count of the run started
+/// since, and `esc` still stops that one.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stale_end_does_not_count_print_or_ask() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runs = Runs::default();
+    let first = runs.start("echo old".to_string(), dir.path().to_path_buf(), TIMEOUT);
+    let stale = tokio::time::timeout(Duration::from_secs(10), first)
+        .await
+        .expect("a command that prints ends")
+        .expect("it ended");
+
+    runs.clear();
+    let second = tokio::spawn(runs.start(
+        "echo $$ > shell; sleep 30".to_string(),
+        dir.path().to_path_buf(),
+        TIMEOUT,
+    ));
+    let shell = pid_in(&dir.path().join("shell")).await;
+
+    assert!(
+        runs.ended(stale, false).is_empty(),
+        "nothing lands in the new conversation"
+    );
+    assert!(!runs.is_asking());
+    assert!(runs.is_running(), "the second run is still going");
+
+    assert!(runs.stop());
+    let ended = tokio::time::timeout(Duration::from_secs(10), second)
+        .await
+        .expect("the second run was stopped")
+        .expect("no panic")
+        .expect("ended");
+    assert!(matches!(ended, Ended::Stopped(..)), "{ended:?}");
+    assert_eq!(
+        commands(&runs.ended(ended, false)),
+        ["echo $$ > shell; sleep 30"]
+    );
+    assert!(!runs.is_running());
+    gone(&[&shell]).await;
 }

@@ -28,7 +28,7 @@ impl App {
         match ended {
             // The notice of a background operation shares the run loop's
             // channel; it is no run's end, so it is not counted as one.
-            Ended::Finished(block) if !matches!(block, TurnBlock::ToolCall { .. }) => {
+            Ended::Finished(block, _) if !matches!(block, TurnBlock::ToolCall { .. }) => {
                 self.shell_run_finished(block);
             }
             ended => {

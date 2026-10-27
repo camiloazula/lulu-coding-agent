@@ -196,14 +196,21 @@ pub fn stopped(command: &str, elapsed_ms: u64) -> Block {
     }
 }
 
-/// How a `!cmd` run ended: on its own, or stopped by you.
+/// The conversation a run was started in: [`Runs::clear`] begins a new one,
+/// and the end of a run from an older one is ignored ([`Runs::ended`]), since
+/// it belongs to a conversation that is gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Epoch(u64);
+
+/// How a `!cmd` run ended, and in which conversation it was started: on its
+/// own, or stopped by you.
 #[derive(Clone, Debug)]
 pub enum Ended {
     /// It ended by itself (a success, a failure or the timeout): its output
     /// asks to be saved or skipped.
-    Finished(Block),
+    Finished(Block, Epoch),
     /// You stopped it ([`stopped`]): nothing is asked.
-    Stopped(Block),
+    Stopped(Block, Epoch),
 }
 
 /// [`run`] until `stop` fires: then the run is dropped, which kills the shell
@@ -215,18 +222,22 @@ async fn run_until(
     folder: PathBuf,
     timeout: Duration,
     stop: oneshot::Receiver<()>,
+    epoch: Epoch,
 ) -> Option<Ended> {
     let started = Instant::now();
     let ran = run(command.clone(), folder, timeout);
     tokio::select! {
         biased;
         asked = stop => asked.ok().map(|()| {
-            Ended::Stopped(stopped(
-                &command,
-                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            ))
+            Ended::Stopped(
+                stopped(
+                    &command,
+                    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                ),
+                epoch,
+            )
         }),
-        block = ran => Some(Ended::Finished(block)),
+        block = ran => Some(Ended::Finished(block, epoch)),
     }
 }
 
@@ -405,6 +416,8 @@ pub struct Runs {
     /// counts until then, not until it is done: between the two a press of
     /// `esc` is still the run's, and never the turn's.
     pending: usize,
+    /// The conversation the runs belong to.
+    epoch: Epoch,
 }
 
 /// The saved runs taken for a message being sent.
@@ -432,7 +445,7 @@ impl Runs {
         self.going.retain(|going| !going.is_closed());
         self.going.push(stop);
         self.pending += 1;
-        run_until(command, folder, timeout, stopped)
+        run_until(command, folder, timeout, stopped, self.epoch)
     }
 
     /// Whether a run is going: started, and its end not handed to
@@ -455,15 +468,21 @@ impl Runs {
     /// A run ended as `ended`: a finished one asks ([`Self::finished`]); a
     /// stopped one is printed between turns and held to be printed after the
     /// turn's rows during one, and asks nothing.
+    /// An end from a conversation left since the run started is ignored: it
+    /// is not counted, printed or asked about.
     pub fn ended(&mut self, ended: Ended, turn_running: bool) -> Print {
+        let (Ended::Finished(_, epoch) | Ended::Stopped(_, epoch)) = &ended;
+        if *epoch != self.epoch {
+            return Vec::new();
+        }
         self.pending = self.pending.saturating_sub(1);
         match ended {
-            Ended::Finished(block) => self.finished(block, turn_running),
-            Ended::Stopped(block) if turn_running => {
+            Ended::Finished(block, _) => self.finished(block, turn_running),
+            Ended::Stopped(block, _) if turn_running => {
                 self.stopped.push(block);
                 Vec::new()
             }
-            Ended::Stopped(block) => vec![block],
+            Ended::Stopped(block, _) => vec![block],
         }
     }
 
@@ -571,6 +590,7 @@ impl Runs {
         self.stopped.clear();
         self.going.clear();
         self.pending = 0;
+        self.epoch = Epoch(self.epoch.0 + 1);
     }
 }
 

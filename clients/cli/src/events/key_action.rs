@@ -6,7 +6,7 @@
 use std::io;
 use std::ops::ControlFlow;
 
-use agent::shell::Ended;
+use agent::shell::{Ended, Epoch};
 use agent::AgentOp;
 use anyhow::Result;
 use ratatui::backend::CrosstermBackend;
@@ -288,7 +288,10 @@ pub(super) async fn dispatch_panel_action(
                     .await
                     .map(|()| "Browser restarted.".to_string())
                     .map_err(|error| agent::settings_fields::browser::restart_failed(&error));
-                let _ = local_tx.send(Ended::Finished(operation_result_block(result)));
+                let _ = local_tx.send(Ended::Finished(
+                    operation_result_block(result),
+                    Epoch::default(),
+                ));
             });
             sys_msg(app, "Browser restart requested.");
         }
@@ -304,9 +307,12 @@ pub(super) async fn dispatch_panel_action(
             let browser = app.settings.capabilities.browser.clone();
             tokio::spawn(async move {
                 browser.stop().await;
-                let _ = local_tx.send(Ended::Finished(operation_result_block(Ok(
-                    agent::settings_fields::browser::STOPPED.to_string(),
-                ))));
+                let _ = local_tx.send(Ended::Finished(
+                    operation_result_block(
+                        Ok(agent::settings_fields::browser::STOPPED.to_string()),
+                    ),
+                    Epoch::default(),
+                ));
             });
             sys_msg(app, "Browser stop requested.");
         }
@@ -392,7 +398,10 @@ pub(super) async fn dispatch_panel_action(
                     .await
                     .map(|()| agent::mcp_config::DISCONNECTED.to_string())
                     .map_err(|error| agent::mcp_config::disconnect_failed(&error));
-                let _ = local_tx.send(Ended::Finished(operation_result_block(result)));
+                let _ = local_tx.send(Ended::Finished(
+                    operation_result_block(result),
+                    Epoch::default(),
+                ));
             });
             sys_msg(app, "MCP disconnect requested.");
         }

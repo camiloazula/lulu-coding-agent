@@ -375,9 +375,15 @@ impl Workspace {
         self.print(printed, cx);
     }
 
-    /// A `!cmd` run finished with `block`: [`Self::shell_ended`].
+    /// A `!cmd` run finished with `block`, as [`Self::shell_ended`] has a
+    /// finished one.
     pub fn shell_finished(&mut self, block: Block, cx: &mut Context<Self>) {
-        self.shell_ended(Ended::Finished(block), cx);
+        let printed = self
+            .transcript
+            .cards
+            .runs
+            .finished(block, self.conversation.running());
+        self.print(printed, cx);
     }
 
     /// Save the runs asking into the conversation: they go with the next

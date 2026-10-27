@@ -1265,7 +1265,8 @@ conversation, `esc` skips it. Save is the default (`app/shell.rs`,
   into the conversation`; one that waited out a turn leaves nothing behind.
 - **A conversation left**: `/clear`, `/archive` and `/resume` drop the runs
   asking or saved, with the conversation they belonged to, and kill a run
-  still going (it no longer lands in the new conversation); so does quitting.
+  still going; a run that ended just before, its end not yet shown, is dropped
+  too and never lands in the new conversation. Quitting does the same.
 - **Not shed**: saved output is part of a user message, so the shedding of
   old tool output does not reach it; the budget cut is its bound.
 - **TUI only**: ACP editors run commands in their own terminal, and

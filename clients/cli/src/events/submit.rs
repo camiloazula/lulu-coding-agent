@@ -220,8 +220,8 @@ mod tests {
     /// The block a run that finished ended as.
     fn finished(ended: Ended) -> TurnBlock {
         match ended {
-            Ended::Finished(block) => block,
-            Ended::Stopped(block) => panic!("stopped: {block:?}"),
+            Ended::Finished(block, _) => block,
+            Ended::Stopped(block, _) => panic!("stopped: {block:?}"),
         }
     }
 
@@ -987,7 +987,7 @@ mod tests {
                 .await
                 .expect("a stopped run ends")
                 .expect("the channel is open");
-            assert!(matches!(ended, Ended::Stopped(_)), "{ended:?}");
+            assert!(matches!(ended, Ended::Stopped(..)), "{ended:?}");
             app.shell_run_ended(ended);
             assert!(!app.shell.is_running());
             assert!(!app.shell.is_asking(), "a stopped run asks nothing");
