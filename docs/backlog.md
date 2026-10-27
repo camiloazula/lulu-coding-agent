@@ -491,17 +491,6 @@ leftovers are in the sections named for them: #203, #206, #207, #208):
   Completions stream broken mid-reply adds the estimated input to the turn's
   usage once, and the re-send's own is counted as before.
 
-## Left by the thinking setting (#203)
-
-- **No way to omit the effort hint on an engine with no recorded off switch.**
-  Before, the pseudo level `off` sent no `reasoning_effort` /
-  `output_config.effort` on any engine; D5 removed it and `thinking off` is
-  refused where the profile records no off switch, so an endpoint that rejects
-  the hint (a non-reasoning model, an older Claude, a strict local server) has
-  no in-app remedy but the person's own `extra_body` cannot remove it either.
-  Revisit when the engine checks of epic #230 fill the profiles (an engine
-  with a measured toggle gets the switch) or if a report shows it hurting.
-
 ## Left by announcing a detected engine (#325)
 
 - **The startup reading's gauge report carries session `""`.** A TUI `--resume`
