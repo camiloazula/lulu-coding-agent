@@ -27,10 +27,6 @@ on their own.
   but the bundle's io root is the process's, so a `bash pwd` of the model and
   the user's `!pwd` differ when the two folders do. *From:* the `!cmd` folder
   fix. *Done when:* the io root follows the thread's folder.
-- **`lulu acp` keeps its own copy of the `!cmd` run** (`terminal.rs`) beside
-  `agent::shell::run`, with texts of its own (`Command exited with status 7…`)
-  and its own timeout constant. *From:* the `!cmd` folder fix. *Done when:*
-  the local run is `agent::shell::run` and the ACP texts follow its steps.
 
 ### `/model` and the settings sheets
 

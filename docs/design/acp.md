@@ -94,9 +94,24 @@ ACP never saw keeps its title and carries the summary.
 
 `!cmd` runs the user's own command (`terminal.rs`) in the folder the editor
 opened that thread in: in the editor's terminal when it offers one, else
-locally, reported as a tool call titled `$ <command>` with its whole output.
-The server's own tools still work in the folder it was started in, so the two
-differ when the editor opens a thread elsewhere (`backlog.md`).
+(or when that terminal fails before it shows) as `agent::shell::run`, the
+run the TUI and the app make, with no copy of it here. The fallback is a
+tool call titled `Run <command>` that starts `in_progress` and ends with the
+step's own update (`step::settled`, the same words as any step, with the
+`!cmd` rows of `present::output`): the title carries the time (`Run false ·
+5ms`), the status is `completed` for exit 0 and `failed` for anything else,
+and the one text is what the command printed, `exit 0` when it printed
+nothing, `exit 7` or `exit 7: <output>` for a non-zero exit, `command timed
+out after 120s` for a timeout, and `The folder of this session is gone
+(<folder>); the command was not run.` for a missing folder, which runs
+nothing anywhere else. The timeout is `agent::shell::TIMEOUT`, 2 minutes,
+the one the TUI and the app use; ACP's own constant had the same value and
+is gone, and the wait on the editor's terminal uses it too. A thread the
+server has no record of runs in the folder the server runs in, as the
+editor's terminal does, and that folder goes to `agent::shell::run`, so a
+folder the server lost reads as gone like any other. The server's own tools
+still work in the folder it was started in, so the two differ when the
+editor opens a thread elsewhere (`backlog.md`).
 
 ## §9.7 Edit and diff
 

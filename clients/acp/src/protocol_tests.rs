@@ -1440,15 +1440,18 @@ async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
         .updates
         .iter()
         .filter_map(|update| match update {
-            SessionUpdate::ToolCall(call) => {
-                call.content.iter().find_map(|content| match content {
+            SessionUpdate::ToolCallUpdate(update) => update
+                .fields
+                .content
+                .iter()
+                .flatten()
+                .find_map(|content| match content {
                     ToolCallContent::Content(content) => match &content.content {
                         ContentBlock::Text(text) => Some(text.text.trim_end().to_string()),
                         _ => None,
                     },
                     _ => None,
-                })
-            }
+                }),
             _ => None,
         })
         .collect();
