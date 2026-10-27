@@ -1563,27 +1563,37 @@ async fn a_bang_command_is_one_call_that_starts_and_ends_on_either_path() {
     }
 }
 
-/// Type `!cmd` into a thread of a client with or without a terminal, and send
-/// `session/cancel` once `running` says the command runs. Gives how the prompt
-/// ended, within a budget a hung prompt does not outlast.
-async fn bang_then_cancel(
-    cx: &ConnectionTo<Agent>,
-    terminal: bool,
-    folder: &Path,
-    cmd: String,
-    running: impl Fn() -> bool,
-) -> Result<StopReason> {
+/// Initialize the editor, with or without a terminal, and open a thread in
+/// `folder`.
+async fn open_thread(cx: &ConnectionTo<Agent>, terminal: bool, folder: &Path) -> Result<SessionId> {
     cx.send_request(
         InitializeRequest::new(ProtocolVersion::LATEST)
             .client_capabilities(ClientCapabilities::new().terminal(terminal)),
     )
     .block_task()
     .await?;
-    let session = cx
+    new_thread(cx, folder).await
+}
+
+/// Open another thread in `folder`.
+async fn new_thread(cx: &ConnectionTo<Agent>, folder: &Path) -> Result<SessionId> {
+    Ok(cx
         .send_request(NewSessionRequest::new(folder.to_path_buf()))
         .block_task()
         .await?
-        .session_id;
+        .session_id)
+}
+
+/// Type `!cmd` into thread `session`, and send `session/cancel` for thread
+/// `cancels` once `running` says the command runs. Gives how the prompt
+/// ended, within a budget a hung prompt does not outlast.
+async fn bang_then_cancel(
+    cx: &ConnectionTo<Agent>,
+    session: &SessionId,
+    cancels: &SessionId,
+    cmd: String,
+    running: impl Fn() -> bool,
+) -> Result<StopReason> {
     let prompt = cx
         .send_request(PromptRequest::new(
             session.clone(),
@@ -1594,13 +1604,13 @@ async fn bang_then_cancel(
         while !running() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        cx.send_notification(CancelNotification::new(session))
+        cx.send_notification(CancelNotification::new(cancels.clone()))
     };
     let (response, sent) =
         tokio::join!(tokio::time::timeout(Duration::from_secs(5), prompt), cancel);
     sent?;
     Ok(response
-        .expect("a cancel ends the `!cmd` before the 2 minutes of its timeout")?
+        .expect("the prompt ends well before the 2 minutes of a `!cmd`'s timeout")?
         .stop_reason)
 }
 
@@ -1613,38 +1623,48 @@ fn process_runs(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// A `session/cancel` while the fallback runs a `!cmd` kills the child, ends
-/// the call `failed` with the SDK's words for a stopped step, and ends the
-/// prompt `cancelled`, long before the 2 minutes of the command's timeout.
+/// Wait for `pid` to be gone, which a kill needs a moment for.
+async fn gone_soon(pid: &str) -> bool {
+    for _ in 0..100 {
+        if !process_runs(pid) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+/// A `session/cancel` while the fallback runs a `!cmd` kills the shell and what
+/// it started (the command is no `exec`: its `sleep` is a grandchild), ends the
+/// call `failed` with the SDK's words for a stopped step, and ends the prompt
+/// `cancelled`, long before the 2 minutes of the command's timeout.
 #[tokio::test]
 async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
     let started = std::time::Instant::now();
-    let ((stop, pid), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let pidfile = harness.dir.0.join("pid");
-        let cmd = format!("!echo $$ > {}; exec sleep 30", pidfile.display());
-        let stop = bang_then_cancel(&cx, false, &harness.dir.0, cmd, || {
-            std::fs::read_to_string(&pidfile).is_ok_and(|pid| pid.ends_with('\n'))
+    let ((stop, pids), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let (shell, child) = (harness.dir.0.join("shell"), harness.dir.0.join("child"));
+        let cmd = format!(
+            "!echo $$ > {}; sleep 30 & echo $! > {}; wait",
+            shell.display(),
+            child.display()
+        );
+        let thread = open_thread(&cx, false, &harness.dir.0).await?;
+        let stop = bang_then_cancel(&cx, &thread, &thread, cmd, || {
+            std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'))
         })
         .await?;
-        let pid = std::fs::read_to_string(&pidfile)
-            .unwrap()
-            .trim()
-            .to_string();
-        Ok((stop, pid))
+        let pid = |file: &Path| std::fs::read_to_string(file).unwrap().trim().to_string();
+        Ok((stop, [pid(&shell), pid(&child)]))
     })
     .await;
     assert_eq!(stop, StopReason::Cancelled);
     assert!(started.elapsed() < Duration::from_secs(10));
-    // The kill is the drop of the run: give the process its moment to go.
-    let mut gone = false;
-    for _ in 0..100 {
-        gone = !process_runs(&pid);
-        if gone {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    for pid in &pids {
+        assert!(
+            gone_soon(pid).await,
+            "{pid} is killed, the shell and its grandchild alike"
+        );
     }
-    assert!(gone, "the child {pid} is killed");
     let client = harness.client.lock().unwrap();
     let calls = bang_calls(&client.updates);
     let kinds: Vec<&str> = calls.iter().map(|(kind, ..)| *kind).collect();
@@ -1700,7 +1720,8 @@ async fn a_cancel_stops_a_bang_command_the_editors_terminal_runs() {
                 client.terminal.create_delay = create_delay;
             }
             let client = harness.client.clone();
-            let stop = bang_then_cancel(&cx, true, &harness.dir.0, "!sleep 30".into(), || {
+            let thread = open_thread(&cx, true, &harness.dir.0).await?;
+            let stop = bang_then_cancel(&cx, &thread, &thread, "!sleep 30".into(), || {
                 client.lock().unwrap().asked(started)
             })
             .await?;
@@ -1727,6 +1748,45 @@ async fn a_cancel_stops_a_bang_command_the_editors_terminal_runs() {
         let ended = calls[1].2.as_deref().unwrap_or_default();
         assert!(ended.starts_with("Run sleep 30 · "), "{ended}");
     }
+}
+
+/// A `session/cancel` names a thread: with `!cmd` running in thread A, a cancel
+/// for thread B leaves it running to its end, and a cancel for A stops it.
+#[tokio::test]
+async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
+    let ((first, second), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let started = harness.dir.0.join("started");
+        let ready = || std::fs::read_to_string(&started).is_ok_and(|text| text.ends_with('\n'));
+        let (a, b) = (TempDir::new(), TempDir::new());
+        let thread_a = open_thread(&cx, false, &a.0).await?;
+        let thread_b = new_thread(&cx, &b.0).await?;
+        let cmd = format!("!echo up > {}; sleep 1; echo finished", started.display());
+        // B's cancel arrives while A's command runs.
+        let first = bang_then_cancel(&cx, &thread_a, &thread_b, cmd, ready).await?;
+        std::fs::remove_file(&started).unwrap();
+        let cmd = format!("!echo up > {}; exec sleep 30", started.display());
+        let second = bang_then_cancel(&cx, &thread_a, &thread_a, cmd, ready).await?;
+        Ok((first, second))
+    })
+    .await;
+    assert_eq!(first, StopReason::EndTurn);
+    assert_eq!(second, StopReason::Cancelled);
+    let client = harness.client.lock().unwrap();
+    let calls = bang_calls(&client.updates);
+    let ids: Vec<&String> = calls
+        .iter()
+        .filter(|(kind, ..)| *kind == "call")
+        .map(|(_, id, _)| id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        call_statuses(&client.updates, ids[0]),
+        ["in_progress", "completed"]
+    );
+    assert_eq!(
+        call_statuses(&client.updates, ids[1]),
+        ["in_progress", "failed"]
+    );
 }
 
 /// A `!cmd` runs in the folder of its own thread: with two threads open, the

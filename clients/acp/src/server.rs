@@ -349,8 +349,8 @@ pub(crate) async fn serve_on(
             on_receive_request!(),
         )
         .on_receive_notification(
-            async move |_notif: CancelNotification, _cx: ConnectionTo<Client>| {
-                s_cancel.cancel_prompt().await;
+            async move |notif: CancelNotification, _cx: ConnectionTo<Client>| {
+                s_cancel.cancel_prompt(&notif.session_id).await;
                 Ok(())
             },
             on_receive_notification!(),

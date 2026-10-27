@@ -103,9 +103,10 @@ pub fn local_tool_block(
 
 /// Run `command` with `sh -c` in `folder`, the folder the session works in,
 /// and give the step it ended as. A folder that is gone ends as a failed step
-/// that says so: the command is not run somewhere else instead. The child is
-/// killed when this future is dropped or `timeout` passes, so a cancelled
-/// run or a runaway one never outlives the caller. Its output is read with a
+/// that says so: the command is not run somewhere else instead. The shell and
+/// everything it started (its process group) are killed when this future is
+/// dropped or `timeout` passes, so a cancelled run or a runaway one never
+/// outlives the caller, `sleep 30; echo done` included. Its output is read with a
 /// cap (the reader the `bash` tool uses): a `!yes` or an uncapped build log
 /// must not grow memory for two minutes.
 pub async fn run(command: String, folder: PathBuf, timeout: Duration) -> Block {

@@ -1928,12 +1928,14 @@ async fn a_cancel_stops_an_aside_in_flight() {
         test_memory(),
         Arc::new(agent::Registry::new()),
     );
+    let thread = SessionId::new("thread-a");
+    let _running = state.mark_running(&thread);
     let asking = Arc::clone(&state);
     let aside = tokio::spawn(async move { asking.aside_command("", "why?").await });
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!aside.is_finished(), "the provider never answers");
 
-    state.cancel_prompt().await;
+    state.cancel_prompt(&thread).await;
     let answer = tokio::time::timeout(Duration::from_secs(2), aside)
         .await
         .expect("the cancel stops the aside")
@@ -1961,8 +1963,10 @@ async fn a_cancel_before_a_run_waits_still_stops_it() {
     );
     let folder = std::env::temp_dir().join(format!("lulu-acp-cancel-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
+    let thread = SessionId::new("thread-a");
+    let _running = state.mark_running(&thread);
     let mut watch = state.cancel_watch();
-    state.cancel_prompt().await;
+    state.cancel_prompt(&thread).await;
     let (fields, stop) = tokio::time::timeout(
         Duration::from_secs(5),
         terminal::settle_local_shell(

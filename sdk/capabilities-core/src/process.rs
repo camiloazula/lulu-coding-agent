@@ -2,8 +2,80 @@
 //! `bash` tool and the `!cmd` bang shells). A wall-clock timeout alone does
 //! not bound memory: a fast, verbose command (`yes`, an uncapped build log)
 //! can produce gigabytes inside the timeout window.
+//!
+//! The shell runners also share what a stopped run must leave behind: nothing.
+//! A shell starts other programs, so killing it alone leaves them running;
+//! the child goes in a process group of its own ([`own_process_group`]) and
+//! the whole group is killed ([`terminate_and_reap`], or by dropping the run
+//! in [`output_capped`]).
+
+use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
+
+/// How long to wait for a killed child to be reaped before leaving it to
+/// `kill_on_drop`.
+const PROCESS_REAP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Put `command`'s child in a process group of its own, so a kill can signal
+/// the entire tree it starts, backgrounded children included, not just the
+/// shell. Unix only: elsewhere there is no process-group kill, so a stopped
+/// run only `kill_on_drop`s the shell itself, and its background children
+/// survive; no Windows Job Object equivalent is implemented, a known gap.
+pub fn own_process_group(command: &mut tokio::process::Command) {
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(not(unix))]
+    let _ = command;
+}
+
+/// The id of the process group `child` leads, once [`own_process_group`] put
+/// it in one of its own (a process leads the group named by its own id).
+#[must_use]
+pub fn process_group_id(child: &tokio::process::Child) -> Option<i32> {
+    child.id().and_then(|id| i32::try_from(id).ok())
+}
+
+/// Send `SIGKILL` to every process of the group `process_group_id`.
+fn kill_process_group(process_group_id: i32) {
+    #[cfg(unix)]
+    let _ = nix::sys::signal::killpg(
+        nix::unistd::Pid::from_raw(process_group_id),
+        nix::sys::signal::Signal::SIGKILL,
+    );
+    #[cfg(not(unix))]
+    let _ = process_group_id;
+}
+
+/// Kill `child`'s whole process group, then the child itself, and reap it.
+pub async fn terminate_and_reap(child: &mut tokio::process::Child, process_group_id: Option<i32>) {
+    if let Some(process_group_id) = process_group_id {
+        kill_process_group(process_group_id);
+    }
+    // The group signal handles descendants; this is the direct-child fallback
+    // and explicit reap. `kill_on_drop` remains a final guard if reaping itself
+    // cannot complete within the cleanup bound.
+    let _ = child.start_kill();
+    let _ = tokio::time::timeout(PROCESS_REAP_TIMEOUT, child.wait()).await;
+}
+
+/// Kills a process group when dropped, unless disarmed: a run that is dropped
+/// (a cancel, a timeout) must not leave what its shell started behind.
+struct KillGroupOnDrop(Option<i32>);
+
+impl KillGroupOnDrop {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for KillGroupOnDrop {
+    fn drop(&mut self) {
+        if let Some(process_group_id) = self.0 {
+            kill_process_group(process_group_id);
+        }
+    }
+}
 
 /// Per-stream cap on captured stdout/stderr bytes. Generous: the
 /// model-facing result is truncated far below this anyway, so this is a
@@ -47,6 +119,11 @@ pub async fn read_capped_each(
 /// counterpart of `Command::output`, which buffers both streams without
 /// limit. Both pipes are drained while waiting so a child blocked on a full
 /// pipe cannot deadlock the wait.
+///
+/// The child leads a process group of its own ([`own_process_group`]), and
+/// dropping this future before the run ends, as a cancel or a timeout does,
+/// kills the whole group, not just the child: a `sleep 30; echo done` leaves
+/// no `sleep` behind.
 pub async fn output_capped(
     command: &mut tokio::process::Command,
 ) -> std::io::Result<std::process::Output> {
@@ -54,7 +131,9 @@ pub async fn output_capped(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    own_process_group(command);
     let mut child = command.spawn()?;
+    let mut group = KillGroupOnDrop(process_group_id(&child));
     // `take()` cannot be `None`: stdout/stderr were both just set to
     // `piped()`, and tokio populates the matching `Child` field for every
     // successful spawn with that Stdio kind.
@@ -78,6 +157,9 @@ pub async fn output_capped(
         )
     })
     .await;
+    // The run ended on its own: what the shell left running in the
+    // background after it exited is not this run's to kill.
+    group.disarm();
     Ok(std::process::Output {
         status: status?,
         stdout,
@@ -123,7 +205,7 @@ mod tests {
         ));
         command.kill_on_drop(true);
         let output = tokio::time::timeout(
-            std::time::Duration::from_secs(30),
+            Duration::from_secs(30),
             output_capped(&mut command),
         )
         .await
@@ -132,5 +214,43 @@ mod tests {
         assert_eq!(output.stdout.len(), MAX_STREAM_BYTES);
         assert_eq!(output.stderr, b"err\n");
         assert_eq!(output.status.code(), Some(3));
+    }
+
+    /// Dropping a run (a timeout, a cancel) kills what the shell started, not
+    /// only the shell: the `sleep` it backgrounded is gone.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn output_capped_dropped_kills_the_whole_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let mut command = tokio::process::Command::new("sh");
+        command
+            .arg("-c")
+            .arg(format!("sleep 30 & echo $! > {}; wait", pidfile.display()))
+            .kill_on_drop(true);
+        let timed_out = tokio::time::timeout(
+            Duration::from_millis(500),
+            output_capped(&mut command),
+        )
+        .await;
+        assert!(timed_out.is_err(), "the run is cut short");
+        let pid = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .to_string();
+        let runs = |pid: &str| {
+            std::process::Command::new("kill")
+                .args(["-0", pid])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        };
+        for _ in 0..100 {
+            if !runs(&pid) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the grandchild {pid} outlived the dropped run");
     }
 }

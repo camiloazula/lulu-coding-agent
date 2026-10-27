@@ -18,23 +18,57 @@ use super::{
     StdMutex, StopReason, ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
 
+/// The thread whose prompt runs, as [`AcpState::mark_running`] recorded it;
+/// forgotten when this drops.
+pub(super) struct Running<'a>(&'a StdMutex<Option<SessionId>>);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut running) = self.0.lock() {
+            *running = None;
+        }
+    }
+}
+
 impl AcpState {
-    /// `session/cancel`: stop the turn in flight (the session agent's
-    /// `Cancel`), an `/aside` waiting on its side agent and a running `!cmd`.
-    pub(super) async fn cancel_prompt(&self) {
-        self.cancel_signal.notify_waiters();
+    /// `session/cancel` for thread `sid`: stop the turn in flight (the session
+    /// agent's `Cancel`), an `/aside` waiting on its side agent and a running
+    /// `!cmd`, when it is `sid`'s prompt that runs. A cancel for another
+    /// thread, or one with no prompt running, stops nothing: the agent's
+    /// `Cancel` and the signal reach whatever runs, whichever thread it is.
+    ///
+    /// The agent's `Cancel` goes first (an idle one is a no-op), so a `!cmd`
+    /// the signal then ends cannot release the prompt lock and let the next
+    /// prompt's `Chat` reach the agent ahead of the `Cancel`.
+    pub(super) async fn cancel_prompt(&self, sid: &SessionId) {
+        if self
+            .running
+            .lock()
+            .ok()
+            .is_none_or(|running| running.as_ref() != Some(sid))
+        {
+            return;
+        }
         let _ = self.op_tx.send(AgentOp::Cancel).await;
+        self.cancel_signal.notify_waiters();
     }
 
-    /// Start watching for `session/cancel`: ready once one arrives. The watch
-    /// is registered here, before the caller awaits anything, so a cancel
-    /// that lands between this call and the caller's first poll still ends
-    /// it: `notify_waiters` wakes only the waiters already registered, and an
-    /// unregistered `Notified` would miss it.
+    /// Record `sid` as the thread whose prompt runs now, until the guard
+    /// drops. Taken right after the prompt lock, so it is released before the
+    /// lock is, on every way out of the prompt.
+    pub(super) fn mark_running(&self, sid: &SessionId) -> Running<'_> {
+        if let Ok(mut running) = self.running.lock() {
+            *running = Some(sid.clone());
+        }
+        Running(&self.running)
+    }
+
+    /// Start watching for `session/cancel`: ready once one arrives after this
+    /// call. A `Notified` receives `notify_waiters` from the moment it is
+    /// created, polled or not, so a cancel between this call and the first
+    /// poll is not lost; the watch is taken before anything is awaited.
     pub(super) fn cancel_watch(&self) -> Pin<Box<Notified<'_>>> {
-        let mut watch = Box::pin(self.cancel_signal.notified());
-        watch.as_mut().enable();
-        watch
+        Box::pin(self.cancel_signal.notified())
     }
 
     pub(super) fn agent_gone() -> Error {
@@ -52,6 +86,7 @@ impl AcpState {
     ) -> Result<StopReason> {
         let _prompt = self.prompt.lock().await;
         let sid = req.session_id.clone();
+        let _running = self.mark_running(&sid);
         // The boot's one-time notices come before the first reply, once.
         for notice in self.take_startup_notices() {
             self.chunk(

@@ -1203,7 +1203,9 @@ printed into scrollback, so it leaves nothing behind when it closes.
 `!cmd` runs your own shell command (`events/submit.rs`) in the session's
 folder, where its `bash` starts (`agent::shell::run` takes it, so a frontend
 with several sessions never runs it in the folder its process happens to have
-been started in). Each run
+been started in). The run is its own process group, killed whole at the
+2-minute timeout: what the shell started (`sleep 30; echo done`, a dev server)
+goes with it, as with the `bash` tool. Each run
 ends with a choice, made with its output in front of you: `enter` saves it into the
 conversation, `esc` skips it. Save is the default (`app/shell.rs`,
 `tui/shell.rs`).

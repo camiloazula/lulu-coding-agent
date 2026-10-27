@@ -1264,7 +1264,9 @@ card, and how they differ from the first design:
   session's `bash` starts). A window has one folder for each workspace, so the
   same `!pwd` prints two folders, and never the one the app was started in,
   which is `/` when the Finder starts it. A session whose folder is gone ends
-  the run as a failed step that says so and runs nothing. Its
+  the run as a failed step that says so and runs nothing. The run is its own
+  process group, killed whole at the 2-minute timeout, what the shell started
+  with it. Its
   card sits above the queue with the run's row, its size and `open in the
   pane` (a link to the pane once the run's row is in the conversation), the tail of the output (the
   last rows after `… N more lines`), Save into the conversation (primary) and
