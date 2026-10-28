@@ -94,8 +94,9 @@ ACP never saw keeps its title and carries the summary.
 
 `!cmd` runs the user's own command (`terminal.rs`) in the folder the editor
 opened that thread in: in the editor's terminal when it offers one, else
-(or when that terminal fails before it shows) as `agent::shell::run`, the
-run the TUI and the app make, with no copy of it here. Either way the
+(or when that terminal fails before it shows) as a run in `agent::shell::Runs`
+(`agent::shell::run` inside), the one the TUI and the app make, with no copy of it
+here. Either way the
 call is titled `Run <command>` (`agent::shell::local_run_label`) and starts
 `in_progress`; the editor's terminal path ends it with its status and the
 title with the time (`Run false · 5ms`). The fallback ends with the
@@ -118,26 +119,73 @@ editor opens a thread elsewhere (`backlog.md`).
 
 A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
 not reach (a `!cmd` is not the agent's turn). The cancel names a thread, and
-it stops only that thread's prompts: the thread whose prompt holds the prompt
-lock is recorded while it runs, and a cancel for another thread, or with
-nothing running, does nothing to it, to a turn, an `/aside` or a `!cmd` alike
-(a prompt still waiting for the lock is the next paragraph's). The agent's `Cancel` goes out before the `!cmd` is woken, so
-the next prompt cannot reach the agent ahead of it. Each `!cmd` path takes a
-watch on the cancel (`cancel_watch`, the one `/aside` waits on) before it
-awaits anything; a `Notified` receives a cancel from the moment it is
-created, so one that lands while the editor is still creating the terminal,
-or before the wait begins, is not lost. The path races its run against the
-watch. On the fallback the cancel drops the `agent::shell::run` future,
-which kills the shell and what it started: the run is its own process group
-(`capabilities_core::process`, the one the `bash` tool uses), so a
-`sleep 30; echo done` leaves no `sleep` behind, and the 2-minute timeout
-kills the group alike, in the TUI and the app too. On the editor's terminal
-it sends `terminal/kill` and then releases the terminal; the terminal keeps
-what it printed. Either way the call ends `failed` with the step a stopped
-turn leaves behind (`agent::shell::stopped`: `present::STEP_STOPPED`, `└
-Stopped before it finished`, titled with the time it ran), and the prompt
-ends `StopReason::Cancelled`. The TUI's and the app's `!cmd` have no stop yet
-(`backlog.md`).
+it stops only that thread's prompts: the prompt that holds the prompt lock is
+recorded while it runs, with its thread, and a cancel for another thread, or
+with nothing running, does nothing to it, to a turn, an `/aside` or a `!cmd`
+alike (a prompt still waiting for the lock is the next paragraphs'). The
+fallback is a run in `agent::shell::Runs`, the record the TUI and the app stop
+their `!cmd` through: `Runs::start` begins it, `Runs::stop` is what the cancel
+does to it, and `Runs::ended` takes how it ended, so the stop, the stopped
+step's words and the time on it are built once, in the SDK, and ACP has no race
+of its own around `agent::shell::run`. There is one `Runs` for the server, not
+one for each thread: the prompt lock lets one prompt run at a time, so at most
+one command is going, and a cancel reaches it only through the thread of the
+prompt that runs. A map of records would only repeat that; a record also keeps
+a card of runs asking to be saved or skipped and an epoch for a conversation
+left, neither of which ACP has (it has no card, and a `!cmd` is never saved into
+the conversation), so each end is skipped as the card's Skip does and nothing
+stays in the record. The editor's terminal path is the editor's: it runs the
+command, so it races its wait against the cancel's signal (`cancel_watch`, the
+one `/aside` waits on) and sends `terminal/kill`. On the fallback the stop
+drops the `agent::shell::run` future, which kills the shell and what it
+started: the run is its own process group (`capabilities_core::process`, the
+one the `bash` tool uses), so a `sleep 30; echo done` leaves no `sleep` behind,
+and the 2-minute timeout kills the group alike, in the TUI and the app too. On
+the editor's terminal the kill is followed by the release of the terminal; the
+terminal keeps what it printed. Either way the call ends `failed` with the step
+a stopped turn leaves behind (`agent::shell::stopped`: `present::STEP_STOPPED`,
+`└ Stopped before it finished`, titled with the time it ran), and the prompt
+ends `StopReason::Cancelled`.
+
+A cancel that finds the prompt running before its first step is not missed. A
+prompt that has taken the lock still has work to start: the `Chat` (or
+`Retry`) to send, the `!cmd` to start, the watch an `/aside` or the editor's
+terminal waits on to take, the agent's slash op to send. Each of these is a
+first step taken through the running prompt (`Running::begin_step`), under the
+mutex that records it. A
+cancel for the prompt's thread, under that same mutex, marks the running
+prompt and then sends the agent's `Cancel`, stops the run in the record and
+wakes the signal. So a cancel is either before a first step, which reads the
+mark and ends the prompt `Cancelled` without taking it (no `Chat` sent, no
+command run, no call shown, no model asked), or after it, and then the first
+step has left what the cancel reaches: the `Chat` is on the agent's queue
+ahead of the `Cancel`, the run is in the record, the watch exists before the
+signal. The agent's queue has a place for each of the two reserved first
+(`mpsc::Sender::reserve`, waited for outside the mutex) and sent under it, so
+the order of the two on the queue is the order of the steps; and the `Cancel`
+goes before the stop of a `!cmd`, so the next prompt, which the stopped
+command lets in, cannot reach the agent ahead of the `Cancel`. The cancel
+names the prompt it found by its place in the queue, so a prompt of the thread
+that was sent after the cancel and runs by the time it has room is not marked.
+Which work has a first step is named, not implied. A cancel stops, and a
+cancel before it prevents: a `Chat` or a `Retry` (a `/retry`, a skill command's
+turn, a command whose reply is a chat), a `!cmd` (the fallback's run, the
+editor's terminal's wait), an `/aside`, and the commands the agent runs
+through its slash seam (`AgentOp::Slash`: `/compact`, `/clear`, `/skills` and
+the rest the agent lists), whose op is sent as a first step, so a `/compact`
+or a `/clear` cancelled in the gap neither compacts nor clears; a cancel that
+comes after the op was sent reaches a running compaction through the agent's
+`Cancel`. A cancel does not stop, and does not prevent, the commands ACP
+answers itself and that finish in a moment: the ones that only read (`/keys`,
+`/settings`, `/browser`, `/capabilities`, `/copy`, `/exit`, `/logger`, `/mcp`,
+`/provider`, `/telemetry`, `/websearch`) and the ones that set or change
+something (`/mode`, `/effort`, `/thinking`, `/title`, `/profile`, `/model`,
+and `/archive` and `/resume`, which archive, load or delete a saved session
+and, for a delete, ask first). The editor's terminal that fails before it
+shows falls back to the shell record; the fallback's start is a first step too,
+so a cancel that came in while the terminal was being created, followed by a
+terminal error, ends the prompt `Cancelled` with no call shown, where the
+fallback once showed a stopped call.
 
 Prompts are serialized on the prompt lock, so a prompt can wait behind another
 thread's, and a `session/cancel` for its thread cancels it there. A prompt
@@ -156,7 +204,8 @@ never neither; the prompt ends `Cancelled` there before anything runs. A
 poisoned record is used as it is, never read as "nothing queued".
 A cancelled prompt does nothing at all: no notice chunk, no model call, no
 `!cmd`, no slash command. It does not take the boot's startup notices either,
-which the next prompt to run shows, once.
+which the next prompt to run shows, once. (A prompt cancelled after it started
+has already shown them, which is once.)
 
 ## §9.7 Edit and diff
 

@@ -13,12 +13,14 @@ use super::super::{
     ToolKind,
 };
 use crate::settings::{EffortRefusal, ThinkingRefusal};
+use crate::turn::Running;
 
 impl AcpState {
     /// Execute an advertised slash command headlessly (via `AgentOp::Slash`)
     /// and stream its text back as agent output. Ends the turn.
     pub(crate) async fn run_command(
         &self,
+        running: &Running,
         sid: &SessionId,
         cx: &ConnectionTo<Client>,
         verb: String,
@@ -35,7 +37,7 @@ impl AcpState {
             }
             Some(Builtin::Aside) => {
                 // A `session/cancel` drops the aside: no text, `Cancelled`.
-                let Some(text) = self.aside_command(&conversation, &arg).await else {
+                let Some(text) = self.aside_command(running, &conversation, &arg).await else {
                     return Ok(StopReason::Cancelled);
                 };
                 self.emit_agent_text(cx, sid, text)?;
@@ -61,6 +63,7 @@ impl AcpState {
                 // A turn like any other, over the thread's last question.
                 return self
                     .run_agent_turn(
+                        running,
                         sid,
                         cx,
                         AgentOp::Retry {
@@ -163,18 +166,20 @@ impl AcpState {
             None => None,
         };
         let (tx, rx) = oneshot::channel();
-        if self
-            .op_tx
-            .send(AgentOp::Slash {
-                session_id: conversation.clone(),
-                verb: verb.clone(),
-                arg: arg.clone(),
-                reply: tx,
-            })
-            .await
-            .is_err()
-        {
+        // The room on the agent's queue first, then the op as the first step
+        // (see `run_agent_turn`): a cancel that came in before it ends the
+        // prompt here, before a compaction runs or a conversation is cleared.
+        let Ok(room) = self.op_tx.reserve().await else {
             return self.agent_gone_turn(cx, sid);
+        };
+        let slash = AgentOp::Slash {
+            session_id: conversation.clone(),
+            verb: verb.clone(),
+            arg: arg.clone(),
+            reply: tx,
+        };
+        if running.begin_step(|_| room.send(slash)).is_none() {
+            return Ok(StopReason::Cancelled);
         }
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
@@ -200,7 +205,10 @@ impl AcpState {
                 self.emit_agent_text(cx, sid, text)?;
                 Ok(StopReason::EndTurn)
             }
-            SlashOutcome::Chat(text) => self.run_agent_chat(sid, cx, text, Vec::new()).await,
+            SlashOutcome::Chat(text) => {
+                self.run_agent_chat(running, sid, cx, text, Vec::new())
+                    .await
+            }
             SlashOutcome::Unhandled => {
                 self.emit_agent_text(
                     cx,
@@ -308,12 +316,17 @@ impl AcpState {
     /// and records nothing. `None` when the editor cancelled the prompt
     /// first (`session/cancel`): the answer is dropped, as the TUI's `esc`
     /// drops the card.
-    pub(crate) async fn aside_command(&self, conversation: &str, question: &str) -> Option<String> {
+    pub(crate) async fn aside_command(
+        &self,
+        running: &Running,
+        conversation: &str,
+        question: &str,
+    ) -> Option<String> {
         let question = question.trim();
         if question.is_empty() {
             return Some(command_failure(present::ASIDE_NEEDS_QUESTION));
         }
-        let mut cancelled = self.cancel_watch();
+        let mut cancelled = running.begin_step(|_| self.cancel_watch())?;
         let side = agent::aside::builder(&self.current_config(), capability_sanitizer::register());
         let ask = agent::aside::ask(
             side,
