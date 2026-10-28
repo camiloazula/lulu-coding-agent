@@ -90,20 +90,12 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 
 /// `run_until_parked` with what the stand-in agent's runtime sent the window
 /// delivered on this thread (`lulu_app::bridge::settle`).
-#[allow(
-    clippy::disallowed_methods,
-    reason = "the one call, with the runtime's wakes delivered"
-)]
 fn settle(cx: &TestAppContext) {
     lulu_app::bridge::settle(|| cx.run_until_parked());
 }
 
 #[gpui::test]
 fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut TestAppContext) {
-    // The agent answers from threads of its own: an op sent wakes the window
-    // from the bridge's thread, which the test scheduler takes for a race
-    // when it has not been told.
-    cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     let bridge = Bridge::new().unwrap();
     let (link, heard) = stand_in(&bridge, dir.path());

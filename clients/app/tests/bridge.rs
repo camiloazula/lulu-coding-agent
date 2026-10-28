@@ -22,10 +22,6 @@ use gpui::TestAppContext;
 use lulu_app::bridge::{self, Bridge};
 
 /// `run_until_parked` with what the runtime sent delivered.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "the one call, with the runtime's wakes delivered"
-)]
 fn settle(cx: &TestAppContext) {
     bridge::settle(|| cx.run_until_parked());
 }

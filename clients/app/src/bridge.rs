@@ -234,7 +234,11 @@ impl<T> Drop for Receiver<T> {
 static MAILBOX: Mutex<Vec<(ThreadId, Waker)>> = Mutex::new(Vec::new());
 
 /// Wake a receiver that waits: here when this is its thread or no test
-/// scheduler runs in this process, else through its thread's mailbox.
+/// scheduler runs in this process, else through its thread's mailbox. Once a
+/// test scheduler has been made in a process, every receiver there that waits
+/// on a thread other than the sender's is woken only by a [`deliver`] on its
+/// own thread: one awaited where nothing settles (a `block_on` on a thread of
+/// its own) waits for ever, so a test process awaits them on the window only.
 fn ring(waiting: Option<(Waker, ThreadId)>) {
     let Some((waker, thread)) = waiting else {
         return;
@@ -270,7 +274,8 @@ pub fn deliver() -> usize {
 /// Run the window until it has nothing left to do, what the runtime sent it
 /// meanwhile included: `run_until_parked` (a GPUI test context's), then
 /// [`deliver`], again until nothing was delivered. A test calls it wherever it
-/// would call `run_until_parked`.
+/// would call `run_until_parked`. It returns once the runtime stops sending:
+/// a runtime that sends for ever (a ticker) never lets it.
 pub fn settle(mut run_until_parked: impl FnMut()) {
     loop {
         run_until_parked();

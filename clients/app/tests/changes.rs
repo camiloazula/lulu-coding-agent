@@ -101,10 +101,6 @@ fn told(session_id: &str, path: &str, file: Option<ChangedFile>) -> AgentEvent {
 
 /// `run_until_parked` with what the stand-in agent's runtime sent the window
 /// delivered on this thread (`lulu_app::bridge::settle`).
-#[allow(
-    clippy::disallowed_methods,
-    reason = "the one call, with the runtime's wakes delivered"
-)]
 fn settle(cx: &TestAppContext) {
     lulu_app::bridge::settle(|| cx.run_until_parked());
 }

@@ -346,7 +346,10 @@ fn lock_at(root: &Path, limit: Duration) -> std::io::Result<std::fs::File> {
     use std::io::Write as _;
 
     let path = root.join(LOCK);
-    let start = Instant::now();
+    // The limit is for one holder: a run that waits behind two healthy ones
+    // starts counting again when the first hands over to the second.
+    let mut start = Instant::now();
+    let mut held_by: Option<String> = None;
     let mut said: Option<Instant> = None;
     loop {
         std::fs::create_dir_all(root)?;
@@ -359,6 +362,11 @@ fn lock_at(root: &Path, limit: Duration) -> std::io::Result<std::fs::File> {
         match file.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
+                let who = holder(&path);
+                if held_by.as_ref() != Some(&who) {
+                    start = Instant::now();
+                    held_by = Some(who);
+                }
                 let waited = start.elapsed();
                 if waited >= limit {
                     return Err(std::io::Error::other(format!(
