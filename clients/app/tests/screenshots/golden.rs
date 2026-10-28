@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
@@ -305,6 +306,17 @@ pub(crate) fn emptied(dir: &Path) -> PathBuf {
 /// The name of the lock file in the folder.
 const LOCK: &str = ".lock";
 
+/// The longest a run holds the lock, and the longest a run waits for it. A
+/// whole run takes a few minutes, under coverage too, so a run that holds it
+/// longer is hung, and a run that waits longer waits on a hung one: the first
+/// ends itself and the second gives up, each saying so, rather than one hung
+/// run holding up every worktree's.
+const LOCK_LIMIT: Duration = Duration::from_mins(30);
+
+/// How often a run waiting for the lock tries it again, and says so.
+const LOCK_TRY: Duration = Duration::from_millis(200);
+const LOCK_SAY: Duration = Duration::from_mins(1);
+
 /// Whether `file` is still the file at `path`: not removed, not replaced by
 /// another one that a second run could lock at once.
 fn holds(file: &std::fs::File, path: &Path) -> bool {
@@ -325,15 +337,20 @@ fn holder(path: &Path) -> String {
 }
 
 /// The exclusive advisory lock on the lock file in `root`, with the holder's
-/// pid written into it. The lock is of the file, so it is taken, then checked
-/// that the file is still the one at the path (a run that removed the folder
-/// and made it again would otherwise be locking a file nobody else holds),
-/// and taken again on the new file if it is not.
-fn lock_at(root: &Path) -> std::io::Result<std::fs::File> {
+/// pid written into it, waited for for at most `limit`. The lock is of the
+/// file, so it is taken, then checked that the file is still the one at the
+/// path (a run that removed the folder and made it again would otherwise be
+/// locking a file nobody else holds), and taken again on the new file if it
+/// is not.
+fn lock_at(root: &Path, limit: Duration) -> std::io::Result<std::fs::File> {
     use std::io::Write as _;
 
     let path = root.join(LOCK);
-    let mut said = false;
+    // The limit is for one holder: a run that waits behind two healthy ones
+    // starts counting again when the first hands over to the second.
+    let mut start = Instant::now();
+    let mut held_by: Option<String> = None;
+    let mut said: Option<Instant> = None;
     loop {
         std::fs::create_dir_all(root)?;
         real_directory(root)?;
@@ -345,15 +362,33 @@ fn lock_at(root: &Path) -> std::io::Result<std::fs::File> {
         match file.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
-                if !said {
-                    eprintln!(
-                        "screenshots: {} is held by {}; waiting for it",
-                        root.display(),
-                        holder(&path)
-                    );
-                    said = true;
+                let who = holder(&path);
+                if held_by.as_ref() != Some(&who) {
+                    start = Instant::now();
+                    held_by = Some(who);
                 }
-                file.lock()?;
+                let waited = start.elapsed();
+                if waited >= limit {
+                    return Err(std::io::Error::other(format!(
+                        "{} is still held by {} after {} s; a run that holds it this long \
+                         is hung (`sample <pid>` shows where, `kill <pid>` frees it)",
+                        root.display(),
+                        holder(&path),
+                        waited.as_secs()
+                    )));
+                }
+                if said.is_none_or(|at| at.elapsed() >= LOCK_SAY) {
+                    eprintln!(
+                        "screenshots: {} is held by {}; waited {} s, giving up at {} s",
+                        root.display(),
+                        holder(&path),
+                        waited.as_secs(),
+                        limit.as_secs()
+                    );
+                    said = Some(Instant::now());
+                }
+                std::thread::sleep(LOCK_TRY);
+                continue;
             }
             Err(std::fs::TryLockError::Error(error)) => return Err(error),
         }
@@ -370,9 +405,34 @@ fn lock_at(root: &Path) -> std::io::Result<std::fs::File> {
 /// a file in [`scratch`], held until the returned file is dropped (or the
 /// process ends, which releases it even if it was killed). `scratch` is one
 /// folder for every run, so two runs would otherwise rebuild each other's
-/// fixtures under the boards being drawn.
+/// fixtures under the boards being drawn. A run still going at
+/// [`LOCK_LIMIT`] is hung, and ends, failing, which frees the lock.
 pub(crate) fn lock() -> std::fs::File {
-    lock_at(&scratch()).unwrap()
+    let held = lock_at(&scratch(), LOCK_LIMIT).unwrap();
+    std::thread::Builder::new()
+        .name("boards-watchdog".to_string())
+        .spawn(|| {
+            std::thread::sleep(LOCK_LIMIT);
+            end_hung_run();
+        })
+        .unwrap();
+    held
+}
+
+/// End a run that is still going at [`LOCK_LIMIT`], from the watchdog's
+/// thread: the run's own thread is the one that hangs.
+#[allow(
+    clippy::exit,
+    reason = "a hung run cannot unwind; exiting fails it and frees the lock"
+)]
+fn end_hung_run() -> ! {
+    eprintln!(
+        "screenshots: still running after {} s, so hung; ending the run (pid {}) to free {}",
+        LOCK_LIMIT.as_secs(),
+        std::process::id(),
+        scratch().join(LOCK).display()
+    );
+    std::process::exit(1);
 }
 
 /// What the run checks of its own guards before it draws anything, so that
@@ -410,7 +470,7 @@ pub(crate) fn guards() {
         "a link as the folder is refused"
     );
     assert!(
-        lock_at(&linked).is_err(),
+        lock_at(&linked, LOCK_LIMIT).is_err(),
         "a link as the folder is not locked in"
     );
     assert_eq!(
@@ -433,9 +493,15 @@ pub(crate) fn guards() {
         );
     }
 
-    let first = lock_at(&real).unwrap();
+    let first = lock_at(&real, LOCK_LIMIT).unwrap();
     let lock = real.join(LOCK);
     assert!(holds(&first, &lock), "the file locked is the file there");
+    let waited = Instant::now();
+    assert!(
+        lock_at(&real, Duration::from_millis(300)).is_err(),
+        "a run waits for a held lock only as long as its limit"
+    );
+    assert!(waited.elapsed() >= Duration::from_millis(300), "it waited");
     std::fs::remove_file(&lock).unwrap();
     assert!(!holds(&first, &lock), "a removed lock file is noticed");
     std::fs::write(&lock, "").unwrap();

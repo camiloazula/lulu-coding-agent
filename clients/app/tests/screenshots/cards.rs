@@ -5,6 +5,7 @@
 //! the TUI sends it, an aside kept or dismissed, the esc ladder in the spec's
 //! order, and the buttons after a problem.
 
+use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -205,7 +206,7 @@ pub(crate) fn wait_for(
     let started = Instant::now();
     while !ready(cx) {
         std::thread::sleep(Duration::from_millis(15));
-        cx.run_until_parked();
+        cx.settle();
         render(cx, handle);
         assert!(started.elapsed() < DEADLINE, "timed out waiting for {what}");
     }

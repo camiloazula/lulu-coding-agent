@@ -191,6 +191,9 @@ gpui-kit      = { version = "=0.7.3", default-features = false, features = [
 # with `=0.3.9`. We pin that exact version too, so the resolver can never float
 # GPUI away from the combination gpui-kit was tested with.
 gpui          = { package = "gpui-pre", version = "=0.3.9", default-features = false }
+# GPUI's own scheduler, at the version gpui-pre 0.3.9 pins: the app's bridge
+# asks it whether this process runs GPUI's test scheduler.
+gpui-scheduler = { package = "gpui-pre-scheduler", version = "=0.3.9", default-features = false }
 # gpui-component 0.7.3 asks for its derive macros with `^0.7.1`; pinned to the
 # version gpui-kit 0.7.3 ships with, as gpui-kit and gpui-pre are (0.6.6 did
 # not compile against gpui-kit 0.6.1, which is why this pin exists at all).

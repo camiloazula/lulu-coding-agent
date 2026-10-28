@@ -16,6 +16,7 @@
 //! [`Authorization`] is a plain enum the Settings row renders; the platform
 //! calls are the small `platform` module below, with a stub off macOS.
 
+use futures::StreamExt as _;
 use gpui_kit::{App, Global};
 
 use crate::platform::{run, Platform};
@@ -82,9 +83,9 @@ pub fn refresh(cx: &mut App) {
         return;
     }
     standing.asking = true;
-    let reply = platform::ask();
+    let mut reply = platform::ask();
     cx.spawn(async move |cx| {
-        let answer = reply.await.unwrap_or(Authorization::Unknown);
+        let answer = reply.next().await.unwrap_or(Authorization::Unknown);
         cx.update(|cx| settle(answer, cx));
     })
     .detach();
@@ -104,12 +105,12 @@ mod platform {
     use std::sync::Mutex;
 
     use block2::RcBlock;
-    use futures::channel::oneshot;
     use objc2::runtime::Bool;
     use objc2_foundation::{NSBundle, NSError};
     use objc2_user_notifications::{UNAuthorizationOptions, UNUserNotificationCenter};
 
     use super::Authorization;
+    use crate::bridge::{self, Receiver};
 
     /// The bundle id of the running app, which only an app bundle has:
     /// `UNUserNotificationCenter` aborts the process without one, as gpui
@@ -122,8 +123,8 @@ mod platform {
 
     /// Ask `UNUserNotificationCenter` for permission to alert; its answer
     /// comes on a thread of the system's.
-    pub(super) fn ask() -> oneshot::Receiver<Authorization> {
-        let (sender, receiver) = oneshot::channel();
+    pub(super) fn ask() -> Receiver<Authorization> {
+        let (sender, receiver) = bridge::channel();
         if bundle_id().is_none() {
             let _ = sender.send(Authorization::NoBundle);
             return receiver;
@@ -156,16 +157,15 @@ mod platform {
 /// There is no notification permission to ask for outside macOS.
 #[cfg(not(target_os = "macos"))]
 mod platform {
-    use futures::channel::oneshot;
-
     use super::Authorization;
+    use crate::bridge::{self, Receiver};
 
     pub(super) fn bundle_id() -> Option<String> {
         None
     }
 
-    pub(super) fn ask() -> oneshot::Receiver<Authorization> {
-        let (sender, receiver) = oneshot::channel();
+    pub(super) fn ask() -> Receiver<Authorization> {
+        let (sender, receiver) = bridge::channel();
         let _ = sender.send(Authorization::NoBundle);
         receiver
     }
@@ -180,6 +180,6 @@ mod tests {
         // The test binary is not an app bundle.
         assert_eq!(platform::bundle_id(), None);
         let mut answer = platform::ask();
-        assert_eq!(answer.try_recv(), Ok(Some(Authorization::NoBundle)));
+        assert_eq!(answer.try_next(), Some(Authorization::NoBundle));
     }
 }

@@ -3,6 +3,7 @@
 //! files chosen as escaped `@path` mentions, and, against the real agent, that the
 //! model is sent what the mention names.
 
+use crate::Settle as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -568,7 +569,7 @@ pub(crate) fn then_pick_a_file_and_send(
         let started = Instant::now();
         while !ready(cx) {
             std::thread::sleep(Duration::from_millis(20));
-            cx.run_until_parked();
+            cx.settle();
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             assert!(

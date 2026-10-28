@@ -7,3 +7,19 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# What the desktop app's window awaits from another thread crosses in
+# `lulu_app::bridge::channel`, which wakes the window on its own thread under
+# GPUI's test scheduler; a `futures` channel wakes it from the sender's thread,
+# which that scheduler reports as not deterministic and can deadlock on. The
+# crates that do not use `futures` have no such path (`allow-invalid`).
+disallowed-methods = [
+    { path = "futures::channel::mpsc::unbounded", reason = "the window awaits lulu_app::bridge::channel, never a futures channel", allow-invalid = true },
+    { path = "futures::channel::mpsc::channel", reason = "the window awaits lulu_app::bridge::channel, never a futures channel", allow-invalid = true },
+    { path = "futures::channel::oneshot::channel", reason = "the window awaits lulu_app::bridge::channel, never a futures channel", allow-invalid = true },
+    # And a test runs the window with `lulu_app::bridge::settle`, which
+    # delivers those wakes, wherever it would run it until parked (not
+    # `TestAppContext`'s: `#[gpui::test]` calls that one itself).
+    { path = "gpui::HeadlessAppContext::run_until_parked", reason = "a test settles the window with lulu_app::bridge::settle", allow-invalid = true },
+    { path = "gpui::BackgroundExecutor::run_until_parked", reason = "a test settles the window with lulu_app::bridge::settle", allow-invalid = true },
+]

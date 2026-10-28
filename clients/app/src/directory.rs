@@ -610,10 +610,17 @@ impl View {
 /// ([`Self::issue`]); when a change is made ([`Self::settle`]) every read
 /// issued so far is out of date, and its result is dropped
 /// ([`Self::admits`]); the read issued after the change is the one that counts.
+/// Two reads of one list with no change between them land in any order too,
+/// and the older one would bring back what the newer one replaced (a name
+/// taken back): of the reads of a list, one older than the newest landed is
+/// dropped as well ([`Self::lands`]).
 #[derive(Debug, Default)]
 pub struct Fence {
     issued: u64,
     settled: u64,
+    /// The newest stamp landed of each list: a workspace's folder, archived or
+    /// not.
+    landed: HashMap<(PathBuf, bool), u64>,
 }
 
 impl Fence {
@@ -632,6 +639,25 @@ impl Fence {
     #[must_use]
     pub const fn admits(&self, stamp: u64) -> bool {
         stamp > self.settled
+    }
+
+    /// Whether the result of the read stamped `stamp` of the list of `folder`
+    /// (its archived sessions when `archived`) is current: admitted, and no
+    /// newer read of that list landed before it. A current one is taken as
+    /// the newest landed.
+    pub fn lands(&mut self, stamp: u64, folder: &Path, archived: bool) -> bool {
+        if !self.admits(stamp) {
+            return false;
+        }
+        let newest = self
+            .landed
+            .entry((folder.to_path_buf(), archived))
+            .or_default();
+        if stamp < *newest {
+            return false;
+        }
+        *newest = stamp;
+        true
     }
 }
 
@@ -1328,6 +1354,27 @@ mod tests {
         fence.settle();
         assert!(!fence.admits(second));
         assert!(fence.admits(fence.issued + 1));
+    }
+
+    #[test]
+    fn of_two_reads_of_a_list_the_older_landing_last_is_dropped() {
+        let mut fence = Fence::default();
+        let (here, there) = (Path::new("/w/a"), Path::new("/w/b"));
+        let (older, newer) = (fence.issue(), fence.issue());
+        assert!(fence.lands(newer, here, false));
+        assert!(
+            !fence.lands(older, here, false),
+            "the newer one landed first"
+        );
+        // Another list, or the archived one of the same folder, is apart.
+        assert!(fence.lands(older, there, false));
+        assert!(fence.lands(older, here, true));
+        // In order, both land; a change still drops what was issued before it.
+        let (first, second) = (fence.issue(), fence.issue());
+        assert!(fence.lands(first, here, false) && fence.lands(second, here, false));
+        let before = fence.issue();
+        fence.settle();
+        assert!(!fence.lands(before, there, false));
     }
 
     #[test]

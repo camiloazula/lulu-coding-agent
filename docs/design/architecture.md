@@ -128,7 +128,12 @@ The seam to understand first is **agent -> capabilities**.
   instances it holds, as the TUI does, never on `cli`. What it owns is the
   window and nothing a rule decides:
   - `bridge.rs` runs agents on a tokio runtime of its own and hands calls and
-    events across; `boot.rs` boots through the SDK as the TUI does.
+    events across, in its own `channel`: what reaches the window from another
+    thread wakes it on the window's thread under GPUI's test scheduler, which
+    reports any other wake as not deterministic (and can deadlock on one), so
+    an app test runs the window with `bridge::settle`, and clippy refuses a
+    `futures` channel and a bare `run_until_parked`; `boot.rs` boots through
+    the SDK as the TUI does.
   - `fleet.rs` is one `Agent` per open session, so two sessions in two
     workspaces run at once; `views/shell.rs` is the window's root (the sidebar
     and the session in front, each a `Workspace` entity), with `directory.rs`,

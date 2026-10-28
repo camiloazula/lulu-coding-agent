@@ -33,7 +33,6 @@ use std::sync::Arc;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
 use agent::{AgentEvent, AgentOp};
-use futures::channel::mpsc::UnboundedReceiver;
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -166,7 +165,7 @@ impl Workspace {
     /// absent for a scripted window.
     pub fn new(
         link: Option<Link>,
-        events: Option<UnboundedReceiver<AgentEvent>>,
+        events: Option<crate::bridge::Receiver<AgentEvent>>,
         facts: Facts,
         workspace: PathBuf,
         window: &mut Window,

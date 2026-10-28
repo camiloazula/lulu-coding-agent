@@ -99,6 +99,12 @@ fn told(session_id: &str, path: &str, file: Option<ChangedFile>) -> AgentEvent {
     }
 }
 
+/// `run_until_parked` with what the stand-in agent's runtime sent the window
+/// delivered on this thread (`lulu_app::bridge::settle`).
+fn settle(cx: &TestAppContext) {
+    lulu_app::bridge::settle(|| cx.run_until_parked());
+}
+
 struct Window {
     ws: gpui::Entity<Workspace>,
     window: gpui::WindowHandle<Shell>,
@@ -112,8 +118,6 @@ fn open(
     listed: Vec<ChangedFile>,
     gate: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> Window {
-    // The agent answers from threads of its own.
-    cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     let bridge = Bridge::new().unwrap();
     let (link, asked) = stand_in(&bridge, dir.path(), listed, gate);
@@ -167,7 +171,7 @@ impl Window {
     ) {
         let start = Instant::now();
         loop {
-            cx.run_until_parked();
+            settle(cx);
             if done(self, cx) {
                 return;
             }
@@ -230,7 +234,7 @@ fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppC
 
     // Nothing asked the record again, however many turns and events passed.
     w.apply(cx, vec![AgentEvent::TurnIdle]);
-    cx.run_until_parked();
+    settle(cx);
     assert_eq!(asked.working_sets.load(Ordering::SeqCst), 1, "no polling");
     assert_eq!(asked.watches.load(Ordering::SeqCst), 1);
 
@@ -241,7 +245,7 @@ fn the_list_follows_what_the_agent_tells_and_is_asked_for_once(cx: &mut TestAppC
         w.asked.working_sets.load(Ordering::SeqCst) == 2
     });
     w.apply(cx, vec![told("s1", "e.rs", Some(file("e.rs", 1)))]);
-    cx.run_until_parked();
+    settle(cx);
     assert_eq!(asked.working_sets.load(Ordering::SeqCst), 2);
     assert!(w.paths(cx).contains(&"e.rs".to_string()));
 }
@@ -310,7 +314,7 @@ fn a_turn_that_ran_bash_is_followed_by_one_cold_read(cx: &mut TestAppContext) {
         );
     };
     turn(cx, "write");
-    cx.run_until_parked();
+    settle(cx);
     assert_eq!(reads(), 1, "a write is heard, not read");
 
     turn(cx, "bash");

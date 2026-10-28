@@ -86,6 +86,25 @@ mod sessions;
 #[path = "screenshots/closing.rs"]
 mod closing;
 
+/// `run_until_parked` with what the agent's runtime sent the window
+/// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
+/// board waits for the window.
+#[cfg(target_os = "macos")]
+trait Settle {
+    fn settle(&self);
+}
+
+#[cfg(target_os = "macos")]
+impl Settle for gpui_kit::HeadlessAppContext {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the one call, with the runtime's wakes delivered"
+    )]
+    fn settle(&self) {
+        lulu_app::bridge::settle(|| self.run_until_parked());
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{

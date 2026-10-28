@@ -4,6 +4,7 @@
 //! with their references (`golden`) and asserted on their key elements; and the 2,000-step session the list has
 //! to scroll at the frame rate.
 
+use crate::Settle as _;
 use std::path::{Path, PathBuf};
 
 use super::theme::Part;
@@ -631,7 +632,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
         .unwrap();
     // The thumbnail is decoded off the window's thread: let it finish, then
     // draw what it made.
-    cx.run_until_parked();
+    cx.settle();
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -690,7 +691,7 @@ fn the_image_opens_in_the_pane(
         window.render_frame(cx);
     })
     .unwrap();
-    cx.run_until_parked();
+    cx.settle();
     render_twice(cx, handle);
     cx.update(|cx| {
         let ws = ws.read(cx);
@@ -745,7 +746,7 @@ pub(crate) fn an_image_shows_after_resume(mut cx: HeadlessAppContext) {
     });
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
-    cx.run_until_parked();
+    cx.settle();
     render_twice(&mut cx, handle);
     // Row 0 is the saved-session notice; the message is row 1.
     assert!(

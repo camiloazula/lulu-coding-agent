@@ -31,6 +31,9 @@ workspace = true
 agent = { path = "../../sdk/agent" }
 gpui-kit = { workspace = true }
 gpui = { workspace = true }
+# Whether this process runs GPUI's test scheduler, which only the window's
+# own thread may wake (`bridge`).
+gpui-scheduler = { workspace = true }
 # Only to hold the pin in the workspace manifest (see its comment there).
 gpui-component-macros = { workspace = true }
 tokio = { workspace = true }

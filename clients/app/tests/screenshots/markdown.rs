@@ -2,6 +2,7 @@
 //! element once, drawn in the app's own scale, and the check that the
 //! transcript's column and the composer share one measure (§7).
 
+use crate::Settle as _;
 use std::path::Path;
 
 use gpui_kit::component::Root;
@@ -78,7 +79,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     ];
     let (handle, ws) = open(&mut cx, 1100., 1000., beats);
     for _ in 0..2 {
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
             .unwrap();
     }

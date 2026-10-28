@@ -5,6 +5,7 @@
 //! (`live.rs`) checks the real agent's report against the same words and that
 //! Compact now compacts. Each render goes to `target/screenshots/`.
 
+use crate::Settle as _;
 use std::path::{Path, PathBuf};
 
 use agent::capabilities_core::budget::WindowPlan;
@@ -317,7 +318,7 @@ pub(crate) fn compact_now(
         let started = std::time::Instant::now();
         while !ready(cx) {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            cx.run_until_parked();
+            cx.settle();
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             assert!(started.elapsed() < DEADLINE, "timed out waiting for {what}");

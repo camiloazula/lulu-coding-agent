@@ -4,6 +4,7 @@
 //! workspaces and what the window keeps of it, the branch of a worktree, and
 //! the words of a search marked in their quote.
 
+use crate::Settle as _;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -536,7 +537,7 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .unwrap();
     for _ in 0..4 {
         cx.advance_clock(Duration::from_millis(250));
-        cx.run_until_parked();
+        cx.settle();
         render(&mut cx, handle);
     }
     capture(
@@ -673,14 +674,14 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     let step = Duration::from_millis(80);
     let advance = |cx: &mut HeadlessAppContext| {
         cx.advance_clock(step);
-        cx.run_until_parked();
+        cx.settle();
         draw(cx);
     };
 
     // Nothing runs: nothing is drawn for a second, and there is no light.
     drawn.set(0);
     cx.advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
+    cx.settle();
     draw(&mut cx);
     assert_eq!(
         (ticks(&mut cx), drawn.get(), glow(&mut cx)),
@@ -796,7 +797,7 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     drawn.set(0);
     let stopped = ticks(&mut cx);
     cx.advance_clock(Duration::from_secs(2));
-    cx.run_until_parked();
+    cx.settle();
     draw(&mut cx);
     assert_eq!((ticks(&mut cx), drawn.get()), (stopped, 0), "still again");
 
@@ -1529,7 +1530,7 @@ fn stored_title(cx: &mut HeadlessAppContext, memory: &Memory, id: &'static str) 
         })
         .unwrap()
         .and_then(|meta| meta.title)
-        .inspect(|_| cx.run_until_parked())
+        .inspect(|_| cx.settle())
 }
 
 /// The ask up, if one is: its title and its words.
@@ -1859,7 +1860,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
     // Nothing brought it back: read the lists again, twice.
     for _ in 0..2 {
         cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
-        cx.run_until_parked();
+        cx.settle();
         render(&mut cx, handle);
     }
     wait_for(&mut cx, handle, "the lists", |cx| {
@@ -2361,10 +2362,10 @@ pub(crate) fn the_rails_numbers_count_its_rows(mut cx: HeadlessAppContext) {
     // The rail's rows: w-3, then p-2. A third number is a saved session in
     // the full sidebar and nothing here.
     press(&mut cx, rig.handle, "cmd-3");
-    cx.run_until_parked();
+    cx.settle();
     render(&mut cx, rig.handle);
     std::thread::sleep(Duration::from_millis(300));
-    cx.run_until_parked();
+    cx.settle();
     assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
     press(&mut cx, rig.handle, "cmd-2");
     assert_eq!(
@@ -4349,7 +4350,7 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 2_usize));
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
-    cx.run_until_parked();
+    cx.settle();
     assert_eq!(
         WindowState::load(&memory.state).group_by,
         GroupBy::Time,

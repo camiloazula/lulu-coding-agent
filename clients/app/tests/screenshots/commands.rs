@@ -3,6 +3,7 @@
 //! through the one dispatcher, and says what the terminal says. The live flow
 //! (`live.rs`) runs them against a started agent too.
 
+use crate::Settle as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -626,7 +627,7 @@ fn stand_in(
 fn settle(cx: &mut HeadlessAppContext) {
     for _ in 0..10 {
         std::thread::sleep(std::time::Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
     }
 }
 
@@ -905,7 +906,7 @@ pub(crate) fn then_run_them_live(
         let started = std::time::Instant::now();
         while !ready(cx) {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            cx.run_until_parked();
+            cx.settle();
             cx.update_window(handle, |_, window, cx| window.render_frame(cx))
                 .unwrap();
             assert!(

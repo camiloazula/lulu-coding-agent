@@ -3,6 +3,7 @@
 //! keys are the sheet's while it is up, and that closing leaves a field as
 //! `esc` does. A question arriving under a sheet is `cards.rs`'s.
 
+use crate::Settle as _;
 use std::path::Path;
 
 use agent::commands::Builtin;
@@ -112,7 +113,7 @@ impl Rig {
     fn frame(&self, cx: &mut HeadlessAppContext) {
         cx.update_window(self.handle.into(), |_, window, cx| window.render_frame(cx))
             .unwrap();
-        cx.run_until_parked();
+        cx.settle();
     }
 
     fn press(&self, cx: &mut HeadlessAppContext, key: &str) {

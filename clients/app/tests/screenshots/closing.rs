@@ -4,6 +4,7 @@
 //! closes mid-turn and asks first, the others go on, and a second workspace
 //! runs on its own `.lulu/config.yaml` with the TUI's notices.
 
+use crate::Settle as _;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -263,7 +264,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
             ws.apply_events(bridge_question(7), cx);
         });
     });
-    cx.run_until_parked();
+    cx.settle();
     assert_eq!(rig.record.borrow().badge, 1, "it waits on you");
     press(&mut cx, rig.handle, "cmd-w");
     let (_, body) = asked(&mut cx, &rig).expect("a waiting question asks first");
@@ -692,7 +693,7 @@ pub(crate) fn then_close_and_own_config(
     let settled = std::time::Instant::now();
     while settled.elapsed() < std::time::Duration::from_secs(3) {
         std::thread::sleep(std::time::Duration::from_millis(20));
-        cx.run_until_parked();
+        cx.settle();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
             .unwrap();
     }
