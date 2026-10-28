@@ -6,7 +6,7 @@
 use std::io;
 use std::ops::ControlFlow;
 
-use agent::shell::{Ended, Epoch};
+use agent::shell::Ended;
 use agent::AgentOp;
 use anyhow::Result;
 use ratatui::backend::CrosstermBackend;
@@ -15,8 +15,7 @@ use tokio::sync::mpsc;
 use crate::app::{App, PendingAgentReplyKind, PendingMsg};
 use crate::panels::PanelAction;
 use crate::runtime::terminal::Terminal;
-use crate::slash::{outcome, sys_msg, SlashAction};
-use crate::turn::TurnBlock;
+use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
 
 use super::keys::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
@@ -35,6 +34,7 @@ pub(crate) async fn dispatch_key_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<Ended>,
+    notice_tx: &mpsc::UnboundedSender<OperationResult>,
     pending_tx: &PendingReplySender,
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     action: KeyAction,
@@ -123,7 +123,7 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::Notice { text, failed } => outcome(app, !failed, text),
         KeyAction::Panel(panel_action) => {
-            dispatch_panel_action(app, op_tx, local_tx, pending_tx, panel_action).await;
+            dispatch_panel_action(app, op_tx, notice_tx, pending_tx, panel_action).await;
         }
         KeyAction::ClearScreen => {
             // Full screen wipe + viewport reset to (0,0). Done
@@ -222,7 +222,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 pub(super) async fn dispatch_panel_action(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
-    local_tx: &mpsc::UnboundedSender<Ended>,
+    notice_tx: &mpsc::UnboundedSender<OperationResult>,
     pending_tx: &PendingReplySender,
     action: PanelAction,
 ) {
@@ -280,18 +280,15 @@ pub(super) async fn dispatch_panel_action(
             }
             // Spawn browser control so a wedged Chrome launch does not freeze
             // the TUI event loop.
-            let local_tx = local_tx.clone();
+            let notice_tx = notice_tx.clone();
             let browser = app.settings.capabilities.browser.clone();
             tokio::spawn(async move {
                 let result = browser
                     .restart()
                     .await
-                    .map(|()| "Browser restarted.".to_string())
+                    .map(|()| agent::settings_fields::browser::RESTARTED.to_string())
                     .map_err(|error| agent::settings_fields::browser::restart_failed(&error));
-                let _ = local_tx.send(Ended::Finished(
-                    operation_result_block(result),
-                    Epoch::default(),
-                ));
+                let _ = notice_tx.send(result);
             });
             sys_msg(app, "Browser restart requested.");
         }
@@ -303,16 +300,11 @@ pub(super) async fn dispatch_panel_action(
                 );
                 return;
             }
-            let local_tx = local_tx.clone();
+            let notice_tx = notice_tx.clone();
             let browser = app.settings.capabilities.browser.clone();
             tokio::spawn(async move {
                 browser.stop().await;
-                let _ = local_tx.send(Ended::Finished(
-                    operation_result_block(
-                        Ok(agent::settings_fields::browser::STOPPED.to_string()),
-                    ),
-                    Epoch::default(),
-                ));
+                let _ = notice_tx.send(Ok(agent::settings_fields::browser::STOPPED.to_string()));
             });
             sys_msg(app, "Browser stop requested.");
         }
@@ -390,7 +382,7 @@ pub(super) async fn dispatch_panel_action(
                 );
                 return;
             }
-            let local_tx = local_tx.clone();
+            let notice_tx = notice_tx.clone();
             let mcp = app.settings.capabilities.mcp.clone();
             tokio::spawn(async move {
                 let result = mcp
@@ -398,10 +390,7 @@ pub(super) async fn dispatch_panel_action(
                     .await
                     .map(|()| agent::mcp_config::DISCONNECTED.to_string())
                     .map_err(|error| agent::mcp_config::disconnect_failed(&error));
-                let _ = local_tx.send(Ended::Finished(
-                    operation_result_block(result),
-                    Epoch::default(),
-                ));
+                let _ = notice_tx.send(result);
             });
             sys_msg(app, "MCP disconnect requested.");
         }
@@ -419,22 +408,29 @@ fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
     }
 }
 
-/// The settled outcome of a panel-started background operation: a notice
-/// like its "requested" one, or an error.
-fn operation_result_block(result: std::result::Result<String, String>) -> TurnBlock {
+/// How a panel-started background operation settled: its notice, like the
+/// "requested" one, or its error. It reaches the run loop over its own
+/// channel, no `!cmd` run's (§9.18).
+pub(crate) type OperationResult = std::result::Result<String, String>;
+
+/// Print how a panel-started background operation settled, as the notice or
+/// error it is (§9.9): a row, with no shell card and nothing to save.
+pub(crate) fn settle_operation(app: &mut App, result: OperationResult) {
     match result {
-        Ok(text) => TurnBlock::System { text },
-        Err(text) => TurnBlock::Error { text },
+        Ok(text) => sys_msg(app, text),
+        Err(text) => error_msg(app, text),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use super::*;
     use crate::panels::{ActivePanel, EffortSheet, PermissionsSheet};
     use crate::tui::status::status_reasoning_label;
+    use crate::turn::TurnBlock;
     use capability_permission::PermissionConfigExt;
 
     /// An allow is only the answer; `Deny, and tell Lulu why` also stops the
@@ -488,18 +484,81 @@ mod tests {
         press(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
     }
 
-    /// A background operation settles as a notice, or an error: never a
-    /// tool row.
+    /// A `!cmd` run going, so a test can tell whether a notice touched the
+    /// runs.
+    fn with_a_run_going(app: &mut App) {
+        drop(app.shell.start(
+            "true".to_string(),
+            std::path::PathBuf::from("."),
+            Duration::from_secs(1),
+        ));
+        assert!(app.shell.is_running());
+    }
+
+    /// What a settled operation leaves in `app`: rows of text, and no `!cmd`
+    /// run's trace: no shell card, nothing to save, the runs as they were.
+    fn assert_only_rows(app: &App) {
+        assert!(!app.shell.is_asking(), "no shell card");
+        assert!(app.shell.saved().is_empty(), "nothing to save");
+        assert!(app.shell.is_running(), "the runs untouched");
+        assert!(
+            app.conversation
+                .transcript
+                .pending_blocks
+                .iter()
+                .all(|block| matches!(block, TurnBlock::System { .. } | TurnBlock::Error { .. })),
+            "rows of text only: {:?}",
+            app.conversation.transcript.pending_blocks
+        );
+    }
+
+    /// A background operation settles as a notice, or an error: a row, and no
+    /// `!cmd` run's end.
     #[test]
-    fn async_operation_results_render_as_notices() {
+    fn a_settled_operation_is_a_row_and_no_run_ends() {
+        let mut app = app();
+        with_a_run_going(&mut app);
+        settle_operation(&mut app, Ok(agent::mcp_config::DISCONNECTED.to_string()));
+        settle_operation(&mut app, Err("Browser restart failed: offline".to_string()));
         assert!(matches!(
-            operation_result_block(Ok("MCP sessions disconnected.".to_string())),
-            TurnBlock::System { text } if text == "MCP sessions disconnected."
+            app.conversation.transcript.pending_blocks.as_slice(),
+            [TurnBlock::System { text }, TurnBlock::Error { text: error }]
+                if text == agent::mcp_config::DISCONNECTED && error.contains("offline")
         ));
-        assert!(matches!(
-            operation_result_block(Err("Browser restart failed: offline".to_string())),
-            TurnBlock::Error { text } if text.contains("offline")
-        ));
+        assert_only_rows(&app);
+    }
+
+    /// The panel operations that settle in the background (a browser stop, an
+    /// MCP disconnect) send their notice over the operations' channel, which
+    /// the run loop prints as a row.
+    #[tokio::test]
+    async fn a_panel_operation_settles_as_a_notice_row() {
+        for (action, notice) in [
+            (
+                PanelAction::BrowserStop,
+                agent::settings_fields::browser::STOPPED,
+            ),
+            (PanelAction::McpDisconnect, agent::mcp_config::DISCONNECTED),
+        ] {
+            let mut app = app();
+            with_a_run_going(&mut app);
+            let (op_tx, _op_rx) = mpsc::channel(4);
+            let (notice_tx, mut notice_rx) = mpsc::unbounded_channel();
+            let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+            dispatch_panel_action(&mut app, &op_tx, &notice_tx, &pending_tx, action).await;
+
+            let result = tokio::time::timeout(Duration::from_secs(30), notice_rx.recv())
+                .await
+                .expect("the operation settles")
+                .expect("its result is sent");
+            assert_eq!(result.as_deref(), Ok(notice));
+            settle_operation(&mut app, result);
+            assert!(matches!(
+                app.conversation.transcript.pending_blocks.last(),
+                Some(TurnBlock::System { text }) if text == notice
+            ));
+            assert_only_rows(&app);
+        }
     }
 
     #[tokio::test]

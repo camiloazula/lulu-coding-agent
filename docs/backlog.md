@@ -37,14 +37,6 @@ on their own.
   *From:* the #579 review. *Done when:* a cancel that finds the prompt running
   but not yet started ends it `cancelled` without running (for example a flag
   `start` sets that the turn's first step checks), with a test.
-- **The TUI's panel-operation notices raise the shell card.** The notices
-  of a background panel operation (`Browser restarted.`, `MCP sessions
-  disconnected.`, `events/key_action.rs`) go through the run loop's `!cmd`
-  channel as `Ended::Finished`, and `App::shell_run_ended` hands them to
-  `Runs::finished`, which raises the shell card with an empty command that can
-  be saved into the next message. They need a channel variant of their own, and
-  a notice printed as a notice. *From:* #578. *Done when:* such a notice is a
-  system row and raises no card, with a test.
 - **ACP's `settle_local_shell` races `agent::shell::run` by hand.** It could
   use `Runs::start` and `Runs::stop` (#578) so the three frontends share the
   stop instead of two of them. *From:* #578. *Done when:* `clients/acp` stops a

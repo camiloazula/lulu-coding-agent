@@ -14,28 +14,19 @@ use super::App;
 use crate::turn::TurnBlock;
 
 impl App {
-    /// A `!cmd` run ended with `block`. Between turns its row is printed at
-    /// once; during a turn it waits in the card. Either way it asks.
+    /// A `!cmd` run ended with `block`, as [`Self::shell_run_ended`] has it
+    /// without the run's conversation: a test's way to put a run in the card.
+    #[cfg(test)]
     pub(crate) fn shell_run_finished(&mut self, block: TurnBlock) {
         let printed = self.shell.finished(block, self.turn.is_streaming);
         self.print_shell(printed);
     }
 
-    /// A `!cmd` run ended as `ended`: a finished one asks like
-    /// [`Self::shell_run_finished`]; one you stopped is printed (during a
-    /// turn, when it ends) and asks nothing.
+    /// A `!cmd` run ended as `ended`: a finished one asks; one you stopped is
+    /// printed (during a turn, when it ends) and asks nothing.
     pub(crate) fn shell_run_ended(&mut self, ended: Ended) {
-        match ended {
-            // The notice of a background operation shares the run loop's
-            // channel; it is no run's end, so it is not counted as one.
-            Ended::Finished(block, _) if !matches!(block, TurnBlock::ToolCall { .. }) => {
-                self.shell_run_finished(block);
-            }
-            ended => {
-                let printed = self.shell.ended(ended, self.turn.is_streaming);
-                self.print_shell(printed);
-            }
-        }
+        let printed = self.shell.ended(ended, self.turn.is_streaming);
+        self.print_shell(printed);
     }
 
     /// `esc`: stop the `!cmd` runs going. Each ends as the stopped step,
