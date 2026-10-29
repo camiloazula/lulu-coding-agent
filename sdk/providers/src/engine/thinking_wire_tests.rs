@@ -722,8 +722,9 @@ async fn declared_body(engine: Engine, protocol: BackendProtocol, reasoning: Rea
 /// vLLM and llama.cpp honour an effort level and a thinking budget as two
 /// fields (measured, #223 and #221: gpt-oss over llama.cpp thinks about 74
 /// tokens at `low` and 1,507 at `high`), so a cap that carries the person's
-/// level sends both, on both APIs; a cap too small for the engine's budget
-/// still sends the level.
+/// level sends both, on both APIs, except llama.cpp over Messages, whose
+/// converter drops the level: the budget goes alone there. A cap too small
+/// for the engine's budget still sends the level.
 #[tokio::test]
 async fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
     let capped = |tokens| Reasoning::Capped {
@@ -738,11 +739,11 @@ async fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
         assert_eq!(chat["reasoning_effort"], "high", "{engine}: {chat}");
         assert_eq!(chat[budget], 2_048, "{engine}: {chat}");
         let messages = declared_body(engine, BackendProtocol::Anthropic, capped(2_048)).await;
-        assert_eq!(
-            messages["output_config"],
-            json!({"effort": "high"}),
-            "{engine}: {messages}"
-        );
+        let level = match engine {
+            Engine::LlamaCpp => Value::Null,
+            _ => json!({"effort": "high"}),
+        };
+        assert_eq!(messages["output_config"], level, "{engine}: {messages}");
         assert_eq!(
             messages["thinking"],
             json!({"type": "enabled", "budget_tokens": 2_048}),

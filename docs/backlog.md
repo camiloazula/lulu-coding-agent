@@ -367,29 +367,6 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the llama.cpp live check (#221)
 
-- **llama.cpp's published effort levels are not read.** `GET /props` carries
-  `chat_template_caps.reasoning_effort_levels` for the loaded model (`[]` on a
-  Qwen-style template that reads no level, all six on gpt-oss), which is the
-  engine publishing its levels per model (#356, step 2). lulu does not read it,
-  so it offers no level for a llama.cpp model until a person declares
-  `effort_levels`. The list over-claims: llama.cpp lists every level the
-  template renders differently from an unknown one (`common/jinja/caps.cpp`),
-  and gpt-oss's template writes any string into its prompt, so `minimal`,
-  `xhigh` and `max` are listed though the model was trained on `low`, `medium`
-  and `high` only (`minimal` thinks like `low`; `xhigh` and `max` between
-  `medium` and `high`, in no order). *From:* #221. *Where:*
-  `sdk/providers/src/engine/` (the limits read already fetches `/props`;
-  `effort_levels_of`), fixtures `llamacpp/props.json` and
-  `props-gpt-oss.json`. *Done when:* the list is read per model and offered,
-  with a decision recorded on an over-claiming list, and a test from both
-  fixtures.
-- **Over Messages llama.cpp drops the effort level.** Its Anthropic converter
-  maps `thinking` only; `output_config.effort` never reaches the template
-  (measured on both models). A level a person declares on a Messages provider
-  is offered and sent and does nothing. *From:* #221. *Where:*
-  `providers::engine::thinking::seen_on` (the off switch is already per API;
-  the `effort` fact is not). *Done when:* a Messages provider to llama.cpp offers
-  no level, or the decision not to is recorded.
 - **A small reasoning budget on gpt-oss can fail the reply, streamed.** A
   `thinking_budget_tokens` of 64 answered HTTP 500 ("The model produced output
   that does not match the expected peg-native format") in 4 of 16 non-streamed
