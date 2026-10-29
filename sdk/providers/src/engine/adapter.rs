@@ -132,7 +132,8 @@ impl<'a> Server<'a> {
 
     /// Keep the effort levels llama.cpp's `/props` publishes for its loaded
     /// model under `model`, the name the requests use, when this server was
-    /// asked to ([`Server::remembering_thinking`]). Over Chat Completions
+    /// asked to ([`Server::remembering_thinking`]), replacing or forgetting
+    /// what an earlier answer kept. Over Chat Completions
     /// only: the Messages converter drops the level (the engine's effort fact
     /// is per API, `thinking::seen_on`), and the list is read in the
     /// `OpenAI` protocol's names.
@@ -143,9 +144,7 @@ impl<'a> Server<'a> {
         if self.provider != BackendProtocol::OpenAi {
             return;
         }
-        if let Some(levels) = super::effort_levels::llama_cpp_effort_levels(props) {
-            super::effort_levels::remember(self.provider, endpoint, model, levels);
-        }
+        super::effort_levels::remember_llama_cpp(self.provider, endpoint, model, props);
     }
 
     /// The same server, keeping every exchange ([`Server::exchanges`]).
@@ -543,8 +542,10 @@ pub(crate) async fn limits(
                 Some(props) => props,
                 None => server.get_json("props", &[]).await?,
             };
-            server.keep_llama_cpp_effort_levels(&props, model);
+            // Only an answer that names the model's window describes it: a
+            // router's bare `/props` (no model behind it) reads 0.
             let limits = llama_cpp_limits(&props)?;
+            server.keep_llama_cpp_effort_levels(&props, model);
             let models = server.get_json("v1/models", &[]).await;
             Some(with_training_max(
                 limits,

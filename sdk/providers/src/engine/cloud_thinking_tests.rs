@@ -687,3 +687,45 @@ async fn llama_cpp_publishes_the_effort_levels_in_props() {
         EffortLevels::Unsupported
     );
 }
+
+/// llama.cpp in router mode: the levels come from the answer that names the
+/// model's window (`/props?model=`), never from the router's own bare
+/// `/props`, which has no model behind it and reads 0. A model the router
+/// does not answer for keeps nothing.
+#[tokio::test]
+async fn llama_cpps_router_props_are_not_kept_as_a_models_levels() {
+    use crate::engine::listed_effort_levels;
+    let key = SecretString::from("k");
+    let router = json!({
+        "default_generation_settings": {"n_ctx": 0},
+        "chat_template_caps": {
+            "supports_reasoning_effort": true,
+            "reasoning_effort_levels": ["low", "high"],
+        },
+    })
+    .to_string();
+    let (root, _) = serve(
+        vec![
+            (
+                "/props?model=ornith-1.5-35b",
+                fixture("llamacpp/props.json"),
+            ),
+            ("/props", router),
+            ("/v1/models", fixture("llamacpp/models.json")),
+        ],
+        "",
+    )
+    .await;
+    let base = format!("{root}/v1");
+    remember_engine(BackendProtocol::OpenAi, &base, Engine::LlamaCpp);
+    read_engine_limits(BackendProtocol::OpenAi, &base, &key, "ornith-1.5-35b").await;
+    assert_eq!(
+        listed_effort_levels(BackendProtocol::OpenAi, &base, "ornith-1.5-35b"),
+        Some(Vec::new())
+    );
+    read_engine_limits(BackendProtocol::OpenAi, &base, &key, "not-loaded").await;
+    assert_eq!(
+        listed_effort_levels(BackendProtocol::OpenAi, &base, "not-loaded"),
+        None
+    );
+}

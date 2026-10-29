@@ -162,7 +162,9 @@ pub(crate) fn remember_lm_studio_list(protocol: BackendProtocol, endpoint: &str,
 
 /// Every level llama.cpp probes a chat template with (`common/jinja/caps.cpp`
 /// 593-642 at b11960, `8642541b2`): it lists those whose render differs from
-/// an unknown level's.
+/// an unknown level's. The over-claim rule is tied to this set: a build that
+/// probes fewer levels would have a harmony template list fewer than all of
+/// these, and that list would be read as one that tells its levels apart.
 const LLAMA_CPP_PROBED_LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The levels llama.cpp's `/props` publishes for its loaded model
@@ -195,6 +197,27 @@ pub(crate) fn llama_cpp_effort_levels(props: &Value) -> Option<Vec<&'static str>
         return None;
     }
     published_levels(&published)
+}
+
+/// Keep what llama.cpp's `/props` publishes for its loaded model under
+/// `model`, the name the requests use ([`llama_cpp_effort_levels`]), and
+/// forget what was kept there when it says nothing lulu can use: llama-server
+/// serves any name with the model it has loaded, so a server restarted with
+/// another model under the same name must not keep the first one's levels.
+pub(crate) fn remember_llama_cpp(
+    protocol: BackendProtocol,
+    endpoint: &str,
+    model: &str,
+    props: &Value,
+) {
+    let Ok(mut guard) = levels_map().write() else {
+        return;
+    };
+    let key = key(protocol, endpoint, model);
+    match llama_cpp_effort_levels(props) {
+        Some(levels) => guard.insert(key, levels),
+        None => guard.remove(&key),
+    };
 }
 
 /// The levels one entry of Anthropic's model list publishes
@@ -256,8 +279,8 @@ pub enum EffortLevels {
     /// It takes these (weakest first): offered, and sent.
     Levels(Vec<&'static str>),
     /// Known to take none: its engine ignores the hint (a measured
-    /// fact, oMLX and `mlx_lm`), or its list says it has no effort
-    /// control. Nothing is offered or sent.
+    /// fact, oMLX and `mlx_lm`, and llama.cpp over Messages), or its list
+    /// says it has no effort control. Nothing is offered or sent.
     Unsupported,
     /// lulu cannot tell which it takes: no list was read for it, no engine row
     /// records it, and the person declared none. Nothing is offered or sent;
@@ -533,6 +556,13 @@ mod tests {
         // In another order, or with a level llama.cpp may probe later.
         let more = json!(["max", "xhigh", "high", "medium", "low", "minimal", "ultra"]);
         assert_eq!(llama_cpp_effort_levels(&props(json!(true), more)), None);
+        // The rule is tied to the probe set: five of the six is read as a list
+        // that tells its levels apart.
+        let five = json!(["low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(
+            llama_cpp_effort_levels(&props(json!(true), five)),
+            Some(vec!["low", "medium", "high", "xhigh"])
+        );
         assert_eq!(
             llama_cpp_effort_levels(&props(json!(true), json!(["high", "low", "medium"]))),
             Some(vec!["low", "medium", "high"])
@@ -555,6 +585,40 @@ mod tests {
             );
         }
         assert_eq!(llama_cpp_effort_levels(&json!({})), None);
+    }
+
+    /// A server restarted with another model under the same name: what the
+    /// new `/props` says replaces the old entry, and an answer lulu cannot use
+    /// removes it rather than leaving the first model's levels behind.
+    #[test]
+    fn a_llama_cpp_model_swap_does_not_keep_the_old_levels() {
+        let (proto, endpoint) = (BackendProtocol::OpenAi, "http://127.0.0.1:9/llama-swap");
+        let props = |supported: bool, levels: Value| {
+            json!({"chat_template_caps": {
+                "supports_reasoning_effort": supported,
+                "reasoning_effort_levels": levels,
+            }})
+        };
+        remember_llama_cpp(proto, endpoint, "local", &props(false, json!([])));
+        assert_eq!(
+            listed_effort_levels(proto, endpoint, "local"),
+            Some(Vec::new())
+        );
+        let every = json!(["minimal", "low", "medium", "high", "xhigh", "max"]);
+        remember_llama_cpp(proto, endpoint, "local", &props(true, every));
+        assert_eq!(listed_effort_levels(proto, endpoint, "local"), None);
+        remember_llama_cpp(
+            proto,
+            endpoint,
+            "local",
+            &props(true, json!(["low", "high"])),
+        );
+        assert_eq!(
+            listed_effort_levels(proto, endpoint, "local"),
+            Some(vec!["low", "high"])
+        );
+        remember_llama_cpp(proto, endpoint, "local", &json!({}));
+        assert_eq!(listed_effort_levels(proto, endpoint, "local"), None);
     }
 
     #[test]

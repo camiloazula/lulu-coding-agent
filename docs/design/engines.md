@@ -658,6 +658,16 @@ offer `xhigh`, which thinks between `medium` and `high`, and would override a
 declaration, since a published list wins. `[]` with `supports_reasoning_effort:
 false` (a Qwen-style template) is a model with no effort control; any other
 list is read like every engine's (`effort_levels::llama_cpp_effort_levels`).
+Two limits to know. The rule is tied to the probe set of b11960: a build that
+probes fewer levels would have harmony list five of six, read as a real list.
+And `[]` is the probe's verdict too, so a template that reads the level only on
+some branch could read as having no effort control, which a declaration does
+not override (a published list wins, as for every engine). The list is kept
+only from an answer that names the model's window (a router's bare `/props`
+reads 0), under the model the requests name, and an answer that says nothing
+usable forgets what an earlier one kept: llama-server serves any name with the
+model it has loaded, so a restart with another model must not keep the first
+one's levels.
 
 **The switch is per API.** The specs of `SGLang` and `mlx_lm` state a thinking
 control for Chat Completions only, so over Messages their adapters write
@@ -722,7 +732,7 @@ every adapter (D13): a 400 that names the field costs one extra request.
 levels it can back, and finds them in this order
 (`providers::engine::effort_levels_of`, which the frontends and the backends
 both go by): (1) an engine whose profile says it ignores the hint (oMLX
-and `mlx_lm`, measured) takes none; (2) the levels the model's own list
+and `mlx_lm`, measured, and llama.cpp over Messages) takes none; (2) the levels the model's own list
 published; (3) the levels the person declared under the provider
 (`effort_levels: [low, medium, high]`, the user's own config only: it decides
 whether an effort field is sent at all, so a project file cannot set it, and
