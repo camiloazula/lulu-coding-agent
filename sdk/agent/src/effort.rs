@@ -186,16 +186,17 @@ pub fn thinking_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSet
 /// (`answer_without_reasoning`, the retry after a reply that was only
 /// reasoning), whether or not there is an effort setting; `Off` while the
 /// session holds thinking `off` and the engine has an off switch
-/// (`off_switch`); else, with an effort setting, `Capped(allowance)` where
-/// the engine takes a cap on its thinking (`cap`, the plan's allowance) and
-/// the effort level, verbatim, where it does not; no instruction without an
-/// effort setting. The stored effort is never read to decide `Off`, so the
-/// toggle never touches it.
+/// (`off_switch`); else, with an effort setting, `Capped` where the engine
+/// takes a cap on its thinking (`cap`: the plan's allowance, with the effort
+/// level beside it where the engine honours one too) and the effort level,
+/// verbatim, where it does not; no instruction without an effort setting. The
+/// stored effort is never read to decide `Off`, so the toggle never touches
+/// it.
 pub(crate) fn request_reasoning(
     effort: Option<&LiveSetting>,
     thinking: Option<&LiveSetting>,
     off_switch: bool,
-    cap: Option<usize>,
+    cap: Option<Cap>,
     state: &SessionState,
     answer_without_reasoning: bool,
 ) -> Option<Reasoning> {
@@ -204,11 +205,25 @@ pub(crate) fn request_reasoning(
     if answer_without_reasoning || thinking_off {
         return Some(Reasoning::Off);
     }
-    let setting = effort?;
+    let level = effort?.current(state).to_string();
     Some(match cap {
-        Some(allowance) => Reasoning::Capped(allowance),
-        None => Reasoning::Effort(setting.current(state).to_string()),
+        Some(cap) => Reasoning::Capped {
+            tokens: cap.tokens,
+            effort: cap.with_level.then_some(level),
+        },
+        None => Reasoning::Effort(level),
     })
+}
+
+/// The cap a request puts on the engine's thinking: the plan's allowance in
+/// `tokens`, and whether the person's effort level goes beside it
+/// (`with_level`): yes on an engine whose profile records the hint as
+/// honoured (vLLM and llama.cpp take a level and a budget as two fields), no
+/// where the cap stands in for it (oMLX ignores the level).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Cap {
+    pub(crate) tokens: usize,
+    pub(crate) with_level: bool,
 }
 
 /// Move every session's effort and thinking switch for each renamed provider
@@ -785,19 +800,23 @@ mod tests {
         let provider = ProviderName::openai();
         let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
         let state = SessionState::new();
+        let cap = Cap {
+            tokens: 512,
+            with_level: false,
+        };
         let with_cap = |effort, off_switch, retry| {
             request_reasoning(
                 effort,
                 Some(&thinking),
                 off_switch,
-                Some(512),
+                Some(cap),
                 &state,
                 retry,
             )
         };
         assert_eq!(
             with_cap(Some(&effort), true, false),
-            Some(Reasoning::Capped(512))
+            Some(Reasoning::capped(512))
         );
         assert_eq!(with_cap(Some(&effort), true, true), Some(Reasoning::Off));
         assert_eq!(with_cap(None, true, false), None);
@@ -806,8 +825,47 @@ mod tests {
         // No off switch: the thinking setting is ignored, the cap still holds.
         assert_eq!(
             with_cap(Some(&effort), false, false),
-            Some(Reasoning::Capped(512))
+            Some(Reasoning::capped(512))
         );
+    }
+
+    /// On an engine that honours the effort hint and takes a cap (vLLM,
+    /// llama.cpp), the person's level goes beside the cap, and follows the
+    /// session's choice; `Off` still carries neither.
+    #[test]
+    fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
+        let cfg = Config::default();
+        let provider = ProviderName::openai();
+        let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
+        let state = SessionState::new();
+        let cap = Cap {
+            tokens: 2_048,
+            with_level: true,
+        };
+        let reasoning = || {
+            request_reasoning(
+                Some(&effort),
+                Some(&thinking),
+                true,
+                Some(cap),
+                &state,
+                false,
+            )
+        };
+        assert_eq!(
+            reasoning(),
+            Some(Reasoning::Capped {
+                tokens: 2_048,
+                effort: Some("low".into()),
+            })
+        );
+        effort.set(&state, "high");
+        assert_eq!(
+            reasoning().as_ref().and_then(Reasoning::effort),
+            Some("high")
+        );
+        thinking.set(&state, "off");
+        assert_eq!(reasoning(), Some(Reasoning::Off));
     }
 
     /// A provider whose protocol cannot be resolved has no switch either.

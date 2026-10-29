@@ -114,7 +114,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
             !model(id).engine_profile().thinking.has_off_switch(),
             "{id}"
         );
-        for reasoning in [Reasoning::Off, Reasoning::Capped(4_096)] {
+        for reasoning in [Reasoning::Off, Reasoning::capped(4_096)] {
             let body = sent(&model(id), &requests, "/v1/messages", Some(reasoning)).await;
             assert!(
                 body.get("thinking").is_none(),
@@ -145,7 +145,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
         &haiku,
         &requests,
         "/v1/messages",
-        Some(Reasoning::Capped(4_096)),
+        Some(Reasoning::capped(4_096)),
     )
     .await;
     assert_eq!(
@@ -158,7 +158,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
             &haiku,
             &requests,
             "/v1/messages",
-            Some(Reasoning::Capped(tokens)),
+            Some(Reasoning::capped(tokens)),
         )
         .await;
         assert!(body.get("thinking").is_none(), "{tokens}: {body}");
@@ -190,7 +190,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
         &sonnet,
         &requests,
         "/v1/messages",
-        Some(Reasoning::Capped(4_096)),
+        Some(Reasoning::capped(4_096)),
     )
     .await;
     assert_eq!(capped, baseline);
@@ -209,7 +209,7 @@ async fn anthropic_writes_the_field_only_for_a_model_that_lists_the_capability()
     assert!(!profile.thinking.has_off_switch());
     assert_eq!(profile.thinking.cap.value(), Some(false));
     let baseline = sent(&opus, &requests, "/v1/messages", None).await;
-    for reasoning in [Reasoning::Off, Reasoning::Capped(4_096)] {
+    for reasoning in [Reasoning::Off, Reasoning::capped(4_096)] {
         let body = sent(&opus, &requests, "/v1/messages", Some(reasoning.clone())).await;
         assert_eq!(body, baseline, "{reasoning:?}: today's request");
     }
@@ -326,7 +326,7 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
     let off = sent(&model(optional), &requests, path, Some(Reasoning::Off)).await;
     assert_eq!(off["reasoning"], json!({"enabled": false}));
     assert!(off.get("reasoning_effort").is_none());
-    for reasoning in [Reasoning::Capped(2_048), Reasoning::Effort("high".into())] {
+    for reasoning in [Reasoning::capped(2_048), Reasoning::Effort("high".into())] {
         let body = sent(&model(optional), &requests, path, Some(reasoning.clone())).await;
         assert!(body.get("reasoning").is_none(), "{reasoning:?}: {body}");
     }
@@ -502,7 +502,7 @@ async fn openai_publishes_no_capability_so_its_models_keep_todays_request() {
     assert!(!model.engine_profile().thinking.has_off_switch());
     let path = "/v1/chat/completions";
     let baseline = sent(&model, &requests, path, None).await;
-    for reasoning in [Reasoning::Off, Reasoning::Capped(2_048)] {
+    for reasoning in [Reasoning::Off, Reasoning::capped(2_048)] {
         let body = sent(&model, &requests, path, Some(reasoning.clone())).await;
         assert_eq!(body, baseline, "{reasoning:?}");
     }

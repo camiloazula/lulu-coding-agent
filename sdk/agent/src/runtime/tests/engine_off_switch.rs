@@ -391,8 +391,8 @@ async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
 /// #356: an engine whose profile says it ignores the effort hint (`mlx_lm`,
 /// measured) is sent no level, whatever the session holds; one that reads it
 /// and records no cap (`SGLang`) is sent the level as ever. (One that also
-/// takes a cap, vLLM or llama.cpp, is sent the allowance as the cap instead,
-/// `effort::request_reasoning`.)
+/// takes a cap, vLLM or llama.cpp, is sent the level beside the cap:
+/// [`the_level_reaches_an_engine_that_takes_it_beside_the_cap`].)
 #[tokio::test]
 async fn an_engine_that_ignores_effort_is_sent_no_level() {
     let ignoring = retry_bodies(BackendProtocol::OpenAi, Some(Engine::MlxLm), vec![ANSWER]).await;
@@ -408,4 +408,43 @@ async fn an_engine_that_ignores_effort_is_sent_no_level() {
     // The request still thinks: its reply room is what the engine that reads
     // the level gets, so only the level is left out.
     assert_eq!(ignoring[0]["max_tokens"], reading[0]["max_tokens"]);
+}
+
+/// vLLM and llama.cpp honour the effort hint and take a thinking cap (#223,
+/// #221), so while the plan holds an allowance a request carries both: the
+/// session's level and the allowance as the engine's budget, on both APIs.
+/// oMLX, which ignores the level, still gets the cap alone
+/// ([`the_retry_carries_omlxs_off_switch_over_messages`]).
+#[tokio::test]
+async fn the_level_reaches_an_engine_that_takes_it_beside_the_cap() {
+    for (engine, budget) in [
+        (Engine::LlamaCpp, "thinking_budget_tokens"),
+        (Engine::Vllm, "thinking_token_budget"),
+    ] {
+        let chat = retry_bodies(BackendProtocol::OpenAi, Some(engine), vec![ANSWER]).await;
+        assert_eq!(chat.len(), 1, "{engine}: {chat:?}");
+        assert_eq!(chat[0]["reasoning_effort"], "high", "{engine}: {}", chat[0]);
+        assert_eq!(chat[0][budget], 2_048, "{engine}: {}", chat[0]);
+        assert_eq!(chat[0]["max_tokens"], 10_240, "{engine}: {}", chat[0]);
+
+        let messages = retry_bodies(
+            BackendProtocol::Anthropic,
+            Some(engine),
+            vec![MESSAGES_ANSWER],
+        )
+        .await;
+        assert_eq!(messages.len(), 1, "{engine}: {messages:?}");
+        assert_eq!(
+            messages[0]["output_config"],
+            json!({"effort": "high"}),
+            "{engine}: {}",
+            messages[0]
+        );
+        assert_eq!(
+            messages[0]["thinking"],
+            json!({"type": "enabled", "budget_tokens": 2_048}),
+            "{engine}: {}",
+            messages[0]
+        );
+    }
 }

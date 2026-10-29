@@ -160,8 +160,8 @@ impl model::Model for OpenAIModel {
             apply_tool_choice(&mut body, tool_choice, has_tools);
             apply_openai_settings(&mut body, &settings, req_max_tokens, official_cloud);
             // Reasoning effort via chat-completions `reasoning_effort`. `Off`,
-            // `Capped` and no instruction omit it. The value is OpenAI's own
-            // (none/low/medium/high/xhigh), sent verbatim; a local
+            // a `Capped` with no level and no instruction omit it. The value
+            // is OpenAI's own (none/low/medium/high/xhigh), sent verbatim; a local
             // OpenAI-compatible server that doesn't support it ignores the
             // unknown field (turn thinking off for that provider if its engine records an off switch).
             if let Some(effort) = effort {

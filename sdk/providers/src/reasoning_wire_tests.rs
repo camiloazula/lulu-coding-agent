@@ -1,6 +1,6 @@
 //! The request bodies a reasoning instruction writes, today (#201): an effort
-//! level goes out verbatim as the provider's own field, and `Off`, `Capped`
-//! and no instruction write no effort field at all. These pin the wire the
+//! level goes out verbatim as the provider's own field, and `Off`, a `Capped`
+//! with no level beside it and no instruction write no effort field at all. These pin the wire the
 //! instruction replaced `thinking: Option<String>` without changing.
 
 use futures::StreamExt;
@@ -121,7 +121,7 @@ async fn an_effort_level_is_written_as_the_providers_own_field() {
 
 #[tokio::test]
 async fn off_capped_and_no_instruction_write_no_effort_field() {
-    for reasoning in [None, Some(Reasoning::Off), Some(Reasoning::Capped(512))] {
+    for reasoning in [None, Some(Reasoning::Off), Some(Reasoning::capped(512))] {
         assert_eq!(
             openai_body(reasoning.clone()).await,
             openai_expected(None),
@@ -145,7 +145,7 @@ async fn past_thinking_is_replayed_only_while_reasoning_is_on() {
         (None, false),
         (Some(Reasoning::Off), false),
         (Some(Reasoning::Effort("low".into())), true),
-        (Some(Reasoning::Capped(64)), true),
+        (Some(Reasoning::capped(64)), true),
     ] {
         let body = openai_body_of(history_with_thinking(), reasoning.clone()).await;
         assert_eq!(tagged(&body), expect_tagged, "{reasoning:?}: {body}");
@@ -159,7 +159,7 @@ async fn reply_tags_split_into_thinking_only_while_reasoning_is_on() {
         (None, false),
         (Some(Reasoning::Off), false),
         (Some(Reasoning::Effort("low".into())), true),
-        (Some(Reasoning::Capped(64)), true),
+        (Some(Reasoning::capped(64)), true),
     ] {
         let sse = concat!(
             "data: {\"choices\":[{\"delta\":{\"content\":\"a<thinking>b</thinking>c\"},\"finish_reason\":null}]}\n\n",
@@ -189,9 +189,9 @@ fn an_instruction_says_what_it_carries() {
     assert_eq!(Reasoning::Off.effort(), None);
     assert!(!Reasoning::Off.is_on());
     assert_eq!(Reasoning::Off.label(), "off");
-    assert_eq!(Reasoning::Capped(8).effort(), None);
-    assert!(Reasoning::Capped(8).is_on());
-    assert_eq!(Reasoning::Capped(8).label(), "capped");
+    assert_eq!(Reasoning::capped(8).effort(), None);
+    assert!(Reasoning::capped(8).is_on());
+    assert_eq!(Reasoning::capped(8).label(), "capped");
 }
 
 /// #356: with no levels declared for the provider (and none published or known

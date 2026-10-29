@@ -132,7 +132,7 @@ async fn omlx_chat_completions_is_told_how_much_thinking_it_may_use() {
     let (bodies, events) = openai_run(
         Some(Engine::Omlx),
         ok_openai(),
-        Some(Reasoning::Capped(256)),
+        Some(Reasoning::capped(256)),
     )
     .await;
     assert_eq!(bodies.len(), 1);
@@ -143,7 +143,7 @@ async fn omlx_chat_completions_is_told_how_much_thinking_it_may_use() {
     let (bodies, _) = openai_run_with(
         Some(Engine::Omlx),
         ok_openai(),
-        Some(Reasoning::Capped(256)),
+        Some(Reasoning::capped(256)),
         extra(json!({"thinking_budget": 99})),
     )
     .await;
@@ -157,7 +157,7 @@ async fn omlx_chat_completions_is_told_how_much_thinking_it_may_use() {
     let mut responses = vec![rejection];
     responses.extend(ok_openai());
     let (bodies, events) =
-        openai_run(Some(Engine::Omlx), responses, Some(Reasoning::Capped(256))).await;
+        openai_run(Some(Engine::Omlx), responses, Some(Reasoning::capped(256))).await;
     assert_eq!(bodies.len(), 2, "one retry");
     assert_eq!(bodies[0]["thinking_budget"], json!(256));
     assert_eq!(bodies[1], openai_run(None, ok_openai(), None).await.0[0]);
@@ -206,7 +206,7 @@ async fn omlx_messages_is_told_thinking_is_off_and_how_much_it_may_use() {
     let (bodies, _) = anthropic_run(
         Some(Engine::Omlx),
         ok_anthropic(),
-        Some(Reasoning::Capped(1_024)),
+        Some(Reasoning::capped(1_024)),
     )
     .await;
     assert_eq!(
@@ -234,7 +234,7 @@ async fn an_engine_with_no_recorded_fact_sends_todays_request() {
         // its compression opt-out, say): an instruction changes nothing in it.
         let (baseline_openai, _) = openai_run(engine, ok_openai(), None).await;
         let (baseline_anthropic, _) = anthropic_run(engine, ok_anthropic(), None).await;
-        for reasoning in [Reasoning::Off, Reasoning::Capped(64)] {
+        for reasoning in [Reasoning::Off, Reasoning::capped(64)] {
             let (bodies, _) = openai_run(engine, ok_openai(), Some(reasoning.clone())).await;
             assert_eq!(bodies, baseline_openai, "{engine:?} {reasoning:?}");
             let (bodies, _) = anthropic_run(engine, ok_anthropic(), Some(reasoning.clone())).await;
@@ -327,7 +327,7 @@ async fn llamacpp_is_told_thinking_is_off_and_how_much_it_may_use() {
     assert!(bodies[0].get("chat_template_kwargs").is_none());
     assert!(events.iter().all(Result::is_ok), "{events:?}");
 
-    let (bodies, _) = openai_run(Some(engine), ok_openai(), Some(Reasoning::Capped(256))).await;
+    let (bodies, _) = openai_run(Some(engine), ok_openai(), Some(Reasoning::capped(256))).await;
     assert_eq!(bodies[0]["thinking_budget_tokens"], json!(256));
     assert!(bodies[0].get("reasoning_effort").is_none());
 
@@ -349,7 +349,7 @@ async fn llamacpp_is_told_thinking_is_off_and_how_much_it_may_use() {
     );
     assert!(events.iter().all(Result::is_ok), "{events:?}");
     let (bodies, _) =
-        anthropic_run(Some(engine), ok_anthropic(), Some(Reasoning::Capped(256))).await;
+        anthropic_run(Some(engine), ok_anthropic(), Some(Reasoning::capped(256))).await;
     assert_eq!(
         bodies[0]["thinking"],
         json!({"type": "enabled", "budget_tokens": 256})
@@ -423,7 +423,7 @@ async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
     let (bodies, _) = openai_run(
         Some(Engine::Vllm),
         ok_openai(),
-        Some(Reasoning::Capped(512)),
+        Some(Reasoning::capped(512)),
     )
     .await;
     assert_eq!(bodies[0]["thinking_token_budget"], json!(512));
@@ -449,7 +449,7 @@ async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
         ),
         (
             json!({"thinking_token_budget": 99}),
-            Reasoning::Capped(512),
+            Reasoning::capped(512),
             "thinking_token_budget",
             json!(99),
         ),
@@ -469,7 +469,7 @@ async fn vllm_is_told_thinking_is_off_and_how_much_it_may_use() {
     let (bodies, _) = anthropic_run(
         Some(Engine::Vllm),
         ok_anthropic(),
-        Some(Reasoning::Capped(1_024)),
+        Some(Reasoning::capped(1_024)),
     )
     .await;
     assert!(
@@ -493,7 +493,7 @@ async fn vllm_without_a_reasoning_parser_is_retried_without_the_cap() {
     let mut responses = vec![rejection];
     responses.extend(ok_openai());
     let (bodies, events) =
-        openai_run(Some(Engine::Vllm), responses, Some(Reasoning::Capped(512))).await;
+        openai_run(Some(Engine::Vllm), responses, Some(Reasoning::capped(512))).await;
     assert_eq!(bodies.len(), 2, "one retry");
     assert_eq!(bodies[0]["thinking_token_budget"], json!(512));
     assert_eq!(bodies[1], openai_run(None, ok_openai(), None).await.0[0]);
@@ -677,5 +677,105 @@ async fn a_listed_model_is_sent_the_nearest_level_it_takes() {
         assert_eq!(field(&exact[0]), "high", "{protocol:?}");
         let none = run(Some(Vec::new())).await;
         assert!(field(&none[0]).is_null(), "{protocol:?}: {}", none[0]);
+    }
+}
+
+/// The body a provider on `engine`, with `low` and `high` declared, sends for
+/// `reasoning` over `protocol`, with `max_tokens` of 4,096 (room for vLLM's
+/// Messages budget, which takes 1,024 up).
+async fn declared_body(engine: Engine, protocol: BackendProtocol, reasoning: Reasoning) -> Value {
+    let (root, seen) = match protocol {
+        BackendProtocol::Anthropic => crate::http::serve_scripted(ok_anthropic()).await,
+        BackendProtocol::OpenAi => crate::http::serve_scripted(ok_openai()).await,
+    };
+    let base_url = unique(&root);
+    crate::engine::remember_engine(protocol, &base_url, engine);
+    let declared = vec!["low".to_string(), "high".to_string()];
+    let request = CompletionRequest {
+        max_tokens: Some(4_096),
+        ..request(Some(reasoning))
+    };
+    let events: Vec<_> = match protocol {
+        BackendProtocol::Anthropic => {
+            AnthropicProvider::with_base_url(&base_url, "k")
+                .model("m")
+                .with_declared_effort_levels(declared)
+                .stream(request)
+                .collect()
+                .await
+        }
+        BackendProtocol::OpenAi => {
+            OpenAIProvider::with_base_url(&base_url, "k")
+                .model("m")
+                .with_declared_effort_levels(declared)
+                .stream(request)
+                .collect()
+                .await
+        }
+    };
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    let mut bodies = bodies_seen(seen);
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    bodies.remove(0)
+}
+
+/// vLLM and llama.cpp honour an effort level and a thinking budget as two
+/// fields (measured, #223 and #221: gpt-oss over llama.cpp thinks about 74
+/// tokens at `low` and 1,507 at `high`), so a cap that carries the person's
+/// level sends both, on both APIs; a cap too small for the engine's budget
+/// still sends the level.
+#[tokio::test]
+async fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
+    let capped = |tokens| Reasoning::Capped {
+        tokens,
+        effort: Some("high".into()),
+    };
+    for (engine, budget) in [
+        (Engine::LlamaCpp, "thinking_budget_tokens"),
+        (Engine::Vllm, "thinking_token_budget"),
+    ] {
+        let chat = declared_body(engine, BackendProtocol::OpenAi, capped(2_048)).await;
+        assert_eq!(chat["reasoning_effort"], "high", "{engine}: {chat}");
+        assert_eq!(chat[budget], 2_048, "{engine}: {chat}");
+        let messages = declared_body(engine, BackendProtocol::Anthropic, capped(2_048)).await;
+        assert_eq!(
+            messages["output_config"],
+            json!({"effort": "high"}),
+            "{engine}: {messages}"
+        );
+        assert_eq!(
+            messages["thinking"],
+            json!({"type": "enabled", "budget_tokens": 2_048}),
+            "{engine}: {messages}"
+        );
+    }
+    // Under llama.cpp's smallest budget the cap is left out and the level is
+    // not.
+    let small = declared_body(Engine::LlamaCpp, BackendProtocol::OpenAi, capped(100)).await;
+    assert_eq!(small["reasoning_effort"], "high", "{small}");
+    assert!(small.get("thinking_budget_tokens").is_none(), "{small}");
+}
+
+/// oMLX and `mlx_lm` ignore the hint (measured): a cap that carries a level
+/// sends the very body a cap without one does, on both APIs, a declared
+/// level or not.
+#[tokio::test]
+async fn an_engine_that_ignores_the_level_gets_the_cap_alone() {
+    for engine in [Engine::Omlx, Engine::MlxLm] {
+        for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+            let with_level = declared_body(
+                engine,
+                protocol,
+                Reasoning::Capped {
+                    tokens: 2_048,
+                    effort: Some("high".into()),
+                },
+            )
+            .await;
+            let without = declared_body(engine, protocol, Reasoning::capped(2_048)).await;
+            assert_eq!(with_level, without, "{engine} over {protocol:?}");
+            assert!(with_level.get("reasoning_effort").is_none(), "{with_level}");
+            assert!(with_level.get("output_config").is_none(), "{with_level}");
+        }
     }
 }

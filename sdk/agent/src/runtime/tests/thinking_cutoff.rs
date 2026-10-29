@@ -388,7 +388,7 @@ async fn a_capped_request_is_cut_at_half_as_long_again_and_names_that_limit() {
     assert_eq!(within.requests.len(), 1);
     assert_eq!(
         within.requests[0].reasoning,
-        Some(Reasoning::Capped(ALLOWANCE_TOKENS))
+        Some(Reasoning::capped(ALLOWANCE_TOKENS))
     );
     assert!(cuts(&within).is_empty());
 
