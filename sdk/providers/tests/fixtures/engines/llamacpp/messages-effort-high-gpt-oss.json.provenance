@@ -1,0 +1,3 @@
+provenance: live (lulu engine check --efforts)
+version: b11960-8642541b2 (llama.cpp 0.8.0, Homebrew)
+from: POST http://localhost:9931/v1/messages (HTTP 200), model gpt-oss-20b, on 2026-10-29

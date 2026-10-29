@@ -1,0 +1,1 @@
+{"model": "gpt-oss-20b", "max_tokens": 4096, "messages": [{"role": "user", "content": "A farmer has 17 sheep. All but 9 run away, then he buys twice as many as ran away. How many sheep does he have now? Think it through, then answer with the number."}], "thinking_budget_tokens": 64}

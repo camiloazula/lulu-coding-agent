@@ -278,7 +278,7 @@ file no longer matches.
 | psl | 2.1.238 | MIT OR Apache-2.0 |
 | psl-types | 2.0.11 | MIT OR Apache-2.0 |
 | publicsuffix | 2.3.0 | MIT OR Apache-2.0 |
-| pulldown-cmark | 0.13.4 | MIT |
+| pulldown-cmark | 0.13.5 | MIT |
 | pulldown-cmark-escape | 0.11.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | rand | 0.9.5 | MIT OR Apache-2.0 |
@@ -7286,7 +7286,7 @@ SOFTWARE.
 
 Used by:
 - pulldown-cmark-escape 0.11.0
-- pulldown-cmark 0.13.4
+- pulldown-cmark 0.13.5
 
 ```text
 The MIT License

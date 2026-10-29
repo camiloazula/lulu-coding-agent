@@ -1,0 +1,3 @@
+provenance: live (lulu engine check)
+version: b11960-8642541b2 (llama.cpp 0.8.0, Homebrew)
+from: GET http://localhost:9931/v1/models (HTTP 200), model ornith-1.5-35b, on 2026-10-29. Launched with -c 8192 (four slots, unified KV), so the window is below n_ctx_train

@@ -127,8 +127,9 @@ const fn cost_on(protocol: BackendProtocol, engine: Engine, mut cost: TokenCost)
 /// claimed only where the engine's adapter writes the off instruction on that
 /// API (a person's own setting in `extra_body` still wins at the wire), so a
 /// request that asks for `Off` is never reported as switchable when the body
-/// would be today's. (llama.cpp and `SGLang` serve Messages too, but their
-/// specs state the off control for Chat Completions only.) Only the switch and
+/// would be today's. (`SGLang` serves Messages too, but its spec states the
+/// off control for Chat Completions only; llama.cpp's budget of 0 was
+/// measured on both.) Only the switch and
 /// the cost facts are per API ([`cost_on`]): the `effort` fact stays the
 /// engine's, as its spec states it for Chat Completions.
 pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
@@ -163,9 +164,11 @@ fn write_for(
 ) -> Written {
     match engine {
         Engine::Omlx => omlx(profile, protocol, reasoning, body),
-        // Documented, not measured (epic #230 measures them).
+        // Measured (#226 and #221).
         Engine::MlxLm => template_flag(profile, protocol, reasoning, body),
-        Engine::LlamaCpp | Engine::Sglang => effort_none(profile, protocol, reasoning, body),
+        Engine::LlamaCpp => llama_cpp(profile, protocol, reasoning, body),
+        // Documented, run on one model (#224).
+        Engine::Sglang => effort_none(profile, protocol, reasoning, body),
         Engine::Vllm => vllm(profile, protocol, reasoning, body),
         // The two clouds whose model lists publish the control per model: the
         // profile carries what the list said for this model (#323), and
@@ -185,6 +188,12 @@ fn write_for(
 /// The smallest `budget_tokens` Anthropic accepts, and vLLM's Messages route
 /// (`budget_tokens: int = Field(ge=1024)`).
 const ANTHROPIC_MIN_BUDGET: usize = 1_024;
+
+/// The smallest reasoning budget written to llama.cpp: on gpt-oss's template a
+/// budget of 64 answered HTTP 500 in 4 of 16 requests (the reply after the
+/// forced end of the reasoning did not parse), 256 in none of 20 (#221). The
+/// plan's allowance shrinks this small near the window's end.
+const LLAMA_CPP_MIN_BUDGET: usize = 256;
 
 /// Whether a Messages body carries something Anthropic rejects beside
 /// `thinking: {type: enabled}`: a forced tool (`tool_choice` `any` or
@@ -329,10 +338,9 @@ fn template_flag(
     }
 }
 
-/// llama.cpp and `SGLang`, Chat Completions (documented): `reasoning_effort:
-/// "none"` turns thinking off (llama.cpp: `"none"` disables thinking,
-/// `server-common.cpp` 1319-1357; `SGLang`: `"none"` sets
-/// `enable_thinking=false`, `protocol.py` 899-911). A person's own
+/// `SGLang`, Chat Completions (documented): `reasoning_effort: "none"` turns
+/// thinking off (it sets `enable_thinking=false`, `protocol.py` 899-911; it
+/// did on one model, #224). vLLM's `Off` writes it too. A person's own
 /// `reasoning_effort` or thinking flag is left as they set it. The specs state
 /// no cap, and nothing is written on Messages.
 fn effort_none(
@@ -350,6 +358,73 @@ fn effort_none(
             body["reasoning_effort"] = json!("none");
             Written {
                 names: &["reasoning_effort"],
+            }
+        }
+        _ => Written::default(),
+    }
+}
+
+/// llama.cpp b11960, measured 2026-10-29 (#221, two chat templates,
+/// `docs/design/engines/llamacpp.md` "Measured"). `reasoning_effort: "none"`
+/// turns thinking off only where the template reads `enable_thinking` (a
+/// Qwen-style one); gpt-oss's harmony template ignores it and thinks. The
+/// server's own reasoning budget is what works on both: a budget of 0 gave no
+/// reasoning in all 66 replies probed, so Chat Completions `Off` writes
+/// it beside `"none"` (the template's own switch where it has one), and
+/// `Capped(n)` writes `thinking_budget_tokens: n`. Messages maps only `thinking:
+/// {type: enabled, budget_tokens}` to that budget (`{type: disabled}` is
+/// dropped), so `Off` there is a budget of 0. A cap under
+/// [`LLAMA_CPP_MIN_BUDGET`] is not written (today's request, bounded by
+/// `max_tokens`). A person's own effort, thinking flag, budget or `thinking`
+/// is left as they set it.
+fn llama_cpp(
+    profile: &EngineProfile,
+    protocol: BackendProtocol,
+    reasoning: &Reasoning,
+    body: &mut Value,
+) -> Written {
+    let can_turn_off = profile.thinking.off.value() == Some(true);
+    let can_cap = profile.thinking.cap.value() == Some(true);
+    let own_budget = body.get("thinking_budget_tokens").is_some()
+        || body.get("reasoning_budget_tokens").is_some();
+    match (protocol, reasoning) {
+        (BackendProtocol::OpenAi, Reasoning::Off)
+            if can_turn_off
+                && !own_budget
+                && body.get("reasoning_effort").is_none()
+                && !says_thinking(body) =>
+        {
+            body["reasoning_effort"] = json!("none");
+            body["thinking_budget_tokens"] = json!(0);
+            Written {
+                names: &["reasoning_effort", "thinking_budget_tokens"],
+            }
+        }
+        (BackendProtocol::OpenAi, Reasoning::Capped(tokens))
+            if can_cap
+                && *tokens >= LLAMA_CPP_MIN_BUDGET
+                && !own_budget
+                && !says_thinking_off(body) =>
+        {
+            body["thinking_budget_tokens"] = json!(tokens);
+            Written {
+                names: &["thinking_budget_tokens"],
+            }
+        }
+        (BackendProtocol::Anthropic, Reasoning::Off)
+            if can_turn_off && body.get("thinking").is_none() =>
+        {
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": 0 });
+            Written {
+                names: &["thinking", "budget_tokens"],
+            }
+        }
+        (BackendProtocol::Anthropic, Reasoning::Capped(tokens))
+            if can_cap && *tokens >= LLAMA_CPP_MIN_BUDGET && body.get("thinking").is_none() =>
+        {
+            body["thinking"] = json!({ "type": "enabled", "budget_tokens": tokens });
+            Written {
+                names: &["thinking", "budget_tokens"],
             }
         }
         _ => Written::default(),
@@ -726,13 +801,101 @@ mod tests {
         }
     }
 
-    /// llama.cpp and `SGLang`, Chat Completions (documented): off is
+    /// llama.cpp (measured, #221): Chat Completions `Off` is `reasoning_effort:
+    /// "none"` with a reasoning budget of 0, and a cap is that budget; Messages
+    /// turns thinking off and caps it through `thinking: {type: enabled,
+    /// budget_tokens}`, the only form its converter maps. An effort level is
+    /// left alone, and so is a person's own effort, thinking flag, budget or
+    /// `thinking`.
+    #[test]
+    fn llamacpp_turns_thinking_off_and_caps_it_with_its_budget() {
+        let engine = Engine::LlamaCpp;
+        let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Off);
+        assert_eq!(
+            written.names,
+            ["reasoning_effort", "thinking_budget_tokens"]
+        );
+        assert_eq!(body["reasoning_effort"], json!("none"));
+        assert_eq!(body["thinking_budget_tokens"], json!(0));
+        assert!(body.get("chat_template_kwargs").is_none());
+
+        let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Capped(256));
+        assert_eq!(written.names, ["thinking_budget_tokens"]);
+        assert_eq!(body["thinking_budget_tokens"], json!(256));
+        assert!(body.get("reasoning_effort").is_none());
+
+        // Under the floor (a small allowance near the window's end), no cap.
+        for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+            let (written, body) = write_one(engine, protocol, &Reasoning::Capped(255));
+            assert!(written.is_empty(), "{protocol:?}");
+            assert_eq!(body, chat(), "{protocol:?}");
+        }
+
+        let (_, body) = write_one(engine, BackendProtocol::Anthropic, &Reasoning::Off);
+        assert_eq!(
+            body["thinking"],
+            json!({"type": "enabled", "budget_tokens": 0})
+        );
+        let (_, body) = write_one(engine, BackendProtocol::Anthropic, &Reasoning::Capped(256));
+        assert_eq!(
+            body["thinking"],
+            json!({"type": "enabled", "budget_tokens": 256})
+        );
+
+        for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
+            let (written, body) = write_one(engine, protocol, &Reasoning::Effort("high".into()));
+            assert!(written.is_empty(), "{protocol:?}");
+            assert_eq!(body, chat(), "{protocol:?}");
+        }
+
+        let unchanged = |protocol, reasoning: &Reasoning, own: Value| {
+            let mut body = chat();
+            for (key, value) in own.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            let before = body.clone();
+            let written = write_for(
+                engine,
+                &engine_profile(engine),
+                protocol,
+                reasoning,
+                &mut body,
+            );
+            assert!(written.is_empty(), "{protocol:?} {reasoning:?} {own}");
+            assert_eq!(body, before, "{protocol:?} {reasoning:?} {own}");
+        };
+        for own in [
+            json!({"reasoning_effort": "high"}),
+            json!({"enable_thinking": true}),
+            json!({"chat_template_kwargs": {"enable_thinking": true}}),
+            json!({"thinking_budget_tokens": 1000}),
+            json!({"reasoning_budget_tokens": 1000}),
+        ] {
+            unchanged(BackendProtocol::OpenAi, &Reasoning::Off, own);
+        }
+        for own in [
+            json!({"thinking_budget_tokens": 1000}),
+            json!({"reasoning_budget_tokens": 1000}),
+            json!({"chat_template_kwargs": {"enable_thinking": false}}),
+        ] {
+            unchanged(BackendProtocol::OpenAi, &Reasoning::Capped(256), own);
+        }
+        for reasoning in [Reasoning::Off, Reasoning::Capped(256)] {
+            unchanged(
+                BackendProtocol::Anthropic,
+                &reasoning,
+                json!({"thinking": {"type": "enabled", "budget_tokens": 4000}}),
+            );
+        }
+    }
+
+    /// `SGLang`, Chat Completions (documented): off is
     /// `reasoning_effort: "none"`, and only that; a person's own effort or
     /// thinking flag is left as they set it; a cap (none documented) and
     /// Messages leave the body as it is.
     #[test]
-    fn llamacpp_and_sglang_turn_thinking_off_with_reasoning_effort_none() {
-        for engine in [Engine::LlamaCpp, Engine::Sglang] {
+    fn sglang_turns_thinking_off_with_reasoning_effort_none() {
+        for engine in [Engine::Sglang] {
             let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Off);
             assert!(!written.is_empty(), "{engine}");
             assert_eq!(body["reasoning_effort"], json!("none"), "{engine}");

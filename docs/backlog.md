@@ -161,7 +161,7 @@ its reported prompt count includes a cached prefix (`engines.md`).
 | oMLX | `omlx.md` | 1 (measured in #225; the in-stream memory abort) |
 | Ollama | `ollama.md` | 7 |
 | LM Studio | `lmstudio.md` | 10 |
-| llama.cpp server | `llamacpp.md` | 5 |
+| llama.cpp server | `llamacpp.md` | 0 (measured in #221; a model-load out-of-memory, router mode and context shift on were not run) |
 | mlx_lm.server | `mlx-lm.md` | 5 (measured in #226; out-of-memory, `max_tokens: 0`, rotating caches, a second template, one cache miss) |
 | vLLM | `vllm.md` | 4 (measured in #223) |
 | SGLang | `sglang.md` | 6 |
@@ -355,8 +355,8 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the other engines' thinking rows (#208)
 
-- **Every documented thinking row waits for a live check.** llama.cpp
-  and `SGLang` are written from their specs and nothing was run (`mlx_lm` was measured in #226);
+- **Every documented thinking row waits for a live check.** `SGLang` is
+  written from its spec and was run on one model (#224; `mlx_lm` was measured in #226, llama.cpp in #221);
   Ollama's `none` turned thinking off on one model (`ornith-1.5:35b`, #220), but
   its row waits for a second model before it is recorded; LM Studio's Chat
   Completions control, and how these engines turn thinking off over Messages
@@ -364,6 +364,62 @@ Decided against; listed so they are not proposed again.
   #230 measures them and promotes (or corrects) each row. *From:* #208.
   *Where:* `sdk/providers/src/engine/profile.rs`. *Done when:* each row is
   *measured* or fixed, with the fixture recorded.
+
+## Left by the llama.cpp live check (#221)
+
+- **On an engine that takes both a cap and a level, the cap replaces the
+  person's level.** Where the profile records a thinking cap,
+  `effort::request_reasoning` sends the plan's allowance as `Capped(n)` in place
+  of the effort level (`runtime/request_cycle.rs`, the `cap` it passes). That
+  was written for oMLX, which ignores the level; vLLM and now llama.cpp honour
+  both, so a level a person declares (gpt-oss: `low` thinks about 70 tokens,
+  `high` about 700) never reaches the wire while an allowance is planned, and
+  the effort control is offered and does nothing. *From:* #221 (the same holds
+  on vLLM since #223). *Where:* `sdk/agent/src/effort.rs`
+  `request_reasoning`, `runtime/request_cycle.rs`. *Done when:* an engine that
+  honours the level gets the person's level (with the cap where the wire can
+  carry both, as llama.cpp's can: `reasoning_effort` and
+  `thinking_budget_tokens` are separate fields), with a test on both engines.
+- **llama.cpp's published effort levels are not read.** `GET /props` carries
+  `chat_template_caps.reasoning_effort_levels` for the loaded model (`[]` on a
+  Qwen-style template that reads no level, all six on gpt-oss), which is the
+  engine publishing its levels per model (#356, step 2). lulu does not read it,
+  so it offers no level for a llama.cpp model until a person declares
+  `effort_levels`. The list over-claims: llama.cpp lists every level the
+  template renders differently from an unknown one (`common/jinja/caps.cpp`),
+  and gpt-oss's template writes any string into its prompt, so `minimal`,
+  `xhigh` and `max` are listed though the model was trained on `low`, `medium`
+  and `high` only (`minimal` thinks like `low`; `xhigh` and `max` between
+  `medium` and `high`, in no order). *From:* #221. *Where:*
+  `sdk/providers/src/engine/` (the limits read already fetches `/props`;
+  `effort_levels_of`), fixtures `llamacpp/props.json` and
+  `props-gpt-oss.json`. *Done when:* the list is read per model and offered,
+  with a decision recorded on an over-claiming list, and a test from both
+  fixtures.
+- **Over Messages llama.cpp drops the effort level.** Its Anthropic converter
+  maps `thinking` only; `output_config.effort` never reaches the template
+  (measured on both models). A level a person declares on a Messages provider
+  is offered and sent and does nothing. *From:* #221. *Where:*
+  `providers::engine::thinking::seen_on` (the off switch is already per API;
+  the `effort` fact is not). *Done when:* a Messages provider to llama.cpp offers
+  no level, or the decision not to is recorded.
+- **A small reasoning budget on gpt-oss can fail the reply, streamed.** A
+  `thinking_budget_tokens` of 64 answered HTTP 500 ("The model produced output
+  that does not match the expected peg-native format") in 4 of 16 non-streamed
+  requests; 256 and 0 never did in 20 each. The adapter writes no cap under 256
+  (`LLAMA_CPP_MIN_BUDGET`), which covers the plan's small allowance near the
+  window's end. Not measured: whether a streamed request fails the same way, or
+  after a 200 with an error event. *From:* #221. *Where:*
+  `providers::engine::thinking::llama_cpp`, `error-thinking-budget-64.json`.
+  *Done when:* a streamed probe at 64 is recorded, and the floor kept or moved.
+- **llamafile's default port is not llama.cpp's.** The preset for a new
+  llama.cpp provider is now `localhost:9931` (b11960's default); llamafile's
+  combined mode still listens on 8080, so a llamafile provider needs its
+  `base_url` set. *From:* #221. *Where:* `providers::engine::preset_base_url`.
+  *Done when:* llamafile is told apart, or the guide says to set the address.
+- **Not run.** A model-load out-of-memory (the server exits; not provoked on a
+  shared machine), router mode (started without `-m`), and `--context-shift`.
+  *From:* #221. *Where:* `engines/llamacpp.md` "Not measured".
 
 ## Left by stopping a repeating reply (#207)
 

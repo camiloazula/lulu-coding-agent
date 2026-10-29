@@ -18,7 +18,7 @@
 │    ○ oMLX                                                                                  http://localhost:8000/v1  │
 │  › ○ Ollama                                                                               http://localhost:11434/v1  │
 │    ○ LM Studio                                                                             http://localhost:1234/v1  │
-│    ○ llama.cpp                                                                             http://localhost:8080/v1  │
+│    ○ llama.cpp                                                                             http://localhost:9931/v1  │
 │    ○ mlx_lm                                                                                http://localhost:8080/v1  │
 │    ○ vLLM                                                                                  http://localhost:8000/v1  │
 │    ○ SGLang                                                                               http://localhost:30000/v1  │

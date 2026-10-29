@@ -1,0 +1,3 @@
+provenance: live (lulu engine check)
+version: b11960-8642541b2 (llama.cpp 0.8.0, Homebrew)
+from: GET http://localhost:9931/props (HTTP 200), model gpt-oss-20b, on 2026-10-29. model_path replaced by <local model path>; chat_template_caps.reasoning_effort_levels lists minimal..max: every level renders differently from an unknown one in this template (common/jinja/caps.cpp)

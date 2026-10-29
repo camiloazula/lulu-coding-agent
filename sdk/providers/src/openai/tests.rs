@@ -35,13 +35,14 @@ mod chunk_usage_tests {
     }
 
     /// An overflow that names the window teaches it: after llama.cpp's
-    /// `exceed_context_size_error` (`n_ctx: 8192`) the model's window is 8192,
-    /// as the engine's own, though the endpoint advertised none.
+    /// `exceed_context_size_error` (`n_ctx: 8192`, recorded from a history over
+    /// a `-c 8192` launch) the model's window is 8192, as the engine's own,
+    /// though the endpoint advertised none.
     #[tokio::test]
     async fn an_overflow_that_names_the_window_teaches_it() {
         let body = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/engines/llamacpp/error-overflow.json"),
+                .join("tests/fixtures/engines/llamacpp/error-history-over-window.json"),
         )
         .expect("read the fixture");
         let (base_url, _) = crate::http::serve_status_counting(400, body).await;

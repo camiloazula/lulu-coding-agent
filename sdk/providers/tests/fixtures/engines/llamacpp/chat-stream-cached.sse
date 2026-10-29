@@ -1,10 +1,10 @@
-data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1790000000,"id":"chatcmpl-Xy1","model":"model.gguf","system_fingerprint":"b0-illustrative","object":"chat.completion.chunk"}
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"role":"assistant","content":null}}],"created":1793308328,"id":"chatcmpl-naeoKTbK5VV9DWlZBE0gYBy4dsl1agpj","model":"gpt-oss-20b","system_fingerprint":"b11960-8642541b2","object":"chat.completion.chunk"}
 
-data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"Hello"}}],"created":1790000000,"id":"chatcmpl-Xy1","model":"model.gguf","system_fingerprint":"b0-illustrative","object":"chat.completion.chunk"}
+data: {"choices":[{"finish_reason":null,"index":0,"delta":{"content":"84"}}],"created":1793308328,"id":"chatcmpl-naeoKTbK5VV9DWlZBE0gYBy4dsl1agpj","model":"gpt-oss-20b","system_fingerprint":"b11960-8642541b2","object":"chat.completion.chunk"}
 
-data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1790000000,"id":"chatcmpl-Xy1","model":"model.gguf","system_fingerprint":"b0-illustrative","object":"chat.completion.chunk"}
+data: {"choices":[{"finish_reason":"stop","index":0,"delta":{}}],"created":1793308328,"id":"chatcmpl-naeoKTbK5VV9DWlZBE0gYBy4dsl1agpj","model":"gpt-oss-20b","system_fingerprint":"b11960-8642541b2","object":"chat.completion.chunk"}
 
-data: {"choices":[],"created":1790000000,"id":"chatcmpl-Xy1","model":"model.gguf","system_fingerprint":"b0-illustrative","object":"chat.completion.chunk","usage":{"completion_tokens":2,"prompt_tokens":3024,"total_tokens":3026},"timings":{"cache_n":3018,"prompt_n":6,"prompt_ms":41.2,"prompt_per_token_ms":6.87,"prompt_per_second":145.6,"predicted_n":2,"predicted_ms":52.0,"predicted_per_token_ms":26.0,"predicted_per_second":38.5}}
+data: {"choices":[],"created":1793308328,"id":"chatcmpl-naeoKTbK5VV9DWlZBE0gYBy4dsl1agpj","model":"gpt-oss-20b","system_fingerprint":"b11960-8642541b2","object":"chat.completion.chunk","usage":{"completion_tokens":11,"prompt_tokens":2481,"total_tokens":2492,"prompt_tokens_details":{"cached_tokens":2480}},"timings":{"cache_n":2480,"prompt_n":1,"prompt_ms":12.244,"prompt_per_token_ms":12.244,"prompt_per_second":81.67265599477295,"predicted_n":11,"predicted_ms":117.426,"predicted_per_token_ms":11.7426,"predicted_per_second":85.16001566944288}}
 
 data: [DONE]
 

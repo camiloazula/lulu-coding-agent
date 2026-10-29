@@ -731,6 +731,92 @@ mod tests {
         ));
     }
 
+    /// llama.cpp on two templates (#221): `none` gave no reasoning on the
+    /// Qwen-style one, whose template reads `enable_thinking`, and reasoned on
+    /// gpt-oss's harmony one, which does not; neither reads as a response to
+    /// the level from one sample each. Read from the recorded answers.
+    #[test]
+    fn the_recorded_llamacpp_sweeps_turn_thinking_off_with_none_on_one_template_only() {
+        let sweep = |answers: [&str; 7]| -> Vec<EffortProbe> {
+            SWEEP_LEVELS
+                .iter()
+                .zip(answers)
+                .map(|(level, text)| EffortProbe {
+                    level,
+                    outcome: EffortOutcome::Accepted(read(BackendProtocol::OpenAi, text)),
+                    elapsed: Duration::ZERO,
+                })
+                .collect()
+        };
+        macro_rules! recorded {
+            ($model:literal) => {
+                [
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-none-",
+                        $model,
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-minimal-",
+                        $model,
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-low-",
+                        $model,
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-medium-",
+                        $model,
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-high-",
+                        $model,
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-xhigh-",
+                        $model,
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../tests/fixtures/engines/llamacpp/chat-effort-max-",
+                        $model,
+                        ".json"
+                    )),
+                ]
+            };
+        }
+        let chars = |probes: &[EffortProbe]| -> Vec<u64> {
+            probes
+                .iter()
+                .map(|probe| match &probe.outcome {
+                    EffortOutcome::Accepted(reading) => {
+                        u64::try_from(reading.reasoning_chars).expect("a length fits")
+                    }
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        let ornith = sweep(recorded!("ornith"));
+        let reasoned = chars(&ornith);
+        assert_eq!(reasoned[0], 0, "none: no reasoning");
+        assert!(
+            reasoned[1..].iter().all(|&c| c > REASONING_CHAR_FLOOR),
+            "{reasoned:?}"
+        );
+        assert_eq!(reasoning_reading(&ornith), ReasoningReading::Inconclusive);
+        let gpt_oss = sweep(recorded!("gpt-oss"));
+        let reasoned = chars(&gpt_oss);
+        assert!(
+            reasoned.iter().all(|&c| c > REASONING_CHAR_FLOOR),
+            "{reasoned:?}"
+        );
+        assert_eq!(reasoning_reading(&gpt_oss), ReasoningReading::Inconclusive);
+    }
+
     /// The probes for `chars` of reasoning text, one per level in order, from a
     /// server that reports no reasoning tokens (oMLX's shape).
     fn series_of_chars(chars: &[usize]) -> Vec<EffortProbe> {
