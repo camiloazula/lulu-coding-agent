@@ -91,24 +91,35 @@ const fn lmstudio() -> EngineProfile {
     }
 }
 
-/// llama.cpp server v0.5.0: rejects a prompt over a slot's window and stops
-/// generating at it (context shift is off by default). Thinking, documented
-/// (`docs/design/engines/llamacpp.md`, `server-common.cpp` 1319-1357):
-/// `chat_template_kwargs.enable_thinking` is its own switch, and
-/// `reasoning_effort` is passed to the template (`"none"` disables
-/// thinking). No cap is documented.
+/// llama.cpp `llama-server` b11960 (0.8.0), every fact measured on 2026-10-29
+/// (#221, `docs/design/engines/llamacpp.md`, "Measured";
+/// `tests/fixtures/engines/llamacpp/`), over Chat Completions and Messages, on
+/// a Qwen-style template (`ornith-1.5:35b`) and gpt-oss's harmony template.
+/// It refuses a prompt that reaches a slot's window, and only the prompt: a
+/// prompt that fits with `max_tokens` past the window is taken, and the reply
+/// stops at the window (context shift is off by default). A history over the
+/// window is refused, never cut. It counts a whole request at
+/// `/v1/chat/completions/input_tokens` and `/v1/messages/count_tokens`, and
+/// reports the cached prefix over a prompt count that includes it.
+/// Thinking: a reasoning budget of 0 turns it off on both templates (the
+/// documented `reasoning_effort: "none"` does only where the template reads
+/// `enable_thinking`), a budget caps it, and the effort level reaches the
+/// template, which decides (gpt-oss's reads it; the Qwen-style one does not).
 const fn llamacpp() -> EngineProfile {
     EngineProfile {
-        enforcement: Fact::Documented(Enforcement::RejectsPrompt),
-        stops_at_window: Fact::Documented(true),
-        silent_cut: Fact::Documented(SilentCut::Never),
-        counts_requests: Fact::Documented(true),
-        cost: TokenCost::UNKNOWN,
+        enforcement: Fact::Measured(Enforcement::RejectsPrompt),
+        stops_at_window: Fact::Measured(true),
+        silent_cut: Fact::Measured(SilentCut::Never),
+        counts_requests: Fact::Measured(true),
+        cost: TokenCost {
+            reports_cached_tokens: Fact::Measured(true),
+            prompt_count_includes_cache: Fact::Measured(true),
+        },
         thinking: ThinkingControl {
-            off: Fact::Documented(true),
-            effort: Fact::Documented(true),
-            toggle: Fact::Documented(true),
-            ..ThinkingControl::UNKNOWN
+            off: Fact::Measured(true),
+            cap: Fact::Measured(true),
+            effort: Fact::Measured(true),
+            toggle: Fact::Measured(true),
         },
     }
 }
@@ -309,6 +320,25 @@ mod tests {
         assert_eq!(profile.counts_requests.value(), Some(false));
     }
 
+    /// llama.cpp's whole profile is measured (#221, 2026-10-29), over both APIs
+    /// and two chat templates: it refuses the prompt alone, stops at the window,
+    /// never cuts, counts a whole request, and reports the cached prefix over a
+    /// whole-prompt count. `sources()` names every field.
+    #[test]
+    fn llamacpp_is_measured_in_every_field() {
+        let profile = engine_profile(Engine::LlamaCpp);
+        assert_eq!(profile.sources(), [FactSource::Measured; 10], "{profile:?}");
+        assert_eq!(
+            profile.enforcement.value(),
+            Some(Enforcement::RejectsPrompt)
+        );
+        assert_eq!(profile.stops_at_window.value(), Some(true));
+        assert_eq!(profile.silent_cut.value(), Some(SilentCut::Never));
+        assert_eq!(profile.counts_requests.value(), Some(true));
+        assert_eq!(profile.cost.reports_cached_tokens.value(), Some(true));
+        assert_eq!(profile.cost.prompt_count_includes_cache.value(), Some(true));
+    }
+
     /// oMLX's whole profile is measured (#225): the window rows on 2026-10-10,
     /// the rest on 2026-10-02, -03 and -05. `sources()` names every field, so
     /// a field added later cannot escape this check.
@@ -325,12 +355,16 @@ mod tests {
     /// over Messages, #366) and vLLM (2026-10-08: no `cached_tokens` unless the server
     /// is launched with `--enable-prompt-tokens-details`, and a prompt count
     /// that includes the cached prefix) and `mlx_lm` (2026-10-10: `cached_tokens`
-    /// over a whole-prompt count); the rest wait for epic #230.
+    /// over a whole-prompt count) and llama.cpp (2026-10-29: the same, over both
+    /// APIs); the rest wait for epic #230.
     #[test]
     fn cost_is_known_only_for_the_checked_engines() {
         for engine in Engine::ALL {
             let cost = engine_profile(engine).cost;
-            let expected = if matches!(engine, Engine::Omlx | Engine::Vllm | Engine::MlxLm) {
+            let expected = if matches!(
+                engine,
+                Engine::Omlx | Engine::Vllm | Engine::MlxLm | Engine::LlamaCpp
+            ) {
                 FactSource::Measured
             } else {
                 FactSource::Unknown
@@ -352,8 +386,8 @@ mod tests {
 
     /// Each engine's thinking row, as its spec states it (`docs/design/engines/`)
     /// or as it was measured: oMLX measured on 2026-10-05 and vLLM on
-    /// 2026-10-08 and `mlx_lm` on 2026-10-10; llama.cpp and `SGLang` documented (an off switch,
-    /// no cap); Ollama only the effort hint; LM Studio and the three clouds
+    /// 2026-10-08 and `mlx_lm` on 2026-10-10 and llama.cpp on 2026-10-29; `SGLang`
+    /// documented (an off switch, no cap); Ollama only the effort hint; LM Studio and the three clouds
     /// nothing a profile per engine can hold (their controls differ per
     /// model). Everything else unknown.
     #[test]
@@ -362,7 +396,7 @@ mod tests {
         // (off, cap, effort, toggle)
         let row = |engine: Engine| match engine {
             Engine::Omlx => (M(true), M(true), M(false), M(true)),
-            Engine::LlamaCpp => (D(true), U, D(true), D(true)),
+            Engine::LlamaCpp => (M(true), M(true), M(true), M(true)),
             Engine::MlxLm => (M(true), M(false), M(false), M(true)),
             Engine::Sglang => (D(true), D(false), D(true), D(true)),
             Engine::Vllm => (M(true), M(true), M(true), M(true)),
@@ -377,8 +411,8 @@ mod tests {
                 "{engine}"
             );
         }
-        // An off switch needs the toggle too: oMLX, vLLM and the three
-        // documented local engines have one, Ollama (effort only) does not.
+        // An off switch needs the toggle too: oMLX, vLLM, `mlx_lm`, llama.cpp
+        // and `SGLang` have one, Ollama (effort only) does not.
         for engine in Engine::ALL {
             let expected = matches!(
                 engine,
@@ -408,35 +442,32 @@ mod tests {
         let messages = "http://profile-model-anthropic.test";
         let claude = AnthropicProvider::with_base_url(messages, "k").model("claude");
         assert_eq!(claude.engine_profile(), EngineProfile::UNKNOWN);
-        crate::engine::remember_engine(BackendProtocol::Anthropic, messages, Engine::LlamaCpp);
-        // Over Messages llama.cpp's thinking control is not stated: the model
+        crate::engine::remember_engine(BackendProtocol::Anthropic, messages, Engine::Sglang);
+        // Over Messages `SGLang`'s thinking control is not stated: the model
         // reports the profile with no off switch, whatever the engine has on
         // Chat Completions.
         assert_eq!(
             claude.engine_profile(),
-            crate::engine::profile_on(BackendProtocol::Anthropic, Engine::LlamaCpp)
+            crate::engine::profile_on(BackendProtocol::Anthropic, Engine::Sglang)
         );
         assert!(!claude.engine_profile().thinking.has_off_switch());
         assert_eq!(
             claude.engine_profile().enforcement,
-            engine_profile(Engine::LlamaCpp).enforcement
+            engine_profile(Engine::Sglang).enforcement
         );
     }
 
     /// A profile claims an off switch over an API only where the adapter writes
-    /// the off instruction on it: oMLX and vLLM on both, the three documented
-    /// local engines on Chat Completions only, nobody else.
+    /// the off instruction on it: oMLX, vLLM and llama.cpp on both, `mlx_lm` and
+    /// `SGLang` on Chat Completions only, nobody else.
     #[test]
     fn an_off_switch_is_claimed_only_where_the_adapter_writes_it() {
         for engine in Engine::ALL {
             for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
                 let expected = matches!(
                     (engine, protocol),
-                    (Engine::Omlx | Engine::Vllm, _)
-                        | (
-                            Engine::LlamaCpp | Engine::MlxLm | Engine::Sglang,
-                            BackendProtocol::OpenAi
-                        )
+                    (Engine::Omlx | Engine::Vllm | Engine::LlamaCpp, _)
+                        | (Engine::MlxLm | Engine::Sglang, BackendProtocol::OpenAi)
                 );
                 assert_eq!(
                     crate::engine::profile_on(protocol, engine)
@@ -449,7 +480,7 @@ mod tests {
         }
     }
 
-    /// Only oMLX, vLLM, `mlx_lm` and `SGLang` have a measured fact: the live
+    /// Only oMLX, vLLM, `mlx_lm`, `SGLang` and llama.cpp have a measured fact: the live
     /// checks done so far (epic #230). Ollama's run (#220) is recorded in its
     /// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles (#199)").
     #[test]
@@ -462,7 +493,7 @@ mod tests {
                 measured,
                 matches!(
                     engine,
-                    Engine::Omlx | Engine::Vllm | Engine::MlxLm | Engine::Sglang
+                    Engine::Omlx | Engine::Vllm | Engine::MlxLm | Engine::Sglang | Engine::LlamaCpp
                 ),
                 "{engine}"
             );

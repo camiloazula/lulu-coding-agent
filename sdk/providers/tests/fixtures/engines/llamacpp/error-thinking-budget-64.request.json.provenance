@@ -1,0 +1,3 @@
+provenance: live (curl probe)
+version: b11960-8642541b2 (llama.cpp 0.8.0, Homebrew)
+from: POST http://localhost:9931/v1/chat/completions, model gpt-oss-20b (ggml-org/gpt-oss-20b-GGUF MXFP4, alias gpt-oss-20b), on 2026-10-29. The request body sent for error-thinking-budget-64.json.

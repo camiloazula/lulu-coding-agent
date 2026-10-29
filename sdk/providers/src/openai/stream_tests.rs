@@ -239,24 +239,40 @@ async fn the_last_of_several_cumulative_usage_objects_is_the_requests() {
     assert_eq!(response.usage.output_tokens, 2);
 }
 
-/// llama.cpp reports the reused part of the prompt as `timings.cache_n`, beside
-/// `usage` in the last chunk, and a build may send no
-/// `prompt_tokens_details`: the fixture (built from the server docs, not
-/// recorded) has only `cache_n`, and `prompt_tokens` counts the whole prompt.
+/// llama.cpp reports the reused part of the prompt in the last chunk, beside
+/// `usage`: b11960 sends both `prompt_tokens_details.cached_tokens` and
+/// `timings.cache_n` (the live recording, 2,480 of 2,481 cached), and
+/// `prompt_tokens` counts the whole prompt.
+#[tokio::test]
+async fn llama_cpps_cache_count_is_read_from_its_last_chunk() {
+    let response = llama_cpp_stream("chat-stream-cached.sse").await;
+    assert_eq!(response.message.text_content(), "84");
+    assert_eq!(response.usage.input_tokens, 2481, "the whole prompt");
+    assert_eq!(response.usage.cache_read_tokens, 2480);
+    assert_eq!(response.usage.output_tokens, 11);
+}
+
+/// A build that sends no `prompt_tokens_details` is read from `timings.cache_n`
+/// alone (a stream built from the server docs, not recorded).
 #[tokio::test]
 async fn llama_cpps_cache_count_is_read_from_its_timings() {
-    let body = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/engines/llamacpp/chat-stream-cached.sse"),
-    )
-    .expect("the fixture stream");
-    let base_url = crate::http::serve_sse_once(body).await;
-    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-    let response = model.complete(request()).await.expect("the stream decodes");
+    let response = llama_cpp_stream("chat-stream-timings-only.sse").await;
     assert_eq!(response.message.text_content(), "Hello");
     assert_eq!(response.usage.input_tokens, 3024, "the whole prompt");
     assert_eq!(response.usage.cache_read_tokens, 3018);
     assert_eq!(response.usage.output_tokens, 2);
+}
+
+async fn llama_cpp_stream(fixture: &str) -> model::CompletionResponse {
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/llamacpp")
+            .join(fixture),
+    )
+    .expect("the fixture stream");
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    model.complete(request()).await.expect("the stream decodes")
 }
 
 /// A build that sends both counts is read for the larger, and neither can make

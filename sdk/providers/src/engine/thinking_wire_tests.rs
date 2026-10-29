@@ -311,13 +311,81 @@ async fn mlx_lm_is_told_thinking_is_off_with_the_template_flag() {
     }
 }
 
-/// llama.cpp and `SGLang` (documented): thinking off is `reasoning_effort:
-/// "none"` on Chat Completions, today's request on Messages, and a person's
-/// own `reasoning_effort` is left as they set it.
+/// llama.cpp (measured, #221): Chat Completions is told thinking is off with
+/// `reasoning_effort: "none"` and a reasoning budget of 0, and how much it may
+/// use with that budget; Messages with `thinking: {type: enabled,
+/// budget_tokens}`, 0 for off. The bodies are the ones the live probes sent
+/// (`fixtures/engines/llamacpp/*-thinking-*.request.json`, a model and a prompt
+/// aside). A person's own `reasoning_effort` is left as they set it.
 #[tokio::test]
-async fn llamacpp_and_sglang_are_told_thinking_is_off_with_reasoning_effort_none() {
+async fn llamacpp_is_told_thinking_is_off_and_how_much_it_may_use() {
+    let engine = Engine::LlamaCpp;
+    let (bodies, events) = openai_run(Some(engine), ok_openai(), Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["reasoning_effort"], json!("none"));
+    assert_eq!(bodies[0]["thinking_budget_tokens"], json!(0));
+    assert!(bodies[0].get("chat_template_kwargs").is_none());
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+
+    let (bodies, _) = openai_run(Some(engine), ok_openai(), Some(Reasoning::Capped(256))).await;
+    assert_eq!(bodies[0]["thinking_budget_tokens"], json!(256));
+    assert!(bodies[0].get("reasoning_effort").is_none());
+
+    let (bodies, _) = openai_run_with(
+        Some(engine),
+        ok_openai(),
+        Some(Reasoning::Off),
+        extra(json!({"reasoning_effort": "low"})),
+    )
+    .await;
+    assert_eq!(bodies[0]["reasoning_effort"], json!("low"));
+    assert!(bodies[0].get("thinking_budget_tokens").is_none());
+
+    let (bodies, events) = anthropic_run(Some(engine), ok_anthropic(), Some(Reasoning::Off)).await;
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 0})
+    );
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    let (bodies, _) =
+        anthropic_run(Some(engine), ok_anthropic(), Some(Reasoning::Capped(256))).await;
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 256})
+    );
+
+    // The recorded request bodies carry the same fields.
+    let fixture = |name: &str| -> Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/llamacpp")
+            .join(name);
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    };
+    let off = fixture("chat-thinking-off.request.json");
+    assert_eq!(off["reasoning_effort"], json!("none"));
+    assert_eq!(off["thinking_budget_tokens"], json!(0));
+    assert_eq!(
+        fixture("messages-thinking-off.request.json")["thinking"],
+        json!({"type": "enabled", "budget_tokens": 0})
+    );
+    assert_eq!(
+        fixture("chat-thinking-budget-256.request.json")["thinking_budget_tokens"],
+        json!(256)
+    );
+    assert_eq!(
+        fixture("messages-thinking-budget-256.request.json")["thinking"],
+        json!({"type": "enabled", "budget_tokens": 256})
+    );
+}
+
+/// `SGLang` (documented): thinking off is `reasoning_effort: "none"` on Chat
+/// Completions, today's request on Messages, and a person's own
+/// `reasoning_effort` is left as they set it.
+#[tokio::test]
+async fn sglang_is_told_thinking_is_off_with_reasoning_effort_none() {
     let (baseline_anthropic, _) = anthropic_run(None, ok_anthropic(), None).await;
-    for engine in [Engine::LlamaCpp, Engine::Sglang] {
+    for engine in [Engine::Sglang] {
         let (bodies, events) = openai_run(Some(engine), ok_openai(), Some(Reasoning::Off)).await;
         assert_eq!(bodies.len(), 1, "{engine}");
         assert_eq!(bodies[0]["reasoning_effort"], json!("none"), "{engine}");
@@ -441,7 +509,7 @@ async fn vllm_without_a_reasoning_parser_is_retried_without_the_cap() {
 #[tokio::test]
 async fn a_rejected_documented_thinking_field_is_retried_once_without_it() {
     let cases = [
-        (Engine::LlamaCpp, "invalid reasoning_effort value"),
+        (Engine::LlamaCpp, "invalid thinking_budget_tokens value"),
         (Engine::MlxLm, "unexpected field chat_template_kwargs"),
         (Engine::Sglang, "invalid reasoning_effort value"),
     ];

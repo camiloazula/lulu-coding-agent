@@ -321,7 +321,7 @@ mod tests {
 
     /// The gauge plans from the profile the agent's model reports (#328):
     /// with an engine named in config and nothing detected yet, and over the
-    /// Messages API where llama.cpp records no thinking switch.
+    /// Messages API where `SGLang` records no thinking switch.
     #[test]
     fn the_gauge_reads_the_profile_the_agent_reads() {
         let mut cfg = agent::Config::default();
@@ -331,7 +331,7 @@ mod tests {
                 protocol: Some(agent::model::BackendProtocol::Anthropic),
                 base_url: Some("http://gauge-profile.localhost".into()),
                 engine: Some(agent::model::EngineChoice::Named(
-                    agent::model::Engine::LlamaCpp,
+                    agent::model::Engine::Sglang,
                 )),
                 effort_levels: Some(crate::app::test_effort_levels()),
                 ..Default::default()

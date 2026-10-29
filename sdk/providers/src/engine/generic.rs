@@ -394,7 +394,9 @@ mod tests {
             .expect("read a fixture")
         };
         for (path, window) in [
-            ("llamacpp/error-overflow.json", 8_192),
+            ("llamacpp/error-overflow.json", 262_144),
+            ("llamacpp/error-overflow-anthropic.json", 262_144),
+            ("llamacpp/error-history-over-window.json", 8_192),
             ("vllm/error-overflow.json", 32_768),
             ("omlx/error-overflow.json", 262_144),
             ("generic/localai-error-overflow.json", 8_192),

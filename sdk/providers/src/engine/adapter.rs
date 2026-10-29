@@ -807,7 +807,11 @@ mod tests {
         );
         assert_eq!(
             llama_cpp_limits(&json("llamacpp/props.json")),
-            Some(engine(65_536))
+            Some(engine(262_144))
+        );
+        assert_eq!(
+            llama_cpp_limits(&json("llamacpp/props-gpt-oss.json")),
+            Some(engine(131_072))
         );
     }
 
@@ -910,11 +914,11 @@ mod tests {
         assert_eq!(counted(&json("omlx/count.json"), "input_tokens"), Some(288));
         assert_eq!(
             counted(&json("llamacpp/count.json"), "input_tokens"),
-            Some(1_874)
+            Some(13)
         );
         assert_eq!(
             counted(&json("llamacpp/count-anthropic.json"), "input_tokens"),
-            Some(1_874)
+            Some(13)
         );
         assert_eq!(counted(&json("vllm/tokenize.json"), "count"), Some(55));
         assert_eq!(counted(&json("sglang/tokenize.json"), "count"), Some(13));

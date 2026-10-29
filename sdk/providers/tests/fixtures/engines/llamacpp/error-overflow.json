@@ -1,1 +1,1 @@
-{"error":{"code":400,"message":"request (9123 tokens) exceeds the available context size (8192 tokens), try increasing it","n_ctx":8192,"n_prompt_tokens":9123,"type":"exceed_context_size_error"}}
+{"error":{"code":400,"message":"request (262155 tokens) exceeds the available context size (262144 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":262155,"n_ctx":262144}}

@@ -390,7 +390,9 @@ async fn near_the_windows_end_the_cap_stays_under_max_tokens() {
 
 /// #356: an engine whose profile says it ignores the effort hint (`mlx_lm`,
 /// measured) is sent no level, whatever the session holds; one that reads it
-/// (llama.cpp) is sent the level as ever.
+/// and records no cap (`SGLang`) is sent the level as ever. (One that also
+/// takes a cap, vLLM or llama.cpp, is sent the allowance as the cap instead,
+/// `effort::request_reasoning`.)
 #[tokio::test]
 async fn an_engine_that_ignores_effort_is_sent_no_level() {
     let ignoring = retry_bodies(BackendProtocol::OpenAi, Some(Engine::MlxLm), vec![ANSWER]).await;
@@ -401,12 +403,7 @@ async fn an_engine_that_ignores_effort_is_sent_no_level() {
         ignoring[0]
     );
 
-    let reading = retry_bodies(
-        BackendProtocol::OpenAi,
-        Some(Engine::LlamaCpp),
-        vec![ANSWER],
-    )
-    .await;
+    let reading = retry_bodies(BackendProtocol::OpenAi, Some(Engine::Sglang), vec![ANSWER]).await;
     assert_eq!(reading[0]["reasoning_effort"], "high", "{}", reading[0]);
     // The request still thinks: its reply room is what the engine that reads
     // the level gets, so only the level is left out.

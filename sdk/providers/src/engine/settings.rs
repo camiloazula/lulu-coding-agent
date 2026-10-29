@@ -15,7 +15,7 @@ pub fn preset_base_url(engine: Engine, provider: BackendProtocol) -> Option<&'st
         Engine::Omlx => ("http://localhost:8000/v1", Some("http://localhost:8000")),
         Engine::Ollama => ("http://localhost:11434/v1", Some("http://localhost:11434")),
         Engine::LmStudio => ("http://localhost:1234/v1", Some("http://localhost:1234")),
-        Engine::LlamaCpp => ("http://localhost:8080/v1", Some("http://localhost:8080")),
+        Engine::LlamaCpp => ("http://localhost:9931/v1", Some("http://localhost:9931")),
         Engine::MlxLm => ("http://localhost:8080/v1", None),
         Engine::Vllm => ("http://localhost:8000/v1", Some("http://localhost:8000")),
         Engine::Sglang => ("http://localhost:30000/v1", Some("http://localhost:30000")),

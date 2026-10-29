@@ -250,16 +250,31 @@ mod tests {
     }
 
     /// An engine's thinking switch is the one its adapter writes on the API
-    /// the provider speaks: llama.cpp has one over Chat Completions, none over
+    /// the provider speaks: `SGLang` has one over Chat Completions, none over
     /// Messages (its spec states no thinking control there), so `thinking off`
-    /// is not offered for a Messages provider.
+    /// is not offered for a Messages provider. llama.cpp has one on both
+    /// (measured, #221).
     #[test]
     fn a_thinking_switch_follows_the_protocol_the_provider_speaks() {
-        let named = Some(model::EngineChoice::Named(Engine::LlamaCpp));
-        let chat = local("http://model-facts-llamacpp.test/v1", named);
+        let named = Some(model::EngineChoice::Named(Engine::Sglang));
+        let chat = local("http://model-facts-sglang.test/v1", named);
         let reference: ModelRef = "openai:m".parse().unwrap();
         assert!(ModelFacts::has_thinking_switch(&reference, &chat));
 
+        let mut messages = Config::default();
+        messages.providers.insert(
+            ProviderName::new("lab").unwrap(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::Anthropic),
+                base_url: Some("http://model-facts-sglang-messages.test".into()),
+                engine: named,
+                ..Default::default()
+            },
+        );
+        let reference: ModelRef = "lab:m".parse().unwrap();
+        assert!(!ModelFacts::has_thinking_switch(&reference, &messages));
+
+        let named = Some(model::EngineChoice::Named(Engine::LlamaCpp));
         let mut messages = Config::default();
         messages.providers.insert(
             ProviderName::new("lab").unwrap(),
@@ -270,8 +285,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let reference: ModelRef = "lab:m".parse().unwrap();
-        assert!(!ModelFacts::has_thinking_switch(&reference, &messages));
+        assert!(ModelFacts::has_thinking_switch(&reference, &messages));
     }
 
     /// A cloud's thinking switch is per model: once the model list is read
@@ -386,7 +400,7 @@ mod tests {
         let reference: ModelRef = "openai:m".parse().unwrap();
         // Named in config, nothing detected: Chat Completions.
         let endpoint = "http://model-facts-same-profile.localhost/v1";
-        let named = Some(model::EngineChoice::Named(Engine::LlamaCpp));
+        let named = Some(model::EngineChoice::Named(Engine::Sglang));
         let (profile, _) = both(&reference, &local(endpoint, named));
         assert_ne!(profile, model::EngineProfile::UNKNOWN);
         assert!(profile.thinking.has_off_switch());

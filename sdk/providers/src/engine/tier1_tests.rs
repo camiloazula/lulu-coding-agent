@@ -440,12 +440,14 @@ async fn llama_cpp() {
     let key = SecretString::from("k");
     let base = serve(
         vec![
-            ("/v1/models", fixture("llamacpp/models.json")),
+            ("/v1/models", fixture("llamacpp/models-ctx-8192.json")),
             // Router mode: only `?model=` names the slot; a bare `/props`
-            // reads 0.
+            // reads 0. The bodies are a single-model launch with `-c 8192`
+            // (below the model's 262,144) served as a router would; router
+            // mode itself was not run live (#221).
             (
-                "/props?model=Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-                fixture("llamacpp/props.json"),
+                "/props?model=ornith-1.5-35b",
+                fixture("llamacpp/props-ctx-8192.json"),
             ),
             (
                 "/props",
@@ -474,33 +476,20 @@ async fn llama_cpp() {
         .await,
         Engine::LlamaCpp
     );
-    let limits = read_engine_limits(
-        BackendProtocol::OpenAi,
-        &base,
-        &key,
-        "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-    )
-    .await
-    .expect("a slot reports its n_ctx");
-    assert_eq!(
-        limits.window,
-        Some(engine_window(65_536)),
-        "not n_ctx_train"
-    );
+    let limits = read_engine_limits(BackendProtocol::OpenAi, &base, &key, "ornith-1.5-35b")
+        .await
+        .expect("a slot reports its n_ctx");
+    assert_eq!(limits.window, Some(engine_window(8_192)), "not n_ctx_train");
     assert_eq!(limits.training_max, Some(262_144), "n_ctx_train, beside it");
     assert_eq!(
-        crate::context_window::cached_limits(
-            BackendProtocol::OpenAi,
-            &base,
-            "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
-        )
-        .and_then(|cached| cached.window),
-        Some(engine_window(65_536)),
+        crate::context_window::cached_limits(BackendProtocol::OpenAi, &base, "ornith-1.5-35b")
+            .and_then(|cached| cached.window),
+        Some(engine_window(8_192)),
         "remembered for the endpoint and model"
     );
     assert_eq!(
         count_request_tokens(BackendProtocol::OpenAi, &base, &key, &serde_json::json!({})).await,
-        Some(1_874)
+        Some(13)
     );
     // The Anthropic path counts too, once that provider has seen the engine.
     assert_eq!(
@@ -522,12 +511,18 @@ async fn llama_cpp() {
             &serde_json::json!({})
         )
         .await,
-        Some(1_874)
+        Some(13)
     );
     assert!(matches!(
         http_error(400, "llamacpp/error-overflow.json"),
         ModelError::ContextOverflow {
-            window: Some(8_192)
+            window: Some(262_144)
+        }
+    ));
+    assert!(matches!(
+        http_error(400, "llamacpp/error-overflow-anthropic.json"),
+        ModelError::ContextOverflow {
+            window: Some(262_144)
         }
     ));
     assert!(matches!(

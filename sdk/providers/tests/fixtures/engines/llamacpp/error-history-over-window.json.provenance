@@ -1,0 +1,3 @@
+provenance: live (curl probe)
+version: b11960-8642541b2 (llama.cpp 0.8.0, Homebrew)
+from: POST http://localhost:9931/v1/chat/completions, model ornith-1.5:35b (qwen35moe Q4_K_M, the Ollama GGUF, alias ornith-1.5-35b), on 2026-10-29. HTTP 400. 37 messages (18 user turns of about 520 tokens, short assistant replies), 9,513 tokens counted, on a launch with -c 8192: refused whole, not cut. Messages answered the same body.
