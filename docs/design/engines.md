@@ -430,8 +430,14 @@ As built (`capabilities_core::budget::WindowPlan`):
   and llama.cpp), the person's level goes beside the cap (`effort`,
   `effort::request_reasoning`): the level as the backend's own
   `reasoning_effort` or `output_config.effort`, the cap as the engine's
-  budget, two fields on the wire. The client-side cut-off (#206, below) still
-  bounds the stream.
+  budget, two fields on the wire. The level goes out only where lulu can back
+  one (a published or declared level, "The effort levels" below), as for an
+  effort alone. A level of `none` goes beside the cap like any other: where it
+  turns thinking off the budget is moot, and where the engine drops it
+  (gpt-oss over llama.cpp thinks at its default) the budget still bounds the
+  thinking. Each engine's level and budget were measured apart (#221, #223),
+  not together. The client-side cut-off (#206, below) still bounds the
+  stream.
   Anywhere else the request is today's, with the new `max_tokens`. On a
   cloud that is effort-based this asks for less than the whole cap (OpenAI's
   gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap

@@ -779,3 +779,40 @@ async fn an_engine_that_ignores_the_level_gets_the_cap_alone() {
         }
     }
 }
+
+/// The fail-soft retry with a level beside the cap: vLLM without a reasoning
+/// parser refuses the budget by name, and the request goes once more with
+/// the person's level and no budget, the body an effort level alone sends.
+#[tokio::test]
+async fn the_retry_keeps_the_level_and_drops_the_cap() {
+    let rejection = (
+        400,
+        "application/json",
+        json!({"error": {"message": "thinking_token_budget is set but reasoning_config is not enabled.", "type": "BadRequestError", "code": 400}}).to_string(),
+    );
+    let mut responses = vec![rejection];
+    responses.extend(ok_openai());
+    let (root, seen) = crate::http::serve_scripted(responses).await;
+    let base_url = unique(&root);
+    crate::engine::remember_engine(BackendProtocol::OpenAi, &base_url, Engine::Vllm);
+    let events: Vec<_> = OpenAIProvider::with_base_url(&base_url, "k")
+        .model("m")
+        .with_declared_effort_levels(vec!["low".into(), "high".into()])
+        .stream(request(Some(Reasoning::Capped {
+            tokens: 512,
+            effort: Some("high".into()),
+        })))
+        .collect()
+        .await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    let bodies = bodies_seen(seen);
+    assert_eq!(bodies.len(), 2, "one retry");
+    assert_eq!(bodies[0]["thinking_token_budget"], 512);
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert!(
+        bodies[1].get("thinking_token_budget").is_none(),
+        "{}",
+        bodies[1]
+    );
+    assert_eq!(bodies[1]["reasoning_effort"], "high");
+}
