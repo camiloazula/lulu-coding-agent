@@ -165,7 +165,7 @@ where
 /// to its cap is not cut by a count that ran high.
 fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Option<usize> {
     match reasoning? {
-        model::Reasoning::Capped(cap) => Some(cap.saturating_add(cap / 2)),
+        model::Reasoning::Capped { tokens: cap, .. } => Some(cap.saturating_add(cap / 2)),
         reasoning if reasoning.is_on() => Some(allowance),
         _ => None,
     }
@@ -352,9 +352,9 @@ mod tests {
         assert_eq!(thinking_limit(Some(&effort), 0), None);
         // An engine that caps the thinking itself is given half as long again.
         assert_eq!(
-            thinking_limit(Some(&Reasoning::Capped(2_000)), 2_000),
+            thinking_limit(Some(&Reasoning::capped(2_000)), 2_000),
             Some(3_000)
         );
-        assert_eq!(thinking_limit(Some(&Reasoning::Capped(0)), 2_000), None);
+        assert_eq!(thinking_limit(Some(&Reasoning::capped(0)), 2_000), None);
     }
 }

@@ -43,13 +43,18 @@ where
         // client-side cut-off (`thinking_limit`) where the engine can turn
         // thinking off. With `max_tokens` known (near the window's end
         // it shrinks) the cap stays under it, and gives way to the effort
-        // where no room is left.
+        // where no room is left. An engine that honours the effort hint
+        // as well gets the level beside the cap.
         let allowance = match max_tokens {
             Some(max) => plan.reasoning_allowance.min(plan.thinking_room(max)),
             None => plan.reasoning_allowance,
         };
-        let cap =
-            (profile.thinking.cap.value() == Some(true) && allowance > 0).then_some(allowance);
+        let cap = (profile.thinking.cap.value() == Some(true) && allowance > 0).then_some(
+            crate::effort::Cap {
+                tokens: allowance,
+                with_level: profile.thinking.effort.value() == Some(true),
+            },
+        );
         crate::effort::request_reasoning(
             self.effort.as_ref(),
             self.thinking.as_ref(),

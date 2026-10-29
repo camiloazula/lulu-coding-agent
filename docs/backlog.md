@@ -367,19 +367,6 @@ Decided against; listed so they are not proposed again.
 
 ## Left by the llama.cpp live check (#221)
 
-- **On an engine that takes both a cap and a level, the cap replaces the
-  person's level.** Where the profile records a thinking cap,
-  `effort::request_reasoning` sends the plan's allowance as `Capped(n)` in place
-  of the effort level (`runtime/request_cycle.rs`, the `cap` it passes). That
-  was written for oMLX, which ignores the level; vLLM and now llama.cpp honour
-  both, so a level a person declares (gpt-oss: `low` thinks about 70 tokens,
-  `high` about 700) never reaches the wire while an allowance is planned, and
-  the effort control is offered and does nothing. *From:* #221 (the same holds
-  on vLLM since #223). *Where:* `sdk/agent/src/effort.rs`
-  `request_reasoning`, `runtime/request_cycle.rs`. *Done when:* an engine that
-  honours the level gets the person's level (with the cap where the wire can
-  carry both, as llama.cpp's can: `reasoning_effort` and
-  `thinking_budget_tokens` are separate fields), with a test on both engines.
 - **llama.cpp's published effort levels are not read.** `GET /props` carries
   `chat_template_caps.reasoning_effort_levels` for the loaded model (`[]` on a
   Qwen-style template that reads no level, all six on gpt-oss), which is the

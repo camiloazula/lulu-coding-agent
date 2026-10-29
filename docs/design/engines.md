@@ -423,10 +423,21 @@ As built (`capabilities_core::budget::WindowPlan`):
   own cap on a reply nor half the window (`WindowPlan::reasoning_reply` and
   `reasoning_allowance`). Where the engine's profile records a cap on
   thinking (oMLX, measured on both APIs; vLLM; llama.cpp, #221), the allowance goes through it:
-  `Reasoning::Capped(allowance)` is, on oMLX, `thinking: {type: enabled,
-  budget_tokens}` over Messages and `thinking_budget: allowance` over Chat
-  Completions (#375), and replaces the effort hint (oMLX ignores it); the
-  client-side cut-off (#206, below) still bounds the stream.
+  `Reasoning::Capped { tokens: allowance, effort }` is, on oMLX, `thinking:
+  {type: enabled, budget_tokens}` over Messages and `thinking_budget:
+  allowance` over Chat Completions (#375), and carries no level there (oMLX
+  ignores the hint). Where the profile records the hint as honoured too (vLLM
+  and llama.cpp), the person's level goes beside the cap (`effort`,
+  `effort::request_reasoning`): the level as the backend's own
+  `reasoning_effort` or `output_config.effort`, the cap as the engine's
+  budget, two fields on the wire. The level goes out only where lulu can back
+  one (a published or declared level, "The effort levels" below), as for an
+  effort alone. A level of `none` goes beside the cap like any other: where it
+  turns thinking off the budget is moot, and where the engine drops it
+  (gpt-oss over llama.cpp thinks at its default) the budget still bounds the
+  thinking. Each engine's level and budget were measured apart (#221, #223),
+  not together. The client-side cut-off (#206, below) still bounds the
+  stream.
   Anywhere else the request is today's, with the new `max_tokens`. On a
   cloud that is effort-based this asks for less than the whole cap (OpenAI's
   gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap
@@ -509,13 +520,15 @@ metered apart from the request's own size and the turn's total.
 `CompletionRequest::reasoning` (`model::Reasoning`) says what a request means
 to do about the model's reasoning, in place of the old provider-native
 `thinking` string: `Off`, `Effort(level)` (the provider's own value, verbatim)
-or `Capped(tokens)`; `None` is no instruction (an auxiliary call). The run loop
+or `Capped { tokens, effort }` (a cap, with the level beside it where the
+engine honours both); `None` is no instruction (an auxiliary call). The run loop
 makes it from the session's effort (`effort::request_reasoning`): the `off`
 level and the retry after a reply that was only reasoning
 (`answer_without_reasoning`) are `Off`. The providers write today's wire from it:
-an effort level goes out as `reasoning_effort` (Chat Completions) or
-`output_config.effort` (Messages); `Off`, `Capped` and `None` write no effort
-field (the engine adapters of #202 write the engine's own off and cap). A
+an effort level, alone or beside a cap, goes out as `reasoning_effort` (Chat
+Completions) or `output_config.effort` (Messages); `Off`, a `Capped` with no
+level and `None` write no effort field (the engine adapters of #202 write the
+engine's own off and cap). A
 test per protocol pins the bodies.
 
 ### The engine writes the thinking setting (#202)
@@ -605,7 +618,7 @@ vLLM's row was measured on 2026-10-08 (0.31.0, `RedHatAI/Qwen3.8-27B-INT4`,
 | Chat Completions | `Capped(n)` | `thinking_token_budget: n` (stopped at n-1 reasoning tokens for 100 and 400, none for 0, then the answer); a server launched without a reasoning parser refuses it by name and the fail-soft retry sends today's request |
 | Messages | `Off` | `thinking: {type: disabled}` |
 | Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` when n is 1,024 or more and below `max_tokens` (vLLM answers 400 otherwise), else nothing |
-| either | effort level | today's `reasoning_effort` / `output_config.effort`, unchanged |
+| either | effort level | today's `reasoning_effort` / `output_config.effort`, unchanged; beside a cap (`Capped` with a level) both go out, the level in that field and the cap as above |
 
 Effort is honoured coarsely: `low` and `medium` think about a fifth as long as
 the template's `xhigh` default on a long think. **The levels a model takes are
@@ -627,7 +640,7 @@ Qwen-style template and `gpt-oss-20b` with the harmony one,
 | Chat Completions | `Capped(n)` | `thinking_budget_tokens: n` from 256 up, else nothing (held on the Qwen-style template; loosely on gpt-oss, where a budget of 64 answered 500 in 4 of 16 and 256 never did) |
 | Messages | `Off` | `thinking: {type: enabled, budget_tokens: 0}` (the converter maps only `enabled`; `{type: disabled}` is dropped and the model thinks) |
 | Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` from 256 up, else nothing |
-| either | effort level | today's `reasoning_effort` / `output_config.effort`, unchanged; but while the plan holds a thinking allowance the runtime sends `Capped` in its place (`effort::request_reasoning`, left in `docs/backlog.md`), so a level reaches the server only when there is none. Over Chat Completions the template decides (gpt-oss's honours `low`, `medium`, `high`; the Qwen-style one reads none); over Messages the converter drops `output_config.effort` |
+| either | effort level | today's `reasoning_effort` / `output_config.effort`, unchanged; beside a cap both go out (`reasoning_effort` with `thinking_budget_tokens`, the budget from 256 up). Over Chat Completions the template decides (gpt-oss's honours `low`, `medium`, `high`: about 74 reasoning tokens at `low`, 1,507 at `high`; the Qwen-style one reads none); over Messages the converter drops `output_config.effort` |
 
 The engine publishes each model's levels in `/props`
 (`chat_template_caps.reasoning_effort_levels`), but lists every level the
@@ -748,10 +761,11 @@ not lulu's guess.
 
 Things to know:
 
-- **Effort stays the knob where the model has one.** A `Capped` request carries
-  no effort level, so a cap is recorded only for a model that lists no effort
-  control (D5): a model with both `enabled` and an effort control takes the off
-  switch and keeps `output_config.effort`.
+- **Effort stays the knob where the model has one.** A cap recorded for such a
+  model would add a fixed thinking budget to its `output_config.effort`, so a
+  cap is recorded only for a model that lists no effort control (D5): a model
+  with both `enabled` and an effort control takes the off switch and keeps
+  `output_config.effort`.
 - **`Capped(n)` is written only when the API would take it:** `n` at least
   1,024 and under `max_tokens`, and the body carries no forced `tool_choice`
   (`any` or `tool`), `temperature` other than 1, `top_k` or `top_p` under 0.95,

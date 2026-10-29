@@ -179,8 +179,8 @@ impl model::Model for AnthropicModel {
             // Reasoning effort via Anthropic's `output_config.effort` — the
             // current knob. (The old `thinking: {type:enabled, budget_tokens}` is
             // deprecated and 400s on the newest models, e.g. Opus 4.8.) `Off`,
-            // `Capped` and no instruction omit it; the value is Anthropic's own
-            // (low/medium/high/xhigh/max), sent verbatim.
+            // a `Capped` with no level and no instruction omit it; the value
+            // is Anthropic's own (low/medium/high/xhigh/max), sent verbatim.
             if let Some(effort) = effort {
                 body["output_config"] = json!({ "effort": effort });
             }

@@ -235,7 +235,7 @@ fn anthropic_model(
                 names: &["thinking"],
             }
         }
-        Reasoning::Capped(tokens) if profile.thinking.cap.value() == Some(true) => {
+        Reasoning::Capped { tokens, .. } if profile.thinking.cap.value() == Some(true) => {
             // The API takes no budget under its minimum or at `max_tokens`,
             // nor with a setting it rejects beside `enabled` thinking: the
             // request is then today's, rather than a 400 and a retry on
@@ -375,8 +375,10 @@ fn effort_none(
 /// {type: enabled, budget_tokens}` to that budget (`{type: disabled}` is
 /// dropped), so `Off` there is a budget of 0. A cap under
 /// [`LLAMA_CPP_MIN_BUDGET`] is not written (today's request, bounded by
-/// `max_tokens`). A person's own effort, thinking flag, budget or `thinking`
-/// is left as they set it.
+/// `max_tokens`). The effort level a `Capped` carries is the backend's
+/// `reasoning_effort`, beside the budget: the two are separate fields, and
+/// gpt-oss's template follows the level within it. A person's own effort,
+/// thinking flag, budget or `thinking` is left as they set it.
 fn llama_cpp(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -400,7 +402,7 @@ fn llama_cpp(
                 names: &["reasoning_effort", "thinking_budget_tokens"],
             }
         }
-        (BackendProtocol::OpenAi, Reasoning::Capped(tokens))
+        (BackendProtocol::OpenAi, Reasoning::Capped { tokens, .. })
             if can_cap
                 && *tokens >= LLAMA_CPP_MIN_BUDGET
                 && !own_budget
@@ -419,7 +421,7 @@ fn llama_cpp(
                 names: &["thinking", "budget_tokens"],
             }
         }
-        (BackendProtocol::Anthropic, Reasoning::Capped(tokens))
+        (BackendProtocol::Anthropic, Reasoning::Capped { tokens, .. })
             if can_cap && *tokens >= LLAMA_CPP_MIN_BUDGET && body.get("thinking").is_none() =>
         {
             body["thinking"] = json!({ "type": "enabled", "budget_tokens": tokens });
@@ -464,7 +466,7 @@ fn omlx(
     let can_cap = profile.thinking.cap.value() == Some(true);
     match (protocol, reasoning) {
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => write_template_flag(body),
-        (BackendProtocol::OpenAi, Reasoning::Capped(tokens))
+        (BackendProtocol::OpenAi, Reasoning::Capped { tokens, .. })
             if can_cap && body.get("thinking_budget").is_none() && !says_thinking_off(body) =>
         {
             body["thinking_budget"] = json!(tokens);
@@ -478,7 +480,7 @@ fn omlx(
                 names: &["thinking"],
             }
         }
-        (BackendProtocol::Anthropic, Reasoning::Capped(tokens)) if can_cap => {
+        (BackendProtocol::Anthropic, Reasoning::Capped { tokens, .. }) if can_cap => {
             body["thinking"] = json!({ "type": "enabled", "budget_tokens": tokens });
             Written {
                 names: &["thinking", "budget_tokens"],
@@ -503,9 +505,9 @@ fn omlx(
 ///   `thinking_token_budget`. It takes a budget from 1,024 up and below
 ///   `max_tokens` (otherwise 400, so nothing is written).
 ///
-/// An effort level is left as it is: which levels a model takes is its chat
-/// template's (this one lists `none`, `low`, `medium` and `xhigh`, and
-/// answers 400 to `high` and `max`).
+/// An effort level, alone or beside a cap, is left to the backend's own
+/// field: which levels a model takes is its chat template's (this one lists
+/// `none`, `low`, `medium` and `xhigh`, and answers 400 to `high` and `max`).
 fn vllm(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -518,7 +520,7 @@ fn vllm(
         (BackendProtocol::OpenAi, Reasoning::Off) if can_turn_off => {
             effort_none(profile, protocol, reasoning, body)
         }
-        (BackendProtocol::OpenAi, Reasoning::Capped(tokens))
+        (BackendProtocol::OpenAi, Reasoning::Capped { tokens, .. })
             if can_cap && body.get("thinking_token_budget").is_none() =>
         {
             body["thinking_token_budget"] = json!(tokens);
@@ -534,7 +536,7 @@ fn vllm(
                 names: &["thinking"],
             }
         }
-        (BackendProtocol::Anthropic, Reasoning::Capped(tokens))
+        (BackendProtocol::Anthropic, Reasoning::Capped { tokens, .. })
             if can_cap && body.get("thinking").is_none() =>
         {
             let fits = body
@@ -647,7 +649,7 @@ mod tests {
         let (written, body) = write_one(
             Engine::Omlx,
             BackendProtocol::OpenAi,
-            &Reasoning::Capped(256),
+            &Reasoning::capped(256),
         );
         assert!(!written.is_empty());
         let mut expected = chat();
@@ -675,7 +677,7 @@ mod tests {
             Engine::Omlx,
             &engine_profile(Engine::Omlx),
             BackendProtocol::OpenAi,
-            &Reasoning::Capped(256),
+            &Reasoning::capped(256),
             &mut body,
         );
         assert!(written.is_empty());
@@ -684,7 +686,7 @@ mod tests {
             BackendProtocol::OpenAi,
             "http://omlx-own-budget.test/v1",
             "m",
-            Some(&Reasoning::Capped(256)),
+            Some(&Reasoning::capped(256)),
             &before,
         )
         .is_none());
@@ -709,7 +711,7 @@ mod tests {
                 Engine::Omlx,
                 &engine_profile(Engine::Omlx),
                 BackendProtocol::OpenAi,
-                &Reasoning::Capped(256),
+                &Reasoning::capped(256),
                 &mut body,
             );
             assert!(written.is_empty(), "{own}");
@@ -721,7 +723,7 @@ mod tests {
             Engine::Omlx,
             &engine_profile(Engine::Omlx),
             BackendProtocol::OpenAi,
-            &Reasoning::Capped(256),
+            &Reasoning::capped(256),
             &mut body,
         );
         assert!(!written.is_empty());
@@ -742,7 +744,7 @@ mod tests {
                     engine,
                     &engine_profile(engine),
                     protocol,
-                    &Reasoning::Capped(2_048),
+                    &Reasoning::capped(2_048),
                     &mut body,
                 );
                 assert_eq!(claimed, !written.is_empty(), "{engine} over {protocol:?}");
@@ -759,7 +761,7 @@ mod tests {
         let (_, body) = write_one(
             Engine::Omlx,
             BackendProtocol::Anthropic,
-            &Reasoning::Capped(2_048),
+            &Reasoning::capped(2_048),
         );
         assert_eq!(
             body["thinking"],
@@ -790,9 +792,9 @@ mod tests {
             assert!(body.get("reasoning_effort").is_none(), "{engine}");
             for (protocol, other) in [
                 (BackendProtocol::OpenAi, Reasoning::Effort("high".into())),
-                (BackendProtocol::OpenAi, Reasoning::Capped(512)),
+                (BackendProtocol::OpenAi, Reasoning::capped(512)),
                 (BackendProtocol::Anthropic, Reasoning::Off),
-                (BackendProtocol::Anthropic, Reasoning::Capped(512)),
+                (BackendProtocol::Anthropic, Reasoning::capped(512)),
             ] {
                 let (written, body) = write_one(engine, protocol, &other);
                 assert!(written.is_empty(), "{engine} {protocol:?} {other:?}");
@@ -819,14 +821,14 @@ mod tests {
         assert_eq!(body["thinking_budget_tokens"], json!(0));
         assert!(body.get("chat_template_kwargs").is_none());
 
-        let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::Capped(256));
+        let (written, body) = write_one(engine, BackendProtocol::OpenAi, &Reasoning::capped(256));
         assert_eq!(written.names, ["thinking_budget_tokens"]);
         assert_eq!(body["thinking_budget_tokens"], json!(256));
         assert!(body.get("reasoning_effort").is_none());
 
         // Under the floor (a small allowance near the window's end), no cap.
         for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
-            let (written, body) = write_one(engine, protocol, &Reasoning::Capped(255));
+            let (written, body) = write_one(engine, protocol, &Reasoning::capped(255));
             assert!(written.is_empty(), "{protocol:?}");
             assert_eq!(body, chat(), "{protocol:?}");
         }
@@ -836,7 +838,7 @@ mod tests {
             body["thinking"],
             json!({"type": "enabled", "budget_tokens": 0})
         );
-        let (_, body) = write_one(engine, BackendProtocol::Anthropic, &Reasoning::Capped(256));
+        let (_, body) = write_one(engine, BackendProtocol::Anthropic, &Reasoning::capped(256));
         assert_eq!(
             body["thinking"],
             json!({"type": "enabled", "budget_tokens": 256})
@@ -878,9 +880,9 @@ mod tests {
             json!({"reasoning_budget_tokens": 1000}),
             json!({"chat_template_kwargs": {"enable_thinking": false}}),
         ] {
-            unchanged(BackendProtocol::OpenAi, &Reasoning::Capped(256), own);
+            unchanged(BackendProtocol::OpenAi, &Reasoning::capped(256), own);
         }
-        for reasoning in [Reasoning::Off, Reasoning::Capped(256)] {
+        for reasoning in [Reasoning::Off, Reasoning::capped(256)] {
             unchanged(
                 BackendProtocol::Anthropic,
                 &reasoning,
@@ -902,7 +904,7 @@ mod tests {
             assert!(body.get("chat_template_kwargs").is_none(), "{engine}");
             for (protocol, other) in [
                 (BackendProtocol::OpenAi, Reasoning::Effort("high".into())),
-                (BackendProtocol::OpenAi, Reasoning::Capped(512)),
+                (BackendProtocol::OpenAi, Reasoning::capped(512)),
                 (BackendProtocol::Anthropic, Reasoning::Off),
             ] {
                 let (written, body) = write_one(engine, protocol, &other);
@@ -946,7 +948,7 @@ mod tests {
         let (written, body) = write_one(
             Engine::Vllm,
             BackendProtocol::OpenAi,
-            &Reasoning::Capped(300),
+            &Reasoning::capped(300),
         );
         assert!(!written.is_empty());
         assert_eq!(body["thinking_token_budget"], json!(300));
@@ -969,13 +971,13 @@ mod tests {
             );
             (written, body)
         };
-        let (written, body) = messages(&Reasoning::Capped(2_048), Some(4_096));
+        let (written, body) = messages(&Reasoning::capped(2_048), Some(4_096));
         assert!(!written.is_empty());
         assert_eq!(
             body["thinking"],
             json!({"type": "enabled", "budget_tokens": 2_048})
         );
-        assert!(messages(&Reasoning::Capped(2_048), None).0.rejected_by(
+        assert!(messages(&Reasoning::capped(2_048), None).0.rejected_by(
             &ModelError::InvalidRequest {
                 status: 400,
                 body: "thinking.budget_tokens must be less than max_tokens".into(),
@@ -988,7 +990,7 @@ mod tests {
             (4_096, Some(4_096)),
             (2_048, Some(1_024)),
         ] {
-            let (written, body) = messages(&Reasoning::Capped(tokens), max);
+            let (written, body) = messages(&Reasoning::capped(tokens), max);
             assert!(written.is_empty(), "{tokens} {max:?}");
             assert!(body.get("thinking").is_none(), "{tokens} {max:?}");
         }
@@ -1011,7 +1013,7 @@ mod tests {
                 continue;
             }
             for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
-                for reasoning in [Reasoning::Off, Reasoning::Capped(64)] {
+                for reasoning in [Reasoning::Off, Reasoning::capped(64)] {
                     let (written, body) = write_one(engine, protocol, &reasoning);
                     assert!(written.is_empty(), "{engine} {protocol:?} {reasoning:?}");
                     assert_eq!(body, chat(), "{engine} {protocol:?} {reasoning:?}");
@@ -1062,7 +1064,7 @@ mod tests {
         let (_, body) = write(
             &takes,
             BackendProtocol::Anthropic,
-            &Reasoning::Capped(5_000),
+            &Reasoning::capped(5_000),
         );
         assert_eq!(
             body["thinking"],
@@ -1070,9 +1072,9 @@ mod tests {
         );
         let plain = json!({"model": "m", "max_tokens": 8_192});
         for (profile, protocol, reasoning) in [
-            (&takes, BackendProtocol::Anthropic, Reasoning::Capped(8_192)),
+            (&takes, BackendProtocol::Anthropic, Reasoning::capped(8_192)),
             // Under the API's minimum budget.
-            (&takes, BackendProtocol::Anthropic, Reasoning::Capped(1_023)),
+            (&takes, BackendProtocol::Anthropic, Reasoning::capped(1_023)),
             (
                 &takes,
                 BackendProtocol::Anthropic,
@@ -1087,7 +1089,7 @@ mod tests {
             (
                 &listed(false, false),
                 BackendProtocol::Anthropic,
-                Reasoning::Capped(2_048),
+                Reasoning::capped(2_048),
             ),
             (
                 &EngineProfile::UNKNOWN,
@@ -1117,7 +1119,7 @@ mod tests {
                 Engine::Anthropic,
                 &takes,
                 BackendProtocol::Anthropic,
-                &Reasoning::Capped(5_000),
+                &Reasoning::capped(5_000),
                 &mut body,
             );
             assert!(written.is_empty(), "{rejected}");
@@ -1143,7 +1145,7 @@ mod tests {
                 Engine::Anthropic,
                 &takes,
                 BackendProtocol::Anthropic,
-                &Reasoning::Capped(5_000),
+                &Reasoning::capped(5_000),
                 &mut body,
             );
             assert!(!written.is_empty(), "{allowed}");
@@ -1182,7 +1184,7 @@ mod tests {
         assert!(!written.is_empty());
         assert_eq!(body["reasoning"], json!({"enabled": false}));
         for (profile, reasoning, body) in [
-            (&takes, Reasoning::Capped(512), chat()),
+            (&takes, Reasoning::capped(512), chat()),
             (&takes, Reasoning::Effort("high".into()), chat()),
             (&listed(false, false), Reasoning::Off, chat()),
             (

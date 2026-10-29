@@ -29,8 +29,9 @@ pub enum ToolChoice {
 }
 
 /// What a request means to do about the model's reasoning (D3 of epic #218).
-/// How each instruction is written is the provider's and the engine's: today
-/// `Off` sends nothing and `Effort` sends the level verbatim.
+/// How each instruction is written is the provider's and the engine's: the
+/// level goes out verbatim where the model takes it, and the engine's adapter
+/// writes `Off` and the cap where its profile records them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reasoning {
     /// Reason as little as the engine allows; write nothing the engine does
@@ -40,17 +41,35 @@ pub enum Reasoning {
     /// `low`..`max`, `OpenAI` `none`..`xhigh`), set by the session's effort
     /// and emitted verbatim.
     Effort(String),
-    /// Reason, but for no more than this many tokens.
-    Capped(usize),
+    /// Reason, but for no more than `tokens` tokens, and at `effort` where
+    /// the engine honours a level beside its cap (vLLM, llama.cpp); `None`
+    /// where the cap stands in for the level (oMLX ignores it).
+    Capped {
+        tokens: usize,
+        effort: Option<String>,
+    },
 }
 
 impl Reasoning {
+    /// A cap of `tokens` with no effort level beside it.
+    #[must_use]
+    pub const fn capped(tokens: usize) -> Self {
+        Self::Capped {
+            tokens,
+            effort: None,
+        }
+    }
+
     /// The effort level to send, when the instruction carries one.
     #[must_use]
     pub fn effort(&self) -> Option<&str> {
         match self {
-            Self::Effort(level) => Some(level),
-            Self::Off | Self::Capped(_) => None,
+            Self::Effort(level)
+            | Self::Capped {
+                effort: Some(level),
+                ..
+            } => Some(level),
+            Self::Off | Self::Capped { effort: None, .. } => None,
         }
     }
 
@@ -66,7 +85,7 @@ impl Reasoning {
         match self {
             Self::Off => "off",
             Self::Effort(level) => level,
-            Self::Capped(_) => "capped",
+            Self::Capped { .. } => "capped",
         }
     }
 }

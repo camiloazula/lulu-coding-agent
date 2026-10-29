@@ -94,10 +94,10 @@ pub(crate) fn anthropic_thinking(item: &Value) -> Option<ThinkingControl> {
     };
     let documented = |value: Option<bool>| value.map_or(Fact::Unknown, Fact::Documented);
     let effort = supported(capabilities.get("effort"));
-    // A model with an effort control keeps it as its knob: a `Capped` request
-    // carries no effort level, so recording a cap for it would turn its
-    // `output_config.effort` into a fixed thinking budget (D5). The cap is
-    // recorded only where the model has no effort control to give up.
+    // A model with an effort control keeps it as its knob (D5): a cap
+    // recorded for it would add a fixed thinking budget (`thinking: {type:
+    // enabled}`) to its `output_config.effort`. The cap is recorded only
+    // where the model has no effort control to give up.
     let cap = match (takes_enabled, effort) {
         (Some(true), Some(true)) => Some(false),
         (taken, _) => taken,
