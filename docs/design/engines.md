@@ -426,8 +426,9 @@ As built (`capabilities_core::budget::WindowPlan`):
   `Reasoning::Capped { tokens: allowance, effort }` is, on oMLX, `thinking:
   {type: enabled, budget_tokens}` over Messages and `thinking_budget:
   allowance` over Chat Completions (#375), and carries no level there (oMLX
-  ignores the hint). Where the profile records the hint as honoured too (vLLM
-  and llama.cpp), the person's level goes beside the cap (`effort`,
+  ignores the hint). Where the profile records the hint as honoured too (vLLM,
+  and llama.cpp over Chat Completions: its Messages converter drops the level,
+  so the budget goes alone there), the person's level goes beside the cap (`effort`,
   `effort::request_reasoning`): the level as the backend's own
   `reasoning_effort` or `output_config.effort`, the cap as the engine's
   budget, two fields on the wire. The level goes out only where lulu can back
@@ -640,13 +641,23 @@ Qwen-style template and `gpt-oss-20b` with the harmony one,
 | Chat Completions | `Capped(n)` | `thinking_budget_tokens: n` from 256 up, else nothing (held on the Qwen-style template; loosely on gpt-oss, where a budget of 64 answered 500 in 4 of 16 and 256 never did) |
 | Messages | `Off` | `thinking: {type: enabled, budget_tokens: 0}` (the converter maps only `enabled`; `{type: disabled}` is dropped and the model thinks) |
 | Messages | `Capped(n)` | `thinking: {type: enabled, budget_tokens: n}` from 256 up, else nothing |
-| either | effort level | today's `reasoning_effort` / `output_config.effort`, unchanged; beside a cap both go out (`reasoning_effort` with `thinking_budget_tokens`, the budget from 256 up). Over Chat Completions the template decides (gpt-oss's honours `low`, `medium`, `high`: about 74 reasoning tokens at `low`, 1,507 at `high`; the Qwen-style one reads none); over Messages the converter drops `output_config.effort` |
+| Chat Completions | effort level | today's `reasoning_effort`, unchanged; beside a cap both go out (`reasoning_effort` with `thinking_budget_tokens`, the budget from 256 up). The template decides (gpt-oss's honours `low`, `medium`, `high`: about 74 reasoning tokens at `low`, 1,507 at `high`; the Qwen-style one reads none) |
+| Messages | effort level | nothing: the converter drops `output_config.effort`, so the profile records the hint as ignored over Messages (`thinking::effort_on`) and a Messages provider is offered and sent no level |
 
 The engine publishes each model's levels in `/props`
-(`chat_template_caps.reasoning_effort_levels`), but lists every level the
-template renders differently, so gpt-oss's lists six where three are real;
-lulu does not read the list yet (`docs/backlog.md`). Until it does, a person
-declares `effort_levels` (for gpt-oss, `[low, medium, high]`).
+(`chat_template_caps.reasoning_effort_levels`), and lulu reads them with the
+window (step 2 of "The effort levels", below). The list says what the template
+renders, not what the model was trained on: llama.cpp lists every level among
+`minimal, low, medium, high, xhigh, max` whose render differs from an unknown
+level's, so a template that writes any string into its prompt (gpt-oss's
+harmony) lists all six where three are real. **A list that names every level
+probed is read as no answer**: it says the model reads a level, not which, so
+the person's declaration applies (for gpt-oss, `effort_levels: [low, medium,
+high]`), and without one the model is unknown. Taking it as published would
+offer `xhigh`, which thinks between `medium` and `high`, and would override a
+declaration, since a published list wins. `[]` with `supports_reasoning_effort:
+false` (a Qwen-style template) is a model with no effort control; any other
+list is read like every engine's (`effort_levels::llama_cpp_effort_levels`).
 
 **The switch is per API.** The specs of `SGLang` and `mlx_lm` state a thinking
 control for Chat Completions only, so over Messages their adapters write
@@ -656,9 +667,12 @@ adapter writes `Off` on that API, so the claim and the body cannot disagree).
 `thinking off` is refused there and the cut-off of #206 is not armed. oMLX,
 vLLM and llama.cpp have one on both APIs; over
 Chat Completions `mlx_lm` and `SGLang` have one too:
-`thinking off` is allowed on them and the cut-off is armed on them. Only the
-switch is per API: the `effort` fact stays the engine's, as its spec states it
-for Chat Completions, and nothing reads it yet.
+`thinking off` is allowed on them and the cut-off is armed on them. The
+`effort` fact is per API too where one API drops the hint the other passes on
+(`thinking::effort_on`): llama.cpp's Messages converter drops
+`output_config.effort` (measured, #221), so over Messages it reads as ignored
+and no level is offered or sent. Elsewhere it stays the engine's, as its spec
+states it for Chat Completions.
 
 **The clouds stay unknown in the engine table on purpose.** Their specs do
 record thinking controls, but per model, and a profile is per engine:
@@ -745,7 +759,11 @@ values, and what the OpenAI-compatible endpoint lulu sends `reasoning_effort` to
 does with it for such a model is an open live-check question in
 `engines/lmstudio.md`), so that model is unknown; a list that is only `none` once
 the rest is dropped is no answer either, since every chosen level would move to
-`none`, which turns thinking off.
+`none`, which turns thinking off. llama.cpp publishes the loaded model's levels
+in `/props` (`chat_template_caps`, read with its window over Chat Completions
+and kept under the model the requests name) by the same rule, with one more:
+a list of every level its probe tries is no answer (see "llama.cpp, measured
+(#221)" above).
 
 Two limits to know. A model picked by an Anthropic alias (`claude-sonnet-4-5`)
 is not in the list, which holds dated ids, so the adapter asks for that one model

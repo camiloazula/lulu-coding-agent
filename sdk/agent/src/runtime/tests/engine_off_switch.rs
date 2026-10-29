@@ -412,7 +412,8 @@ async fn an_engine_that_ignores_effort_is_sent_no_level() {
 
 /// vLLM and llama.cpp honour the effort hint and take a thinking cap (#223,
 /// #221), so while the plan holds an allowance a request carries both: the
-/// session's level and the allowance as the engine's budget, on both APIs.
+/// session's level and the allowance as the engine's budget, on both APIs,
+/// except llama.cpp over Messages, which drops the level: the budget alone.
 /// oMLX, which ignores the level, still gets the cap alone
 /// ([`the_retry_carries_omlxs_off_switch_over_messages`]).
 #[tokio::test]
@@ -434,9 +435,12 @@ async fn the_level_reaches_an_engine_that_takes_it_beside_the_cap() {
         )
         .await;
         assert_eq!(messages.len(), 1, "{engine}: {messages:?}");
+        let level = match engine {
+            Engine::LlamaCpp => Value::Null,
+            _ => json!({"effort": "high"}),
+        };
         assert_eq!(
-            messages[0]["output_config"],
-            json!({"effort": "high"}),
+            messages[0]["output_config"], level,
             "{engine}: {}",
             messages[0]
         );

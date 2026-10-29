@@ -93,7 +93,8 @@ fn profile_of_model(
 }
 
 /// `profile` as seen over `protocol`: a thinking switch is claimed only where
-/// the engine's adapter writes the off instruction on that API, and the cost
+/// the engine's adapter writes the off instruction on that API, the effort
+/// hint is honoured as that API passes it on ([`effort_on`]), and the cost
 /// facts are the ones that API reports ([`cost_on`]).
 fn seen_on(protocol: BackendProtocol, engine: Engine, mut profile: EngineProfile) -> EngineProfile {
     let mut probe = json!({});
@@ -101,8 +102,29 @@ fn seen_on(protocol: BackendProtocol, engine: Engine, mut profile: EngineProfile
         profile.thinking.off = model::Fact::Unknown;
         profile.thinking.toggle = model::Fact::Unknown;
     }
+    profile.thinking.effort = effort_on(protocol, engine, profile.thinking.effort);
     profile.cost = cost_on(protocol, engine, profile.cost);
     profile
+}
+
+/// Whether the engine honours the effort hint over `protocol`: its own fact,
+/// except where one API drops the hint the other passes on. llama.cpp's
+/// Messages converter maps `thinking` only and never `output_config.effort`
+/// (measured 2026-10-29, #221: neither model's reasoning followed the level,
+/// and ornith's `none` thought), so a Messages provider to it is offered and
+/// sent no level.
+const fn effort_on(
+    protocol: BackendProtocol,
+    engine: Engine,
+    effort: model::Fact<bool>,
+) -> model::Fact<bool> {
+    if matches!(
+        (engine, protocol),
+        (Engine::LlamaCpp, BackendProtocol::Anthropic)
+    ) {
+        return model::Fact::Measured(false);
+    }
+    effort
 }
 
 /// The engine's cost facts as they hold over `protocol`. They are the engine's
@@ -129,9 +151,8 @@ const fn cost_on(protocol: BackendProtocol, engine: Engine, mut cost: TokenCost)
 /// request that asks for `Off` is never reported as switchable when the body
 /// would be today's. (`SGLang` serves Messages too, but its spec states the
 /// off control for Chat Completions only; llama.cpp's budget of 0 was
-/// measured on both.) Only the switch and
-/// the cost facts are per API ([`cost_on`]): the `effort` fact stays the
-/// engine's, as its spec states it for Chat Completions.
+/// measured on both.) The switch, the `effort` fact ([`effort_on`]) and the
+/// cost facts ([`cost_on`]) are per API; the rest is the engine's.
 pub fn profile_on(protocol: BackendProtocol, engine: Engine) -> EngineProfile {
     seen_on(protocol, engine, engine_profile(engine))
 }

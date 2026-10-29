@@ -569,3 +569,121 @@ async fn an_anthropic_alias_is_read_from_its_own_model_entry() {
         .iter()
         .any(|request| request.contains("a/b")));
 }
+
+/// llama.cpp (#221): `/props` publishes the loaded model's levels in
+/// `chat_template_caps`, read with the window and kept under the model the
+/// requests name. The recorded answers: ornith's Qwen-style template reads no
+/// level (`[]`, not supported), so it takes none, whatever the person
+/// declared; gpt-oss's harmony template lists every level llama.cpp probes,
+/// which says it reads a level and not which (it was trained on three), so
+/// the person's declaration applies. Over Messages the converter drops the
+/// level, so no level is offered or sent there.
+#[tokio::test]
+async fn llama_cpp_publishes_the_effort_levels_in_props() {
+    use crate::engine::{effort_levels_of, listed_effort_levels, EffortLevels};
+    let key = SecretString::from("k");
+    let declared = ["low", "medium", "high"].map(String::from).to_vec();
+    let served = |props: String| async move {
+        let (root, requests) = serve(
+            vec![
+                ("/props", props),
+                ("/v1/models", fixture("llamacpp/models.json")),
+                ("/v1/chat/completions", OPENAI_SSE.to_string()),
+            ],
+            "",
+        )
+        .await;
+        let base = format!("{root}/v1");
+        remember_engine(BackendProtocol::OpenAi, &base, Engine::LlamaCpp);
+        (base, requests)
+    };
+    let levels_of = |base: &str, model: &str, declared: &[String]| {
+        effort_levels_of(
+            BackendProtocol::OpenAi,
+            base,
+            model,
+            Some(Engine::LlamaCpp),
+            declared,
+        )
+    };
+
+    let (ornith, requests) = served(fixture("llamacpp/props.json")).await;
+    read_engine_limits(BackendProtocol::OpenAi, &ornith, &key, "ornith-1.5-35b").await;
+    assert_eq!(
+        listed_effort_levels(BackendProtocol::OpenAi, &ornith, "ornith-1.5-35b"),
+        Some(Vec::new())
+    );
+    assert_eq!(
+        levels_of(&ornith, "ornith-1.5-35b", &declared),
+        EffortLevels::Unsupported
+    );
+    let model = OpenAIProvider::with_base_url(&ornith, "k")
+        .model("ornith-1.5-35b")
+        .with_declared_effort_levels(declared.clone());
+    let body = sent(
+        &model,
+        &requests,
+        "/v1/chat/completions",
+        Some(Reasoning::Effort("high".into())),
+    )
+    .await;
+    assert!(body.get("reasoning_effort").is_none(), "{body}");
+
+    let (gpt_oss, requests) = served(fixture("llamacpp/props-gpt-oss.json")).await;
+    read_engine_limits(BackendProtocol::OpenAi, &gpt_oss, &key, "gpt-oss-20b").await;
+    assert_eq!(
+        listed_effort_levels(BackendProtocol::OpenAi, &gpt_oss, "gpt-oss-20b"),
+        None,
+        "a list of every level probed is no answer"
+    );
+    assert_eq!(
+        levels_of(&gpt_oss, "gpt-oss-20b", &[]),
+        EffortLevels::Unknown
+    );
+    assert_eq!(
+        levels_of(&gpt_oss, "gpt-oss-20b", &declared),
+        EffortLevels::Levels(vec!["low", "medium", "high"])
+    );
+    let model = OpenAIProvider::with_base_url(&gpt_oss, "k")
+        .model("gpt-oss-20b")
+        .with_declared_effort_levels(declared.clone());
+    let body = sent(
+        &model,
+        &requests,
+        "/v1/chat/completions",
+        Some(Reasoning::Effort("xhigh".into())),
+    )
+    .await;
+    assert_eq!(body["reasoning_effort"], "high", "{body}");
+
+    // A template that tells its levels apart publishes them, and they win
+    // over the declaration, as every engine's list does.
+    let mut props: Value = serde_json::from_str(&fixture("llamacpp/props-gpt-oss.json")).unwrap();
+    props["chat_template_caps"]["reasoning_effort_levels"] = json!(["low", "medium", "high"]);
+    let (telling, _) = served(props.to_string()).await;
+    read_engine_limits(BackendProtocol::OpenAi, &telling, &key, "gpt-oss-20b").await;
+    assert_eq!(
+        levels_of(&telling, "gpt-oss-20b", &["high".to_string()]),
+        EffortLevels::Levels(vec!["low", "medium", "high"])
+    );
+
+    // Over Messages the level is dropped: none is offered, declared or not,
+    // and the list is not kept for that protocol.
+    let (messages, _) = serve(vec![("/props", fixture("llamacpp/props-gpt-oss.json"))], "").await;
+    remember_engine(BackendProtocol::Anthropic, &messages, Engine::LlamaCpp);
+    read_engine_limits(BackendProtocol::Anthropic, &messages, &key, "gpt-oss-20b").await;
+    assert_eq!(
+        listed_effort_levels(BackendProtocol::Anthropic, &messages, "gpt-oss-20b"),
+        None
+    );
+    assert_eq!(
+        effort_levels_of(
+            BackendProtocol::Anthropic,
+            &messages,
+            "gpt-oss-20b",
+            Some(Engine::LlamaCpp),
+            &declared,
+        ),
+        EffortLevels::Unsupported
+    );
+}

@@ -3,7 +3,8 @@
 //! A model takes some of the levels a protocol names, and lulu offers and sends
 //! only the ones it can back. Where an engine's model list says which
 //! (Anthropic's `capabilities.effort`, `OpenRouter`'s `reasoning.supported_efforts`,
-//! LM Studio's `capabilities.reasoning.allowed_options`), that list is kept
+//! LM Studio's `capabilities.reasoning.allowed_options`, llama.cpp's
+//! `/props` `chat_template_caps.reasoning_effort_levels`), that list is kept
 //! here, read in the background and fail soft with the thinking control
 //! ([`super::listed_thinking`]) or the window, and is what the frontends offer
 //! for that model. A model that is not listed, or an engine that lists none, has
@@ -157,6 +158,43 @@ pub(crate) fn remember_lm_studio_list(protocol: BackendProtocol, endpoint: &str,
             remember(protocol, endpoint, id, levels.clone());
         }
     }
+}
+
+/// Every level llama.cpp probes a chat template with (`common/jinja/caps.cpp`
+/// 593-642 at b11960, `8642541b2`): it lists those whose render differs from
+/// an unknown level's.
+const LLAMA_CPP_PROBED_LEVELS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// The levels llama.cpp's `/props` publishes for its loaded model
+/// (`chat_template_caps`), by [`published_levels`]; `None` when it says
+/// nothing lulu can use. The list is what the template renders, not what the
+/// model was trained on (#221):
+/// - `supports_reasoning_effort: false` with no levels is a template that
+///   reads no level (a Qwen-style one): no effort control, `Some(empty)`;
+/// - a list naming every level probed is a template that writes any string
+///   into its prompt (gpt-oss's harmony, trained on `low`, `medium` and
+///   `high` only, lists all six, and its `xhigh` and `max` think between
+///   `medium` and `high` in no order): it says the model reads a level, not
+///   which, so it is no answer, and the levels the person declared apply;
+/// - any other list is the template telling its levels apart, and is read
+///   like every engine's list.
+///
+/// A list that contradicts its flag (levels without support, or support
+/// without levels) is no answer either.
+pub(crate) fn llama_cpp_effort_levels(props: &Value) -> Option<Vec<&'static str>> {
+    let caps = props.get("chat_template_caps")?;
+    let supported = caps.get("supports_reasoning_effort")?.as_bool()?;
+    let published = strings(caps.get("reasoning_effort_levels")?.as_array()?);
+    if supported == published.is_empty() {
+        return None;
+    }
+    if LLAMA_CPP_PROBED_LEVELS
+        .iter()
+        .all(|level| published.contains(level))
+    {
+        return None;
+    }
+    published_levels(&published)
 }
 
 /// The levels one entry of Anthropic's model list publishes
@@ -472,6 +510,51 @@ mod tests {
             None
         );
         assert_eq!(openrouter_effort_levels(&json!({"id": "m"})), None);
+    }
+
+    /// llama.cpp's `chat_template_caps` (#221): no level and no support is no
+    /// effort control; every level probed is no answer (the template writes
+    /// any string); a list that tells levels apart is read like any list; a
+    /// list that contradicts its flag, or no caps at all, is no answer.
+    #[test]
+    fn llama_cpp_props_are_levels_unless_every_probed_one_is_listed() {
+        let props = |supported: Value, levels: Value| {
+            json!({"chat_template_caps": {
+                "supports_reasoning_effort": supported,
+                "reasoning_effort_levels": levels,
+            }})
+        };
+        assert_eq!(
+            llama_cpp_effort_levels(&props(json!(false), json!([]))),
+            Some(Vec::new())
+        );
+        let every = json!(["minimal", "low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(llama_cpp_effort_levels(&props(json!(true), every)), None);
+        // In another order, or with a level llama.cpp may probe later.
+        let more = json!(["max", "xhigh", "high", "medium", "low", "minimal", "ultra"]);
+        assert_eq!(llama_cpp_effort_levels(&props(json!(true), more)), None);
+        assert_eq!(
+            llama_cpp_effort_levels(&props(json!(true), json!(["high", "low", "medium"]))),
+            Some(vec!["low", "medium", "high"])
+        );
+        // `minimal` and `max` are not the protocol's names: left out.
+        assert_eq!(
+            llama_cpp_effort_levels(&props(json!(true), json!(["minimal", "low", "max"]))),
+            Some(vec!["low"])
+        );
+        for (supported, levels) in [
+            (json!(true), json!([])),
+            (json!(false), json!(["low"])),
+            (json!(null), json!(["low"])),
+            (json!(true), json!(null)),
+        ] {
+            assert_eq!(
+                llama_cpp_effort_levels(&props(supported.clone(), levels.clone())),
+                None,
+                "{supported} {levels}"
+            );
+        }
+        assert_eq!(llama_cpp_effort_levels(&json!({})), None);
     }
 
     #[test]

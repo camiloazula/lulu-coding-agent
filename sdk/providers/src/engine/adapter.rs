@@ -130,6 +130,24 @@ impl<'a> Server<'a> {
         }
     }
 
+    /// Keep the effort levels llama.cpp's `/props` publishes for its loaded
+    /// model under `model`, the name the requests use, when this server was
+    /// asked to ([`Server::remembering_thinking`]). Over Chat Completions
+    /// only: the Messages converter drops the level (the engine's effort fact
+    /// is per API, `thinking::seen_on`), and the list is read in the
+    /// `OpenAI` protocol's names.
+    fn keep_llama_cpp_effort_levels(&self, props: &Value, model: &str) {
+        let Some(endpoint) = &self.thinking_at else {
+            return;
+        };
+        if self.provider != BackendProtocol::OpenAi {
+            return;
+        }
+        if let Some(levels) = super::effort_levels::llama_cpp_effort_levels(props) {
+            super::effort_levels::remember(self.provider, endpoint, model, levels);
+        }
+    }
+
     /// The same server, keeping every exchange ([`Server::exchanges`]).
     pub(crate) fn recording(mut self) -> Self {
         self.log = Some(Mutex::default());
@@ -516,14 +534,17 @@ pub(crate) async fn limits(
             lm_studio_limits(&models, model)
         }
         // llama.cpp: a slot's `n_ctx` from `/props`; in router mode only
-        // `/props?model=` names it (a bare `/props` reads 0).
+        // `/props?model=` names it (a bare `/props` reads 0). The same
+        // answer publishes the model's effort levels.
         // The training maximum is `n_ctx_train` in its model list.
         Engine::LlamaCpp => {
             let routed = server.get_json("props", &[("model", model)]).await;
-            let limits = match routed.as_ref().and_then(llama_cpp_limits) {
-                Some(limits) => limits,
-                None => llama_cpp_limits(&server.get_json("props", &[]).await?)?,
+            let props = match routed.filter(|props| llama_cpp_limits(props).is_some()) {
+                Some(props) => props,
+                None => server.get_json("props", &[]).await?,
             };
+            server.keep_llama_cpp_effort_levels(&props, model);
+            let limits = llama_cpp_limits(&props)?;
             let models = server.get_json("v1/models", &[]).await;
             Some(with_training_max(
                 limits,
