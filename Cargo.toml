@@ -81,6 +81,7 @@ members = [
     "sdk/telemetry",
     "sdk/tool-macro",
     "sdk/redaction",
+    "sdk/guard-shell",
     "sdk/lulu-sdk",
     "capabilities/io",
     "capabilities/permission",
