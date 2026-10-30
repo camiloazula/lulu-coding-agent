@@ -8,7 +8,7 @@ use capabilities_core::budget::Observed;
 use capabilities_core::history;
 use model::{LimitSource, ToolDef};
 
-use super::request::post_hook_request_tokens;
+use super::request::{post_hook_request_tokens, request_floor_tokens};
 use super::run_state::{InTurnPass, RunState};
 use super::stream::StreamOutcome;
 use super::tool_calls::gate_is_waiting;
@@ -88,6 +88,7 @@ where
         // What was sent, estimated the way the next request will be, so the
         // reported size can correct the estimate.
         let sent = post_hook_request_tokens(&request.messages, &request.tools);
+        let floor = request_floor_tokens(&request.messages, &request.tools);
 
         // Only an engine whose thinking can be turned off has a re-ask that
         // differs from the request that was cut (D1: elsewhere the run is
@@ -128,7 +129,8 @@ where
                 model::ModelError::ServerOutOfMemory { .. }
             ))
         ) {
-            self.learn_memory_limit(state.request_count.count(self.model.name(), sent));
+            let count = |estimate| state.request_count.count(self.model.name(), estimate);
+            self.learn_memory_limit(count(sent), count(floor));
         } else {
             let held = self.count_request(state, history, sent, reported, tx).await;
             if let (Some(held), true) = (held, stream.result.is_ok()) {
@@ -292,9 +294,23 @@ where
     }
 
     /// The server refused a request of `refused` tokens for memory: keep the
-    /// next ones a margin under it, below any limit learned before.
-    fn learn_memory_limit(&self, refused: usize) {
+    /// next ones a margin under it, below any limit learned before. A limit
+    /// at or under the smallest the request could become (`floor`,
+    /// [`request_floor_tokens`]) could never be kept, and a refusal that
+    /// small is the server short of memory for the model, not for the
+    /// conversation: nothing is learned, and a limit learned before goes,
+    /// since a request under it was just refused.
+    fn learn_memory_limit(&self, refused: usize, floor: usize) {
         let learned = refused - refused / MEMORY_MARGIN_DIVISOR;
+        if learned <= floor {
+            tracing::warn!(
+                refused,
+                floor,
+                "the server ran out of memory on a request near the smallest it can be; no limit learned"
+            );
+            self.model.memory_limit(None);
+            return;
+        }
         let limit = self
             .model
             .limits()

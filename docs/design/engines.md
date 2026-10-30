@@ -1174,6 +1174,16 @@ refuses for memory leaves an input limit a tenth under its counted size
 - **Lowered** by a second refusal.
 - **Forgotten** when the model or its settings change, or when a larger
   request the server reads whole succeeds.
+- **Never under the smallest request:** measured on the request as
+  assembled, its system message (the prompt and what the capabilities add,
+  the guide among them), the text of its newest message and the tools it
+  carries (not the ones tool search defers); compaction and shedding take
+  only the rest. A refusal of a request hardly larger teaches no limit, and
+  a limit learned before goes: the server is short of memory for the model
+  (oMLX's "does not fit"), not for the conversation, and its words are the
+  error. A limit already under it is forgotten and the request sent: kept,
+  it would refuse every request unsent, and no larger one could succeed to
+  forget it.
 - **Display:** the out-of-memory cause says what lulu will keep requests
   under. "context full" names the limit when it binds. `/model`, `/status`
   and ACP's `/settings` show it as the input limit.

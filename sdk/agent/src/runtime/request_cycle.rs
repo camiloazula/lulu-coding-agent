@@ -6,8 +6,8 @@ use capabilities_core::{history, RequestEdit, ToolIdentity};
 use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
 
 use super::request::{
-    append_transient_user_context, fold_system_suffix, post_hook_request_tokens, shed_for_send,
-    validate_and_repair_request_working_copy,
+    append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
+    request_floor_tokens, shed_for_send, validate_and_repair_request_working_copy,
 };
 use super::run_state::InTurnPass;
 use super::turn_history::TurnHistory;
@@ -86,7 +86,7 @@ where
         in_turn_pass: InTurnPass,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Result<CompletionRequest, RequestBuildAbort> {
-        let window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
+        let mut window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
         // Every size below is the estimate corrected by what the server last
         // reported (`RequestCount`). The ratio was learned on a whole request
         // as sent, so the post-hook checks act on real tokens; the pre-hook
@@ -170,7 +170,12 @@ where
                         needed = exact;
                     }
                 }
-                if needed > window_plan.hard_input {
+                // A limit learned from a refusal for memory is left to the
+                // check after assembly, which measures the request as sent
+                // against the smallest it could become.
+                if needed > window_plan.hard_input
+                    && binding_memory_limit(window_plan, &self.model.limits()).is_none()
+                {
                     if compact_first(history) {
                         return Err(RequestBuildAbort {
                             history_event: None,
@@ -266,6 +271,23 @@ where
                     compact_first: false,
                 });
             }
+        }
+
+        // A limit learned from a refusal for memory at or under the smallest
+        // this request could become would refuse it, and every one after it,
+        // before it is sent, so no larger one could succeed and forget it: it
+        // goes, and the request is sent for the server to answer.
+        let floor = counted(request_floor_tokens(&req_messages, &req_tools));
+        if let Some(limit) =
+            binding_memory_limit(window_plan, &self.model.limits()).filter(|limit| *limit <= floor)
+        {
+            tracing::warn!(
+                limit,
+                floor,
+                "the learned memory limit is under the smallest request; forgetting it"
+            );
+            self.model.memory_limit(None);
+            window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
         }
 
         // Close to the shed or the refusal threshold, the engine's own count
@@ -380,14 +402,11 @@ fn context_full(
     pass: Option<&str>,
 ) -> String {
     let (tried, run) = pass_words(pass);
-    if let Some(learned) = limits.input.filter(|input| {
-        input.source == model::LimitSource::Memory && plan.hard_input >= input.tokens
-    }) {
+    if let Some(learned) = binding_memory_limit(plan, limits) {
         return format!(
-            "context full: this request needs ~{needed} tokens, over the ~{} lulu keeps requests \
-             under since the server ran out of memory.{tried} {run}, or set context_window \
-             from /model settings, which drops that limit.",
-            learned.tokens
+            "context full: this request needs ~{needed} tokens, over the ~{learned} lulu keeps \
+             requests under since the server ran out of memory.{tried} {run}, or set \
+             context_window from /model settings, which drops that limit."
         );
     }
     format!(
@@ -396,6 +415,20 @@ fn context_full(
          /model settings.",
         window = plan.window
     )
+}
+
+/// The input limit learned from the server running out of memory, where it
+/// is what bounds the request rather than the window.
+fn binding_memory_limit(
+    plan: capabilities_core::budget::WindowPlan,
+    limits: &model::ModelLimits,
+) -> Option<usize> {
+    limits
+        .input
+        .filter(|input| {
+            input.source == model::LimitSource::Memory && plan.hard_input >= input.tokens
+        })
+        .map(|input| input.tokens)
 }
 
 /// What a refusal adds once a pass ran, and how its way out starts: after a

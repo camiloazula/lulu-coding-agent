@@ -40,6 +40,32 @@ pub(super) fn post_hook_request_tokens(messages: &[Message], tools: &[ToolDef]) 
     model::estimate::history_tokens(messages) + model::estimate::tooldefs_tokens(tools)
 }
 
+/// The smallest an assembled request could become, estimated like
+/// [`post_hook_request_tokens`]: its leading system message (the prompt and
+/// what the capabilities added to it), the text of its last message (the
+/// newest input and the context added to it) and the tools it carries.
+/// Shedding and compaction take only what lies between, and tool output,
+/// which shedding stubs.
+pub(super) fn request_floor_tokens(messages: &[Message], tools: &[ToolDef]) -> usize {
+    let system = messages
+        .iter()
+        .take_while(|message| message.role == Role::System)
+        .count();
+    let newest = messages[system..].last().map(|last| {
+        let text = last
+            .parts
+            .iter()
+            .filter(|part| !matches!(part, Part::ToolResult { .. }))
+            .cloned()
+            .collect();
+        Message::new(last.role.clone(), text)
+    });
+    post_hook_request_tokens(&messages[..system], tools)
+        + newest.map_or(0, |newest| {
+            model::estimate::history_tokens(std::slice::from_ref(&newest))
+        })
+}
+
 /// `messages` as a request can be sent: the shedding of the request cycle
 /// goes down to every tool-result body once there are more than
 /// `PROACTIVE_KEEP_RECENT` of them, and sheds none of a few. The floor

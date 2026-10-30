@@ -2,16 +2,18 @@
 //! problem says what lulu will do and how to make it last, and a model switch
 //! forgets the limit.
 
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
 use model::{Limit, LimitSource, Model as _};
 
 use super::*;
 
-/// A server that runs out of memory on every request, keeping the input
-/// limit the run teaches it.
+/// A server that answers until it is `full`, then runs out of memory on
+/// every request, keeping the input limit the run teaches it.
 struct OutOfMemory {
     learned: Mutex<Option<usize>>,
+    full: AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -43,11 +45,27 @@ impl model::Model for OutOfMemory {
     }
 
     fn stream(&self, _req: model::CompletionRequest) -> model::BoxStream {
+        if !self.full.load(SeqCst) {
+            return Box::pin(futures::stream::iter(vec![
+                Ok(model::StreamEvent::TextDelta("ok".into())),
+                Ok(model::StreamEvent::Done {
+                    usage: model::Usage::default(),
+                    stop: Some(model::StopReason::EndTurn),
+                }),
+            ]));
+        }
         Box::pin(futures::stream::iter(vec![Err(Self::refusal())]))
     }
 }
 
 impl OutOfMemory {
+    fn new(full: bool) -> Self {
+        Self {
+            learned: Mutex::new(None),
+            full: AtomicBool::new(full),
+        }
+    }
+
     fn refusal() -> model::ModelError {
         model::ModelError::ServerOutOfMemory {
             status: 500,
@@ -57,23 +75,44 @@ impl OutOfMemory {
 }
 
 /// The problem's cause is the server's words, then what lulu learned from
-/// them and how to make it last, the same for every frontend.
+/// them and how to make it last, the same for every frontend. The refused
+/// request carries a long conversation, so it can be kept smaller.
 #[tokio::test]
 async fn an_out_of_memory_problem_says_the_limit_lulu_keeps() {
-    let model = Arc::new(OutOfMemory {
-        learned: Mutex::new(None),
-    });
-    let agent =
-        test_agent_with_model_and_capabilities(model.clone(), test_workspace_dirs(), Vec::new());
+    let workspace = WorkspaceGuard::new("memory-limit-learned");
+    let model = Arc::new(OutOfMemory::new(false));
+    let agent = test_agent_with_model_and_capabilities(
+        model.clone(),
+        vec![workspace.root.clone()],
+        vec![workspace.memory()],
+    );
     let (op_tx, mut event_rx, agent_task) = agent.start();
+    let (reply, id) = tokio::sync::oneshot::channel();
     op_tx
-        .send(AgentOp::Chat {
-            session_id: String::new(),
-            text: "hello".to_string(),
-            images: Vec::new(),
+        .send(AgentOp::ReserveSessionId {
+            cwd: workspace.root.to_string_lossy().to_string(),
+            reply,
         })
         .await
         .unwrap();
+    let id = id.await.unwrap().expect("memory reserves an id");
+    for (text, last) in [
+        ("paste ".repeat(10_000), false),
+        ("hello".to_string(), true),
+    ] {
+        op_tx
+            .send(AgentOp::Chat {
+                session_id: id.clone(),
+                text,
+                images: Vec::new(),
+            })
+            .await
+            .unwrap();
+        if !last {
+            while !matches!(event_rx.recv().await, Some(AgentEvent::TurnIdle) | None) {}
+            model.full.store(true, SeqCst);
+        }
+    }
     let message = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Some(AgentEvent::Error {
@@ -230,9 +269,7 @@ async fn an_unknown_window_makes_no_promise() {
         }
     }
     let agent = test_agent_with_model_and_capabilities(
-        Arc::new(Unbounded(OutOfMemory {
-            learned: Mutex::new(None),
-        })),
+        Arc::new(Unbounded(OutOfMemory::new(true))),
         test_workspace_dirs(),
         Vec::new(),
     );
