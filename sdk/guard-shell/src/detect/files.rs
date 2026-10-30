@@ -173,6 +173,21 @@ impl Checker<'_> {
                     self.write(shell, unit.dir.as_ref(), target, "truncates");
                 }
             }
+            // Creating a file or folder beyond the workspace: `touch
+            // ~/.hushlogin` changes what login does.
+            "mkdir" | "touch" | "mkfifo" if shell != Shell::PowerShell => {
+                for target in operands(
+                    args,
+                    &["-m", "--mode", "-r", "--reference", "-d", "--date", "-t"],
+                ) {
+                    self.write(shell, unit.dir.as_ref(), target, "creates");
+                }
+            }
+            "md" if shell == Shell::Cmd => {
+                for target in plain(args) {
+                    self.write(shell, unit.dir.as_ref(), target, "creates");
+                }
+            }
             "sed" if has_flag(args, Some('i'), Some("in-place")) => {
                 for file in sed_files(args) {
                     self.write(shell, unit.dir.as_ref(), file, "edits");

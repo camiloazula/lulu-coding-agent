@@ -45,7 +45,37 @@ pub enum Shell {
     Cmd,
 }
 
+impl Shell {
+    /// The shell a program runs lines in, by its name or path (`$SHELL`,
+    /// `/bin/zsh`, `pwsh.exe`): the POSIX shells, PowerShell and cmd.
+    /// `None` for a shell with no grammar here (fish, csh); reading such a
+    /// line as [`Shell::Posix`] is still fail-safe, since what the grammar
+    /// cannot parse comes back risky.
+    #[must_use]
+    pub fn for_program(program: &str) -> Option<Self> {
+        let name = program
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(program)
+            .to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        match name {
+            "sh" | "bash" | "zsh" | "dash" | "ksh" | "mksh" | "ash" | "yash" => Some(Self::Posix),
+            "powershell" | "pwsh" => Some(Self::PowerShell),
+            "cmd" => Some(Self::Cmd),
+            _ => None,
+        }
+    }
+}
+
 /// The directories a command's paths are judged against.
+///
+/// Paths are judged by their spelling alone, so these must be spelled the
+/// way the command's own paths will resolve: absolute, and either all
+/// canonical or all as the user wrote them. A relative `cwd` puts every
+/// relative path outside the workspace, and so does a `cwd` read through a
+/// symlink (`/private/tmp/…`) when the workspace is spelled without it
+/// (`/tmp/…`). With no workspace at all, every path is outside.
 #[derive(Debug, Clone)]
 pub struct Paths {
     /// Where the command runs: relative paths resolve from here.

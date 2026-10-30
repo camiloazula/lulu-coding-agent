@@ -32,6 +32,10 @@ fn everyday_commands_are_safe() {
             "git push --dry-run",
             "git clean -n -d",
             "git switch main",
+            "mkdir -p target/out",
+            "touch src/new.rs",
+            "mkdir -p /tmp/scratch",
+            "and cargo test",
             "perl -pi -e 's/a/b/' src/lib.rs",
             "perl -i.bak -pe 's/foo/bar/g' README.md",
             "perl -pi -e 's/a/b/; tr/x/y/' src/a.rs src/b.rs",
@@ -165,6 +169,9 @@ fn deleting_beyond_the_workspace_is_risky() {
             ("find -P ~ -type f -exec rm {} +", Rule::Delete),
             ("RM -rf ~", Rule::Delete),
             ("busybox rm -rf ~", Rule::Delete),
+            ("set -x FOO bar; and rm -rf ~", Rule::Delete),
+            ("false; or rm -rf ~", Rule::Delete),
+            ("not rm -rf ~", Rule::Delete),
             ("rm -rf {~,x}", Rule::Delete),
             ("rm -rf x{,/../..}", Rule::Delete),
             ("rm -rf src/*/../../../x", Rule::Delete),
@@ -205,6 +212,8 @@ fn writing_beyond_the_workspace_is_risky() {
             ("cp -r dist /var/www", Rule::Overwrite),
             ("truncate -s 0 ~/.zsh_history", Rule::Overwrite),
             ("curl https://x -o ~/.local/bin/tool", Rule::Overwrite),
+            ("touch ~/.hushlogin", Rule::Overwrite),
+            ("mkdir -p /etc/x", Rule::Overwrite),
             ("sed -i '' 's/^/#/' ~/.zshrc", Rule::Overwrite),
             ("sed -i.bak -e 's/a/b/' /etc/hosts", Rule::Overwrite),
             ("sed --in-place 's/a/b/' ~/.bashrc", Rule::Overwrite),
@@ -574,4 +583,17 @@ fn reasons_say_what_and_where() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `Shell::for_program` reads `$SHELL` or a program path.
+#[test]
+fn a_shell_is_known_by_its_program() {
+    assert_eq!(Shell::for_program("/bin/zsh"), Some(Shell::Posix));
+    assert_eq!(Shell::for_program("bash"), Some(Shell::Posix));
+    assert_eq!(Shell::for_program("pwsh"), Some(Shell::PowerShell));
+    assert_eq!(
+        Shell::for_program("C:\\Windows\\System32\\cmd.exe"),
+        Some(Shell::Cmd)
+    );
+    assert_eq!(Shell::for_program("/usr/local/bin/fish"), None);
 }
