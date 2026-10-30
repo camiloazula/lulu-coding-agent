@@ -53,10 +53,17 @@ fn read_big() -> Tool<CapabilityContext> {
 }
 
 fn runner(model: Arc<ScriptedModel>) -> Arc<Runner<CapabilityContext, String>> {
+    runner_with_prompt(model, "sys")
+}
+
+fn runner_with_prompt(
+    model: Arc<ScriptedModel>,
+    system_prompt: &str,
+) -> Arc<Runner<CapabilityContext, String>> {
     Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(model)
-            .system_prompt("sys")
+            .system_prompt(system_prompt)
             .capabilities(Vec::new())
             .tool(read_big())
             .max_iterations(20)
@@ -240,4 +247,155 @@ async fn context_full_names_the_learned_limit() {
         "{error}"
     );
     assert!(error.contains("which drops that limit"), "{error}");
+}
+
+/// A limit under the smallest request lulu can send (the system prompt and
+/// the tools) would refuse every request before it is sent, so none could
+/// succeed and forget it: it goes, and the turn is sent and answered.
+#[tokio::test]
+async fn a_limit_under_the_smallest_request_is_forgotten_and_the_request_sent() {
+    let model = Arc::new(ScriptedModel::new(vec![text_turn("done")]).with_context_window(32_768));
+    let (requests, learned) = (model.requests.clone(), model.memory_limit.clone());
+    let agent = runner_with_prompt(model.clone(), &"instructions ".repeat(1_000));
+    model.memory_limit(Some(100));
+
+    let error = turn(&agent, CapabilityContext::detached(), Vec::new()).await;
+    assert_eq!(error, None, "the turn is answered");
+    assert_eq!(sizes(&requests).len(), 1, "the request was sent");
+    assert_eq!(*learned.lock().unwrap(), None, "forgotten");
+}
+
+/// A refusal for memory of a request hardly larger than the smallest one
+/// teaches no limit: none could be kept, and the server is short of memory
+/// for the model, not the conversation, so a limit learned before, which
+/// the refused request was under, goes too. The turn fails with the
+/// server's words, and the next turn is sent again.
+#[tokio::test]
+async fn a_refusal_near_the_smallest_request_learns_no_limit() {
+    let model = Arc::new(
+        ScriptedModel::new(Vec::new())
+            .with_context_window(32_768)
+            .out_of_memory_above(100),
+    );
+    let (requests, learned) = (model.requests.clone(), model.memory_limit.clone());
+    let agent = runner_with_prompt(model.clone(), &"instructions ".repeat(1_000));
+    model.memory_limit(Some(20_000));
+
+    for attempt in 1..=2 {
+        let error = turn(&agent, CapabilityContext::detached(), Vec::new()).await;
+        assert!(
+            error.is_some_and(|error| error.contains("out of memory")),
+            "attempt {attempt}: the server's refusal"
+        );
+        assert_eq!(
+            *learned.lock().unwrap(),
+            None,
+            "attempt {attempt}: no limit"
+        );
+        assert_eq!(sizes(&requests).len(), attempt, "attempt {attempt}: sent");
+    }
+}
+
+/// A capability that adds a long guide to the system prompt and takes the
+/// tool named `deferred` off each request, as the workspace context and tool
+/// search do.
+struct GuideAndDeferral;
+
+#[async_trait::async_trait]
+impl Capability for GuideAndDeferral {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "guide-and-deferral"
+    }
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        edit.system_suffix.push_str(&"guide ".repeat(4_000));
+        edit.tool_defs.retain(|tool| tool.name != "deferred");
+    }
+}
+
+/// A tool whose definition is long, which [`GuideAndDeferral`] never sends.
+fn deferred() -> Tool<CapabilityContext> {
+    Tool::from_def(
+        ToolDef::new(
+            "deferred",
+            "a tool found by search ".repeat(2_000),
+            serde_json::json!({"type":"object","properties":{}}),
+        ),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async move {
+            Ok::<String, String>(String::new())
+        },
+    )
+}
+
+fn runner_with_guide(model: Arc<ScriptedModel>) -> Arc<Runner<CapabilityContext, String>> {
+    Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(model)
+            .system_prompt("sys")
+            .capabilities(vec![Arc::new(GuideAndDeferral) as Arc<dyn Capability>])
+            .tool(read_big())
+            .tool(deferred())
+            .max_iterations(20)
+            .build()
+            .expect("test agent has a model"),
+    )
+}
+
+/// The smallest request is measured as sent: the guide a capability adds to
+/// the system prompt is part of it. A limit under it is forgotten and the
+/// request sent, and a refusal of a request hardly larger learns nothing.
+#[tokio::test]
+async fn the_smallest_request_carries_what_capabilities_add() {
+    let model = Arc::new(ScriptedModel::new(vec![text_turn("done")]).with_context_window(32_768));
+    let (requests, learned) = (model.requests.clone(), model.memory_limit.clone());
+    let agent = runner_with_guide(model.clone());
+    model.memory_limit(Some(2_000));
+    let error = turn(&agent, CapabilityContext::detached(), Vec::new()).await;
+    assert_eq!(error, None, "the turn is answered");
+    assert!(
+        sizes(&requests)[0] > 2_000,
+        "with the guide: {:?}",
+        sizes(&requests)
+    );
+    assert_eq!(*learned.lock().unwrap(), None, "forgotten");
+
+    let model = Arc::new(
+        ScriptedModel::new(Vec::new())
+            .with_context_window(32_768)
+            .out_of_memory_above(100),
+    );
+    let learned = model.memory_limit.clone();
+    let agent = runner_with_guide(model);
+    let error = turn(&agent, CapabilityContext::detached(), Vec::new()).await;
+    assert!(error.is_some_and(|error| error.contains("out of memory")));
+    assert_eq!(*learned.lock().unwrap(), None, "no limit");
+}
+
+/// A tool a capability takes off the request is not part of the smallest
+/// request: a refused conversation still teaches a limit it can be kept
+/// under.
+#[tokio::test]
+async fn a_tool_never_sent_is_not_part_of_the_smallest_request() {
+    let model = Arc::new(
+        ScriptedModel::new(Vec::new())
+            .with_context_window(65_536)
+            .out_of_memory_above(10_000),
+    );
+    let (requests, learned) = (model.requests.clone(), model.memory_limit.clone());
+    let agent = runner_with_guide(model);
+    let error = turn(
+        &agent,
+        CapabilityContext::detached(),
+        conversation(1, 8_000),
+    )
+    .await;
+    assert!(error.is_some_and(|error| error.contains("out of memory")));
+    assert!(
+        !requests.lock().unwrap()[0]
+            .tools
+            .iter()
+            .any(|tool| tool.name == "deferred"),
+        "the deferred tool is not sent"
+    );
+    assert!(learned.lock().unwrap().is_some(), "a limit is learned");
 }
