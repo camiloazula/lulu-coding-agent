@@ -544,9 +544,16 @@ mod two_folder_tests {
     /// others: the first folder still reads and writes.
     #[tokio::test]
     async fn a_missing_second_folder_leaves_the_first_working() {
-        let a = tempfile::tempdir().unwrap();
-        let missing = a.path().join("not-mounted");
-        let io = LocalIo::with_workspace(vec![a.path().to_path_buf(), missing]).unwrap();
+        let (a, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        // Beside the first folder, not inside it, so the first grants nothing
+        // under it.
+        let missing = elsewhere.path().join("gone");
+        let io = LocalIo::with_workspace(vec![a.path().to_path_buf(), missing.clone()]).unwrap();
+        io.inner
+            .write(&missing.join("x.txt"), b"x")
+            .await
+            .expect_err("the missing folder grants nothing");
+        assert!(!missing.exists());
         io.inner.write(Path::new("x.txt"), b"x").await.unwrap();
         assert_eq!(
             file(

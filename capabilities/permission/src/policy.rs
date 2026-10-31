@@ -125,11 +125,19 @@ pub(crate) fn judge(
 /// The directories a line's paths are judged against, spelled the way the
 /// shell sees them: the working directory and home as the file system names
 /// them (`pwd` is physical), the workspace folders both as given and in that
-/// form, so an absolute path written either way lands in the workspace.
+/// form, so an absolute path written either way lands in the workspace. A
+/// folder after the first that is not there now (a project's source on a disk
+/// not mounted) is left out, as the io capability leaves it out: a path under
+/// it is outside. The first is kept as given, since relative paths start there.
 fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf]) -> Paths {
     let mut folders = Vec::new();
-    for folder in workspaces {
-        for spelling in [folder.clone(), canonical(folder)] {
+    for (at, folder) in workspaces.iter().enumerate() {
+        let canonical = match std::fs::canonicalize(folder) {
+            Ok(canonical) => canonical,
+            Err(_) if at == 0 => folder.clone(),
+            Err(_) => continue,
+        };
+        for spelling in [folder.clone(), canonical] {
             if !folders.contains(&spelling) {
                 folders.push(spelling);
             }

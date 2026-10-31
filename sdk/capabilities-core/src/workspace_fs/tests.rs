@@ -91,15 +91,19 @@ fn resolve_existing_selects_the_containing_workspace_root() {
 fn a_missing_later_root_is_left_out() {
     let first = tempfile::tempdir().unwrap();
     std::fs::write(first.path().join("file.rs"), "fn main() {}\n").unwrap();
-    let missing = first.path().join("not-mounted");
+    // Beside the first root, never inside it: a path under it must not be
+    // allowed by the first root instead.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let missing = elsewhere.path().join("gone");
     let roots = [first.path().to_path_buf(), missing.clone()];
 
     let resolved = resolve_existing(&roots, Some(Path::new("file.rs"))).unwrap();
     assert_eq!(resolved.root, first.path());
     assert!(resolve_workspace_candidate(&roots, Path::new("new.rs")).is_ok());
 
-    let outside = tempfile::tempdir().unwrap();
-    let error = resolve_workspace_candidate(&roots, &outside.path().join("x.rs")).unwrap_err();
+    let error = resolve_workspace_candidate(&roots, &missing.join("x.rs")).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    let error = resolve_existing(&roots, Some(&missing.join("x.rs"))).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 
     assert!(resolve_existing(&[missing, first.path().to_path_buf()], None).is_err());
