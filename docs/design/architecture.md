@@ -158,6 +158,10 @@ The seam to understand first is **agent -> capabilities**.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients.
+- `guard-shell` - reads a shell line (POSIX, PowerShell or cmd) and says
+  whether it is safe to run without asking, or risky and why
+  ([approvals.md](approvals.md#dangerous-commands)). No capability calls it
+  yet.
 - `web-search-core` - the `web_search` contract the search backends share, plus
   HTTP.
 - `tool-macro` - the `#[tool]` proc macro.

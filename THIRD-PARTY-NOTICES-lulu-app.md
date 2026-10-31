@@ -727,7 +727,6 @@ file no longer matches.
 | windows-strings | 0.1.0 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
 | windows-sys | 0.48.0 | MIT OR Apache-2.0 |
-| windows-sys | 0.52.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.48.5 | MIT OR Apache-2.0 |
@@ -10930,7 +10929,6 @@ Used by:
 - windows-strings 0.1.0
 - windows-strings 0.5.1
 - windows-sys 0.48.0
-- windows-sys 0.52.0
 - windows-sys 0.60.2
 - windows-sys 0.61.2
 - windows-targets 0.48.5

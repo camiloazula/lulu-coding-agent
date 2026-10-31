@@ -456,19 +456,11 @@ file no longer matches.
 | windows-registry | 0.6.1 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
-| windows-sys | 0.48.0 | MIT OR Apache-2.0 |
-| windows-sys | 0.52.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
-| windows-targets | 0.48.5 | MIT OR Apache-2.0 |
-| windows-targets | 0.52.6 | MIT OR Apache-2.0 |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 |
-| windows_x86_64_gnu | 0.48.5 | MIT OR Apache-2.0 |
-| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.53.1 | MIT OR Apache-2.0 |
-| windows_x86_64_msvc | 0.48.5 | MIT OR Apache-2.0 |
-| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 |
 | winnow | 1.0.4 | MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
@@ -6763,20 +6755,12 @@ Used by:
 - windows-registry 0.6.1
 - windows-result 0.4.1
 - windows-strings 0.5.1
-- windows-sys 0.48.0
-- windows-sys 0.52.0
 - windows-sys 0.60.2
 - windows-sys 0.61.2
-- windows-targets 0.48.5
-- windows-targets 0.52.6
 - windows-targets 0.53.5
 - windows-threading 0.2.1
 - windows 0.62.2
-- windows_x86_64_gnu 0.48.5
-- windows_x86_64_gnu 0.52.6
 - windows_x86_64_gnu 0.53.1
-- windows_x86_64_msvc 0.48.5
-- windows_x86_64_msvc 0.52.6
 - windows_x86_64_msvc 0.53.1
 
 ```text
