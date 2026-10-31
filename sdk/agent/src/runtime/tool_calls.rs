@@ -187,6 +187,7 @@ where
                         call_id: id.clone(),
                         tool_name: name.to_string(),
                         args,
+                        risks: Vec::new(),
                     });
                 }
                 continue;
@@ -292,11 +293,12 @@ where
                     }
                     (body, hash)
                 }
-                Dispatch::Deferred => {
+                Dispatch::Deferred(risks) => {
                     deferred.push(DeferredCall {
                         call_id: id.clone(),
                         tool_name: name.to_string(),
                         args,
+                        risks,
                     });
                     continue;
                 }

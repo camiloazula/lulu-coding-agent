@@ -274,7 +274,7 @@ async fn a_revert_is_asked_every_time_and_a_stale_allow_for_the_session_keeps_no
         )
         .await;
     assert!(
-        matches!(outcome, crate::runtime::GateOutcome::Deferred),
+        matches!(outcome, crate::runtime::GateOutcome::Deferred(_)),
         "{outcome:?}"
     );
 }

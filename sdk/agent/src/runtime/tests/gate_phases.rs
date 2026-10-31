@@ -307,7 +307,7 @@ impl Capability for DeferringCap {
         _read_only: bool,
         _args: &mut serde_json::Value,
     ) -> ToolGate {
-        ToolGate::Defer
+        ToolGate::Defer(Vec::new())
     }
 
     async fn before_tool_egress(

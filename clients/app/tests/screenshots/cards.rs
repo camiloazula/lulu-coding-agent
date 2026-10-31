@@ -317,7 +317,10 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
 
 /// A command the gate judged risky (§9.11): a row under it for each reason,
 /// and the question offering allow once and deny only.
-pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext) {
+pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
     let command = "rm -rf ~/Documents && sudo shutdown -h now";
     let findings = vec![
         agent::model::RiskFinding {
@@ -372,6 +375,12 @@ pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext) {
         "no allow for the session"
     );
     assert!(!has(&mut cx, handle, ("choice", 2_usize)), "two choices");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-approval-risky", dark),
+    );
     // `a` is not offered: it answers nothing.
     press(&mut cx, handle, "a");
     cx.update(|cx| assert!(ws.read(cx).question().is_some(), "still asking"));

@@ -82,12 +82,17 @@ pub trait ApprovalProvider: Send + Sync {
 /// the same batch and wait for it. `args` are what would execute if the call
 /// were approved as is: for the deferred call, the arguments the gate saw
 /// after any pure-gate rewrite; for a call behind it, which no gate has seen
-/// yet, the model's (or the caller's edit).
+/// yet, the model's (or the caller's edit). `risks` is what made the gate
+/// ask about the deferred call (empty when it found nothing, and always empty
+/// for a call behind it), so the caller can show the question as an inline
+/// frontend would, without judging the line itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeferredCall {
     pub call_id: String,
     pub tool_name: String,
     pub args: Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub risks: Vec<RiskFinding>,
 }
 
 /// The caller's answer to one deferred tool call.

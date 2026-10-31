@@ -76,10 +76,13 @@ With no provider, the context's default channel defers. The run ends
 `CallDecision`s (approve, approve with edited arguments, deny with a reason)
 plus the unchanged history.
 
-- The deferred route carries no findings: `DeferredCall` lists the call and
-  its arguments as before, and a caller that wants them runs `guard-shell`
-  itself. Nothing about the gate changes (a risky line still defers, and
-  Bypass still denies).
+- The deferred call carries what made the gate ask: `DeferredCall::risks` is
+  the same findings an inline question shows (empty for a safe line, and for
+  every call listed behind the deferred one, which no gate has seen), so a
+  caller shows the question without judging the line itself. The findings
+  travel with the deferral through the gate (`ToolGate::Defer`), never beside
+  it. The gate itself is unchanged: a risky line still defers, and Bypass
+  still denies.
 - A resume runs the unanswered calls (original ids, same gates) with the
   decision on `CapabilityContext::call_decision`, which permission honours
   before modes or rules.

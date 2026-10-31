@@ -227,7 +227,7 @@ where
         // Exhaustive on purpose: an outcome that is not `Allowed` must never
         // reach the execute arm (fail-safe, never fail-open).
         let (result, freshness_basis) = match gate {
-            GateOutcome::Deferred => return Dispatch::Deferred,
+            GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
             GateOutcome::Denied(reason) => (
                 error_result(format!("denied: {reason}")),
                 capabilities_core::spill::FreshnessBasis::Historical,
@@ -358,8 +358,9 @@ pub(super) enum Dispatch {
         /// A gate refused the call, so the tool did not run.
         denied: bool,
     },
-    /// A gate deferred the call; it did not run.
-    Deferred,
+    /// A gate deferred the call; it did not run. Carries what made the gate
+    /// ask, for the deferred list.
+    Deferred(Vec<model::RiskFinding>),
 }
 
 /// Serialize an error message as the `{"error": "<msg>"}` JSON envelope the

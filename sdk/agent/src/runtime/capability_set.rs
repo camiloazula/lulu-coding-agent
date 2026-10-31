@@ -65,7 +65,7 @@ pub(crate) enum GateOutcome {
     Denied(String),
     /// A gate needs a decision this run cannot obtain: the call must not run,
     /// and the run ends with it deferred to the caller.
-    Deferred,
+    Deferred(Vec<model::RiskFinding>),
 }
 
 /// The capability that owns a slash verb, and the verb's canonical name (not
@@ -526,7 +526,7 @@ async fn shutdown_all(
 fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
     match gate {
         ToolGate::Deny(reason) => Some(GateOutcome::Denied(reason)),
-        ToolGate::Defer => Some(GateOutcome::Deferred),
+        ToolGate::Defer(risks) => Some(GateOutcome::Deferred(risks)),
         ToolGate::Allow => {
             *authorized = true;
             None
