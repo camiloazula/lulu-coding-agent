@@ -317,6 +317,24 @@ fn a_defined_project_is_named_before_its_folder() {
     assert_eq!(name.style.fg, Some(t.text));
 }
 
+/// A long name takes at most half the row, cut with `…`: the path keeps its
+/// own room and is shortened, never pushed out.
+#[test]
+fn a_long_project_name_leaves_the_path_its_room() {
+    let named = Welcome {
+        project: Some("a".repeat(60)),
+        ..sample()
+    };
+    let row = text(&named.lines(80)[2]);
+    // 45 columns of room beside the small logo: 22 for the name, then the
+    // path down to its own folder's name; the row's end gives way, as for a
+    // long workspace.
+    assert_eq!(
+        row,
+        format!("{}{}… · …/lulu-coding-agent…", blank(33), "a".repeat(21))
+    );
+}
+
 /// The name comes from the user's record of projects, for the folder lulu
 /// starts in; a folder no entry names (or another project's source) has none.
 #[test]

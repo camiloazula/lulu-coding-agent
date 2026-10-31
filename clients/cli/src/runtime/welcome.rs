@@ -344,12 +344,17 @@ impl Welcome {
             Vec::new()
         };
         // A defined project's name leads, in `text`: `lulu · ~/Development/…`.
+        // It takes at most half the row (cut with `…`), so a long name still
+        // leaves the path its room.
         let project: Vec<Span<'static>> = self
             .project
             .iter()
             .flat_map(|name| {
                 [
-                    Span::styled(name.clone(), Style::default().fg(t.text)),
+                    Span::styled(
+                        crate::ui_text::truncate_to_width(name, room / 2),
+                        Style::default().fg(t.text),
+                    ),
                     Span::styled(FACT_SEPARATOR, Style::default().fg(t.hint)),
                 ]
             })

@@ -1117,7 +1117,8 @@ recent sessions (they are in `/resume` and `ctrl+k`).
   worktree of it, [projects.md](projects.md)) the project's name leads that
   row, in text, then ` · ` in hint and the path
   (`lulu · ~/Development/lulu-coding-agent  ·  main  ·  Rust`; the path still
-  gives way first), at every width; a folder no `projects:` entry finds shows
+  gives way first, and the name takes at most half the row, cut with `…`), at
+  every width; a folder no `projects:` entry finds shows
   the path alone, as before; a blank row; Model, Mode (with its blurb), Reason and
   Guide, labels in hint and values in text (`not set` in hint when unknown);
   the Mode value is the mode's icon and word in its token (§9.3), the blurb

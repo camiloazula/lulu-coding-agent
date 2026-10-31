@@ -120,6 +120,8 @@ editor opens a thread elsewhere (`backlog.md`).
 `session/new` and `session/load` carry one folder, as the protocol has them;
 the folder the server starts in finds its project ([projects.md](projects.md)),
 so the tools work in all of a defined project's sources, as in the terminal.
+A `session/new` or `session/load` folder outside that project does not change
+it: the folder the server started in decides.
 
 A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
 not reach (a `!cmd` is not the agent's turn). The cancel names a thread, and
