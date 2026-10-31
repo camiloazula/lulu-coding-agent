@@ -5,7 +5,7 @@
 //! - `Default` — read-only tools (reads, code search) run automatically;
 //!   every writable tool (write/edit/bash) is confirmed by the user before
 //!   running, regardless of its arguments.
-//! - `Auto` — a shell line is judged by `guard-shell`: a safe one runs, a
+//! - `Auto` — a shell line is judged by the shell guard: a safe one runs, a
 //!   risky one asks with the findings. A model classifies every other writable
 //!   call: routine, easily-reversed actions run without asking; anything risky
 //!   falls back to the `Default` prompt. The classifier is a SEPARATE model

@@ -1,4 +1,4 @@
-//! What the dangerous-command guard (`guard-shell`) means for each mode: the
+//! What the shell guard (`milo-local-guards`) means for each mode: the
 //! one table of the policy, and the glue that reads a `bash` call's line.
 //!
 //! | Mode | Safe line | Risky line |
@@ -13,7 +13,7 @@
 //! `bash` has no line to judge and is decided as it always was.
 
 use capabilities_core::{shell_cwd_now, shell_program, CapabilityContext, ToolIdentity};
-use guard_shell::{Finding, Paths, Rule, Shell};
+use milo_local_guards::shell::{classify, Finding, Paths, Rule, Shell};
 use model::RiskFinding;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -81,32 +81,13 @@ fn bypass_denial(findings: &[Finding]) -> Option<String> {
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 
-/// The rule's stable name on the wire. Exhaustive, like the table above.
-const fn rule_name(rule: Rule) -> &'static str {
-    match rule {
-        Rule::Delete => "delete",
-        Rule::WipeDisk => "wipe_disk",
-        Rule::Overwrite => "overwrite",
-        Rule::GitDiscard => "git_discard",
-        Rule::GitRemote => "git_remote",
-        Rule::GitHistory => "git_history",
-        Rule::Permissions => "permissions",
-        Rule::SystemSettings => "system_settings",
-        Rule::Elevated => "elevated",
-        Rule::RunDownloaded => "run_downloaded",
-        Rule::RunInput => "run_input",
-        Rule::StopSystem => "stop_system",
-        Rule::Unknown => "unknown",
-        Rule::Unreadable => "unreadable",
-    }
-}
-
 /// The findings as the question shows them.
 pub(crate) fn risks(findings: &[Finding]) -> Vec<RiskFinding> {
     findings
         .iter()
         .map(|finding| RiskFinding {
-            rule: rule_name(finding.rule).to_string(),
+            // The rule's stable name on the wire is the guard's.
+            rule: finding.rule.name().to_string(),
             reason: finding.reason.clone(),
             target: finding.target.clone(),
         })
@@ -138,11 +119,7 @@ pub(crate) fn judge(
         .or_else(|| ctx.workspace_dirs.first().cloned())
         .unwrap_or_default();
     let paths = paths(&cwd, std::env::home_dir(), &ctx.workspace_dirs);
-    Some(
-        guard_shell::classify(command, shell, &paths)
-            .findings()
-            .to_vec(),
-    )
+    Some(classify(command, shell, &paths).findings().to_vec())
 }
 
 /// The directories a line's paths are judged against, spelled the way the
@@ -158,13 +135,13 @@ fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf]) -> Paths {
             }
         }
     }
-    Paths {
-        cwd: canonical(cwd),
+    Paths::new(
+        canonical(cwd),
         // Without a home to name, `~` is the root of the disk: as risky as
         // a place can be.
-        home: home.map_or_else(|| PathBuf::from("/"), |home| canonical(&home)),
-        workspaces: folders,
-    }
+        home.map_or_else(|| PathBuf::from("/"), |home| canonical(&home)),
+        folders,
+    )
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -200,23 +177,7 @@ mod tests {
     /// Bypass denies exactly four rules, with a reason for each finding.
     #[test]
     fn bypass_denies_four_rules_and_names_each_finding() {
-        let all = [
-            Rule::Delete,
-            Rule::WipeDisk,
-            Rule::Overwrite,
-            Rule::GitDiscard,
-            Rule::GitRemote,
-            Rule::GitHistory,
-            Rule::Permissions,
-            Rule::SystemSettings,
-            Rule::Elevated,
-            Rule::RunDownloaded,
-            Rule::RunInput,
-            Rule::StopSystem,
-            Rule::Unknown,
-            Rule::Unreadable,
-        ];
-        let denied: Vec<Rule> = all
+        let denied: Vec<Rule> = Rule::ALL
             .into_iter()
             .filter(|rule| denies_in_bypass(*rule))
             .collect();
@@ -239,34 +200,6 @@ mod tests {
             stance(Mode::Bypass, Some(&line)),
             Stance::Deny("deletes your home directory (~); restarts the computer".to_string())
         );
-    }
-
-    #[test]
-    fn every_rule_has_its_own_name() {
-        let names = [
-            Rule::Delete,
-            Rule::WipeDisk,
-            Rule::Overwrite,
-            Rule::GitDiscard,
-            Rule::GitRemote,
-            Rule::GitHistory,
-            Rule::Permissions,
-            Rule::SystemSettings,
-            Rule::Elevated,
-            Rule::RunDownloaded,
-            Rule::RunInput,
-            Rule::StopSystem,
-            Rule::Unknown,
-            Rule::Unreadable,
-        ]
-        .map(rule_name);
-        let mut unique = names.to_vec();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(unique.len(), names.len());
-        assert!(names
-            .iter()
-            .all(|name| name.chars().all(|c| c.is_ascii_lowercase() || c == '_')));
     }
 
     /// The workspace is kept in both spellings and the working directory in
