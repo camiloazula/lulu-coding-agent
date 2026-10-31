@@ -15,7 +15,9 @@
 //! is [`keep_project_prompt`]: its `instructions` add to lulu's built-in text,
 //! framed as workspace content, and its `system_prompt` is ignored. Which
 //! backend a slot uses ([`keep_project_slots`]) and what lulu logs about the
-//! user's work ([`keep_project_logger`]) are the user's too. The top-level
+//! user's work ([`keep_project_logger`]) are the user's too, and so are the
+//! projects (`projects`: their folders are what the agent may write, which the
+//! merge drops and the notice names). The top-level
 //! `model:` is the one pick a project keeps (a cost lever by design: see
 //! `docs/design/model-ref.md`).
 //!
@@ -391,6 +393,13 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
         .is_some_and(|prompt| !prompt.is_null())
     {
         keys.push("system_prompt".to_string());
+    }
+    // The folders of a project are what the agent may write: a permission.
+    if doc
+        .get("projects")
+        .is_some_and(|projects| !projects.is_null())
+    {
+        keys.push("projects".to_string());
     }
     keys.extend(ignored_slot_keys(doc));
     keys.extend(ignored_logger_keys(doc));

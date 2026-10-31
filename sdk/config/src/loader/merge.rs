@@ -43,13 +43,16 @@ pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
 /// replacement of the built-in text) and ignores `system_prompt`
 /// (`project_overrides::keep_project_prompt`). Nor does it choose which backend a
 /// slot uses (`capability_slots`: where a query goes, who gates writes) or what
-/// lulu logs about the user's work (`logger.*`): both are the user's alone. The
-/// top-level `model` is the one pick it keeps.
+/// lulu logs about the user's work (`logger.*`): both are the user's alone. Nor
+/// does it name projects (`projects`): their folders are what the agent may
+/// write. The top-level `model` is the one pick it keeps.
 pub(super) fn merge(base: Config, overlay: Config) -> Config {
     let mut overlay = Config {
         telemetry: TelemetrySettings::default(),
         // Which program a path opens in is the user's alone.
         app: AppSettings::default(),
+        // The folders a session may write in are a permission: the user's alone.
+        projects: Vec::new(),
         ..overlay
     };
     keep_project_settings(&mut overlay);
@@ -81,6 +84,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         instructions,
         system_prompt,
         project_instructions,
+        projects,
         resolved_keys,
         // What hydration refused in this process: never read from a file.
         refused_keys: _,
@@ -127,6 +131,11 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
     if system_prompt.is_some() {
         base.system_prompt = system_prompt;
+    }
+    // Only the user-global file has any (`merge` drops a project's): its list
+    // is the record, whole, in its order.
+    if !projects.is_empty() {
+        base.projects = projects;
     }
 
     base.project_forbidden_slots.extend(project_forbidden_slots);

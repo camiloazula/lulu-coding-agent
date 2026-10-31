@@ -1343,6 +1343,68 @@ pub fn worktree_uncommitted(lines: &[String]) -> String {
     )
 }
 
+/// A project of the user's config, as a notice names it: by its name
+/// (`"lulu"`), or by its place in the list, counted from 1, when it has none
+/// (`number 2`). The name is from a file, so a client passes the words
+/// through its sanitiser.
+#[must_use]
+pub fn project_entry(name: &str, position: usize) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        format!("number {position}")
+    } else {
+        format!("\"{name}\"")
+    }
+}
+
+/// Why a project cannot be used, as the clause after the colon of
+/// [`project_skipped`] and [`project_not_saved`]: one set of words for the
+/// entry skipped at start and the one the app's dialog refuses to save.
+pub const PROJECT_NO_NAME: &str = "it has no name";
+
+/// [`PROJECT_NO_NAME`]'s kind: the project lists no folder.
+pub const PROJECT_NO_FOLDERS: &str = "it has no folders";
+
+/// [`PROJECT_NO_NAME`]'s kind: a folder is written relative to nothing.
+#[must_use]
+pub fn project_relative_folder(folder: &str) -> String {
+    format!("{folder} is not an absolute path")
+}
+
+/// [`PROJECT_NO_NAME`]'s kind: a folder is not one (a file, or not there).
+#[must_use]
+pub fn project_not_a_folder(folder: &str) -> String {
+    format!("{folder} is not a folder")
+}
+
+/// [`PROJECT_NO_NAME`]'s kind: an earlier project (`entry`, as
+/// [`project_entry`] names it) has the same primary folder, and one folder
+/// finds one project.
+#[must_use]
+pub fn project_primary_taken(folder: &str, entry: &str) -> String {
+    format!("{folder} is already the primary folder of project {entry}")
+}
+
+/// The notice for a project the SDK skips: `Project "lulu" in your config is
+/// skipped: it has no folders.`
+#[must_use]
+pub fn project_skipped(entry: &str, why: &str) -> String {
+    format!("Project {entry} in your config is skipped: {why}.")
+}
+
+/// A project that is not saved, for `why` (one of the clauses above): `The
+/// project is not saved: it has no name.`
+#[must_use]
+pub fn project_not_saved(why: &str) -> String {
+    format!("The project is not saved: {why}.")
+}
+
+/// A project removal named a primary folder no project has.
+#[must_use]
+pub fn project_not_found(folder: &str) -> String {
+    format!("No project has {folder} as its primary folder.")
+}
+
 /// A count of tokens in full, its thousands grouped: `262,144`. A limit is
 /// shown exactly, since it is compared with the engine's own settings.
 #[must_use]

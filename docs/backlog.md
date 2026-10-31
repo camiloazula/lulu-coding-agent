@@ -813,3 +813,11 @@ badge and its notifications are written against the Metal path.
   different parents) read the same in a By time row's meta and in the
   `⌃⇥` chooser; the sidebar's header has the same ambiguity. The path's parent
   would tell them apart where it matters.
+
+## Left by projects (epic #612)
+
+- **The `@` file picker scans the first source only**
+  (`agent::file_picker::resolve_scan_root`): a project's other sources are not
+  listed, and a file there is mentioned by typing its absolute path. *From:*
+  #613 ([projects.md](design/projects.md)). *Done when:* the picker lists every
+  source, each row saying which one it is in.

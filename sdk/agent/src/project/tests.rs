@@ -1,0 +1,297 @@
+use super::*;
+
+/// Folders on disk, under one temporary root that goes when the test ends.
+struct Folders(tempfile::TempDir);
+
+impl Folders {
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
+    }
+
+    /// The folder `name` under the root, made if it is not there.
+    fn at(&self, name: &str) -> PathBuf {
+        let folder = self.0.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+}
+
+fn entry(name: &str, folders: &[&Path]) -> ProjectConfig {
+    ProjectConfig {
+        name: name.to_string(),
+        folders: folders.iter().map(|folder| folder.to_path_buf()).collect(),
+    }
+}
+
+fn config(projects: Vec<ProjectConfig>) -> Config {
+    Config {
+        projects,
+        ..Config::default()
+    }
+}
+
+#[test]
+fn a_primary_finds_its_project() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let cfg = config(vec![entry("app", &[&app, &lib])]);
+
+    let project = Project::find(&cfg, &app);
+    assert_eq!(
+        project,
+        Project {
+            name: "app".to_string(),
+            folders: vec![app.clone(), lib],
+            defined: true,
+        }
+    );
+    // Spelled as the file system names it (`/private/var/...` on macOS) or
+    // with a `.` in it, it is the same folder.
+    let canonical = app.canonicalize().unwrap();
+    assert!(Project::find(&cfg, &canonical).defined);
+    assert!(Project::find(&cfg, &app.join(".")).defined);
+}
+
+#[test]
+fn a_worktree_of_the_primary_finds_its_project() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
+    let cfg = config(vec![entry("app", &[&app, &lib])]);
+
+    let project = Project::find(&cfg, &tree);
+    assert!(project.defined);
+    assert_eq!(project.name, "app");
+    assert_eq!(project.folders, [app, lib]);
+}
+
+#[test]
+fn a_folder_inside_a_primary_or_its_worktree_finds_nothing() {
+    let dirs = Folders::new();
+    let app = dirs.at("app");
+    let src = dirs.at("app/src");
+    let in_tree = dirs.at("app/.lulu/worktrees/3fa2c1d0/src");
+    let cfg = config(vec![entry("app", &[&app])]);
+
+    for folder in [src, in_tree] {
+        let project = Project::find(&cfg, &folder);
+        assert!(!project.defined, "{}", folder.display());
+        assert_eq!(project.folders, [folder]);
+    }
+}
+
+#[test]
+fn another_projects_source_finds_nothing() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let cfg = config(vec![entry("app", &[&app, &lib])]);
+
+    let project = Project::find(&cfg, &lib);
+    assert_eq!(
+        project,
+        Project {
+            name: "lib".to_string(),
+            folders: vec![lib],
+            defined: false,
+        }
+    );
+}
+
+#[test]
+fn a_folder_with_no_project_is_its_own_implicit_one() {
+    let cfg = Config::default();
+    let project = Project::find(&cfg, Path::new("/work/lulu-coding-agent"));
+    assert_eq!(
+        project,
+        Project {
+            name: "lulu-coding-agent".to_string(),
+            folders: vec![PathBuf::from("/work/lulu-coding-agent")],
+            defined: false,
+        }
+    );
+    // A folder with no name of its own is named by its whole path.
+    assert_eq!(Project::find(&cfg, Path::new("/")).name, "/");
+}
+
+#[test]
+fn the_sources_start_where_the_session_runs() {
+    let dirs = Folders::new();
+    let (app, lib, docs) = (dirs.at("app"), dirs.at("lib"), dirs.at("docs"));
+    let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
+    let project = Project::find(&config(vec![entry("app", &[&app, &lib, &docs])]), &app);
+
+    assert_eq!(
+        project.sources(&app),
+        [app.clone(), lib.clone(), docs.clone()]
+    );
+    // In a worktree the worktree stands in for the primary, which is left out.
+    assert_eq!(project.sources(&tree), [tree, lib.clone(), docs]);
+    // An implicit project is its folder alone.
+    let alone = Project::find(&Config::default(), &lib);
+    assert_eq!(alone.sources(&lib), [lib]);
+}
+
+#[test]
+fn a_folder_listed_twice_is_a_source_once() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let lib_again = lib.canonicalize().unwrap();
+    let app_again = app.join(".");
+    let cfg = config(vec![entry(
+        "app",
+        &[&app, &lib, &lib_again, &app_again, &lib],
+    )]);
+    let project = Project::find(&cfg, &app);
+
+    assert_eq!(project.sources(&app), [app, lib]);
+}
+
+#[test]
+fn every_unusable_entry_is_named_with_why_and_skipped() {
+    let dirs = Folders::new();
+    let (app, lib, other) = (dirs.at("app"), dirs.at("lib"), dirs.at("other"));
+    let cfg = config(vec![
+        entry("app", &[&app, &lib]),
+        entry("", &[&other]),
+        entry("  ", &[&other]),
+        entry("empty", &[]),
+        entry("relative", &[&other, Path::new("lib")]),
+        entry("again", &[&app.join(".")]),
+        // A primary that is another project's source is a project of its own.
+        entry("lib", &[&lib]),
+    ]);
+    let app_shown = app.join(".").display().to_string();
+    assert_eq!(
+        unusable(&cfg),
+        [
+            "Project number 2 in your config is skipped: it has no name.".to_string(),
+            "Project number 3 in your config is skipped: it has no name.".to_string(),
+            "Project \"empty\" in your config is skipped: it has no folders.".to_string(),
+            "Project \"relative\" in your config is skipped: lib is not an absolute path."
+                .to_string(),
+            format!(
+                "Project \"again\" in your config is skipped: {app_shown} is already the \
+                 primary folder of project \"app\"."
+            ),
+        ]
+    );
+    assert!(
+        !Project::find(&cfg, &other).defined,
+        "skipped entries find nothing"
+    );
+    assert_eq!(
+        Project::find(&cfg, &app).name,
+        "app",
+        "the first entry keeps it"
+    );
+    assert_eq!(Project::find(&cfg, &lib).name, "lib");
+    assert!(unusable(&config(vec![entry("app", &[&app])])).is_empty());
+}
+
+#[test]
+fn a_skipped_entry_leaves_its_primary_to_the_next() {
+    let dirs = Folders::new();
+    let app = dirs.at("app");
+    let cfg = config(vec![entry("", &[&app]), entry("app", &[&app])]);
+
+    assert_eq!(unusable(&cfg).len(), 1);
+    assert_eq!(Project::find(&cfg, &app).name, "app");
+}
+
+#[test]
+fn set_adds_or_replaces_the_entry_with_the_same_primary() {
+    let dirs = Folders::new();
+    let (app, lib, docs) = (dirs.at("app"), dirs.at("lib"), dirs.at("docs"));
+    let mut cfg = config(vec![entry("app", &[&app]), entry("docs", &[&docs])]);
+
+    set(&mut cfg, entry(" renamed ", &[&app.join("."), &lib])).unwrap();
+    assert_eq!(
+        cfg.projects,
+        [
+            entry("renamed", &[&app.join("."), &lib]),
+            entry("docs", &[&docs])
+        ],
+        "replaced in its place, the name trimmed"
+    );
+
+    // A primary another project lists as a source is allowed.
+    set(&mut cfg, entry("lib", &[&lib])).unwrap();
+    assert_eq!(cfg.projects.len(), 3);
+    assert_eq!(cfg.projects[2], entry("lib", &[&lib]));
+}
+
+#[test]
+fn set_refuses_what_unusable_would_skip_and_changes_nothing() {
+    let dirs = Folders::new();
+    let app = dirs.at("app");
+    let file = dirs.0.path().join("a-file");
+    std::fs::write(&file, "").unwrap();
+    let gone = dirs.0.path().join("gone");
+    let mut cfg = config(vec![entry("app", &[&app])]);
+    let before = cfg.projects.clone();
+
+    let refusals = [
+        (entry(" ", &[&app]), ProjectError::NoName),
+        (entry("x", &[]), ProjectError::NoFolders),
+        (
+            entry("x", &[&app, Path::new("lib")]),
+            ProjectError::RelativeFolder(PathBuf::from("lib")),
+        ),
+        (
+            entry("x", &[&app, &file]),
+            ProjectError::NotAFolder(file.clone()),
+        ),
+        (entry("x", &[&gone]), ProjectError::NotAFolder(gone.clone())),
+    ];
+    for (project, refusal) in refusals {
+        assert_eq!(set(&mut cfg, project), Err(refusal));
+        assert_eq!(cfg.projects, before);
+    }
+
+    // The same words as the notices at start.
+    assert_eq!(
+        ProjectError::NoName.to_string(),
+        "The project is not saved: it has no name."
+    );
+    assert_eq!(
+        ProjectError::NoFolders.to_string(),
+        "The project is not saved: it has no folders."
+    );
+    assert_eq!(
+        ProjectError::RelativeFolder(PathBuf::from("lib")).to_string(),
+        "The project is not saved: lib is not an absolute path."
+    );
+    assert_eq!(
+        ProjectError::NotAFolder(PathBuf::from("/work/a-file")).to_string(),
+        "The project is not saved: /work/a-file is not a folder."
+    );
+}
+
+#[test]
+fn remove_takes_the_project_of_a_primary_away() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let mut cfg = config(vec![
+        entry("app", &[&app, &lib]),
+        entry("lib", &[&lib]),
+        entry("again", &[&app]),
+    ]);
+
+    // Every entry with that primary goes, so no skipped one takes its place.
+    remove(&mut cfg, &app.canonicalize().unwrap()).unwrap();
+    assert_eq!(cfg.projects, [entry("lib", &[&lib])]);
+    assert!(!Project::find(&cfg, &app).defined);
+
+    // A folder no entry has as its primary: gone, or only a source.
+    let docs = dirs.at("docs");
+    set(&mut cfg, entry("lib", &[&lib, &docs])).unwrap();
+    for folder in [&app, &docs] {
+        let refused = remove(&mut cfg, folder);
+        assert_eq!(refused, Err(ProjectError::NotFound(folder.clone())));
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            format!("No project has {} as its primary folder.", folder.display())
+        );
+    }
+    assert_eq!(cfg.projects, [entry("lib", &[&lib, &docs])]);
+}

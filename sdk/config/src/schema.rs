@@ -2,6 +2,7 @@ use model::{BackendProtocol, ModelRef, ProviderName};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 mod access;
 mod app;
@@ -193,6 +194,23 @@ pub struct Config {
     /// `resolved_keys`.
     #[serde(skip)]
     pub project_instructions: Option<String>,
+    /// The user's projects: each a name and the folders a session may work in,
+    /// the first its primary (`docs/design/projects.md`; `agent::project` reads
+    /// them). The user's alone: the folders widen what the agent may write,
+    /// which is a permission, and a repository's file names no permission, so
+    /// the project merge drops a project file's `projects`. Omitted from the file
+    /// when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectConfig>,
+}
+
+/// One project of [`Config::projects`]: what the user calls it and its folders,
+/// absolute, the first the primary. Kept as written: `agent::project` decides
+/// which entries it can use and says why it skips the others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectConfig {
+    pub name: String,
+    pub folders: Vec<PathBuf>,
 }
 
 impl Config {
