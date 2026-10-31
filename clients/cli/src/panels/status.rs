@@ -108,6 +108,29 @@ mod tests {
         assert_eq!(keymap.binding(crate::keymap::Action::Edit), None);
     }
 
+    /// A defined project's rows reach the sheet from the shared report, under
+    /// Workspace right after the folder: what `/status` shows in the TUI.
+    #[tokio::test]
+    async fn a_defined_project_is_shown_under_workspace() {
+        let primary = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        let cfg = Config {
+            projects: vec![agent::config::ProjectConfig {
+                name: "lulu".to_string(),
+                folders: vec![primary.path().to_path_buf(), library.path().to_path_buf()],
+            }],
+            ..Config::default()
+        };
+        let sources = [primary.path().to_path_buf(), library.path().to_path_buf()];
+        let report =
+            agent::status_report::status_report(&cfg, None, 0, Vec::new(), None, &sources).await;
+        let sheet = StatusSheet::new(report);
+        let rows = sheet.sheet.rows();
+        let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels[..3], ["Cwd", "Project", "Sources"], "{labels:?}");
+        assert_eq!(rows[1].group.as_deref(), Some("Workspace"));
+    }
+
     /// Warnings come last, in their own group, and the sheet opens on the
     /// first; without any, the detail line says the setup looks sound.
     #[test]

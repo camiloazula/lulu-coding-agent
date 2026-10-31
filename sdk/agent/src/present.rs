@@ -1551,6 +1551,18 @@ pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String 
     }
 }
 
+/// The `sources` row of `/status`: how many folders the session works in and
+/// each as [`folder`] spells it, `2 folders: ~/dev/lulu, ~/dev/guards`.
+#[must_use]
+pub fn sources(folders: &[std::path::PathBuf], home: Option<&std::path::Path>) -> String {
+    let named: Vec<String> = folders.iter().map(|path| folder(path, home)).collect();
+    format!(
+        "{}: {}",
+        plural(folders.len() as u64, "folder", "folders"),
+        named.join(", ")
+    )
+}
+
 /// Said when something that must not change under a running turn is asked for
 /// during one: `Finish or cancel the current turn before restarting the
 /// browser.`

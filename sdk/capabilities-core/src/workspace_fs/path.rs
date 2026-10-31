@@ -37,21 +37,25 @@ fn absolute(path: &Path) -> std::io::Result<PathBuf> {
     }
 }
 
+/// Each root as given (absolute) and as the file system names it. The first
+/// root must be there: relative paths resolve against it. A later one that is
+/// not there now (a project's source on a disk not mounted) is left out, so
+/// it holds nothing to read or write and the other roots keep working.
 fn canonical_roots(roots: &[PathBuf]) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
-    if roots.is_empty() {
+    let Some((primary, others)) = roots.split_first() else {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "at least one workspace root is required",
         ));
-    }
-    roots
-        .iter()
-        .map(|root| {
-            let absolute = absolute(root)?;
-            let canonical = absolute.canonicalize()?;
-            Ok((absolute, canonical))
-        })
-        .collect()
+    };
+    let pair = |root: &PathBuf| -> std::io::Result<(PathBuf, PathBuf)> {
+        let absolute = absolute(root)?;
+        let canonical = absolute.canonicalize()?;
+        Ok((absolute, canonical))
+    };
+    let mut pairs = vec![pair(primary)?];
+    pairs.extend(others.iter().filter_map(|root| pair(root).ok()));
+    Ok(pairs)
 }
 
 /// Return the workspace root that lexically contains `path`. Longest roots

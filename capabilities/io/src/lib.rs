@@ -471,6 +471,95 @@ impl LocalIo {
     }
 }
 
+/// A project's sources are the io capability's workspace folders
+/// (`docs/design/projects.md`): the first is where relative paths and the
+/// shell start, and every one may be read and written by absolute path.
+#[cfg(test)]
+mod two_folder_tests {
+    use super::*;
+    use crate::state::{BashOutput, ReadOutput, MAX_FILE_BYTES};
+    use std::path::Path;
+    use std::time::Duration;
+
+    fn file(read: ReadOutput) -> Vec<u8> {
+        match read {
+            ReadOutput::File(bytes) => bytes,
+            other => panic!("not a file: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn every_folder_is_reachable_and_the_first_is_where_paths_start() {
+        let (a, b, outside) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let io =
+            LocalIo::with_workspace(vec![a.path().to_path_buf(), b.path().to_path_buf()]).unwrap();
+        let inner = &io.inner;
+
+        let in_b = b.path().join("lib.rs");
+        inner.write(&in_b, b"in b").await.unwrap();
+        assert_eq!(std::fs::read(&in_b).unwrap(), b"in b");
+        assert_eq!(
+            file(inner.read(&in_b, MAX_FILE_BYTES).await.unwrap()),
+            b"in b"
+        );
+
+        inner.write(Path::new("main.rs"), b"in a").await.unwrap();
+        assert_eq!(std::fs::read(a.path().join("main.rs")).unwrap(), b"in a");
+        assert!(!b.path().join("main.rs").exists(), "relative is under a");
+
+        let secret = outside.path().join("secret.txt");
+        std::fs::write(&secret, b"no").unwrap();
+        inner
+            .read(&secret, MAX_FILE_BYTES)
+            .await
+            .expect_err("a path under neither folder is read");
+        inner
+            .write(&outside.path().join("new.txt"), b"x")
+            .await
+            .expect_err("a path under neither folder is written");
+        assert!(!outside.path().join("new.txt").exists());
+
+        let ctx = CapabilityContext::detached();
+        let pwd = |out: BashOutput| PathBuf::from(out.stdout.trim());
+        let started = inner
+            .bash(&ctx, "pwd", Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(pwd(started), a.path().canonicalize().unwrap());
+        // A `cd` into the second folder stays: it is inside the workspace.
+        let cd = format!("cd {}", b.path().display());
+        inner.bash(&ctx, &cd, Duration::from_secs(5)).await.unwrap();
+        let moved = inner
+            .bash(&ctx, "pwd", Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(pwd(moved), b.path().canonicalize().unwrap());
+    }
+
+    /// A source that is not there (a disk not mounted) takes nothing from the
+    /// others: the first folder still reads and writes.
+    #[tokio::test]
+    async fn a_missing_second_folder_leaves_the_first_working() {
+        let a = tempfile::tempdir().unwrap();
+        let missing = a.path().join("not-mounted");
+        let io = LocalIo::with_workspace(vec![a.path().to_path_buf(), missing]).unwrap();
+        io.inner.write(Path::new("x.txt"), b"x").await.unwrap();
+        assert_eq!(
+            file(
+                io.inner
+                    .read(Path::new("x.txt"), MAX_FILE_BYTES)
+                    .await
+                    .unwrap()
+            ),
+            b"x"
+        );
+    }
+}
+
 #[cfg(test)]
 mod cap_metadata_tests {
     use super::*;

@@ -42,7 +42,7 @@ pub async fn format_status_report(
     loaded_capabilities: usize,
     capability_rows: Vec<StatusRow>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
-    workspace: Option<PathBuf>,
+    workspace_dirs: &[PathBuf],
 ) -> String {
     status_report(
         cfg,
@@ -50,7 +50,7 @@ pub async fn format_status_report(
         loaded_capabilities,
         capability_rows,
         code_intelligence,
-        workspace,
+        workspace_dirs,
     )
     .await
     .to_markdown()
@@ -116,7 +116,7 @@ pub async fn status_report(
     loaded_capabilities: usize,
     capability_rows: Vec<StatusRow>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
-    workspace: Option<PathBuf>,
+    workspace_dirs: &[PathBuf],
 ) -> StatusReport {
     // The live selection wins; fall back to config when the agent has none.
     let selected = selected.or(cfg.model.as_ref());
@@ -133,7 +133,8 @@ pub async fn status_report(
     let temp = settings
         .temperature
         .unwrap_or(config::AGENT_DEFAULT_TEMPERATURE);
-    let workspace = detect_workspace_status(code_intelligence, workspace).await;
+    let workspace =
+        detect_workspace_status(code_intelligence, workspace_dirs.first().cloned()).await;
     let git_label = workspace.git_label();
     let caps_label = loaded_capabilities.to_string();
     let endpoint_label = base_url
@@ -144,11 +145,12 @@ pub async fn status_report(
     let temp_label = temp.to_string();
     let max_tokens = max_tokens_label(settings.max_tokens);
 
-    let workspace_rows = vec![
-        StatusRow::new(
-            "cwd",
-            workspace.cwd_name.unwrap_or_else(|| "unknown".to_string()),
-        ),
+    let mut workspace_rows = vec![StatusRow::new(
+        "cwd",
+        workspace.cwd_name.unwrap_or_else(|| "unknown".to_string()),
+    )];
+    workspace_rows.extend(project_rows(cfg, workspace_dirs));
+    workspace_rows.extend([
         StatusRow::new("git", git_label),
         StatusRow::new(
             "language",
@@ -164,7 +166,7 @@ pub async fn status_report(
                 std::env::home_dir().as_deref(),
             ),
         ),
-    ];
+    ]);
 
     // `ModelRef` cannot carry an empty id, so the former "invalid" / "unset"
     // rows describe a state that no longer exists. Either there is a selection
@@ -330,6 +332,28 @@ impl StatusReport {
 
         lines.join("\n")
     }
+}
+
+/// The `project` and `sources` rows, when the session's folder (the first of
+/// `workspace_dirs`) finds a project the user defined
+/// ([`crate::project::Project::find`]); none for an implicit one, so a
+/// folder with no project shows what it always did. The sources are the
+/// folders the session works in, as the io capability holds them.
+fn project_rows(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<StatusRow> {
+    let Some(folder) = workspace_dirs.first() else {
+        return Vec::new();
+    };
+    let project = crate::project::Project::find(cfg, folder);
+    if !project.defined {
+        return Vec::new();
+    }
+    vec![
+        StatusRow::new("project", project.name),
+        StatusRow::new(
+            "sources",
+            crate::present::sources(workspace_dirs, std::env::home_dir().as_deref()),
+        ),
+    ]
 }
 
 fn markdown_rows(headers: &[&str; 2], rows: &[StatusRow]) -> String {

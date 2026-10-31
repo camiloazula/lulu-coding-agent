@@ -975,6 +975,55 @@ mod tests {
         assert_eq!(asked[0].1[0].rule, "unreadable");
     }
 
+    /// A project's second source is workspace as much as the first
+    /// (`docs/design/projects.md`): in `Default`, an `edit` there asks with no
+    /// finding, a line writing there by absolute path is judged as the same
+    /// line in the first folder is, and a path in neither is still outside.
+    /// The folders are spelled, not made: the guard judges a path by its
+    /// spelling, and a temporary folder would be harmless anyway.
+    #[tokio::test]
+    async fn a_second_workspace_folder_is_inside_the_workspace() {
+        let (provider, asked) = Recording::new(ApprovalDecision::Allow);
+        let mut ctx = ctx_with(provider);
+        ctx.workspace_dirs = Arc::from(vec![
+            std::path::PathBuf::from("/work/app"),
+            std::path::PathBuf::from("/work/lib"),
+        ]);
+        in_mode(&ctx, Mode::Default);
+        let permission = PermissionCapability::default();
+
+        let gate = permission
+            .before_tool_interactive(
+                &ctx,
+                "edit",
+                false,
+                &mut serde_json::json!({"path": "/work/lib/src/lib.rs", "old_str": "a", "new_str": "b"}),
+            )
+            .await;
+        assert!(matches!(gate, ToolGate::Allow));
+
+        for line in [
+            "echo hi > /work/app/notes.txt",
+            "echo hi > /work/lib/notes.txt",
+            "echo hi > /work/other/notes.txt",
+        ] {
+            assert!(matches!(gate_bash(&ctx, line).await, ToolGate::Allow));
+        }
+        let asked = asked.lock().unwrap();
+        let risks: Vec<&Vec<RiskFinding>> = asked.iter().map(|(_, risks)| risks).collect();
+        assert_eq!(risks.len(), 4, "Default asks each: {asked:?}");
+        assert!(risks[0].is_empty(), "the edit: {:?}", risks[0]);
+        assert!(risks[1].is_empty(), "the first folder: {:?}", risks[1]);
+        assert_eq!(risks[2], risks[1], "the second folder as the first");
+        assert_eq!(risks[3].len(), 1, "{:?}", risks[3]);
+        assert!(
+            risks[3][0].reason.contains("outside the workspace"),
+            "{:?}",
+            risks[3]
+        );
+        assert_eq!(risks[3][0].target.as_deref(), Some("/work/other/notes.txt"));
+    }
+
     /// Relative paths are judged from the folder the shell is in now: `.` is
     /// the workspace itself at its root and a folder inside it after a `cd`.
     #[tokio::test]

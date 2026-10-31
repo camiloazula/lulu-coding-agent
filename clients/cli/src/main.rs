@@ -2861,15 +2861,9 @@ mod cli_tests {
                 let Some(AgentOp::StatusSnapshot { reply, .. }) = op_rx.recv().await else {
                     panic!("a status snapshot, not a turn");
                 };
-                let report = agent::status_report::status_report(
-                    &cfg,
-                    Some(&gpt),
-                    0,
-                    Vec::new(),
-                    None,
-                    None,
-                )
-                .await;
+                let report =
+                    agent::status_report::status_report(&cfg, Some(&gpt), 0, Vec::new(), None, &[])
+                        .await;
                 let _ = reply.send(report);
                 op_rx.recv().await.is_none()
             }
@@ -2929,15 +2923,9 @@ mod cli_tests {
             let Some(AgentOp::StatusSnapshot { reply, .. }) = op_rx.recv().await else {
                 panic!("a status snapshot, not a turn");
             };
-            let report = agent::status_report::status_report(
-                &cfg,
-                None,
-                1,
-                io.status_rows(&ctx),
-                None,
-                None,
-            )
-            .await;
+            let report =
+                agent::status_report::status_report(&cfg, None, 1, io.status_rows(&ctx), None, &[])
+                    .await;
             let _ = reply.send(report);
         });
         let (mut out, mut err) = (Vec::new(), Vec::new());

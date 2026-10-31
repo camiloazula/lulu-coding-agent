@@ -398,6 +398,51 @@ async fn a_session_with_no_writes_says_none_and_each_session_has_its_own_record(
     assert_eq!(session.status(&other), "none");
 }
 
+/// With two workspace folders (a project's sources), `/status` counts the
+/// session's writes in both, and the record, kept under the first, still
+/// holds both when the session is resumed.
+#[tokio::test]
+async fn the_status_row_counts_writes_in_every_folder() {
+    let session = Session::new();
+    let other = tempfile::tempdir().unwrap();
+    let io = LocalIo::with_workspace(vec![
+        session.dir.path().to_path_buf(),
+        other.path().to_path_buf(),
+    ])
+    .unwrap();
+    let ctx = |state| {
+        let mut ctx = session.ctx(state);
+        ctx.workspace_dirs =
+            Arc::from([session.dir.path().to_path_buf(), other.path().to_path_buf()]);
+        ctx
+    };
+    let status = |ctx: &CapabilityContext| {
+        io.status_rows(ctx)
+            .into_iter()
+            .find(|row| row.field == "changed files")
+            .unwrap()
+            .value
+    };
+    let first = ctx(SessionState::new());
+    let tools = io.tools();
+    let write = tools.iter().find(|t| t.def.name == "write").unwrap();
+    for path in [
+        "a.txt".to_string(),
+        other.path().join("b.txt").display().to_string(),
+    ] {
+        (write.handler)(
+            first.clone(),
+            serde_json::json!({"path": path, "content": "x\n"}),
+        )
+        .await
+        .unwrap();
+    }
+    assert!(other.path().join("b.txt").exists());
+    assert_eq!(status(&first), "2 (2 added)");
+    assert!(!other.path().join(".lulu").exists(), "kept under the first");
+    assert_eq!(status(&ctx(SessionState::new())), "2 (2 added)", "resumed");
+}
+
 #[tokio::test]
 async fn a_write_that_fails_leaves_nothing_in_the_record() {
     let session = Session::new();

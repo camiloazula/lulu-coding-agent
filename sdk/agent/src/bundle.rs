@@ -599,7 +599,7 @@ impl AgentBundle {
             self.capability_count(),
             self.status_rows(&ctx),
             self.code_intelligence(),
-            self.workspace_dirs().first().cloned(),
+            &self.workspace_dirs(),
         )
         .await
     }

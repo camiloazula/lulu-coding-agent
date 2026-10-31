@@ -724,6 +724,50 @@ async fn the_requests_block_names_a_worktrees_branch() {
     assert!(block.contains("- Git branch: feat/sidebar"), "{block}");
 }
 
+/// A project's other sources follow the working directory and its branch,
+/// one line each, with the branch of each when it is in a repository and
+/// none when it is not. One folder has no such line (the tests above pin
+/// the block as it always was). The project itself is not named.
+#[tokio::test]
+async fn the_other_sources_are_named_each_with_its_branch() {
+    let primary = repo_on("ref: refs/heads/main\n");
+    let library = repo_on("ref: refs/heads/feat/guards\n");
+    let notes = tempfile::tempdir().unwrap();
+    let dirs = [
+        primary.path().to_path_buf(),
+        library.path().to_path_buf(),
+        notes.path().to_path_buf(),
+    ];
+    let block = render_context(&dirs, &ProjectContext::default(), unknown_window_bytes()).await;
+    let lines: Vec<&str> = block.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("- Working directory: "))
+        .unwrap();
+    assert_eq!(
+        lines[at..],
+        [
+            format!("- Working directory: {}", primary.path().display()).as_str(),
+            "- Git branch: main",
+            format!(
+                "- Other source folder: {} (branch feat/guards)",
+                library.path().display()
+            )
+            .as_str(),
+            format!("- Other source folder: {}", notes.path().display()).as_str(),
+        ],
+        "{block}"
+    );
+
+    let one = render_context(
+        &dirs[..1],
+        &ProjectContext::default(),
+        unknown_window_bytes(),
+    )
+    .await;
+    assert!(!one.contains("Other source folder"), "{one}");
+}
+
 /// What a project config adds as `instructions` (#285) reaches each request as
 /// a block framed like `AGENTS.md`: untrusted workspace content, named by the
 /// config file, behind a fence its own body cannot close. It sits ahead of the
