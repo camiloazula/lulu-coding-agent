@@ -975,6 +975,107 @@ mod tests {
         assert_eq!(asked[0].1[0].rule, "unreadable");
     }
 
+    /// A project's second source is workspace as much as the first
+    /// (`docs/design/projects.md`): in `Default`, an `edit` there asks with no
+    /// finding, a line writing there by absolute path is judged as the same
+    /// line in the first folder is, and a path in neither is still outside.
+    #[tokio::test]
+    async fn a_second_workspace_folder_is_inside_the_workspace() {
+        let (_root, app, lib, other) = folders_outside_temp();
+        let (provider, asked) = Recording::new(ApprovalDecision::Allow);
+        let mut ctx = ctx_with(provider);
+        ctx.workspace_dirs = Arc::from(vec![app.clone(), lib.clone()]);
+        in_mode(&ctx, Mode::Default);
+        let permission = PermissionCapability::default();
+
+        let edited = lib.join("src/lib.rs").display().to_string();
+        let gate = permission
+            .before_tool_interactive(
+                &ctx,
+                "edit",
+                false,
+                &mut serde_json::json!({"path": edited, "old_str": "a", "new_str": "b"}),
+            )
+            .await;
+        assert!(matches!(gate, ToolGate::Allow));
+
+        for folder in [&app, &lib, &other] {
+            let line = write_line(folder);
+            assert!(matches!(gate_bash(&ctx, &line).await, ToolGate::Allow));
+        }
+        let asked = asked.lock().unwrap();
+        let risks: Vec<&Vec<RiskFinding>> = asked.iter().map(|(_, risks)| risks).collect();
+        assert_eq!(risks.len(), 4, "Default asks each: {asked:?}");
+        assert!(risks[0].is_empty(), "the edit: {:?}", risks[0]);
+        assert!(risks[1].is_empty(), "the first folder: {:?}", risks[1]);
+        assert_eq!(risks[2], risks[1], "the second folder as the first");
+        assert_outside(risks[3], &other);
+    }
+
+    /// A second folder that is not there now (a source on a disk not mounted)
+    /// is left out, as the io capability leaves it out: a line writing under
+    /// it is outside the workspace, in `Default` and in `Auto` alike.
+    #[tokio::test]
+    async fn a_missing_second_folder_is_outside_the_workspace() {
+        let (_root, app, _lib, other) = folders_outside_temp();
+        // Beside the first folder, never inside it.
+        let gone = other.join("gone");
+        for mode in [Mode::Default, Mode::Auto] {
+            let (provider, asked) = Recording::new(ApprovalDecision::Allow);
+            let mut ctx = ctx_with(provider);
+            ctx.workspace_dirs = Arc::from(vec![app.clone(), gone.clone()]);
+            in_mode(&ctx, mode);
+            assert!(matches!(
+                gate_bash(&ctx, &write_line(&gone)).await,
+                ToolGate::Allow
+            ));
+            let asked = asked.lock().unwrap();
+            let [(_, risks)] = asked.as_slice() else {
+                panic!("one ask in {mode:?}: {asked:?}");
+            };
+            assert_outside(risks, &gone);
+        }
+    }
+
+    /// Real folders the guard does not count as temporary (it judges a path
+    /// under the system's temporary folder harmless, workspace or not): `app`
+    /// and `lib`, made, and `other`, a path beside them that is not made.
+    /// They live under the build's `target`, which is ignored, for as long
+    /// as the returned guard.
+    fn folders_outside_temp() -> (
+        tempfile::TempDir,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ) {
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        std::fs::create_dir_all(&target).expect("the build's target folder");
+        let root = tempfile::Builder::new()
+            .prefix("permission-sources-")
+            .tempdir_in(&target)
+            .expect("a folder under target");
+        let base = root.path().canonicalize().expect("a real folder");
+        let (app, lib) = (base.join("app"), base.join("lib"));
+        for folder in [&app, &lib] {
+            std::fs::create_dir(folder).expect("a source folder");
+        }
+        (root, app, lib, base.join("other"))
+    }
+
+    fn write_line(folder: &std::path::Path) -> String {
+        format!("echo hi > {}", folder.join("notes.txt").display())
+    }
+
+    fn assert_outside(risks: &[RiskFinding], folder: &std::path::Path) {
+        assert_eq!(risks.len(), 1, "{risks:?}");
+        assert!(
+            risks[0].reason.contains("outside the workspace"),
+            "{risks:?}"
+        );
+        let target = folder.join("notes.txt").display().to_string();
+        assert_eq!(risks[0].target.as_deref(), Some(target.as_str()));
+    }
+
     /// Relative paths are judged from the folder the shell is in now: `.` is
     /// the workspace itself at its root and a folder inside it after a `cd`.
     #[tokio::test]

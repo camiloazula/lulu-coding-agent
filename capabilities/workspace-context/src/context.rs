@@ -286,8 +286,28 @@ pub(crate) fn guide_line(file: &str) -> String {
     )
 }
 
+/// How the model is told of a workspace folder after the first (a project's
+/// other source): its path, and its branch when it is in a repository.
+fn source_line(dir: &Path, branch: Option<&str>) -> String {
+    let dir = one_line(&dir.display().to_string());
+    match branch {
+        Some(branch) => format!("- Other source folder: {dir} (branch {})", one_line(branch)),
+        None => format!("- Other source folder: {dir}"),
+    }
+}
+
+/// A path or a branch as one line of the block: untrusted text (a folder's
+/// name, another repository's `HEAD`), so every character a reader would obey
+/// rather than read, and a line break that would start a line of its own, is
+/// marked as U+FFFD ([`capabilities_core::mark_hostile`]), never dropped:
+/// a dropped one could spell another real folder.
+fn one_line(text: &str) -> String {
+    capabilities_core::mark_hostile(text).replace('\n', "\u{FFFD}")
+}
+
 /// Render the context block added to the system prompt: facts about the
-/// workspace (date, folder, branch, and the name of the project guide), then
+/// workspace (date, folder, branch, any other source folder with its branch,
+/// and the name of the project guide), then
 /// the project config's `instructions`. The guide's text is never added. The
 /// `instructions` are workspace content, not something the user typed, so they
 /// are framed as such (a cloned repository can say anything, and its say ends
@@ -302,11 +322,28 @@ pub(crate) async fn render_context(
         "# Workspace context".to_string(),
         format!("- Today's date: {date}"),
     ];
-    if let Some(dir) = workspace_dirs.first() {
-        lines.push(format!("- Working directory: {}", dir.display()));
-        if let Some(branch) = git_branch(dir).await {
-            lines.push(format!("- Git branch: {branch}"));
+    // Every folder's branch is read at once, off the runtime's threads.
+    let branches: Vec<_> = workspace_dirs
+        .iter()
+        .map(|dir| {
+            let dir = dir.clone();
+            tokio::task::spawn_blocking(move || branch_of(&dir))
+        })
+        .collect();
+    let mut branches = branches.into_iter();
+    if let (Some(dir), Some(branch)) = (workspace_dirs.first(), branches.next()) {
+        lines.push(format!(
+            "- Working directory: {}",
+            one_line(&dir.display().to_string())
+        ));
+        if let Some(branch) = branch.await.ok().flatten() {
+            lines.push(format!("- Git branch: {}", one_line(&branch)));
         }
+    }
+    // A project's other sources (`docs/design/projects.md`): the model reaches
+    // them by absolute path, so it is told each exists and where it stands.
+    for (dir, branch) in workspace_dirs.iter().skip(1).zip(branches) {
+        lines.push(source_line(dir, branch.await.ok().flatten().as_deref()));
     }
     if let Some(guide) = &project.guide {
         lines.push(guide_line(&guide.file));

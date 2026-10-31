@@ -36,7 +36,7 @@ async fn status_says_whether_the_keyring_is_available() {
         model: Some("openai:gpt-x".parse().unwrap()),
         ..Config::default()
     };
-    let text = format_status_report(&cfg, None, 1, Vec::new(), None, None).await;
+    let text = format_status_report(&cfg, None, 1, Vec::new(), None, &[]).await;
     assert!(text.contains("| keyring | available |"), "{text}");
     assert!(
         text.contains("| keyring service | none (keys are not kept in the OS keyring) |"),
@@ -46,7 +46,7 @@ async fn status_says_whether_the_keyring_is_available() {
 
     cfg.keyring_service = Some("lulu-coding-agent:/tmp/agent-1".to_string());
     cfg.set_keyring_unavailable(true);
-    let text = format_status_report(&cfg, None, 1, Vec::new(), None, None).await;
+    let text = format_status_report(&cfg, None, 1, Vec::new(), None, &[]).await;
     assert!(
         text.contains("| keyring service | lulu-coding-agent:/tmp/agent-1 |"),
         "{text}"
@@ -78,7 +78,7 @@ async fn status_report_contains_workspace_model_and_checks() {
         7,
         Vec::new(),
         None,
-        None,
+        &[],
     )
     .await;
 
@@ -94,7 +94,7 @@ async fn status_report_contains_workspace_model_and_checks() {
 
 #[tokio::test]
 async fn unset_model_does_not_invent_an_anthropic_configuration() {
-    let report = status_report(&Config::default(), None, 3, Vec::new(), None, None).await;
+    let report = status_report(&Config::default(), None, 3, Vec::new(), None, &[]).await;
     let row = |field: &str| {
         report
             .model
@@ -136,7 +136,7 @@ async fn capability_rows_render_under_their_own_heading() {
         1,
         vec![StatusRow::new("reasoning", "high")],
         None,
-        None,
+        &[],
     )
     .await;
     assert!(with_rows.contains("## Capabilities"));
@@ -146,7 +146,7 @@ async fn capability_rows_render_under_their_own_heading() {
     assert!(capabilities < with_rows.find("## Checks").unwrap());
 
     let without_rows =
-        format_status_report(&Config::default(), None, 1, Vec::new(), None, None).await;
+        format_status_report(&Config::default(), None, 1, Vec::new(), None, &[]).await;
     assert!(!without_rows.contains("## Capabilities"));
 }
 
@@ -175,7 +175,7 @@ async fn language_detection_runs_off_the_async_reactor() {
         0,
         Vec::new(),
         Some(code_intelligence),
-        None,
+        &[],
     )
     .await;
 
@@ -198,7 +198,7 @@ async fn status_shows_a_learned_memory_limit() {
     let model: ModelRef = "openai:memory-status".parse().unwrap();
     let cfg = Config::default();
     providers::resolve_model(&model, &cfg).memory_limit(Some(13_000));
-    let text = format_status_report(&cfg, Some(&model), 0, Vec::new(), None, None).await;
+    let text = format_status_report(&cfg, Some(&model), 0, Vec::new(), None, &[]).await;
     assert!(
         text.contains("| Input limit | 13,000 tokens, learned from an out-of-memory refusal |"),
         "{text}"
@@ -221,7 +221,7 @@ async fn status_shows_what_each_part_of_a_request_may_take() {
         },
     );
     providers::resolve_model(&model, &cfg).memory_limit(None);
-    let report = status_report(&cfg, Some(&model), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&model), 0, Vec::new(), None, &[]).await;
     let fields: Vec<&str> = report.limits.iter().map(|row| row.field.as_str()).collect();
     let at = |field: &str| fields.iter().position(|f| *f == field).expect(field);
     assert!(at("Input budget") < at("Reply room"));
@@ -253,7 +253,7 @@ async fn a_named_provider_is_shown_with_its_protocol_and_endpoint() {
         },
     );
     let reference = ModelRef::new(groq, "llama-3.3-70b");
-    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, &[]).await;
     let row = |field: &str| {
         report
             .model
@@ -285,7 +285,7 @@ async fn a_named_provider_is_shown_with_its_protocol_and_endpoint() {
         0,
         Vec::new(),
         None,
-        None,
+        &[],
     )
     .await;
     assert!(report.openai.is_empty());
@@ -310,7 +310,7 @@ async fn a_provider_without_a_protocol_is_flagged() {
         0,
         Vec::new(),
         None,
-        None,
+        &[],
     )
     .await;
     assert_eq!(
@@ -329,7 +329,7 @@ async fn a_provider_without_a_protocol_is_flagged() {
         ProviderName::new("Mystery").unwrap(),
         config::schema::ProviderConfig::default(),
     );
-    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, &[]).await;
     assert_eq!(
         provider_row(&report).as_deref(),
         Some("Mystery (no protocol)")
@@ -372,7 +372,7 @@ async fn the_api_key_row_for_a_provider_waiting_on_its_variable() {
             ..config::schema::ProviderConfig::default()
         },
     );
-    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, &[]).await;
     let row = report
         .model
         .iter()
@@ -405,7 +405,7 @@ async fn the_api_key_row_says_a_key_is_withheld_before_it_blames_the_variable() 
             ..config::schema::ProviderConfig::default()
         },
     );
-    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, &[]).await;
     let row = report
         .model
         .iter()
@@ -431,7 +431,7 @@ async fn the_api_key_row_says_a_key_is_withheld_before_it_blames_the_variable() 
         .as_mut()
         .unwrap()
         .had_key = false;
-    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, &[]).await;
     let row = report.model.iter().find(|row| row.field == "api key");
     assert_eq!(
         row.map(|row| row.value.as_str()),
@@ -456,7 +456,7 @@ async fn the_api_key_row_names_a_key_the_keyring_entry_refuses() {
         ProviderName::new("Groq").unwrap(),
         config::credentials::KeyRefusal::OtherAddress,
     );
-    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, None).await;
+    let report = status_report(&cfg, Some(&reference), 0, Vec::new(), None, &[]).await;
     let row = report.model.iter().find(|row| row.field == "api key");
     assert_eq!(
         row.map(|row| row.value.as_str()),
@@ -512,4 +512,82 @@ fn the_groups_come_in_the_order_every_sheet_lists_them() {
     );
     assert_eq!(report.note(), NO_WARNINGS_NOTE);
     assert_eq!(self::report(&["No model."]).note(), WARNINGS_NOTE);
+}
+
+/// A folder of a project the user defined says so after `cwd`: the project's
+/// name and the folders the session works in, each spelled as `home` is. A
+/// folder no project names (and a project's other source, which finds none)
+/// has neither row, so the report reads as it always did.
+#[tokio::test]
+async fn a_defined_project_has_its_name_and_sources_after_cwd() {
+    let primary = tempfile::tempdir().unwrap();
+    let library = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        projects: vec![config::ProjectConfig {
+            name: "lulu".to_string(),
+            folders: vec![primary.path().to_path_buf(), library.path().to_path_buf()],
+        }],
+        ..Config::default()
+    };
+    let sources = [primary.path().to_path_buf(), library.path().to_path_buf()];
+    let report = status_report(&cfg, None, 0, Vec::new(), None, &sources).await;
+    let fields: Vec<&str> = report
+        .workspace
+        .iter()
+        .map(|row| row.field.as_str())
+        .collect();
+    assert_eq!(
+        fields[..4],
+        ["cwd", "project", "sources", "git"],
+        "{fields:?}"
+    );
+    assert_eq!(report.workspace[1].value, "lulu");
+    let home = std::env::home_dir();
+    assert_eq!(
+        report.workspace[2].value,
+        format!(
+            "2 folders: {}, {}",
+            crate::present::folder(primary.path(), home.as_deref()),
+            crate::present::folder(library.path(), home.as_deref()),
+        )
+    );
+    let markdown = report.to_markdown();
+    assert!(markdown.contains("| project | lulu |"), "{markdown}");
+    assert!(markdown.contains("| sources | 2 folders: "), "{markdown}");
+
+    for dirs in [
+        vec![library.path().to_path_buf()],
+        vec![elsewhere.path().to_path_buf()],
+        Vec::new(),
+    ] {
+        let report = status_report(&cfg, None, 0, Vec::new(), None, &dirs).await;
+        assert!(
+            report
+                .workspace
+                .iter()
+                .all(|row| row.field != "project" && row.field != "sources"),
+            "{dirs:?}: {:?}",
+            report.workspace
+        );
+    }
+}
+
+#[test]
+fn the_sources_row_counts_its_folders() {
+    let home = Path::new("/Users/me");
+    assert_eq!(
+        crate::present::sources(&[PathBuf::from("/Users/me/dev/lulu")], Some(home)),
+        "1 folder: ~/dev/lulu"
+    );
+    assert_eq!(
+        crate::present::sources(
+            &[
+                PathBuf::from("/Users/me/dev/lulu"),
+                PathBuf::from("/srv/guards")
+            ],
+            Some(home)
+        ),
+        "2 folders: ~/dev/lulu, /srv/guards"
+    );
 }

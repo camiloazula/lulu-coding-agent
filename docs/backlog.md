@@ -825,3 +825,14 @@ badge and its notifications are written against the Metal path.
   earlier write** (`save_config_to_path`, "Not guaranteed"): the list has no
   three-way merge as the providers have. *From:* #613. *Done when:* a save
   merges the list by primary against what it read.
+- **A tool's spill is kept in the first source only**
+  (`agent::tool_offload`, `workspace_dirs.first()`): a long result of a read
+  in another source is spilled, and indexed, under the session's folder, with
+  the session's other files; its freshness basis is read wherever the path
+  is. Nothing has been seen to go wrong with it. *From:* #614. *Done when:* a
+  test reads a long file of a second source, changes it, and the spill is
+  told as stale.
+- **A source folder is trusted as the user's record**: a source later
+  replaced by a symlink grants what the link points to, as the first folder
+  already does (`workspace_fs` canonicalizes each root). *From:* #614 review.
+  *Done when:* a root is pinned by what it named when the session started.

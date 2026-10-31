@@ -8,8 +8,12 @@
 - A capability's `Capability::instructions()` returns text for the
   `WorkflowStep` where its tools are used, so a capability that is off leaves
   nothing behind. Each capability's guidance sits in its own `prompts/` folder.
-- Facts about the workspace go in the workspace block. The project guide is
-  named, never inlined.
+- Facts about the workspace go in the workspace block: the date, the working
+  directory and its git branch, then, for a project with more than one
+  source ([projects](projects.md)), one `Other source folder` line per other
+  source with its branch when it has one. The block names no project: the
+  capability reads the folders, not the record. The project guide is named,
+  never inlined.
 - Lists that change go in the tool-search note, the skills index or the tail.
 
 `sdk/agent/src/system_prompt.rs` pins it.

@@ -80,8 +80,10 @@ shell start from; a project is what fills it with more than one.
   sources widen what the agent may write, which is why the record is the
   user's.
 - **Workspace context** names the working directory and its branch as before,
-  and, for a defined project, its name and the other sources, each with its
-  branch, so the model knows they exist and reaches them by absolute path.
+  then each other source with its branch (`- Other source folder: <path>
+  (branch <name>)`), so the model knows they exist and reaches them by
+  absolute path. It names no project: a capability reads the folders, never
+  `agent` ([system prompt](system-prompt.md)).
 - **The guide file** (`AGENTS.md`, `CLAUDE.md`) and the **project config**
   (`.lulu/config.yaml`) are the primary's only: one project, one voice, and a
   second repository's instructions would be a second untrusted author.
