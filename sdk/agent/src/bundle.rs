@@ -270,7 +270,7 @@ impl AgentBundle {
         {
             crate::runtime::GateOutcome::Allowed => {}
             crate::runtime::GateOutcome::Denied(reason) => return Err(RevertError::Denied(reason)),
-            crate::runtime::GateOutcome::Deferred => return Err(RevertError::Deferred),
+            crate::runtime::GateOutcome::Deferred(_) => return Err(RevertError::Deferred),
         }
         working_set.revert(&ctx, path).await?;
         // The model is told with its next request: its next edit must not
@@ -318,7 +318,7 @@ impl AgentBundle {
         {
             crate::runtime::GateOutcome::Allowed => {}
             crate::runtime::GateOutcome::Denied(reason) => return Err(ShellError::Denied(reason)),
-            crate::runtime::GateOutcome::Deferred => return Err(ShellError::Deferred),
+            crate::runtime::GateOutcome::Deferred(_) => return Err(ShellError::Deferred),
         }
         // The gate may rewrite the arguments: run what it left.
         let command = args

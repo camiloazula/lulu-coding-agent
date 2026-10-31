@@ -219,7 +219,7 @@ async fn ask_user(
             ToolGate::Allow
         }
         ApprovalDecision::Deny(reason) => ToolGate::Deny(reason),
-        ApprovalDecision::Defer => ToolGate::Defer,
+        ApprovalDecision::Defer => ToolGate::Defer(risks.to_vec()),
     }
 }
 
@@ -683,7 +683,7 @@ mod tests {
         let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
-        assert!(matches!(gate, ToolGate::Defer));
+        assert!(matches!(gate, ToolGate::Defer(_)));
     }
 
     #[tokio::test]
@@ -855,6 +855,26 @@ mod tests {
         let (ctx, _workspace) = guarded(provider, Mode::Default);
         gate_bash(&ctx, "git status").await;
         assert!(asked.lock().unwrap()[0].1.is_empty());
+    }
+
+    /// With nobody to ask, a risky line defers with its findings, so the
+    /// caller on the as-data route shows the same question an inline one
+    /// would; a safe line defers with none.
+    #[tokio::test]
+    async fn a_deferred_risky_line_carries_its_findings() {
+        let (ctx, _workspace) =
+            guarded(Arc::new(capabilities_core::DeferredApproval), Mode::Default);
+        let ToolGate::Defer(risks) = gate_bash(&ctx, "rm -rf ~").await else {
+            panic!("a risky line with nobody to ask defers");
+        };
+        assert_eq!(risks.len(), 1, "{risks:?}");
+        assert_eq!(risks[0].rule, "delete");
+        assert_eq!(risks[0].target.as_deref(), Some("~"));
+
+        let ToolGate::Defer(risks) = gate_bash(&ctx, "git status").await else {
+            panic!("a safe line with nobody to ask defers");
+        };
+        assert!(risks.is_empty(), "{risks:?}");
     }
 
     /// A risky line has no session rule: allowing it "for the session" is

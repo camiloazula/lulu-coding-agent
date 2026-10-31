@@ -53,7 +53,7 @@ where
             match &outcome {
                 GateOutcome::Allowed => "allow",
                 GateOutcome::Denied(_) => "deny",
-                GateOutcome::Deferred => "defer",
+                GateOutcome::Deferred(_) => "defer",
             },
         );
         outcome

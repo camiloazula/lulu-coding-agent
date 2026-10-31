@@ -178,6 +178,7 @@ async fn an_approval_round_trips_through_two_runs_with_no_provider() {
             call_id: "c1".into(),
             tool_name: "save_note".into(),
             args: serde_json::json!({"path": "a"}),
+            risks: Vec::new(),
         }])
     );
     assert!(first.output().is_none());
@@ -504,6 +505,48 @@ async fn an_approval_behind_a_deferred_call_waits_and_stays_listed() {
     assert_deferred_are_pending(&second);
     assert!(second.new_messages.is_empty());
     assert!(saved.lock().unwrap().is_empty());
+}
+
+/// A risky shell line nobody can be asked about ends the run deferred with
+/// the guard's findings on the call, as an inline question would show them;
+/// the call listed behind it carries none, since no gate has seen it.
+#[tokio::test]
+async fn a_deferred_risky_line_lists_its_findings_and_the_call_behind_it_none() {
+    let (ran, peeked) = (Calls::default(), Calls::default());
+    let model = ScriptedModel::new(vec![calls_turn(&[
+        ("c1", "bash", r#"{"command":"rm -rf ~"}"#),
+        ("c2", "bash", r#"{"command":"rm -rf ~/.ssh"}"#),
+    ])]);
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording("bash", &ran, false))
+            .tool(recording("peek", &peeked, true))
+            .capabilities(vec![Arc::new(PermissionCapability::default())])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = agent
+        .run(session_ctx("s-1"), "clean up", &[])
+        .await
+        .expect("a deferred run is not an error");
+
+    let [first, behind] = result.deferred() else {
+        panic!("both calls are listed: {:?}", result.deferred());
+    };
+    assert_eq!(first.call_id, "c1");
+    assert_eq!(first.risks.len(), 1, "{:?}", first.risks);
+    assert_eq!(first.risks[0].rule, "delete");
+    assert_eq!(first.risks[0].target.as_deref(), Some("~"));
+    assert_eq!(behind.call_id, "c2");
+    assert!(
+        behind.risks.is_empty(),
+        "no gate saw it: {:?}",
+        behind.risks
+    );
+    assert!(ran.lock().unwrap().is_empty(), "nothing ran");
+    assert_deferred_are_pending(&result);
 }
 
 /// The handler that runs a decided call sees the decision too, so a tool

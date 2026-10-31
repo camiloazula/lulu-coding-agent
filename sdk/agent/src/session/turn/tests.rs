@@ -110,7 +110,7 @@ impl crate::Capability for DeferEverything {
         _read_only: bool,
         _args: &mut serde_json::Value,
     ) -> capabilities_core::ToolGate {
-        capabilities_core::ToolGate::Defer
+        capabilities_core::ToolGate::Defer(Vec::new())
     }
 }
 
