@@ -10,7 +10,7 @@ use capabilities_core::{
 };
 use capability_io::LocalIo;
 use config::Config;
-use model::{ApprovalDecision, ApprovalProvider};
+use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
 use serde_json::{json, Value};
 
 use super::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions, RevertError};
@@ -36,7 +36,13 @@ impl Answer {
 
 #[async_trait]
 impl ApprovalProvider for Answer {
-    async fn approve(&self, tool: &str, args: &Value, _call: &str) -> ApprovalDecision {
+    async fn approve(
+        &self,
+        tool: &str,
+        args: &Value,
+        _call: &str,
+        _risks: &[RiskFinding],
+    ) -> ApprovalDecision {
         self.asked.lock().unwrap().push((tool.into(), args.clone()));
         self.decision.clone()
     }

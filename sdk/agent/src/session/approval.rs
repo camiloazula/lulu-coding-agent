@@ -10,7 +10,8 @@
 //!   1. `InlineApprovalProvider::approve` allocates a fresh `approval_id`,
 //!      registers a `oneshot::Sender<ApprovalAnswer>` in `pending` under that
 //!      id, and emits `AgentEvent::ApprovalRequest`, naming the session rule
-//!      an allow for the session would keep.
+//!      an allow for the session would keep and carrying what made the gate
+//!      judge the call risky.
 //!   2. The CLI receives the event, prompts the user, sends back
 //!      `AgentOp::ApprovalResponse { approval_id, answer }`.
 //!   3. The agent's main loop handles the op by looking up the sender
@@ -25,7 +26,7 @@ use std::sync::{
 
 use async_trait::async_trait;
 use capabilities_core::SessionRule;
-use model::{ApprovalDecision, ApprovalProvider};
+use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
 use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::{mpsc, oneshot};
@@ -57,7 +58,13 @@ impl InlineApprovalProvider {
 
 #[async_trait]
 impl ApprovalProvider for InlineApprovalProvider {
-    async fn approve(&self, tool_name: &str, args: &Value, call_id: &str) -> ApprovalDecision {
+    async fn approve(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        call_id: &str,
+        risks: &[RiskFinding],
+    ) -> ApprovalDecision {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply_rx) = oneshot::channel::<ApprovalAnswer>();
 
@@ -75,8 +82,14 @@ impl ApprovalProvider for InlineApprovalProvider {
                 tool_name: tool_name.to_string(),
                 args: args.clone(),
                 call_id: call_id.to_string(),
-                session_rule: SessionRule::for_call(tool_name, args)
+                // A call the gate found risky is allowed once only: no rule
+                // covers it, so the question offers none.
+                session_rule: risks
+                    .is_empty()
+                    .then(|| SessionRule::for_call(tool_name, args))
+                    .flatten()
                     .map(|rule| rule.words().to_string()),
+                findings: risks.to_vec(),
             })
             .await;
         if send_result.is_err() {
@@ -96,5 +109,70 @@ impl ApprovalProvider for InlineApprovalProvider {
                 ApprovalDecision::Deny("approval request dropped before the user answered".into())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider() -> (
+        Arc<InlineApprovalProvider>,
+        mpsc::Receiver<AgentEvent>,
+        ApprovalSenders,
+    ) {
+        let (event_tx, event_rx) = mpsc::channel(4);
+        let pending = ApprovalSenders::default();
+        let provider = InlineApprovalProvider::new(event_tx, pending.clone(), Arc::default());
+        (Arc::new(provider), event_rx, pending)
+    }
+
+    /// Ask about `args` with `risks`; return the event the frontend gets.
+    async fn asked(args: Value, risks: Vec<RiskFinding>) -> AgentEvent {
+        let (provider, mut events, _pending) = provider();
+        tokio::spawn(async move { provider.approve("bash", &args, "call-1", &risks).await });
+        events.recv().await.expect("the request")
+    }
+
+    /// A call with no findings carries the session rule that covers it.
+    #[tokio::test]
+    async fn a_safe_call_names_its_session_rule_and_carries_no_findings() {
+        let event = asked(serde_json::json!({"command": "cargo test"}), Vec::new()).await;
+        let AgentEvent::ApprovalRequest {
+            session_rule,
+            findings,
+            ..
+        } = event
+        else {
+            panic!("an approval request");
+        };
+        assert_eq!(session_rule.as_deref(), Some("cargo test"));
+        assert!(findings.is_empty());
+    }
+
+    /// A call the gate found risky carries its findings and, though its
+    /// shape would have a rule (`git push`), offers none: it is allowed once.
+    #[tokio::test]
+    async fn a_risky_call_carries_its_findings_and_offers_no_session_rule() {
+        let risk = RiskFinding {
+            rule: "git_remote".to_string(),
+            reason: "rewrites a branch on the remote".to_string(),
+            target: Some("origin".to_string()),
+        };
+        let event = asked(
+            serde_json::json!({"command": "git push --force"}),
+            vec![risk.clone()],
+        )
+        .await;
+        let AgentEvent::ApprovalRequest {
+            session_rule,
+            findings,
+            ..
+        } = event
+        else {
+            panic!("an approval request");
+        };
+        assert_eq!(session_rule, None);
+        assert_eq!(findings, [risk]);
     }
 }

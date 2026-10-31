@@ -110,6 +110,15 @@ impl ApprovalPrompt {
         self
     }
 
+    /// The same approval, with what made the gate judge the call risky: a
+    /// row under the command for each.
+    #[must_use]
+    pub(crate) fn with_findings(mut self, findings: Vec<agent::model::RiskFinding>) -> Self {
+        self.prompt = self.prompt.with_findings(findings);
+        self.preview_rows = rows_of(&self.prompt.preview) + self.prompt.findings.len();
+        self
+    }
+
     /// The same approval, its call named by the label its step row shows.
     #[must_use]
     pub(crate) fn with_label(mut self, label: ToolLabel) -> Self {

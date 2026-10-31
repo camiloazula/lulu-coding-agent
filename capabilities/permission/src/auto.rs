@@ -1,5 +1,5 @@
 //! The `auto`-mode classifier: a model call that decides ALLOW vs ASK for one
-//! writable tool call.
+//! writable tool call that is not a shell line (`guard-shell` judges those).
 //!
 //! Shape mirrors claude-cli's auto-mode classifier: the judgment is a SEPARATE,
 //! minimal completion request — never the agent's own turn deciding for itself.

@@ -70,6 +70,31 @@ fn an_end_with_no_start_adds_nothing() {
     assert!(turn.pending_blocks.is_empty());
 }
 
+/// A call the gate refuses with no question (Bypass denying a line that
+/// wipes a disk) ends as any failed call does, its step saying why in the
+/// tool's words, and the turn goes on: nothing here is a user's deny.
+#[test]
+fn a_call_the_gate_refused_ends_as_a_failed_step_that_says_why() {
+    let mut turn = turn();
+    turn.apply(&start_bash("c1"));
+    let result = r#"{"error":"denied: deletes your home directory (~)"}"#;
+    turn.apply(&AgentEvent::ToolEnd {
+        call_id: "c1".to_string(),
+        result: result.to_string(),
+    });
+    let steps = steps(&turn);
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0].1, ToolStatus::Error);
+    assert_eq!(steps[0].2.as_deref(), Some(result));
+    assert!(!present::is_unfinished_step(result), "not a user's deny");
+    let rows = present::output(present::Step::Shell, true, result);
+    assert!(
+        rows.iter()
+            .any(|row| row.error && row.text.contains("denied: deletes your home directory (~)")),
+        "{rows:?}"
+    );
+}
+
 /// A deny settles the call's step at once, whether its start arrived before
 /// the permission request or after it: one failed step that says why, none
 /// running, whatever arrives for it after the deny.

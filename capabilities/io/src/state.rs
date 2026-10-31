@@ -6,7 +6,7 @@
 //! is stored on `CapabilityContext::session_state`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 use capabilities_core::process::{
@@ -16,7 +16,6 @@ use capabilities_core::CapabilityContext;
 
 pub(crate) const CWD_MARKER: &str = "__LULU_CWD__:";
 pub(crate) const STATE_OWNER: &str = "io-local";
-const BASH_CWD_KEY: &str = "bash-cwd";
 
 /// Largest file `read` returns whole when no line range is given. Above it
 /// the tool asks for a range instead of loading the file, so the check is
@@ -325,12 +324,8 @@ impl Inner {
         command: &str,
         timeout: Duration,
     ) -> SandboxResult<BashOutput> {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        let bash_cwd = ctx
-            .session_state
-            .get_or_insert_with(STATE_OWNER, BASH_CWD_KEY, || {
-                Mutex::new(self.workspace[0].clone())
-            });
+        let shell = capabilities_core::shell_program();
+        let bash_cwd = capabilities_core::shell_cwd(ctx, &self.workspace[0]);
         let cwd = bash_cwd
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

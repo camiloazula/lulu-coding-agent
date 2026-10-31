@@ -94,7 +94,9 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
     let first_provider = agent.approval_channel(&event_tx);
     let first_task = tokio::spawn(async move {
         let args = serde_json::json!({"path": "old.txt"});
-        first_provider.approve("write", &args, "call-test").await
+        first_provider
+            .approve("write", &args, "call-test", &[])
+            .await
     });
     let first_id = match event_rx.recv().await.expect("first approval event") {
         AgentEvent::ApprovalRequest { approval_id, .. } => approval_id,
@@ -130,7 +132,9 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
     let second_provider = agent.approval_channel(&event_tx);
     let second_task = tokio::spawn(async move {
         let args = serde_json::json!({"path": "new.txt"});
-        second_provider.approve("write", &args, "call-test").await
+        second_provider
+            .approve("write", &args, "call-test", &[])
+            .await
     });
     let second_id = match event_rx.recv().await.expect("second approval event") {
         AgentEvent::ApprovalRequest { approval_id, .. } => approval_id,

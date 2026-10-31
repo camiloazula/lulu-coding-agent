@@ -236,6 +236,10 @@ const IDLE_WHILE_ASKING_PROMPT: &str = "go idle while asking";
 /// A prompt whose call is a compound command, which no session rule covers.
 const COMPOUND_PROMPT: &str = "run two commands";
 
+/// A prompt whose call the gate judged risky: its request carries the
+/// findings and no session rule.
+const RISKY_PROMPT: &str = "run a risky command";
+
 /// Prompts the scripted agent answers with some narration and then ends the
 /// turn incomplete, for that reason, and whether it was the second strike.
 const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
@@ -443,8 +447,11 @@ fn scripted_agent(
                         .iter()
                         .find(|(prompt, _)| *prompt == text)
                         .map(|(_, which)| *which);
+                    let risky = text == RISKY_PROMPT;
                     let command = if text == COMPOUND_PROMPT {
                         "echo hi && echo there"
+                    } else if risky {
+                        "rm -rf ~"
                     } else {
                         "echo hi"
                     };
@@ -498,6 +505,7 @@ fn scripted_agent(
                                 args: json!({ "command": "sleep 60" }),
                                 call_id: "call_ask".to_string(),
                                 session_rule: None,
+                                findings: Vec::new(),
                             },
                             AgentEvent::TurnIdle,
                         ] {
@@ -880,6 +888,7 @@ fn scripted_agent(
                                 session_rule: None,
                                 args: args.clone(),
                                 call_id: "call_slow".to_string(),
+                                findings: Vec::new(),
                             })
                             .await;
                         tokio::time::sleep(SLOW_APPROVAL_WAIT).await;
@@ -1137,6 +1146,15 @@ fn scripted_agent(
                                     .map(|rule| rule.words().to_string()),
                                 args,
                                 call_id: "call_1".to_string(),
+                                findings: if risky {
+                                    vec![agent::model::RiskFinding {
+                                        rule: "delete".to_string(),
+                                        reason: "deletes your home directory".to_string(),
+                                        target: Some("~".to_string()),
+                                    }]
+                                } else {
+                                    Vec::new()
+                                },
                             })
                             .await;
                         // The call's start comes through the run's relay,
@@ -2450,6 +2468,39 @@ async fn a_call_no_rule_covers_offers_no_session_option() {
     assert_eq!(
         harness.seen.lock().unwrap().approvals,
         [ApprovalAnswer::AllowOnce]
+    );
+}
+
+/// A call the gate judged risky reaches the editor with a line under it for
+/// each finding, as the TUI's card words them, and offers no session option.
+#[tokio::test]
+async fn a_risky_call_shows_its_findings_to_the_editor() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        cx.send_request(PromptRequest::new(
+            sid,
+            vec![ContentBlock::Text(TextContent::new(RISKY_PROMPT))],
+        ))
+        .block_task()
+        .await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let request = &client.permission_requests[0];
+    let ids: Vec<String> = request
+        .options
+        .iter()
+        .map(|option| option.option_id.0.to_string())
+        .collect();
+    assert_eq!(ids, ["allow", "reject"]);
+    let content = serde_json::to_value(&request.tool_call.fields.content).unwrap();
+    assert_eq!(
+        content,
+        json!([{
+            "type": "content",
+            "content": {"type": "text", "text": "deletes your home directory · ~"}
+        }])
     );
 }
 

@@ -5,12 +5,16 @@
 //! - `Default` — read-only tools (reads, code search) run automatically;
 //!   every writable tool (write/edit/bash) is confirmed by the user before
 //!   running, regardless of its arguments.
-//! - `Auto` — a model classifies each writable call: routine, easily-reversed
-//!   actions run without asking; anything risky falls back to the `Default`
-//!   prompt. The classifier is a SEPARATE model request (see [`crate::auto`]),
-//!   never the agent approving itself, and every failure — garbage verdict,
-//!   error, timeout, no model — degrades to asking, not allowing.
-//! - `Bypass` — all permission checks skipped. YOLO.
+//! - `Auto` — a shell line is judged by `guard-shell`: a safe one runs, a
+//!   risky one asks with the findings. A model classifies every other writable
+//!   call: routine, easily-reversed actions run without asking; anything risky
+//!   falls back to the `Default` prompt. The classifier is a SEPARATE model
+//!   request (see [`crate::auto`]), never the agent approving itself, and every
+//!   failure — garbage verdict, error, timeout, no model — degrades to asking,
+//!   not allowing.
+//! - `Bypass` — never asks. A shell line with a finding of the few rules
+//!   where being wrong once costs a disk, a home directory or a running
+//!   system is denied without asking (see [`crate::policy`]); the rest runs.
 //!
 //! Enforcement lives in the capability's `before_tool` gate (see
 //! [`crate::PermissionCapability`]), which intercepts every tool call at
@@ -75,8 +79,8 @@ impl Mode {
     pub fn blurb(self) -> &'static str {
         match self {
             Mode::Default => "Confirm every file write/edit and shell command before it runs.",
-            Mode::Auto => "A model screens each write/shell call: routine runs, risky asks.",
-            Mode::Bypass => "Skip all permission checks. Exercise caution.",
+            Mode::Auto => "Safe shell lines run, risky ones ask; a model screens other writes.",
+            Mode::Bypass => "Never ask. Refuses lines that delete, wipe a disk or stop the system.",
         }
     }
 

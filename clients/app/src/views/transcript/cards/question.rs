@@ -240,6 +240,16 @@ fn body(
                     .text_color(t.hint)
                     .child(format!("in {dir}")),
             )
+            // What made the gate judge the line risky, one row each.
+            .children(prompt.risk_rows().into_iter().enumerate().map(|(at, row)| {
+                div()
+                    .id(("question-risk", at))
+                    .test_support()
+                    .aria_label(row.clone())
+                    .pl(px(16.))
+                    .text_color(t.warn)
+                    .child(row)
+            }))
             .into_any_element(),
         Preview::Summary(words) => div()
             .id("question-summary")

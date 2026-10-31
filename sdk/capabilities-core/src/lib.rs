@@ -66,7 +66,7 @@ pub use registry::{
 };
 pub use session_rule::SessionRule;
 pub use session_state::SessionState;
-pub use shell::Shell;
+pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};

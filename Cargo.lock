@@ -1405,8 +1405,10 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "config",
+ "guard-shell",
  "model",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

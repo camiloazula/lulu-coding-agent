@@ -206,7 +206,12 @@ impl SkillsCapability {
         });
         match ctx
             .approval
-            .approve(ToolIdentity::UseSkill.as_str(), &args, &ctx.tool_call_id)
+            .approve(
+                ToolIdentity::UseSkill.as_str(),
+                &args,
+                &ctx.tool_call_id,
+                &[],
+            )
             .await
         {
             // `Allow once` trusts this call only; `Allow <skill> for this

@@ -3,7 +3,7 @@ use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, SlashOutcome};
-use model::{ApprovalDecision, ApprovalProvider, Decision};
+use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
 use serde_json::Value;
 
 use crate::policy::TrustMode;
@@ -268,7 +268,13 @@ struct CountingApproval {
 
 #[async_trait]
 impl ApprovalProvider for CountingApproval {
-    async fn approve(&self, _tool_name: &str, _args: &Value, _call_id: &str) -> ApprovalDecision {
+    async fn approve(
+        &self,
+        _tool_name: &str,
+        _args: &Value,
+        _call_id: &str,
+        _risks: &[RiskFinding],
+    ) -> ApprovalDecision {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.decision.clone()
     }
@@ -546,6 +552,7 @@ async fn session_grant_is_bound_to_current_hash() {
             _tool_name: &str,
             _args: &Value,
             _call_id: &str,
+            _risks: &[RiskFinding],
         ) -> ApprovalDecision {
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 ApprovalDecision::AllowForSession

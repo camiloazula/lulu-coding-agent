@@ -8,7 +8,7 @@
 //! Each is defaulted to a no-op so existing capabilities are unaffected.
 
 use async_trait::async_trait;
-use model::{ApprovalDecision, ApprovalProvider, Message, Part, Role, ToolDef};
+use model::{ApprovalDecision, ApprovalProvider, Message, Part, RiskFinding, Role, ToolDef};
 use serde_json::Value;
 
 /// Bounded edit surface handed to [`crate::Capability::before_request`]. It
@@ -127,7 +127,13 @@ pub struct DeniedApproval;
 
 #[async_trait]
 impl ApprovalProvider for DeniedApproval {
-    async fn approve(&self, _tool_name: &str, _args: &Value, _call_id: &str) -> ApprovalDecision {
+    async fn approve(
+        &self,
+        _tool_name: &str,
+        _args: &Value,
+        _call_id: &str,
+        _risks: &[RiskFinding],
+    ) -> ApprovalDecision {
         ApprovalDecision::Deny("no approval handler installed".into())
     }
 }
@@ -142,7 +148,13 @@ pub struct DeferredApproval;
 
 #[async_trait]
 impl ApprovalProvider for DeferredApproval {
-    async fn approve(&self, _tool_name: &str, _args: &Value, _call_id: &str) -> ApprovalDecision {
+    async fn approve(
+        &self,
+        _tool_name: &str,
+        _args: &Value,
+        _call_id: &str,
+        _risks: &[RiskFinding],
+    ) -> ApprovalDecision {
         ApprovalDecision::Defer
     }
 }

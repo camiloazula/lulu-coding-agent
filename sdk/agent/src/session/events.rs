@@ -219,6 +219,12 @@ pub enum AgentEvent {
         /// the call (a compound command): a frontend then offers no
         /// [`super::ApprovalAnswer::AllowForSession`].
         session_rule: Option<String>,
+        /// What made the gate judge the call risky, one finding per reason
+        /// (`deletes your home directory` · `~`); empty when it found
+        /// nothing. A frontend shows one row under the command for each, and
+        /// a call with findings has no `session_rule`: it is allowed once
+        /// or denied.
+        findings: Vec<model::RiskFinding>,
     },
 }
 

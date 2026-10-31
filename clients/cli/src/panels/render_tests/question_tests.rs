@@ -204,6 +204,48 @@ fn a_compound_command_offers_no_session_choice() {
     assert_eq!(choices.len(), 2, "{text:#?}");
 }
 
+/// A command the gate judged risky shows a row under it for each reason,
+/// the reason and the argument it is about, and offers allow once and deny
+/// only.
+#[test]
+fn a_risky_command_shows_its_findings_and_offers_no_session_choice() {
+    let prompt = ApprovalPrompt::new(
+        1,
+        "bash".to_string(),
+        serde_json::json!({ "command": "rm -rf ~ && sudo reboot" }),
+        None,
+        Path::new("/work"),
+    )
+    .with_findings(vec![
+        agent::model::RiskFinding {
+            rule: "delete".to_string(),
+            reason: "deletes your home directory".to_string(),
+            target: Some("~".to_string()),
+        },
+        agent::model::RiskFinding {
+            rule: "stop_system".to_string(),
+            reason: "restarts the computer".to_string(),
+            target: None,
+        },
+    ]);
+    let text = draw_live_area(&mut asking(prompt), 80);
+    let at = |needle: &str| {
+        text.iter()
+            .position(|row| row.contains(needle))
+            .unwrap_or_else(|| panic!("{needle:?} is not drawn: {text:#?}"))
+    };
+    let command = at("$ rm -rf ~ && sudo reboot");
+    assert_eq!(at("in /work"), command + 1);
+    assert!(text[command + 2].contains("deletes your home directory · ~"));
+    assert!(text[command + 3].contains("restarts the computer"));
+    assert!(!text[command + 3].contains('·'), "no target, no separator");
+    assert!(at("Allow once") > command + 3, "the choices come after");
+    assert!(
+        !text.iter().any(|row| row.contains("for this session")),
+        "{text:#?}"
+    );
+}
+
 /// Skills' trust prompt offers its skill for the session, the one grant an
 /// allow for the session makes, never the `use_skill` tool as a whole.
 #[test]

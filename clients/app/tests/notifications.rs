@@ -72,6 +72,7 @@ fn question(approval_id: u64) -> Vec<AgentEvent> {
         args: json!({"command": "echo bundle-check"}),
         call_id: "c1".to_string(),
         session_rule: Some("echo".to_string()),
+        findings: Vec::new(),
     }]
 }
 

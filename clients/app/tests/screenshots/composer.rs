@@ -411,6 +411,7 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
                     args: serde_json::json!({}),
                     call_id: "c".to_string(),
                     session_rule: None,
+                    findings: Vec::new(),
                 }],
                 cx,
             );

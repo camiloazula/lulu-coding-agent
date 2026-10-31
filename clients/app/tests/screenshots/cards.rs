@@ -50,6 +50,7 @@ pub(crate) fn approval(id: u64, call: &str) -> AgentEvent {
         args,
         call_id: call.to_string(),
         session_rule,
+        findings: Vec::new(),
     }
 }
 
@@ -312,6 +313,68 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         );
     });
     assert!(!has(&mut cx, handle, "question"));
+}
+
+/// A command the gate judged risky (§9.11): a row under it for each reason,
+/// and the question offering allow once and deny only.
+pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext) {
+    let command = "rm -rf ~/Documents && sudo shutdown -h now";
+    let findings = vec![
+        agent::model::RiskFinding {
+            rule: "delete".to_string(),
+            reason: "deletes your documents".to_string(),
+            target: Some("~/Documents".to_string()),
+        },
+        agent::model::RiskFinding {
+            rule: "stop_system".to_string(),
+            reason: "shuts the computer down".to_string(),
+            target: None,
+        },
+    ];
+    let (handle, ws) = session_in(
+        &mut cx,
+        repo(),
+        vec![Beat::Events(vec![
+            super::boards::run("c9", command),
+            AgentEvent::ApprovalRequest {
+                approval_id: 9,
+                tool_name: "bash".to_string(),
+                args: json!({ "command": command }),
+                call_id: "c9".to_string(),
+                session_rule: None,
+                findings,
+            },
+        ])],
+    );
+    render(&mut cx, handle);
+
+    assert_eq!(
+        label_of(&mut cx, handle, "question").as_deref(),
+        Some("Run a command?")
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, ("question-risk", 0_usize)).as_deref(),
+        Some("deletes your documents · ~/Documents")
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, ("question-risk", 1_usize)).as_deref(),
+        Some("shuts the computer down"),
+        "no target, no separator"
+    );
+    assert!(!has(&mut cx, handle, ("question-risk", 2_usize)));
+    assert_eq!(
+        label_of(&mut cx, handle, ("choice", 0_usize)).as_deref(),
+        Some("Allow once")
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, ("choice", 1_usize)).as_deref(),
+        Some("Deny, and tell Lulu why"),
+        "no allow for the session"
+    );
+    assert!(!has(&mut cx, handle, ("choice", 2_usize)), "two choices");
+    // `a` is not offered: it answers nothing.
+    press(&mut cx, handle, "a");
+    cx.update(|cx| assert!(ws.read(cx).question().is_some(), "still asking"));
 }
 
 // -- answers reach the agent --------------------------------------------------

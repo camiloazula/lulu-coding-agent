@@ -20,6 +20,39 @@ run waits.
     each puts back a different file, so every one is asked and the question
     offers allow once and deny only.
 - A deny is never kept. The TUI and ACP also stop the turn.
+- A `bash` call is judged first by `guard-shell` (see
+  [Dangerous commands](#dangerous-commands)), with the findings and the
+  per-mode table below. The findings travel as data
+  (`model::RiskFinding`) on `ApprovalRequest` and the SDK's question, and every
+  frontend shows one row per finding under the command (`deletes your home
+  directory · ~`). A risky line has no session rule: its question offers
+  allow once and deny only, however the line is shaped (`git push --force`
+  has the shape of `git push`), and a rule kept for a safe line never covers
+  a risky one. The table lives in one place, `capability-permission`'s
+  `policy` module:
+
+  | Mode | Safe line | Risky line |
+  |---|---|---|
+  | Default | asks; a session rule may cover it | asks, with the findings |
+  | Auto | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
+  | Bypass | runs | runs, unless a finding is of `WipeDisk`, `StopSystem`, `Delete` or `SystemSettings`: then it is denied without asking |
+
+  The Bypass denial is an ordinary gate outcome, so the tool result is
+  `denied: <reason> (<target>)` for each such finding (joined by `; `), the
+  turn continues and the step shows as failed, in the reducer's words, in
+  every frontend. Every other rule (`Elevated`, `RunDownloaded`, `GitDiscard`,
+  `GitHistory`, `GitRemote`, `Overwrite`, `Permissions`, `RunInput`,
+  `Unknown`, `Unreadable`) runs in Bypass. Bypass promises never to
+  interrupt, not to accept anything: these four are the rules where a weak
+  local model being wrong once costs a disk, a home directory or a running
+  system. The user's own `!cmd` stays ungated, the escape hatch. A tool other
+  than `bash` has no line to judge and is decided as before (in Auto, by the
+  classifier).
+- The line is read with the grammar of the program the io capability runs it
+  with (`capabilities_core::shell_program`, `$SHELL` else `/bin/sh`), from the
+  folder its shell is in now (`capabilities_core::shell_cwd`, moved by each
+  `cd`), the user's home and the workspace folders, spelled as the file system
+  names them. A call with no command to read is risky (`Unreadable`).
 
 ## A frontend's shell run
 
@@ -29,8 +62,10 @@ and `AgentBundle::run_shell`. The command is gated as a call named `bash` with
 `{"command", "timeout"}`, so the mode, the rules and the session rules the user
 kept judge it as they judge the model's, and it asks over the same inline
 route. It is never an ungated handle: with no gate that allows it, or a channel
-that defers, nothing runs (`ShellError::Denied` or `Deferred`). What runs is
-what the gate left in the arguments. The answer is the `bash` tool's result
+that defers, nothing runs (`ShellError::Denied` or `Deferred`). The guard
+judges it like the model's call (a risky run asks with its findings, and
+Bypass denies the four rules). What runs is what the gate left in the
+arguments. The answer is the `bash` tool's result
 string, so the frontend shows it as a step. This is not the CLI's `!cmd`, which
 is the user typing a command and runs ungated.
 
@@ -41,6 +76,10 @@ With no provider, the context's default channel defers. The run ends
 `CallDecision`s (approve, approve with edited arguments, deny with a reason)
 plus the unchanged history.
 
+- The deferred route carries no findings: `DeferredCall` lists the call and
+  its arguments as before, and a caller that wants them runs `guard-shell`
+  itself. Nothing about the gate changes (a risky line still defers, and
+  Bypass still denies).
 - A resume runs the unanswered calls (original ids, same gates) with the
   decision on `CapabilityContext::call_decision`, which permission honours
   before modes or rules.

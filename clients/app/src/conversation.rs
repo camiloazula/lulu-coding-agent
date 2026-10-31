@@ -306,6 +306,7 @@ impl Conversation {
                 args,
                 call_id,
                 session_rule,
+                findings,
             } => {
                 // The step it gates is already shown: name it by its label,
                 // never by the tool's id.
@@ -320,6 +321,7 @@ impl Conversation {
                     session_rule.clone(),
                     &self.workspace,
                 )
+                .with_findings(findings.clone())
                 .with_call_id(call_id.clone());
                 if let Some(started) = self.transcript.started(call_id) {
                     prompt = prompt.with_label(started.label.clone());
@@ -585,6 +587,7 @@ mod tests {
             args: serde_json::json!({}),
             call_id: "c".to_string(),
             session_rule: None,
+            findings: Vec::new(),
         });
         assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));
         conversation.apply(&AgentEvent::TurnIdle);
@@ -741,6 +744,7 @@ mod tests {
             args: serde_json::json!({}),
             call_id: "c".to_string(),
             session_rule: None,
+            findings: Vec::new(),
         });
         conversation.apply(&step("c"));
         assert_eq!(

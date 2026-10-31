@@ -23,6 +23,7 @@
 use std::path::Path;
 
 use capabilities_core::ToolIdentity;
+use model::RiskFinding;
 use serde_json::Value;
 
 use crate::turn::{Transcript, Unstarted, Verb};
@@ -109,6 +110,9 @@ pub struct Prompt {
     /// The call this question gates (`ApprovalRequest::call_id`): a deny
     /// settles its step at once ([`Self::with_call_id`]).
     pub call_id: Option<String>,
+    /// What made the gate judge the call risky ([`Self::with_findings`]):
+    /// one row under the command for each ([`present::risk_row`]).
+    pub findings: Vec<RiskFinding>,
     pub preview: Preview,
     /// The focused choice's index in [`Self::choices`].
     focus: usize,
@@ -134,6 +138,7 @@ impl Prompt {
             preview,
             args,
             call_id: None,
+            findings: Vec::new(),
             focus: 0,
         }
     }
@@ -143,6 +148,19 @@ impl Prompt {
     pub fn with_call_id(mut self, call_id: String) -> Self {
         self.call_id = Some(call_id);
         self
+    }
+
+    /// The same approval, with what made the gate judge the call risky.
+    #[must_use]
+    pub fn with_findings(mut self, findings: Vec<RiskFinding>) -> Self {
+        self.findings = findings;
+        self
+    }
+
+    /// The rows under the command, one per finding ([`present::risk_row`]).
+    #[must_use]
+    pub fn risk_rows(&self) -> Vec<String> {
+        self.findings.iter().map(present::risk_row).collect()
     }
 
     /// The same approval, its call named by the label its step row shows.

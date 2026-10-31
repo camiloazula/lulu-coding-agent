@@ -1818,6 +1818,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             args: serde_json::json!({}),
             call_id: "c2".into(),
             session_rule: None,
+            findings: Vec::new(),
         },
     ];
     events
