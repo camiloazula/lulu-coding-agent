@@ -120,7 +120,7 @@ rust-version = "1.99"
 # theirs, what lulu does with a finding is capability-permission's. Pinned to
 # a commit; a guard change reaches lulu by a pull request that bumps `rev`
 # (docs/design/architecture.md, "Dependencies and licences").
-milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429" }
+milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "3d941ead819babb6d3dc288b288767fcfd1eca17" }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a
