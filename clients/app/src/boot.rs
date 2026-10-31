@@ -147,6 +147,8 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
     notices.extend(project_notices(workspace.clone(), cfg.clone(), global.clone()).await?);
+    // The user's projects the SDK skips, said once with the start's notices.
+    notices.extend(agent::project::unusable(&global));
     let mut writer = agent::config_writer::ConfigWriter::new(agent::config::user_config_path());
     writer.set_credentials(credentials);
     let saver = Arc::new(Saver::new(cfg, global, writer));

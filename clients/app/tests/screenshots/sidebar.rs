@@ -1357,7 +1357,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             .read(cx)
             .groups()
             .iter()
-            .map(lulu_app::directory::Group::name)
+            .map(|group| group.name.clone())
             .collect()
     });
     assert_eq!(names, ["coco-sidebar-repo", "lulu-sidebar-wt"]);
@@ -1437,7 +1437,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
             .read(cx)
             .groups()
             .iter()
-            .map(lulu_app::directory::Group::name)
+            .map(|group| group.name.clone())
             .collect()
     });
     assert_eq!(kept_names, ["coco-sidebar-repo", "lulu-sidebar-wt"]);
@@ -3197,7 +3197,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
                 && !front.conversation.has_turns()
                 && shell
                     .front_group()
-                    .is_some_and(|group| group.name() == "lulu-sidebar-wt")
+                    .is_some_and(|group| group.name == "lulu-sidebar-wt")
         })
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
@@ -3225,7 +3225,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
             .read(cx)
             .groups()
             .iter()
-            .position(|group| group.name() == "coco-sidebar-repo")
+            .position(|group| group.name == "coco-sidebar-repo")
             .unwrap()
     });
     let (title, body) = ask_to_archive_all(&mut cx, &rig, repository);
@@ -5195,7 +5195,7 @@ pub(crate) fn archiving_the_selection_leaves_a_session_in_use(mut cx: HeadlessAp
                 && front.read(cx).current.is_none()
                 && shell
                     .front_group()
-                    .is_some_and(|group| group.name() == "lulu-sidebar-wt")
+                    .is_some_and(|group| group.name == "lulu-sidebar-wt")
         })
     });
     // A session in use and one that is idle: the idle one goes.
@@ -5376,7 +5376,7 @@ pub(crate) fn deleting_the_selection_asks_once(mut cx: HeadlessAppContext) {
                 .is_some_and(|front| front.read(cx).current.is_none())
                 && shell
                     .front_group()
-                    .is_some_and(|group| group.name() == "lulu-sidebar-wt")
+                    .is_some_and(|group| group.name == "lulu-sidebar-wt")
         })
     });
     wait_for(&mut cx, handle, "the lists", |cx| {

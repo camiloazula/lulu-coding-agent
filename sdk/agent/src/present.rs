@@ -1406,6 +1406,19 @@ pub fn project_not_saved(why: &str) -> String {
     format!("The project is not saved: {why}.")
 }
 
+/// Said in the session in front once a project is saved: a running agent's
+/// folders were fixed when its session started, so the sources reach the
+/// sessions started after. `Saved project "lulu". Its folders apply to new
+/// sessions.` The name is the user's, so a client passes the words through
+/// its sanitiser.
+#[must_use]
+pub fn project_saved(name: &str) -> String {
+    format!(
+        "Saved project \"{}\". Its folders apply to new sessions.",
+        name.trim()
+    )
+}
+
 /// A project removal named a primary folder no project has.
 #[must_use]
 pub fn project_not_found(folder: &str) -> String {

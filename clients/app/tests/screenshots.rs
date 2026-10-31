@@ -86,6 +86,10 @@ mod sessions;
 #[path = "screenshots/closing.rs"]
 mod closing;
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots/projects.rs"]
+mod projects;
+
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
@@ -109,7 +113,8 @@ impl Settle for gpui_kit::HeadlessAppContext {
 mod macos {
     use super::{
         boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        overlays, palette_help, pinned, sessions, settings, sheets, sidebar, theme, worktrees,
+        overlays, palette_help, pinned, projects, sessions, settings, sheets, sidebar, theme,
+        worktrees,
     };
     use std::path::PathBuf;
 
@@ -376,6 +381,7 @@ mod macos {
             cards::approval_risky_card(context(), &out, dark);
             sessions::approval_board(context(), &out, dark);
             closing::ask_board(context(), &out, dark);
+            projects::dialog_board(context(), &out, dark);
             composer::model_popover(
                 context(),
                 &out,
@@ -657,6 +663,7 @@ mod macos {
         sessions::reloads_reach_every_agent(context());
         closing::closing_a_session(context());
         closing::closing_a_workspace(context());
+        projects::the_acts_reach_the_dialog(context());
         sidebar_flows();
         markdown::the_column_and_the_composer_share_a_measure(context());
         // The live turn runs once: it chooses the Lulu home, which a process

@@ -6,10 +6,6 @@ always been: lulu started in it works in it alone. A project is the user's
 record of their machine, never the repository's, and every frontend reads one
 record.
 
-This page lands with the record and the rule (#613); "What the agent gets" and
-"What each frontend does" land in tickets #614–#616 of epic #612, and the last
-of those removes this note.
-
 ## The record
 
 A project is an entry of `projects:` in the Lulu home's `config.yaml`

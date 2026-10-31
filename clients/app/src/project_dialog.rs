@@ -1,0 +1,204 @@
+//! What the Create project and Edit project dialog holds (`app.md` §9.20),
+//! without a window: a name and the folders, the first the primary, and why
+//! the last save was refused. The record and the rule are the SDK's
+//! (`agent::project`, `docs/design/projects.md`); the dialog only gathers
+//! what `agent::project::set` is handed.
+
+use std::path::{Path, PathBuf};
+
+use agent::config::ProjectConfig;
+use agent::project::{Project, ProjectError};
+use agent::Config;
+
+/// The dialog's state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Draft {
+    /// The user's config has a project with this primary: Save replaces it.
+    /// Otherwise Create adds one.
+    pub editing: bool,
+    /// The name as typed.
+    pub name: String,
+    /// The folders, the primary first.
+    pub folders: Vec<PathBuf>,
+    /// Why the last save was refused, in the SDK's words.
+    pub error: Option<String>,
+}
+
+impl Draft {
+    /// The project of `folder` as `config` has it: its record to edit, or,
+    /// for a folder no project has, a new one with the folder as its primary
+    /// and the folder's name.
+    #[must_use]
+    pub fn of(config: &Config, folder: &Path) -> Self {
+        let project = Project::find(config, folder);
+        let folders = if project.defined {
+            project.folders
+        } else {
+            vec![folder.to_path_buf()]
+        };
+        Self {
+            editing: project.defined,
+            name: project.name,
+            folders,
+            error: None,
+        }
+    }
+
+    /// The dialog's title.
+    #[must_use]
+    pub const fn title(&self) -> &'static str {
+        if self.editing {
+            "Edit project"
+        } else {
+            "Create project"
+        }
+    }
+
+    /// What the button that saves says.
+    #[must_use]
+    pub const fn confirm(&self) -> &'static str {
+        if self.editing {
+            "Save"
+        } else {
+            "Create"
+        }
+    }
+
+    /// Add `folder`, chosen with Add folder…. The first is the primary: the
+    /// dialog becomes that folder's project as `config` has it (its record,
+    /// when it has one), keeping a name already typed for a new one. A folder
+    /// already listed is not listed twice.
+    pub fn add(&mut self, config: &Config, folder: PathBuf) {
+        self.error = None;
+        if self.folders.is_empty() {
+            let typed = std::mem::take(&mut self.name);
+            *self = Self::of(config, &folder);
+            if !self.editing && !typed.trim().is_empty() {
+                self.name = typed;
+            }
+            return;
+        }
+        if !self.folders.contains(&folder) {
+            self.folders.push(folder);
+        }
+    }
+
+    /// Take the folder at `at` off the list; the primary stays.
+    pub fn remove(&mut self, at: usize) {
+        if at > 0 && at < self.folders.len() {
+            self.folders.remove(at);
+            self.error = None;
+        }
+    }
+
+    /// The record a save hands `agent::project::set`.
+    #[must_use]
+    pub fn record(&self) -> ProjectConfig {
+        ProjectConfig {
+            name: self.name.clone(),
+            folders: self.folders.clone(),
+        }
+    }
+
+    /// A save was refused: the dialog says why, in the SDK's words, with the
+    /// control characters a name or a path from a file may hold left out.
+    pub fn refused(&mut self, error: &ProjectError) {
+        self.error = Some(
+            error
+                .to_string()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect(),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defined(primary: &Path, other: &Path) -> Config {
+        Config {
+            projects: vec![ProjectConfig {
+                name: "lulu".to_string(),
+                folders: vec![primary.to_path_buf(), other.to_path_buf()],
+            }],
+            ..Config::default()
+        }
+    }
+
+    #[test]
+    fn a_folder_with_no_project_creates_one_named_after_it() {
+        let draft = Draft::of(&Config::default(), Path::new("/work/coco-mcp"));
+        assert!(!draft.editing);
+        assert_eq!(draft.name, "coco-mcp");
+        assert_eq!(draft.folders, [PathBuf::from("/work/coco-mcp")]);
+        assert_eq!(
+            (draft.title(), draft.confirm()),
+            ("Create project", "Create")
+        );
+    }
+
+    #[test]
+    fn a_projects_primary_edits_its_record() {
+        let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+        let draft = Draft::of(&defined(a, b), a);
+        assert!(draft.editing);
+        assert_eq!(draft.name, "lulu");
+        assert_eq!(draft.folders, [a.to_path_buf(), b.to_path_buf()]);
+        assert_eq!((draft.title(), draft.confirm()), ("Edit project", "Save"));
+    }
+
+    #[test]
+    fn the_first_folder_added_is_the_primary_and_the_rest_follow_it_once() {
+        let mut draft = Draft {
+            name: "mine".to_string(),
+            ..Draft::default()
+        };
+        draft.add(&Config::default(), PathBuf::from("/work/a"));
+        assert_eq!(draft.name, "mine", "a name typed is kept");
+        draft.add(&Config::default(), PathBuf::from("/work/b"));
+        draft.add(&Config::default(), PathBuf::from("/work/b"));
+        assert_eq!(
+            draft.folders,
+            [PathBuf::from("/work/a"), PathBuf::from("/work/b")]
+        );
+
+        let mut empty = Draft::default();
+        empty.add(&Config::default(), PathBuf::from("/work/c"));
+        assert_eq!(empty.name, "c", "no name typed: the folder's");
+
+        let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+        let mut found = Draft::default();
+        found.add(&defined(a, b), a.to_path_buf());
+        assert!(found.editing, "a primary with a record edits it");
+        assert_eq!(found.folders.len(), 2);
+    }
+
+    #[test]
+    fn the_primary_cannot_be_removed_and_the_others_can() {
+        let mut draft = Draft::of(&Config::default(), Path::new("/work/a"));
+        draft.add(&Config::default(), PathBuf::from("/work/b"));
+        draft.remove(0);
+        draft.remove(5);
+        assert_eq!(draft.folders.len(), 2);
+        draft.remove(1);
+        assert_eq!(draft.folders, [PathBuf::from("/work/a")]);
+    }
+
+    #[test]
+    fn a_refusal_is_said_in_the_sdks_words_and_a_change_clears_it() {
+        let mut draft = Draft::of(&Config::default(), Path::new("/work/a"));
+        draft.name = "  ".to_string();
+        let mut config = Config::default();
+        let refused = agent::project::set(&mut config, draft.record()).unwrap_err();
+        draft.refused(&refused);
+        assert_eq!(
+            draft.error.as_deref(),
+            Some("The project is not saved: it has no name.")
+        );
+        assert!(config.projects.is_empty());
+        draft.add(&Config::default(), PathBuf::from("/work/b"));
+        assert_eq!(draft.error, None);
+    }
+}

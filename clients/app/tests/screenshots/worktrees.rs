@@ -109,7 +109,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             .read(cx)
             .groups()
             .iter()
-            .map(lulu_app::directory::Group::name)
+            .map(|group| group.name.clone())
             .collect()
     });
     assert_eq!(names, ["lulu-coding-agent", "coco-mcp-inspector"]);

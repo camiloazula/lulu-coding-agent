@@ -385,9 +385,17 @@ by default.
   right (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then **NEEDS YOU**, then **PINNED**, then each open workspace as a group, a folder icon, its name and branch
   and a new-session button, its sessions under it (or, in the By time view
-  below, every workspace's sessions under the day groups). A header's branch gives way, under
+  below, every workspace's sessions under the day groups). A workspace is a
+  **project** ([projects.md](projects.md)): its name is the project's, from
+  the user's `projects:` (`agent::project::Project::find` on its folder), and
+  the folder's own for a folder no project has, so with no `projects:` entry
+  nothing changes. The rail, Needs you, Pinned and By time name it the same
+  way; the strip keeps the folder and the branch is the primary's. The name is
+  read when the workspace is added and each time the lists are read, so a
+  saved project renames it. A header's branch gives way, under
   the pointer or with the keyboard on it, to `…` in the same place (nothing is
-  drawn over anything): its menu is New session, Reveal folder and, after a
+  drawn over anything): its menu is New session, Reveal folder, Edit
+  project… (§9.20) and, after a
   separator, Archive all done and Close workspace (it asks when a turn runs or a question waits, §13;
   the bare `×` it replaces is gone), on `…` and on a right click, and `⇥` `↑` `↓`
   reach a header as a row, `⌘.` (the context-menu key, `⇧F10`) opening its menu.
@@ -406,8 +414,8 @@ by default.
   notification, Needs you's row) always has its row in sight: if the list's fold hides
   it, the fold opens, and if its workspace is collapsed, that opens
   (`Shell::switch_to`, as Rename opens them), and the person folds or collapses
-  them again if they like. At the bottom: Open workspace…, Settings, Skills,
-  Help.
+  them again if they like. At the bottom: Open workspace…, Create project
+  (§9.20), Settings, Skills, Help.
   - **Every workspace collapses** (#549). (The word is the workspace's: the
     list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
     header.) A header begins with a folder icon (14 px,
@@ -926,6 +934,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
 | 9.19 | Context inspector | The meter's popover, 460 px, centred in the window: a stacked bar of what the next request carries (system prompt and tools, workspace and skills, the conversation, the reply room kept free), each with its tokens; what compacting now would fold and free, and when autocompaction fires; Compact now (primary), Engine and limits… | the popover shell of §9.12, and a `Button` for Compact now |
+| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). Titled `Create project` (from the sidebar's foot, the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the workspace in front, when the record exists). A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one). Cancel, and Create or Save (primary). A save goes through `agent::project::set` on the user's own config and the saver's config writer, as a provider is saved; a refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`), and nothing is written. After a save the workspace is named again, a primary not in the sidebar is opened as a workspace, and the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
 
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
@@ -1302,6 +1311,14 @@ card, and how they differ from the first design:
 tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
 the menu bar read it; the app advertises what the TUI advertises.
 
+Two of the window's own acts have no command and no key: **Create project**
+(`Act::CreateProject`: the sidebar's foot, the File menu under Open
+workspace, the palette's `Sessions › Create project`) and **Edit project**
+(`Act::EditProject`: the palette's `Sessions › Edit project`, for the
+workspace in front; a header's Edit project… asks for its own). Both open
+the dialog of §9.20; there is no `/project` (the terminal edits the record in
+`config.yaml`, [projects.md](projects.md)).
+
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
 `/browser`, `/websearch`, `/logger` and `/telemetry` open the **Settings
@@ -1520,6 +1537,7 @@ Thirty-two boards, sixty-four references (each board is `app-<name>-dark.png` an
 | Approval, risky | `app-approval-risky-dark.png`, `app-approval-risky-light.png` | 1100 × 900 | The question card on a command the gate judged risky: a `warn` row under the command for each finding, `<reason> · <target>`, and two choices, Allow once and Deny, since no rule covers it (§9.11) |
 | Approval, two workspaces | `app-approval-sessions-dark.png`, `app-approval-sessions-light.png` | 1440 × 900 | The sidebar marking this session and another workspace's as waiting, both in Needs you and in their workspaces, and that session's question as a notification with Allow once / Deny / Open session |
 | Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card centred in the window on its scrim asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
+| Project dialog | `app-project-dialog-dark.png`, `app-project-dialog-light.png` | 1440 × 900 | Edit project over two workspaces, the first named `LULU` by its project in the sidebar: the name `lulu`, the folders `~/Development/lulu-coding-agent` marked `primary` and `~/Development/milo-local-guards` with its remove `×`, Add folder…, Cancel and Save (§7, §9.20) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model chosen to open: the popover centred in the window over its scrim, with providers as groups, the model in use, a provider whose key is not used linking to Settings, the engine facts on its detail line |
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | `/effort` on a cloud model: a popover of a fixed set, so no filter row (§9.12), the title row with `⌘S`, the thinking and effort groups with their locked rows, the note on its detail line, the list's own 8 px of padding under the title rule |
 | Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% opened: the inspector centred in the window over its scrim, the stacked bar and its legend, what compacting would free, Compact now |
@@ -1533,7 +1551,7 @@ Thirty-two boards, sixty-four references (each board is `app-<name>-dark.png` an
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred in the window shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): NEEDS YOU with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time; the git icon at the right end of every row whose folder is a repository, `warn` in the first workspace's (three files changed), `ahead` in the second's (two commits ahead), `hint` in a clean worktree and `ahead` in one with commits of its own (each with its branch in its tooltip), while the sessions that wait or ended show their state's icon in its place; the running session's title with the light on three of its letters; a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
-| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Archive all done, Close workspace) (§7) |
+| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Edit project…, Archive all done, Close workspace) (§7) |
 | Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
 | Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): PINNED with its pin icon under NEEDS YOU, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its workspace's fold, then the session in front, with the `accent` bar), each naming its workspace in `hint` before its slot (the waiting one's state icon, the others' git icon); the three gone from their workspaces' lists (the first workspace's fold says `▸ 36 more`, the second lists its one other session); the pointer on a pinned row, its `…` in the slot's place and its menu open (Rename, Unpin, Reveal folder, Copy session id, Archive, Delete…) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |

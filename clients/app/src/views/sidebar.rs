@@ -630,7 +630,7 @@ fn header(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let path = group.path.clone();
-    let name = group.name();
+    let name = group.name.clone();
     let label: SharedString = format!("New session in {name}").into();
     let more_label: SharedString = format!("More for {name}").into();
     let (raised, muted, text) = (t.raised, t.muted, t.text);
@@ -1885,7 +1885,7 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
 
 /// A workspace in the rail: its initial.
 fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl IntoElement {
-    let name = group.name();
+    let name = group.name.clone();
     let initial: SharedString = name
         .chars()
         .next()
@@ -1986,12 +1986,13 @@ fn rail_session(
         )
 }
 
-/// The foot of the sidebar (§7): Open workspace…, Settings, Skills, Help,
-/// each with its key where it has one. A click asks for what the key and
-/// the menu bar ask for.
+/// The foot of the sidebar (§7): Open workspace…, Create project, Settings,
+/// Skills, Help, each with its key where it has one. A click asks for what
+/// the key and the menu bar ask for.
 fn nav(t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let items = [
         (Act::OpenWorkspace.name(), Act::OpenWorkspace),
+        (Act::CreateProject.name(), Act::CreateProject),
         ("Settings".to_string(), Act::Command(Builtin::Settings)),
         ("Skills".to_string(), Act::Command(Builtin::Skills)),
         ("Help".to_string(), Act::Command(Builtin::Keys)),

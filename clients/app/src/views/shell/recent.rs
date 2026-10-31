@@ -156,7 +156,7 @@ impl Shell {
                 );
                 Some(Chosen {
                     title: self.title_of_slot(at, cx),
-                    workspace: self.groups[slot.group].name(),
+                    workspace: self.groups[slot.group].name.clone(),
                     state: ws.state(),
                     git: self.git.get(folder).cloned(),
                 })

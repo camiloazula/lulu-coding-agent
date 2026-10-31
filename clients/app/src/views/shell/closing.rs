@@ -293,7 +293,7 @@ impl Shell {
             return;
         };
         let key = found.key.clone();
-        let name = found.name();
+        let name = found.name.clone();
         let here: Vec<State> = self
             .open
             .iter()

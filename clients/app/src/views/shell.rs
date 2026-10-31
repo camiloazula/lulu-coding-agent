@@ -21,6 +21,7 @@ mod arranging;
 mod closing;
 mod git;
 mod pinning;
+mod project;
 mod recent;
 mod rows;
 mod search;
@@ -251,6 +252,9 @@ pub struct Shell {
     asking: Option<closing::Ask>,
     /// The listener for the ask's keys, up while the ask is.
     asking_keys: Option<Subscription>,
+    /// The Create project or Edit project dialog, while it is up (see
+    /// [`project`]).
+    project: Option<project::Dialog>,
     /// Where each folder the sidebar lists stands with git, as last read (see
     /// [`git`]); a folder with no entry is unread or not a repository.
     git: directory::GitMap,
@@ -361,13 +365,14 @@ impl Shell {
             });
         });
         subscriptions.shrink_to_fit();
+        let global = global_of(env.as_ref());
         let groups = kept
             .workspaces
             .iter()
             .filter(|path| path.is_dir())
             .cloned()
             .map(|path| {
-                let mut group = Group::new(path);
+                let mut group = Group::new(path, &global);
                 // As `workspaces` is kept, so is which of them were collapsed.
                 group.collapsed = kept.collapsed.contains(&group.path);
                 group
@@ -416,6 +421,7 @@ impl Shell {
             abandoning: Vec::new(),
             asking: None,
             asking_keys: None,
+            project: None,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
             kept,
             search: Search {
@@ -668,19 +674,23 @@ impl Shell {
     /// section under it, then each workspace's list with the fold as it stands.
     pub(super) fn sidebar(&self, cx: &App) -> Sidebar {
         let all = self.all_entries(cx);
-        let names: Vec<String> = self.groups.iter().map(Group::name).collect();
+        let names: Vec<&str> = self
+            .groups
+            .iter()
+            .map(|group| group.name.as_str())
+            .collect();
         let needs = directory::needs_you(
             all.iter()
-                .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
+                .map(|(at, entries)| (*at, names[*at], entries.as_slice())),
         );
         let pinned = directory::pinned(
             all.iter()
-                .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
+                .map(|(at, entries)| (*at, names[*at], entries.as_slice())),
         );
         let days = if self.time_shown() {
             directory::by_time(
                 all.iter()
-                    .map(|(at, entries)| (*at, names[*at].as_str(), entries.as_slice())),
+                    .map(|(at, entries)| (*at, names[*at], entries.as_slice())),
                 &self.unfolded_days,
                 self.clock.now_utc(),
                 self.clock.zone(),
@@ -702,12 +712,16 @@ impl Shell {
 
     /// The Archived view: the open workspaces' archived sessions by time.
     pub(super) fn archived_view(&self) -> Vec<(sessions::Age, Vec<directory::ArchivedRow>)> {
-        let names: Vec<String> = self.groups.iter().map(Group::name).collect();
+        let names: Vec<&str> = self
+            .groups
+            .iter()
+            .map(|group| group.name.as_str())
+            .collect();
         directory::archived(
             self.groups
                 .iter()
                 .enumerate()
-                .map(|(at, group)| (at, names[at].as_str(), group.archived.as_slice())),
+                .map(|(at, group)| (at, names[at], group.archived.as_slice())),
         )
     }
 
@@ -841,7 +855,8 @@ impl Shell {
     /// path, once: this is for a folder just chosen or met, never for drawing.
     fn group_index(&mut self, path: &Path) -> usize {
         directory::position(&self.groups, path).unwrap_or_else(|| {
-            self.groups.push(Group::new(path.to_path_buf()));
+            let global = global_of(self.env.as_ref());
+            self.groups.push(Group::new(path.to_path_buf(), &global));
             self.groups.len() - 1
         })
     }
@@ -1386,6 +1401,10 @@ impl Shell {
             },
             Act::NewWorktreeSession => self.new_worktree_session_here(window, cx),
             Act::OpenWorkspace => self.choose_workspace(window, cx),
+            Act::CreateProject => self.create_project(window, cx),
+            Act::EditProject => self.edit_front_project(window, cx),
+            // The project dialog is the top of the window while it is up.
+            Act::CloseTop if self.project.is_some() => self.close_project_dialog(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
             // A close that asked is answered by the key that asked again; the
@@ -1465,6 +1484,7 @@ impl Shell {
     /// Archived view is shown (the only thing that draws them): they cost a
     /// read of the store of their own.
     pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
+        self.name_groups();
         self.read_lists(false, cx);
         if self.view == directory::View::Archived {
             self.read_lists(true, cx);
@@ -1827,6 +1847,12 @@ fn fail_in(ws: &WeakEntity<Workspace>, why: String, cx: &mut gpui_kit::AsyncApp)
     let _ = ws.update(cx, |ws, cx| ws.notice(why, cx));
 }
 
+/// The user's own config, whose projects name the workspaces: none in a
+/// window of scripted sessions, whose workspaces are named by their folders.
+fn global_of(env: Option<&Env>) -> agent::Config {
+    env.map_or_else(agent::Config::default, |env| env.saver.global())
+}
+
 /// What the window says when every workspace has been closed.
 fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
     gpui_kit::component::v_flex()
@@ -1951,6 +1977,7 @@ impl Render for Shell {
                     )
                     .children(toast::render(self, cx))
                     .children(closing::render(self, window, cx))
+                    .children(project::render(self, window, cx))
                     .children(menu_layer(self, cx)),
             )
             .children(sheet)

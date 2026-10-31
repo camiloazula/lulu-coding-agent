@@ -7,8 +7,10 @@
 //! memory instance, so ids, transcripts and paths have the one owner they
 //! always had, and the app adds nothing to what is saved. What an agent does
 //! not share is the workspace: each gets an io capability rooted in the folder
-//! of its session, which is how `capability-io` says where a workspace is (the
-//! process's working directory is the first workspace's only by default).
+//! of its session, then the other folders of its project when the folder is a
+//! defined project's primary ([`Fleet::sources`], `docs/design/projects.md`),
+//! which is how `capability-io` says where a workspace is (the process's
+//! working directory is the first workspace's only by default).
 //!
 //! What an agent does not share, besides the workspace, is what the
 //! capabilities keep per process but mean per folder or per session:
@@ -242,11 +244,20 @@ impl Fleet {
         }
     }
 
+    /// The folders an agent started in `workspace` works in
+    /// (`docs/design/projects.md`): `workspace` first, then the other folders
+    /// of its project, found in the user's own file by its primary
+    /// (`agent::project`). A folder no project names is itself alone.
+    #[must_use]
+    pub fn sources(&self, workspace: &std::path::Path) -> Vec<PathBuf> {
+        agent::project::Project::find(&self.saver.global(), workspace).sources(workspace)
+    }
+
     /// Build an agent that works in `workspace` and start it. Call on the
     /// bridge's runtime: the agent spawns its loop there. The bundle is built
     /// on a thread of its own (it reads files and starts processes).
     pub async fn start(&self, workspace: PathBuf) -> anyhow::Result<Started> {
-        let io = lulu_sdk::capabilities::io::LocalIo::with_workspace(vec![workspace.clone()])
+        let io = lulu_sdk::capabilities::io::LocalIo::with_workspace(self.sources(&workspace))
             .map_err(|error| anyhow::anyhow!("{}: {error}", workspace.display()))?;
         let key = crate::directory::resolve(&workspace);
         // Counted until this ends, so closing the workspace meanwhile does not
@@ -514,6 +525,55 @@ mod tests {
         let second = fleet.mcp_for(&key_b);
         assert!(!Arc::ptr_eq(&first, &second), "another folder has its own");
         assert!(Arc::ptr_eq(&second, &fleet.mcp_for(&key_b)));
+    }
+
+    /// An agent in a defined project's primary gets every folder of the
+    /// project, its own first; an agent anywhere else gets its folder alone,
+    /// as before projects.
+    #[test]
+    fn an_agent_in_a_projects_primary_works_in_every_source() {
+        let here = tempfile::tempdir().unwrap();
+        let (a, b, c) = (
+            here.path().join("a"),
+            here.path().join("b"),
+            here.path().join("c"),
+        );
+        for folder in [&a, &b, &c] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let storage = StorageDirs::at(dir.path());
+        let global = Config {
+            projects: vec![agent::config::ProjectConfig {
+                name: "lulu".to_string(),
+                folders: vec![a.clone(), b.clone()],
+            }],
+            ..Config::default()
+        };
+        let saver = Arc::new(Saver::new(
+            global.clone(),
+            global,
+            agent::config_writer::ConfigWriter::new(dir.path().join("config.yaml")),
+        ));
+        let fleet = Fleet::new(
+            Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
+            capability_mcp::register(),
+            capability_browser::register(),
+            saver,
+            storage,
+            &a,
+        );
+        assert_eq!(fleet.sources(&a), [a.clone(), b.clone()]);
+        assert_eq!(
+            fleet.sources(&c),
+            std::slice::from_ref(&c),
+            "no project: the folder alone"
+        );
+        assert_eq!(
+            fleet.sources(&b),
+            [b],
+            "a source finds no project: only the primary does"
+        );
     }
 
     /// The first folder's project config is the merged one; a folder whose

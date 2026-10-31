@@ -283,6 +283,23 @@ impl Saver {
         (**runtime).clone()
     }
 
+    /// Add `project` to the user's projects, or replace the one with its
+    /// primary (`agent::project::set`), and hand the file to the writer. A
+    /// refusal changes nothing and writes nothing. The file is written by
+    /// [`Self::flush`], as every other change is.
+    pub fn save_project(
+        &self,
+        project: &agent::config::ProjectConfig,
+    ) -> Result<(), agent::project::ProjectError> {
+        // Asked first on a copy: a refusal must leave both documents as they
+        // were, and `change` runs its edit on each.
+        agent::project::set(&mut self.global(), project.clone())?;
+        self.change(|cfg| {
+            let _ = agent::project::set(cfg, project.clone());
+        });
+        Ok(())
+    }
+
     /// Run `f` with both documents and the writer: what the SDK's provider
     /// operations take (`agent::provider_ops`). The documents are the ones every
     /// other save builds on, so what `f` changes is saved with the next flush.
@@ -353,6 +370,32 @@ mod tests {
         saver.flush().unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(written.contains("nemotron"), "{written}");
+    }
+
+    #[test]
+    fn a_project_is_saved_to_the_file_and_a_refused_one_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        let saver = saver(&path);
+        let refused = saver.save_project(&agent::config::ProjectConfig {
+            name: "  ".to_string(),
+            folders: vec![dir.path().to_path_buf()],
+        });
+        assert_eq!(refused, Err(agent::project::ProjectError::NoName));
+        assert!(saver.global().projects.is_empty(), "nothing changed");
+        let project = agent::config::ProjectConfig {
+            name: "lulu".to_string(),
+            folders: vec![dir.path().to_path_buf()],
+        };
+        saver.save_project(&project).unwrap();
+        assert_eq!(saver.global().projects, std::slice::from_ref(&project));
+        assert_eq!(saver.config().projects, [project]);
+        saver.flush().unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("projects:") && written.contains("lulu"),
+            "{written}"
+        );
     }
 
     #[test]
