@@ -821,3 +821,7 @@ badge and its notifications are written against the Metal path.
   listed, and a file there is mentioned by typing its absolute path. *From:*
   #613 ([projects.md](design/projects.md)). *Done when:* the picker lists every
   source, each row saying which one it is in.
+- **A save takes `projects` whole; two processes editing it at once lose the
+  earlier write** (`save_config_to_path`, "Not guaranteed"): the list has no
+  three-way merge as the providers have. *From:* #613. *Done when:* a save
+  merges the list by primary against what it read.

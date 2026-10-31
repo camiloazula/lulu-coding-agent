@@ -154,6 +154,8 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   kept and said once at start, and one that switches off fewer is ignored);
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).
+- Which folders the agent may write: `projects` (a project's folders widen the
+  workspace a session works in, so a repository cannot add one).
 - What lulu may do: the `sanitizer`'s `enabled` and `capabilities_active`;
   every other capability setting, one this version does not know included, such
   as `browser.chrome` (the program launched as Chrome), `mcp.servers`,

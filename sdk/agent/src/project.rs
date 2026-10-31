@@ -37,30 +37,33 @@ pub struct Project {
 }
 
 impl Project {
-    /// The project of `folder`: the usable entry of `config` whose primary is
-    /// `folder`, or whose primary owns the worktree `folder` is
-    /// (`<primary>/.lulu/worktrees/<name>`, the worktree's own folder);
-    /// else the implicit project of `folder`. An entry [`unusable`] names is
-    /// never found.
+    /// The project of `folder`, an absolute path: the usable entry of
+    /// `config` whose primary is `folder`, or whose primary owns the worktree
+    /// `folder` is (`<primary>/.lulu/worktrees/<name>`, the worktree's own
+    /// folder), a worktree of a worktree included, up to the primary it was
+    /// first made from; else the implicit project of `folder`. An entry
+    /// [`unusable`] names is never found, and a relative `folder` finds none
+    /// (it would be compared through the process's working directory).
     #[must_use]
     pub fn find(config: &Config, folder: &Path) -> Self {
-        let owner = worktree_owner(folder);
-        usable(config)
-            .find(|entry| {
-                let primary = &entry.folders[0];
-                same_folder(primary, folder)
-                    || owner
-                        .as_deref()
-                        .is_some_and(|owner| same_folder(owner, primary))
-            })
-            .map_or_else(
-                || Self::implicit(folder),
-                |entry| Self {
+        if !folder.is_absolute() {
+            return Self::implicit(folder);
+        }
+        let entries: Vec<&ProjectConfig> = usable(config).collect();
+        let candidates = std::iter::once(folder.to_path_buf()).chain(worktree_owners(folder));
+        for candidate in candidates {
+            if let Some(entry) = entries
+                .iter()
+                .find(|entry| same_folder(&entry.folders[0], &candidate))
+            {
+                return Self {
                     name: entry.name.trim().to_string(),
                     folders: entry.folders.clone(),
                     defined: true,
-                },
-            )
+                };
+            }
+        }
+        Self::implicit(folder)
     }
 
     /// The implicit project of `folder`: named after it (the whole path when
@@ -80,16 +83,21 @@ impl Project {
     /// The folders a session that runs in `cwd` works in, for the io
     /// capability: `cwd` first (relative paths and the shell start there),
     /// then every other folder of the project, in order. In a worktree of
-    /// the primary the worktree stands in for it, and the primary is left
-    /// out; the other sources are not branched. No folder comes twice.
+    /// the primary (or a worktree of one of its worktrees) the worktree
+    /// stands in for it, and the primary is left out wherever the list has
+    /// it: a write there would reach the checkout the worktree keeps apart.
+    /// The other sources are not branched. No folder comes twice.
     #[must_use]
     pub fn sources(&self, cwd: &Path) -> Vec<PathBuf> {
-        let in_worktree = self.folders.first().is_some_and(|primary| {
-            worktree_owner(cwd).is_some_and(|owner| same_folder(&owner, primary))
-        });
-        let others = self.folders.iter().skip(usize::from(in_worktree));
+        let primary = self.folders.first();
+        let in_worktree = primary
+            .is_some_and(|primary| worktree_owners(cwd).any(|owner| same_folder(&owner, primary)));
         let mut sources = vec![cwd.to_path_buf()];
-        for folder in others {
+        for folder in &self.folders {
+            let is_primary = primary.is_some_and(|primary| same_folder(primary, folder));
+            if in_worktree && is_primary {
+                continue;
+            }
             if !sources.iter().any(|known| same_folder(known, folder)) {
                 sources.push(folder.clone());
             }
@@ -98,9 +106,16 @@ impl Project {
     }
 }
 
-/// The workspace `folder` is a worktree of, when it is one: its own folder
-/// under `.lulu/worktrees`, not a folder inside it (a project is found by its
-/// primary exactly, and a worktree stands in for the primary).
+/// The workspaces `folder` is a worktree of, nearest first: the one it was
+/// made from, then, when that is a worktree too, the one that was made from,
+/// up to a folder that is no worktree. Each step is a worktree's own folder
+/// under `.lulu/worktrees`, never a folder inside one (a project is found by
+/// its primary exactly, and a worktree stands in for the primary).
+fn worktree_owners(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    std::iter::successors(worktree_owner(folder), |owner| worktree_owner(owner))
+}
+
+/// The workspace `folder` is a worktree of, when it is one's own folder.
 fn worktree_owner(folder: &Path) -> Option<PathBuf> {
     let (owner, name) = worktree::of_cwd(folder)?;
     same_folder(&worktree::folder_of(&owner, &name), folder).then_some(owner)
@@ -232,11 +247,14 @@ impl std::fmt::Display for ProjectError {
 impl std::error::Error for ProjectError {}
 
 /// Add `project` to the user's projects, or replace the entry that has its
-/// primary folder (the first such, in its place). Refused, with nothing
-/// changed, when it has no name, no folders, or a folder that is not an
-/// absolute path to a folder on this machine; its name is kept trimmed. A
-/// primary that another project lists as a source is allowed: only the
-/// primary finds a project.
+/// primary folder: the first such, in its place, and every later entry with
+/// the same primary goes (it was skipped, and would be said so at every
+/// start). Refused, with nothing changed, when it has no name, no folders, or
+/// a folder that is not an absolute path to a folder on this machine; its
+/// name is kept trimmed. A primary that another project lists as a source is
+/// allowed: only the primary finds a project. An entry whose primary is not
+/// absolute is never matched (it would be compared through the process's
+/// working directory).
 pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectError> {
     if let Some(problem) = shape_problem(&project) {
         return Err(problem);
@@ -248,34 +266,45 @@ pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectErr
         name: project.name.trim().to_string(),
         folders: project.folders,
     };
-    let primary = &project.folders[0];
-    match config.projects.iter_mut().find(|entry| {
-        entry
-            .folders
-            .first()
-            .is_some_and(|its| same_folder(its, primary))
-    }) {
-        Some(entry) => *entry = project,
-        None => config.projects.push(project),
+    let primary = project.folders[0].clone();
+    let mut project = Some(project);
+    config.projects = std::mem::take(&mut config.projects)
+        .into_iter()
+        .filter_map(|entry| {
+            if !has_primary(&entry, &primary) {
+                return Some(entry);
+            }
+            // The first entry with the primary takes the new one; the rest go.
+            project.take()
+        })
+        .collect();
+    if let Some(project) = project {
+        config.projects.push(project);
     }
     Ok(())
 }
 
 /// Remove the project whose primary folder is `primary` (every entry with it:
 /// a later one would otherwise become the folder's project). Refused when no
-/// entry has it.
+/// entry has it; a relative `primary` matches none.
 pub fn remove(config: &mut Config, primary: &Path) -> Result<(), ProjectError> {
     let before = config.projects.len();
-    config.projects.retain(|entry| {
-        !entry
-            .folders
-            .first()
-            .is_some_and(|its| same_folder(its, primary))
-    });
+    if primary.is_absolute() {
+        config.projects.retain(|entry| !has_primary(entry, primary));
+    }
     if config.projects.len() == before {
         return Err(ProjectError::NotFound(primary.to_path_buf()));
     }
     Ok(())
+}
+
+/// Whether `entry`'s primary is `primary`: only an absolute primary can be,
+/// so a relative one in the file never matches through the working directory.
+fn has_primary(entry: &ProjectConfig, primary: &Path) -> bool {
+    entry
+        .folders
+        .first()
+        .is_some_and(|its| its.is_absolute() && same_folder(its, primary))
 }
 
 #[cfg(test)]

@@ -295,3 +295,132 @@ fn remove_takes_the_project_of_a_primary_away() {
     }
     assert_eq!(cfg.projects, [entry("lib", &[&lib, &docs])]);
 }
+
+/// A half-written entry (no `folders`, no `name`, `folders:` with nothing
+/// after it) is read as empty and skipped with its notice: the rest of the
+/// file, its providers and model, still loads.
+#[test]
+fn a_half_written_entry_is_skipped_and_the_file_still_loads() {
+    let dirs = Folders::new();
+    let app = dirs.at("app");
+    let file = dirs.0.path().join("config.yaml");
+    std::fs::write(
+        &file,
+        format!(
+            "model:\n  provider: local\n  id: m\nproviders:\n  local:\n    protocol: openai-compatible\n    base_url: http://localhost:1234/v1\nprojects:\n  - name: lulu\n  - folders:\n      - {}\n  - name: nulled\n    folders:\n  - name: app\n    folders: [{}]\n",
+            app.display(),
+            app.display()
+        ),
+    )
+    .unwrap();
+
+    let cfg = config::load_config_files(&file, None).unwrap();
+    assert_eq!(cfg.provider_names().len(), 1);
+    assert!(cfg.model.is_some());
+    assert_eq!(cfg.projects.len(), 4);
+    assert_eq!(
+        unusable(&cfg),
+        [
+            "Project \"lulu\" in your config is skipped: it has no folders.",
+            "Project number 2 in your config is skipped: it has no name.",
+            "Project \"nulled\" in your config is skipped: it has no folders.",
+        ]
+    );
+    assert_eq!(Project::find(&cfg, &app).name, "app");
+}
+
+#[test]
+fn an_empty_folder_is_said_as_such() {
+    let cfg = config(vec![entry("blank", &[Path::new("")])]);
+    assert_eq!(
+        unusable(&cfg),
+        ["Project \"blank\" in your config is skipped: it lists an empty folder."]
+    );
+}
+
+/// The primary listed again further down is not a source in a worktree of
+/// it: a write there would reach the checkout the worktree keeps apart.
+#[test]
+fn in_a_worktree_the_primary_is_left_out_wherever_it_is_listed() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
+    let again = app.canonicalize().unwrap();
+    let cfg = config(vec![entry("app", &[&app, &lib, &again, &app])]);
+
+    let project = Project::find(&cfg, &tree);
+    assert_eq!(project.sources(&tree), [tree, lib.clone()]);
+    assert_eq!(project.sources(&app), [app, lib]);
+}
+
+/// A worktree made from a worktree session belongs to the primary the first
+/// was made from: it finds that project, and the primary is not a source.
+#[test]
+fn a_worktree_of_a_worktree_finds_the_primarys_project() {
+    let dirs = Folders::new();
+    let (app, lib) = (dirs.at("app"), dirs.at("lib"));
+    let inner = dirs.at("app/.lulu/worktrees/3fa2c1d0/.lulu/worktrees/9b0e44aa");
+    let cfg = config(vec![entry("app", &[&app, &lib])]);
+
+    let project = Project::find(&cfg, &inner);
+    assert!(project.defined);
+    assert_eq!(project.name, "app");
+    assert_eq!(project.sources(&inner), [inner.clone(), lib]);
+    // A folder inside it is still nothing.
+    let below = dirs.at("app/.lulu/worktrees/3fa2c1d0/.lulu/worktrees/9b0e44aa/src");
+    assert!(!Project::find(&cfg, &below).defined);
+}
+
+/// An entry whose primary is relative is never matched through the process's
+/// working directory, and a relative folder finds no project.
+#[test]
+fn a_relative_primary_never_matches_through_the_working_directory() {
+    // The tests run in the crate's folder, which has `src`.
+    let relative = Path::new("src");
+    let absolute = std::env::current_dir().unwrap().join("src");
+    assert!(same_folder(relative, &absolute), "the premise of this test");
+    let mut cfg = config(vec![entry("relative", &[relative])]);
+
+    assert!(!Project::find(&cfg, &absolute).defined);
+    assert_eq!(
+        remove(&mut cfg, &absolute),
+        Err(ProjectError::NotFound(absolute.clone()))
+    );
+    set(&mut cfg, entry("src", &[&absolute])).unwrap();
+    assert_eq!(
+        cfg.projects,
+        [entry("relative", &[relative]), entry("src", &[&absolute])],
+        "added, not put in the relative entry's place"
+    );
+
+    let cfg = config(vec![entry("src", &[&absolute])]);
+    assert!(!Project::find(&cfg, relative).defined);
+    let mut cfg = cfg;
+    assert_eq!(
+        remove(&mut cfg, relative),
+        Err(ProjectError::NotFound(relative.to_path_buf()))
+    );
+    assert_eq!(cfg.projects.len(), 1);
+}
+
+/// Defining a project again takes the later duplicates of its primary away,
+/// so none is said to be skipped at every start.
+#[test]
+fn set_drops_the_later_entries_with_the_same_primary() {
+    let dirs = Folders::new();
+    let (app, lib, docs) = (dirs.at("app"), dirs.at("lib"), dirs.at("docs"));
+    let mut cfg = config(vec![
+        entry("app", &[&app]),
+        entry("docs", &[&docs]),
+        entry("again", &[&app.join("."), &lib]),
+        entry("", &[&app]),
+    ]);
+    assert_eq!(unusable(&cfg).len(), 2);
+
+    set(&mut cfg, entry("app", &[&app, &lib])).unwrap();
+    assert_eq!(
+        cfg.projects,
+        [entry("app", &[&app, &lib]), entry("docs", &[&docs])]
+    );
+    assert!(unusable(&cfg).is_empty());
+}

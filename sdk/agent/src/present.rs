@@ -1357,27 +1357,34 @@ pub fn project_entry(name: &str, position: usize) -> String {
     }
 }
 
-/// Why a project cannot be used, as the clause after the colon of
-/// [`project_skipped`] and [`project_not_saved`]: one set of words for the
-/// entry skipped at start and the one the app's dialog refuses to save.
+/// Why a project cannot be used: its name is empty. This and the clauses below
+/// are what follows the colon of [`project_skipped`] and [`project_not_saved`],
+/// one set of words for the entry skipped at start and the one the app's
+/// dialog refuses to save.
 pub const PROJECT_NO_NAME: &str = "it has no name";
 
-/// [`PROJECT_NO_NAME`]'s kind: the project lists no folder.
+/// Why a project cannot be used: it lists no folder.
 pub const PROJECT_NO_FOLDERS: &str = "it has no folders";
 
-/// [`PROJECT_NO_NAME`]'s kind: a folder is written relative to nothing.
+/// Why a project cannot be used: a folder is not an absolute path (an empty
+/// one is said as such, not as a blank).
 #[must_use]
 pub fn project_relative_folder(folder: &str) -> String {
-    format!("{folder} is not an absolute path")
+    if folder.is_empty() {
+        "it lists an empty folder".to_string()
+    } else {
+        format!("{folder} is not an absolute path")
+    }
 }
 
-/// [`PROJECT_NO_NAME`]'s kind: a folder is not one (a file, or not there).
+/// Why a project cannot be saved: a folder is not a folder on this machine (a
+/// file, or not there).
 #[must_use]
 pub fn project_not_a_folder(folder: &str) -> String {
     format!("{folder} is not a folder")
 }
 
-/// [`PROJECT_NO_NAME`]'s kind: an earlier project (`entry`, as
+/// Why a project cannot be used: an earlier project (`entry`, as
 /// [`project_entry`] names it) has the same primary folder, and one folder
 /// finds one project.
 #[must_use]
