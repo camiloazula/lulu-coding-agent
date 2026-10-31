@@ -194,6 +194,33 @@ fn a_shared_instance_is_the_one_every_factory_hands_out() {
     }
 }
 
+/// A frontend that builds the io capability on a project's sources hands it
+/// in, and it wins over the entry's own `LocalIo::new()` (the process's
+/// folder): every build gets its folders.
+#[cfg(feature = "io")]
+#[test]
+fn a_shared_io_wins_over_the_entrys_own() {
+    use std::sync::Arc;
+
+    let folders = vec![
+        std::path::PathBuf::from("/work/primary"),
+        std::path::PathBuf::from("/work/source"),
+    ];
+    let io: Arc<dyn Capability> = Arc::new(
+        crate::capabilities::io::LocalIo::with_workspace(folders.clone()).expect("two folders"),
+    );
+    let registry = crate::capabilities::registry([Arc::clone(&io)]);
+    let config = Config::default();
+    for _ in 0..2 {
+        let handed = agent::capabilities_core::instantiate_all(&config, &registry)
+            .into_iter()
+            .find(|capability| capability.name() == "io-local")
+            .expect("io is registered");
+        assert!(Arc::ptr_eq(&handed, &io));
+        assert_eq!(handed.workspace_dirs(), Some(folders.clone()));
+    }
+}
+
 /// What the test tool takes.
 #[derive(serde::Deserialize, ToolArgs)]
 struct Echo {

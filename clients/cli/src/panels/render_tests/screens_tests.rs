@@ -48,6 +48,9 @@ const TALL: Size = Size::new(120, 40);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Welcome,
+    /// The same in a defined project's primary: its name leads the
+    /// workspace row.
+    WelcomeProject,
     Working,
     Done,
     Diffs,
@@ -112,8 +115,9 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 32] = [
+    const ALL: [Screen; 33] = [
         Screen::Welcome,
+        Screen::WelcomeProject,
         Screen::Working,
         Screen::Done,
         Screen::Diffs,
@@ -150,6 +154,7 @@ impl Screen {
     const fn as_str(self) -> &'static str {
         match self {
             Screen::Welcome => "welcome",
+            Screen::WelcomeProject => "welcome-project",
             Screen::Working => "working",
             Screen::Done => "done",
             Screen::Diffs => "diffs",
@@ -213,7 +218,7 @@ impl Screen {
     /// Whether the screen has filled cells (the welcome's logo), which
     /// `NO_COLOR` draws as `█`.
     const fn fills(self) -> bool {
-        matches!(self, Screen::Welcome)
+        matches!(self, Screen::Welcome | Screen::WelcomeProject)
     }
 
     /// The golden text's file at `depth`: a screen with filled cells has its
@@ -239,6 +244,12 @@ impl Screen {
             TagPath, Text, Warn,
         };
         match self {
+            Screen::WelcomeProject => &[
+                ("lulu", Bold(Accent)),
+                ("lulu · ", Fg(Text)),
+                ("~/Development", Fg(Muted)),
+                ("·  main", Fg(Hint)),
+            ],
             Screen::Welcome => &[
                 ("lulu", Bold(Accent)),
                 ("0.1.0", Fg(Hint)),
@@ -506,6 +517,14 @@ impl Screen {
             Screen::Welcome => {
                 let mut app = on_model(0);
                 let welcome = crate::runtime::welcome::Welcome::sample();
+                terminal(&mut app, welcome.lines(usize::from(size.width)), size)
+            }
+            Screen::WelcomeProject => {
+                let mut app = on_model(0);
+                let welcome = crate::runtime::welcome::Welcome {
+                    project: Some("lulu".to_string()),
+                    ..crate::runtime::welcome::Welcome::sample()
+                };
                 terminal(&mut app, welcome.lines(usize::from(size.width)), size)
             }
             Screen::Working => terminal(&mut working(FULL), Vec::new(), size),

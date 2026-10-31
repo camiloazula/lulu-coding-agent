@@ -117,6 +117,10 @@ gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
 editor opens a thread elsewhere (`backlog.md`).
 
+`session/new` and `session/load` carry one folder, as the protocol has them;
+the folder the server starts in finds its project ([projects.md](projects.md)),
+so the tools work in all of a defined project's sources, as in the terminal.
+
 A `session/cancel` stops a `!cmd`, which the session agent's `Cancel` does
 not reach (a `!cmd` is not the agent's turn). The cancel names a thread, and
 it stops only that thread's prompts: the prompt that holds the prompt lock is
@@ -269,7 +273,8 @@ without keys: `✗ <message>`.
 The boot's notices about keys and a project's config (the TUI's `→ ` notices of
 §9.9: an ignored `api_key:` line, a saved key entered for another address, a
 project's change of a provider's address that takes its key away, a project
-setting that lulu ignores, the warning for an unrecognised `LULU_KEYRING` value)
+setting that lulu ignores, an entry of the user's `projects:` that lulu skips,
+the warning for an unrecognised `LULU_KEYRING` value)
 are one `agent_message_chunk` each, ahead of the first reply of the first prompt,
 once per process: the second reply starts with its answer. The words are §9.9's
 without the arrow, sanitised like any other untrusted text and never holding a key, a value from the

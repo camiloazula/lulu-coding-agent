@@ -906,3 +906,83 @@ async fn status_counts_the_files_the_sessions_tools_wrote() {
         seen[2].answer
     );
 }
+
+/// The text of every tool result the fake was sent.
+fn tool_results(requests: &[Value]) -> Vec<String> {
+    requests
+        .iter()
+        .filter_map(|request| request["messages"].as_array())
+        .flatten()
+        .filter(|message| message["role"] == "tool")
+        .map(|message| message["content"].to_string())
+        .collect()
+}
+
+/// `lulu acp` started in a project's primary works in all its sources
+/// (`docs/design/projects.md`): `session/new` carries the one folder, the
+/// server's folder finds the project in the user's config, and the model's
+/// `read` of a file in the project's other folder returns its text. The
+/// control, the same folder with no `projects:` entry, refuses that read, so
+/// the text is the project's doing.
+#[tokio::test]
+async fn a_session_in_a_projects_primary_reads_its_other_source() {
+    let source = tempfile::tempdir().expect("a source folder");
+    let notes = source.path().join("notes.txt");
+    std::fs::write(&notes, "the-other-source-marker\n").expect("write the source's file");
+    let read_notes = json!({"path": notes.display().to_string()});
+    let prompt = || vec![json!([{"type": "text", "text": "read the notes"}])];
+
+    for defined in [false, true] {
+        let fake = FakeOpenAi::start_calling("read", &read_notes).await;
+        let home = home_for(&fake.base_url, "default");
+        let workspace = tempfile::tempdir().expect("a primary folder");
+        if defined {
+            let config = home.path().join(".lulu/config.yaml");
+            let text = format!(
+                "{}projects:\n  - name: lulu\n    folders:\n      - {}\n      - {}\n",
+                std::fs::read_to_string(&config).expect("the home's config"),
+                workspace.path().display(),
+                source.path().display()
+            );
+            std::fs::write(&config, text).expect("write the projects entry");
+        }
+        let seen = tokio::time::timeout(
+            DEADLINE,
+            prompt_in(home.path(), workspace.path(), prompt(), "allow"),
+        )
+        .await
+        .expect("the prompt finishes");
+        assert_eq!(seen[0].stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
+        let results = tool_results(&fake.requests());
+        let read = results
+            .first()
+            .expect("the read's result reached the model");
+        assert_eq!(
+            read.contains("the-other-source-marker"),
+            defined,
+            "defined: {defined}: {read}"
+        );
+    }
+}
+
+/// An entry of the user's `projects:` that lulu cannot use is said once,
+/// ahead of the first reply, like the other start notices (§9.9).
+#[tokio::test]
+async fn an_unusable_project_is_announced_before_the_first_reply() {
+    let fake = FakeOpenAi::start("echo hi").await;
+    let home = home_for(&fake.base_url, "default");
+    let config = home.path().join(".lulu/config.yaml");
+    let mut text = std::fs::read_to_string(&config).expect("the home's config");
+    text.push_str("projects:\n  - name: empty\n    folders: []\n");
+    std::fs::write(&config, text).expect("write the projects entry");
+
+    let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
+        .await
+        .expect("the prompt finishes");
+    assert!(
+        seen.chunks.first().is_some_and(|first| first
+            .contains("Project \"empty\" in your config is skipped: it has no folders.")),
+        "{seen:?}"
+    );
+    assert_eq!(seen.answer.matches("is skipped").count(), 1, "{seen:?}");
+}

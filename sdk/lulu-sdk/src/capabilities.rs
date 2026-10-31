@@ -218,7 +218,8 @@ pub fn order() -> Vec<&'static str> {
 /// [`Capability::name`]: the registry hands out those very instances, so
 /// every factory answers with the one the frontend has. Memory is always
 /// among them in a frontend, because only the frontend knows where sessions
-/// are stored.
+/// are stored, and so is `io-local`, built on the folder's project's sources
+/// (`agent::project`): the entry's own works in the process's folder alone.
 #[must_use]
 pub fn registry(shared: impl IntoIterator<Item = Arc<dyn Capability>>) -> Registry {
     let shared: Vec<Arc<dyn Capability>> = shared.into_iter().collect();

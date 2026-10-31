@@ -612,6 +612,11 @@ three web search backends is not ignored but kept (web search is off for that pr
 user picked): one more line says so, from the same place (`→ <file> switches off web-search for this
 project, so lulu has none here; your own config is unchanged.`), shown by the TUI, ACP and one-shot
 mode like the ignored-settings notice.
+An entry of the user's `projects:` that lulu cannot use (no name, no folders, a relative folder, a
+primary an earlier entry already has; [projects.md](projects.md)) is skipped, with one notice each in
+the same shape, sanitised, in `agent::project::unusable`'s words: `→ Project "lulu" in your config is
+skipped: it has no folders.` (`Project number 2 …` for one with no name). The TUI, ACP and one-shot
+mode show it like the others.
 
 ### 9.10 Problem states
 
@@ -1108,7 +1113,12 @@ recent sessions (they are in `/resume` and `ctrl+k`).
   the left behind `…/`, never past its own name) and its branch and
   languages (hint), the branch being the one the workspace-context
   capability reads for every request, in a linked worktree too (its `.git` is
-  a file naming its own git folder); a blank row; Model, Mode (with its blurb), Reason and
+  a file naming its own git folder); in a defined project's primary (or a
+  worktree of it, [projects.md](projects.md)) the project's name leads that
+  row, in text, then ` · ` in hint and the path
+  (`lulu · ~/Development/lulu-coding-agent  ·  main  ·  Rust`; the path still
+  gives way first), at every width; a folder no `projects:` entry finds shows
+  the path alone, as before; a blank row; Model, Mode (with its blurb), Reason and
   Guide, labels in hint and values in text (`not set` in hint when unknown);
   the Mode value is the mode's icon and word in its token (§9.3), the blurb
   in hint.
@@ -1353,6 +1363,7 @@ when the redesign landed (they, the spec they illustrated and its
 | Screen | Shows |
 |---|---|
 | `welcome` | The first screen |
+| `welcome-project` | The same in a defined project's primary: the project's name leads the workspace row |
 | `working` | A turn in progress: steps with reads folded, a diff, a run, the live line, the next message typed |
 | `done` | A finished turn: the answer, its footer, a follow-up |
 | `diffs` | Word emphasis, a hunk header, a new file folded |
