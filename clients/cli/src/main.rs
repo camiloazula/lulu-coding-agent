@@ -444,17 +444,26 @@ async fn main() -> Result<std::process::ExitCode> {
     // `web-search` pick because it is the first candidate registered.
     // Mandatory redaction also runs as a final request-boundary pass,
     // independent of this list.
-    let shared: [std::sync::Arc<dyn agent::Capability>; 3] = [
+    //
+    // The io capability works in the sources of the folder lulu starts in
+    // (after `--worktree` moved it there): that folder's project, found in
+    // the user's own config (`docs/design/projects.md`). The TUI, one-shot
+    // and ACP all build on this registry.
+    let global_cfg = agent::config::load_global_config();
+    let project_io = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| project_io(&global_cfg, &cwd));
+    let held: [std::sync::Arc<dyn agent::Capability>; 3] = [
         memory_capability.clone(),
         mcp_capability.clone(),
         browser_capability.clone(),
     ];
+    let shared = held.into_iter().chain(project_io);
     let registry = std::sync::Arc::new(lulu_sdk::capabilities::registry(shared));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
         hard_exit(signal.exit_code());
     }
 
-    let global_cfg = agent::config::load_global_config();
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
     // lists models: fetch the keys of the providers the global file marks (and
@@ -510,6 +519,9 @@ async fn main() -> Result<std::process::ExitCode> {
     // and said once.
     key_notices
         .extend(forbids.map(|forbids| forbids.notice_naming(&sanitize::path_text(&forbids.path))));
+    // An entry of the user's `projects:` the SDK cannot use is skipped: say
+    // which, and why.
+    key_notices.extend(agent::project::unusable(&global_cfg));
     // Every notice holds a path or a name read from disk. They all leave from
     // here (the one-shot print, the ACP hand-off and the TUI), so this is the
     // one place that strips what a terminal would obey.
@@ -902,6 +914,19 @@ const fn application_shutdown_timeout_exit_code(
         Some(signal) => signal.exit_code(),
         None => 1,
     }
+}
+
+/// The io capability for a session that runs in `cwd`: its project's sources
+/// (`global`'s record), `cwd` first, as the desktop app builds it. A folder
+/// with no project gets `cwd` alone, which is what the registry's own entry
+/// builds. `None` only for a list with no folder, which a project never gives.
+fn project_io(
+    global: &agent::Config,
+    cwd: &std::path::Path,
+) -> Option<std::sync::Arc<dyn agent::Capability>> {
+    let sources = agent::project::Project::find(global, cwd).sources(cwd);
+    let io = capability_io::LocalIo::with_workspace(sources).ok()?;
+    Some(std::sync::Arc::new(io))
 }
 
 /// Boot notices as they are shown: each through the sanitiser (they hold paths
@@ -1438,6 +1463,39 @@ mod cli_tests {
                 "/tmp/a]0;xb/.lulu/config.yaml sets telemetry.enabled",
                 "plain notice"
             ]
+        );
+    }
+
+    /// The io capability works in the start folder's project: the folder
+    /// first, then the project's other sources; a folder no entry names
+    /// works alone, as before projects.
+    #[test]
+    fn the_io_capability_works_in_the_start_folders_sources() {
+        let (primary, source) = (
+            tempfile::tempdir().expect("a primary"),
+            tempfile::tempdir().expect("a source"),
+        );
+        let mut global = agent::Config::default();
+        global.projects.push(agent::config::ProjectConfig {
+            name: "lulu".to_string(),
+            folders: vec![primary.path().to_path_buf(), source.path().to_path_buf()],
+        });
+        let dirs = |cwd: &std::path::Path| {
+            project_io(&global, cwd)
+                .expect("an io capability")
+                .workspace_dirs()
+                .expect("io names its folders")
+        };
+        assert_eq!(
+            dirs(primary.path()),
+            [primary.path().to_path_buf(), source.path().to_path_buf()]
+        );
+        let alone = tempfile::tempdir().expect("a folder with no project");
+        assert_eq!(dirs(alone.path()), [alone.path().to_path_buf()]);
+        assert_eq!(
+            dirs(source.path()),
+            [source.path().to_path_buf()],
+            "another project's source finds nothing"
         );
     }
 

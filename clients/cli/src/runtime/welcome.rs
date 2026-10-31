@@ -177,6 +177,10 @@ fn mark() -> Vec<Vec<Span<'static>>> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Welcome {
     pub(crate) version: String,
+    /// The name of the project the workspace is the primary of (or a
+    /// worktree of), when the user defined one; `None` for a folder of its
+    /// own, whose row is the path alone.
+    pub(crate) project: Option<String>,
     /// The workspace, `~` for the home folder.
     pub(crate) workspace: String,
     pub(crate) branch: Option<String>,
@@ -202,8 +206,16 @@ impl Welcome {
         let home = std::env::home_dir();
         let guide =
             capability_workspace_context::guide_files(&app.settings.workspace_dirs, app.profile());
+        // The name is from the user's config file: cleaned like any text
+        // printed into scrollback.
+        let project = workspace
+            .as_deref()
+            .map(|dir| agent::project::Project::find(&app.settings.global_config, dir))
+            .filter(|project| project.defined)
+            .map(|project| crate::sanitize::sanitize_text(&project.name).into_owned());
         Self {
             version: env!("CARGO_PKG_VERSION").to_string(),
+            project,
             workspace: workspace
                 .as_deref()
                 .map(|dir| crate::format::home(dir, home.as_deref()))
@@ -232,6 +244,7 @@ impl Welcome {
     pub(crate) fn sample() -> Self {
         Self {
             version: "0.1.0".to_string(),
+            project: None,
             workspace: "~/Development/lulu-coding-agent".to_string(),
             branch: Some("main".to_string()),
             languages: vec!["Rust".to_string()],
@@ -330,12 +343,35 @@ impl Welcome {
         } else {
             Vec::new()
         };
+        // A defined project's name leads, in `text`: `lulu · ~/Development/…`.
+        // It takes at most half the row (cut with `…`), so a long name still
+        // leaves the path its room.
+        let project: Vec<Span<'static>> = self
+            .project
+            .iter()
+            .flat_map(|name| {
+                [
+                    Span::styled(
+                        crate::ui_text::truncate_to_width(name, room / 2),
+                        Style::default().fg(t.text),
+                    ),
+                    Span::styled(FACT_SEPARATOR, Style::default().fg(t.hint)),
+                ]
+            })
+            .collect();
         let taken: usize = facts
             .iter()
-            .map(|fact| crate::ui_text::display_width(fact))
+            .map(String::as_str)
+            .chain(project.iter().map(|span| span.content.as_ref()))
+            .map(crate::ui_text::display_width)
             .sum();
         let path = workspace_in(&self.workspace, room.saturating_sub(taken));
-        std::iter::once(Span::styled(path, Style::default().fg(t.muted)))
+        project
+            .into_iter()
+            .chain(std::iter::once(Span::styled(
+                path,
+                Style::default().fg(t.muted),
+            )))
             .chain(
                 facts
                     .into_iter()

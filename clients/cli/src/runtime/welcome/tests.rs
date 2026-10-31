@@ -285,3 +285,78 @@ fn the_block_is_gathered_from_the_app() {
     assert_eq!(welcome.languages, ["Rust", "Markdown"]);
     assert_eq!(welcome.branch, None);
 }
+
+/// A defined project's name leads the workspace row, in `text`, at every
+/// width: `lulu · ~/Development/…`; the path still gives way first.
+#[test]
+fn a_defined_project_is_named_before_its_folder() {
+    let named = Welcome {
+        project: Some("lulu".to_string()),
+        ..sample()
+    };
+    let rows = |width: usize| -> Vec<String> { named.lines(width).iter().map(text).collect() };
+    assert_eq!(
+        rows(120)[2],
+        format!(
+            "{}lulu · ~/Development/lulu-coding-agent  ·  main  ·  Rust",
+            blank(52)
+        )
+    );
+    assert_eq!(
+        rows(80)[2],
+        format!("{}lulu · …/lulu-coding-agent  ·  main  ·  Rust", blank(33))
+    );
+    assert_eq!(rows(50)[3], "  │        │    lulu · …/lulu-coding-agent");
+    let t = theme();
+    let lines = named.lines(120);
+    let name = lines[2]
+        .spans
+        .iter()
+        .find(|span| span.content == "lulu")
+        .expect("the project's name");
+    assert_eq!(name.style.fg, Some(t.text));
+}
+
+/// A long name takes at most half the row, cut with `…`: the path keeps its
+/// own room and is shortened, never pushed out.
+#[test]
+fn a_long_project_name_leaves_the_path_its_room() {
+    let named = Welcome {
+        project: Some("a".repeat(60)),
+        ..sample()
+    };
+    let row = text(&named.lines(80)[2]);
+    // 45 columns of room beside the small logo: 22 for the name, then the
+    // path down to its own folder's name; the row's end gives way, as for a
+    // long workspace.
+    assert_eq!(
+        row,
+        format!("{}{}… · …/lulu-coding-agent…", blank(33), "a".repeat(21))
+    );
+}
+
+/// The name comes from the user's record of projects, for the folder lulu
+/// starts in; a folder no entry names (or another project's source) has none.
+#[test]
+fn the_project_is_gathered_from_the_users_config() {
+    let (primary, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut global = agent::Config::default();
+    global.projects.push(agent::config::ProjectConfig {
+        name: "lulu".to_string(),
+        folders: vec![primary.path().to_path_buf(), source.path().to_path_buf()],
+    });
+    let global = Arc::new(global);
+    let project_in = |dir: &std::path::Path| {
+        let app = App::new_with_workspace_dirs(
+            Some("openai:nemotron".parse().unwrap()),
+            Arc::new(agent::Config::default()),
+            Arc::clone(&global),
+            None,
+            Vec::new(),
+            Arc::from(vec![dir.to_path_buf()]),
+        );
+        Welcome::gather(&app, Vec::new()).project
+    };
+    assert_eq!(project_in(primary.path()).as_deref(), Some("lulu"));
+    assert_eq!(project_in(source.path()), None);
+}
