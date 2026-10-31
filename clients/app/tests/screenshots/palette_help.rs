@@ -514,7 +514,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 
     // The sidebar's foot has the Help item.
     cx.update_window(handle.into(), |_, window, _| {
-        assert!(window.try_find(("nav", 3usize)).is_some());
+        assert!(window.try_find(("nav", 4usize)).is_some());
     })
     .unwrap();
 

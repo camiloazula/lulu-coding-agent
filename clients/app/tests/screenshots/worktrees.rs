@@ -191,6 +191,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             "New session",
             "New session in a worktree",
             "Reveal folder",
+            "Edit project…",
             "Archive all done",
             "Close workspace"
         ]
@@ -836,8 +837,8 @@ pub(crate) fn archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(
         window.render_frame(cx);
     })
     .unwrap();
-    // Archive all done is the menu's fourth item.
-    click(&mut cx, handle, ("menu-item", 3_usize));
+    // Archive all done is the menu's fifth item, after Edit project….
+    click(&mut cx, handle, ("menu-item", 4_usize));
     wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
     assert_eq!(
         asked(&mut cx, &rig).map(|(title, _)| title).as_deref(),

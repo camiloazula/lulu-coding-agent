@@ -2483,6 +2483,7 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
             "New session",
             "New session in a worktree",
             "Reveal folder",
+            "Edit project…",
             "Archive all done",
             "Close workspace"
         ]
@@ -3144,7 +3145,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
 /// words.
 fn ask_to_archive_all(cx: &mut HeadlessAppContext, rig: &Rig, group: usize) -> (String, String) {
     right_click(cx, rig.handle, ("group", group));
-    click(cx, rig.handle, ("menu-item", 3_usize));
+    click(cx, rig.handle, ("menu-item", 4_usize));
     wait_for(cx, rig.handle, "the ask", |cx| asked(cx, rig).is_some());
     asked(cx, rig).unwrap()
 }
@@ -3211,7 +3212,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     });
     // Nothing idle is left in it: a notice, no ask.
     right_click(&mut cx, handle, ("group", 0_usize));
-    click(&mut cx, handle, ("menu-item", 3_usize));
+    click(&mut cx, handle, ("menu-item", 4_usize));
     wait_for(&mut cx, handle, "the notice", |cx| {
         shown_notices(cx, &rig).contains(&"Nothing to archive in lulu-sidebar-wt.".to_string())
     });
