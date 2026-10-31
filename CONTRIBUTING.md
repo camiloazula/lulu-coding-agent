@@ -7,7 +7,10 @@ submit a change. How the code is organised, and the rules it follows, are in
 ## Building
 
 Requires [`just`](https://github.com/casey/just) and rustup; plain `just`
-lists the recipes.
+lists the recipes. It also needs read access to the guards' private
+repository, [milo-local-guards](https://github.com/camiloazula/milo-local-guards),
+which Cargo fetches with the git command line and git's own credentials
+(`.cargo/config.toml`).
 
 One Rust builds everything: `rust-toolchain.toml` pins it (rustup installs it,
 with clippy, rustfmt and `llvm-tools-preview`, the first time `cargo` runs
@@ -34,7 +37,7 @@ included:
 | `just format-check` | `cargo fmt --all --check` |
 | `just lint` | clippy, `--all-targets --all-features`, zero warnings (`cargo lint` runs the same) |
 | `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted); raise it as coverage lands, never lower it to pass |
-| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
+| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only (bar the guards' repository), no RustSec advisories |
 | `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
 
 It compiles twice: clippy's check pass, and the one instrumented build every

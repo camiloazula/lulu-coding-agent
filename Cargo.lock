@@ -1405,7 +1405,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "config",
- "guard-shell",
+ "milo-local-guards",
  "model",
  "serde_json",
  "tempfile",
@@ -4380,16 +4380,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "guard-shell"
-version = "0.1.0"
-dependencies = [
- "tree-sitter",
- "tree-sitter-bash 0.25.1",
- "tree-sitter-batch",
- "tree-sitter-powershell",
-]
-
-[[package]]
 name = "h2"
 version = "0.4.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5882,6 +5872,32 @@ dependencies = [
  "log",
  "objc",
  "paste",
+]
+
+[[package]]
+name = "milo-guards-core"
+version = "0.1.0"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429#54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429"
+
+[[package]]
+name = "milo-guards-shell"
+version = "0.1.0"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429#54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429"
+dependencies = [
+ "milo-guards-core",
+ "tree-sitter",
+ "tree-sitter-bash 0.25.1",
+ "tree-sitter-batch",
+ "tree-sitter-powershell",
+]
+
+[[package]]
+name = "milo-local-guards"
+version = "0.1.0"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429#54d6e5be8b95d75aeeb58e7ecf5d1dd33a72e429"
+dependencies = [
+ "milo-guards-core",
+ "milo-guards-shell",
 ]
 
 [[package]]

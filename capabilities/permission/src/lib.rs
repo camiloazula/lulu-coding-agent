@@ -21,7 +21,7 @@
 //!   `Auto`, a separate classifier request (the `auto` module) decides between
 //!   allowing outright and falling back to the `Default` ask — with every
 //!   classifier failure degrading to the ask, never to an allow.
-//! - a `bash` call is judged by `guard-shell` first (the `policy` module,
+//! - a `bash` call is judged by the shell guard first (the `policy` module,
 //!   which holds the table of what each mode does with the findings): in
 //!   `Auto` a safe line runs and a risky one asks, with the findings on the
 //!   question, and `Bypass` denies a line with a finding of a few rules
