@@ -22,7 +22,9 @@ pub mod stream;
 pub mod tool;
 pub mod tool_display;
 
-pub use approval::{ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall};
+pub use approval::{
+    ApprovalDecision, ApprovalProvider, CallDecision, Decision, DeferredCall, RiskFinding,
+};
 pub use engine::{Engine, EngineChoice, EngineParseError};
 pub use engine_profile::{
     Enforcement, EngineProfile, Fact, FactSource, SilentCut, ThinkingControl, TokenCost,

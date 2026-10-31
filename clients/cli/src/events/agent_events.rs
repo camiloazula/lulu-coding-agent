@@ -89,6 +89,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             tool_name,
             args,
             session_rule,
+            findings,
             // `call_id` correlates the prompt with the step it gates, whose
             // label the card's title takes.
             call_id,
@@ -113,7 +114,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             if let Some(label) = label {
                 prompt = prompt.with_label(label);
             }
-            app.turn.approval_prompt = Some(prompt.with_call_id(call_id));
+            app.turn.approval_prompt = Some(prompt.with_findings(findings).with_call_id(call_id));
         }
         // The rest is the turn's, and the transcript took it.
         _ => {}
@@ -175,6 +176,7 @@ mod tests {
                     args: serde_json::json!({"command": "cargo test --lib"}),
                     call_id: "c1".to_string(),
                     session_rule: session_rule.clone(),
+                    findings: Vec::new(),
                 },
             )
             .await;
@@ -219,6 +221,7 @@ mod tests {
                 args,
                 call_id: "c1".to_string(),
                 session_rule: None,
+                findings: Vec::new(),
             },
         )
         .await;
@@ -743,6 +746,7 @@ mod tests {
                 tool_name: "bash".to_string(),
                 args: serde_json::json!({ "command": "cargo test" }),
                 session_rule: None,
+                findings: Vec::new(),
             },
         )
         .await;
@@ -1028,6 +1032,7 @@ mod tests {
             tool_name: "bash".to_string(),
             args: serde_json::json!({ "command": "echo hi" }),
             session_rule: None,
+            findings: Vec::new(),
         }
     }
 

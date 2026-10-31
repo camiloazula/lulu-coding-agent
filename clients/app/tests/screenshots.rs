@@ -373,6 +373,9 @@ mod macos {
             }
             boards::done_pane(context(), &out, dark);
             cards::approval_board(context(), &out, dark);
+            if dark {
+                cards::approval_risky_card(context());
+            }
             sessions::approval_board(context(), &out, dark);
             closing::ask_board(context(), &out, dark);
             composer::model_popover(

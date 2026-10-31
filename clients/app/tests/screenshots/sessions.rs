@@ -197,6 +197,7 @@ pub(crate) fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
             args: json!({"command": "cargo test -p coco-mcp"}),
             call_id: "c9".to_string(),
             session_rule: Some("cargo test".to_string()),
+            findings: Vec::new(),
         },
     ]
 }

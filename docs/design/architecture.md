@@ -160,8 +160,9 @@ The seam to understand first is **agent -> capabilities**.
 - `keyed-http` - same-host redirects for keyed clients.
 - `guard-shell` - reads a shell line (POSIX, PowerShell or cmd) and says
   whether it is safe to run without asking, or risky and why
-  ([approvals.md](approvals.md#dangerous-commands)). No capability calls it
-  yet.
+  ([approvals.md](approvals.md#dangerous-commands)). `capability-permission`
+  judges every `bash` call with it. It is lulu-independent on purpose
+  (issue #594 extracts it as its own crate): the policy lives in permission.
 - `web-search-core` - the `web_search` contract the search backends share, plus
   HTTP.
 - `tool-macro` - the `#[tool]` proc macro.

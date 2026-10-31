@@ -479,6 +479,17 @@ pub fn allow_for_session(rule: &str) -> String {
     format!("{before}{rule}{after}")
 }
 
+/// One row of what made a command risky, under the command (§9.11), the
+/// same in every frontend: the reason and, where the finding is about an
+/// argument, that argument (`deletes your home directory · ~`).
+#[must_use]
+pub fn risk_row(finding: &model::RiskFinding) -> String {
+    match &finding.target {
+        Some(target) => format!("{}{FACT_SEPARATOR}{target}", finding.reason),
+        None => finding.reason.clone(),
+    }
+}
+
 /// A problem a turn ends in (§9.10), for its title and the commands that
 /// fix it. Each frontend adds the cause and its own way to redo the turn
 /// (the TUI's `enter`).

@@ -229,3 +229,37 @@ fn a_deny_settles_the_step_and_stops_the_turn_and_an_allow_does_neither() {
     assert_eq!(status, ToolStatus::Error);
     assert!(result.contains(present::STEP_DENIED), "{result}");
 }
+
+/// What made the gate judge a command risky is one row each, the same words
+/// in every frontend: the reason, then the argument it is about.
+#[test]
+fn the_findings_are_rows_under_the_command() {
+    let finding = |reason: &str, target: Option<&str>| RiskFinding {
+        rule: "delete".to_string(),
+        reason: reason.to_string(),
+        target: target.map(str::to_string),
+    };
+    let risky = prompt(
+        "bash",
+        json!({"command": "rm -rf ~ && sudo reboot"}),
+        Path::new("/w"),
+    )
+    .with_findings(vec![
+        finding("deletes your home directory", Some("~")),
+        finding("restarts the computer", None),
+    ]);
+    assert_eq!(
+        risky.risk_rows(),
+        [
+            "deletes your home directory · ~".to_string(),
+            "restarts the computer".to_string()
+        ]
+    );
+    assert_eq!(
+        risky.choices(),
+        [Choice::AllowOnce, Choice::Deny],
+        "the gate named no session rule"
+    );
+    let safe = prompt("bash", json!({"command": "ls"}), Path::new("/w"));
+    assert!(safe.risk_rows().is_empty());
+}

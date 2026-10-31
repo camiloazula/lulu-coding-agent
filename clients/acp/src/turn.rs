@@ -16,10 +16,11 @@ use agent::{first_line, present, IncompleteReason};
 use super::{
     available_commands, bang_shell_command, command_parts, merge_command_lists, mpsc, step,
     text_chunk, translate, util, AcpState, ActiveSession, AgentEvent, AgentOp, ApprovalAnswer,
-    AvailableCommandsUpdate, Client, ConnectionTo, Error, Mode, PermissionOption,
-    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    Result, SessionId, SessionNotification, SessionSettings, SessionUpdate, SlashCommandSpec,
-    StdMutex, StopReason, ToolCall, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
+    AvailableCommandsUpdate, Client, ConnectionTo, Content, ContentBlock, Error, Mode,
+    PermissionOption, PermissionOptionKind, PromptRequest, RequestPermissionOutcome,
+    RequestPermissionRequest, Result, SessionId, SessionNotification, SessionSettings,
+    SessionUpdate, SlashCommandSpec, StdMutex, StopReason, TextContent, ToolCall, ToolCallContent,
+    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
 };
 
 /// Which prompts run and which wait, by thread: what a `session/cancel`, which
@@ -562,6 +563,7 @@ impl AcpState {
                     args,
                     call_id,
                     session_rule,
+                    findings,
                 } => {
                     // The text leading up to the call belongs before the
                     // permission prompt, not after the user answers it.
@@ -600,6 +602,7 @@ impl AcpState {
                         args: args.clone(),
                         call_id: call_id.clone(),
                         session_rule: session_rule.clone(),
+                        findings: findings.clone(),
                     };
                     match wait_for_permission_or_terminal(
                         self.request_permission(cx, sid, ask),
@@ -978,18 +981,25 @@ impl AcpState {
             args,
             call_id,
             session_rule,
+            findings,
         } = request;
         // Reference the EXACT tool call the agent is gating (from the
         // ApprovalRequest event) — the same id we sent in its `tool_call`
         // update — so the editor's permission UI attaches to the right call.
-        let tool_call = ToolCallUpdate::new(
-            call_id,
-            ToolCallUpdateFields::new()
-                .title(title)
-                .kind(translate::tool_kind(&tool_name))
-                .status(ToolCallStatus::Pending)
-                .raw_input(args),
-        );
+        let mut fields = ToolCallUpdateFields::new()
+            .title(title)
+            .kind(translate::tool_kind(&tool_name))
+            .status(ToolCallStatus::Pending)
+            .raw_input(args);
+        // Under the command, one line for each reason the gate judged it
+        // risky, as the TUI's card words them.
+        if !findings.is_empty() {
+            let rows: Vec<String> = findings.iter().map(present::risk_row).collect();
+            fields = fields.content(vec![ToolCallContent::Content(Content::new(
+                ContentBlock::Text(TextContent::new(rows.join("\n"))),
+            ))]);
+        }
+        let tool_call = ToolCallUpdate::new(call_id, fields);
         // The question card's choices, in its words (§9.11).
         let mut options = vec![PermissionOption::new(
             ALLOW,
@@ -1184,6 +1194,9 @@ pub(super) struct PermissionAsk {
     pub(super) args: serde_json::Value,
     pub(super) call_id: String,
     pub(super) session_rule: Option<String>,
+    /// What made the gate judge the call risky: a line of the request's
+    /// content for each (`present::risk_row`).
+    pub(super) findings: Vec<agent::model::RiskFinding>,
 }
 
 pub(super) fn requested_permission_mode(value: &str, current: Mode) -> Option<Mode> {

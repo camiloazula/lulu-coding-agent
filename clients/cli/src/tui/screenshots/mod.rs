@@ -405,6 +405,7 @@ async fn record_tour() -> Vec<Shot> {
         args: json!({ "path": WORKSPACE_FILE }),
         call_id: "call-2".to_string(),
         session_rule: Some("edit".to_string()),
+        findings: Vec::new(),
     })
     .await;
     s.shoot(4);

@@ -1783,6 +1783,7 @@ mod cli_tests {
                 args: serde_json::json!({"command": "cargo test"}),
                 call_id: "c1".to_string(),
                 session_rule: Some("cargo test".to_string()),
+                findings: Vec::new(),
             },
             AgentEvent::TextDelta {
                 data: "It was denied.".to_string(),
@@ -2569,6 +2570,7 @@ mod cli_tests {
                 args: serde_json::json!({}),
                 call_id: "c2".to_string(),
                 session_rule: None,
+                findings: Vec::new(),
             },
             AgentEvent::TextDelta {
                 data: "Final.".to_string(),

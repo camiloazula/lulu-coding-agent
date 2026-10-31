@@ -254,6 +254,13 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
                 format!("in {}", crate::format::path(dir, None, budget)),
                 Style::default().fg(t.hint),
             )]));
+            // What made the gate judge the line risky, one row each.
+            rows.extend(
+                prompt
+                    .risk_rows()
+                    .into_iter()
+                    .map(|row| indented(vec![Span::styled(row, Style::default().fg(t.warn))])),
+            );
             rows
         }
         Preview::File { path, .. } => {

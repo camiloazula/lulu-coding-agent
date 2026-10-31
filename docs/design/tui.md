@@ -632,11 +632,14 @@ Approvals and confirmations (`tui/question.rs`), in the content column.
 Rounded border in `warn`; title by verb (`⊘ Run a command?`, `Edit a
 file?`, `Create a file?`, `Use a skill?`, else the step's own words
 (§9.6) as a question, `Describe shot.png?`, warn bold) with the mode's reason
-on the right in hint; a preview (`$ command` bold and `in <dir>` in hint;
-an edit or a new file as §9.7's diff, folded after 6 rows; else one
-summary line); then the choices, the focused one bold on `raised`, each
+on the right in hint; a preview (`$ command` bold and `in <dir>` in hint,
+then, for a command the gate judged risky, a `warn` row for each finding,
+`<reason> · <target>` (`deletes your home directory · ~`), the target only
+where the finding has one; an edit or a new file as §9.7's diff, folded
+after 6 rows; else one summary line); then the choices, the focused one bold on `raised`, each
 with its letter on the right. Approval choices: `Allow once` (y), `Allow
-<rule> for this session` (a; only when the call has a session rule), `Deny,
+<rule> for this session` (a; only when the call has a session rule, which a
+risky command never has), `Deny,
 and tell Lulu why` (n, and `esc`: denies and stops the turn, so you type
 the reason next). Keys under it: `↑↓ move · enter choose · esc deny`.
 Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry

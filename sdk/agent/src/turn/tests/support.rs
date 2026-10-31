@@ -142,6 +142,7 @@ pub(super) fn ask_bash(call_id: &str) -> AgentEvent {
         tool_name: "bash".to_string(),
         args: serde_json::json!({ "command": "echo hi" }),
         session_rule: None,
+        findings: Vec::new(),
     }
 }
 

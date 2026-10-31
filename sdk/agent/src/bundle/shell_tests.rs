@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use capabilities_core::{Capability, DeferredApproval, Registry, Shell};
 use capability_io::LocalIo;
 use config::Config;
-use model::{ApprovalDecision, ApprovalProvider};
+use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
 use serde_json::{json, Value};
 
 use super::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions, ShellError};
@@ -41,7 +41,13 @@ impl Answer {
 
 #[async_trait]
 impl ApprovalProvider for Answer {
-    async fn approve(&self, tool: &str, args: &Value, call: &str) -> ApprovalDecision {
+    async fn approve(
+        &self,
+        tool: &str,
+        args: &Value,
+        call: &str,
+        _risks: &[RiskFinding],
+    ) -> ApprovalDecision {
         self.asked.lock().unwrap().push((tool.into(), args.clone()));
         self.calls.lock().unwrap().push(call.into());
         self.decision.clone()
@@ -169,6 +175,42 @@ async fn allowing_for_the_session_covers_the_models_bash_calls_too() {
     session.run("touch ran", channel.clone()).await.unwrap();
     assert!(channel.asked().is_empty());
     assert!(session.marker().exists());
+}
+
+/// The guard judges a frontend's run as it judges the model's call: `auto`
+/// runs a safe line without asking, with no model to screen it.
+#[tokio::test]
+async fn auto_runs_a_safe_line_without_asking() {
+    let session = Session::new(true);
+    session
+        .bundle
+        .set_session_setting("s", capability_permission::MODE_SETTING, "auto")
+        .unwrap();
+    let channel = Answer::new(ApprovalDecision::Deny("never asked".into()));
+    session.run("touch ran", channel.clone()).await.unwrap();
+    assert!(session.marker().exists());
+    assert!(channel.asked().is_empty());
+}
+
+/// `bypass` never asks, but a line that deletes beyond the workspace is
+/// denied with its reason, and none of it runs.
+#[tokio::test]
+async fn bypass_denies_a_run_that_deletes_beyond_the_workspace() {
+    let session = Session::new(true);
+    session.bypass();
+    let channel = Answer::new(ApprovalDecision::Allow);
+    let result = session
+        .run(
+            "touch ran && rm -rf /lulu-no-such-folder/x",
+            channel.clone(),
+        )
+        .await;
+    let Err(ShellError::Denied(reason)) = result else {
+        panic!("denied, got {result:?}");
+    };
+    assert!(reason.ends_with("(/lulu-no-such-folder/x)"), "{reason}");
+    assert!(!session.marker().exists(), "nothing ran");
+    assert!(channel.asked().is_empty(), "bypass never asks");
 }
 
 #[tokio::test]

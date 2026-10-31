@@ -43,15 +43,38 @@ pub enum ApprovalDecision {
     Defer,
 }
 
+/// One reason the gate found a call risky, for the question to show under
+/// the call: `deletes your home directory` · `~`. The gate's analysis stays
+/// the gate's; what travels is these words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RiskFinding {
+    /// The rule that found it, in a stable `snake_case` name (`delete`).
+    pub rule: String,
+    /// What the call would do, in a few words (`deletes your home
+    /// directory`).
+    pub reason: String,
+    /// The argument it is about, as written, where there is one (`~`).
+    pub target: Option<String>,
+}
+
 #[async_trait]
 pub trait ApprovalProvider: Send + Sync {
     /// Approve, deny, or defer a tool call. `call_id` is the id of the
     /// specific call being gated, so an interactive provider can name the
     /// exact call it is asking about (e.g. correlate a UI prompt with its
-    /// tool). The result is awaited inside the agent loop, so the
+    /// tool). `risks` is what made the gate ask about a call it judged risky
+    /// (empty when it found nothing): the provider shows it with the
+    /// question, and a call with risks is allowed once, never for the
+    /// session. The result is awaited inside the agent loop, so the
     /// implementation is free to block on a user prompt, an HTTP call, or any
     /// other async work.
-    async fn approve(&self, tool_name: &str, args: &Value, call_id: &str) -> ApprovalDecision;
+    async fn approve(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        call_id: &str,
+        risks: &[RiskFinding],
+    ) -> ApprovalDecision;
 }
 
 /// A tool call a run ended on, unanswered: the first one because it needs a
