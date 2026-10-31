@@ -69,6 +69,11 @@ The seam to understand first is **agent -> capabilities**.
   - `question`, `shell`, `aside` and `ladder` - an approval's choices and what
     a deny settles; a `!cmd` run and what saving it sends; the side question
     and its card; the order `esc` takes.
+  - `project` - which project a folder is (`Project::find`: by its primary
+    folder or a worktree of it, else the folder alone), the folders a session
+    in it works in (`Project::sources`), the entries of the user's `projects:`
+    it skips and why, and the edits the app's dialog makes;
+    [projects.md](projects.md).
   - `config_writer` - the serialized writer of the user's `config.yaml` and
     `apply_config_change` (clone, save, swap). It picks no location: the
     client passes the path.

@@ -152,6 +152,9 @@ fn lock_for_save(path: &Path, wait: Duration) -> Option<File> {
 ///   [`Settlement::written`] of the one it wrote, taken from the temporary
 ///   before the rename: a client that last saw another stamp knows an edit went
 ///   by, and reloads (the TUI keeps its watcher's baseline then).
+/// - The `projects` list is `cfg`'s too, taken whole: a process holding an
+///   older list that saves any setting writes that list over the file's, so of
+///   two processes editing it at once the later save wins.
 /// - A provider another process deleted or renamed away comes back (with this
 ///   document's section, and no mark unless this process entered the key) when
 ///   this process changed it since it last read or saved the file (a deletion
@@ -318,6 +321,10 @@ pub(super) fn save_reading(
     let mut out = cfg.clone();
     out.instructions.clone_from(&disk.instructions);
     out.system_prompt.clone_from(&disk.system_prompt);
+    // `projects` is not taken from the file: the merge never takes a project
+    // file's, so even a merged view holds the global document's own list, and the
+    // app's dialog changes the record through this save. Like every other
+    // setting, the later save wins it.
     let merged = keep_other_writers_changes(&mut out, &disk, disk_exists, removal);
 
     // A file that would not load back is never written.

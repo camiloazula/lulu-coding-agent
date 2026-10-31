@@ -72,6 +72,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
   operations, the question, shell and aside behaviour, the esc ladder) lives in
   the SDK too; a client keeps how a thing looks and which key reaches it.
   [Frontends](docs/design/frontends.md)
+- **A project is found by its primary folder, in the SDK** (`agent::project`):
+  a client passes the project's sources to the io capability and never keeps a
+  folder list of its own. [Projects](docs/design/projects.md)
 - **The system prompt states each fact once**, and a request keeps its start.
   [System prompt](docs/design/system-prompt.md)
 - **Every tool describes its arguments and result with derived metadata.**

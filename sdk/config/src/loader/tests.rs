@@ -1458,3 +1458,49 @@ fn a_project_config_cannot_choose_the_editor_or_the_notifications() {
         "the user's own file counts"
     );
 }
+
+/// The user's projects go through a save whole, in their order, and a merged
+/// view (which never takes a project file's) writes the global document's.
+#[test]
+fn a_save_keeps_the_projects_in_their_order() {
+    let path = unique_tmp_path();
+    let global = "model:\n  provider: anthropic\n  id: m\nprojects:\n  - name: zeta\n    folders:\n      - /work/zeta\n  - name: alpha\n    folders:\n      - /work/alpha\n      - /work/lib\n      - /work/docs\n";
+    std::fs::write(&path, global).unwrap();
+    let names = |cfg: &Config| -> Vec<(String, Vec<PathBuf>)> {
+        cfg.projects
+            .iter()
+            .map(|project| (project.name.clone(), project.folders.clone()))
+            .collect()
+    };
+    let read = read_config_file(&path).unwrap();
+    let want = names(&read);
+    assert_eq!(want.len(), 2);
+
+    save_config_to_path(&path, &read).unwrap();
+    assert_eq!(names(&read_config_file(&path).unwrap()), want);
+
+    // Through the project merge and back.
+    let project = unique_tmp_path();
+    std::fs::write(&project, "projects:\n  - name: theirs\n    folders: [/]\n").unwrap();
+    let merged = load_config_files(&path, Some(&project)).unwrap();
+    save_config_to_path(&path, &merged).unwrap();
+    assert_eq!(names(&read_config_file(&path).unwrap()), want);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("theirs"));
+
+    // The document's own change is what is written: the record is edited
+    // through this save.
+    let mut edited = read_config_file(&path).unwrap();
+    edited.projects.reverse();
+    save_config_to_path(&path, &edited).unwrap();
+    let mut reversed = want;
+    reversed.reverse();
+    assert_eq!(names(&read_config_file(&path).unwrap()), reversed);
+
+    // None at all: the key is left out of the file.
+    edited.projects.clear();
+    save_config_to_path(&path, &edited).unwrap();
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("projects"));
+
+    std::fs::remove_file(&project).ok();
+    remove_config_for_tests(&path);
+}

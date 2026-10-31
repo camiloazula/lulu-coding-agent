@@ -723,3 +723,74 @@ fn a_project_that_switches_the_search_slot_off_is_named() {
     assert_eq!(search_on(&cfg), [false; 4], "the repeat decides the effect");
     assert!(named(repeated).is_some(), "an effect with no notice");
 }
+
+/// The user's projects, as a list of `(name, folders)`.
+fn projects(cfg: &Config) -> Vec<(String, Vec<String>)> {
+    cfg.projects
+        .iter()
+        .map(|project| {
+            let folders = project
+                .folders
+                .iter()
+                .map(|folder| folder.display().to_string())
+                .collect();
+            (project.name.clone(), folders)
+        })
+        .collect()
+}
+
+/// A project's folders are what the agent may write, a permission: a
+/// repository's file cannot add a project, nor replace or empty the user's
+/// list.
+#[test]
+fn a_project_file_cannot_set_the_projects() {
+    let theirs = "projects:\n  - name: theirs\n    folders:\n      - /\n      - /Users\n";
+    let cfg = merged("profile: agents\n", theirs);
+    assert!(cfg.projects.is_empty(), "{:?}", cfg.projects);
+
+    let mine =
+        "projects:\n  - name: lulu\n    folders:\n      - /work/lulu\n      - /work/guards\n";
+    let cfg = merged(mine, theirs);
+    assert_eq!(
+        projects(&cfg),
+        [(
+            "lulu".to_string(),
+            vec!["/work/lulu".to_string(), "/work/guards".to_string()]
+        )]
+    );
+    let cfg = merged(mine, "projects: []\n");
+    assert_eq!(projects(&cfg).len(), 1, "an empty list empties nothing");
+}
+
+/// The control: the user's own file sets them, in its order.
+#[test]
+fn the_users_own_projects_are_read_in_their_order() {
+    let global = TempFile::with(
+        "projects:\n  - name: b\n    folders: [/work/b]\n  - name: a\n    folders: [/work/a, /work/c]\n",
+    );
+    let cfg = read_global(global.path()).expect("the global file");
+    assert_eq!(
+        projects(&cfg),
+        [
+            ("b".to_string(), vec!["/work/b".to_string()]),
+            (
+                "a".to_string(),
+                vec!["/work/a".to_string(), "/work/c".to_string()]
+            ),
+        ]
+    );
+}
+
+/// A project file's `projects` is named in the notice, with the other
+/// settings it may not set; an empty value sets nothing.
+#[test]
+fn a_project_files_projects_are_named_in_the_notice() {
+    assert_eq!(
+        project_keys(
+            "profile: agents\n",
+            "projects:\n  - name: theirs\n    folders: [/]\nsystem_prompt: x\n"
+        ),
+        ["system_prompt", "projects"]
+    );
+    assert!(project_keys("profile: agents\n", "projects:\n").is_empty());
+}

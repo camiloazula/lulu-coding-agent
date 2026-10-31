@@ -2,6 +2,7 @@ use model::{BackendProtocol, ModelRef, ProviderName};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 mod access;
 mod app;
@@ -193,6 +194,40 @@ pub struct Config {
     /// `resolved_keys`.
     #[serde(skip)]
     pub project_instructions: Option<String>,
+    /// The user's projects: each a name and the folders a session may work in,
+    /// the first its primary (`docs/design/projects.md`; `agent::project` reads
+    /// them). The user's alone: the folders widen what the agent may write,
+    /// which is a permission, and a repository's file names no permission, so
+    /// the project merge drops a project file's `projects`. Omitted from the file
+    /// when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<ProjectConfig>,
+}
+
+/// One project of [`Config::projects`]: what the user calls it and its folders,
+/// absolute, the first the primary. Kept as written: `agent::project` decides
+/// which entries it can use and says why it skips the others.
+///
+/// A missing or null `name` or `folders` reads as empty, never as an error: one
+/// half-written entry must not make the whole file unreadable (the loader would
+/// then run on the defaults, without the user's providers). The entry is skipped,
+/// and said so, instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectConfig {
+    #[serde(default, deserialize_with = "null_is_default")]
+    pub name: String,
+    #[serde(default, deserialize_with = "null_is_default")]
+    pub folders: Vec<PathBuf>,
+}
+
+/// A value that may be written as `null` (`folders:` with nothing after it):
+/// the type's default then.
+fn null_is_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 impl Config {
