@@ -120,7 +120,9 @@ The seam to understand first is **agent -> capabilities**.
   - `compaction`.
   - `sanitizer` (tidies tool output and, last, answer prose; never file text,
     call args or code blocks).
-  - `redaction`.
+  - `redaction` (replaces what the secrets guard of `milo-local-guards`
+    finds, with `[redacted:<rule>]`; the table of credential shapes lives in
+    the guard, not here).
   - `workspace-context`.
   - `memory` (mandatory; owns session identity, transcripts and the on-disk
     layout; recalls spills and task state per request).
@@ -210,8 +212,10 @@ or risky, and why. lulu depends on its front-door crate, `milo-local-guards`,
 by git, pinned to a `rev` in the workspace manifest; `capability-permission`
 judges every `bash` call with its shell guard, the address of every
 `web_fetch` and `browser_navigate` call with its URL guard, and the path of
-every `read`, `write` and `edit` call with its file guard
-([approvals.md](approvals.md#dangerous-commands)). The repository holds no
+every `read`, `write` and `edit` call with its file guard, and the text of every
+`write` and `edit` with its secrets guard
+([approvals.md](approvals.md#dangerous-commands)). The same secrets guard is
+what `sdk/redaction` scrubs with. The repository holds no
 lulu policy: what each mode does with a rule stays in permission. A change
 to a guard reaches lulu by a pull request here that bumps the `rev`, and a
 rule the guard adds does not compile in `policy.rs` until that PR says what
@@ -289,6 +293,11 @@ guard pull request first, then a `rev` bump here.
 - **Redaction is mandatory and final.** `sdk/redaction` scrubs each assembled
   request at the serialization boundary, not in a `before_request` hook;
   `agent` -> `redaction` is deliberate. `capability-redaction` is only config
-  and `after_tool`.
+  and `after_tool`. What is a secret is the guard's to say: `sdk/redaction`
+  keeps no table of its own and replaces each span of
+  `milo_local_guards::secrets::find_spans` (and, when switched on, of
+  `find_high_entropy`) with `[redacted:<rule>]`, where the rule is the guard's
+  wire name; the gate reads the same table for what a `write`
+  puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.

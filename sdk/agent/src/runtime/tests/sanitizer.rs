@@ -90,7 +90,7 @@ async fn sanitizer_registered_before_redaction_lets_redaction_mask_the_cleaned_s
     .await;
     assert_eq!(results.len(), 1);
     assert!(
-        results[0].contains("connecting with [redacted:anthropic-key]"),
+        results[0].contains("connecting with [redacted:api_key]"),
         "{}",
         results[0]
     );

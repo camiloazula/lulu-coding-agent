@@ -9,7 +9,12 @@ use std::sync::atomic::Ordering as HookOrdering;
 use std::sync::Mutex;
 
 fn fake_anthropic_key() -> String {
-    ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+    [
+        "sk-ant-api03-",
+        "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+        "12cD3456eF7gH8",
+    ]
+    .concat()
 }
 
 fn fake_password_assignment() -> String {
@@ -43,7 +48,7 @@ fn tool_span_payload_is_gated_and_redacted() {
     providers::set_trace_payloads(true);
     let recorded = tool_calls::span_payload(&args).expect("payloads on: value recorded");
     assert!(
-        recorded.contains("[redacted:anthropic-key]"),
+        recorded.contains("[redacted:api_key]"),
         "recorded payload must be scrubbed: {recorded}"
     );
     assert!(!recorded.contains("sk-ant-"), "raw key leaked: {recorded}");

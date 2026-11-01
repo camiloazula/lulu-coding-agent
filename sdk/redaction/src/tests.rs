@@ -1,6 +1,8 @@
 use super::*;
 
-static OPTION_LOCK: Mutex<()> = Mutex::new(());
+/// The options are process-wide: a test that scrubs holds this, here and in
+/// `tests_guard`.
+pub(super) static OPTION_LOCK: Mutex<()> = Mutex::new(());
 
 fn reset_options() {
     set_options(Options::default());
@@ -17,7 +19,7 @@ fn fixture(parts: &[&str]) -> String {
 }
 
 fn fake_aws_key() -> String {
-    fixture(&["AKIA", "IOSFODNN7", "EXAMPLE"])
+    fixture(&["AKIA", "FAKE2KEY3ID4", "TEST"])
 }
 
 fn fake_github_token() -> String {
@@ -25,11 +27,19 @@ fn fake_github_token() -> String {
 }
 
 fn fake_anthropic_key() -> String {
-    fixture(&["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"])
+    fixture(&[
+        "sk-ant-api03-",
+        "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+        "12cD3456eF7gH8",
+    ])
 }
 
 fn fake_openai_key() -> String {
-    fixture(&["sk-", "abcdefghijklmnopqrstuvwxyz", "0123"])
+    fixture(&[
+        "sk-",
+        "abcdefghijklmnopqrstuvwxyz",
+        "0123456789ABCDEFGHIJKL",
+    ])
 }
 
 fn fake_npm_token() -> String {
@@ -37,16 +47,16 @@ fn fake_npm_token() -> String {
 }
 
 fn fake_pypi_token() -> String {
-    fixture(&["pypi-", "AgEIcHlwaS5vcmcC", "JDk2YzZmZWQ4LTk1MjA"])
+    fixture(&[
+        "pypi-",
+        "AgEIcHlwaS5vcmcC",
+        "JDk2YzZmZWQ4LTk1MjA",
+        "5Y2UtNGQ3Mi04ZDJiLTNhOWY1YzFlN2I4AAIqeyJwZXJt",
+    ])
 }
 
 fn fake_password_assignment() -> String {
     "password=fixture-secret-value".to_string()
-}
-
-#[test]
-fn all_patterns_compile() {
-    assert_eq!(compiled_rules().len(), RULES.len());
 }
 
 #[test]
@@ -84,18 +94,18 @@ fn set_options_turns_the_phone_pass_on_and_off() {
 
 #[test]
 fn redacts_structured_secrets() {
-    assert!(scrub(&format!("key={} x", fake_aws_key())).contains("[redacted:aws-access-key]"));
-    assert!(scrub(&fake_github_token()).contains("[redacted:github-token]"));
-    assert!(scrub(&fake_anthropic_key()).contains("[redacted:anthropic-key]"));
-    assert!(scrub(&fake_openai_key()).contains("[redacted:api-key]"));
+    assert!(scrub(&format!("key={} x", fake_aws_key())).contains("[redacted:cloud_key]"));
+    assert!(scrub(&fake_github_token()).contains("[redacted:api_key]"));
+    assert!(scrub(&fake_anthropic_key()).contains("[redacted:api_key]"));
+    assert!(scrub(&fake_openai_key()).contains("[redacted:api_key]"));
     assert!(scrub("Authorization: Bearer abcdef0123456789abcdef0123")
-        .contains("[redacted:bearer-token]"));
+        .contains("[redacted:bearer_token]"));
     // Real (non-reserved) host → redacted.
     assert!(scrub("postgres://user:fixture-pass@db.acme-corp.io/app")
-        .contains("[redacted:connection-string]"));
-    assert!(scrub(&fake_password_assignment()).contains("[redacted:secret]"));
+        .contains("[redacted:connection_string]"));
+    assert!(scrub(&fake_password_assignment()).contains("[redacted:generic_secret]"));
     assert!(scrub("ping me at jane.doe@acme-corp.io ok").contains("[redacted:email]"));
-    assert!(scrub("ssn 123-45-6789 here").contains("[redacted:ssn]"));
+    assert!(scrub("ssn 123-45-6789 here").contains("[redacted:government_id]"));
 }
 
 #[test]
@@ -151,9 +161,14 @@ fn mixed_reject_then_accept_preserves_rejected_and_surrounding_text() {
 fn recall_catches_suffix_keywords_and_vendor_prefixes() {
     for redact in &[
         // Keyword as a suffix of a longer identifier.
-        "aws_secret = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_string(),
+        "aws_secret = wJalrXUtnFEMI/K7MDENG/bPxRfiCYQ9T4ZK2M7L".to_string(),
         "DD_API_KEY=8f7e6d5c4b3a29180716253443526170aabbccdd".to_string(),
-        "AccountKey=Zm9vYmFyYmF6cXV4Y29ycmVjdGhvcnNlYmF0dGVyeTEy".to_string(),
+        fixture(&[
+            "AccountKey=",
+            "Zm9vYmFyYmF6cXV4Y29ycmVjdGhvcnNlYmF0dGVyeTEy",
+            "QjNkRWY2R2hJakxtTm9QcVJzVHVWd1h5WjEyMzQ1Ng",
+            "==",
+        ]),
         // Vendor prefixes.
         format!("token {}", fake_npm_token()),
         format!("upload {}", fake_pypi_token()),
@@ -166,18 +181,18 @@ fn recall_catches_suffix_keywords_and_vendor_prefixes() {
 
 #[test]
 fn private_key_block_is_redacted_keeping_surroundings() {
-    let pem = "before\n-----BEGIN OPENSSH PRIVATE KEY-----\nabc\ndef\n-----END OPENSSH PRIVATE KEY-----\nafter";
+    let pem = "before\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACAK7mQ2Lr0Xb1uVg3Zt9xJp4YhR8dNfCw5SeAqTz6WvLoU\n-----END OPENSSH PRIVATE KEY-----\nafter";
     let out = scrub(pem);
-    assert!(out.contains("[redacted:private-key]"));
+    assert!(out.contains("[redacted:private_key]"));
     assert!(out.contains("before") && out.contains("after"));
 }
 
 #[test]
 fn credit_card_only_when_luhn_valid() {
     // 4111 1111 1111 1111 is a valid Visa test number.
-    assert!(scrub("card 4111 1111 1111 1111 ok").contains("[redacted:credit-card]"));
+    assert!(scrub("card 4111 1111 1111 1111 ok").contains("[redacted:credit_card]"));
     // A random 16-digit run that fails Luhn is left alone.
-    assert!(!scrub("id 1234567812345678 ok").contains("[redacted:credit-card]"));
+    assert!(!scrub("id 1234567812345678 ok").contains("[redacted:credit_card]"));
 }
 
 #[test]
@@ -186,7 +201,7 @@ fn ip_skips_private_keeps_public() {
     assert!(out.contains("127.0.0.1"), "loopback kept: {out}");
     assert!(out.contains("192.168.1.5"), "rfc1918 kept: {out}");
     assert!(
-        out.contains("[redacted:ip]") && !out.contains("8.8.8.8"),
+        out.contains("[redacted:public_ip]") && !out.contains("8.8.8.8"),
         "public redacted: {out}"
     );
 }
@@ -210,7 +225,7 @@ fn entropy_on_redacts_high_entropy_token() {
     });
     let out = scrub("token Xk9Qm2Lp7Rt4Wv1Zb8Nc3Yd6 done");
     reset_options();
-    assert!(out.contains("[redacted:high-entropy]"), "got: {out}");
+    assert!(out.contains("[redacted:generic_secret]"), "got: {out}");
 }
 
 #[test]
@@ -220,7 +235,7 @@ fn redact_part_scrubs_text_not_thinking() {
     };
     redact_part(&mut t);
     if let Part::Text { content } = &t {
-        assert!(content.contains("[redacted:anthropic-key]"));
+        assert!(content.contains("[redacted:api_key]"));
     }
     // Thinking is left intact (signature would break).
     let mut th = Part::Thinking {
@@ -305,13 +320,10 @@ fn tool_call_arguments_are_scrubbed_recursively() {
         "raw key leaked: {serialized}"
     );
     assert!(
-        serialized.contains("[redacted:anthropic-key]"),
+        serialized.contains("[redacted:api_key]"),
         "placeholder missing: {serialized}"
     );
-    assert_eq!(
-        args["env"]["nested"][0]["value"],
-        "[redacted:anthropic-key]"
-    );
+    assert_eq!(args["env"]["nested"][0]["value"], "[redacted:api_key]");
     assert_eq!(args["timeout"], 30, "non-string leaves are untouched");
     assert_eq!(args["background"], false);
     assert_eq!(name, "bash", "tool name and keys are not rewritten");
@@ -322,7 +334,7 @@ fn tool_call_arguments_are_scrubbed_recursively() {
 fn scrub_text_matches_the_message_boundary_pass() {
     let mut text = format!("key {}", fake_anthropic_key());
     assert!(scrub_text(&mut text) > 0);
-    assert_eq!(text, "key [redacted:anthropic-key]");
+    assert_eq!(text, "key [redacted:api_key]");
 }
 
 // Two assistant messages made only of tool calls have no `Text` content to
@@ -368,7 +380,10 @@ fn bare_token_assignments_are_redacted() {
         "my_token=1234567890ABCDEFGHIJ".to_string(),
     ] {
         let out = scrub(&leak);
-        assert!(out.contains("[redacted:secret]"), "leaked: {leak} -> {out}");
+        assert!(
+            out.contains("[redacted:generic_secret]"),
+            "leaked: {leak} -> {out}"
+        );
     }
 }
 

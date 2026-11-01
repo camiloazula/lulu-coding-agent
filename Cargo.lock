@@ -5526,12 +5526,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "luhn3"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7c8bb7d3c7294869a522b996ad3e715e905ebb7bf8a18ae422efe771baa67f6"
-
-[[package]]
 name = "lulu"
 version = "0.1.0"
 dependencies = [
@@ -5888,6 +5882,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "milo-guards-secrets"
+version = "0.1.0"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
+dependencies = [
+ "milo-guards-core",
+ "regex",
+]
+
+[[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
 source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
@@ -5916,6 +5919,7 @@ source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd40
 dependencies = [
  "milo-guards-core",
  "milo-guards-file",
+ "milo-guards-secrets",
  "milo-guards-shell",
  "milo-guards-url",
 ]
@@ -7966,9 +7970,8 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "futures",
- "luhn3",
+ "milo-local-guards",
  "model",
- "regex",
  "serde_json",
  "tokio",
  "tracing",

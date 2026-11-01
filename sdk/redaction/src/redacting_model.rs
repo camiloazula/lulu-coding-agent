@@ -149,7 +149,12 @@ mod tests {
     }
 
     fn fake_anthropic_key() -> String {
-        ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+        [
+            "sk-ant-api03-",
+            "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+            "12cD3456eF7gH8",
+        ]
+        .concat()
     }
 
     fn request_with(text: String) -> CompletionRequest {
@@ -195,7 +200,7 @@ mod tests {
         for req in seen.iter() {
             let text = req.messages[0].text_content();
             assert!(!text.contains(&key), "secret reached the model: {text}");
-            assert!(text.contains("[redacted:anthropic-key]"), "{text}");
+            assert!(text.contains("[redacted:api_key]"), "{text}");
         }
     }
 

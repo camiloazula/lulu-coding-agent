@@ -130,7 +130,7 @@ async fn request_boundary_redacts_hook_messages_and_system_suffix() {
         "system_suffix secret leaked to request"
     );
     assert!(
-        wire_text.contains("[redacted:anthropic-key]") && wire_text.contains("[redacted:secret]"),
+        wire_text.contains("[redacted:api_key]") && wire_text.contains("[redacted:generic_secret]"),
         "request should carry redaction markers instead of raw secrets: {wire_text}"
     );
 }

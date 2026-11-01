@@ -149,6 +149,16 @@ run waits.
   | Auto | runs; asks only with a finding | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
   | Bypass | runs | runs | runs: no file rule is denied in Bypass |
 
+- The text a `write` or `edit` puts in a file is read by the secrets guard
+  (see [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file)),
+  and its findings join the file guard's for the call:
+
+  | Mode | `write` or `edit` with no credential in its text | With a credential |
+  |---|---|---|
+  | Default | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
+  | Auto | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
+  | Bypass | runs | runs: no secrets rule is denied in Bypass |
+
 - The line is read with the grammar of the program the io capability runs it
   with (`capabilities_core::shell_program`, `$SHELL` else `/bin/sh`), from the
   folder its shell is in now (`capabilities_core::shell_cwd`, moved by each
@@ -209,8 +219,9 @@ plus the unchanged history.
 ## Dangerous commands
 
 Each guard of [milo-local-guards](https://github.com/camiloazula/milo-local-guards)
-has a section here: the shell guard below, then [Files](#files) and
-[Fetches](#fetches).
+has a section here: the shell guard below, then [Files](#files),
+[Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file)
+and [Fetches](#fetches).
 
 The shell guard of [milo-local-guards](https://github.com/camiloazula/milo-local-guards)
 (the `milo-local-guards` crate, `shell` module) judges a shell line before it
@@ -280,6 +291,62 @@ in `policy`, exhaustive over the file guard's `Rule`
   shell's own `read_secret` (milo-local-guards#46) comes with a later bump of
   the pin; its arm in `denies_in_bypass` is where that bump says what Bypass
   does with it.
+
+### Secrets in what a write puts in a file
+
+A path is not the only thing a `write` or an `edit` carries: its text can
+carry a key into a source file, and nothing used to ask about that. The
+secrets guard (the `secrets` module of the same crate, behind its `secrets`
+feature, which the workspace turns on; its own design is that repository's
+`docs/design/secrets.md`) reads the text and answers `Safe` or `Risky` with a
+finding for each credential: a rule, a reason a prompt can show
+(`holds an AWS access key`) and a **masked** target (`AKIA… (20 chars)`), never
+the secret. The gate reads a `write`'s `content`
+(`capabilities_core::CONTENT_ARG`) and an `edit`'s `new_str`
+(`capabilities_core::REPLACEMENT_ARG`; its `old_str` is text leaving the file
+and is not read), before anything else decides:
+
+- **A credential asks.** A finding of `private_key`, `cloud_key`, `api_key`,
+  `jwt`, `basic_auth`, `bearer_token`, `connection_string`, `url_credentials`
+  or `generic_secret` asks in Default and Auto, with the guard's reason and
+  masked target on the question, and the classifier is not consulted. Bypass
+  runs it: `denies_secret_in_bypass` denies none, and is exhaustive over the
+  guard's `Rule`, so a rule the guard learns breaks the build until the table
+  says what Bypass does with it.
+- **The findings join the file guard's.** A `write` is already judged by the
+  file guard, so one `Judged::File` holds both lists, the file guard's and the
+  secrets guard's, and the question shows every finding of the call together,
+  each under the guard's own wire name (`write_outside`, then `cloud_key`).
+  Two variants would have meant two questions or a merge in the question; one
+  variant with two lists keeps the per-guard tables exhaustive over each rule
+  enum and makes "safe" one test: both lists empty. A risky call has no session
+  rule, as before.
+- **Personal data does not ask.** The guard also finds a card number, an id
+  number, an email, a phone number and a public address. These are what an
+  ordinary source file holds (an author's address in a manifest, a documented
+  DNS server, the test card `4111…`), and a question for each would teach the
+  user to answer without reading, so `asks_in_text` leaves them out. The scrub
+  of what reaches the model still replaces them.
+- **A `.env` file is where a project keeps its keys.** A `write` or `edit` of a
+  file named `.env` or `.env.<x>` (`.env.local`, `.env.production`) inside a
+  workspace folder does not ask for a credential in its text. The name is
+  matched in `judge` (`is_credentials_file`), not in the guard, by the name as
+  written and, when the disk resolves the path elsewhere, by that name and
+  place too: a link called `.env` that leads into `src/` is no `.env`. A `.env`
+  in a temporary folder or beyond the workspace asks, and `.envrc`, which a tool
+  runs, is not a `.env` (the file guard's `write_sensitive` still asks).
+- **A `read` is not judged for what the file holds.** A key already in a file
+  is not the agent's doing, and the scrub keeps it from the model.
+- **What cannot be read has nothing to find.** A call with no text, or with text
+  that is no string, is refused by the io tool before it writes; the file guard
+  still judges its path.
+- **Speed.** The guard reads the text in time linear in its length, once per
+  `write` or `edit` and never for any other call.
+
+The scrub of everything that crosses the model boundary (`sdk/redaction`) uses
+the same table: `find_spans` says what to replace, and the placeholder is
+`[redacted:<rule>]` with the guard's wire name. Both uses sit on one table in
+the guards' repository, not on two.
 
 ### lulu's own files
 

@@ -1,6 +1,6 @@
 //! Redaction capability — the controls around the `redaction` engine.
 //!
-//! The engine (the ruleset, `scrub_text`, the request-boundary scrub and
+//! The engine (the guard-backed scrub, `scrub_text`, the request-boundary scrub and
 //! `RedactingModel`) lives in the `redaction` SDK library, which the run loop
 //! calls directly: every request is scrubbed whether or not this capability
 //! is registered. What stays here is what a client chooses:
@@ -86,7 +86,12 @@ mod tests {
     use super::*;
 
     fn fake_anthropic_key() -> String {
-        ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+        [
+            "sk-ant-api03-",
+            "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+            "12cD3456eF7gH8",
+        ]
+        .concat()
     }
 
     #[test]
@@ -137,6 +142,6 @@ mod tests {
             )
             .await;
         assert!(!result.contains(&key), "{result}");
-        assert_eq!(result, "found [redacted:anthropic-key] in .env");
+        assert_eq!(result, "found [redacted:api_key] in .env");
     }
 }

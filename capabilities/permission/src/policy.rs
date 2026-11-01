@@ -39,6 +39,25 @@
 //! | `Auto` | runs; asks only with a finding | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | runs | runs | runs ([`denies_file_in_bypass`] denies nothing) |
 //!
+//! The secrets guard reads the text a `write` puts in a file (its `content`) and
+//! the text an `edit` puts in (its `new_str`), and its findings join the file
+//! guard's for that call: the question shows every one, by the guard's own rule
+//! name. A finding asks like any file finding, and a risky call has no session
+//! rule:
+//!
+//! | Mode | `write` or `edit` of text with no credential | Text with a credential |
+//! |---|---|---|
+//! | `Default` | asks, a session rule may cover it | asks with the findings; allow once or deny only |
+//! | `Auto` | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
+//! | `Bypass` | runs | runs ([`denies_secret_in_bypass`] denies nothing) |
+//!
+//! Only a credential asks ([`asks_in_text`]): a key, a token, a password, a
+//! private key. Personal data in the text (an email, a phone number, a card or
+//! id number, a public address) is what ordinary source holds and does not. A
+//! `.env` or `.env.*` file inside the workspace is where a project keeps its
+//! credentials, so its text is not read at all. A `read` is not judged for what
+//! the file holds: a key already in a file is not the agent's doing.
+//!
 //! The URL guard reads the address a `web_fetch` or `browser_navigate` call
 //! opens, before the read-only shortcut:
 //!
@@ -54,10 +73,12 @@
 //! guard reads is decided as it always was (in `Auto`, by the classifier).
 
 use capabilities_core::{
-    fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, PATH_ARG, URL_ARG,
+    fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, CONTENT_ARG,
+    PATH_ARG, REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
 use milo_local_guards::file::{self, Access};
+use milo_local_guards::secrets;
 use milo_local_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
 use milo_local_guards::url;
 use milo_local_guards::{Finding, Paths, Protected, RuleName};
@@ -82,10 +103,17 @@ pub(crate) enum Judged {
     /// is not judged at all (`None`): its call is decided as any call of its
     /// tool is.
     Url(Vec<Finding<url::Rule>>),
-    /// A `read`, `write` or `edit` and what the file guard found in its path
-    /// (none: the path is safe). A `read` with no finding is not judged at
-    /// all (`None`); a write always is.
-    File(Vec<Finding<file::Rule>>),
+    /// A `read`, `write` or `edit`: what the file guard found in its path
+    /// (none: the path is safe) and, for a `write` or an `edit`, what the
+    /// secrets guard found in the text it puts in the file (none: it holds no
+    /// credential, or the file is a `.env`). One variant holds both so that
+    /// the question shows every finding of the call together, and the call is
+    /// safe only when both lists are empty. A `read` with no finding is not
+    /// judged at all (`None`); a write always is.
+    File {
+        file: Vec<Finding<file::Rule>>,
+        secrets: Vec<Finding<secrets::Rule>>,
+    },
 }
 
 impl Judged {
@@ -94,7 +122,7 @@ impl Judged {
         match self {
             Self::Shell { findings, .. } => risks(findings),
             Self::Url(findings) => risks(findings),
-            Self::File(findings) => risks(findings),
+            Self::File { file, secrets } => risks(file).into_iter().chain(risks(secrets)).collect(),
         }
     }
 }
@@ -125,8 +153,10 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         (Mode::Bypass, Some(Judged::Url(findings))) => {
             bypass_denial(findings, denies_url_in_bypass).map_or(Stance::Run, Stance::Deny)
         }
-        (Mode::Bypass, Some(Judged::File(findings))) => {
-            bypass_denial(findings, denies_file_in_bypass).map_or(Stance::Run, Stance::Deny)
+        (Mode::Bypass, Some(Judged::File { file, secrets })) => {
+            bypass_denial(file, denies_file_in_bypass)
+                .or_else(|| bypass_denial(secrets, denies_secret_in_bypass))
+                .map_or(Stance::Run, Stance::Deny)
         }
         (Mode::Bypass, None) => Stance::Run,
         // A safe line that only reads, and reads only what is the project's,
@@ -145,7 +175,11 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         (Mode::Auto, Some(Judged::Shell { findings, .. })) if findings.is_empty() => Stance::Run,
         // A safe write or edit is the guard's to clear, with no classifier
         // request; a risky one, like a risky line, asks.
-        (Mode::Auto, Some(Judged::File(findings))) if findings.is_empty() => Stance::Run,
+        (Mode::Auto, Some(Judged::File { file, secrets }))
+            if file.is_empty() && secrets.is_empty() =>
+        {
+            Stance::Run
+        }
         (Mode::Auto, Some(_)) => Stance::Ask,
         (Mode::Auto, None) => Stance::Classify,
     }
@@ -200,6 +234,56 @@ const fn denies_file_in_bypass(rule: file::Rule) -> bool {
     }
 }
 
+/// Whether `Bypass` denies a `write` or `edit` whose text holds a finding of
+/// `rule`: none does. Writing a key into a file is what `Bypass` was chosen to
+/// allow, and it promises never to interrupt. Exhaustive for the same reason
+/// as [`denies_in_bypass`].
+const fn denies_secret_in_bypass(rule: secrets::Rule) -> bool {
+    match rule {
+        secrets::Rule::PrivateKey
+        | secrets::Rule::CloudKey
+        | secrets::Rule::ApiKey
+        | secrets::Rule::Jwt
+        | secrets::Rule::BasicAuth
+        | secrets::Rule::BearerToken
+        | secrets::Rule::ConnectionString
+        | secrets::Rule::UrlCredentials
+        | secrets::Rule::GenericSecret
+        | secrets::Rule::CreditCard
+        | secrets::Rule::GovernmentId
+        | secrets::Rule::Email
+        | secrets::Rule::Phone
+        | secrets::Rule::PublicIp => false,
+    }
+}
+
+/// Whether a finding of `rule` in the text of a `write` or `edit` asks. A
+/// credential does: the call is about to put a key in a file. Personal data
+/// does not: an author's email in a manifest, a documentation address, a test
+/// card number or a number in a fixture is what ordinary source holds, and a
+/// question for each would teach the user to answer without reading (the
+/// scrub of what reaches the model still replaces all of them). Exhaustive on
+/// purpose: a rule the guard learns is a compile error here until this says
+/// what a write does with it.
+const fn asks_in_text(rule: secrets::Rule) -> bool {
+    match rule {
+        secrets::Rule::PrivateKey
+        | secrets::Rule::CloudKey
+        | secrets::Rule::ApiKey
+        | secrets::Rule::Jwt
+        | secrets::Rule::BasicAuth
+        | secrets::Rule::BearerToken
+        | secrets::Rule::ConnectionString
+        | secrets::Rule::UrlCredentials
+        | secrets::Rule::GenericSecret => true,
+        secrets::Rule::CreditCard
+        | secrets::Rule::GovernmentId
+        | secrets::Rule::Email
+        | secrets::Rule::Phone
+        | secrets::Rule::PublicIp => false,
+    }
+}
+
 /// The refusal `Bypass` gives a call: `<reason> (<target>)` for each finding
 /// of a rule `denies` says it denies. `None` when none is.
 fn bypass_denial<R: Copy>(findings: &[Finding<R>], denies: fn(R) -> bool) -> Option<String> {
@@ -243,10 +327,9 @@ pub(crate) fn judge(
         return judge_url(ctx, args);
     }
     match ToolIdentity::parse(tool_name)? {
-        ToolIdentity::Read => return judge_file(ctx, Access::Read, args),
-        ToolIdentity::Write | ToolIdentity::Edit => {
-            return judge_file(ctx, Access::Write, args);
-        }
+        ToolIdentity::Read => return judge_file(ctx, Access::Read, None, args),
+        ToolIdentity::Write => return judge_file(ctx, Access::Write, Some(CONTENT_ARG), args),
+        ToolIdentity::Edit => return judge_file(ctx, Access::Write, Some(REPLACEMENT_ARG), args),
         ToolIdentity::Bash => {}
         ToolIdentity::TextSearch
         | ToolIdentity::AstSearch
@@ -298,14 +381,23 @@ fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
     (!findings.is_empty()).then_some(Judged::Url(findings))
 }
 
-/// The file guard's findings for a `read`, `write` or `edit` of the path in
-/// `args`. The io tools resolve a relative path against the first workspace
-/// folder, whatever folder the shell is in, so that is the folder it is
-/// judged from. A call with no path to read is `unreadable`, never safe.
-fn judge_file(ctx: &CapabilityContext, access: Access, args: &Value) -> Option<Judged> {
-    let findings = match args.get(PATH_ARG).and_then(Value::as_str) {
+/// What the guards find in a `read`, `write` or `edit`: the file guard's
+/// findings for the path in `args` and, for a call that puts text in a file
+/// (`text_arg` names the argument that holds it), the secrets guard's findings
+/// for that text. The io tools resolve a relative path against the first
+/// workspace folder, whatever folder the shell is in, so that is the folder it
+/// is judged from. A call with no path to read is `unreadable`, never safe.
+fn judge_file(
+    ctx: &CapabilityContext,
+    access: Access,
+    text_arg: Option<&str>,
+    args: &Value,
+) -> Option<Judged> {
+    let path = args.get(PATH_ARG).and_then(Value::as_str);
+    let paths = tool_paths_of(ctx);
+    let mut spelled_on_disk = None;
+    let file = match path {
         Some(path) => {
-            let paths = tool_paths_of(ctx);
             let mut findings = file::judge(access, path, &paths).findings().to_vec();
             // The guard never touches the disk, and the io tools only refuse a
             // symlink as the last part of a path: `docs/config` with `docs`
@@ -313,8 +405,9 @@ fn judge_file(ctx: &CapabilityContext, access: Access, args: &Value) -> Option<J
             // repository's history. So the path is judged as the disk
             // resolves it too, and a finding on either spelling counts.
             let first = paths.cwd.clone();
-            if let Some(resolved) = resolved_on_disk(&first, path) {
-                for found in file::judge(access, &resolved, &paths).findings() {
+            spelled_on_disk = resolved_on_disk(&first, path);
+            if let Some(resolved) = &spelled_on_disk {
+                for found in file::judge(access, resolved, &paths).findings() {
                     if !findings.iter().any(|known| known.rule == found.rule) {
                         findings.push(found.clone());
                     }
@@ -328,9 +421,66 @@ fn judge_file(ctx: &CapabilityContext, access: Access, args: &Value) -> Option<J
             target: None,
         }],
     };
+    let secrets = match text_arg {
+        Some(arg) if !is_credentials_file(path, spelled_on_disk.as_deref(), &paths) => {
+            secrets_in(args, arg)
+        }
+        _ => Vec::new(),
+    };
     // A read with nothing found is read-only and runs as it did; a write
     // is always judged, since a safe one is not a risky one.
-    (access == Access::Write || !findings.is_empty()).then_some(Judged::File(findings))
+    (access == Access::Write || !file.is_empty()).then_some(Judged::File { file, secrets })
+}
+
+/// Whether the file a `write` or `edit` names is one that holds credentials by
+/// design: a `.env` or `.env.*` file inside the workspace, where a project
+/// keeps them, so a key in its text is no finding (lulu#623). It is judged by
+/// the name as written and, when the disk resolves the path to another place,
+/// by that name and place too: a link called `.env` that leads to `src/main.rs`
+/// is no `.env`. Inside is a workspace folder, not the temporary folders the
+/// file guard also lets a write reach.
+fn is_credentials_file(path: Option<&str>, resolved: Option<&str>, paths: &Paths) -> bool {
+    let Some(path) = path else { return false };
+    let counts = |spelled: &str| {
+        let given = Path::new(spelled);
+        let absolute =
+            capabilities_core::workspace_fs::normalize_absolute(&if given.is_absolute() {
+                given.to_path_buf()
+            } else {
+                paths.cwd.join(given)
+            });
+        is_env_file(spelled)
+            && paths
+                .workspaces
+                .iter()
+                .any(|folder| absolute.starts_with(folder))
+    };
+    counts(path) && resolved.is_none_or(counts)
+}
+
+/// `.env` or `.env.<anything>` (`.env.local`, `.env.production`), by the last
+/// part of the path. `.envrc` is not one: a tool runs it.
+fn is_env_file(path: &str) -> bool {
+    Path::new(path)
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|name| name == ".env" || name.starts_with(".env."))
+}
+
+/// What the secrets guard finds in the string argument `arg` of a `write` or
+/// `edit` that asks (`asks_in_text`). The findings carry the guard's masked
+/// target, never the secret. An argument that is no string is no text to put in
+/// a file: the io tool refuses the call.
+fn secrets_in(args: &Value, arg: &str) -> Vec<Finding<secrets::Rule>> {
+    let Some(text) = args.get(arg).and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    secrets::find(text)
+        .findings()
+        .iter()
+        .filter(|found| asks_in_text(found.rule))
+        .cloned()
+        .collect()
 }
 
 /// `path` as the disk resolves it: relative to `root` (the folder the io tools
@@ -608,12 +758,18 @@ mod tests {
     /// denies no file rule.
     #[test]
     fn the_file_table_by_mode() {
-        let safe = Judged::File(Vec::new());
+        let safe = Judged::File {
+            file: Vec::new(),
+            secrets: Vec::new(),
+        };
         assert_eq!(stance(Mode::Default, Some(&safe)), Stance::Ask);
         assert_eq!(stance(Mode::Auto, Some(&safe)), Stance::Run);
         assert_eq!(stance(Mode::Bypass, Some(&safe)), Stance::Run);
         for rule in file::Rule::ALL {
-            let found = Judged::File(vec![file_finding(rule)]);
+            let found = Judged::File {
+                file: vec![file_finding(rule)],
+                secrets: Vec::new(),
+            };
             assert_eq!(stance(Mode::Default, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
@@ -624,7 +780,10 @@ mod tests {
     /// The file guard's wire names are what the question shows.
     #[test]
     fn a_file_finding_travels_under_the_guards_wire_name() {
-        let found = Judged::File(file::Rule::ALL.into_iter().map(file_finding).collect());
+        let found = Judged::File {
+            file: file::Rule::ALL.into_iter().map(file_finding).collect(),
+            secrets: Vec::new(),
+        };
         let names: Vec<String> = found.risks().into_iter().map(|risk| risk.rule).collect();
         assert_eq!(
             names,
@@ -637,6 +796,127 @@ mod tests {
                 "unreadable"
             ]
         );
+    }
+
+    fn secret_finding(rule: secrets::Rule) -> Finding<secrets::Rule> {
+        Finding {
+            rule,
+            reason: "holds an AWS access key".to_string(),
+            target: Some("AKIA… (20 chars)".to_string()),
+        }
+    }
+
+    /// A `write` or `edit` with a credential in its text asks in `Default` and
+    /// `Auto` (never the classifier) and runs in `Bypass`, whatever the rule
+    /// the guard names; the same text with nothing found is the safe row.
+    #[test]
+    fn the_secrets_table_by_mode() {
+        for rule in secrets::Rule::ALL {
+            let found = Judged::File {
+                file: Vec::new(),
+                secrets: vec![secret_finding(rule)],
+            };
+            assert_eq!(stance(Mode::Default, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
+            assert!(!denies_secret_in_bypass(rule), "{rule:?}");
+        }
+        // A file finding beside a secret one: still asks, still never denied.
+        let both = Judged::File {
+            file: vec![file_finding(file::Rule::WriteOutside)],
+            secrets: vec![secret_finding(secrets::Rule::CloudKey)],
+        };
+        assert_eq!(stance(Mode::Auto, Some(&both)), Stance::Ask);
+        assert_eq!(stance(Mode::Bypass, Some(&both)), Stance::Run);
+    }
+
+    /// A credential asks and personal data does not: the rules that ask are
+    /// exactly the nine credential ones.
+    #[test]
+    fn only_a_credential_in_the_text_asks() {
+        let asking: Vec<&str> = secrets::Rule::ALL
+            .into_iter()
+            .filter(|rule| asks_in_text(*rule))
+            .map(secrets::Rule::name)
+            .collect();
+        assert_eq!(
+            asking,
+            [
+                "private_key",
+                "cloud_key",
+                "api_key",
+                "jwt",
+                "basic_auth",
+                "bearer_token",
+                "connection_string",
+                "url_credentials",
+                "generic_secret"
+            ]
+        );
+    }
+
+    /// The secrets guard's wire names are what the question shows, after the
+    /// file guard's, and the masked target is what travels.
+    #[test]
+    fn a_secret_finding_travels_under_the_guards_wire_name() {
+        let found = Judged::File {
+            file: vec![file_finding(file::Rule::WriteOutside)],
+            secrets: secrets::Rule::ALL.into_iter().map(secret_finding).collect(),
+        };
+        let risks = found.risks();
+        let names: Vec<&str> = risks.iter().map(|risk| risk.rule.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "write_outside",
+                "private_key",
+                "cloud_key",
+                "api_key",
+                "jwt",
+                "basic_auth",
+                "bearer_token",
+                "connection_string",
+                "url_credentials",
+                "generic_secret",
+                "credit_card",
+                "government_id",
+                "email",
+                "phone",
+                "public_ip"
+            ]
+        );
+        assert_eq!(risks[1].reason, "holds an AWS access key");
+        assert_eq!(risks[1].target.as_deref(), Some("AKIA… (20 chars)"));
+    }
+
+    /// A name is a `.env` file by its last part: `.env` and `.env.<x>`, not a
+    /// file that only holds the letters, and not `.envrc`, which a tool runs.
+    #[test]
+    fn which_names_are_env_files() {
+        for yes in [
+            ".env",
+            ".env.local",
+            ".env.production",
+            "app/.env",
+            "/w/a/.env.test",
+            "a/.env/",
+        ] {
+            assert!(is_env_file(yes), "{yes}");
+        }
+        for no in [
+            ".envrc",
+            "env",
+            "dotenv",
+            ".env_local",
+            "a.env",
+            "src/env.rs",
+            "app/.env/x",
+            "",
+            ".",
+            "..",
+        ] {
+            assert!(!is_env_file(no), "{no}");
+        }
     }
 
     /// Bypass denies exactly four shell rules, with a reason for each

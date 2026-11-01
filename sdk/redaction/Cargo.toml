@@ -16,11 +16,9 @@ workspace = true
 model             = { path = "../model" }
 capabilities-core = { path = "../capabilities-core" }
 async-trait       = { workspace = true }
-regex             = { workspace = true }
+milo-local-guards = { workspace = true }
 serde_json        = { workspace = true }
 tracing           = { workspace = true }
-# Validator that gates the over-matching credit-card regex.
-luhn3             = "1"
 
 [dev-dependencies]
 tokio = { workspace = true }

@@ -203,6 +203,15 @@ pub const BROWSER_NAVIGATE: &str = "browser_navigate";
 /// calls the file guard judges before anything else decides.
 pub const PATH_ARG: &str = "path";
 
+/// The argument that holds the whole new content of a file, in a `write`
+/// call: what the secrets guard reads before anything else decides. The io
+/// capability's own tests pin that it is the tool's argument.
+pub const CONTENT_ARG: &str = "content";
+
+/// The argument that holds the text that takes the place of the old one, in
+/// an `edit` call: what the secrets guard reads. Pinned like [`CONTENT_ARG`].
+pub const REPLACEMENT_ARG: &str = "new_str";
+
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 

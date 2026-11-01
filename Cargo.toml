@@ -122,9 +122,10 @@ rust-version = "1.99"
 # (docs/design/architecture.md, "Dependencies and licences").
 #
 # The guards lulu reads are named, not left to the crate's defaults: `shell`
-# (a `bash` line), `url` (the address of a fetch) and `file` (the path of a
-# `read`, `write` or `edit`).
-milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "8fed41118bd405ca1caf6d7b4427d25fbae15f5e", default-features = false, features = ["shell", "url", "file"] }
+# (a `bash` line), `url` (the address of a fetch), `file` (the path of a
+# `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
+# `edit` puts in a file, and in what `redaction` scrubs from a request).
+milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "8fed41118bd405ca1caf6d7b4427d25fbae15f5e", default-features = false, features = ["shell", "url", "file", "secrets"] }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a
