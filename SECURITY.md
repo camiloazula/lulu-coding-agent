@@ -49,14 +49,17 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
-A second limit of the default mode is known: the shell guard judges a path as
-it is written, never on disk. A symbolic link inside the workspace that points
-out of it (`link -> ~/.ssh`) makes `cat link/id_rsa` count as a read inside the
-workspace, so it runs without a question. The `read` tool refuses the same
-path; the shell does not. A cloned repository can ship such a link, and
+A second limit of the default mode is open: the shell guard folds a `..` in a
+path by its spelling, so a path that goes through a symbolic link and then up
+counts as a read inside the workspace and runs without a question. With `link
+-> ~/.ssh` in the workspace, `cat link/../.ssh/id_rsa` is read as the
+workspace's own `.ssh/id_rsa`, while the shell reads the key. A symbolic link
+that points out of the workspace is otherwise checked on the disk before the
+default mode runs a line unasked. A cloned repository can ship such a link, and
 together with a `web_fetch` to a public address a key could leave the machine
 with no question asked. Do not open a repository you do not trust in the
-default mode. A fix is planned (milo-local-guards#56 and lulu#631).
+default mode. The fix is in the shell guard, tracked as
+camiloazula/milo-local-guards#66.
 
 What the default mode counts as a secret is a place under the home folder or
 the system, not a name: `cat .env`, `cat secrets/id_rsa` and `cat server.pem`

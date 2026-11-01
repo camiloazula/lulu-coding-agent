@@ -16,9 +16,10 @@
 //! `cat src/main.rs`). The guard's secrets are places under the home folder
 //! and the system, not names, so a file inside the workspace runs unasked
 //! whatever it holds (`cat .env`, `cat secrets/id_rsa`, `cat server.pem`), as
-//! the `read` tool allows. The guard judges a path as written, never on disk:
-//! a symlink in the workspace that points out of it is a workspace read
-//! (lulu#631). A line that reads beyond
+//! the `read` tool allows. The guard judges a path as written, never on disk,
+//! so `judge` looks at the places such a line reads on the disk too (`reach`,
+//! lulu#631): a symlink in the workspace that points out of it makes the line
+//! read beyond it. A line that reads beyond
 //! the workspace (`cat /etc/passwd`, `grep -r password ~`,
 //! `cat ~/.ssh/id_ed25519`), that changes the machine (`mkdir build`,
 //! `cat a > b`) or that the guard cannot read in full (`./script.sh`,
@@ -65,6 +66,8 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use crate::Mode;
+
+mod reach;
 
 /// What a guard found in a call.
 #[derive(Debug, PartialEq, Eq)]
@@ -228,7 +231,14 @@ fn risks<R: RuleName>(findings: &[Finding<R>]) -> Vec<RiskFinding> {
 /// guard reads the call, or the URL guard found nothing in a fetch; else
 /// every finding. A shell call with no command to read is risky, never safe,
 /// and so is a fetch with no URL to read.
-pub(crate) fn judge(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> Option<Judged> {
+/// `mode` is the session's: only `Default` reads a line's effect, so only there
+/// is the disk looked at for a read the guard calls inside the workspace.
+pub(crate) fn judge(
+    ctx: &CapabilityContext,
+    mode: Mode,
+    tool_name: &str,
+    args: &Value,
+) -> Option<Judged> {
     if fetches_url(tool_name) {
         return judge_url(ctx, args);
     }
@@ -258,10 +268,21 @@ pub(crate) fn judge(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> O
     };
     let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
     let paths = paths_of(ctx);
-    Some(Judged::Shell {
-        findings: classify(command, shell, &paths).findings().to_vec(),
-        effect: effect(command, shell, &paths),
-    })
+    let findings = classify(command, shell, &paths).findings().to_vec();
+    let mut effect = effect(command, shell, &paths);
+    // The guard places each read by its spelling, so a read it calls inside
+    // the workspace is looked at on the disk (lulu#631): a link that leads
+    // out, or anything that cannot be confirmed, is a read beyond it. Only a
+    // line that would run unasked is looked at: Default is the one mode that
+    // reads the effect, and the others ask anyway.
+    if mode == Mode::Default
+        && findings.is_empty()
+        && effect == Effect::ReadsOnly(Reach::Workspace)
+        && !reach::stays_inside(command, shell, &paths, StorageDirs::lulu_home().root())
+    {
+        effect = Effect::ReadsOnly(Reach::Beyond);
+    }
+    Some(Judged::Shell { findings, effect })
 }
 
 /// The URL guard's findings for a fetch of the address in `args`.
@@ -490,7 +511,7 @@ mod tests {
             let started = capabilities_core::shell_cwd(&ctx, workspace.path());
             *started.lock().expect("the shell folder") = cwd.to_path_buf();
         }
-        let judged = judge(&ctx, "bash", &serde_json::json!({ "command": line }));
+        let judged = judge(&ctx, mode, "bash", &serde_json::json!({ "command": line }));
         stance(mode, judged.as_ref())
     }
 
@@ -553,6 +574,7 @@ mod tests {
         ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
         let judged = judge(
             &ctx,
+            Mode::Default,
             "bash",
             &serde_json::json!({ "command": "cat ~/.ssh/id_rsa" }),
         )
