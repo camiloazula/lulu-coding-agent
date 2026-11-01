@@ -206,7 +206,7 @@ fn a_dot_pattern_can_pick_the_parent() {
     let inside = Inside(vec![root.clone()]);
     let expands = |folder: &Path, pattern: &str| {
         let segments = segments_of(pattern).expect("a pattern");
-        expands_inside(folder, &segments, &inside, &mut 0)
+        expands_inside(folder, &segments, &inside, &mut 0, 0)
     };
     for pattern in [".*", ".*/x", ".[a]*", "[.]*", "[+-0]*", "\\.*", "\".\"*"] {
         assert!(!expands(&root, pattern), "{pattern} can pick ..");
@@ -414,14 +414,21 @@ fn a_pattern_over_too_many_entries_asks() {
     let segments = segments_of("*.rs").expect("a pattern");
     let folder = resolve(workspace.path()).expect("the workspace");
     let mut looked_at = 0;
-    assert!(expands_inside(&folder, &segments, &inside, &mut looked_at));
+    assert!(expands_inside(
+        &folder,
+        &segments,
+        &inside,
+        &mut looked_at,
+        0
+    ));
     assert!(looked_at > 0, "the entries are counted");
     let mut nearly_full = MAX_ENTRIES - 1;
     assert!(!expands_inside(
         &folder,
         &segments,
         &inside,
-        &mut nearly_full
+        &mut nearly_full,
+        0
     ));
 }
 
@@ -655,12 +662,12 @@ fn each_entry_is_counted_once_for_the_whole_line() {
     let inside = Inside(vec![root.clone()]);
     let segments = segments_of("*").expect("a pattern");
     let mut looked_at = 0;
-    assert!(expands_inside(&root, &segments, &inside, &mut looked_at));
-    // `a.rs`, `b.md`, `docs` and `src`.
-    assert_eq!(looked_at, 4);
-    assert!(expands_inside(&root, &segments, &inside, &mut looked_at));
-    assert_eq!(looked_at, 8, "a second pattern spends from the same room");
-    // Two patterns of one line: `*` here (4 entries) and `docs/*` (1).
+    assert!(expands_inside(&root, &segments, &inside, &mut looked_at, 0));
+    // The listing, and `a.rs`, `b.md`, `docs` and `src`.
+    assert_eq!(looked_at, 5, "the listing and its four entries");
+    assert!(expands_inside(&root, &segments, &inside, &mut looked_at, 0));
+    assert_eq!(looked_at, 10, "a second pattern spends from the same room");
+    // Two patterns of one line: `*` here (a listing and 4 entries) and `docs/*` (a listing and 1).
     let paths = Paths::new(&root, "/home/nobody", [root.clone()]);
     let inside = Inside::new(&paths, Path::new("/nowhere/.lulu"));
     let reads = effect_paths("cat * docs/*", Shell::Posix, &paths).expect("a list");
@@ -671,8 +678,8 @@ fn each_entry_is_counted_once_for_the_whole_line() {
             .iter()
             .all(|read| read_stays_inside(read, &inside, &mut spent))
     };
-    assert!(with_room(5));
-    assert!(!with_room(4));
+    assert!(with_room(7));
+    assert!(!with_room(6));
 }
 
 /// Only `Default` reads a line's effect, so only there is the disk looked at:
@@ -702,7 +709,8 @@ fn the_disk_is_only_looked_at_in_default() {
 /// A pattern with thousands of parts must not recurse its way off the stack
 /// (it once ended the whole process): it is a line that cannot be confirmed.
 /// The lines are built here, with no shell, and run on a thread with a small
-/// stack so a regression shows.
+/// stack. A stack that overflows aborts the whole test process, so that abort is
+/// the failure signal: nothing here can catch it.
 #[test]
 fn a_pattern_with_too_many_parts_asks_without_overflowing() {
     let workspace = plain_workspace();
@@ -723,8 +731,52 @@ fn a_pattern_with_too_many_parts_asks_without_overflowing() {
         })
         .expect("a thread")
         .join()
-        .expect("no overflow");
+        .expect("the thread panicked");
     assert_eq!(stances, [Stance::Ask, Stance::Ask, Stance::Run]);
+}
+
+/// Every visit is a look, an empty folder and `.` and `..` too, so a pattern of
+/// `**` parts over a hundred empty folders ends when the room is spent, fast,
+/// and asks (it once took seconds). The line is 63 parts and 100 folders.
+#[test]
+fn an_empty_listing_is_a_look_too() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    for at in 0..100 {
+        fs::create_dir_all(root.join("e").join(format!("d{at}"))).expect("a folder");
+    }
+    let line = format!("cat e/{}x", "**/".repeat(MAX_PARTS - 2));
+    let started = std::time::Instant::now();
+    assert_eq!(stance_in(Mode::Default, root, &line, None), Stance::Ask);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    // The same over `.` parts: each `.` and `..` it names is a look.
+    let dots = format!("cat e/*{}x", "/.*".repeat(MAX_PARTS - 2));
+    let started = std::time::Instant::now();
+    assert_eq!(stance_in(Mode::Default, root, &dots, None), Stance::Ask);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+}
+
+/// A walk below a `**` nests once for each folder level, and a disk's folders
+/// go deeper than a stack: past 256 levels the line cannot be confirmed.
+#[test]
+fn a_walk_past_256_levels_asks() {
+    let chain = |levels: usize| {
+        let workspace = plain_workspace();
+        let deep = "a/".repeat(levels);
+        fs::create_dir_all(workspace.path().join("t").join(&deep)).expect("a chain of folders");
+        workspace
+    };
+    // The sizes are fixed, never the cap's own: a chain of 300 is a small disk.
+    const { assert!(MAX_DEPTH < 300 && 128 < MAX_DEPTH) };
+    let short = chain(10);
+    runs(short.path(), &["cat t/**/x", "cat t/**"]);
+    let long = chain(300);
+    asks(long.path(), &["cat t/**/x", "cat t/**"]);
+    // Just under the cap, with room to spare, still runs.
+    let near = chain(128);
+    runs(near.path(), &["cat t/**/x"]);
 }
 
 /// The disk answer for a path: links followed, the rest put back, and a link

@@ -28,6 +28,11 @@ const MAX_ENTRIES: usize = 20_000;
 /// rather than a stack that is not there.
 const MAX_PARTS: usize = 64;
 
+/// How deep the walk of a pattern may nest: a level of recursion for each part,
+/// and for each folder below a `**`. The folders of a disk go deeper than a stack
+/// has room for, so a deeper walk is a line that cannot be confirmed.
+const MAX_DEPTH: usize = 256;
+
 /// Whether every place `command` reads is inside the workspace, on the disk.
 /// Only a line the guard calls `ReadsOnly(Reach::Workspace)` is asked about:
 /// the guard having no list for it is a line that cannot be confirmed.
@@ -63,7 +68,7 @@ fn read_stays_inside(read: &ReadPath, inside: &Inside, looked_at: &mut usize) ->
             let Some(segments) = segments_of(rest) else {
                 return false;
             };
-            expands_inside(&place, &segments, inside, looked_at)
+            expands_inside(&place, &segments, inside, looked_at, 0)
         }
     }
 }
@@ -299,16 +304,29 @@ fn expands_inside(
     segments: &[Segment],
     inside: &Inside,
     looked_at: &mut usize,
+    depth: usize,
 ) -> bool {
     let Some((head, rest)) = segments.split_first() else {
         return true;
     };
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let below = depth + 1;
     match head {
         Segment::Name(name) => {
             spend(looked_at)
-                && entry_inside(folder, OsStr::new(name), false, rest, inside, looked_at)
+                && entry_inside(
+                    folder,
+                    OsStr::new(name),
+                    false,
+                    rest,
+                    inside,
+                    looked_at,
+                    below,
+                )
         }
-        Segment::Deep => deep_inside(folder, segments, inside, looked_at),
+        Segment::Deep => deep_inside(folder, segments, inside, looked_at, below),
         Segment::Wild(_) | Segment::Any { .. } => {
             let Some(names) = names_in(folder, looked_at) else {
                 return false;
@@ -324,10 +342,19 @@ fn expands_inside(
                     Segment::Wild(pattern) => wild_matches(pattern, name),
                     _ => true,
                 })
-                .all(|name| entry_inside(folder, name, true, rest, inside, looked_at))
+                .all(|name| entry_inside(folder, name, true, rest, inside, looked_at, below))
                 && (!dots
                     || [".", ".."].iter().all(|name| {
-                        entry_inside(folder, OsStr::new(name), false, rest, inside, looked_at)
+                        spend(looked_at)
+                            && entry_inside(
+                                folder,
+                                OsStr::new(name),
+                                false,
+                                rest,
+                                inside,
+                                looked_at,
+                                below,
+                            )
                     }))
         }
     }
@@ -341,21 +368,28 @@ fn deep_inside(
     segments: &[Segment],
     inside: &Inside,
     looked_at: &mut usize,
+    depth: usize,
 ) -> bool {
+    // Each visit of a folder is a look, an empty one too, and a level of
+    // depth, so no walk is free or bottomless.
+    if depth > MAX_DEPTH || !spend(looked_at) {
+        return false;
+    }
+    let below = depth + 1;
     let rest = segments.get(1..).unwrap_or_default();
-    if !expands_inside(folder, rest, inside, looked_at) {
+    if !expands_inside(folder, rest, inside, looked_at, below) {
         return false;
     }
     let Some(names) = names_in(folder, looked_at) else {
         return false;
     };
     names.iter().all(|name| {
-        if !entry_inside(folder, name, true, rest, inside, looked_at) {
+        if !entry_inside(folder, name, true, rest, inside, looked_at, below) {
             return false;
         }
         match checked_entry(folder, name, inside, true) {
             Some(Entry::Folder(path)) if !is_link(&folder.join(name)) => {
-                deep_inside(&path, segments, inside, looked_at)
+                deep_inside(&path, segments, inside, looked_at, below)
             }
             _ => true,
         }
@@ -378,9 +412,10 @@ fn entry_inside(
     rest: &[Segment],
     inside: &Inside,
     looked_at: &mut usize,
+    depth: usize,
 ) -> bool {
     match checked_entry(folder, name, inside, listed) {
-        Some(Entry::Folder(path)) => expands_inside(&path, rest, inside, looked_at),
+        Some(Entry::Folder(path)) => expands_inside(&path, rest, inside, looked_at, depth),
         Some(Entry::Other) => true,
         None => false,
     }
@@ -421,10 +456,14 @@ fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-/// The names of the entries of `folder`, each counted once. A folder that is
-/// not there has none (a pattern in it picks nothing). `None` when the folder
-/// cannot be listed or holds more than there is room to look at.
+/// The names of the entries of `folder`. The listing is one look, an empty one
+/// too, and each entry is one more. A folder that is not there has none (a
+/// pattern in it picks nothing). `None` when the folder cannot be listed or
+/// there is no room to look at it.
 fn names_in(folder: &Path, looked_at: &mut usize) -> Option<Vec<OsString>> {
+    if !spend(looked_at) {
+        return None;
+    }
     let listing = match fs::read_dir(folder) {
         Ok(listing) => listing,
         Err(error) if is_absent(&error) => return Some(Vec::new()),

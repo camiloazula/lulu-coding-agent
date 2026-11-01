@@ -82,11 +82,14 @@ run waits.
   (bash and `sh` without `globstar`), and as every folder at any depth below,
   never through a link (`globstar`, zsh). A folder a pattern expands in that
   is not there picks nothing, and is judged like a missing path. A pattern of
-  more than 64 parts asks. The budget counts looks: each entry a listing
-  returns is one, a line may make 20,000 of them in all, its patterns
-  together, and past that it asks. A `**` reads a folder more than once (as
-  `*`, as the levels below, and for the rest of the pattern), so `cat
-  big/**/*.txt` asks at about half as many files. A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
+  more than 64 parts asks, and so does a walk that nests more than 256 levels
+  (the folders below a `**`, a part each). The budget counts looks: each
+  listing of a folder is one, an empty one too, each entry it returns is one,
+  each name a pattern spells is one, and each `.` or `..` it can pick is one.
+  A line may make 20,000 of them in all, its patterns together, and past that
+  it asks. A `**` reads a folder more than once (as `*`, as the levels below,
+  and for the rest of the pattern), so `cat big/**/*.txt` asks at about half as
+  many files. A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
   src`, `git status`) is checked at its root alone. A walk that opens what it
   finds through links (`grep -R TODO src`, `rg -L`, `find -L`, `find -exec
   cat`, `ls src | xargs cat`) asks in Default: only walking the folder would
