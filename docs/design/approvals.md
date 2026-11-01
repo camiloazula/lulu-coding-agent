@@ -249,6 +249,23 @@ protects inside the workspace counts as a workspace read. The guard's own pin
 in `Cargo.toml` is not protected: an agent that bumps it is doing an ordinary
 in-workspace edit, which a pull request reviews.
 
+Known limits of lulu's own files:
+
+- **Indirect writers.** Lines that change `.lulu` with no finding, so Auto runs
+  them: `find . -name config.yaml -delete`, `git apply p.diff`,
+  `patch -p1 < p.diff`, `cp -r tmpl/. .`, `rsync -a tmpl/ .` and `tar -xf`.
+  This is a gap in the guard (follow-up: milo #N, number to be filled in).
+- **Shell writes through a symlink.** `echo > cfg/config.yaml` with
+  `cfg -> .lulu` is judged by its spelling and is not a finding (lulu #631).
+  The file tools resolve the path on disk and so are covered.
+- **The worktree case.** A session whose folders include both a repository and
+  one of its own `.lulu/worktrees/…` folders is asked about edits in the
+  worktree, since the repository's `.lulu` is protected as a whole.
+- **Parent folders.** A `.lulu/config.yaml` in a parent folder, which
+  `find_project_config` can pick up, is outside the workspace and is not named
+  as lulu's settings. Writing to it asks in Default and Auto as any write
+  beyond the workspace does, and runs in Bypass.
+
 ### Fetches
 
 `web_fetch` is a read-only tool and `browser_navigate` is not, but neither
