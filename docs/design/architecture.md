@@ -303,9 +303,13 @@ guard pull request first, then a `rev` bump here.
   reserved host, a whole Stripe `sk_test_` key, a `your-…` stand-in), each
   applied only when the whole span is that one thing; and the supplements
   (`sdk/redaction/src/supplements.rs`), shapes wider than the guard on purpose
-  (any `sk-` key, an unquoted `name: value` under a secret name) because a scrub
-  may over-redact where the gate must not over-ask. The supplements never feed
-  the gate, which reads the guard alone. The gate reads the same table for what
+  (any `sk-` key of 20 or more characters with a digit, an unquoted `NAME: value`
+  under an UPPER_SNAKE secret name, as env and compose files write it) because a
+  scrub may over-redact where the gate must not over-ask. The supplements never
+  feed the gate, which reads the guard alone. The trade-off: a lowercase or
+  camelCase `name: value` with no digit (`password: correcthorsebattery`) is not
+  scrubbed, since code in Ruby, Swift, Dart and Elixir ends lines with
+  `password: password`. The gate reads the same table for what
   a `write` puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.

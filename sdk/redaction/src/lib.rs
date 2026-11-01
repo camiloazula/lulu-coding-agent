@@ -38,8 +38,12 @@
 //!   one thing, never a span that holds a live key beside it.
 //! - **Supplements** (`supplements.rs`): a few shapes wider than the guard on
 //!   purpose, because a scrub may over-redact where the gate that asks before a
-//!   write must not over-ask: any `sk-` key of 20 or more characters, and an
-//!   unquoted `name: value` under a secret name. They never feed the gate.
+//!   write must not over-ask: any `sk-` key of 20 or more characters with a digit, and an
+//!   unquoted `NAME: value` under an `UPPER_SNAKE` secret name (env and compose
+//!   files). They never feed the gate. The trade-off: a lowercase or camelCase
+//!   `name: value` with no digit (`password: correcthorsebattery`) is not
+//!   scrubbed, because Ruby, Swift, Dart and Elixir code ends lines with
+//!   `password: password`; the guard's own reading applies to it.
 //!
 //! Person-name detection is intentionally out of scope.
 

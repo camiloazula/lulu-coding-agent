@@ -347,7 +347,8 @@ and is not read), before anything else decides:
 - **The question stays short.** A text can hold thousands of findings (half a
   megabyte of `password="`). The question lists each distinct rule and masked
   target once, at most 20, and a last finding (`more`) says how many were left
-  out.
+  out. A cut keeps the first finding of every rule before it fills the rest in
+  text order, so a private key after a page of passwords is still shown.
 - **Speed.** The guard reads the text in time linear in its length, once per
   `write` or `edit` and never for any other call.
 

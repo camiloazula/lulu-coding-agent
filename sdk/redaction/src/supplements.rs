@@ -31,11 +31,14 @@ pub(super) fn find(text: &str) -> Vec<Span> {
 /// `sk-` prefix (`OpenRouter` `sk-or-v1-<64 hex>`, `DeepSeek` `sk-<32 hex>`), any
 /// other `sk-` key of 20 to 47 characters, and a short `sk-proj-`. Any
 /// `sk-` followed by 20 or more characters of a key's alphabet is scrubbed,
-/// as the scrub always did. Rule `api_key`.
+/// as the scrub always did, when the run holds a digit: a key is random, and
+/// a long kebab name (`sk-circle-fade-dot-child-element`, a CSS class) is not.
+/// Rule `api_key`.
 fn sk_dash_keys(text: &str) -> Vec<Span> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| compiled(r"\bsk-[A-Za-z0-9_\-]{20,}"));
     re.find_iter(text)
+        .filter(|found| found.as_str().bytes().any(|b| b.is_ascii_digit()))
         .map(|found| Span {
             rule: Rule::ApiKey,
             start: found.start(),
@@ -46,24 +49,34 @@ fn sk_dash_keys(text: &str) -> Vec<Span> {
 
 /// Gap: the guard reads an unquoted `name: value` as a secret only when the
 /// value has a digit or the name is tied to it with `=`, because in source
-/// `password: String` is a field and `token = self.token` is code. A YAML or
-/// compose file writes `POSTGRES_PASSWORD: mysecretpassword`, a value of
-/// letters alone, and the guard calls it code. The scrub reads it as a secret
-/// when the name ends in a word that names one, the value is the rest of the
-/// line (an optional `#` comment aside) and is no type, no reference and no
-/// stand-in. Rule `generic_secret`.
+/// `password: String` is a field and `token = self.token` is code. A compose
+/// or env file writes `POSTGRES_PASSWORD: mysecretpassword`, a value of
+/// letters alone, and the guard calls it code.
 ///
-/// What keeps source readable, each a row of the suite: a value that is a type
-/// (`String`, `string`, `Option<String>`, `&str`, `SecretString`), a call, a
-/// chain of names (`self.token`), a reference (`${X}`, `$X`, `<x>`), a value that
-/// ends in `,` `;` `{` or `(` (a field, a literal, an argument) and a line that
-/// has more code after the value (`Config { password: hunter22secret }`).
+/// The scrub reads it as a secret only for a name in `UPPER_SNAKE` (capitals,
+/// digits and `_`) that ends in a word that names one, a value that is the rest
+/// of the line (an optional `#` comment aside), one token, and no type, no
+/// reference and no stand-in. Rule `generic_secret`.
+///
+/// **A lowercase or camelCase name is left to the guard, on purpose.** Source in
+/// Ruby, Swift, Dart, Elixir or `StandardJS` ends a line with a keyword argument
+/// or a hash entry and no comma (`password: password`, `token: auth_token`,
+/// `apiKey: apiKey`), and so does prose (`the secret: patience`). Telling those
+/// from a YAML password by exclusions never ends, and over-scrubbing the code
+/// the model must edit is the cost to avoid. The accepted trade-off: a
+/// lowercase `name: value` with no digit (`password: correcthorsebattery`) is
+/// not scrubbed. Env and compose names are all capitals, and are.
+///
+/// What keeps even an `UPPER_SNAKE` line readable, each a row of the suite: a value
+/// that is a type (`String`, `string`), a call, a chain of names, a reference
+/// (`${X}`, `$X`, `<x>`), a value that ends in `,` `;` `{` or `(`, and a line
+/// that has more code after the value.
 fn colon_assignments(text: &str) -> Vec<Span> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         compiled(concat!(
-            r"(?im)(?:^|[\s,{(\[])[A-Za-z0-9_.\-]*",
-            r"(?:password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret|access[_-]?key|auth[_-]?token)",
+            r"(?m)(?:^|[\s,{(\[])[A-Z0-9_]*",
+            r"(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|API_?KEY|CLIENT_SECRET|ACCESS_KEY|AUTH_TOKEN)",
             r"[ \t]*:[ \t]+([A-Za-z0-9][^\s]{5,})[ \t]*(?:\#[^\r\n]*)?\r?$",
         ))
     });

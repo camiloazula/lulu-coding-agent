@@ -608,3 +608,32 @@ async fn a_text_full_of_findings_asks_with_a_bounded_list() {
         .all(|risk| risk.rule == "generic_secret" || risk.rule == "more"));
     assert_eq!(classifier.load(Ordering::SeqCst), 0);
 }
+
+/// More than twenty distinct passwords before a private key do not hide the
+/// key: the question keeps the first finding of every rule, and the summary
+/// counts the rest. Fixed input: 25 lines and a key.
+#[tokio::test]
+async fn a_private_key_after_many_passwords_is_on_the_question() {
+    let mut content = String::new();
+    for length in 0..25 {
+        content.push_str("password=\"Hx9");
+        content.push_str(&"qZ7r".repeat(length + 2));
+        content.push_str("\"\n");
+    }
+    content.push_str(&private_key());
+    assert!(content.len() < 16 * 1024, "the input is bounded");
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Auto);
+
+    assert!(matches!(
+        call(&ctx, WRITE, write("src/config.rs", &content)).await,
+        ToolGate::Allow
+    ));
+    let question = only(&asked);
+    let names = rules(&question);
+    assert!(names.contains(&"private_key"), "{names:?}");
+    assert_eq!(names.last(), Some(&"more"), "{names:?}");
+    assert!(question.2.len() <= 21);
+    let more = question.2.last().expect("a summary");
+    assert!(more.reason.starts_with("and ") && more.reason.ends_with(" more findings"));
+}

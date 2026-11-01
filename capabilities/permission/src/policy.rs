@@ -309,23 +309,49 @@ const MAX_SECRET_FINDINGS: usize = 20;
 
 /// `findings` without a repeat (the same rule and masked target say the same
 /// thing twice) and at most [`MAX_SECRET_FINDINGS`] of them, with a last
-/// finding, rule `more`, that says how many were left out.
+/// finding, rule `more`, that says how many were left out. A cut keeps the
+/// first finding of every distinct rule before it fills the rest in text order,
+/// so a private key after a page of passwords is still on the question. What
+/// is kept stays in text order.
 fn bounded(findings: Vec<RiskFinding>) -> Vec<RiskFinding> {
     let mut seen = std::collections::HashSet::new();
-    let mut distinct: Vec<RiskFinding> = findings
+    let distinct: Vec<RiskFinding> = findings
         .into_iter()
         .filter(|finding| seen.insert((finding.rule.clone(), finding.target.clone())))
         .collect();
-    if distinct.len() > MAX_SECRET_FINDINGS {
-        let left_out = distinct.len() - MAX_SECRET_FINDINGS;
-        distinct.truncate(MAX_SECRET_FINDINGS);
-        distinct.push(RiskFinding {
-            rule: "more".to_string(),
-            reason: format!("and {left_out} more findings like these"),
-            target: None,
-        });
+    if distinct.len() <= MAX_SECRET_FINDINGS {
+        return distinct;
     }
-    distinct
+    let mut keep = vec![false; distinct.len()];
+    let mut rules = std::collections::HashSet::new();
+    let mut kept = 0;
+    for (at, finding) in distinct.iter().enumerate() {
+        if rules.insert(finding.rule.clone()) && kept < MAX_SECRET_FINDINGS {
+            keep[at] = true;
+            kept += 1;
+        }
+    }
+    for flag in &mut keep {
+        if kept == MAX_SECRET_FINDINGS {
+            break;
+        }
+        if !*flag {
+            *flag = true;
+            kept += 1;
+        }
+    }
+    let left_out = distinct.len() - kept;
+    let mut shown: Vec<RiskFinding> = distinct
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(finding, kept)| kept.then_some(finding))
+        .collect();
+    shown.push(RiskFinding {
+        rule: "more".to_string(),
+        reason: format!("and {left_out} more findings"),
+        target: None,
+    });
+    shown
 }
 
 /// The findings as the question shows them.
@@ -1032,7 +1058,7 @@ mod tests {
         assert_eq!(shown.len(), MAX_SECRET_FINDINGS + 1);
         let last = shown.last().expect("a last finding");
         assert_eq!(last.rule, "more");
-        assert_eq!(last.reason, "and 980 more findings like these");
+        assert_eq!(last.reason, "and 980 more findings");
         assert!(shown[..MAX_SECRET_FINDINGS]
             .iter()
             .all(|risk| risk.rule == "generic_secret"));
@@ -1042,6 +1068,45 @@ mod tests {
             .collect();
         assert_eq!(bounded(exact).len(), MAX_SECRET_FINDINGS);
         assert!(bounded(Vec::new()).is_empty());
+    }
+
+    /// A cut keeps the first finding of every rule: a private key after more
+    /// than twenty passwords is on the question, in text order, and the summary
+    /// counts what was left out.
+    #[test]
+    fn a_cut_keeps_a_finding_of_every_rule() {
+        let mut findings: Vec<RiskFinding> = (0..25)
+            .map(|length| found("generic_secret", Some(&format!("… ({length} chars)"))))
+            .collect();
+        findings.push(found(
+            "private_key",
+            Some("-----BEGIN RSA PRIVATE KEY-----"),
+        ));
+        findings.push(found("api_key", Some("ghp_… (40 chars)")));
+        findings.push(found("generic_secret", Some("… (99 chars)")));
+        let shown = bounded(findings);
+        assert_eq!(shown.len(), MAX_SECRET_FINDINGS + 1);
+        let rules: Vec<&str> = shown.iter().map(|risk| risk.rule.as_str()).collect();
+        assert!(
+            rules.contains(&"private_key") && rules.contains(&"api_key"),
+            "{rules:?}"
+        );
+        assert_eq!(
+            rules
+                .iter()
+                .filter(|rule| **rule == "generic_secret")
+                .count(),
+            18
+        );
+        // Text order: the first 18 passwords, then the two others.
+        assert_eq!(rules[18], "private_key");
+        assert_eq!(rules[19], "api_key");
+        let last = shown.last().expect("a summary");
+        assert_eq!(
+            (last.rule.as_str(), last.reason.as_str()),
+            ("more", "and 8 more findings")
+        );
+        assert!(!last.reason.contains("like these"));
     }
 
     /// Bypass denies exactly four shell rules, with a reason for each

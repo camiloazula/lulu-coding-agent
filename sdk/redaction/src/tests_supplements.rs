@@ -89,7 +89,7 @@ fn every_sk_dash_key_of_twenty_or_more_is_scrubbed() {
     let deepseek = "sk-0f1e2d3c4b5a69788796a5b4c3d2e1f0";
     // The old 30-character OpenAI fixture.
     let old_openai = "sk-abcdefghijklmnopqrstuvwxyz0123";
-    let short_proj = "sk-proj-abcdefghijklmnop";
+    let short_proj = "sk-proj-abcdefghijklmnop12";
     let alnum_30 = "sk-aB3dEf6GhIjKlM9nOpQrStUvWxYz";
     for key in [
         openrouter.as_str(),
@@ -116,6 +116,9 @@ fn what_only_looks_like_an_sk_key_stays() {
         "disk-usage-report-for-the-whole-system",
         "ask-me-anything-about-the-topic-now",
         "risk-assessment-and-mitigation-plan",
+        "class=\"sk-circle-fade-dot-child-element\"",
+        "sk-circle-fade-dot-child-element",
+        "sk-learn-extra-trees-regressor-wrapper",
     ] {
         assert_eq!(scrub(kept), kept, "{kept}");
     }
@@ -124,7 +127,7 @@ fn what_only_looks_like_an_sk_key_stays() {
 // ── `name: value` ──────────────────────────────────────────────────────────
 
 #[test]
-fn a_yaml_value_under_a_secret_name_is_scrubbed() {
+fn an_env_or_compose_value_under_a_secret_name_is_scrubbed() {
     for (text, name, secret) in [
         (
             "POSTGRES_PASSWORD: mysecretpassword",
@@ -132,29 +135,25 @@ fn a_yaml_value_under_a_secret_name_is_scrubbed() {
             "mysecretpassword",
         ),
         (
-            "password: correcthorsebattery",
-            "password: ",
-            "correcthorsebattery",
-        ),
-        ("client_secret: abcdefghij", "client_secret: ", "abcdefghij"),
-        ("api_token: abcdefgh", "api_token: ", "abcdefgh"),
-        (
             "  MYSQL_ROOT_PASSWORD: rootpass123  # local",
             "MYSQL_ROOT_PASSWORD: ",
             "rootpass123",
         ),
         (
-            "services:\n  db:\n    environment:\n      DB_PASSWORD: hunter22secret\n    image: x\n",
+            "services:\n  db:\n    environment:\n      DB_PASSWORD: hunterhunter\n    image: x\n",
             "DB_PASSWORD: ",
-            "hunter22secret",
+            "hunterhunter",
         ),
+        ("API_TOKEN: abcdefgh", "API_TOKEN: ", "abcdefgh"),
+        ("CLIENT_SECRET: abcdefghij", "CLIENT_SECRET: ", "abcdefghij"),
         (
-            "auth_token: Zm9vYmFy\r\nnext: 1",
-            "auth_token: ",
+            "AUTH_TOKEN: Zm9vYmFy\r\nnext: 1",
+            "AUTH_TOKEN: ",
             "Zm9vYmFy",
         ),
-        ("apikey: abcdefgh", "apikey: ", "abcdefgh"),
-        ("access_key: abcdefgh", "access_key: ", "abcdefgh"),
+        ("APIKEY: abcdefgh", "APIKEY: ", "abcdefgh"),
+        ("ACCESS_KEY: abcdefgh", "ACCESS_KEY: ", "abcdefgh"),
+        ("PASSWORD: hunterhunter", "PASSWORD: ", "hunterhunter"),
     ] {
         let out = scrub(text);
         assert!(!out.contains(secret), "{secret} left in: {out}");
@@ -162,6 +161,65 @@ fn a_yaml_value_under_a_secret_name_is_scrubbed() {
             out.contains(&format!("{name}[redacted:generic_secret]")),
             "{out}"
         );
+    }
+}
+
+/// Source and prose in which a keyword argument, a hash entry or a sentence
+/// ends a line with no comma (Ruby, Swift, Dart, Elixir, `StandardJS`) stay
+/// readable: a lowercase or camelCase name is the guard's, not the scrub's.
+#[test]
+fn a_keyword_argument_or_a_sentence_stays_readable() {
+    for kept in [
+        "login(\n  user: user,\n  password: password\n)",
+        "Config.new(\n  secret: secret_value\n)",
+        "client = Client(\n    token: auth_token\n)",
+        "const c = {\n  apiKey: apiKey\n}",
+        "const c = {\n  accessToken: accessToken\n}",
+        "let c = Client(\n    token: authToken\n)",
+        "%{\n  token: authToken\n}",
+        "Here is the secret: patience",
+        "The password: remember",
+        "the token: authToken",
+        // The accepted trade-off: a lowercase `name: value` with no digit is the
+        // guard's, and the guard calls it code. A YAML password written so is not
+        // scrubbed; the env and compose names, all capitals, are.
+        "password: correcthorsebattery",
+        "client_secret: abcdefghij",
+        "api_token: abcdefgh",
+        "auth_token: abcdefghij",
+    ] {
+        assert_eq!(scrub(kept), kept, "over-scrubbed: {kept}");
+    }
+}
+
+/// Field declarations, types, calls and references stay readable under an
+/// `UPPER_SNAKE` name too, and a line with more code after the value.
+#[test]
+fn an_upper_snake_declaration_or_reference_stays_readable() {
+    for kept in [
+        "PASSWORD: String,",
+        "PASSWORD: string;",
+        "TOKEN: Option<String>,",
+        "SECRET: &str,",
+        "TOKEN: SecretString",
+        "TOKEN: usize",
+        "API_TOKEN: self.token",
+        "SECRET: generate_secret()",
+        "CONFIG { PASSWORD: hunterhunter }",
+        "MAX_TOKENS: 100000",
+        "DB_PASSWORD: ${DB_PASSWORD}",
+        "DB_PASSWORD: $DB_PASSWORD",
+        "API_TOKEN: process.env.TOKEN",
+        "PASSWORD: your-password-here",
+        "CLIENT_SECRET: REPLACE_WITH_SECRET",
+        "PASSWORD: null",
+        "PASSWORD: abc",
+        "API_TOKEN:abcdefgh",
+        "PASSWORD: hunter hunter",
+        "myPASSWORD: hunterhunter",
+        "PASSWORDS: hunterhunter",
+    ] {
+        assert_eq!(scrub(kept), kept, "over-scrubbed: {kept}");
     }
 }
 
