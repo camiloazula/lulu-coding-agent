@@ -292,3 +292,49 @@ async fn a_symlinked_folder_is_judged_as_the_disk_resolves_it() {
     assert_eq!(asked.lock().unwrap().len(), 2, "a plain write is not asked");
     assert_eq!(classifier.load(Ordering::SeqCst), 0, "no model request");
 }
+
+/// `edit` of the project's `.lulu/config.yaml` is `write_protected` and asks in
+/// `Auto` (never the classifier), where `edit` of a source file runs; `Bypass`
+/// runs both, as it runs a risky write.
+#[tokio::test]
+async fn lulus_own_folder_asks_in_auto_and_runs_in_bypass() {
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
+
+    assert!(matches!(
+        touch(&ctx, EDIT, "src/main.rs").await,
+        ToolGate::Allow
+    ));
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "a source file is not asked"
+    );
+    assert!(matches!(
+        touch(&ctx, EDIT, ".lulu/config.yaml").await,
+        ToolGate::Allow
+    ));
+    {
+        let asked = asked.lock().unwrap();
+        let [question] = asked.as_slice() else {
+            panic!("one ask: {asked:?}");
+        };
+        assert_eq!(rules(question), ["write_protected"], "{question:?}");
+        assert_eq!(question.2[0].reason, "writes to lulu's settings");
+    }
+    assert_eq!(classifier.load(Ordering::SeqCst), 0);
+
+    // A read of it is quiet in every mode.
+    assert!(matches!(
+        touch(&ctx, READ, ".lulu/config.yaml").await,
+        ToolGate::Allow
+    ));
+    assert_eq!(asked.lock().unwrap().len(), 1);
+
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+    assert!(matches!(
+        touch(&ctx, EDIT, ".lulu/config.yaml").await,
+        ToolGate::Allow
+    ));
+    assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+}

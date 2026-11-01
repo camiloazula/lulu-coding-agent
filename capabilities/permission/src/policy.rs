@@ -55,10 +55,11 @@
 use capabilities_core::{
     fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, PATH_ARG, URL_ARG,
 };
+use config::StorageDirs;
 use milo_local_guards::file::{self, Access};
 use milo_local_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
 use milo_local_guards::url;
-use milo_local_guards::{Finding, Paths, RuleName};
+use milo_local_guards::{Finding, Paths, Protected, RuleName};
 use model::RiskFinding;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -321,19 +322,30 @@ fn resolved_on_disk(root: &Path, path: &str) -> Option<String> {
     } else {
         root.join(given)
     });
-    let resolved = written.ancestors().find_map(|ancestor| {
-        let canonical = std::fs::canonicalize(ancestor).ok()?;
-        let rest = written.strip_prefix(ancestor).ok()?;
-        Some(canonical.join(rest))
-    })?;
+    let resolved = resolve_deepest(&written)?;
     (resolved != written).then(|| resolved.to_str().map(str::to_string))?
+}
+
+/// `path` with the symlinks of its deepest existing part followed and the rest
+/// appended as written. `None` when no part of it exists.
+fn resolve_deepest(path: &Path) -> Option<PathBuf> {
+    path.ancestors().find_map(|ancestor| {
+        let canonical = std::fs::canonicalize(ancestor).ok()?;
+        let rest = path.strip_prefix(ancestor).ok()?;
+        Some(canonical.join(rest))
+    })
 }
 
 /// The directories a file tool's path is judged against: the workspace as the
 /// shell sees it, from the first workspace folder, where the io tools start.
 fn tool_paths_of(ctx: &CapabilityContext) -> Paths {
     let cwd = ctx.workspace_dirs.first().cloned().unwrap_or_default();
-    paths(&cwd, std::env::home_dir(), &ctx.workspace_dirs)
+    paths(
+        &cwd,
+        std::env::home_dir(),
+        &ctx.workspace_dirs,
+        StorageDirs::lulu_home().root(),
+    )
 }
 
 /// The directories a call's paths are judged against: the one `Paths` every
@@ -344,7 +356,12 @@ fn paths_of(ctx: &CapabilityContext) -> Paths {
     let cwd = shell_cwd_now(ctx)
         .or_else(|| ctx.workspace_dirs.first().cloned())
         .unwrap_or_default();
-    paths(&cwd, std::env::home_dir(), &ctx.workspace_dirs)
+    paths(
+        &cwd,
+        std::env::home_dir(),
+        &ctx.workspace_dirs,
+        StorageDirs::lulu_home().root(),
+    )
 }
 
 /// The directories a line's paths are judged against, spelled the way the
@@ -354,7 +371,7 @@ fn paths_of(ctx: &CapabilityContext) -> Paths {
 /// folder after the first that is not there now (a project's source on a disk
 /// not mounted) is left out, as the io capability leaves it out: a path under
 /// it is outside. The first is kept as given, since relative paths start there.
-fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf]) -> Paths {
+fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf], lulu_home: &Path) -> Paths {
     let mut folders = Vec::new();
     for (at, folder) in workspaces.iter().enumerate() {
         let canonical = match std::fs::canonicalize(folder) {
@@ -368,6 +385,24 @@ fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf]) -> Paths {
             }
         }
     }
+    // lulu's own folders, which the gate runs on: the Lulu home (`~/.lulu`, or
+    // what `--home` and `LULU_HOME` chose, from the place `config` reads it)
+    // and each workspace folder's `.lulu`, in both spellings like the
+    // workspace folders.
+    let mut protected = Vec::new();
+    let named = std::iter::once(lulu_home.to_path_buf())
+        .chain(folders.iter().map(|folder| folder.join(".lulu")));
+    for folder in named {
+        let resolved = resolve_deepest(&folder);
+        for spelling in std::iter::once(folder).chain(resolved) {
+            if !protected
+                .iter()
+                .any(|known: &Protected| known.path == spelling)
+            {
+                protected.push(Protected::folder(spelling, LULU_SETTINGS));
+            }
+        }
+    }
     Paths::new(
         canonical(cwd),
         // Without a home to name, `~` is the root of the disk: as risky as
@@ -375,7 +410,12 @@ fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf]) -> Paths {
         home.map_or_else(|| PathBuf::from("/"), |home| canonical(&home)),
         folders,
     )
+    .with_protected(protected)
 }
+
+/// What a question calls lulu's own folders: it follows `deletes` or
+/// `writes to` in the guard's reason (`deletes lulu's settings`).
+const LULU_SETTINGS: &str = "lulu's settings";
 
 fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
@@ -609,13 +649,101 @@ mod tests {
         assert_eq!(url::Rule::Credentials.name(), "credentials");
     }
 
+    /// Paths for a temporary home, with `lulu_home` the Lulu home, and a
+    /// workspace folder inside a temporary folder.
+    fn lulu_paths(home: &Path, lulu_home: &Path) -> (tempfile::TempDir, Paths) {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let paths = paths(
+            workspace.path(),
+            Some(home.to_path_buf()),
+            &[workspace.path().to_path_buf()],
+            lulu_home,
+        );
+        (workspace, paths)
+    }
+
+    /// lulu names the Lulu home and each workspace folder's `.lulu` as its
+    /// settings: the shell guard says so in its reason.
+    #[test]
+    fn the_shell_guard_calls_lulus_folders_its_settings() {
+        let home = tempfile::tempdir().expect("a home");
+        let (_workspace, paths) = lulu_paths(home.path(), &home.path().join(".lulu"));
+        let reasons = |line: &str| -> Vec<(Rule, String)> {
+            classify(line, Shell::Posix, &paths)
+                .findings()
+                .iter()
+                .map(|found| (found.rule, found.reason.clone()))
+                .collect()
+        };
+        let lulu = home.path().join(".lulu");
+        let delete = reasons("rm -rf ~/.lulu");
+        assert!(
+            delete
+                .iter()
+                .any(|(rule, reason)| *rule == Rule::Delete && reason == "deletes lulu's settings"),
+            "{delete:?}"
+        );
+        let overwrite = reasons("echo x > ~/.lulu/config.yaml");
+        let spelled = reasons(&format!("echo x > {}/config.yaml", lulu.display()));
+        assert_eq!(overwrite, spelled, "~ and the path are one place");
+        assert!(
+            overwrite.iter().any(|(rule, _)| *rule == Rule::Overwrite),
+            "{overwrite:?}"
+        );
+        let project = reasons("echo x > .lulu/config.yaml");
+        assert!(
+            project.iter().any(|(rule, _)| *rule == Rule::Overwrite),
+            "{project:?}"
+        );
+        assert!(
+            reasons("cat .lulu/config.yaml").is_empty(),
+            "a read is safe"
+        );
+        assert!(reasons("echo x > src/main.rs").is_empty());
+    }
+
+    /// The file guard reports a write to lulu's settings as `write_protected`,
+    /// for the project's `.lulu`, for the home folder the user chose
+    /// (`LULU_HOME`) and nowhere else; a read of it is quiet.
+    #[test]
+    fn the_file_guard_protects_lulus_folders() {
+        let chosen = tempfile::tempdir().expect("a chosen Lulu home");
+        let home = tempfile::tempdir().expect("a home");
+        let (_workspace, paths) = lulu_paths(home.path(), chosen.path());
+        let found = |access: Access, path: &str| -> Vec<file::Rule> {
+            file::judge(access, path, &paths)
+                .findings()
+                .iter()
+                .map(|found| found.rule)
+                .collect()
+        };
+        let config = chosen.path().join("config.yaml");
+        for path in [".lulu/config.yaml", &config.display().to_string()] {
+            assert_eq!(
+                found(Access::Write, path),
+                [file::Rule::WriteProtected],
+                "{path}"
+            );
+            assert!(
+                found(Access::Read, path).is_empty(),
+                "a read is quiet: {path}"
+            );
+        }
+        assert!(found(Access::Write, "src/main.rs").is_empty());
+    }
+
     /// The workspace is kept in both spellings and the working directory in
     /// the file system's: a path written either way is inside it.
     #[test]
     fn paths_spell_the_workspace_both_ways() {
         let root = std::env::temp_dir();
         let canonical_root = canonical(&root);
-        let paths = paths(&root, None, std::slice::from_ref(&root));
+        let paths = paths(
+            &root,
+            None,
+            std::slice::from_ref(&root),
+            Path::new("/nowhere/.lulu"),
+        );
         assert_eq!(paths.cwd, canonical_root);
         assert!(paths.workspaces.contains(&root));
         assert!(paths.workspaces.contains(&canonical_root));
