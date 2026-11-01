@@ -152,21 +152,22 @@ async fn whitespace_varied_shell_reads_run_once() {
     assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
 }
 
-/// In the default mode a weak model that lists and reads through the shell is
-/// not asked: a line that only reads runs. The line after it changes the
-/// disk and, with nobody to ask, ends the run deferred, so the first ran
-/// because it read and not because the mode was open.
+/// In the default mode a weak model that lists files through the shell is not
+/// asked: a line that only reads inside the workspace runs. Reading a key
+/// under the home folder is asked, and with nobody to ask the run ends
+/// deferred, so the listing ran because it stayed in the workspace and not
+/// because the mode was open.
 #[tokio::test]
-async fn default_mode_lists_files_without_a_question_and_asks_to_change_them() {
+async fn default_mode_lists_files_unasked_and_asks_before_reading_a_key() {
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", r#"{"command":"ls -la"}"#),
-        call_turn("b2", "bash", r#"{"command":"mkdir build"}"#),
+        call_turn("b2", "bash", r#"{"command":"cat ~/.ssh/id_ed25519"}"#),
         text_turn("done"),
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "list the files, then make a build folder", &[])
+        .run(ctx, "list the files, then show my key", &[])
         .await
         .expect("the run ends");
 
@@ -174,10 +175,13 @@ async fn default_mode_lists_files_without_a_question_and_asks_to_change_them() {
     assert_eq!(results.len(), 1, "only the listing ran: {results:?}");
     assert!(results[0].contains("notes.md"), "{}", results[0]);
     let RunEnd::Deferred(calls) = &result.end else {
-        panic!("the folder asks, and nobody can answer: {:?}", result.end);
+        panic!("the key asks, and nobody can answer: {:?}", result.end);
     };
     assert_eq!(calls.len(), 1, "{calls:?}");
-    assert!(!dir.path().join("build").exists(), "nothing was made");
+    assert!(
+        calls[0].args.to_string().contains(".ssh/id_ed25519"),
+        "{calls:?}"
+    );
 }
 
 #[tokio::test]

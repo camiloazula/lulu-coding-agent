@@ -28,12 +28,26 @@ workspace" lists what is by design.
 A shell command is not confined to the workspace. It runs as you, starts
 in the workspace, and can reach any file you can by its absolute path;
 nothing isolates it. The permission gate is what stands between the model
-and that shell: in the default mode a command that changes the machine is
-shown before it runs (one that only reads, like `ls`, runs),
-auto mode asks a classifier and falls back to asking you, and bypass runs
-it. So a command you approved, or one your mode let run, that reads or
+and that shell: in the default mode a command runs without a question only
+when the shell guard reads it in full, finds nothing risky in it, and finds
+that it only reads and everything it reads is inside the workspace or in a
+temporary file (`ls`, `git status`, `rg TODO src`, `cat src/main.rs`); any other
+command is shown before it runs (one that changes the machine, one that reads
+beyond the workspace such as `cat /etc/passwd` or `cat ~/.ssh/id_ed25519`, one
+the guard cannot read in full). Auto mode runs a command the guard finds safe
+and asks a classifier about other tools, falling back to asking you, and
+bypass runs it. So a command you approved, or one your mode let run, that reads or
 writes outside the workspace is by design and not a vulnerability. A way
 past the gate, or past the file tools' confinement, is.
+
+One limit of the default and auto modes is known: a repository's own
+configuration can make git run a program. `core.fsmonitor` does it on `git
+status`, and `diff.external` and a textconv filter do it on `git diff`, `git
+show`, `git log -p` and `git blame`. The shell guard reads these as commands
+that only read, so in a cloned repository you do not trust, the default and
+auto modes run such a program without asking. Open an untrusted repository
+only in a mode you would not mind running its code, or read its `.git/config`
+first.
 
 The built-in redaction pass scrubs common credential patterns before a
 request is serialised and on selected tool-data paths. It is pattern based

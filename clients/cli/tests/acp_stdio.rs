@@ -256,6 +256,10 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
         .find(|m| m["role"] == "tool")
         .expect("a tool result reached the model");
     assert!(tool_result.to_string().contains("hi"), "{tool_result}");
+    assert!(
+        home.path().join("hi.txt").exists(),
+        "the allowed command wrote its file"
+    );
 }
 
 /// A reject is the question card's `Deny, and tell Lulu why` (§9.11): the
@@ -276,6 +280,10 @@ async fn a_rejected_tool_call_fails_and_stops_the_turn() {
     );
     assert_eq!(seen.answer, "", "{seen:?}");
     assert_eq!(seen.stop_reason.as_deref(), Some("cancelled"), "{seen:?}");
+    assert!(
+        !home.path().join("hi.txt").exists(),
+        "the rejected command did not run"
+    );
 }
 
 #[tokio::test]

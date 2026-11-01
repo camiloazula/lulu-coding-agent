@@ -84,8 +84,8 @@ pub enum Preview {
 /// a frontend maps its mode to this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
-    /// Asks before edits and before a command that changes the machine; a
-    /// command that only reads runs.
+    /// Asks before edits and before a command that changes the machine or
+    /// reads beyond the workspace; a command that only reads inside it runs.
     Default,
     /// Asks only for what the classifier did not clear.
     Auto,
@@ -247,7 +247,7 @@ impl Prompt {
             return Some("project skills ask before they run".to_string());
         }
         let what = match Verb::of(&self.tool_name) {
-            Some(Verb::Run) => "changes",
+            Some(Verb::Run) => "commands",
             Some(Verb::Edit | Verb::Create) => "edits",
             _ => "this tool",
         };

@@ -300,7 +300,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(
             Permissions,
             "Mode",
-            "What lulu asks before it changes your files or machine",
+            "What lulu asks before it changes your files or machine, or reads beyond the workspace",
         )
         .row(("permission", Mode::ALL[0] as usize))
         .listed(|values| values.mode.clone()),

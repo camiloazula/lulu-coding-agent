@@ -58,11 +58,12 @@ runs closes the budget again.
 
 A weak model reads a lot before it writes, and a question on every `ls` or
 `git status` is most of what a default-mode session would ask. So a `bash`
-line the shell guard finds safe and reads-only (`ls`, `git status`, `rg TODO
-src`) runs without a question; one that changes the machine, or that the guard
-cannot read in full, still asks
-([Approvals](approvals.md#inline)). The bad-model suite pins it: a default-mode
-run lists files without being asked, and the folder it then makes defers.
+line the shell guard finds safe and reads-only inside the workspace (`ls`,
+`git status`, `rg TODO src`) runs without a question; one that changes the
+machine, reads beyond the workspace (`cat ~/.ssh/id_ed25519`) or that the
+guard cannot read in full, still asks ([Approvals](approvals.md#inline)). The
+bad-model suite pins it: a default-mode run lists files without being asked,
+and is asked before it reads a key.
 
 ## Gathering calls
 

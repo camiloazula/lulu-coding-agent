@@ -7,7 +7,7 @@
 //! ##........  ##......##  ##........  ##......##    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 //! ##........  ##......##  ##........  ##......##
 //! ..........  ..........  ..........  ..........    Model   openai · nemotron-3.5-lightning
-//! ##........  ##......##  ##........  ##......##    Mode    ● default  Runs reads; asks before anything that …
+//! ##........  ##......##  ##........  ##......##    Mode    ● default  Asks before anything that changes the …
 //! ##........  ##......##  ##........  ##......##    Reason  effort: low
 //! ##########  ##########  ##########  ##########    Guide   CLAUDE.md → GUIDELINES.md
 //! ```
@@ -384,7 +384,7 @@ impl Welcome {
         setting("Model", self.model.clone())
     }
 
-    /// `Mode    ● default  Runs reads; asks …`: the mode as the status line
+    /// `Mode    ● default  Asks before anything …`: the mode as the status line
     /// shows it (§9.3), then what it does.
     fn mode(&self) -> Vec<Span<'static>> {
         let hint = Style::default().fg(theme().hint);

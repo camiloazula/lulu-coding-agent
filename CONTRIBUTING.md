@@ -88,13 +88,14 @@ the system showed its permission prompt and took the question's notification,
 with the category that carries Allow once and Deny, into delivery
 (`usernoted`'s log says `Delivering`); nobody pressed a button on it. So **the
 buttons have not yet answered a question from the bundle.** By hand, with a model
-configured and `/mode` on `default` (the app asks before a command that changes the machine, and runs one that only reads):
+configured and `/mode` on `default` (the app asks before a command that changes the machine or reads beyond the
+workspace, and runs one that only reads inside it):
 
 1. `just bundle`, then `open -n target/bundle/Lulu.app`. `lsappinfo list | grep
    -A2 '"Lulu"'` shows the bundle id.
 2. In a scratch folder, send `Run touch bundle-check with your shell tool.` (a
-   line that only reads, like `echo`, would run without a question) and, at once, bring another
-   application in front (`⌘Tab`) so that the window is behind when the question
+   line that only reads, like `echo`, would run without a question) and, at
+   once, bring another application in front (`⌘Tab`) so that the window is behind when the question
    comes (a local model answers in seconds).
 3. With Notifications on (the default), Lulu asks macOS at launch whether it
    may send notifications, so the prompt is up when the window opens: choose
