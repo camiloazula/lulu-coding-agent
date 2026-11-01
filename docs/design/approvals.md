@@ -254,7 +254,7 @@ Known limits of lulu's own files:
 - **Indirect writers.** Lines that change `.lulu` with no finding, so Auto runs
   them: `find . -name config.yaml -delete`, `git apply p.diff`,
   `patch -p1 < p.diff`, `cp -r tmpl/. .`, `rsync -a tmpl/ .` and `tar -xf`.
-  This is a gap in the guard (follow-up: milo #N, number to be filled in).
+  This is a gap in the guard (follow-up: milo #58).
 - **Shell writes through a symlink.** `echo > cfg/config.yaml` with
   `cfg -> .lulu` is judged by its spelling and is not a finding (lulu #631).
   The file tools resolve the path on disk and so are covered.
