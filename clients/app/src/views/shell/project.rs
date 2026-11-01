@@ -5,15 +5,16 @@
 //! name, the folder's for a folder no project has. The dialog edits the
 //! user's record of it, a name and folders with the primary first, and saves
 //! it through the SDK (`agent::project::set`) and the saver's config writer,
-//! as a provider is saved. A refusal is said under the name, in the SDK's
-//! words, and nothing is written. The folders of a session already running
-//! were fixed when it started, so the session in front is told the sources
-//! reach new sessions.
+//! as a provider is saved, off the window's thread. A refusal is said under
+//! the name, in the SDK's words, and nothing is written. The folders of a
+//! session already running were fixed when it started, so when the folders
+//! changed the session in front is told they reach new sessions.
 
 use std::path::PathBuf;
 
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::Focusable as _;
 use gpui_kit::{
     div, px, AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, MouseDownEvent, ParentElement as _, PathPromptOptions, SharedString,
@@ -24,6 +25,7 @@ use super::{global_of, Shell};
 use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
+use crate::settings::ProjectSave;
 use crate::theme::{mono, tokens, Tokens};
 use crate::views::popover::{overlay, shell as panel, Place};
 use crate::views::sidebar::corner_button;
@@ -35,10 +37,15 @@ const WIDTH: f32 = 480.;
 /// The dialog while it is up.
 pub(super) struct Dialog {
     pub draft: Draft,
+    /// Which dialog this is: a folder chooser or a save that answers after
+    /// its dialog closed (and perhaps another opened) is not this one's.
+    generation: u64,
     /// The name field: what is typed, until a save reads it.
     input: Entity<InputState>,
     /// The folder chooser of Add folder… is up.
     choosing: bool,
+    /// A save is on its way to the file.
+    saving: bool,
     _events: Subscription,
 }
 
@@ -70,14 +77,15 @@ impl Shell {
     }
 
     /// Put the dialog up over the window with `draft` in it, the name field
-    /// holding the keyboard.
+    /// holding the keyboard. What else is up closes first: one overlay at a
+    /// time (§9.12).
     pub fn open_project_dialog(
         &mut self,
         draft: Draft,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_menu(cx);
+        self.clear_overlays(window, cx);
         let input = cx.new(|cx| InputState::new(window, cx));
         input.update(cx, |state, cx| {
             state.set_value(draft.name.clone(), window, cx);
@@ -85,10 +93,13 @@ impl Shell {
             state.focus(window, cx);
         });
         let events = cx.subscribe_in(&input, window, Self::on_project_name);
+        self.project_dialogs += 1;
         self.project = Some(Dialog {
             draft,
+            generation: self.project_dialogs,
             input,
             choosing: false,
+            saving: false,
             _events: events,
         });
         cx.notify();
@@ -116,6 +127,14 @@ impl Shell {
         })
     }
 
+    /// Whether the dialog's name field has the keyboard.
+    #[must_use]
+    pub fn project_name_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.project
+            .as_ref()
+            .is_some_and(|dialog| dialog.input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
     /// Cancel: the dialog goes and nothing is saved.
     pub fn close_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
@@ -125,12 +144,22 @@ impl Shell {
         }
     }
 
+    /// The dialog that is up, if it is the one of `generation`.
+    fn project_of(&mut self, generation: u64) -> Option<&mut Dialog> {
+        self.project
+            .as_mut()
+            .filter(|dialog| dialog.generation == generation)
+    }
+
     /// Add folder…: the platform's chooser, folders only, as Open workspace's.
+    /// What it answers goes to the dialog that asked, or nowhere once that
+    /// one has closed.
     fn choose_project_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.project.as_mut().filter(|dialog| !dialog.choosing) else {
             return;
         };
         dialog.choosing = true;
+        let generation = dialog.generation;
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -143,15 +172,34 @@ impl Shell {
                 _ => None,
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(dialog) = shell.project.as_mut() {
-                    dialog.choosing = false;
-                }
-                if let Some(path) = path {
-                    shell.add_project_folder(path, window, cx);
-                }
+                shell.chosen_project_folder(generation, path, window, cx);
             });
         })
         .detach();
+    }
+
+    /// The chooser of the dialog of `generation` answered `path`: dropped
+    /// when that dialog is no longer the one up.
+    pub fn chosen_project_folder(
+        &mut self,
+        generation: u64,
+        path: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dialog) = self.project_of(generation) else {
+            return;
+        };
+        dialog.choosing = false;
+        if let Some(path) = path {
+            self.add_project_folder(path, window, cx);
+        }
+    }
+
+    /// Which dialog is up, for a chooser's answer (`None` with none up).
+    #[must_use]
+    pub fn project_generation(&self) -> Option<u64> {
+        self.project.as_ref().map(|dialog| dialog.generation)
     }
 
     /// A folder chosen with Add folder…: the primary when the list is empty.
@@ -187,64 +235,87 @@ impl Shell {
     }
 
     /// Create or Save: the record goes to the user's config through the
-    /// writer, the workspace is named again, and the session in front is
-    /// told the sources reach new sessions; a primary not in the sidebar is
-    /// opened as a workspace. A refusal is said in the dialog, which stays.
+    /// saver, off the window's thread ([`crate::settings::Saver::save_project`]),
+    /// and [`Self::project_saved`] takes the answer. A scripted window has no
+    /// file: the SDK is asked all the same, at once.
     pub fn save_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = self.project.as_mut() else {
+        let env = self.env.clone();
+        let Some(dialog) = self.project.as_mut().filter(|dialog| !dialog.saving) else {
             return;
         };
         dialog.draft.name = dialog.input.read(cx).value().to_string();
-        let record = dialog.draft.record();
-        let saved = if let Some(env) = &self.env {
-            env.saver.save_project(&record).map(|()| env.saver.global())
-        } else {
-            // A scripted window has no file: the SDK is asked all the same,
-            // and its answer names the workspace.
+        let (record, generation) = (dialog.draft.record(), dialog.generation);
+        let changed = dialog.draft.folders_changed();
+        let Some(env) = env else {
             let mut config = agent::Config::default();
-            agent::project::set(&mut config, record.clone()).map(|()| config)
+            let saved = agent::project::set(&mut config, record.clone())
+                .map(|()| config)
+                .map_err(ProjectSave::Refused);
+            self.project_saved(generation, &record, changed, saved, window, cx);
+            return;
         };
-        let global = match saved {
-            Ok(global) => global,
-            Err(refused) => {
-                dialog.draft.refused(&refused);
-                cx.notify();
-                return;
+        dialog.saving = true;
+        let saver = env.saver.clone();
+        let job = env.bridge.run({
+            let record = record.clone();
+            async move { tokio::task::spawn_blocking(move || saver.save_project(&record)).await }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = match job.await {
+                Ok(Ok(saved)) => saved,
+                Ok(Err(failed)) => Err(ProjectSave::NotWritten(failed.to_string())),
+                Err(failed) => Err(ProjectSave::NotWritten(failed.to_string())),
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                shell.project_saved(generation, &record, changed, saved, window, cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// A save of `record` from the dialog of `generation` answered. Refused,
+    /// the dialog says why and stays (or, gone meanwhile, the session in
+    /// front says it). Saved, the dialog goes, the workspaces are named
+    /// again, the session in front is told the folders reach new sessions
+    /// when they `changed`, and a primary not in the sidebar is opened.
+    fn project_saved(
+        &mut self,
+        generation: u64,
+        record: &agent::config::ProjectConfig,
+        changed: bool,
+        saved: Result<agent::Config, ProjectSave>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(why) = saved {
+            if let Some(dialog) = self.project_of(generation) {
+                dialog.saving = false;
+                dialog.draft.refused(&why);
+            } else {
+                let words: String = why
+                    .to_string()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .collect();
+                self.say(&words, cx);
             }
-        };
-        self.project = None;
-        self.refocus = true;
-        if let Some(env) = self.env.clone() {
-            let saver = env.saver.clone();
-            let flushed = env
-                .bridge
-                .run(async move { tokio::task::spawn_blocking(move || saver.flush()).await });
-            cx.spawn(async move |this, cx| {
-                let why = match flushed.await {
-                    Ok(Ok(Ok(()))) => return,
-                    Ok(Ok(Err(why))) => why,
-                    Ok(Err(failed)) => failed.to_string(),
-                    Err(failed) => failed.to_string(),
-                };
-                let _ = this.update(cx, |shell, cx| {
-                    shell.say(&format!("Could not save the config: {why}"), cx);
-                });
-            })
-            .detach();
+            cx.notify();
+            return;
         }
-        // The workspace is named again: every one from the user's config, or
-        // in a scripted window the one the record is.
-        for group in &mut self.groups {
-            let project = agent::project::Project::find(&global, &group.path);
-            if project.defined || self.env.is_some() {
-                group.name = project.name;
-            }
+        if self.project_of(generation).is_some() {
+            self.project = None;
+            self.refocus = true;
         }
-        let words: String = agent::present::project_saved(&record.name)
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect();
-        self.say(&words, cx);
+        if self.env.is_some() {
+            self.name_groups();
+        } else if let Some(primary) = record.folders.first() {
+            // A scripted window's names are its own: the saved one is named.
+            self.set_project_name(primary, record.name.trim());
+        }
+        if changed {
+            self.say(&agent::present::project_saved(&record.name), cx);
+        }
         if let Some(primary) = record.folders.first() {
             if directory::position(&self.groups, primary).is_none() {
                 self.open_workspace(primary.clone(), window, cx);

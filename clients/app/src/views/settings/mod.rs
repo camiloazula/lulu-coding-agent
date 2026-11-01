@@ -147,7 +147,7 @@ impl Backend {
 /// What a finished save says: why it did not work, else `message`.
 fn outcome_words(reloaded: &jobs::Reloaded, message: Option<String>) -> Option<(Tone, String)> {
     if let Err(why) = &reloaded.flushed {
-        return Some((Tone::Err, format!("Could not save the config: {why}")));
+        return Some((Tone::Err, agent::present::config_not_saved(why)));
     }
     if let Some(Err(why)) = &reloaded.agent {
         return Some((Tone::Err, format!("The agent could not use it: {why}")));
@@ -838,7 +838,7 @@ impl SettingsSheet {
                     }
                 }
                 Ok(Err(why)) => {
-                    settings.say(Tone::Err, format!("Could not save the config: {why}"), cx);
+                    settings.say(Tone::Err, agent::present::config_not_saved(&why), cx);
                 }
                 Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
             });

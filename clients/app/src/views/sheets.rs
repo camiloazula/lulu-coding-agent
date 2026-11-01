@@ -173,7 +173,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| match outcome {
                 Err(failed) => ws.say(failed.to_string(), cx),
                 Ok(reloaded) => match (&reloaded.flushed, &reloaded.agent) {
-                    (Err(why), _) => ws.say(format!("Could not save the config: {why}"), cx),
+                    (Err(why), _) => ws.say(agent::present::config_not_saved(why), cx),
                     (_, Some(Err(why))) => {
                         ws.say(format!("The agent could not use it: {why}"), cx);
                     }

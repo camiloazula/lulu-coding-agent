@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use agent::config::ProjectConfig;
-use agent::project::{Project, ProjectError};
+use agent::project::Project;
 use agent::Config;
 
 /// The dialog's state.
@@ -22,6 +22,9 @@ pub struct Draft {
     pub folders: Vec<PathBuf>,
     /// Why the last save was refused, in the SDK's words.
     pub error: Option<String>,
+    /// The folders a session in the primary works in now, before a save:
+    /// the record's, or the folder alone; none for a dialog with no folder.
+    pub before: Vec<PathBuf>,
 }
 
 impl Draft {
@@ -39,6 +42,7 @@ impl Draft {
         Self {
             editing: project.defined,
             name: project.name,
+            before: folders.clone(),
             folders,
             error: None,
         }
@@ -100,9 +104,16 @@ impl Draft {
         }
     }
 
+    /// Whether a save changes the folders a new session in the primary works
+    /// in: a rename alone does not, and says nothing about new sessions.
+    #[must_use]
+    pub fn folders_changed(&self) -> bool {
+        self.folders != self.before
+    }
+
     /// A save was refused: the dialog says why, in the SDK's words, with the
     /// control characters a name or a path from a file may hold left out.
-    pub fn refused(&mut self, error: &ProjectError) {
+    pub fn refused(&mut self, error: &impl std::fmt::Display) {
         self.error = Some(
             error
                 .to_string()
@@ -184,6 +195,21 @@ mod tests {
         assert_eq!(draft.folders.len(), 2);
         draft.remove(1);
         assert_eq!(draft.folders, [PathBuf::from("/work/a")]);
+    }
+
+    #[test]
+    fn only_a_change_of_folders_changes_what_new_sessions_get() {
+        let (a, b) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+        let mut renamed = Draft::of(&defined(a, b), a);
+        renamed.name = "lulu, renamed".to_string();
+        assert!(!renamed.folders_changed(), "a rename alone");
+        renamed.remove(1);
+        assert!(renamed.folders_changed());
+        let named = Draft::of(&Config::default(), a);
+        assert!(
+            !named.folders_changed(),
+            "naming a folder alone gives it no other folder"
+        );
     }
 
     #[test]

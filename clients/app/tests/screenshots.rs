@@ -664,6 +664,7 @@ mod macos {
         closing::closing_a_session(context());
         closing::closing_a_workspace(context());
         projects::the_acts_reach_the_dialog(context());
+        projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
         sidebar_flows();
         markdown::the_column_and_the_composer_share_a_measure(context());
         // The live turn runs once: it chooses the Lulu home, which a process

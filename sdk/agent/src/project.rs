@@ -239,6 +239,14 @@ impl std::fmt::Display for ProjectError {
         match self {
             // Nothing to save: the sentence is whole.
             Self::NotFound(_) => f.write_str(&self.why()),
+            // A folder not there today (a disk not mounted) is refused here
+            // but kept in the file: say where it can be written.
+            Self::NotAFolder(_) => write!(
+                f,
+                "{} {}",
+                present::project_not_saved(&self.why()),
+                present::PROJECT_EDIT_IN_FILE
+            ),
             other => f.write_str(&present::project_not_saved(&other.why())),
         }
     }

@@ -414,8 +414,9 @@ by default.
   notification, Needs you's row) always has its row in sight: if the list's fold hides
   it, the fold opens, and if its workspace is collapsed, that opens
   (`Shell::switch_to`, as Rename opens them), and the person folds or collapses
-  them again if they like. At the bottom: Open workspace…, Create project
-  (§9.20), Settings, Skills, Help.
+  them again if they like. At the bottom: Open workspace…, Settings, Skills,
+  Help (Create project is in the File menu and the palette, §10: a row here
+  would cost every window 30 px of its list).
   - **Every workspace collapses** (#549). (The word is the workspace's: the
     list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
     header.) A header begins with a folder icon (14 px,
@@ -934,7 +935,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
 | 9.19 | Context inspector | The meter's popover, 460 px, centred in the window: a stacked bar of what the next request carries (system prompt and tools, workspace and skills, the conversation, the reply room kept free), each with its tokens; what compacting now would fold and free, and when autocompaction fires; Compact now (primary), Engine and limits… | the popover shell of §9.12, and a `Button` for Compact now |
-| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). Titled `Create project` (from the sidebar's foot, the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the workspace in front, when the record exists). A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one). Cancel, and Create or Save (primary). A save goes through `agent::project::set` on the user's own config and the saver's config writer, as a provider is saved; a refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`), and nothing is written. After a save the workspace is named again, a primary not in the sidebar is opened as a workspace, and the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
+| 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). Titled `Create project` (from the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the workspace in front, when the record exists). Opening it closes what else is up, a sheet included, as a sheet opening does. A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one); a chooser that answers after its dialog closed adds nothing. Cancel, and Create or Save (primary). A save runs off the window's thread (`Saver::save_project`): it reads the file's `projects:` again through the SDK's loader, since the window does not watch the file and an entry removed by hand must stay removed, applies `agent::project::set` to that list, and writes it through the saver's config writer, as a provider is saved. A refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`; a folder not on this machine adds that such an entry can be kept in `config.yaml`), as is a file that could not be written (`agent::present::config_not_saved`), and nothing is written. After a save the workspaces are named again from the file, a primary not in the sidebar is opened as a workspace, and, when the folders changed, the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started; a rename alone says nothing). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
 
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
@@ -1312,8 +1313,7 @@ tui.md §10's enum is the app's: one list in `sdk/agent`; the palette and
 the menu bar read it; the app advertises what the TUI advertises.
 
 Two of the window's own acts have no command and no key: **Create project**
-(`Act::CreateProject`: the sidebar's foot, the File menu under Open
-workspace, the palette's `Sessions › Create project`) and **Edit project**
+(`Act::CreateProject`: the File menu under Open workspace, the palette's `Sessions › Create project`) and **Edit project**
 (`Act::EditProject`: the palette's `Sessions › Edit project`, for the
 workspace in front; a header's Edit project… asks for its own). Both open
 the dialog of §9.20; there is no `/project` (the terminal edits the record in
@@ -1500,7 +1500,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the thirty-two boards again and writes the references that no longer match
+renders the thirty-four boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -1522,7 +1522,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Thirty-two boards, sixty-four references (each board is `app-<name>-dark.png` and
+Thirty-four boards, sixty-eight references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |

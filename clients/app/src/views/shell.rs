@@ -255,6 +255,8 @@ pub struct Shell {
     /// The Create project or Edit project dialog, while it is up (see
     /// [`project`]).
     project: Option<project::Dialog>,
+    /// How many project dialogs were opened: the next one's generation.
+    project_dialogs: u64,
     /// Where each folder the sidebar lists stands with git, as last read (see
     /// [`git`]); a folder with no entry is unread or not a repository.
     git: directory::GitMap,
@@ -422,6 +424,7 @@ impl Shell {
             asking: None,
             asking_keys: None,
             project: None,
+            project_dialogs: 0,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
             kept,
             search: Search {

@@ -1406,6 +1406,20 @@ pub fn project_not_saved(why: &str) -> String {
     format!("The project is not saved: {why}.")
 }
 
+/// Said after a project refused for a folder that is not on this machine: the
+/// file keeps such an entry (a disk not mounted), the app's dialog does not.
+pub const PROJECT_EDIT_IN_FILE: &str =
+    "A folder that is not there today can be kept in projects: in your config.yaml.";
+
+/// The user's config file could not be written, for `why` (the writer's
+/// words; control characters a path may hold are left out): `Could not save
+/// the config: …`.
+#[must_use]
+pub fn config_not_saved(why: &str) -> String {
+    let why: String = why.chars().filter(|c| !c.is_control()).collect();
+    format!("Could not save the config: {why}")
+}
+
 /// Said in the session in front once a project is saved: a running agent's
 /// folders were fixed when its session started, so the sources reach the
 /// sessions started after. `Saved project "lulu". Its folders apply to new
