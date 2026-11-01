@@ -12,8 +12,13 @@
 //! A line "only reads inside the workspace" when the guard's [`Effect`] for it
 //! is `ReadsOnly(Reach::Workspace)`: every program in it is a known reader,
 //! nothing is written, and every place it reads is in a workspace folder, a
-//! temporary file or the null device, and none is a secret (`ls`,
-//! `git status`, `rg TODO src`, `cat src/main.rs`). A line that reads beyond
+//! temporary file or the null device (`ls`, `git status`, `rg TODO src`,
+//! `cat src/main.rs`). The guard's secrets are places under the home folder
+//! and the system, not names, so a file inside the workspace runs unasked
+//! whatever it holds (`cat .env`, `cat secrets/id_rsa`, `cat server.pem`), as
+//! the `read` tool allows. The guard judges a path as written, never on disk:
+//! a symlink in the workspace that points out of it is a workspace read
+//! (lulu#631). A line that reads beyond
 //! the workspace (`cat /etc/passwd`, `grep -r password ~`,
 //! `cat ~/.ssh/id_ed25519`), that changes the machine (`mkdir build`,
 //! `cat a > b`) or that the guard cannot read in full (`./script.sh`,

@@ -45,8 +45,11 @@ run waits.
   it has no finding and the guard's `effect` for it is
   `ReadsOnly(Reach::Workspace)`: every program in it is a known reader run
   with reading flags, nothing is written, and everything it reads is inside a
-  workspace folder, in a temporary file or the null device, and none of it is
-  a secret (`ls -la`, `git status`, `rg TODO src`, `cat src/main.rs`). Every
+  workspace folder, in a temporary file or the null device (`ls -la`,
+  `git status`, `rg TODO src`, `cat src/main.rs`). The guard's list of secrets
+  is places under the home folder and the system, so a file inside the
+  workspace runs unasked whatever it holds: `cat .env`, `cat secrets/id_rsa`
+  and `cat server.pem` do, as the `read` tool already lets them be read. Every
   other line asks: `ReadsOnly(Reach::Beyond)` (`cat /etc/passwd`,
   `grep -r password ~`, `find / -name id_rsa`, `cat ~/.ssh/id_ed25519`, and
   `ls` run from the home folder), `Changes` (`mkdir build`, `cat a > b`),
@@ -69,6 +72,16 @@ run waits.
   `git diff`, `git show`, `git log -p` and `git blame`). The guard reads these
   as reading, so in a cloned, untrusted repository Default and Auto run such a
   program without asking. SECURITY.md says so.
+
+  **Known limit: symlinks.** The guard judges a path as written, never on
+  disk. A symlink inside the workspace that points out of it (`link ->
+  ~/.ssh`) makes `cat link/id_rsa` a workspace read, and it runs in Default
+  without asking. The `read` tool refuses the same path (`confine_existing`);
+  the shell does not. A cloned repository can ship such a link, and with a
+  `web_fetch` to a public URL a key could leave the machine with no question
+  asked. Follow-up: milo-local-guards#56 (the guard returns the paths a line
+  reads) and lulu#631 (Default resolves them on disk before running a line
+  unasked).
 
   The Bypass denial is an ordinary gate outcome, so the tool result is
   `denied: <reason> (<target>)` for each such finding (joined by `; `), the

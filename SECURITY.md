@@ -49,6 +49,19 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
+A second limit of the default mode is known: the shell guard judges a path as
+it is written, never on disk. A symbolic link inside the workspace that points
+out of it (`link -> ~/.ssh`) makes `cat link/id_rsa` count as a read inside the
+workspace, so it runs without a question. The `read` tool refuses the same
+path; the shell does not. A cloned repository can ship such a link, and
+together with a `web_fetch` to a public address a key could leave the machine
+with no question asked. Do not open a repository you do not trust in the
+default mode. A fix is planned (milo-local-guards#56 and lulu#631).
+
+What the default mode counts as a secret is a place under the home folder or
+the system, not a name: `cat .env`, `cat secrets/id_rsa` and `cat server.pem`
+inside the workspace run without a question, as the `read` tool already allows.
+
 The built-in redaction pass scrubs common credential patterns before a
 request is serialised and on selected tool-data paths. It is pattern based
 and reduces accidental exposure; it cannot guarantee that every sensitive
