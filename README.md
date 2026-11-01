@@ -495,8 +495,11 @@ names you give). `--service` is refused (exit 2) unless it starts with
 ## What to know before pointing it at a workspace
 
 - **It edits files and runs commands.** In the default mode every write
-  and every command is shown before it runs; auto and bypass modes do what
-  their names say. Choose the mode for the workspace you are in.
+  and every command that changes the machine or reads beyond the workspace
+  (`cat /etc/passwd`, `cat ~/.ssh/id_ed25519`) is shown before it runs, and a
+  command that only reads inside the workspace (`ls`, `git status`) runs
+  without a question; auto and bypass modes do what their names say. Choose
+  the mode for the workspace you are in.
 - **What leaves the machine.** Requests go to the model endpoint you
   configured, search queries to the backend you enabled, fetched URLs to
   their hosts, and MCP calls to the servers you added. Nothing else does.

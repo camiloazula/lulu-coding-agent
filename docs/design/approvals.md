@@ -14,7 +14,8 @@ run waits.
   - The rule is the tool.
   - For `bash`, the rule exists only in a positive shape: a program (no runner
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
-    `ls`).
+    `cargo build --release`). A line that only reads inside the workspace
+    needs none: it runs.
   - For a `browser_navigate` that asks because its address is local, the rule
     is the tool and the host the URL guard read, when the host is an address
     or `localhost` (`fetches of localhost`); see [Fetches](#fetches).
@@ -34,11 +35,53 @@ run waits.
   a risky one. The table lives in one place, `capability-permission`'s
   `policy` module:
 
-  | Mode | Safe line | Risky line |
-  |---|---|---|
-  | Default | asks; a session rule may cover it | asks, with the findings |
-  | Auto | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
-  | Bypass | runs | runs, unless a finding is of `WipeDisk`, `StopSystem`, `Delete` or `SystemSettings`: then it is denied without asking |
+  | Mode | Safe line that only reads inside the workspace | Other safe line | Risky line |
+  |---|---|---|---|
+  | Default | runs, with no question | asks; a session rule may cover it | asks, with the findings |
+  | Auto | runs, with no question and no classifier request | the same | asks, with the findings; the classifier is not consulted |
+  | Bypass | runs | runs | runs, unless a finding is of `WipeDisk`, `StopSystem`, `Delete` or `SystemSettings`: then it is denied without asking |
+
+  **What Default runs.** A line runs in Default without a question only when
+  it has no finding and the guard's `effect` for it is
+  `ReadsOnly(Reach::Workspace)`: every program in it is a known reader run
+  with reading flags, nothing is written, and everything it reads is inside a
+  workspace folder, in a temporary file or the null device (`ls -la`,
+  `git status`, `rg TODO src`, `cat src/main.rs`). The guard's list of secrets
+  is places under the home folder and the system, so a file inside the
+  workspace runs unasked whatever it holds: `cat .env`, `cat secrets/id_rsa`
+  and `cat server.pem` do, as the `read` tool already lets them be read. Every
+  other line asks: `ReadsOnly(Reach::Beyond)` (`cat /etc/passwd`,
+  `grep -r password ~`, `find / -name id_rsa`, `cat ~/.ssh/id_ed25519`, and
+  `ls` run from the home folder), `Changes` (`mkdir build`, `cat a > b`),
+  `Unknown` (`./script.sh`, `cat $f`: anything the guard cannot read in full),
+  a line with a finding (`sudo cat src/main.rs` is `Elevated`), and any answer
+  the guard learns later (the match falls to the ask). Auto and Bypass do not
+  read the effect.
+
+  **Default's promise** (decided 2026-11-01, epic #618, decision 4, ticket
+  #622, narrowed after review): it asks before anything that changes the
+  machine or reads beyond the workspace, and runs what only reads inside it.
+  Every other agent runs a read-only line without a question, and for a weak
+  local model that reads a lot before it writes, a question on `ls` and `git
+  status` was most of what a Default session asked. The first build ran every
+  reads-only line and was refused: `cat /etc/passwd` and `cat ~/.ssh/id_ed25519`
+  ran unasked.
+
+  **Known limit.** A repository's own configuration can make git run a program
+  (`core.fsmonitor` on `git status`; `diff.external` and a textconv filter on
+  `git diff`, `git show`, `git log -p` and `git blame`). The guard reads these
+  as reading, so in a cloned, untrusted repository Default and Auto run such a
+  program without asking. SECURITY.md says so.
+
+  **Known limit: symlinks.** The guard judges a path as written, never on
+  disk. A symlink inside the workspace that points out of it (`link ->
+  ~/.ssh`) makes `cat link/id_rsa` a workspace read, and it runs in Default
+  without asking. The `read` tool refuses the same path (`confine_existing`);
+  the shell does not. A cloned repository can ship such a link, and with a
+  `web_fetch` to a public URL a key could leave the machine with no question
+  asked. Follow-up: milo-local-guards#56 (the guard returns the paths a line
+  reads) and lulu#631 (Default resolves them on disk before running a line
+  unasked).
 
   The Bypass denial is an ordinary gate outcome, so the tool result is
   `denied: <reason> (<target>)` for each such finding (joined by `; `), the
@@ -115,7 +158,9 @@ The shell guard of [milo-local-guards](https://github.com/camiloazula/milo-local
 runs: `classify(line, shell, paths)` answers `Safe` or `Risky` with every
 finding (a rule, a reason a prompt can show, the argument it is about). It
 reads the line, never runs it, and touches neither the file system nor the
-environment. What it reads and how is its own design, in that repository's
+environment. `effect(line, shell, paths)` answers beside it what the line
+does to the machine, `ReadsOnly(Reach)`, `Changes` or `Unknown`, from the same
+reading; it is not a rule and adds no finding. What it reads and how is its own design, in that repository's
 `docs/design/shell.md`; what lulu does with each rule is the per-mode table
 above, in `capability-permission`'s `policy` module, and never in the guard.
 A finding's `rule` on the wire (`RiskFinding::rule`) is the guard's stable

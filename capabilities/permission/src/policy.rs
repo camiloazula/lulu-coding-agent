@@ -3,11 +3,28 @@
 //!
 //! The shell guard reads a `bash` call's line:
 //!
-//! | Mode | Safe line | Risky line |
-//! |---|---|---|
-//! | `Default` | asks, a session rule may cover it | asks with the findings; allow once or deny only |
-//! | `Auto` | runs, no question and no classifier request | asks with the findings; allow once or deny only |
-//! | `Bypass` | runs | runs, but a [`denies_in_bypass`] rule denies it without asking |
+//! | Mode | Safe line that only reads inside the workspace | Other safe line | Risky line |
+//! |---|---|---|---|
+//! | `Default` | runs, no question | asks, a session rule may cover it | asks with the findings; allow once or deny only |
+//! | `Auto` | runs, no question and no classifier request | runs, the same | asks with the findings; allow once or deny only |
+//! | `Bypass` | runs | runs | runs, but a [`denies_in_bypass`] rule denies it without asking |
+//!
+//! A line "only reads inside the workspace" when the guard's [`Effect`] for it
+//! is `ReadsOnly(Reach::Workspace)`: every program in it is a known reader,
+//! nothing is written, and every place it reads is in a workspace folder, a
+//! temporary file or the null device (`ls`, `git status`, `rg TODO src`,
+//! `cat src/main.rs`). The guard's secrets are places under the home folder
+//! and the system, not names, so a file inside the workspace runs unasked
+//! whatever it holds (`cat .env`, `cat secrets/id_rsa`, `cat server.pem`), as
+//! the `read` tool allows. The guard judges a path as written, never on disk:
+//! a symlink in the workspace that points out of it is a workspace read
+//! (lulu#631). A line that reads beyond
+//! the workspace (`cat /etc/passwd`, `grep -r password ~`,
+//! `cat ~/.ssh/id_ed25519`), that changes the machine (`mkdir build`,
+//! `cat a > b`) or that the guard cannot read in full (`./script.sh`,
+//! `cat $f`) is the other safe line, and any [`Effect`] the guard learns later
+//! falls to the ask. `Default` promises to ask before anything that changes
+//! the machine or reads beyond the workspace.
 //!
 //! The URL guard reads the address a `web_fetch` or `browser_navigate` call
 //! opens, before the read-only shortcut:
@@ -26,7 +43,7 @@
 use capabilities_core::{
     fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, URL_ARG,
 };
-use milo_local_guards::shell::{classify, Rule, Shell};
+use milo_local_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
 use milo_local_guards::url;
 use milo_local_guards::{Finding, Paths, RuleName};
 use model::RiskFinding;
@@ -39,8 +56,11 @@ use crate::Mode;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Judged {
     /// A `bash` call: every finding of the shell guard (none: the line is
-    /// safe).
-    Shell(Vec<Finding<Rule>>),
+    /// safe) and what the line does to the machine.
+    Shell {
+        findings: Vec<Finding<Rule>>,
+        effect: Effect,
+    },
     /// A fetch the URL guard found something in. An address with no finding
     /// is not judged at all (`None`): its call is decided as any call of its
     /// tool is.
@@ -51,7 +71,7 @@ impl Judged {
     /// The findings as the question shows them.
     pub(crate) fn risks(&self) -> Vec<RiskFinding> {
         match self {
-            Self::Shell(findings) => risks(findings),
+            Self::Shell { findings, .. } => risks(findings),
             Self::Url(findings) => risks(findings),
         }
     }
@@ -77,15 +97,27 @@ pub(crate) enum Stance {
 /// any other call.
 pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
     match (mode, judged) {
-        (Mode::Bypass, Some(Judged::Shell(findings))) => {
+        (Mode::Bypass, Some(Judged::Shell { findings, .. })) => {
             bypass_denial(findings, denies_in_bypass).map_or(Stance::Run, Stance::Deny)
         }
         (Mode::Bypass, Some(Judged::Url(findings))) => {
             bypass_denial(findings, denies_url_in_bypass).map_or(Stance::Run, Stance::Deny)
         }
         (Mode::Bypass, None) => Stance::Run,
+        // A safe line that only reads, and reads only what is the project's,
+        // changes nothing and shows nothing the project does not hold: it
+        // runs. Everything else asks, a line that reads beyond the workspace,
+        // one that changes, one the guard cannot read in full, and an answer
+        // the guard gives later.
+        (
+            Mode::Default,
+            Some(Judged::Shell {
+                findings,
+                effect: Effect::ReadsOnly(Reach::Workspace),
+            }),
+        ) if findings.is_empty() => Stance::Run,
         (Mode::Default, _) => Stance::Ask,
-        (Mode::Auto, Some(Judged::Shell(findings))) if findings.is_empty() => Stance::Run,
+        (Mode::Auto, Some(Judged::Shell { findings, .. })) if findings.is_empty() => Stance::Run,
         (Mode::Auto, Some(_)) => Stance::Ask,
         (Mode::Auto, None) => Stance::Classify,
     }
@@ -163,16 +195,21 @@ pub(crate) fn judge(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> O
         return None;
     }
     let Some(command) = args.get("command").and_then(Value::as_str) else {
-        return Some(Judged::Shell(vec![Finding {
-            rule: Rule::Unreadable,
-            reason: "the command could not be read".to_string(),
-            target: None,
-        }]));
+        return Some(Judged::Shell {
+            findings: vec![Finding {
+                rule: Rule::Unreadable,
+                reason: "the command could not be read".to_string(),
+                target: None,
+            }],
+            effect: Effect::Unknown,
+        });
     };
     let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
-    Some(Judged::Shell(
-        classify(command, shell, &paths_of(ctx)).findings().to_vec(),
-    ))
+    let paths = paths_of(ctx);
+    Some(Judged::Shell {
+        findings: classify(command, shell, &paths).findings().to_vec(),
+        effect: effect(command, shell, &paths),
+    })
 }
 
 /// The URL guard's findings for a fetch of the address in `args`.
@@ -253,19 +290,100 @@ mod tests {
         }
     }
 
+    fn shell(findings: Vec<Finding<Rule>>, effect: Effect) -> Judged {
+        Judged::Shell { findings, effect }
+    }
+
     #[test]
     fn the_table_by_mode() {
-        let safe = Judged::Shell(Vec::new());
-        let risky = Judged::Shell(vec![finding(Rule::Elevated, "runs as root", None)]);
-        assert_eq!(stance(Mode::Default, Some(&safe)), Stance::Ask);
+        let workspace = shell(Vec::new(), Effect::ReadsOnly(Reach::Workspace));
+        let beyond = shell(Vec::new(), Effect::ReadsOnly(Reach::Beyond));
+        let changes = shell(Vec::new(), Effect::Changes);
+        let unknown = shell(Vec::new(), Effect::Unknown);
+        let risky = shell(
+            vec![finding(Rule::Elevated, "runs as root", None)],
+            Effect::Changes,
+        );
+        // A risky line asks even when the guard reads it as reading inside
+        // the workspace (`sudo cat src/main.rs` is `Elevated`).
+        let elevated_read = shell(
+            vec![finding(Rule::Elevated, "runs as root", None)],
+            Effect::ReadsOnly(Reach::Workspace),
+        );
+        assert_eq!(stance(Mode::Default, Some(&workspace)), Stance::Run);
+        assert_eq!(stance(Mode::Default, Some(&beyond)), Stance::Ask);
+        assert_eq!(stance(Mode::Default, Some(&changes)), Stance::Ask);
+        assert_eq!(stance(Mode::Default, Some(&unknown)), Stance::Ask);
         assert_eq!(stance(Mode::Default, Some(&risky)), Stance::Ask);
+        assert_eq!(stance(Mode::Default, Some(&elevated_read)), Stance::Ask);
         assert_eq!(stance(Mode::Default, None), Stance::Ask);
-        assert_eq!(stance(Mode::Auto, Some(&safe)), Stance::Run);
+        for line in [&workspace, &beyond, &changes, &unknown] {
+            assert_eq!(stance(Mode::Auto, Some(line)), Stance::Run);
+            assert_eq!(stance(Mode::Bypass, Some(line)), Stance::Run);
+        }
         assert_eq!(stance(Mode::Auto, Some(&risky)), Stance::Ask);
+        assert_eq!(stance(Mode::Auto, Some(&elevated_read)), Stance::Ask);
         assert_eq!(stance(Mode::Auto, None), Stance::Classify);
-        assert_eq!(stance(Mode::Bypass, Some(&safe)), Stance::Run);
         assert_eq!(stance(Mode::Bypass, Some(&risky)), Stance::Run);
         assert_eq!(stance(Mode::Bypass, None), Stance::Run);
+    }
+
+    /// The stance the guard's real answer gives `line` in `mode`, run from
+    /// `cwd`, with the workspace a fresh folder when `cwd` is `None`.
+    fn stance_of(mode: Mode, line: &str, cwd: Option<&Path>) -> Stance {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+        if let Some(cwd) = cwd {
+            let started = capabilities_core::shell_cwd(&ctx, workspace.path());
+            *started.lock().expect("the shell folder") = cwd.to_path_buf();
+        }
+        let judged = judge(&ctx, "bash", &serde_json::json!({ "command": line }));
+        stance(mode, judged.as_ref())
+    }
+
+    /// `Default` runs a line that reads only inside the workspace and asks
+    /// about every other: one that reads beyond it, one that changes the
+    /// machine, one the guard cannot read in full.
+    #[test]
+    fn default_runs_a_line_that_reads_inside_the_workspace() {
+        for line in ["ls -la", "git status", "rg TODO src", "cat src/main.rs"] {
+            assert_eq!(stance_of(Mode::Default, line, None), Stance::Run, "{line}");
+        }
+        for line in [
+            "cat /etc/passwd",
+            "cat ~/.ssh/id_ed25519",
+            "grep -r password ~",
+            "find / -name id_rsa",
+            "mkdir build",
+            "cat a > b",
+            "./script.sh",
+            "cat $f",
+            "cargo build",
+            "git push",
+            "rm -rf ~",
+            "sudo cat src/main.rs",
+        ] {
+            assert_eq!(stance_of(Mode::Default, line, None), Stance::Ask, "{line}");
+        }
+    }
+
+    /// A listing of the home folder reaches what is below it, a secret
+    /// included: it asks, where the same line in the workspace runs.
+    #[test]
+    fn default_asks_for_a_listing_run_from_the_home_folder() {
+        let home = std::env::home_dir().expect("a home folder");
+        assert_eq!(stance_of(Mode::Default, "ls", Some(&home)), Stance::Ask);
+        assert_eq!(stance_of(Mode::Default, "ls", None), Stance::Run);
+    }
+
+    /// Auto and Bypass do not read the effect: a safe line runs in `Auto`.
+    #[test]
+    fn auto_and_bypass_ignore_the_effect() {
+        for line in ["ls -la", "cat /etc/passwd", "mkdir build", "./script.sh"] {
+            assert_eq!(stance_of(Mode::Auto, line, None), Stance::Run, "{line}");
+            assert_eq!(stance_of(Mode::Bypass, line, None), Stance::Run, "{line}");
+        }
     }
 
     /// A fetch with a finding asks in `Default` and `Auto` (never the
@@ -304,11 +422,14 @@ mod tests {
             "Bypass denies no fetch"
         );
 
-        let line = Judged::Shell(vec![
-            finding(Rule::Delete, "deletes your home directory", Some("~")),
-            finding(Rule::Elevated, "runs as root", None),
-            finding(Rule::StopSystem, "restarts the computer", None),
-        ]);
+        let line = shell(
+            vec![
+                finding(Rule::Delete, "deletes your home directory", Some("~")),
+                finding(Rule::Elevated, "runs as root", None),
+                finding(Rule::StopSystem, "restarts the computer", None),
+            ],
+            Effect::Changes,
+        );
         assert_eq!(
             stance(Mode::Bypass, Some(&line)),
             Stance::Deny("deletes your home directory (~); restarts the computer".to_string())

@@ -17,16 +17,19 @@
 //!
 //! - read-only tool → `Allow`, in any mode, unless a guard has a finding in
 //!   the call (below).
-//! - writable tool → in `Bypass`, `Allow`; in `Default`, ask the user via the
+//! - writable tool → in `Bypass`, `Allow`; in `Default`, ask the user (bar a
+//!   `bash` line that only reads inside the workspace, which runs; see below)
+//!   via the
 //!   interactive channel carried on [`CapabilityContext::approval`]; in
 //!   `Auto`, a separate classifier request (the `auto` module) decides between
 //!   allowing outright and falling back to the `Default` ask — with every
 //!   classifier failure degrading to the ask, never to an allow.
 //! - a `bash` call is judged by the shell guard first (the `policy` module,
-//!   which holds the table of what each mode does with the findings): in
-//!   `Auto` a safe line runs and a risky one asks, with the findings on the
-//!   question, and `Bypass` denies a line with a finding of a few rules
-//!   without asking.
+//!   which holds the table of what each mode does with the findings and the
+//!   line's effect): in `Default` a safe line that only reads inside the
+//!   workspace runs and any other asks; in `Auto` a safe line runs and a risky
+//!   one asks, with the findings on the question, and `Bypass` denies a line
+//!   with a finding of a few rules without asking.
 //! - a `web_fetch` or `browser_navigate` call is judged by the URL guard
 //!   before the read-only shortcut: an address with a finding asks in
 //!   `Default` and `Auto`, with the findings on the question, and runs in
@@ -845,6 +848,47 @@ mod tests {
         assert_eq!(classifier.load(Ordering::SeqCst), 0, "no classifier call");
     }
 
+    /// `Default` runs a line that only reads inside the workspace without a
+    /// question, and asks about a safe line that reads beyond it, that
+    /// changes the machine, or that the guard cannot read in full; with
+    /// nobody to ask, the second defers.
+    #[tokio::test]
+    async fn default_runs_a_line_that_reads_inside_the_workspace_and_asks_about_the_rest() {
+        let (provider, asked) = Recording::new(ApprovalDecision::Allow);
+        let (ctx, _workspace) = guarded(provider, Mode::Default);
+
+        for line in ["ls -la", "git status", "rg TODO src", "cat src/main.rs"] {
+            assert!(matches!(gate_bash(&ctx, line).await, ToolGate::Allow));
+            assert!(
+                matches!(gate_run_shell(&ctx, line).await, ToolGate::Allow),
+                "a frontend's run is judged the same: {line}"
+            );
+        }
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "a line that reads inside the workspace is not asked"
+        );
+
+        let beyond = [
+            "cat /etc/passwd",
+            "cat ~/.ssh/id_ed25519",
+            "grep -r password ~",
+        ];
+        let changing = ["mkdir build", "cat a > b", "./script.sh", "cat $f"];
+        for line in beyond.into_iter().chain(changing) {
+            assert!(matches!(gate_bash(&ctx, line).await, ToolGate::Allow));
+        }
+        assert_eq!(asked.lock().unwrap().len(), 7, "every other line asks");
+
+        let (ctx, _workspace) =
+            guarded(Arc::new(capabilities_core::DeferredApproval), Mode::Default);
+        assert!(matches!(gate_bash(&ctx, "ls").await, ToolGate::Allow));
+        assert!(matches!(
+            gate_bash(&ctx, "cat ~/.ssh/id_ed25519").await,
+            ToolGate::Defer(_)
+        ));
+    }
+
     /// The same asks as `Default`'s: a risky line's question carries the
     /// findings, one per reason.
     #[tokio::test]
@@ -862,10 +906,10 @@ mod tests {
             assert!(risks[0].reason.contains("home"), "{risks:?}");
             assert_eq!(risks[0].target.as_deref(), Some("~"));
         }
-        // A safe line asks with none.
+        // A safe line that changes the machine asks with none.
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
         let (ctx, _workspace) = guarded(provider, Mode::Default);
-        gate_bash(&ctx, "git status").await;
+        gate_bash(&ctx, "mkdir build").await;
         assert!(asked.lock().unwrap()[0].1.is_empty());
     }
 
@@ -883,8 +927,8 @@ mod tests {
         assert_eq!(risks[0].rule, "delete");
         assert_eq!(risks[0].target.as_deref(), Some("~"));
 
-        let ToolGate::Defer(risks) = gate_bash(&ctx, "git status").await else {
-            panic!("a safe line with nobody to ask defers");
+        let ToolGate::Defer(risks) = gate_bash(&ctx, "mkdir build").await else {
+            panic!("a safe line that changes things, with nobody to ask, defers");
         };
         assert!(risks.is_empty(), "{risks:?}");
     }

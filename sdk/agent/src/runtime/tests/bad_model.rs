@@ -26,7 +26,8 @@ fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
 
 /// A runner with the real local tools over `dir`, and the sanitizer,
 /// grounding and permission capabilities. Bash runs only when the test sets
-/// [`Mode::Bypass`]; the default mode defers it with nobody to ask.
+/// [`Mode::Bypass`]; the default mode defers it with nobody to ask, except a
+/// line that only reads, which runs.
 fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<CapabilityContext, String>> {
     runner_with(model, dir, Vec::new())
 }
@@ -149,6 +150,38 @@ async fn whitespace_varied_shell_reads_run_once() {
     assert_eq!(results.len(), 3);
     assert!(results[0].contains("alpha-marker"), "{}", results[0]);
     assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
+}
+
+/// In the default mode a weak model that lists files through the shell is not
+/// asked: a line that only reads inside the workspace runs. Reading a key
+/// under the home folder is asked, and with nobody to ask the run ends
+/// deferred, so the listing ran because it stayed in the workspace and not
+/// because the mode was open.
+#[tokio::test]
+async fn default_mode_lists_files_unasked_and_asks_before_reading_a_key() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", r#"{"command":"ls -la"}"#),
+        call_turn("b2", "bash", r#"{"command":"cat ~/.ssh/id_ed25519"}"#),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "list the files, then show my key", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 1, "only the listing ran: {results:?}");
+    assert!(results[0].contains("notes.md"), "{}", results[0]);
+    let RunEnd::Deferred(calls) = &result.end else {
+        panic!("the key asks, and nobody can answer: {:?}", result.end);
+    };
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(
+        calls[0].args.to_string().contains(".ssh/id_ed25519"),
+        "{calls:?}"
+    );
 }
 
 #[tokio::test]

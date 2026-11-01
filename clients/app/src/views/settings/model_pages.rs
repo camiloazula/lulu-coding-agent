@@ -290,7 +290,7 @@ impl SettingsSheet {
         let current = Facts::new(self.backend.saver.config(), None).mode();
         let mut body = vec![kit::note(
             "permissions-note",
-            "What lulu asks before a write or a command. ⇧⇥ in the composer cycles the mode for the session in front of you.",
+            "What lulu asks before it changes your files or machine, or reads beyond the workspace. ⇧⇥ in the composer cycles the mode for the session in front of you.",
             Tone::Muted,
             t,
         )];

@@ -2,9 +2,13 @@
 //!
 //! Three modes:
 //!
-//! - `Default` — read-only tools (reads, code search) run automatically;
-//!   every writable tool (write/edit/bash) is confirmed by the user before
-//!   running, regardless of its arguments.
+//! - `Default` — read-only tools (reads, code search) run automatically, and
+//!   so does a shell line that only reads inside the workspace (`ls`,
+//!   `git status`); the user confirms every other writable call (write/edit,
+//!   and a `bash` line that changes the machine, reads beyond the workspace
+//!   or that the shell guard cannot read in full) before it runs. The promise
+//!   is to ask before anything that changes the machine or reads beyond the
+//!   workspace (see [`crate::policy`]).
 //! - `Auto` — a shell line is judged by the shell guard: a safe one runs, a
 //!   risky one asks with the findings. A model classifies every other writable
 //!   call: routine, easily-reversed actions run without asking; anything risky
@@ -78,7 +82,9 @@ impl Mode {
     /// renders.
     pub fn blurb(self) -> &'static str {
         match self {
-            Mode::Default => "Confirm every file write/edit and shell command before it runs.",
+            Mode::Default => {
+                "Asks before anything that changes the machine or reads beyond the workspace."
+            }
             Mode::Auto => "Safe shell lines run, risky ones ask; a model screens other writes.",
             Mode::Bypass => "Never ask. Refuses lines that delete, wipe a disk or stop the system.",
         }

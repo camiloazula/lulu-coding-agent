@@ -84,7 +84,8 @@ pub enum Preview {
 /// a frontend maps its mode to this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
-    /// Asks before commands and edits.
+    /// Asks before edits and before a command that changes the machine or
+    /// reads beyond the workspace; a command that only reads inside it runs.
     Default,
     /// Asks only for what the classifier did not clear.
     Auto,
