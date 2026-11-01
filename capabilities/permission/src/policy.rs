@@ -26,6 +26,18 @@
 //! falls to the ask. `Default` promises to ask before anything that changes
 //! the machine or reads beyond the workspace.
 //!
+//! The file guard reads the path a `read`, `write` or `edit` call names,
+//! before the read-only shortcut. A `read` with no finding is not judged at
+//! all (`None`): it is read-only and runs as it always did. A `write` or an
+//! `edit` is always judged, because a safe one is a different row from a
+//! risky one:
+//!
+//! | Mode | `read` | `write` or `edit` with no finding | With a finding |
+//! |---|---|---|---|
+//! | `Default` | runs; asks only with a finding | asks, a session rule may cover it | asks with the findings; allow once or deny only |
+//! | `Auto` | runs; asks only with a finding | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
+//! | `Bypass` | runs | runs | runs ([`denies_file_in_bypass`] denies nothing) |
+//!
 //! The URL guard reads the address a `web_fetch` or `browser_navigate` call
 //! opens, before the read-only shortcut:
 //!
@@ -38,11 +50,12 @@
 //! `Bypass` promises never to interrupt, not to accept anything: the four
 //! shell rules that deny there are the ones where a weak local model being
 //! wrong once costs a disk, a home directory or a running system. A tool no
-//! guard reads is decided as it always was.
+//! guard reads is decided as it always was (in `Auto`, by the classifier).
 
 use capabilities_core::{
-    fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, URL_ARG,
+    fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, PATH_ARG, URL_ARG,
 };
+use milo_local_guards::file::{self, Access};
 use milo_local_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
 use milo_local_guards::url;
 use milo_local_guards::{Finding, Paths, RuleName};
@@ -65,6 +78,10 @@ pub(crate) enum Judged {
     /// is not judged at all (`None`): its call is decided as any call of its
     /// tool is.
     Url(Vec<Finding<url::Rule>>),
+    /// A `read`, `write` or `edit` and what the file guard found in its path
+    /// (none: the path is safe). A `read` with no finding is not judged at
+    /// all (`None`); a write always is.
+    File(Vec<Finding<file::Rule>>),
 }
 
 impl Judged {
@@ -73,6 +90,7 @@ impl Judged {
         match self {
             Self::Shell { findings, .. } => risks(findings),
             Self::Url(findings) => risks(findings),
+            Self::File(findings) => risks(findings),
         }
     }
 }
@@ -103,6 +121,9 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         (Mode::Bypass, Some(Judged::Url(findings))) => {
             bypass_denial(findings, denies_url_in_bypass).map_or(Stance::Run, Stance::Deny)
         }
+        (Mode::Bypass, Some(Judged::File(findings))) => {
+            bypass_denial(findings, denies_file_in_bypass).map_or(Stance::Run, Stance::Deny)
+        }
         (Mode::Bypass, None) => Stance::Run,
         // A safe line that only reads, and reads only what is the project's,
         // changes nothing and shows nothing the project does not hold: it
@@ -118,6 +139,9 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         ) if findings.is_empty() => Stance::Run,
         (Mode::Default, _) => Stance::Ask,
         (Mode::Auto, Some(Judged::Shell { findings, .. })) if findings.is_empty() => Stance::Run,
+        // A safe write or edit is the guard's to clear, with no classifier
+        // request; a risky one, like a risky line, asks.
+        (Mode::Auto, Some(Judged::File(findings))) if findings.is_empty() => Stance::Run,
         (Mode::Auto, Some(_)) => Stance::Ask,
         (Mode::Auto, None) => Stance::Classify,
     }
@@ -156,6 +180,21 @@ const fn denies_url_in_bypass(rule: url::Rule) -> bool {
     }
 }
 
+/// Whether `Bypass` denies a file call with a finding of `rule`: none does.
+/// A model writing outside the workspace is what the user chose `Bypass` to
+/// allow (the shell's `Overwrite` runs there too), and `Bypass` promises never
+/// to interrupt. Exhaustive for the same reason as [`denies_in_bypass`].
+const fn denies_file_in_bypass(rule: file::Rule) -> bool {
+    match rule {
+        file::Rule::ReadSecret
+        | file::Rule::WriteOutside
+        | file::Rule::WriteSensitive
+        | file::Rule::WriteProtected
+        | file::Rule::NetworkShare
+        | file::Rule::Unreadable => false,
+    }
+}
+
 /// The refusal `Bypass` gives a call: `<reason> (<target>)` for each finding
 /// of a rule `denies` says it denies. `None` when none is.
 fn bypass_denial<R: Copy>(findings: &[Finding<R>], denies: fn(R) -> bool) -> Option<String> {
@@ -191,8 +230,19 @@ pub(crate) fn judge(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> O
     if fetches_url(tool_name) {
         return judge_url(ctx, args);
     }
-    if ToolIdentity::parse(tool_name) != Some(ToolIdentity::Bash) {
-        return None;
+    match ToolIdentity::parse(tool_name)? {
+        ToolIdentity::Read => return judge_file(ctx, Access::Read, args),
+        ToolIdentity::Write | ToolIdentity::Edit => {
+            return judge_file(ctx, Access::Write, args);
+        }
+        ToolIdentity::Bash => {}
+        ToolIdentity::TextSearch
+        | ToolIdentity::AstSearch
+        | ToolIdentity::RepoMap
+        | ToolIdentity::DetectLanguages
+        | ToolIdentity::WebSearch
+        | ToolIdentity::WebFetch
+        | ToolIdentity::UseSkill => return None,
     }
     let Some(command) = args.get("command").and_then(Value::as_str) else {
         return Some(Judged::Shell {
@@ -223,6 +273,67 @@ fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
         }],
     };
     (!findings.is_empty()).then_some(Judged::Url(findings))
+}
+
+/// The file guard's findings for a `read`, `write` or `edit` of the path in
+/// `args`. The io tools resolve a relative path against the first workspace
+/// folder, whatever folder the shell is in, so that is the folder it is
+/// judged from. A call with no path to read is `unreadable`, never safe.
+fn judge_file(ctx: &CapabilityContext, access: Access, args: &Value) -> Option<Judged> {
+    let findings = match args.get(PATH_ARG).and_then(Value::as_str) {
+        Some(path) => {
+            let paths = tool_paths_of(ctx);
+            let mut findings = file::judge(access, path, &paths).findings().to_vec();
+            // The guard never touches the disk, and the io tools only refuse a
+            // symlink as the last part of a path: `docs/config` with `docs`
+            // a link to `.git` is safe by its spelling and writes into the
+            // repository's history. So the path is judged as the disk
+            // resolves it too, and a finding on either spelling counts.
+            let first = paths.cwd.clone();
+            if let Some(resolved) = resolved_on_disk(&first, path) {
+                for found in file::judge(access, &resolved, &paths).findings() {
+                    if !findings.iter().any(|known| known.rule == found.rule) {
+                        findings.push(found.clone());
+                    }
+                }
+            }
+            findings
+        }
+        None => vec![Finding {
+            rule: file::Rule::Unreadable,
+            reason: "the path could not be read".to_string(),
+            target: None,
+        }],
+    };
+    // A read with nothing found is read-only and runs as it did; a write
+    // is always judged, since a safe one is not a risky one.
+    (access == Access::Write || !findings.is_empty()).then_some(Judged::File(findings))
+}
+
+/// `path` as the disk resolves it: relative to `root` (the folder the io tools
+/// start from), `.` and `..` applied, and the deepest part that exists with
+/// its symlinks followed, the rest appended as written. `None` when that is
+/// the path as written already, or it cannot be spelled as text.
+fn resolved_on_disk(root: &Path, path: &str) -> Option<String> {
+    let given = Path::new(path);
+    let written = capabilities_core::workspace_fs::normalize_absolute(&if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        root.join(given)
+    });
+    let resolved = written.ancestors().find_map(|ancestor| {
+        let canonical = std::fs::canonicalize(ancestor).ok()?;
+        let rest = written.strip_prefix(ancestor).ok()?;
+        Some(canonical.join(rest))
+    })?;
+    (resolved != written).then(|| resolved.to_str().map(str::to_string))?
+}
+
+/// The directories a file tool's path is judged against: the workspace as the
+/// shell sees it, from the first workspace folder, where the io tools start.
+fn tool_paths_of(ctx: &CapabilityContext) -> Paths {
+    let cwd = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+    paths(&cwd, std::env::home_dir(), &ctx.workspace_dirs)
 }
 
 /// The directories a call's paths are judged against: the one `Paths` every
@@ -396,6 +507,50 @@ mod tests {
             assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
         }
+    }
+
+    fn file_finding(rule: file::Rule) -> Finding<file::Rule> {
+        Finding {
+            rule,
+            reason: "writes to a path outside the workspace".to_string(),
+            target: Some("/etc/hosts".to_string()),
+        }
+    }
+
+    /// A safe write or edit runs in `Auto` and asks in `Default`; one with a
+    /// finding asks in both, whatever the rule; `Bypass` runs every one and
+    /// denies no file rule.
+    #[test]
+    fn the_file_table_by_mode() {
+        let safe = Judged::File(Vec::new());
+        assert_eq!(stance(Mode::Default, Some(&safe)), Stance::Ask);
+        assert_eq!(stance(Mode::Auto, Some(&safe)), Stance::Run);
+        assert_eq!(stance(Mode::Bypass, Some(&safe)), Stance::Run);
+        for rule in file::Rule::ALL {
+            let found = Judged::File(vec![file_finding(rule)]);
+            assert_eq!(stance(Mode::Default, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
+            assert!(!denies_file_in_bypass(rule), "{rule:?}");
+        }
+    }
+
+    /// The file guard's wire names are what the question shows.
+    #[test]
+    fn a_file_finding_travels_under_the_guards_wire_name() {
+        let found = Judged::File(file::Rule::ALL.into_iter().map(file_finding).collect());
+        let names: Vec<String> = found.risks().into_iter().map(|risk| risk.rule).collect();
+        assert_eq!(
+            names,
+            [
+                "read_secret",
+                "write_outside",
+                "write_sensitive",
+                "write_protected",
+                "network_share",
+                "unreadable"
+            ]
+        );
     }
 
     /// Bypass denies exactly four shell rules, with a reason for each

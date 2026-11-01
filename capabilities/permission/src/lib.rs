@@ -34,6 +34,11 @@
 //!   before the read-only shortcut: an address with a finding asks in
 //!   `Default` and `Auto`, with the findings on the question, and runs in
 //!   `Bypass`; one with none is decided as before.
+//! - a `read`, `write` or `edit` call is judged by the file guard before the
+//!   read-only shortcut: a `read` with no finding runs as before and one of a
+//!   key asks in `Default` and `Auto`; a safe `write` or `edit` asks in
+//!   `Default` and runs in `Auto` with no classifier request; a risky one asks
+//!   with the findings, and `Bypass` runs them all.
 //! - a call one of the session's allow-rules covers runs without asking,
 //!   unless a guard found it risky. The user adds one by answering an ask
 //!   with "for this session" ([`ApprovalDecision::AllowForSession`]); it
@@ -249,6 +254,7 @@ mod tests {
     use model::ApprovalProvider;
 
     mod fetches;
+    mod files;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A context whose approval channel records how many times it was asked and
@@ -481,7 +487,12 @@ mod tests {
         }));
         in_mode(&ctx, Mode::Default);
         let gate = PermissionCapability::default()
-            .before_tool_interactive(&ctx, "read", true, &mut serde_json::json!({}))
+            .before_tool_interactive(
+                &ctx,
+                "read",
+                true,
+                &mut serde_json::json!({"path": "src/main.rs"}),
+            )
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -595,7 +606,7 @@ mod tests {
         let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
-                "edit",
+                "deploy",
                 false,
                 &mut serde_json::json!({"path": "a.rs"}),
             )
@@ -622,7 +633,7 @@ mod tests {
             let gate = PermissionCapability::default()
                 .before_tool_interactive(
                     &ctx,
-                    "edit",
+                    "deploy",
                     false,
                     &mut serde_json::json!({"path": "a.rs"}),
                 )
@@ -646,7 +657,12 @@ mod tests {
         let ctx = auto_ctx("ASK", approvals.clone(), classifier.clone());
         in_mode(&ctx, Mode::Auto);
         let gate = PermissionCapability::default()
-            .before_tool_interactive(&ctx, "read", true, &mut serde_json::json!({}))
+            .before_tool_interactive(
+                &ctx,
+                "read",
+                true,
+                &mut serde_json::json!({"path": "src/main.rs"}),
+            )
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(classifier.load(Ordering::SeqCst), 0);
@@ -663,7 +679,7 @@ mod tests {
         }));
         in_mode(&ctx, Mode::Auto);
         let gate = PermissionCapability::default()
-            .before_tool_interactive(&ctx, "edit", false, &mut serde_json::json!({}))
+            .before_tool_interactive(&ctx, "deploy", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(approvals.load(Ordering::SeqCst), 1);
@@ -680,7 +696,7 @@ mod tests {
         ctx.model = Some(Arc::new(HangingModel));
         in_mode(&ctx, Mode::Auto);
         let gate = PermissionCapability::default()
-            .before_tool_interactive(&ctx, "edit", false, &mut serde_json::json!({}))
+            .before_tool_interactive(&ctx, "deploy", false, &mut serde_json::json!({}))
             .await;
         assert!(matches!(gate, ToolGate::Allow));
         assert_eq!(

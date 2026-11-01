@@ -9,9 +9,10 @@
 //!   or that the shell guard cannot read in full) before it runs. The promise
 //!   is to ask before anything that changes the machine or reads beyond the
 //!   workspace (see [`crate::policy`]).
-//! - `Auto` — a shell line is judged by the shell guard: a safe one runs, a
-//!   risky one asks with the findings. A model classifies every other writable
-//!   call: routine, easily-reversed actions run without asking; anything risky
+//! - `Auto` — a shell line is judged by the shell guard and a `write` or
+//!   `edit` by the file guard: a safe one runs, a risky one asks with the
+//!   findings. A model classifies only the writable calls no guard reads:
+//!   routine, easily-reversed actions run without asking; anything risky
 //!   falls back to the `Default` prompt. The classifier is a SEPARATE model
 //!   request (see [`crate::auto`]), never the agent approving itself, and every
 //!   failure — garbage verdict, error, timeout, no model — degrades to asking,
@@ -85,7 +86,9 @@ impl Mode {
             Mode::Default => {
                 "Asks before anything that changes the machine or reads beyond the workspace."
             }
-            Mode::Auto => "Safe shell lines run, risky ones ask; a model screens other writes.",
+            Mode::Auto => {
+                "Safe shell lines and file writes run, risky ones ask; a model screens the rest."
+            }
             Mode::Bypass => "Never ask. Refuses lines that delete, wipe a disk or stop the system.",
         }
     }
