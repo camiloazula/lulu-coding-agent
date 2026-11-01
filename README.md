@@ -526,7 +526,12 @@ names you give). `--service` is refused (exit 2) unless it starts with
   every address it resolves and every redirect hop, and blocks private,
   loopback, link-local and cloud-metadata ranges. The browser may reach
   local addresses, since developing against them is the point, but not
-  link-local or metadata ranges. An `http` provider `base_url` is accepted
+  link-local or metadata ranges. The address you let it open is asked about
+  when it is local, and every page it then moves to by a redirect, a script or
+  a click is checked the same way and blocked on a finding (a local host you
+  allowed serves its own pages); the images and scripts a page loads are not.
+  An MCP tool's `url`, `uri` and `href` arguments and the address Exa's
+  `find_similar` sends are checked like a fetch's. An `http` provider `base_url` is accepted
   for loopback and private addresses; elsewhere it needs an explicit
   opt-in.
 - **Workspace content is untrusted.** Project instruction files, skills

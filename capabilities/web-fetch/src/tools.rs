@@ -95,10 +95,14 @@ impl WebFetchCapability {
         deferred
     )]
     #[tracing::instrument(name = "tool.web_fetch", skip_all, fields(tool.url = %args.url))]
-    async fn web_fetch(&self, args: WebFetchArgs) -> Result<ToolResponse<WebFetchData>, String> {
+    async fn web_fetch(
+        &self,
+        ctx: CapabilityContext,
+        args: WebFetchArgs,
+    ) -> Result<ToolResponse<WebFetchData>, String> {
         // Both arms return the shared envelope: a successful fetch as a typed
         // `WebFetchData`, a failure as `ToolResponse::error`.
-        let envelope = match fetch(&args.url).await {
+        let envelope = match fetch(&args.url, &ctx.workspace_dirs).await {
             Ok(ok) => fetched(ok),
             Err(e) => ToolResponse::<WebFetchData>::error("web_fetch failed", e.to_string()),
         };

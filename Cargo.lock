@@ -1257,6 +1257,7 @@ dependencies = [
  "config",
  "ignore",
  "libc",
+ "milo-local-guards",
  "model",
  "nix 0.31.3",
  "schemars 1.2.2",
@@ -1266,6 +1267,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1277,6 +1279,7 @@ dependencies = [
  "chromiumoxide",
  "config",
  "futures",
+ "milo-local-guards",
  "model",
  "schemars 1.2.2",
  "serde",
@@ -1495,6 +1498,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "htmd",
+ "milo-local-guards",
  "model",
  "primp",
  "regex",

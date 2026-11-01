@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 capabilities-core = { path = "../../sdk/capabilities-core" }
+milo-local-guards = { workspace = true }
 model             = { path = "../../sdk/model" }
 tool-macro        = { path = "../../sdk/tool-macro" }
 async-trait       = { workspace = true }

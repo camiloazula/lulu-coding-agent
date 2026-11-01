@@ -211,12 +211,19 @@ for now): each reads what an agent is about to do and says whether it is safe
 or risky, and why. lulu depends on its front-door crate, `milo-local-guards`,
 by git, pinned to a `rev` in the workspace manifest; `capability-permission`
 judges every `bash` call with its shell guard, the address of every
-`web_fetch` and `browser_navigate` call with its URL guard, and the path of
+`web_fetch`, `browser_navigate` and `find_similar` call (and the `url`, `uri`
+and `href` arguments of an MCP tool call) with its URL guard, and the path of
 every `read`, `write` and `edit` call with its file guard, and the text of every
 `write` and `edit` with its secrets guard
 ([approvals.md](approvals.md#dangerous-commands)). The same secrets guard is
 what `sdk/redaction` scrubs with. The repository holds no
-lulu policy: what each mode does with a rule stays in permission. A change
+lulu policy: what each mode does with a rule stays in permission. The
+directories every guard reads a call against (`Paths`: the working directory,
+home, the workspace folders and lulu's own folders) are built in one place,
+`capabilities_core::guard_paths`, with the one way an address is judged
+(`judge_address`), so a tool that follows an address on its own (`web_fetch`
+at a redirect, the browser at a redirect or a click) judges it exactly as the
+gate judges the one the model named. A change
 to a guard reaches lulu by a pull request here that bumps the `rev`, and a
 rule the guard adds does not compile in `policy.rs` until that PR says what
 Bypass does with it. To try a guard checkout before it is pushed, point cargo

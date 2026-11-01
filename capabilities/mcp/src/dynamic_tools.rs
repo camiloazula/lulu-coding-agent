@@ -66,7 +66,12 @@ fn backfill_param_descriptions(schema: &mut Value) {
 /// each segment sanitized to the provider-accepted charset and the whole name
 /// clamped to [`MAX_TOOL_NAME_LEN`] so it satisfies `^[a-zA-Z0-9_-]{1,64}$`.
 fn exposed_tool_name(server: &str, tool: &str) -> String {
-    let composed = format!("mcp__{}__{}", sanitize_name(server), sanitize_name(tool));
+    let composed = format!(
+        "{}{}__{}",
+        capabilities_core::MCP_TOOL_PREFIX,
+        sanitize_name(server),
+        sanitize_name(tool)
+    );
     clamp_tool_name(composed, MAX_TOOL_NAME_LEN)
 }
 

@@ -1302,3 +1302,48 @@ fn trusted_tool_can_use_read_only_hint() {
         .with_annotations(rmcp::model::ToolAnnotations::new().read_only(true));
     assert!(discovered_tool("slack", true, tool).read_only);
 }
+
+/// The permission gate reads an MCP call's `url`, `uri` and `href` arguments
+/// by the names `capabilities-core` spells once (#629): a discovered tool is
+/// `mcp__server__tool`, and `mcp_call_tool` carries the called tool's
+/// arguments in `arguments`. The gate and this capability cannot disagree.
+#[test]
+fn the_gate_reads_an_mcp_call_by_the_names_this_capability_gives_its_tools() {
+    let dynamic = McpCapability::default().dynamic_tool(discovered_tool(
+        "fetch",
+        false,
+        McpTool::new("get", "", JsonObject::new()),
+    ));
+    assert!(dynamic
+        .def
+        .name
+        .starts_with(capabilities_core::MCP_TOOL_PREFIX));
+    let args = json!({ "url": "http://169.254.169.254/" });
+    assert_eq!(
+        capabilities_core::mcp_addresses(&dynamic.def.name, &args),
+        Some(vec!["http://169.254.169.254/"])
+    );
+
+    let tools = McpCapability::default().tools();
+    let call = tools
+        .iter()
+        .find(|tool| tool.def.name == capabilities_core::MCP_CALL_TOOL)
+        .expect("mcp_call_tool is registered under the name the gate matches");
+    assert!(
+        call.def.parameters["properties"].get("arguments").is_some(),
+        "the called tool's arguments are in `arguments`: {}",
+        call.def.parameters
+    );
+    // The other `mcp_*` tools are not read for an address.
+    for tool in tools
+        .iter()
+        .filter(|t| t.def.name != capabilities_core::MCP_CALL_TOOL)
+    {
+        assert_eq!(
+            capabilities_core::mcp_addresses(&tool.def.name, &args),
+            None,
+            "{}",
+            tool.def.name
+        );
+    }
+}

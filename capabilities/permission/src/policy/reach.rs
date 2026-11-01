@@ -17,7 +17,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::canonical;
+use capabilities_core::guard_paths::canonical;
 
 /// How many directory entries the patterns of one line may look at, all of
 /// them together, before the line counts as one that cannot be confirmed.

@@ -135,8 +135,10 @@ impl CapabilitySet {
     /// [`Capability::before_tool_interactive`], then every
     /// [`Capability::before_tool_egress`]. Within and across phases the first
     /// `Deny` or `Defer` wins and stops the walk. `Allow` authorizes;
-    /// `Proceed` (and a panic) abstains. Egress runs only for a read-only call
-    /// or an authorized writable one. If nobody adjudicated, a read-only tool
+    /// `Proceed` abstains. A panic in a gate hook is a `Deny`: a gate that
+    /// failed has not cleared the call, and an abstention would let a
+    /// read-only tool run past the permission gate that panicked. Egress runs
+    /// only for a read-only call or an authorized writable one. If nobody adjudicated, a read-only tool
     /// runs and a writable tool is denied (fail-safe).
     pub(crate) async fn gate(
         &self,
@@ -154,7 +156,7 @@ impl CapabilitySet {
                 "before_tool",
             )
             .await
-            .unwrap_or(ToolGate::Proceed);
+            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
             if let Some(stop) = apply_verdict(gate, &mut authorized) {
                 return stop;
             }
@@ -167,7 +169,7 @@ impl CapabilitySet {
                 "before_tool_interactive",
             )
             .await
-            .unwrap_or(ToolGate::Proceed);
+            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_interactive"));
             if let Some(stop) = apply_verdict(gate, &mut authorized) {
                 return stop;
             }
@@ -181,7 +183,7 @@ impl CapabilitySet {
                     "before_tool_egress",
                 )
                 .await
-                .unwrap_or(ToolGate::Proceed);
+                .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_egress"));
                 if let Some(stop) = apply_verdict(gate, &mut authorized) {
                     return stop;
                 }
@@ -521,6 +523,17 @@ async fn shutdown_all(
     .await;
 }
 
+/// What a gate hook that panicked counts as: a refusal that says the gate
+/// failed. A panic in a gate is never an abstention (`Proceed`), which would
+/// let a read-only call run although the permission gate never judged it, and
+/// is not an authorization either.
+fn gate_failed(cap_name: &str, hook: &str) -> ToolGate {
+    ToolGate::Deny(format!(
+        "the {cap_name} gate failed ({hook} panicked) and did not clear this call, \
+         so it was not run"
+    ))
+}
+
 /// Fold one gate verdict into the walk. `Deny` and `Defer` end it (the
 /// returned outcome); `Allow` marks the call authorized; `Proceed` abstains.
 fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
@@ -541,7 +554,7 @@ fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
 /// surface as a *clean* end-of-turn with no error. Here a panic is
 /// warn-logged and the hook treated as a no-op: `Some(output)` on success,
 /// `None` on panic. Each dispatch method picks the fail-safe default for
-/// `None` (a gate abstains, a validator accepts, a `before_turn` aborts).
+/// `None` (a gate denies, a validator accepts, a `before_turn` aborts).
 pub(super) async fn catch_hook<T>(
     fut: impl Future<Output = T>,
     cap_name: &str,
@@ -554,7 +567,7 @@ pub(super) async fn catch_hook<T>(
                 capability = cap_name,
                 hook,
                 panic = %panic_message(&*p),
-                "capability lifecycle hook panicked; treating as no-op"
+                "capability hook panicked; its fail-safe value applies"
             );
             None
         }

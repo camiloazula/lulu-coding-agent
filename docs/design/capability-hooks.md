@@ -18,7 +18,10 @@ the dispatcher.
   exit path.
 - `reset_session` and `shutdown` run concurrently, each under its own deadline.
 - A slash verb has one target.
-- A panicking hook is caught and counts as its fail-safe value.
+- A panicking hook is caught and counts as its fail-safe value. For a tool gate
+  (`before_tool`, `before_tool_interactive`, `before_tool_egress`) that value is
+  a `Deny` that says the gate failed: a gate that panicked has not cleared the
+  call, so a read-only call does not run past it either.
 
 Registration order in `sdk/lulu-sdk/src/capabilities.rs` still decides the ordered pipelines and
 a slot's default pick. Its tests pin what depends on it: for `after_tool`,

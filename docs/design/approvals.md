@@ -206,6 +206,30 @@ plus the unchanged history.
   is exactly the calls the history leaves unanswered.
 - Tool handlers see the decision too. An `ApproveWith` call runs the edited
   arguments; history keeps the original call beside the result.
+- **An edit is judged again.** `Approve` runs the model's own call, which the
+  caller saw with its findings, and the gate takes that answer as final. An
+  `ApproveWith` carries arguments the caller wrote, which no guard has read,
+  so every gate sees the edited arguments and the permission gate judges them
+  like a call the model made (`Decision::ApproveWith` says so, and this is how
+  it keeps its word). This holds for every guarded tool: a `bash` line, a file
+  path and the text of a `write`, a fetched or sent address, an MCP tool's
+  address arguments.
+  - An edit with no finding runs, in every mode, with no question: the caller
+    chose it and no guard has anything to say. (The disk check of Default,
+    which only decides whether a safe read asks, is not applied: a finding is
+    what asks again.)
+  - An edit with a finding asks again, with that finding on the question, in
+    Default and Auto (the classifier is not consulted, as for any call with a
+    finding), and a session rule that covers it still does. Bypass runs it
+    unless the finding is of the rules Bypass denies, which deny it.
+  - It cannot loop. An answer ends the pass: allow once runs the edit, deny
+    refuses it, and the call is not judged a second time. An edit that keeps a
+    finding asks once per gate pass, whatever the number of passes.
+  - With nobody to ask (a channel that can only defer) an edit with a finding
+    is **denied**, with a reason that says the edited arguments need approval
+    and nobody could be asked. It is not deferred: the deferral would show the
+    caller the same question about the same edit, and the one answer that
+    would run it, `Approve`, runs the model's own arguments, not the edit.
 - Never mutate history to record a decision; a resume appends results.
 - A host that keeps no session uses `AgentBundle::stateless_context` (fresh,
   unregistered), never `session_context("")` (kept for the process's life).
@@ -214,6 +238,18 @@ plus the unchanged history.
 
 - With no approval channel installed, a writable call defers; it does not run.
 - A gate outcome other than allowed never reaches tool execution.
+- **A panic in a gate hook denies.** A tool gate (`before_tool`,
+  `before_tool_interactive` or `before_tool_egress` of any capability, the
+  permission gate included) that panics is caught and counts as a `Deny` whose
+  reason says the gate failed (the tool result reads `denied: the permission
+  gate failed (before_tool_interactive panicked) and did not clear this call,
+  so it was not run`). It used to count
+  as an abstention, which let a read-only call, a `web_fetch` among them, run
+  although the gate never judged it. The guards forbid panics in their lints,
+  so this is defence in depth. A hook that is not a gate keeps its own
+  fail-safe value (a `before_finish` that panics accepts, an `after_tool` is a
+  no-op): none of those decides whether a call runs. The frontend's shell run
+  and revert go through the same gate, so the same holds there.
 - A tool's empty or zero result is never proof of absence.
 - The CLI's `!cmd` bang-shell is the user's own action. It runs without an
   approval gate; do not add one.
@@ -404,11 +440,14 @@ changes anything on the machine, and a fetch of `http://169.254.169.254/`
 `https://me:hunter2@host/` is still a call a model should not make unasked.
 So the URL guard (the `url` module of the same crate; its own design is that
 repository's `docs/design/url.md`) reads the address in the call's `url`
-argument **before** the read-only shortcut, for these two tools only. The tool
-is matched by name in one place, `capabilities_core::fetches_url`
-(`browser_navigate` has no `ToolIdentity`), and the address is judged with the
-same `Paths` as the shell guard (they place a `file:` URL). Its table is in
-`policy`, exhaustive over the URL guard's `Rule`:
+argument **before** the read-only shortcut, for these tools: `web_fetch`,
+`browser_navigate` and Exa's `find_similar` (below), and, by a key match, an MCP
+tool's address arguments (below). The tools are matched by name in one place,
+`capabilities_core::fetches_url` (`browser_navigate` and `find_similar` have no
+`ToolIdentity`), and the address is judged with the same `Paths` as the shell
+guard (they place a `file:` URL), built in one place for every guard and
+every tool (`capabilities_core::guard_paths`). Its table is in `policy`,
+exhaustive over the URL guard's `Rule`:
 
 | Mode | An address with no finding | An address with a finding |
 |---|---|---|
@@ -439,3 +478,84 @@ is a local address with a second finding beside it), and `web_fetch` has none:
 it refuses a local or private address itself (its own SSRF check, unchanged),
 so a rule could never help it. Another host asks again, and a rule kept for a
 safe page (the browser's) never covers a risky address.
+
+**Beyond the first address** (epic #618, #629). The gate reads the address a
+call names. These are the other ways an address is reached, and each is
+judged by the same URL guard.
+
+- **Every navigation the browser makes.** A page opened with
+  `browser_navigate` reaches other addresses by itself: an HTTP redirect, a
+  script's `location`, a `<meta http-equiv="refresh">`, a link a
+  `browser_click` follows, a same-site frame. Each is a request for a document, and the
+  browser capability pauses it before it is sent (the DevTools `Fetch` domain,
+  documents only, installed on the page before it loads anything) and judges
+  its address with the guard and the gate's `Paths`. A finding fails the
+  request. A hop cannot ask, so nothing asks: the tool result is
+  `blocked a navigation to <address>: <the guard's reason (target)>`, the
+  address without its user-info, query or fragment. A redirect fails the
+  `browser_navigate` that followed it. A script's or a meta refresh's request
+  comes after the page loaded, and a click's after the click, so the click
+  waits up to 100 ms for it and any other refusal is the result of the next
+  browser call (snapshot, click, type, screenshot or navigate), which says so
+  instead of running, once. Whatever the capability had refused before, it
+  still refuses with its own words and no answer lifts: a scheme that is not
+  `http` or `https`, a link-local or metadata address, a name under
+  `.internal`. It was kept beside the guard, which covers the same addresses
+  as findings, and a finding asks where this refuses. If the interception
+  cannot be installed the page is not used, and a decision that panics is a
+  refusal.
+  - *What the model asked for is not judged twice.* The gate judged it before
+    the tool ran, and asked about it if it had a finding. The first request
+    for exactly that address passes; a later one, a page that sends the browser
+    back to it, is a redirect and is judged.
+  - *A local host the user allowed.* The user allowed a navigation to
+    `localhost:3000`, once or for the session (the session rule above), so the
+    pages that host serves pass: a link on the dev server to another of its
+    pages is no question each time. The model's own navigation to a local host
+    marks the host as allowed, for the session's page (the gate let it run:
+    the user allowed it, a rule covered it, or the mode was Bypass). Only a
+    `local_address` finding is waived, and only for a host the guard reads as
+    the one allowed, any port (as the rule covers any port). A password in the
+    address, a scheme, any other finding and any other host, `127.0.0.1` after
+    `localhost` included, are judged as ever. A host that is not pinned to an
+    address (`169.254.169.254.nip.io`, allowed once) is allowed for that one
+    request and no more.
+  - *Known limits.* Subresources (images, scripts, stylesheets, `fetch` and
+    `XMLHttpRequest`) are not judged: the model reads the page's text, not
+    what they return, and pausing each would slow every page. A popup opened
+    with `window.open`, and a cross-site frame (Chrome runs it in a target of
+    its own), are other targets that no tool reads, since a snapshot is the
+    page's own text, and are not judged. A name is judged by its spelling, never by a lookup, as the guard
+    does: a public name whose DNS points at a private address passes.
+- **Every hop of a `web_fetch`.** `web_fetch` follows redirects by hand and
+  keeps its own SSRF rules at each hop (unchanged: loopback, private and
+  link-local addresses, local names, and DNS answers). Each redirect target
+  now also goes through the URL guard, before any lookup or connection, and a
+  finding refuses the hop (a hop cannot ask): the error is `blocked: the
+  redirect to <address> was refused: <reason>`. That is what stops a redirect
+  to `http://192.0.0.192/` (Oracle's metadata service) or
+  `http://168.63.129.16/` (Azure's), which are public addresses to the SSRF
+  rules, to `http://localhost:9090/` and to an address with a user name or a
+  password. The address the model asked for is not judged again (the gate did).
+- **An MCP tool's address arguments.** lulu has no metadata on a discovered
+  tool that says which argument is an address, so until it does the gate reads
+  the key. For a call of an MCP tool only (a discovered `mcp__server__tool`;
+  for `mcp_call_tool` the `arguments` it carries, where the called tool's
+  arguments are), every top-level string argument whose key is exactly `url`,
+  `uri` or `href`, without regard to ASCII case, is judged by the URL guard.
+  A finding asks in Default and Auto (the classifier is not consulted) and
+  runs in Bypass, as a fetch does, with the findings of all the addresses on
+  one question and no session rule: allow once only. A call with none, or with
+  no finding, is decided as an MCP tool is. Another key (`link`, `target_url`),
+  a key nested in another value, and a value that is no string are not read;
+  `mcp_read_resource` is not read either (a resource URI names the server's own
+  thing in its own scheme, and a question on each would teach answering
+  without reading). The tool metadata of milestone 10 will replace the key
+  match when it can mark an argument as an address.
+- **Exa's `find_similar`.** Its `url` argument is sent to Exa, which fetches
+  it on its servers, so it is not a local fetch; what matters is a password
+  inside it, which would leave the machine. It is judged like a fetch (the
+  `credentials` rule is the one that applies; a local address there asks too,
+  which is acceptable): a finding asks in Default and Auto and runs in Bypass.
+  The tool is `find_similar` and its argument `url`, matched by name in
+  `fetches_url`.

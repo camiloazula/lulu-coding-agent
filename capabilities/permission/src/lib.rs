@@ -8,9 +8,11 @@
 //!
 //! A caller's decision comes first. In a resumed run the run loop puts the
 //! caller's answer for this exact call on [`CapabilityContext::call_decision`];
-//! `Approve`/`ApproveWith` allow and `Deny` denies, in every mode, because the
-//! user already answered this call and a laxer mode must never override a
-//! deny.
+//! `Approve` allows and `Deny` denies, in every mode, because the user already
+//! answered this call and a laxer mode must never override a deny.
+//! `ApproveWith` carries arguments the caller wrote, which no guard has read:
+//! the edited call is judged like the model's, and runs unless a guard finds
+//! something in it, which asks again (`judge_edited`).
 //!
 //! Otherwise the decision starts from one trivial fact — a tool is either
 //! read-only (no writes, no shell, no side effects) or it isn't:
@@ -30,8 +32,9 @@
 //!   workspace runs and any other asks; in `Auto` a safe line runs and a risky
 //!   one asks, with the findings on the question, and `Bypass` denies a line
 //!   with a finding of a few rules without asking.
-//! - a `web_fetch` or `browser_navigate` call is judged by the URL guard
-//!   before the read-only shortcut: an address with a finding asks in
+//! - a `web_fetch`, `browser_navigate` or Exa `find_similar` call is judged by
+//!   the URL guard before the read-only shortcut, and so is an MCP tool call's
+//!   `url`, `uri` or `href` string argument: an address with a finding asks in
 //!   `Default` and `Auto`, with the findings on the question, and runs in
 //!   `Bypass`; one with none is decided as before.
 //! - a `read`, `write` or `edit` call is judged by the file guard before the
@@ -164,9 +167,15 @@ impl Capability for PermissionCapability {
         args: &mut Value,
     ) -> ToolGate {
         // The caller already answered this exact call (a resumed run): honour
-        // it in every mode, before anything else.
+        // it in every mode, before anything else. An approval of the model's
+        // own call is final. An approval with edited arguments is not: the
+        // edit is the caller's own words, which no guard has read, so it is
+        // judged like a call the model made, and only a finding asks again.
         match &ctx.call_decision {
-            Some(Decision::Approve | Decision::ApproveWith { .. }) => return ToolGate::Allow,
+            Some(Decision::Approve) => return ToolGate::Allow,
+            Some(Decision::ApproveWith { .. }) => {
+                return self.judge_edited(ctx, tool_name, args).await;
+            }
             Some(Decision::Deny { reason }) => return ToolGate::Deny(reason.clone()),
             None => {}
         }
@@ -215,6 +224,56 @@ impl Capability for PermissionCapability {
     }
 }
 
+impl PermissionCapability {
+    /// The gate for a call the caller approved with edited arguments
+    /// (`Decision::ApproveWith`): `args` are the edited ones. The edit is
+    /// judged by the same guards, in the same mode, as a call the model made,
+    /// and a finding in it asks again, with that finding on the question, or
+    /// in `Bypass` is denied for the five rules `Bypass` denies. An edit with
+    /// no finding runs: the caller chose it, and a guard has nothing to say.
+    ///
+    /// This cannot loop: an allow once from the ask runs the call, and the
+    /// call is not judged a second time. With nobody to ask (a channel that
+    /// can only defer) the edit is denied, not deferred: a deferral would hand
+    /// the caller the same question on the same edit, and the only decision
+    /// that would run it, `Approve`, runs the model's own arguments, not the
+    /// edit.
+    async fn judge_edited(
+        &self,
+        ctx: &CapabilityContext,
+        tool_name: &str,
+        args: &Value,
+    ) -> ToolGate {
+        let mode = self.mode(ctx);
+        let judged =
+            policy::judge(ctx, mode, tool_name, args).filter(|judged| !judged.risks().is_empty());
+        let Some(judged) = judged else {
+            return ToolGate::Allow;
+        };
+        match policy::stance(mode, Some(&judged)) {
+            policy::Stance::Run => return ToolGate::Allow,
+            policy::Stance::Deny(reason) => return ToolGate::Deny(reason),
+            policy::Stance::Ask | policy::Stance::Classify => {}
+        }
+        let risks = judged.risks();
+        if session_rules::allows(ctx, tool_name, args, &risks) {
+            return ToolGate::Allow;
+        }
+        match ask_user(ctx, tool_name, args, &risks).await {
+            ToolGate::Defer(risks) => ToolGate::Deny(format!(
+                "the edited arguments need approval ({}) and nobody could be asked; \
+                 run them in a session that can ask, or edit them",
+                risks
+                    .iter()
+                    .map(|risk| risk.reason.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )),
+            gate => gate,
+        }
+    }
+}
+
 /// The interactive ask, shared by every mode that asks. With no interactive
 /// handler injected the channel defers, and the call waits for the caller's
 /// decision on a follow-up run. An allow for the session keeps the rule that
@@ -253,6 +312,7 @@ mod tests {
     use capabilities_core::DeniedApproval;
     use model::ApprovalProvider;
 
+    mod addresses;
     mod fetches;
     mod files;
     mod secrets;
@@ -735,6 +795,8 @@ mod tests {
             calls: asked.clone(),
         }));
         in_mode(&ctx, Mode::Default);
+        // An approval of the model's own call is the answer. An edit with no
+        // finding is too (`the_edited_arguments_are_judged_again` has the rest).
         for decision in [
             Decision::Approve,
             Decision::ApproveWith {
@@ -743,7 +805,12 @@ mod tests {
         ] {
             ctx.call_decision = Some(decision);
             let gate = PermissionCapability::default()
-                .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
+                .before_tool_interactive(
+                    &ctx,
+                    "bash",
+                    false,
+                    &mut serde_json::json!({"command": "ls"}),
+                )
                 .await;
             assert!(matches!(gate, ToolGate::Allow));
         }

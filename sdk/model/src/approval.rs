@@ -102,7 +102,11 @@ pub enum Decision {
     /// Run the call with the arguments the model gave.
     Approve,
     /// Run the call with these arguments instead. Every gate phase sees the
-    /// edited arguments, so they are checked exactly like the model's.
+    /// edited arguments, so they are checked exactly like the model's: the
+    /// permission gate judges them again, and a finding in the edit asks again
+    /// (an `Approve` of the model's own call is final, since the caller saw its
+    /// findings). With nobody to ask, an edit that has a finding is denied, not
+    /// deferred.
     ApproveWith { args: Value },
     /// Do not run the call; the model sees `reason` as the refusal.
     Deny { reason: String },

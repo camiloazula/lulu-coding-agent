@@ -1,4 +1,12 @@
+use std::path::PathBuf;
 use std::time::Duration;
+
+use capabilities_core::guard_paths::{
+    describe_findings, judge_address, shown_address, workspace_guard_paths,
+};
+
+use milo_local_guards::url as guard_url;
+use milo_local_guards::{Finding, Paths};
 
 use super::content::dispatch;
 use super::ssrf::{resolve_and_validate, validate_url};
@@ -35,6 +43,10 @@ pub(super) enum FetchError {
     BadScheme(String),
     #[error("blocked: {0}")]
     Blocked(&'static str),
+    /// A redirect led to an address the URL guard finds something in. A hop
+    /// cannot ask, so it is refused; the address is shown without its user-info.
+    #[error("blocked: the redirect to {address} was refused: {reason}")]
+    RedirectRefused { address: String, reason: String },
     #[error("http {status}: {body}")]
     Http { status: u16, body: String },
     #[error("transport: {0}")]
@@ -62,10 +74,43 @@ async fn read_body_capped(mut resp: primp::Response) -> Result<Vec<u8>, FetchErr
     Ok(body)
 }
 
-pub(super) async fn fetch(raw_url: &str) -> Result<FetchOk, FetchError> {
+/// What the URL guard finds in a redirect's target: every finding, none when
+/// the hop may be followed.
+///
+/// The loopback allowance of this crate's tests (see
+/// [`super::ssrf::ALLOW_LOOPBACK_FOR_TESTS`]) lifts the guard's `127.0.0.1`
+/// finding too, in test builds and on that thread only: the fixture servers
+/// are on the loopback interface. Any other local address is judged as ever.
+pub(super) fn judge_hop(address: &str, paths: &Paths) -> Vec<Finding<guard_url::Rule>> {
+    #[allow(
+        unused_mut,
+        reason = "only the test build removes the loopback finding"
+    )]
+    let mut findings = judge_address(address, paths);
+    #[cfg(test)]
+    if super::ssrf::ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
+        findings.retain(|found| {
+            !(found.rule == guard_url::Rule::LocalAddress
+                && found.target.as_deref() == Some("127.0.0.1"))
+        });
+    }
+    findings
+}
+
+/// Fetch `raw_url`, following redirects by hand. `workspace` is the session's
+/// workspace folders, which the URL guard places a hop's address against.
+///
+/// The address the model asked for was judged by the permission gate before
+/// this runs (and the user allowed it, if it had a finding), so it is not
+/// judged again. Every redirect away from it is judged by the same guard with
+/// the same directories, and refused on a finding: a redirect to the cloud
+/// metadata services the SSRF rules below do not know (`192.0.0.192`,
+/// `168.63.129.16`), to a local engine, or to an address carrying a password.
+pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchOk, FetchError> {
     let mut current =
         url::Url::parse(raw_url).map_err(|e| FetchError::InvalidUrl(e.to_string()))?;
     let mut redirects = 0usize;
+    let paths = workspace_guard_paths(workspace);
 
     loop {
         // Re-run the full SSRF gate on every hop. The literal-host checks
@@ -116,6 +161,13 @@ pub(super) async fn fetch(raw_url: &str) -> Result<FetchOk, FetchError> {
             redirects += 1;
             if redirects > MAX_REDIRECTS {
                 return Err(FetchError::Blocked("too many redirects"));
+            }
+            let findings = judge_hop(next.as_str(), &paths);
+            if !findings.is_empty() {
+                return Err(FetchError::RedirectRefused {
+                    address: shown_address(next.as_str()),
+                    reason: describe_findings(&findings),
+                });
             }
             current = next;
             continue;
