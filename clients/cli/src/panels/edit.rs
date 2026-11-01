@@ -12,12 +12,3 @@ pub(crate) fn pad(s: &str, w: usize) -> String {
         }
     }
 }
-
-/// Append a clipboard paste to a single-line edit buffer, dropping control
-/// characters. Bracketed paste delivers the clipboard verbatim, including any
-/// trailing newline or embedded tabs; stripping them keeps a multi-line
-/// clipboard from corrupting a single-line field (API key, base URL) or
-/// smuggling in a literal newline that a sheet would treat as a field-save.
-pub(crate) fn paste_into_buffer(buf: &mut String, s: &str) {
-    buf.extend(s.chars().filter(|c| !c.is_control()));
-}

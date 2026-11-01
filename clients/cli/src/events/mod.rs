@@ -223,9 +223,7 @@ pub(crate) async fn run_loop(
                 if app.detail.is_some() {
                     // The detail view's only field is its search: a paste
                     // types its first line there, or goes nowhere.
-                    for ch in s.lines().next().unwrap_or_default().chars() {
-                        app.type_detail_search(Some(ch));
-                    }
+                    app.paste_detail_search(&s);
                 } else if app.panel.is_open() {
                     // A panel owns the keyboard: route the paste to its edit
                     // field (e.g. the provider API-key / base-URL inputs). The

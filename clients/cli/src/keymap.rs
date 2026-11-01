@@ -358,11 +358,10 @@ impl Binding {
 pub(crate) enum Typing {
     /// No text field has the keyboard.
     Off,
-    /// A sheet's filter (§6.1: letters filter) or one-line field: characters,
-    /// space among them, and backspace.
-    Field,
-    /// The input box: characters, backspace and delete, `←` `→` to move the
-    /// caret, `ctrl+a` / `ctrl+e` for the start and end of the line.
+    /// A one-line field (§6.1): the input box, a sheet's filter, a sheet's
+    /// field being edited and the detail view's search. Characters,
+    /// backspace and delete, `←` `→` to move the caret, `ctrl+a` / `ctrl+e`
+    /// for the start and end of the line.
     Input,
 }
 
@@ -372,7 +371,6 @@ impl Typing {
         let character = matches!(event.code, KeyCode::Char(_)) && plain;
         match self {
             Self::Off => false,
-            Self::Field => character || (event.code == KeyCode::Backspace && plain),
             Self::Input => {
                 character
                     || (plain
@@ -387,13 +385,30 @@ impl Typing {
     }
 }
 
-/// The input's caret moves (§6.1, "In the input only"): typing keys, not
-/// actions, so no hint row shows them; the keys sheet lists them under
-/// Input.
+/// A field's caret moves (§6.1): typing keys, not actions, so no hint row
+/// shows them; the keys sheet lists them under Input, Sheets and Detail.
 pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
     (Key::ctrl('a'), "start of line"),
     (Key::ctrl('e'), "end of line"),
 ];
+
+/// The edit a typing key makes to a one-line field (§6.1): a sheet's filter
+/// or field being edited, the detail view's search. The input box reads the
+/// same keys itself, around its chips and history. `None` for a key that
+/// edits nothing.
+pub(crate) fn edit_of(key: KeyEvent) -> Option<agent::field::Edit> {
+    use agent::field::Edit;
+    Some(match key.code {
+        KeyCode::Left => Edit::Left,
+        KeyCode::Right => Edit::Right,
+        KeyCode::Backspace => Edit::Backspace,
+        KeyCode::Delete => Edit::Delete,
+        KeyCode::Char('a') if Key::ctrl('a').matches(key) => Edit::Start,
+        KeyCode::Char('e') if Key::ctrl('e').matches(key) => Edit::End,
+        KeyCode::Char(ch) if !key.modifiers.intersects(CHORD) => Edit::Insert(ch),
+        _ => return None,
+    })
+}
 /// A letter typed with caps lock on, as the terminal reports it under the
 /// keyboard enhancement flags: the key's own (lowercase) code, with
 /// `CAPS_LOCK` in its state and no shift. The shifted code comes only with
@@ -742,7 +757,7 @@ impl Keymap {
                     Binding::new(const { &[Key::ctrl('u')] }, Action::ClearField),
                     Binding::new(&[Key::ESC], Action::CloseSearch),
                 ],
-                Typing::Field,
+                Typing::Input,
             )
         } else {
             (

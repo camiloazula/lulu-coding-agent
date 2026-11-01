@@ -296,7 +296,7 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
         sheet.step,
         Step::Editing {
             row: "timeout".into(),
-            text: "45".into(),
+            field: Field::new("45"),
             revealed: false
         }
     );
@@ -314,7 +314,7 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
     type_text(&mut sheet, "0 s");
     press(&mut sheet, KeyCode::Backspace);
     press(&mut sheet, KeyCode::Backspace);
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text == "450"));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field == "450"));
     assert_eq!(
         press(&mut sheet, KeyCode::Up),
         SheetEvent::None,
@@ -329,7 +329,7 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
 
     press(&mut sheet, KeyCode::Enter);
     ctrl(&mut sheet, 'u');
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
     sheet.paste("30\nsec");
     type_text(&mut sheet, "s");
     assert_eq!(
@@ -344,8 +344,107 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
 
     // An unset value starts empty; the filter is left alone meanwhile.
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
     assert_eq!(sheet.filter.as_deref(), Some(""));
+}
+
+/// The field editor types around a caret, as the input does (§6.1): `←` `→`
+/// move it, `ctrl+a` / `ctrl+e` take it to the ends, a character goes in at
+/// it, `backspace` and `delete` remove the characters on either side, a
+/// paste lands at it, and `ctrl+u` puts it back at the start. The value can
+/// be changed in the middle without typing it all again.
+#[test]
+fn the_field_editor_moves_its_caret_and_edits_around_it() {
+    fn field(sheet: &Sheet) -> (String, usize) {
+        match &sheet.step {
+            Step::Editing { field, .. } => (field.text().to_string(), field.caret()),
+            step => panic!("not editing: {step:?}"),
+        }
+    }
+    let mut sheet = every_kind();
+    sheet.set_focus("timeout");
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(
+        field(&sheet),
+        ("45".into(), 2),
+        "the caret starts at the end"
+    );
+
+    // `←` steps back, no further than the start; `→` no further than the end.
+    press(&mut sheet, KeyCode::Left);
+    assert_eq!(field(&sheet), ("45".into(), 1));
+    type_text(&mut sheet, "9");
+    assert_eq!(field(&sheet), ("495".into(), 2), "typed at the caret");
+    press(&mut sheet, KeyCode::Left);
+    press(&mut sheet, KeyCode::Left);
+    press(&mut sheet, KeyCode::Left);
+    assert_eq!(field(&sheet), ("495".into(), 0));
+    press(&mut sheet, KeyCode::Backspace);
+    assert_eq!(field(&sheet), ("495".into(), 0), "nothing before the caret");
+    press(&mut sheet, KeyCode::Delete);
+    assert_eq!(field(&sheet), ("95".into(), 0), "the char after it");
+    press(&mut sheet, KeyCode::Right);
+    press(&mut sheet, KeyCode::Right);
+    press(&mut sheet, KeyCode::Right);
+    assert_eq!(field(&sheet), ("95".into(), 2));
+    press(&mut sheet, KeyCode::Delete);
+    assert_eq!(field(&sheet), ("95".into(), 2), "nothing after the caret");
+    press(&mut sheet, KeyCode::Backspace);
+    assert_eq!(field(&sheet), ("9".into(), 1), "the char before it");
+
+    // `ctrl+a` and `ctrl+e`: the ends. `ctrl+e` is not `edit the details`
+    // while a field is edited.
+    assert_eq!(ctrl(&mut sheet, 'a'), SheetEvent::None);
+    assert_eq!(field(&sheet), ("9".into(), 0));
+    type_text(&mut sheet, "1");
+    assert_eq!(field(&sheet), ("19".into(), 1));
+    assert_eq!(ctrl(&mut sheet, 'e'), SheetEvent::None);
+    assert_eq!(field(&sheet), ("19".into(), 2));
+    type_text(&mut sheet, "0");
+    assert_eq!(field(&sheet), ("190".into(), 3));
+
+    // A paste lands at the caret, its control characters dropped.
+    press(&mut sheet, KeyCode::Left);
+    sheet.paste("2\n5");
+    assert_eq!(field(&sheet), ("19250".into(), 4));
+
+    // `ctrl+u` empties the field and the caret goes back to the start.
+    ctrl(&mut sheet, 'u');
+    assert_eq!(field(&sheet), (String::new(), 0));
+    type_text(&mut sheet, "7");
+    assert_eq!(
+        press(&mut sheet, KeyCode::Enter),
+        SheetEvent::Save {
+            row: "timeout".into(),
+            value: "7".into()
+        }
+    );
+
+    // A multi-byte char is one caret step.
+    sheet.set_focus("timeout");
+    press(&mut sheet, KeyCode::Enter);
+    ctrl(&mut sheet, 'u');
+    type_text(&mut sheet, "café");
+    press(&mut sheet, KeyCode::Left);
+    type_text(&mut sheet, "x");
+    assert_eq!(field(&sheet), ("cafxé".into(), 4));
+    press(&mut sheet, KeyCode::Delete);
+    assert_eq!(field(&sheet), ("cafx".into(), 4));
+}
+
+/// `←` `→` move the caret in a field and switch no section there; in the
+/// list they switch the section as ever (§6.1).
+#[test]
+fn arrows_move_the_caret_in_a_field_and_switch_sections_in_the_list() {
+    let mut sheet = every_kind().with_tabs(&["Model", "Providers"], 1);
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::Tab(0));
+    sheet.set_focus("timeout");
+    press(&mut sheet, KeyCode::Enter);
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.caret() == 1));
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.caret() == 2));
+    assert_eq!(sheet.tab, 0, "the section stayed");
 }
 
 /// A destructive action asks first: esc keeps, enter runs. While it asks,
@@ -787,7 +886,7 @@ fn a_secret_field_is_redacted_from_debug() {
         ],
     );
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
     type_text(&mut sheet, "hunter2");
     let debug = format!("{sheet:?}");
     assert!(!debug.contains("hunter2"), "{debug}");
@@ -1092,7 +1191,7 @@ fn ctrl_r_shows_a_secret_field_and_hides_it_again() {
     assert_eq!(hint_words(&sheet).last(), Some(&"hide"));
     // Typing goes on while shown, and the text is the same text.
     type_text(&mut sheet, "2");
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text == "sk-12"));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field == "sk-12"));
     ctrl(&mut sheet, 'r');
     assert!(!revealed(&sheet));
     assert_eq!(hint_words(&sheet).last(), Some(&"show"));
@@ -1116,7 +1215,7 @@ fn a_reveal_ends_with_its_edit() {
     sheet.set_focus("key");
     press(&mut sheet, KeyCode::Enter);
     assert!(!revealed(&sheet), "after a cancel");
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
 
     // Saved while shown.
     type_text(&mut sheet, "hunter2");
@@ -1129,9 +1228,9 @@ fn a_reveal_ends_with_its_edit() {
     press(&mut sheet, KeyCode::Enter);
     assert!(!revealed(&sheet), "after a save");
     // A stored secret is never read back into the field: nothing to show.
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
     ctrl(&mut sheet, 'r');
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
 }
 
 /// Only a secret field has the toggle: another field neither shows the key
@@ -1147,7 +1246,7 @@ fn only_a_secret_field_has_the_reveal_key() {
     );
     ctrl(&mut sheet, 'r');
     assert!(!revealed(&sheet));
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text == "plain"));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field == "plain"));
     press(&mut sheet, KeyCode::Esc);
     ctrl(&mut sheet, 'r');
     assert_eq!(sheet.step, Step::List);
@@ -1164,7 +1263,73 @@ fn a_secret_edit_starts_empty_whatever_the_row_holds() {
         vec![Row::value("key", "Key", Some("stored-secret"), Unset::Secret).secret()],
     );
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
     ctrl(&mut sheet, 'r');
-    assert!(matches!(&sheet.step, Step::Editing { text, .. } if text.is_empty()));
+    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+}
+
+/// The filter is edited around its caret like every field (§6.1): `←` `→`
+/// move it, typing inserts at it, `delete` and `backspace` remove around
+/// it, a paste lands at it, and the list follows the text. In a sheet with
+/// sections, `←` `→` switch the section only from the ends of the text.
+#[test]
+fn the_filter_edits_around_its_caret_and_switches_sections_from_its_ends() {
+    let mut sheet = every_kind();
+    type_text(&mut sheet, "Tmeout");
+    assert!(labels(&sheet).is_empty());
+    for _ in 0..5 {
+        assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
+    }
+    type_text(&mut sheet, "i");
+    assert_eq!(sheet.filter.as_deref(), Some("Timeout"));
+    assert_eq!(labels(&sheet), ["Timeout"], "the list follows the text");
+    assert_eq!(focus(&sheet), "timeout");
+    press(&mut sheet, KeyCode::Delete);
+    assert_eq!(sheet.filter.as_deref(), Some("Tieout"));
+    assert!(labels(&sheet).is_empty());
+    press(&mut sheet, KeyCode::Backspace);
+    ctrl(&mut sheet, 'e');
+    sheet.paste("\tmer");
+    assert_eq!(sheet.filter.as_deref(), Some("Teoutmer"));
+    ctrl(&mut sheet, 'a');
+    press(&mut sheet, KeyCode::Right);
+    sheet.paste("im");
+    assert_eq!(sheet.filter.as_deref(), Some("Timeoutmer"));
+
+    // With sections: inside the text the arrows move the caret; from its
+    // ends they switch the section, so an empty filter switches at once.
+    let mut sheet = every_kind().with_tabs(&["Model", "Providers", "Logs"], 1);
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::Tab(2));
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::Tab(1));
+    type_text(&mut sheet, "en");
+    assert_eq!(
+        press(&mut sheet, KeyCode::Right),
+        SheetEvent::Tab(2),
+        "at the end"
+    );
+    assert_eq!(
+        press(&mut sheet, KeyCode::Left),
+        SheetEvent::None,
+        "into the text"
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Left),
+        SheetEvent::Tab(1),
+        "at the start"
+    );
+    assert_eq!(sheet.tab, 1);
+    type_text(&mut sheet, "op");
+    assert_eq!(sheet.filter.as_deref(), Some("open"));
+    assert_eq!(
+        press(&mut sheet, KeyCode::Right),
+        SheetEvent::None,
+        "into the text"
+    );
+    assert_eq!(press(&mut sheet, KeyCode::Right), SheetEvent::None);
+    assert_eq!(
+        press(&mut sheet, KeyCode::Right),
+        SheetEvent::Tab(2),
+        "at the end"
+    );
 }

@@ -19,6 +19,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
 use agent::config_writer::ConfigWriter;
+use agent::field::{Edit, Field};
 
 mod render;
 pub(crate) use render::MAX_LABEL;
@@ -425,10 +426,12 @@ pub(crate) enum SheetEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
     List,
-    /// The one field editor: the row being edited and its text.
+    /// The one field editor: the row being edited and its text, edited
+    /// around a caret like every field (§6.1); an edit starts with the
+    /// caret after the text.
     Editing {
         row: String,
-        text: String,
+        field: Field,
         /// A secret's text shown in clear, until the edit ends. Never carried
         /// to another edit: each one starts masked.
         revealed: bool,
@@ -469,7 +472,7 @@ pub(crate) struct Sheet {
     tabs: Vec<String>,
     tab: usize,
     /// `None` for a sheet without a filter.
-    filter: Option<String>,
+    filter: Option<Field>,
     rows: Vec<Row>,
     /// The focused row's id; the first focusable row shown when it is gone.
     focus: Option<String>,
@@ -509,11 +512,11 @@ impl std::fmt::Debug for Sheet {
         let step = match &self.step {
             Step::Editing {
                 row,
-                text,
+                field,
                 revealed,
-            } if self.is_secret(row) && !text.is_empty() => Step::Editing {
+            } if self.is_secret(row) && !field.is_empty() => Step::Editing {
                 row: row.clone(),
-                text: "<redacted>".to_string(),
+                field: Field::new("<redacted>"),
                 revealed: *revealed,
             },
             step => step.clone(),
@@ -596,16 +599,18 @@ pub(crate) const KEYS: &[Binding] = &[
     BACK,
 ];
 
-/// The one field editor's keys (§9.12), in every sheet.
+/// The one field editor's keys (§9.12), in every sheet. It types as the
+/// input does: `←` `→`, `delete` and the caret keys edit anywhere in the
+/// text, not only at its end.
 pub(crate) fn field_keymap() -> Keymap {
-    Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD]).with_typing(Typing::Field)
+    Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD]).with_typing(Typing::Input)
 }
 
 /// The field editor of a secret: the same keys and `ctrl+r`, which says what
 /// it will do (`show` while masked, `hide` while shown).
 pub(crate) fn secret_field_keymap(revealed: bool) -> Keymap {
     let toggle = if revealed { HIDE_FIELD } else { REVEAL_FIELD };
-    Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD, toggle]).with_typing(Typing::Field)
+    Keymap::sheet(vec![SAVE_FIELD, CANCEL_EDIT, CLEAR_FIELD, toggle]).with_typing(Typing::Input)
 }
 
 impl Sheet {
@@ -625,7 +630,7 @@ impl Sheet {
             trail: Vec::new(),
             tabs: Vec::new(),
             tab: 0,
-            filter: Some(String::new()),
+            filter: Some(Field::default()),
             rows,
             focus,
             note: String::new(),
@@ -1050,7 +1055,7 @@ impl Sheet {
                 }
                 bindings.push(if self.back { BACK } else { CLOSE });
                 let typing = if self.filter.is_some() {
-                    Typing::Field
+                    Typing::Input
                 } else {
                     Typing::Off
                 };
@@ -1073,7 +1078,22 @@ impl Sheet {
         match (action, focused) {
             (Action::Move, _) => self.move_focus(key.code == KeyCode::Up),
             (Action::Section, _) => {
-                return self.switch_tab(key.code == KeyCode::Right);
+                // Inside the filter's text `←` `→` move the caret; from its
+                // ends they switch the section (§6.1), so an empty filter
+                // switches at once.
+                let right = key.code == KeyCode::Right;
+                if let Some(filter) = &mut self.filter {
+                    let inside = if right {
+                        !filter.at_end()
+                    } else {
+                        !filter.at_start()
+                    };
+                    if inside {
+                        filter.apply(if right { Edit::Right } else { Edit::Left });
+                        return SheetEvent::None;
+                    }
+                }
+                return self.switch_tab(right);
             }
             (Action::EditProvider, _) => return SheetEvent::Details,
             (Action::Close, _) => return SheetEvent::Close,
@@ -1081,8 +1101,8 @@ impl Sheet {
             (Action::SaveField, _) => return self.save_field(),
             (Action::CancelEdit | Action::Keep, _) => self.step = Step::List,
             (Action::ClearField, _) => {
-                if let Step::Editing { text, .. } = &mut self.step {
-                    text.clear();
+                if let Step::Editing { field, .. } = &mut self.step {
+                    field.clear();
                 }
             }
             (Action::RevealField | Action::HideField, _) => {
@@ -1118,7 +1138,7 @@ impl Sheet {
                 };
                 self.step = Step::Editing {
                     row,
-                    text,
+                    field: Field::new(text),
                     revealed: false,
                 };
             }
@@ -1133,18 +1153,18 @@ impl Sheet {
         SheetEvent::None
     }
 
-    /// A paste: into the field being edited, else into the filter. Control
-    /// characters are dropped, so a copied newline never saves the field.
-    /// A paste on a secret row is most likely the secret: it is dropped,
-    /// never shown in clear on the filter row.
+    /// A paste: into the field being edited, else into the filter, at its
+    /// caret. The field drops control characters, so a copied newline never
+    /// saves the field. A paste on a secret row is most likely the secret: it
+    /// is dropped, never shown in clear on the filter row.
     pub(crate) fn paste(&mut self, text: &str) {
         let on_secret = self.focused().is_some_and(|row| row.secret);
         match &mut self.step {
-            Step::Editing { text: field, .. } => crate::panels::paste_into_buffer(field, text),
+            Step::Editing { field, .. } => field.paste(text),
             Step::List if on_secret => {}
             Step::List => {
                 if let Some(filter) = &mut self.filter {
-                    crate::panels::paste_into_buffer(filter, text);
+                    filter.paste(text);
                     self.refocus();
                 }
             }
@@ -1152,25 +1172,21 @@ impl Sheet {
         }
     }
 
-    /// The filter's or the field's typing: a character, or backspace.
+    /// The field's or the filter's typing: one edit around its caret, the
+    /// same keys in every one-line field (§6.1).
     fn type_key(&mut self, key: KeyEvent) {
-        let text = match &mut self.step {
-            Step::Editing { text, .. } => text,
-            Step::List => match &mut self.filter {
-                Some(filter) => filter,
-                None => return,
-            },
-            Step::Confirming { .. } => return,
+        let Some(edit) = crate::keymap::edit_of(key) else {
+            return;
         };
-        match key.code {
-            KeyCode::Backspace => {
-                text.pop();
+        match &mut self.step {
+            Step::Editing { field, .. } => field.apply(edit),
+            Step::List => {
+                if let Some(filter) = &mut self.filter {
+                    filter.apply(edit);
+                    self.refocus();
+                }
             }
-            KeyCode::Char(ch) => text.push(ch),
-            _ => {}
-        }
-        if self.step == Step::List {
-            self.refocus();
+            Step::Confirming { .. } => {}
         }
     }
 
@@ -1215,11 +1231,14 @@ impl Sheet {
     /// Enter in the field editor: hand the text over and move to the next
     /// row (§9.12).
     fn save_field(&mut self) -> SheetEvent {
-        let Step::Editing { row, text, .. } = std::mem::replace(&mut self.step, Step::List) else {
+        let Step::Editing { row, field, .. } = std::mem::replace(&mut self.step, Step::List) else {
             return SheetEvent::None;
         };
         self.move_focus(false);
-        SheetEvent::Save { row, value: text }
+        SheetEvent::Save {
+            row,
+            value: field.into_text(),
+        }
     }
 }
 

@@ -15,6 +15,7 @@ use serde_json::Value;
 use super::diff::{self, Extent, Item, Sign};
 use super::steps::{Verb, LOCAL_RUN};
 use super::{Block, Progress, ToolStatus};
+use crate::field::Field;
 use crate::present::{self, FileChange};
 
 /// The steps among `blocks`, in order, a folded run as each of its steps.
@@ -360,26 +361,18 @@ fn fold_case(ch: char) -> char {
     ch.to_lowercase().next().unwrap_or(ch)
 }
 
-/// The search field (§9.15 `/ search`): what was typed, and the occurrence
-/// the view is on.
+/// The search field (§9.15 `/ search`): what was typed, with its caret, and
+/// the occurrence the view is on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Search {
-    pub query: String,
+    /// The query, edited around its caret like every one-line field
+    /// ([`crate::field`]).
+    pub query: Field,
     /// The occurrence the view is on, counted in reading order.
     pub current: usize,
 }
 
 impl Search {
-    /// Type `ch` into the query.
-    pub fn push(&mut self, ch: char) {
-        self.query.push(ch);
-    }
-
-    /// Backspace.
-    pub fn pop(&mut self) {
-        self.query.pop();
-    }
-
     /// `ctrl+u`: an empty query, on the first occurrence.
     pub fn clear(&mut self) {
         self.query.clear();

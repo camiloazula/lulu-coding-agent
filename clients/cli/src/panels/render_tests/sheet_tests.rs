@@ -326,10 +326,86 @@ fn editing_a_value_draws_the_field_its_cursor_and_its_keys() {
         " Server   saved to ~/.lulu/config.yaml"
     );
 
+    // `←` moves the cursor back through the text; what is typed goes in
+    // there, and the cursor follows it.
+    press(&mut sheet, KeyCode::Left);
+    press(&mut sheet, KeyCode::Left);
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    assert_eq!(cursor, Some(position(x + 1, y)), "on the `5`");
+    assert_eq!(buffer[(x + 1, y)].symbol(), "5");
+    press(&mut sheet, KeyCode::Char('.'));
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let (_, row) = find(&buffer, "Timeout");
+    assert_eq!(
+        inside(&row).trim_end(),
+        format!("  ›   {:<20}4.50", "Timeout")
+    );
+    assert_eq!(cursor, Some(position(x + 2, y)), "after the `.`");
+
     // `ctrl+u` empties the field; the cursor goes back to its start.
     sheet.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     let (_, cursor) = draw_sheet(&sheet, sheet.height(), theme);
     assert_eq!(cursor, Some(position(x, y)));
+}
+
+/// A value wider than its row scrolls to the caret: typed at its end, the
+/// field shows the end (its start clipped with `…`) with the cursor on the
+/// free cell after it; with the caret at the start, the field shows the
+/// start (its end clipped with `…`) with the cursor on the first character.
+#[test]
+fn a_long_field_scrolls_to_its_caret() {
+    let theme = Theme::default();
+    let mut sheet = every_kind();
+    sheet.set_focus("timeout");
+    press(&mut sheet, KeyCode::Enter);
+    sheet.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    let long: String = ('a'..='z').cycle().take(120).collect();
+    for ch in long.chars() {
+        press(&mut sheet, KeyCode::Char(ch));
+    }
+    // The column just after `text`'s last letter in `row`.
+    fn after_letters(row: &str) -> u16 {
+        let end = row
+            .char_indices()
+            .rfind(|(_, ch)| ch.is_ascii_alphabetic())
+            .map_or(0, |(at, ch)| at + ch.len_utf8());
+        u16::try_from(crate::ui_text::display_width(&row[..end])).unwrap()
+    }
+    let width = 60;
+    let (buffer, cursor) = draw_sheet_at(&sheet, width, sheet.height(), theme);
+    let (y, row) = find(&buffer, "Timeout");
+    let field = inside(&row);
+    assert!(field.contains('…'), "the start is clipped: `{field}`");
+    assert!(
+        field.trim_end().ends_with(&long[long.len() - 10..]),
+        "the end shows: `{field}`"
+    );
+    assert_eq!(
+        cursor,
+        Some(position(after_letters(&row), y)),
+        "the free cell after the text"
+    );
+
+    sheet.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    let (buffer, cursor) = draw_sheet_at(&sheet, width, sheet.height(), theme);
+    let (_, row) = find(&buffer, "Timeout");
+    let field = inside(&row);
+    assert!(field.contains("abcdefghij"), "the start shows: `{field}`");
+    assert!(
+        field.trim_end().ends_with('…'),
+        "the end is clipped: `{field}`"
+    );
+    let start = u16::try_from(crate::ui_text::display_width(
+        &row[..row.find("abc").unwrap()],
+    ))
+    .unwrap();
+    assert_eq!(cursor, Some(position(start, y)), "on the first character");
+    assert_eq!(buffer[(start, y)].symbol(), "a");
+
+    // One step right: the window does not move while the caret is in it.
+    press(&mut sheet, KeyCode::Right);
+    let (_, cursor) = draw_sheet_at(&sheet, width, sheet.height(), theme);
+    assert_eq!(cursor, Some(position(start + 1, y)));
 }
 
 /// A destructive action asks on the detail line: `⊘` and the action in
@@ -909,4 +985,27 @@ fn a_failing_rows_value_is_drawn_in_err() {
         value_style(&buffer, "Token env", "SEARCH_TOKEN").fg,
         Some(theme.text)
     );
+}
+
+/// The filter's cursor follows its caret: `←` moves it back through the
+/// text, and what is typed goes in there.
+#[test]
+fn the_filters_cursor_follows_its_caret() {
+    let theme = Theme::default();
+    let mut sheet = every_kind();
+    for ch in "tok".chars() {
+        press(&mut sheet, KeyCode::Char(ch));
+    }
+    press(&mut sheet, KeyCode::Left);
+    press(&mut sheet, KeyCode::Left);
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let (y, filter) = find(&buffer, "filter");
+    assert_eq!(inside(&filter).trim_end(), " filter tok");
+    assert_eq!(cursor, Some(position(10, y)), "on the `o`");
+    assert_eq!(buffer[(10, y)].symbol(), "o");
+    press(&mut sheet, KeyCode::Char('x'));
+    let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), theme);
+    let (y, filter) = find(&buffer, "filter");
+    assert_eq!(inside(&filter).trim_end(), " filter txok");
+    assert_eq!(cursor, Some(position(11, y)), "after the `x`");
 }

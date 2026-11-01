@@ -516,7 +516,7 @@ impl Workspace {
         let Some(find) = self.pane.find.as_mut() else {
             return;
         };
-        find.search.query = query;
+        find.search.query = agent::field::Field::new(query);
         let found =
             detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
         self.pane.reveal = find.search.seek(&found, 0);

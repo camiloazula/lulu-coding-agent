@@ -204,7 +204,7 @@ fn the_search_field_and_its_matches() {
     let mut app = detail_app();
     app.open_detail_search();
     for ch in "TIMEOUT".chars() {
-        app.type_detail_search(Some(ch));
+        app.type_detail_search(Edit::Insert(ch));
     }
     let (buffer, cursor) = drawn(&mut app, WIDTH, HEIGHT);
     let field = row_at(&buffer, HEIGHT - 3);
@@ -232,7 +232,7 @@ fn the_search_field_and_its_matches() {
     let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
     assert!(row_at(&buffer, HEIGHT - 3).ends_with("2 of 6"));
     for ch in "zz".chars() {
-        app.type_detail_search(Some(ch));
+        app.type_detail_search(Edit::Insert(ch));
     }
     let (buffer, _) = drawn(&mut app, WIDTH, HEIGHT);
     assert!(row_at(&buffer, HEIGHT - 3).ends_with("no matches"));

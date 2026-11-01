@@ -1,20 +1,6 @@
 use super::*;
 
 #[test]
-fn paste_into_buffer_appends_and_strips_control_chars() {
-    let mut buf = String::from("sk-");
-    // A clipboard with a trailing newline and an embedded tab — both must
-    // be dropped so a single-line field stays single-line and no literal
-    // newline reaches a panel's save handler.
-    paste_into_buffer(&mut buf, "abc123\tDEF\n");
-    assert_eq!(buf, "sk-abc123DEF");
-    // Unicode is preserved; only control chars are filtered.
-    let mut u = String::new();
-    paste_into_buffer(&mut u, "café\r\n");
-    assert_eq!(u, "café");
-}
-
-#[test]
 fn scroll_offset_keeps_selection_in_view() {
     // Everything fits → no scroll.
     assert_eq!(scroll_offset(5, 8, 4), 0);

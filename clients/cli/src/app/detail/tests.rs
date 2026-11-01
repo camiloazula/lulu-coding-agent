@@ -138,7 +138,7 @@ fn the_search_finds_and_steps_through_occurrences() {
     app.fit_detail(80, 24);
     app.open_detail_search();
     for ch in "LINE 5".chars() {
-        app.type_detail_search(Some(ch));
+        app.type_detail_search(Edit::Insert(ch));
     }
     // `line 5`, `line 50` … `line 59`: 11 occurrences; the first on row 6.
     let view = app.detail.as_ref().unwrap();
@@ -164,8 +164,8 @@ fn the_search_finds_and_steps_through_occurrences() {
 
     // Typing from further down finds the next occurrence below the top.
     app.detail.as_mut().unwrap().scroll = 20;
-    app.type_detail_search(None);
-    app.type_detail_search(Some('5'));
+    app.type_detail_search(Edit::Backspace);
+    app.type_detail_search(Edit::Insert('5'));
     assert_eq!(
         app.detail
             .as_ref()
@@ -181,7 +181,7 @@ fn the_search_finds_and_steps_through_occurrences() {
     let search = app.detail.as_ref().unwrap().search.clone().unwrap();
     assert_eq!(search, Search::default());
     for ch in "zzz".chars() {
-        app.type_detail_search(Some(ch));
+        app.type_detail_search(Edit::Insert(ch));
     }
     let (content, _) = app.detail_content().unwrap();
     assert!(app
