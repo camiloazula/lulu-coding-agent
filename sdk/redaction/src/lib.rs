@@ -24,10 +24,23 @@
 //! finds, credentials and personal data alike, with `[redacted:<rule>]`, where
 //! `<rule>` is the guard's own wire name (`api_key`, `cloud_key`,
 //! `generic_secret`, `email`). The table of shapes, its masking and its
-//! hostile-text tests are the guard's; none is kept here. Two switches are
-//! this engine's own, both **opt-in**: phone numbers (the guard always finds
-//! them) and the guard's Shannon-entropy pass for prefix-less secrets (off by
-//! default: it garbles a coding agent's base64 fixtures and minified code).
+//! hostile-text tests are the guard's. Three things are this engine's own, and
+//! each has rows in its suite:
+//!
+//! - **Switches, both opt-in.** Phone numbers (the guard always finds them) and
+//!   the guard's Shannon-entropy pass for prefix-less secrets (off by default:
+//!   it garbles a coding agent's base64 fixtures and minified code).
+//! - **What stays readable** (`spans.rs`, `stays_readable`): the password of
+//!   an address on a reserved or private host, a whole Stripe `sk_test_` or
+//!   `rk_test_` key, and a value that says it is yours to fill in (`your-…`,
+//!   `…replace…`). The scrub has always left these, though the guard finds
+//!   them. An exemption keeps a span readable only when the whole span is that
+//!   one thing, never a span that holds a live key beside it.
+//! - **Supplements** (`supplements.rs`): a few shapes wider than the guard on
+//!   purpose, because a scrub may over-redact where the gate that asks before a
+//!   write must not over-ask: any `sk-` key of 20 or more characters, and an
+//!   unquoted `name: value` under a secret name. They never feed the gate.
+//!
 //! Person-name detection is intentionally out of scope.
 
 use std::sync::atomic::Ordering;
@@ -37,6 +50,7 @@ use model::{Message, Part};
 
 mod redacting_model;
 mod spans;
+mod supplements;
 
 pub use redacting_model::RedactingModel;
 
@@ -241,3 +255,6 @@ mod tests;
 
 #[cfg(test)]
 mod tests_guard;
+
+#[cfg(test)]
+mod tests_supplements;

@@ -328,8 +328,12 @@ and is not read), before anything else decides:
   user to answer without reading, so `asks_in_text` leaves them out. The scrub
   of what reaches the model still replaces them.
 - **A `.env` file is where a project keeps its keys.** A `write` or `edit` of a
-  file named `.env` or `.env.<x>` (`.env.local`, `.env.production`) inside a
-  workspace folder does not ask for a credential in its text. The name is
+  file named `.env`, or `.env` followed by environments from a closed list
+  (`local`, `development`, `dev`, `production`, `prod`, `staging`, `stage`,
+  `test`, `testing`, `ci`: `.env.local`, `.env.production.local`), inside a
+  workspace folder does not ask for a credential in its text. Anything else
+  asks: `.env.example`, `.env.sample`, `.env.template` and `.env.dist` are
+  committed, and `.env.js` and `.env.ts` are source. The name is
   matched in `judge` (`is_credentials_file`), not in the guard, by the name as
   written and, when the disk resolves the path elsewhere, by that name and
   place too: a link called `.env` that leads into `src/` is no `.env`. A `.env`
@@ -340,6 +344,10 @@ and is not read), before anything else decides:
 - **What cannot be read has nothing to find.** A call with no text, or with text
   that is no string, is refused by the io tool before it writes; the file guard
   still judges its path.
+- **The question stays short.** A text can hold thousands of findings (half a
+  megabyte of `password="`). The question lists each distinct rule and masked
+  target once, at most 20, and a last finding (`more`) says how many were left
+  out.
 - **Speed.** The guard reads the text in time linear in its length, once per
   `write` or `edit` and never for any other call.
 

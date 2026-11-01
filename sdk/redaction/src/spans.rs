@@ -6,8 +6,12 @@
 //! tests; this module only decides which findings to scrub and replaces them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 use milo_local_guards::secrets::{find_high_entropy, find_spans, Rule, Span};
+use regex::Regex;
+
+use crate::supplements;
 
 /// Whether the entropy pass runs. OFF by default: over a coding agent's output
 /// it false-positives on base64 fixtures, encoded images and minified code.
@@ -38,8 +42,12 @@ pub(super) fn redact(text: &mut String) -> u32 {
         .into_iter()
         .filter(|span| (phone_on || span.rule != Rule::Phone) && !stays_readable(text, span))
         .collect();
+    let mut guessed = supplements::find(text);
     if ENTROPY_ON.load(Ordering::Relaxed) {
-        spans = merge(spans, find_high_entropy(text, ENTROPY_BITS));
+        guessed.extend(find_high_entropy(text, ENTROPY_BITS));
+    }
+    if !guessed.is_empty() {
+        spans = merge(spans, guessed);
     }
     if spans.is_empty() {
         return 0;
@@ -62,7 +70,8 @@ pub(super) fn redact(text: &mut String) -> u32 {
     u32::try_from(rules.len()).unwrap_or(u32::MAX)
 }
 
-/// The guard's spans and the entropy pass's, in order and apart. Where two
+/// The guard's spans and the guessed ones (the supplements' and the entropy
+/// pass's), in order and apart. Where two
 /// overlap they become one span that covers both, with the guard's rule, so
 /// no part of either stays in the text.
 fn merge(found: Vec<Span>, guessed: Vec<Span>) -> Vec<Span> {
@@ -97,25 +106,35 @@ fn merge(found: Vec<Span>, guessed: Vec<Span>) -> Vec<Span> {
 // documents and tests write on purpose, and the rows of this crate's suite
 // pin each one. They are `redaction`'s own, kept as they were; the guard is
 // not asked to forget them (its permission use must still ask about them).
+//
+// An exemption applies to a span only when the WHOLE span is that one thing:
+// the guard merges overlapping hits into one span, and a span that holds a
+// test key and, beside it, a live key must be scrubbed. The address and stand-in exemptions also read the span's own text once
+// more, and a span in which the guard finds anything is never left readable
+// (the Stripe key is itself a finding of the guard, so its whole-span match is
+// the test).
 
-/// Whether `span` is one of the three things the scrub leaves readable.
+/// Whether `span` is one of the three things the scrub leaves readable, and
+/// nothing else.
 fn stays_readable(text: &str, span: &Span) -> bool {
     let value = &text[span.start..span.end];
-    match span.rule {
+    let exempt = match span.rule {
         // `postgres://user:password@localhost/db`, `https://u:p@api.example.com`:
         // the password of an address on a reserved or private host.
         Rule::ConnectionString | Rule::UrlCredentials => {
             host_after(&text[span.end..]).is_some_and(is_reserved_host)
         }
-        // Stripe's published test keys (`sk_test_…`) are no secret.
-        Rule::ApiKey => ["sk_test_", "rk_test_", "pk_test_"]
-            .iter()
-            .any(|prefix| value.starts_with(prefix)),
+        // Stripe's published test keys (`sk_test_…`) are no secret: the whole
+        // span is one.
+        Rule::ApiKey => return stripe_test_key().is_match(value),
         // `NPM_TOKEN=your-npm-token-here-0`, `api-key=REPLACE_WITH_YOUR_KEY`:
-        // a value that says it is yours to fill in.
+        // a value that says it is yours to fill in, one token of a name's
+        // alphabet (a `,` or a `:` in it is more than a stand-in).
         Rule::GenericSecret => {
-            let value = value.to_ascii_lowercase();
-            value.starts_with("your-") || value.starts_with("your_") || value.contains("replace")
+            supplements::is_stand_in(value)
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
         }
         Rule::PrivateKey
         | Rule::CloudKey
@@ -127,7 +146,17 @@ fn stays_readable(text: &str, span: &Span) -> bool {
         | Rule::Email
         | Rule::Phone
         | Rule::PublicIp => false,
-    }
+    };
+    exempt && find_spans(value).is_empty()
+}
+
+/// `sk_test_` or `rk_test_` and 24 to 99 letters and digits, and nothing more.
+pub(super) fn stripe_test_key() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        #[allow(clippy::expect_used, reason = "a constant pattern, run by the suite")]
+        Regex::new(r"^[sr]k_test_[0-9A-Za-z]{24,99}$").expect("a valid pattern")
+    })
 }
 
 /// The host of the address whose password ends just before `rest` (`@host…`).

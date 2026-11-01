@@ -7972,6 +7972,7 @@ dependencies = [
  "futures",
  "milo-local-guards",
  "model",
+ "regex",
  "serde_json",
  "tokio",
  "tracing",

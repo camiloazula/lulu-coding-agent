@@ -294,10 +294,18 @@ guard pull request first, then a `rev` bump here.
   request at the serialization boundary, not in a `before_request` hook;
   `agent` -> `redaction` is deliberate. `capability-redaction` is only config
   and `after_tool`. What is a secret is the guard's to say: `sdk/redaction`
-  keeps no table of its own and replaces each span of
+  keeps no table of shapes of its own and replaces each span of
   `milo_local_guards::secrets::find_spans` (and, when switched on, of
   `find_high_entropy`) with `[redacted:<rule>]`, where the rule is the guard's
-  wire name; the gate reads the same table for what a `write`
-  puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
+  wire name. It adds three things of its own, each with rows in its suite: the
+  phone switch (the guard always finds a number); `stays_readable`, the
+  exemptions the scrub has always made (the password of an address on a
+  reserved host, a whole Stripe `sk_test_` key, a `your-…` stand-in), each
+  applied only when the whole span is that one thing; and the supplements
+  (`sdk/redaction/src/supplements.rs`), shapes wider than the guard on purpose
+  (any `sk-` key, an unquoted `name: value` under a secret name) because a scrub
+  may over-redact where the gate must not over-ask. The supplements never feed
+  the gate, which reads the guard alone. The gate reads the same table for what
+  a `write` puts in a file ([approvals](approvals.md#secrets-in-what-a-write-puts-in-a-file)).
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`.** Never hand-roll symlink handling.

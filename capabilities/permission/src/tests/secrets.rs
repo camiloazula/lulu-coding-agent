@@ -237,6 +237,10 @@ async fn a_key_written_to_a_dot_env_runs_in_auto() {
         ".env",
         ".env.local",
         ".env.production",
+        ".env.production.local",
+        ".env.development",
+        ".env.staging",
+        ".env.ci",
         "app/.env",
         "app/.env.test",
     ] {
@@ -282,6 +286,16 @@ async fn a_key_written_to_anything_but_a_dot_env_in_the_workspace_asks() {
         ("dotenv", vec!["cloud_key"]),
         (".env_local", vec!["cloud_key"]),
         ("config.env", vec!["cloud_key"]),
+        // A committed template and source are no `.env`: a key in one is worth a
+        // question.
+        (".env.example", vec!["cloud_key"]),
+        (".env.sample", vec!["cloud_key"]),
+        (".env.template", vec!["cloud_key"]),
+        (".env.dist", vec!["cloud_key"]),
+        (".env.js", vec!["cloud_key"]),
+        (".env.ts", vec!["cloud_key"]),
+        (".env.local.bak", vec!["cloud_key"]),
+        (".env.example.local", vec!["cloud_key"]),
         ("src/lib.rs", vec!["cloud_key"]),
         // A temporary folder is no workspace either, though the file guard lets
         // a write reach it.
@@ -564,4 +578,33 @@ async fn bypass_runs_a_write_with_every_kind_of_key() {
         ToolGate::Allow
     ));
     assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+}
+
+/// A text with a finding at every step (half a megabyte of `password="`) puts
+/// a bounded, distinct list on the question, not one finding for each: the
+/// question stays a few lines, whatever the call carries. The input is a fixed
+/// 512 KiB.
+#[tokio::test]
+async fn a_text_full_of_findings_asks_with_a_bounded_list() {
+    let content = "password=\"".repeat(512 * 1024 / "password=\"".len());
+    assert!(content.len() <= 512 * 1024, "the input is bounded");
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
+
+    assert!(matches!(
+        call(&ctx, WRITE, write("src/config.rs", &content)).await,
+        ToolGate::Allow
+    ));
+    let question = only(&asked);
+    assert!(
+        question.2.len() <= 21,
+        "{} findings on the question",
+        question.2.len()
+    );
+    assert!(!question.2.is_empty());
+    assert!(question
+        .2
+        .iter()
+        .all(|risk| risk.rule == "generic_secret" || risk.rule == "more"));
+    assert_eq!(classifier.load(Ordering::SeqCst), 0);
 }

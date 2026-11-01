@@ -17,6 +17,7 @@ model             = { path = "../model" }
 capabilities-core = { path = "../capabilities-core" }
 async-trait       = { workspace = true }
 milo-local-guards = { workspace = true }
+regex             = { workspace = true }
 serde_json        = { workspace = true }
 tracing           = { workspace = true }
 

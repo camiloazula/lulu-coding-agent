@@ -54,8 +54,9 @@
 //! Only a credential asks ([`asks_in_text`]): a key, a token, a password, a
 //! private key. Personal data in the text (an email, a phone number, a card or
 //! id number, a public address) is what ordinary source holds and does not. A
-//! `.env` or `.env.*` file inside the workspace is where a project keeps its
-//! credentials, so its text is not read at all. A `read` is not judged for what
+//! `.env` file (or one of its environments, `.env.local`: `ENV_SEGMENTS`) inside
+//! the workspace is where a project keeps its credentials, so its text is not
+//! read at all. A `read` is not judged for what
 //! the file holds: a key already in a file is not the agent's doing.
 //!
 //! The URL guard reads the address a `web_fetch` or `browser_navigate` call
@@ -122,7 +123,10 @@ impl Judged {
         match self {
             Self::Shell { findings, .. } => risks(findings),
             Self::Url(findings) => risks(findings),
-            Self::File { file, secrets } => risks(file).into_iter().chain(risks(secrets)).collect(),
+            Self::File { file, secrets } => risks(file)
+                .into_iter()
+                .chain(bounded(risks(secrets)))
+                .collect(),
         }
     }
 }
@@ -298,6 +302,32 @@ fn bypass_denial<R: Copy>(findings: &[Finding<R>], denies: fn(R) -> bool) -> Opt
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 
+/// The most secret findings a question lists. A text can hold thousands (a
+/// megabyte of `password="`); the user needs to see what kind and a few
+/// examples, not a page of them.
+const MAX_SECRET_FINDINGS: usize = 20;
+
+/// `findings` without a repeat (the same rule and masked target say the same
+/// thing twice) and at most [`MAX_SECRET_FINDINGS`] of them, with a last
+/// finding, rule `more`, that says how many were left out.
+fn bounded(findings: Vec<RiskFinding>) -> Vec<RiskFinding> {
+    let mut seen = std::collections::HashSet::new();
+    let mut distinct: Vec<RiskFinding> = findings
+        .into_iter()
+        .filter(|finding| seen.insert((finding.rule.clone(), finding.target.clone())))
+        .collect();
+    if distinct.len() > MAX_SECRET_FINDINGS {
+        let left_out = distinct.len() - MAX_SECRET_FINDINGS;
+        distinct.truncate(MAX_SECRET_FINDINGS);
+        distinct.push(RiskFinding {
+            rule: "more".to_string(),
+            reason: format!("and {left_out} more findings like these"),
+            target: None,
+        });
+    }
+    distinct
+}
+
 /// The findings as the question shows them.
 fn risks<R: RuleName>(findings: &[Finding<R>]) -> Vec<RiskFinding> {
     findings
@@ -433,7 +463,7 @@ fn judge_file(
 }
 
 /// Whether the file a `write` or `edit` names is one that holds credentials by
-/// design: a `.env` or `.env.*` file inside the workspace, where a project
+/// design: a `.env` file or one of its environments inside the workspace, where a project
 /// keeps them, so a key in its text is no finding (lulu#623). It is judged by
 /// the name as written and, when the disk resolves the path to another place,
 /// by that name and place too: a link called `.env` that leads to `src/main.rs`
@@ -458,13 +488,41 @@ fn is_credentials_file(path: Option<&str>, resolved: Option<&str>, paths: &Paths
     counts(path) && resolved.is_none_or(counts)
 }
 
-/// `.env` or `.env.<anything>` (`.env.local`, `.env.production`), by the last
-/// part of the path. `.envrc` is not one: a tool runs it.
+/// The segments a `.env` file name may carry after the dot: the environments a
+/// project keeps its own credentials in. A whitelist, not `.env.*`:
+/// `.env.example`, `.env.sample`, `.env.template` and `.env.dist` are committed
+/// (they hold no key, and one that does is worth a question), and `.env.js` or
+/// `.env.ts` is source.
+const ENV_SEGMENTS: [&str; 10] = [
+    "local",
+    "development",
+    "dev",
+    "production",
+    "prod",
+    "staging",
+    "stage",
+    "test",
+    "testing",
+    "ci",
+];
+
+/// `.env`, optionally followed by segments of [`ENV_SEGMENTS`]
+/// (`.env.local`, `.env.production.local`), by the last part of the path.
+/// `.envrc` is not one: a tool runs it.
 fn is_env_file(path: &str) -> bool {
-    Path::new(path)
+    let Some(name) = Path::new(path)
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|name| name == ".env" || name.starts_with(".env."))
+    else {
+        return false;
+    };
+    let Some(rest) = name.strip_prefix(".env") else {
+        return false;
+    };
+    rest.is_empty()
+        || rest
+            .strip_prefix('.')
+            .is_some_and(|segments| segments.split('.').all(|part| ENV_SEGMENTS.contains(&part)))
 }
 
 /// What the secrets guard finds in the string argument `arg` of a `write` or
@@ -889,8 +947,10 @@ mod tests {
         assert_eq!(risks[1].target.as_deref(), Some("AKIA… (20 chars)"));
     }
 
-    /// A name is a `.env` file by its last part: `.env` and `.env.<x>`, not a
-    /// file that only holds the letters, and not `.envrc`, which a tool runs.
+    /// A name is a `.env` file by its last part: `.env` and `.env` with the
+    /// environments of a project (`.env.local`, `.env.production.local`), not a
+    /// committed template (`.env.example`), source (`.env.js`), a file that only
+    /// holds the letters, and not `.envrc`, which a tool runs.
     #[test]
     fn which_names_are_env_files() {
         for yes in [
@@ -900,6 +960,16 @@ mod tests {
             "app/.env",
             "/w/a/.env.test",
             "a/.env/",
+            ".env.development",
+            ".env.dev",
+            ".env.prod",
+            ".env.staging",
+            ".env.stage",
+            ".env.testing",
+            ".env.ci",
+            ".env.production.local",
+            ".env.local.local",
+            "app/.env.development.local",
         ] {
             assert!(is_env_file(yes), "{yes}");
         }
@@ -911,12 +981,67 @@ mod tests {
             "a.env",
             "src/env.rs",
             "app/.env/x",
+            ".env.example",
+            ".env.sample",
+            ".env.template",
+            ".env.dist",
+            ".env.js",
+            ".env.ts",
+            ".env.",
+            ".env..local",
+            ".env.local.",
+            ".env.local.bak",
+            ".env.Local",
+            ".env.example.local",
+            ".env.production.example",
             "",
             ".",
             "..",
         ] {
             assert!(!is_env_file(no), "{no}");
         }
+    }
+
+    fn found(rule: &str, target: Option<&str>) -> RiskFinding {
+        RiskFinding {
+            rule: rule.to_string(),
+            reason: "holds a password".to_string(),
+            target: target.map(str::to_string),
+        }
+    }
+
+    /// The same finding twice is one, and a list of more than twenty is cut with
+    /// a last finding that counts what was left out.
+    #[test]
+    fn the_secret_findings_of_a_question_are_distinct_and_bounded() {
+        let same = vec![found("generic_secret", Some("… (8 chars)")); 5];
+        assert_eq!(bounded(same).len(), 1);
+        // The same rule with another target, or no target, is another finding.
+        let kinds = vec![
+            found("generic_secret", Some("… (8 chars)")),
+            found("generic_secret", Some("… (9 chars)")),
+            found("api_key", Some("… (8 chars)")),
+            found("generic_secret", None),
+        ];
+        assert_eq!(bounded(kinds).len(), 4);
+
+        let many: Vec<RiskFinding> = (0..1000)
+            .map(|length| found("generic_secret", Some(&format!("… ({length} chars)"))))
+            .collect();
+        let shown = bounded(many);
+        assert_eq!(shown.len(), MAX_SECRET_FINDINGS + 1);
+        let last = shown.last().expect("a last finding");
+        assert_eq!(last.rule, "more");
+        assert_eq!(last.reason, "and 980 more findings like these");
+        assert!(shown[..MAX_SECRET_FINDINGS]
+            .iter()
+            .all(|risk| risk.rule == "generic_secret"));
+        // Exactly at the cap: no summary.
+        let exact: Vec<RiskFinding> = (0..MAX_SECRET_FINDINGS)
+            .map(|length| found("generic_secret", Some(&format!("… ({length} chars)"))))
+            .collect();
+        assert_eq!(bounded(exact).len(), MAX_SECRET_FINDINGS);
+        assert!(bounded(Vec::new()).is_empty());
     }
 
     /// Bypass denies exactly four shell rules, with a reason for each
