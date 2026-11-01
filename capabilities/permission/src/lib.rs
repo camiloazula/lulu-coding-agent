@@ -873,7 +873,13 @@ mod tests {
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
         let (ctx, _workspace) = guarded(provider, Mode::Default);
 
-        for line in ["ls -la", "git status", "rg TODO src", "cat src/main.rs"] {
+        for line in [
+            "ls -la",
+            "git status",
+            "rg TODO src",
+            "cat src/main.rs",
+            "cat .lulu/config.yaml",
+        ] {
             assert!(matches!(gate_bash(&ctx, line).await, ToolGate::Allow));
             assert!(
                 matches!(gate_run_shell(&ctx, line).await, ToolGate::Allow),

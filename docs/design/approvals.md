@@ -231,6 +231,24 @@ in `policy`, exhaustive over the file guard's `Rule`
   the pin; its arm in `denies_in_bypass` is where that bump says what Bypass
   does with it.
 
+### lulu's own files
+
+The gate runs on `~/.lulu/config.yaml` (the permission mode, the providers) and
+on a project's `.lulu/config.yaml`, so an agent that edits them chooses its own
+mode. `policy::paths`, the one place the guards' `Paths` are built, names them
+to every guard as protected, with the words `lulu's settings`: the Lulu home
+(`~/.lulu`, or what `--home` and `LULU_HOME` chose, read from the place
+`config` reads it, `StorageDirs::lulu_home`) and the `.lulu` folder of each
+workspace folder, each spelled as given and as the disk names it, like the
+workspace. The words on the question come from here: the shell guard reports a
+`Delete`, `Overwrite` or `Permissions` of them (`deletes lulu's settings`), the
+file guard `write_protected` (`writes to lulu's settings`). No new rule and no
+new table row: Default and Auto ask, and Bypass runs it, as it runs any risky
+write (epic #618, decision 5). Reading them is quiet: a path the caller
+protects inside the workspace counts as a workspace read. The guard's own pin
+in `Cargo.toml` is not protected: an agent that bumps it is doing an ordinary
+in-workspace edit, which a pull request reviews.
+
 ### Fetches
 
 `web_fetch` is a read-only tool and `browser_navigate` is not, but neither
