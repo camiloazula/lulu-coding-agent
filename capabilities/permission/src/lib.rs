@@ -229,7 +229,7 @@ impl PermissionCapability {
     /// (`Decision::ApproveWith`): `args` are the edited ones. The edit is
     /// judged by the same guards, in the same mode, as a call the model made,
     /// and a finding in it asks again, with that finding on the question, or
-    /// in `Bypass` is denied for the five rules `Bypass` denies. An edit with
+    /// in `Bypass` is denied for the seven rules `Bypass` denies. An edit with
     /// no finding runs: the caller chose it, and a guard has nothing to say.
     ///
     /// This cannot loop: an allow once from the ask runs the call, and the
@@ -1074,12 +1074,12 @@ mod tests {
         ));
     }
 
-    /// `Bypass` never asks. It denies the five rules where being wrong once
-    /// costs a disk, a home directory, a running system or a key sent off the
-    /// machine, with the reason the model reads, and runs every other risky
-    /// line.
+    /// `Bypass` never asks. It denies the seven rules where being wrong once
+    /// costs a disk, a home directory, a running system, a key sent off the
+    /// machine, a database's data or a deployed resource, with the reason the
+    /// model reads, and runs every other risky line.
     #[tokio::test]
-    async fn bypass_denies_five_rules_and_runs_the_rest() {
+    async fn bypass_denies_seven_rules_and_runs_the_rest() {
         let (provider, asked) = Recording::new(ApprovalDecision::Deny("asked".into()));
         let (ctx, _workspace) = guarded(provider, Mode::Bypass);
 
@@ -1093,6 +1093,13 @@ mod tests {
             panic!("Bypass sends a key off the machine");
         };
         assert!(!reason.is_empty(), "the model reads why");
+
+        for command in [r#"psql -c "DROP TABLE users""#, "terraform destroy"] {
+            let ToolGate::Deny(reason) = gate_bash(&ctx, command).await else {
+                panic!("Bypass runs {command}");
+            };
+            assert!(!reason.is_empty(), "{command}: the model reads why");
+        }
 
         for command in [
             "sudo apt install x",
@@ -1113,7 +1120,7 @@ mod tests {
     }
 
     /// A call with no command to read is risky: it asks, and `Bypass`, which
-    /// denies only five rules, lets the tool fail on its own.
+    /// denies only seven rules, lets the tool fail on its own.
     #[tokio::test]
     async fn a_call_with_no_command_is_risky() {
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);

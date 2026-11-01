@@ -72,10 +72,11 @@
 //! | `Auto` | as any call of the tool | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | as any call of the tool | runs ([`denies_url_in_bypass`] denies nothing) |
 //!
-//! `Bypass` promises never to interrupt, not to accept anything: the five
+//! `Bypass` promises never to interrupt, not to accept anything: the seven
 //! shell rules that deny there are the ones where a weak local model being
-//! wrong once costs a disk, a home directory, a running system or a key sent
-//! off the machine, which cannot be taken back. A tool no
+//! wrong once costs a disk, a home directory, a running system, a key sent
+//! off the machine, a database's data or a deployed resource, none of which
+//! can be taken back. A tool no
 //! guard reads is decided as it always was (in `Auto`, by the classifier).
 
 use capabilities_core::guard_paths::{self, judge_address};
@@ -204,7 +205,9 @@ const fn denies_in_bypass(rule: Rule) -> bool {
         | Rule::StopSystem
         | Rule::Delete
         | Rule::SystemSettings
-        | Rule::SendSecret => true,
+        | Rule::SendSecret
+        | Rule::DropData
+        | Rule::DestroyResources => true,
         Rule::Elevated
         | Rule::RunDownloaded
         | Rule::GitDiscard
@@ -1044,10 +1047,10 @@ mod tests {
         assert!(!last.reason.contains("like these"));
     }
 
-    /// Bypass denies exactly five shell rules, with a reason for each
+    /// Bypass denies exactly seven shell rules, with a reason for each
     /// finding, and no URL rule.
     #[test]
-    fn bypass_denies_five_rules_and_names_each_finding() {
+    fn bypass_denies_seven_rules_and_names_each_finding() {
         let denied: Vec<Rule> = Rule::ALL
             .into_iter()
             .filter(|rule| denies_in_bypass(*rule))
@@ -1059,7 +1062,9 @@ mod tests {
                 Rule::WipeDisk,
                 Rule::SystemSettings,
                 Rule::StopSystem,
-                Rule::SendSecret
+                Rule::SendSecret,
+                Rule::DropData,
+                Rule::DestroyResources
             ]
         );
         assert!(
