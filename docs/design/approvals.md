@@ -81,9 +81,12 @@ run waits.
   `**` is read both ways a shell can: as `*`, one level and through a link
   (bash and `sh` without `globstar`), and as every folder at any depth below,
   never through a link (`globstar`, zsh). A folder a pattern expands in that
-  is not there picks nothing, and is judged like a missing path. Every entry
-  looked at is counted once, and a line may look at 20,000 entries in all, its
-  patterns together; past that it asks. A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
+  is not there picks nothing, and is judged like a missing path. A pattern of
+  more than 64 parts asks. The budget counts looks: each entry a listing
+  returns is one, a line may make 20,000 of them in all, its patterns
+  together, and past that it asks. A `**` reads a folder more than once (as
+  `*`, as the levels below, and for the rest of the pattern), so `cat
+  big/**/*.txt` asks at about half as many files. A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
   src`, `git status`) is checked at its root alone. A walk that opens what it
   finds through links (`grep -R TODO src`, `rg -L`, `find -L`, `find -exec
   cat`, `ls src | xargs cat`) asks in Default: only walking the folder would

@@ -23,6 +23,11 @@ use super::canonical;
 /// them together, before the line counts as one that cannot be confirmed.
 const MAX_ENTRIES: usize = 20_000;
 
+/// How many parts (`a/*/b` is three) a pattern may have. Walking a pattern
+/// recurses once for each, so a longer one is a line that cannot be confirmed
+/// rather than a stack that is not there.
+const MAX_PARTS: usize = 64;
+
 /// Whether every place `command` reads is inside the workspace, on the disk.
 /// Only a line the guard calls `ReadsOnly(Reach::Workspace)` is asked about:
 /// the guard having no list for it is a line that cannot be confirmed.
@@ -166,16 +171,22 @@ enum Segment {
 
 /// The parts of the rest of a pattern. `None` when the pattern is not one this
 /// module can follow (`***` follows links; a brace or an extended pattern may
-/// hold a separator).
+/// hold a separator; one over [`MAX_PARTS`] parts is too deep to walk).
 fn segments_of(rest: &str) -> Option<Vec<Segment>> {
     if rest.contains(['{', '(', ')']) {
         return None;
     }
     let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
-    rest.split(separators)
+    let parts: Vec<&str> = rest
+        .split(separators)
         .filter(|part| !part.is_empty())
-        .map(segment_of)
-        .collect()
+        .take(MAX_PARTS + 1)
+        .collect();
+    // Each part is a level of recursion below, so their number is bounded.
+    if parts.len() > MAX_PARTS {
+        return None;
+    }
+    parts.into_iter().map(segment_of).collect()
 }
 
 fn segment_of(part: &str) -> Option<Segment> {

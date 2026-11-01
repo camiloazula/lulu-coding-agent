@@ -699,6 +699,34 @@ fn the_disk_is_only_looked_at_in_default() {
     assert_eq!(effect_in(Mode::Bypass), Effect::ReadsOnly(Reach::Workspace));
 }
 
+/// A pattern with thousands of parts must not recurse its way off the stack
+/// (it once ended the whole process): it is a line that cannot be confirmed.
+/// The lines are built here, with no shell, and run on a thread with a small
+/// stack so a regression shows.
+#[test]
+fn a_pattern_with_too_many_parts_asks_without_overflowing() {
+    let workspace = plain_workspace();
+    fs::create_dir(workspace.path().join("empty")).expect("a folder");
+    let root = workspace.path().to_path_buf();
+    let deep_stars = format!("cat empty/{}x", "**/".repeat(6000));
+    let dots = format!("cat *{}/x", "/.".repeat(20_000));
+    let just_under = format!("cat src/{}x.rs", "*/".repeat(MAX_PARTS - 2));
+    assert_eq!(
+        segments_of(&"*/".repeat(MAX_PARTS)).map(|s| s.len()),
+        Some(MAX_PARTS)
+    );
+    assert_eq!(segments_of(&"*/".repeat(MAX_PARTS + 1)), None);
+    let stances = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            [deep_stars, dots, just_under].map(|line| stance_in(Mode::Default, &root, &line, None))
+        })
+        .expect("a thread")
+        .join()
+        .expect("no overflow");
+    assert_eq!(stances, [Stance::Ask, Stance::Ask, Stance::Run]);
+}
+
 /// The disk answer for a path: links followed, the rest put back, and a link
 /// that leads nowhere is not an answer.
 #[test]
