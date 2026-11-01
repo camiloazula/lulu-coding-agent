@@ -538,7 +538,7 @@ async fn an_edit_that_keeps_its_finding_asks_once_per_pass() {
     );
 }
 
-/// `Bypass` denies an edit of the five rules it denies, with no question, and
+/// `Bypass` denies an edit of the seven rules it denies, with no question, and
 /// runs any other finding; the reason is the guard's.
 #[tokio::test]
 async fn bypass_treats_an_edit_like_a_call_the_model_made() {
