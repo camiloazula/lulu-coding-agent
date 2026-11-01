@@ -220,18 +220,39 @@ fn a_dot_pattern_can_pick_the_parent() {
 }
 
 /// A path that goes through a link and then `..` is the place above where the
-/// link leads, and the guard gives it folded by its spelling (`link/..` is the
-/// workspace). Waiting for the guard to say where a `..` came after: milo's
-/// `effect_paths` has to keep it (camiloazula/milo-local-guards#66, and
-/// docs/design/approvals.md).
+/// link leads, not the workspace its spelling names: the guard keeps the `..`
+/// where the line wrote it, and the disk check goes up from the link's target.
 #[test]
-#[ignore = "the guard folds `link/..` by spelling: camiloazula/milo-local-guards#66"]
 fn a_dotdot_after_a_link_asks() {
     let workspace = plain_workspace();
     link_out(workspace.path(), "link");
     asks(
         workspace.path(),
-        &["cat link/../etc/hosts", "cat link/../../etc/hosts"],
+        &[
+            "cat link/../etc/hosts",
+            "cat link/../../etc/hosts",
+            "cat link/../docs/hosts",
+            "cat ./link/./../etc/hosts",
+            "cat src/../link/../etc/hosts",
+        ],
+    );
+}
+
+/// A `..` with no link before it, or after a link that stays in the workspace,
+/// stays in the workspace.
+#[test]
+fn a_dotdot_that_stays_inside_runs() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    symlink(root.join("src/sub"), root.join("inner")).expect("a link");
+    runs(
+        root,
+        &[
+            "cat src/../a.rs",
+            "cat src/sub/../../b.md",
+            "cat src/missing/../main.rs",
+            "cat inner/../main.rs",
+        ],
     );
 }
 
