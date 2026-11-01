@@ -72,16 +72,24 @@ run waits.
   yet is judged by its nearest folder that does; a link that leads nowhere, a
   folder that cannot be listed and any other error from the disk is a line
   that cannot be confirmed, and asks. A pattern (`cat *`, `cat src/*/x.rs`) is
-  expanded on the disk as the shell would, and so is every link among the
-  entries it could pick: a link that leaves the workspace asks, even when the
-  shell would not have matched its name, and a plain workspace with no such
-  link runs `cat *.rs` as before. A pattern over more than 20,000 entries asks.
-  A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
+  expanded on the disk, and every entry it could pick is checked, links
+  included. That is a superset of what the shell matches: a name is matched
+  letter by letter in any case, a `?` or a class picks any entry, a name that
+  is not text may match anything, and a leading dot is matched too. So a link
+  that leaves the workspace can ask although the shell would not have matched
+  its name, and a plain workspace with no such link runs `cat *.rs` as before.
+  `**` is read both ways a shell can: as `*`, one level and through a link
+  (bash and `sh` without `globstar`), and as every folder at any depth below,
+  never through a link (`globstar`, zsh). A folder a pattern expands in that
+  is not there picks nothing, and is judged like a missing path. Every entry
+  looked at is counted once, and a line may look at 20,000 entries in all, its
+  patterns together; past that it asks. A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
   src`, `git status`) is checked at its root alone. A walk that opens what it
   finds through links (`grep -R TODO src`, `rg -L`, `find -L`, `find -exec
   cat`, `ls src | xargs cat`) asks in Default: only walking the folder would
   show a link below it, and that was judged not worth the walk. Auto and
-  Bypass do not read the effect, so none of this is theirs.
+  Bypass do not read the effect, so none of this is theirs, and the disk is
+  only looked at in Default.
 
   **A line that reads a key** (`cat ~/.ssh/id_ed25519`,
   `head -c 100 ~/.aws/credentials`, `base64 < ~/.ssh/id_rsa`) has the
@@ -109,8 +117,10 @@ run waits.
   **Known limit: a `..` after a link.** The guard folds `..` by spelling and
   gives the disk check the folded path, so `cat link/../etc/hosts` with `link
   -> /etc` is read as the workspace's own `etc/hosts` and runs in Default,
-  though the shell reads `/etc/hosts`. The fix is in the guard: its list of
-  paths has to keep the `..` (a test row for it is ignored until then).
+  though the shell reads `/etc/hosts`. The same goes for a key: with `link ->
+  ~/.ssh`, `cat link/../.ssh/id_rsa` is read as the workspace's own
+  `.ssh/id_rsa`. The limit is open: the fix is in the guard, whose list of paths has to keep the `..`
+  (camiloazula/milo-local-guards#66). A test row for it is ignored until then.
 
   The Bypass denial is an ordinary gate outcome, so the tool result is
   `denied: <reason> (<target>)` for each such finding (joined by `; `), the

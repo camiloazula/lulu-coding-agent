@@ -12,14 +12,15 @@
 use capabilities_core::workspace_fs::normalize_absolute;
 use milo_local_guards::shell::{effect_paths, How, ReadPath, Shell};
 use milo_local_guards::Paths;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::canonical;
 
-/// How many directory entries one line's patterns may look at before the line
-/// counts as one that cannot be confirmed.
+/// How many directory entries the patterns of one line may look at, all of
+/// them together, before the line counts as one that cannot be confirmed.
 const MAX_ENTRIES: usize = 20_000;
 
 /// Whether every place `command` reads is inside the workspace, on the disk.
@@ -147,17 +148,19 @@ fn is_absent(error: &std::io::Error) -> bool {
 }
 
 /// One part of a pattern, below its fixed folder.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Segment {
     /// A name: no wildcard.
     Name(String),
-    /// `*` and `?` among plain characters, lower case: it picks the entries
-    /// whose names it matches, a leading dot too.
+    /// `*` among plain characters: it picks the entries whose names it
+    /// matches, a leading dot too, and a character matches with any case.
     Wild(Vec<char>),
-    /// Anything else (a class, an escape, a quote): any entry may match. It
-    /// says whether the part may start with a dot, and so pick `.` and `..`.
+    /// Anything else (`?`, a class, an escape, a quote): any entry may match.
+    /// It says whether the part may start with a dot, and so pick `.` and
+    /// `..`.
     Any { dots: bool },
-    /// `**`: every entry at any depth below.
+    /// `**`: read as `*` (a shell with no `globstar` does, and crosses a link
+    /// as `*` does) and as every entry at any depth below, through no link.
     Deep,
 }
 
@@ -184,13 +187,15 @@ fn segment_of(part: &str) -> Option<Segment> {
         };
     }
     let plain = |c: char| c.is_alphanumeric() || "._-+,@%=:^ ".contains(c);
-    if !part.chars().all(|c| plain(c) || c == '*' || c == '?') {
+    // A `?` matches a character in one locale and a byte in another, so a
+    // part with one is not matched by length: any entry may match.
+    if !part.chars().all(|c| plain(c) || c == '*') {
         return Some(Segment::Any {
             dots: may_start_with_dot(part, plain),
         });
     }
-    if part.contains(['*', '?']) {
-        Some(Segment::Wild(part.to_lowercase().chars().collect()))
+    if part.contains('*') {
+        Some(Segment::Wild(part.chars().collect()))
     } else {
         Some(Segment::Name(part.to_string()))
     }
@@ -229,8 +234,20 @@ fn may_start_with_dot(part: &str, plain: impl Fn(char) -> bool) -> bool {
         .any(|w| w[1] == '-' && w[0] <= '.' && '.' <= w[2])
 }
 
-/// Whether `name` matches `pattern` (`*` any run, `?` any one character).
-fn wild_matches(pattern: &[char], name: &[char]) -> bool {
+/// Whether two characters are the same letter in any case: a superset of the
+/// shell's own comparison, which is by case on most systems.
+fn same_letter(a: char, b: char) -> bool {
+    a == b || a.to_lowercase().eq(b.to_lowercase()) || a.to_uppercase().eq(b.to_uppercase())
+}
+
+/// Whether `name` may match `pattern` (`*` any run of characters, the others
+/// themselves). A name that is not text is one this cannot read, and may match
+/// anything.
+fn wild_matches(pattern: &[char], name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return true;
+    };
+    let name: Vec<char> = name.chars().collect();
     let (mut p, mut n) = (0, 0);
     let mut resume: Option<(usize, usize)> = None;
     while n < name.len() {
@@ -239,7 +256,7 @@ fn wild_matches(pattern: &[char], name: &[char]) -> bool {
                 resume = Some((p, n));
                 p += 1;
             }
-            Some(c) if *c == '?' || *c == name[n] => {
+            Some(c) if same_letter(*c, name[n]) => {
                 p += 1;
                 n += 1;
             }
@@ -256,6 +273,12 @@ fn wild_matches(pattern: &[char], name: &[char]) -> bool {
     pattern[p..].iter().all(|c| *c == '*')
 }
 
+/// Counts one more entry looked at; `false` when there is no room for it.
+fn spend(looked_at: &mut usize) -> bool {
+    *looked_at += 1;
+    *looked_at <= MAX_ENTRIES
+}
+
 /// Whether every entry the pattern `segments` can pick below `folder` (as the
 /// disk names it, and inside) is inside. It looks at every entry a part could
 /// pick, a name that starts with a dot too, so it may ask about a link that the
@@ -269,29 +292,12 @@ fn expands_inside(
     let Some((head, rest)) = segments.split_first() else {
         return true;
     };
-    let last = rest.is_empty();
     match head {
-        Segment::Name(name) => entry_inside(folder, name, last, rest, inside, looked_at),
-        Segment::Deep => {
-            // No level, then each entry and the levels below each folder.
-            if !expands_inside(folder, rest, inside, looked_at) {
-                return false;
-            }
-            let Some(names) = names_in(folder, looked_at) else {
-                return false;
-            };
-            names.iter().all(|name| {
-                match checked_entry(folder, name, inside) {
-                    // A folder is entered by its own name, never through a
-                    // link (`**` does not cross one).
-                    Some(Entry::Folder(path)) if !is_link(&folder.join(name)) => {
-                        expands_inside(&path, segments, inside, looked_at)
-                    }
-                    Some(_) => true,
-                    None => false,
-                }
-            })
+        Segment::Name(name) => {
+            spend(looked_at)
+                && entry_inside(folder, OsStr::new(name), false, rest, inside, looked_at)
         }
+        Segment::Deep => deep_inside(folder, segments, inside, looked_at),
         Segment::Wild(_) | Segment::Any { .. } => {
             let Some(names) = names_in(folder, looked_at) else {
                 return false;
@@ -301,25 +307,48 @@ fn expands_inside(
                 Segment::Any { dots } => *dots,
                 _ => false,
             };
-            let picked: Vec<String> = names
-                .into_iter()
+            names
+                .iter()
                 .filter(|name| match head {
-                    Segment::Wild(pattern) => {
-                        wild_matches(pattern, &name.to_lowercase().chars().collect::<Vec<_>>())
-                    }
+                    Segment::Wild(pattern) => wild_matches(pattern, name),
                     _ => true,
                 })
-                .chain(
-                    dots.then(|| [".", ".."].map(str::to_string))
-                        .into_iter()
-                        .flatten(),
-                )
-                .collect();
-            picked
-                .iter()
-                .all(|name| entry_inside(folder, name, last, rest, inside, looked_at))
+                .all(|name| entry_inside(folder, name, true, rest, inside, looked_at))
+                && (!dots
+                    || [".", ".."].iter().all(|name| {
+                        entry_inside(folder, OsStr::new(name), false, rest, inside, looked_at)
+                    }))
         }
     }
+}
+
+/// `**` below `folder`, the first of `segments`: no level, then every entry
+/// read as `*` reads it (through a link too, as a shell with no `globstar`
+/// does), and the same `**` in every folder below, never through a link.
+fn deep_inside(
+    folder: &Path,
+    segments: &[Segment],
+    inside: &Inside,
+    looked_at: &mut usize,
+) -> bool {
+    let rest = segments.get(1..).unwrap_or_default();
+    if !expands_inside(folder, rest, inside, looked_at) {
+        return false;
+    }
+    let Some(names) = names_in(folder, looked_at) else {
+        return false;
+    };
+    names.iter().all(|name| {
+        if !entry_inside(folder, name, true, rest, inside, looked_at) {
+            return false;
+        }
+        match checked_entry(folder, name, inside, true) {
+            Some(Entry::Folder(path)) if !is_link(&folder.join(name)) => {
+                deep_inside(&path, segments, inside, looked_at)
+            }
+            _ => true,
+        }
+    })
 }
 
 /// What an entry is, once it is known to be inside.
@@ -329,21 +358,18 @@ enum Entry {
 }
 
 /// Checks the entry `name` of `folder`, and goes on into it when it is a
-/// folder and the pattern goes on.
+/// folder and the pattern goes on. `listed` says the name came from the
+/// folder's own listing, so it must be there.
 fn entry_inside(
     folder: &Path,
-    name: &str,
-    last: bool,
+    name: &OsStr,
+    listed: bool,
     rest: &[Segment],
     inside: &Inside,
     looked_at: &mut usize,
 ) -> bool {
-    *looked_at += 1;
-    if *looked_at > MAX_ENTRIES {
-        return false;
-    }
-    match checked_entry(folder, name, inside) {
-        Some(Entry::Folder(path)) => last || expands_inside(&path, rest, inside, looked_at),
+    match checked_entry(folder, name, inside, listed) {
+        Some(Entry::Folder(path)) => expands_inside(&path, rest, inside, looked_at),
         Some(Entry::Other) => true,
         None => false,
     }
@@ -351,15 +377,16 @@ fn entry_inside(
 
 /// The entry `name` of `folder` when it is inside: itself when it is not a
 /// link, the place the link leads to when it is. `None` when it is outside or
-/// cannot be confirmed. A name that is not there is no read.
-fn checked_entry(folder: &Path, name: &str, inside: &Inside) -> Option<Entry> {
+/// cannot be confirmed. A name a pattern spells that is not there is no read;
+/// one just listed that is not there cannot be confirmed (`listed`).
+fn checked_entry(folder: &Path, name: &OsStr, inside: &Inside, listed: bool) -> Option<Entry> {
     let path = folder.join(name);
     let kind = match fs::symlink_metadata(&path) {
         Ok(meta) => meta.file_type(),
-        Err(error) if is_absent(&error) => return Some(Entry::Other),
+        Err(error) if is_absent(&error) && !listed => return Some(Entry::Other),
         Err(_) => return None,
     };
-    if kind.is_symlink() || name == "." || name == ".." {
+    if kind.is_symlink() || name == OsStr::new(".") || name == OsStr::new("..") {
         // Where it leads, as a link or as a parent.
         let leads = fs::canonicalize(&path).ok()?;
         if !inside.holds(&leads) {
@@ -383,16 +410,21 @@ fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-/// The names of the entries of `folder`, counted. `None` when the folder
+/// The names of the entries of `folder`, each counted once. A folder that is
+/// not there has none (a pattern in it picks nothing). `None` when the folder
 /// cannot be listed or holds more than there is room to look at.
-fn names_in(folder: &Path, looked_at: &mut usize) -> Option<Vec<String>> {
+fn names_in(folder: &Path, looked_at: &mut usize) -> Option<Vec<OsString>> {
+    let listing = match fs::read_dir(folder) {
+        Ok(listing) => listing,
+        Err(error) if is_absent(&error) => return Some(Vec::new()),
+        Err(_) => return None,
+    };
     let mut names = Vec::new();
-    for entry in fs::read_dir(folder).ok()? {
-        *looked_at += 1;
-        if *looked_at > MAX_ENTRIES {
+    for entry in listing {
+        if !spend(looked_at) {
             return None;
         }
-        names.push(entry.ok()?.file_name().to_string_lossy().into_owned());
+        names.push(entry.ok()?.file_name());
     }
     Some(names)
 }

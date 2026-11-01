@@ -231,7 +231,14 @@ fn risks<R: RuleName>(findings: &[Finding<R>]) -> Vec<RiskFinding> {
 /// guard reads the call, or the URL guard found nothing in a fetch; else
 /// every finding. A shell call with no command to read is risky, never safe,
 /// and so is a fetch with no URL to read.
-pub(crate) fn judge(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> Option<Judged> {
+/// `mode` is the session's: only `Default` reads a line's effect, so only there
+/// is the disk looked at for a read the guard calls inside the workspace.
+pub(crate) fn judge(
+    ctx: &CapabilityContext,
+    mode: Mode,
+    tool_name: &str,
+    args: &Value,
+) -> Option<Judged> {
     if fetches_url(tool_name) {
         return judge_url(ctx, args);
     }
@@ -266,8 +273,10 @@ pub(crate) fn judge(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> O
     // The guard places each read by its spelling, so a read it calls inside
     // the workspace is looked at on the disk (lulu#631): a link that leads
     // out, or anything that cannot be confirmed, is a read beyond it. Only a
-    // line that would run unasked is looked at; the others ask anyway.
-    if findings.is_empty()
+    // line that would run unasked is looked at: Default is the one mode that
+    // reads the effect, and the others ask anyway.
+    if mode == Mode::Default
+        && findings.is_empty()
         && effect == Effect::ReadsOnly(Reach::Workspace)
         && !reach::stays_inside(command, shell, &paths, StorageDirs::lulu_home().root())
     {
@@ -502,7 +511,7 @@ mod tests {
             let started = capabilities_core::shell_cwd(&ctx, workspace.path());
             *started.lock().expect("the shell folder") = cwd.to_path_buf();
         }
-        let judged = judge(&ctx, "bash", &serde_json::json!({ "command": line }));
+        let judged = judge(&ctx, mode, "bash", &serde_json::json!({ "command": line }));
         stance(mode, judged.as_ref())
     }
 
@@ -565,6 +574,7 @@ mod tests {
         ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
         let judged = judge(
             &ctx,
+            Mode::Default,
             "bash",
             &serde_json::json!({ "command": "cat ~/.ssh/id_rsa" }),
         )

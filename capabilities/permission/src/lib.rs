@@ -174,13 +174,13 @@ impl Capability for PermissionCapability {
         // shortcut included: a fetch of a local or metadata address is a
         // read-only call too, and asks (`policy`). A risky shell line is
         // never cleared by the classifier and in `Bypass` may be denied.
-        let judged = policy::judge(ctx, tool_name, args);
+        let mode = self.mode(ctx);
+        let judged = policy::judge(ctx, mode, tool_name, args);
         // Read-only tools run without confirmation, in any mode, where no
         // guard has a finding.
         if read_only && judged.is_none() {
             return ToolGate::Allow;
         }
-        let mode = self.mode(ctx);
         let stance = policy::stance(mode, judged.as_ref());
         match stance {
             policy::Stance::Run => return ToolGate::Allow,

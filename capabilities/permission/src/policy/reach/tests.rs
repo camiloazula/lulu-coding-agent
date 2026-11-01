@@ -10,6 +10,7 @@ use super::*;
 use crate::policy::{judge, stance, Stance};
 use crate::Mode;
 use capabilities_core::CapabilityContext;
+use std::ffi::OsStr;
 use std::os::unix::fs::symlink;
 
 /// A workspace with a plain tree and no link.
@@ -40,7 +41,7 @@ fn stance_in(mode: Mode, workspace: &Path, line: &str, cwd: Option<&Path>) -> St
         let started = capabilities_core::shell_cwd(&ctx, workspace);
         *started.lock().expect("the shell folder") = cwd.to_path_buf();
     }
-    let judged = judge(&ctx, "bash", &serde_json::json!({ "command": line }));
+    let judged = judge(&ctx, mode, "bash", &serde_json::json!({ "command": line }));
     stance(mode, judged.as_ref())
 }
 
@@ -221,9 +222,10 @@ fn a_dot_pattern_can_pick_the_parent() {
 /// A path that goes through a link and then `..` is the place above where the
 /// link leads, and the guard gives it folded by its spelling (`link/..` is the
 /// workspace). Waiting for the guard to say where a `..` came after: milo's
-/// `effect_paths` has to keep it (see docs/design/approvals.md).
+/// `effect_paths` has to keep it (camiloazula/milo-local-guards#66, and
+/// docs/design/approvals.md).
 #[test]
-#[ignore = "the guard folds `link/..` by spelling; needs milo to keep the `..`"]
+#[ignore = "the guard folds `link/..` by spelling: camiloazula/milo-local-guards#66"]
 fn a_dotdot_after_a_link_asks() {
     let workspace = plain_workspace();
     link_out(workspace.path(), "link");
@@ -495,7 +497,10 @@ fn a_pattern_is_cut_into_parts() {
         segments_of("**/x.rs"),
         Some(vec![Deep, Name("x.rs".into())])
     );
-    assert_eq!(segments_of("A?.RS"), Some(vec![wild("a?.rs")]));
+    assert_eq!(segments_of("A*.RS"), Some(vec![wild("A*.RS")]));
+    // A `?` is a character in one locale and a byte in another.
+    assert_eq!(segments_of("A?.RS"), Some(vec![Any { dots: false }]));
+    assert_eq!(segments_of("?"), Some(vec![Any { dots: false }]));
     assert_eq!(
         segments_of("a//b"),
         Some(vec![Name("a".into()), Name("b".into())])
@@ -509,13 +514,13 @@ fn a_pattern_is_cut_into_parts() {
     }
 }
 
-/// `*` and `?`, without regard to case, and not caring about a leading dot.
+/// `*` and plain characters of any case, not caring about a leading dot, and
+/// never by length: a name is read a character at a time.
 #[test]
 fn a_wildcard_matches_names() {
     let matches = |pattern: &str, name: &str| {
         let pattern: Vec<char> = pattern.chars().collect();
-        let name: Vec<char> = name.to_lowercase().chars().collect();
-        wild_matches(&pattern, &name)
+        wild_matches(&pattern, OsStr::new(name))
     };
     for (pattern, name, want) in [
         ("*", "", true),
@@ -524,24 +529,174 @@ fn a_wildcard_matches_names() {
         ("*.rs", "a.rs", true),
         ("*.rs", "a.rs.bak", false),
         ("*.rs", "A.RS", true),
-        ("a?c", "abc", true),
-        ("a?c", "ac", false),
         ("a*b*c", "aXbYbZc", true),
         ("a*b*c", "aXbYbZ", false),
         ("**", "x", true),
         ("a*", "ba", false),
         ("*a", "ab", false),
-        ("?", "", false),
         (".*", ".git", true),
         (".*", "git", false),
-        (
-            "*a*a*a*a*b",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            false,
-        ),
+        ("*\u{130}*", "\u{130}", true),
+        ("*", "\u{130}", true),
+        ("*a*a*a*a*b", &"a".repeat(60), false),
     ] {
         assert_eq!(matches(pattern, name), want, "{pattern} against {name}");
     }
+}
+
+/// `**` is `*` in a shell with no `globstar` (bash's default, and `sh` on a
+/// Mac): one level, through a link. It asks for a link folder the recursive
+/// reading would skip.
+#[test]
+fn a_double_star_is_also_read_as_a_single_one() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    fs::create_dir(root.join("other")).expect("a folder");
+    symlink("/etc/hosts", root.join("other").join("hosts")).expect("a link");
+    symlink("../other", root.join("src").join("alias")).expect("a link");
+    asks(
+        root,
+        &[
+            "cat src/**/hosts",
+            "cat **/hosts",
+            "cat src/**/*",
+            "cat **/*",
+        ],
+    );
+    // `src/**` lists `alias`, a folder inside, and reads no file through it.
+    runs(root, &["cat src/**"]);
+    // `**` below the root reaches `other`, whose `hosts` leads out.
+    asks(root, &["cat **"]);
+    // Without that link folder the same lines run.
+    let plain = plain_workspace();
+    runs(
+        plain.path(),
+        &["cat src/**/x.rs", "cat **/x.rs", "cat src/**", "cat **"],
+    );
+}
+
+/// A name whose lower case is longer than itself (`İ` is two characters in
+/// lower case) is one character for `?`.
+#[test]
+fn a_character_that_changes_length_in_case_is_one_character() {
+    let workspace = plain_workspace();
+    symlink("/etc", workspace.path().join("\u{130}")).expect("a link");
+    asks(
+        workspace.path(),
+        &[
+            "cat ?/hosts",
+            "cat */hosts",
+            "cat \u{130}/hosts",
+            "cat *\u{130}*/hosts",
+        ],
+    );
+}
+
+/// A name that is not text is one the matcher cannot read: it may match any
+/// pattern, and the real name is the one looked at.
+#[test]
+fn a_name_that_is_not_text_may_match() {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = OsStr::from_bytes(b"a\xffb");
+    for pattern in ["*", "*.rs", "a*", "x*y"] {
+        let pattern: Vec<char> = pattern.chars().collect();
+        assert!(wild_matches(&pattern, bytes), "{pattern:?}");
+    }
+}
+
+/// Linux names a file by any bytes (a Mac's disk refuses these names).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_with_a_name_that_is_not_text_asks() {
+    use std::os::unix::ffi::OsStrExt;
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    symlink("/etc/hosts", root.join(OsStr::from_bytes(b"\xff"))).expect("a link");
+    asks(root, &["cat *", "cat *.rs", "cat ?", "cat src/../*"]);
+}
+
+/// A name that was listed and is gone cannot be confirmed; a name a pattern
+/// spells that is not there is no read.
+#[test]
+fn an_entry_that_is_gone_is_not_inside() {
+    let workspace = plain_workspace();
+    let inside = Inside(vec![resolve(workspace.path()).expect("the workspace")]);
+    let folder = resolve(workspace.path()).expect("the workspace");
+    assert!(checked_entry(&folder, OsStr::new("gone"), &inside, false).is_some());
+    assert!(checked_entry(&folder, OsStr::new("gone"), &inside, true).is_none());
+    assert!(checked_entry(&folder, OsStr::new("a.rs"), &inside, true).is_some());
+}
+
+/// A folder a pattern expands in that is not there has no match: it is judged
+/// as a missing path, by its nearest folder that is.
+#[test]
+fn a_pattern_in_a_folder_that_is_not_there_runs() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    runs(
+        root,
+        &[
+            "cat missing/*.rs",
+            "cat missing/*/x",
+            "cat src/missing/**",
+            "cat a.rs/*",
+        ],
+    );
+    link_out(root, "link");
+    asks(root, &["cat link/missing/*.rs", "cat link/*.rs"]);
+}
+
+/// Each entry looked at is counted once, and the room is the line's, for all
+/// its patterns together.
+#[test]
+fn each_entry_is_counted_once_for_the_whole_line() {
+    let workspace = plain_workspace();
+    let root = resolve(workspace.path()).expect("the workspace");
+    let inside = Inside(vec![root.clone()]);
+    let segments = segments_of("*").expect("a pattern");
+    let mut looked_at = 0;
+    assert!(expands_inside(&root, &segments, &inside, &mut looked_at));
+    // `a.rs`, `b.md`, `docs` and `src`.
+    assert_eq!(looked_at, 4);
+    assert!(expands_inside(&root, &segments, &inside, &mut looked_at));
+    assert_eq!(looked_at, 8, "a second pattern spends from the same room");
+    // Two patterns of one line: `*` here (4 entries) and `docs/*` (1).
+    let paths = Paths::new(&root, "/home/nobody", [root.clone()]);
+    let inside = Inside::new(&paths, Path::new("/nowhere/.lulu"));
+    let reads = effect_paths("cat * docs/*", Shell::Posix, &paths).expect("a list");
+    assert_eq!(reads.len(), 2);
+    let with_room = |room: usize| {
+        let mut spent = MAX_ENTRIES - room;
+        reads
+            .iter()
+            .all(|read| read_stays_inside(read, &inside, &mut spent))
+    };
+    assert!(with_room(5));
+    assert!(!with_room(4));
+}
+
+/// Only `Default` reads a line's effect, so only there is the disk looked at:
+/// the effect of the same line is `Beyond` there and what the guard said in
+/// the other modes.
+#[test]
+fn the_disk_is_only_looked_at_in_default() {
+    let workspace = plain_workspace();
+    link_out(workspace.path(), "link");
+    let mut ctx = CapabilityContext::detached();
+    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    let effect_in = |mode: Mode| match judge(
+        &ctx,
+        mode,
+        "bash",
+        &serde_json::json!({ "command": "cat link/hosts" }),
+    ) {
+        Some(crate::policy::Judged::Shell { effect, .. }) => effect,
+        other => panic!("a shell line is judged: {other:?}"),
+    };
+    use milo_local_guards::shell::{Effect, Reach};
+    assert_eq!(effect_in(Mode::Default), Effect::ReadsOnly(Reach::Beyond));
+    assert_eq!(effect_in(Mode::Auto), Effect::ReadsOnly(Reach::Workspace));
+    assert_eq!(effect_in(Mode::Bypass), Effect::ReadsOnly(Reach::Workspace));
 }
 
 /// The disk answer for a path: links followed, the rest put back, and a link
