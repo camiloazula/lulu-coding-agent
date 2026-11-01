@@ -83,7 +83,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
         !text.contains(&key),
         "the secret reached the client: {text}"
     );
-    assert!(text.contains("[redacted:anthropic-key]"), "{text}");
+    assert!(text.contains("[redacted:api_key]"), "{text}");
 }
 
 /// The context a tool HANDLER receives carries the live run state — the model

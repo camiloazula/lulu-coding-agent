@@ -9,21 +9,21 @@ use capabilities_core::DeferredApproval;
 use serde_json::json;
 
 /// What each tool is: `read` is read-only, `write` and `edit` are not.
-const READ: (&str, bool) = ("read", true);
-const WRITE: (&str, bool) = ("write", false);
-const EDIT: (&str, bool) = ("edit", false);
+pub(super) const READ: (&str, bool) = ("read", true);
+pub(super) const WRITE: (&str, bool) = ("write", false);
+pub(super) const EDIT: (&str, bool) = ("edit", false);
 
-type Question = (String, String, Vec<RiskFinding>);
-type Questions = Arc<std::sync::Mutex<Vec<Question>>>;
+pub(super) type Question = (String, String, Vec<RiskFinding>);
+pub(super) type Questions = Arc<std::sync::Mutex<Vec<Question>>>;
 
 /// An approval channel that answers every ask the same way and records the
 /// tool, the path and the risks of each.
-struct Pathing {
+pub(super) struct Pathing {
     answer: ApprovalDecision,
     asked: Questions,
 }
 
-fn pathing(answer: ApprovalDecision) -> (Arc<Pathing>, Questions) {
+pub(super) fn pathing(answer: ApprovalDecision) -> (Arc<Pathing>, Questions) {
     let asked = Questions::default();
     let provider = Arc::new(Pathing {
         answer,
@@ -52,7 +52,7 @@ impl ApprovalProvider for Pathing {
 
 /// A context in `mode` whose workspace is a fresh folder and whose
 /// classifier, in `Auto`, would allow anything and counts its requests.
-fn context(
+pub(super) fn context(
     provider: Arc<dyn ApprovalProvider>,
     mode: Mode,
 ) -> (CapabilityContext, tempfile::TempDir, Arc<AtomicUsize>) {
@@ -74,7 +74,7 @@ async fn touch(ctx: &CapabilityContext, (tool, read_only): (&str, bool), path: &
         .await
 }
 
-fn rules(question: &Question) -> Vec<&str> {
+pub(super) fn rules(question: &Question) -> Vec<&str> {
     question.2.iter().map(|risk| risk.rule.as_str()).collect()
 }
 

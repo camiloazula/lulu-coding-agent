@@ -83,7 +83,7 @@ async fn grounding_registered_after_redaction_records_the_masked_result() {
     .await;
     let repair = repair_message(&messages);
     assert!(
-        repair.contains("[redacted:anthropic-key]"),
+        repair.contains("[redacted:api_key]"),
         "grounding must quote the masked diagnostic: {repair}"
     );
     for message in &messages {

@@ -630,6 +630,32 @@ mod cap_metadata_tests {
         assert_eq!(def.parameters["required"], serde_json::json!(["pattern"]));
     }
 
+    /// The permission gate reads the text a `write` and an `edit` put in a file
+    /// by these argument names (`capabilities_core`): the tools must still take
+    /// them.
+    #[test]
+    fn the_gates_argument_names_are_the_tools() {
+        let tools = LocalIo::new().tools();
+        let args = |name: &str| -> Vec<String> {
+            let def = &tools
+                .iter()
+                .find(|t| t.def.name == name)
+                .expect("the tool is advertised")
+                .def;
+            def.parameters["properties"]
+                .as_object()
+                .expect("an object schema")
+                .keys()
+                .cloned()
+                .collect()
+        };
+        for name in ["read", "write", "edit"] {
+            assert!(args(name).contains(&capabilities_core::PATH_ARG.to_string()));
+        }
+        assert!(args("write").contains(&capabilities_core::CONTENT_ARG.to_string()));
+        assert!(args("edit").contains(&capabilities_core::REPLACEMENT_ARG.to_string()));
+    }
+
     /// Every sandbox tool must carry a non-empty description: a tool whose
     /// `#[tool(...)]` omits `description` fails here. A parameter field without
     /// its `#[field(description)]` does not compile (`ToolArgs`).

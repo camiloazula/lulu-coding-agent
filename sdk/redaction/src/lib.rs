@@ -19,32 +19,46 @@
 //! `Thinking` parts are deliberately left untouched — rewriting their content
 //! invalidates the Anthropic extended-thinking signature (a 400 on replay).
 //!
-//! Detection is a curated, **compile-checked Rust ruleset** (a `Kind` enum +
-//! regex table, translated from the gitleaks/biip coverage rather than depending
-//! on an immature crate). Credit cards are gated by a Luhn check and phone
-//! numbers by a conservative E.164-shaped check; public-IP detection skips
-//! private/loopback ranges. A Shannon-entropy pass for prefix-less secrets is
-//! **opt-in** (off by default — it garbles a coding agent's
-//! hashes/base64/minified code). Person-name detection is intentionally out of
-//! scope (no lean pure-Rust NER).
+//! What is a secret is the secrets guard's to say (`milo_local_guards::secrets`,
+//! behind its `secrets` feature): this engine replaces each thing the guard
+//! finds, credentials and personal data alike, with `[redacted:<rule>]`, where
+//! `<rule>` is the guard's own wire name (`api_key`, `cloud_key`,
+//! `generic_secret`, `email`). The table of shapes, its masking and its
+//! hostile-text tests are the guard's. Three things are this engine's own, and
+//! each has rows in its suite:
+//!
+//! - **Switches, both opt-in.** Phone numbers (the guard always finds them) and
+//!   the guard's Shannon-entropy pass for prefix-less secrets (off by default:
+//!   it garbles a coding agent's base64 fixtures and minified code).
+//! - **What stays readable** (`spans.rs`, `stays_readable`): the password of
+//!   an address on a reserved or private host, a whole Stripe `sk_test_` or
+//!   `rk_test_` key, and a value that says it is yours to fill in (`your-…`,
+//!   `…replace…`). The scrub has always left these, though the guard finds
+//!   them. An exemption keeps a span readable only when the whole span is that
+//!   one thing, never a span that holds a live key beside it.
+//! - **Supplements** (`supplements.rs`): a few shapes wider than the guard on
+//!   purpose, because a scrub may over-redact where the gate that asks before a
+//!   write must not over-ask: any `sk-` key of 20 or more characters with a digit, and an
+//!   unquoted `NAME: value` under an `UPPER_SNAKE` secret name (env and compose
+//!   files). They never feed the gate. The trade-off: a lowercase or camelCase
+//!   `name: value` with no digit (`password: correcthorsebattery`) is not
+//!   scrubbed, because Ruby, Swift, Dart and Elixir code ends lines with
+//!   `password: password`; the guard's own reading applies to it.
+//!
+//! Person-name detection is intentionally out of scope.
 
-use std::borrow::Cow;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use model::{Message, Part};
-use regex::Regex;
 
-mod entropy;
-mod kind;
 mod redacting_model;
-mod validated;
+mod spans;
+mod supplements;
 
 pub use redacting_model::RedactingModel;
 
-use entropy::ENTROPY_ON;
-use kind::{leak_placeholder, Kind};
-use validated::PHONE_ON;
+use spans::{redact, ENTROPY_ON, PHONE_ON};
 
 // ── Opt-in passes ──────────────────────────────────────────────────────────
 
@@ -73,82 +87,6 @@ pub fn options() -> Options {
         entropy: ENTROPY_ON.load(Ordering::Relaxed),
         phone: PHONE_ON.load(Ordering::Relaxed),
     }
-}
-
-// ── Whole-match regex ruleset ──────────────────────────────────────────────
-//
-// Each `(Kind, pattern)` redacts its entire match to `[redacted:<kind>]`. RE2
-// syntax only (Rust `regex` has no lookaround/backreferences) — the
-// `all_patterns_compile` test fails the build on a bad one. Order matters where
-// patterns overlap: `AnthropicKey` (`sk-ant-…`) precedes `OpenAiKey` (`sk-…`),
-// so an already-redacted Anthropic key isn't re-matched.
-
-#[rustfmt::skip]
-const RULES: &[(Kind, &str)] = &[
-    (Kind::PrivateKey, r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
-    (Kind::AwsAccessKey, r"\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|A3T)[0-9A-Z]{16}\b"),
-    (Kind::GithubToken, r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b"),
-    (Kind::GitlabToken, r"\bglpat-[A-Za-z0-9_\-]{20,}\b"),
-    (Kind::SlackToken, r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
-    (Kind::StripeKey, r"\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b"),
-    (Kind::SendgridKey, r"\bSG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}\b"),
-    (Kind::TwilioSid, r"\b(?:SK|AC)[0-9a-fA-F]{32}\b"),
-    (Kind::GoogleApiKey, r"\bAIza[0-9A-Za-z_\-]{35}\b"),
-    (Kind::GoogleOauth, r"\bya29\.[0-9A-Za-z_\-]{20,}\b"),
-    (Kind::AnthropicKey, r"\bsk-ant-[A-Za-z0-9_\-]{20,}\b"),
-    (Kind::OpenAiKey, r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}\b"),
-    (Kind::NpmToken, r"\bnpm_[A-Za-z0-9]{36}\b"),
-    (Kind::PypiToken, r"\bpypi-[A-Za-z0-9_\-]{16,}\b"),
-    (Kind::HuggingFace, r"\bhf_[A-Za-z0-9]{30,}\b"),
-    (Kind::DigitalOcean, r"\bdop_v1_[0-9a-f]{64}\b"),
-    (Kind::Shopify, r"\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}\b"),
-    (Kind::CratesIo, r"\bcio[A-Za-z0-9]{32,}\b"),
-    (Kind::Jwt, r"\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\b"),
-    (Kind::BearerToken, r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}"),
-    (Kind::BasicAuth, r"(?i)\bbasic\s+[A-Za-z0-9+/=]{16,}"),
-    (Kind::Ssn, r"\b[0-9]{3}-[0-9]{2}-[0-9]{4}\b"),
-    // ConnectionString / UrlCredentials / GenericSecret / Email moved to
-    // guard-aware closures below (host allowlist + placeholder rejection).
-];
-
-fn compiled_rules() -> &'static [(Kind, Regex)] {
-    static RULES_C: OnceLock<Vec<(Kind, Regex)>> = OnceLock::new();
-    RULES_C.get_or_init(|| {
-        RULES
-            .iter()
-            .map(|(k, p)| {
-                #[allow(
-                    clippy::expect_used,
-                    reason = "patterns are compile-time constants; a bad one is a build bug the all_patterns_compile test catches"
-                )]
-                (*k, Regex::new(p).expect("valid redaction regex"))
-            })
-            .collect()
-    })
-}
-
-// ── The scrub pipeline ─────────────────────────────────────────────────────
-
-/// Redact secrets + PII from `text` in place. Returns the number of rule *kinds*
-/// that matched (for logging). Fail-safe: over-redaction is acceptable; the risk
-/// is leaking, so matchers bias toward recall, with validators cutting the worst
-/// false positives.
-fn redact(text: &mut String) -> u32 {
-    let mut hits = 0u32;
-    // 1. Whole-match structured rules (run in declared order).
-    for (kind, re) in compiled_rules() {
-        match re.replace_all(text, regex::NoExpand(leak_placeholder(*kind))) {
-            Cow::Borrowed(_) => {}
-            Cow::Owned(s) => {
-                hits += 1;
-                *text = s;
-            }
-        }
-    }
-    // 2. Guard-aware + validated matchers. Conn/url before email so an embedded
-    //    `pass@host` is not caught as an email; entropy runs last.
-    hits += validated::redact_validated(text);
-    hits
 }
 
 /// Redact secrets + PII from a free-standing string in place (a telemetry
@@ -318,3 +256,9 @@ pub fn scrub_messages_for_session(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_guard;
+
+#[cfg(test)]
+mod tests_supplements;

@@ -69,7 +69,12 @@ mod tests {
     use super::*;
 
     fn fake_key() -> String {
-        ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+        [
+            "sk-ant-api03-",
+            "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+            "12cD3456eF7gH8",
+        ]
+        .concat()
     }
 
     #[test]
@@ -77,7 +82,7 @@ mod tests {
         let mut scrub = ProgressScrub::default();
         let shown = scrub.push(&format!("key {}\n\x1b[31mred\x1b[0m\r\n", fake_key()));
         assert!(!shown.contains("sk-ant-"), "{shown}");
-        assert!(shown.contains("[redacted:anthropic-key]"), "{shown}");
+        assert!(shown.contains("[redacted:api_key]"), "{shown}");
         assert!(
             !shown.contains('\x1b') && !shown.contains('\r'),
             "{shown:?}"
@@ -89,12 +94,19 @@ mod tests {
         let mut scrub = ProgressScrub::default();
         assert_eq!(scrub.push("before\n"), "before\n");
         assert_eq!(
-            scrub.push("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n"),
+            scrub.push(
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\n"
+            ),
             "",
             "nothing of an open block is shown"
         );
-        let shown = scrub.push("def\n-----END OPENSSH PRIVATE KEY-----\nafter\n");
-        assert!(!shown.contains("abc") && !shown.contains("def"), "{shown}");
+        let shown = scrub.push(
+            "QyNTUxOQAAACAK7mQ2Lr0Xb1uVg3Zt9xJp4YhR8dNfCw5SeAqTz6WvLoU\n-----END OPENSSH PRIVATE KEY-----\nafter\n",
+        );
+        assert!(
+            !shown.contains("b3BlbnNzaC1r") && !shown.contains("QyNTUxOQAAACAK"),
+            "{shown}"
+        );
         assert!(shown.ends_with("after\n"), "{shown}");
         // A block that never closes is never shown.
         let mut scrub = ProgressScrub::default();

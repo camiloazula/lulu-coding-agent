@@ -235,7 +235,12 @@ mod tests {
     use std::sync::{Mutex, PoisonError};
 
     fn fake_anthropic_key() -> String {
-        ["sk-ant-", "abcdefghijklmnopqrstuvwxyz", "0123"].concat()
+        [
+            "sk-ant-api03-",
+            "aB3dEf6GhIjKlM9nOpQrStUvWxYz",
+            "12cD3456eF7gH8",
+        ]
+        .concat()
     }
 
     fn fake_password_assignment() -> String {
@@ -344,8 +349,8 @@ mod tests {
             "compaction summarizer request leaked password"
         );
         assert!(
-            wire_text.contains("[redacted:anthropic-key]")
-                && wire_text.contains("[redacted:secret]"),
+            wire_text.contains("[redacted:api_key]")
+                && wire_text.contains("[redacted:generic_secret]"),
             "summarizer request should carry redaction markers: {wire_text}"
         );
     }

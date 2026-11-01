@@ -255,6 +255,7 @@ mod tests {
 
     mod fetches;
     mod files;
+    mod secrets;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A context whose approval channel records how many times it was asked and

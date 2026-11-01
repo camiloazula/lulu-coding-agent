@@ -104,7 +104,7 @@ async fn a_tools_progress_is_redacted_before_it_leaves_the_run() {
     }
     handle.await.expect("joins").expect("run succeeds");
     assert!(!shown.contains("sk-ant-"), "{shown}");
-    assert!(shown.contains("[redacted:anthropic-key]"), "{shown}");
+    assert!(shown.contains("[redacted:api_key]"), "{shown}");
     assert!(!shown.contains('\x1b'), "{shown:?}");
     assert!(spent, "the tool's budget being spent is carried");
 }

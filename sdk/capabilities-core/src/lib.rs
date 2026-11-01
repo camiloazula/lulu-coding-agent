@@ -72,7 +72,7 @@ pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
     fetches_url, first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
-    BROWSER_NAVIGATE, PATH_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    BROWSER_NAVIGATE, CONTENT_ARG, PATH_ARG, REPLACEMENT_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
