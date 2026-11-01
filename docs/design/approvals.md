@@ -58,6 +58,14 @@ run waits.
   the guard learns later (the match falls to the ask). Auto and Bypass do not
   read the effect.
 
+  **A line that reads a key** (`cat ~/.ssh/id_ed25519`,
+  `head -c 100 ~/.aws/credentials`, `base64 < ~/.ssh/id_rsa`) has the
+  guard's `read_secret` finding. It asks in Default, as it did as a read
+  beyond the workspace, and now in Auto too, with the finding on the
+  question; Bypass runs it. The guard's keys are the same places under the
+  home folder and the system as above, so the workspace's own `.env` is no
+  finding and runs in Auto as before.
+
   **Default's promise** (decided 2026-11-01, epic #618, decision 4, ticket
   #622, narrowed after review): it asks before anything that changes the
   machine or reads beyond the workspace, and runs what only reads inside it.
@@ -88,7 +96,7 @@ run waits.
   turn continues and the step shows as failed, in the reducer's words, in
   every frontend. Every other rule (`Elevated`, `RunDownloaded`, `GitDiscard`,
   `GitHistory`, `GitRemote`, `Overwrite`, `Permissions`, `RunInput`,
-  `Unknown`, `Unreadable`) runs in Bypass. Bypass promises never to
+  `ReadSecret`, `Unknown`, `Unreadable`) runs in Bypass. Bypass promises never to
   interrupt, not to accept anything: these four are the rules where a weak
   local model being wrong once costs a disk, a home directory or a running
   system. The user's own `!cmd` stays ungated, the escape hatch. A tool no
@@ -201,7 +209,12 @@ in `policy`, exhaustive over the file guard's `Rule`
   guard is the one thing between the agent and `~/.zshrc`. With a finding
   (`write_outside`, `write_sensitive`, `write_protected`, `network_share`,
   `unreadable`) it asks in Default and Auto with the findings, and runs in
-  Bypass. A risky call has no session rule, and a rule kept for a safe write
+  Bypass. `write_sensitive` covers a file inside the workspace that a tool
+  runs on its own, at any depth: `.envrc`, a CI workflow
+  (`.github/workflows/ci.yml`), an editor's tasks (`.vscode/tasks.json`),
+  git hooks, `.cargo/config.toml` and the settings of other agents. A write
+  there could run code the next time a tool opens the folder, so Auto asks;
+  reading one is quiet. A risky call has no session rule, and a rule kept for a safe write
   never covers a risky one.
 - A call with no path to read (none, or one that is not text) is `unreadable`
   and asks, never safe. A path with a variable (`$HOME/x`) is `unreadable`
