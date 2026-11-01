@@ -162,6 +162,7 @@ const fn denies_in_bypass(rule: Rule) -> bool {
         | Rule::Overwrite
         | Rule::Permissions
         | Rule::RunInput
+        | Rule::ReadSecret
         | Rule::Unknown
         | Rule::Unreadable => false,
     }
@@ -535,6 +536,29 @@ mod tests {
             assert_eq!(stance_of(Mode::Auto, line, None), Stance::Run, "{line}");
             assert_eq!(stance_of(Mode::Bypass, line, None), Stance::Run, "{line}");
         }
+    }
+
+    /// A line that reads a key has the guard's `read_secret` finding: it asks
+    /// in `Auto` too, where a safe line runs, and runs in `Bypass`. The
+    /// workspace's own `.env` is no key.
+    #[test]
+    fn a_line_that_reads_a_key_asks_in_auto() {
+        for line in ["cat ~/.ssh/id_ed25519", "head -c 100 ~/.aws/credentials"] {
+            assert_eq!(stance_of(Mode::Auto, line, None), Stance::Ask, "{line}");
+            assert_eq!(stance_of(Mode::Bypass, line, None), Stance::Run, "{line}");
+        }
+        assert_eq!(stance_of(Mode::Auto, "cat .env", None), Stance::Run);
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+        let judged = judge(
+            &ctx,
+            "bash",
+            &serde_json::json!({ "command": "cat ~/.ssh/id_rsa" }),
+        )
+        .expect("a shell line is judged");
+        let rules: Vec<String> = judged.risks().into_iter().map(|risk| risk.rule).collect();
+        assert_eq!(rules, ["read_secret"]);
     }
 
     /// A fetch with a finding asks in `Default` and `Auto` (never the

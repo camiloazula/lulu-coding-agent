@@ -338,3 +338,28 @@ async fn lulus_own_folder_asks_in_auto_and_runs_in_bypass() {
     ));
     assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
 }
+
+/// A workspace file a tool runs on its own (`.envrc`, a CI workflow, an
+/// editor's task list) asks in `Auto` before a `write` or `edit`, with the
+/// `write_sensitive` finding; reading one is quiet.
+#[tokio::test]
+async fn a_file_a_tool_runs_asks_in_auto() {
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
+
+    let files = [".envrc", ".github/workflows/ci.yml", ".vscode/tasks.json"];
+    for path in files {
+        assert!(matches!(touch(&ctx, READ, path).await, ToolGate::Allow));
+    }
+    assert!(asked.lock().unwrap().is_empty(), "a read is quiet");
+
+    for path in files {
+        assert!(matches!(touch(&ctx, EDIT, path).await, ToolGate::Allow));
+        let asked = asked.lock().unwrap();
+        let question = asked.last().expect("asked");
+        assert_eq!(question.1, path);
+        assert_eq!(rules(question), ["write_sensitive"], "{path}: {question:?}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), files.len());
+    assert_eq!(classifier.load(Ordering::SeqCst), 0, "never the classifier");
+}

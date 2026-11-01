@@ -5877,12 +5877,12 @@ dependencies = [
 [[package]]
 name = "milo-guards-core"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=fe449bb043f86c5215cbb0af5a02caefe55a551b#fe449bb043f86c5215cbb0af5a02caefe55a551b"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
 
 [[package]]
 name = "milo-guards-file"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=fe449bb043f86c5215cbb0af5a02caefe55a551b#fe449bb043f86c5215cbb0af5a02caefe55a551b"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
 dependencies = [
  "milo-guards-core",
 ]
@@ -5890,7 +5890,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=fe449bb043f86c5215cbb0af5a02caefe55a551b#fe449bb043f86c5215cbb0af5a02caefe55a551b"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
 dependencies = [
  "milo-guards-core",
  "tree-sitter",
@@ -5902,7 +5902,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-url"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=fe449bb043f86c5215cbb0af5a02caefe55a551b#fe449bb043f86c5215cbb0af5a02caefe55a551b"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
 dependencies = [
  "milo-guards-core",
  "percent-encoding",
@@ -5912,7 +5912,7 @@ dependencies = [
 [[package]]
 name = "milo-local-guards"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=fe449bb043f86c5215cbb0af5a02caefe55a551b#fe449bb043f86c5215cbb0af5a02caefe55a551b"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=8fed41118bd405ca1caf6d7b4427d25fbae15f5e#8fed41118bd405ca1caf6d7b4427d25fbae15f5e"
 dependencies = [
  "milo-guards-core",
  "milo-guards-file",
