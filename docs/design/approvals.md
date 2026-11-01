@@ -15,9 +15,9 @@ run waits.
   - For `bash`, the rule exists only in a positive shape: a program (no runner
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
     `ls`).
-  - For a fetch (`web_fetch`, `browser_navigate`) that asks because its
-    address is local, the rule is the tool and the host the URL guard read
-    (`fetches of localhost`); see [Fetches](#fetches).
+  - For a `browser_navigate` that asks because its address is local, the rule
+    is the tool and the host the URL guard read, when the host is an address
+    or `localhost` (`fetches of localhost`); see [Fetches](#fetches).
   - The skills' trust prompt keeps its own rule: the skill, kept by `skills`.
   - A frontend's revert (`revert`, see [Sessions](sessions.md)) has none:
     each puts back a different file, so every one is asked and the question
@@ -150,17 +150,18 @@ their wire names (`RiskFinding::rule`) are the guard's: `local_address`,
 `https://…@host/`, never with its user-info) and lulu shows it as given.
 
 **A session rule for a local host.** A person who runs a dev server on
-`localhost:3000` needs the agent to open it every turn. An ask whose only
-finding is `local_address` can be allowed "for this session": the rule is the
-tool and the host the guard read (`SessionRule::for_asked`), so
-`http://2130706433:3000/` and `http://127.0.0.1/` are one host, and it covers
-any port on that host. It is kept in the session's state and never saved. No
-other URL rule has one: the metadata service, a password in the URL, a file, a
-scheme and an unreadable address are allowed once, and so is a local address
-with a second finding beside it. Another host, or the other tool, asks again.
-A rule kept for a safe page (the browser's) never covers a risky address.
-
-`web_fetch` still refuses a local or private address itself (its own SSRF
-check, unchanged): allowing the ask lets the call reach it, and the tool then
-answers. `browser_navigate` only refuses the metadata and link-local
-addresses, so it is the tool a local dev server is opened with.
+`localhost:3000` needs the agent to open it every turn. A `browser_navigate`
+ask whose only finding is `local_address` can be allowed "for this session":
+the rule is the tool and the host the guard read (`SessionRule::for_asked`),
+so `http://2130706433:3000/` and `http://127.0.0.1/` are one host, and it
+covers any port on that host. It is kept in the session's state and never
+saved. The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
+`localhost` or a name under `.localhost`. Any other name gets no rule and asks
+every time, because a name can resolve elsewhere: the guard calls
+`169.254.169.254.nip.io` a `local_address`, and on the wire it is the metadata
+service. No other URL rule has a rule either (the metadata service, a password
+in the URL, a file, a scheme and an unreadable address are allowed once, and so
+is a local address with a second finding beside it), and `web_fetch` has none:
+it refuses a local or private address itself (its own SSRF check, unchanged),
+so a rule could never help it. Another host asks again, and a rule kept for a
+safe page (the browser's) never covers a risky address.

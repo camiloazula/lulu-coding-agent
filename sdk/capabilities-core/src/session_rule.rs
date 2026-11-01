@@ -8,14 +8,15 @@
 //! word is of a kind that cannot carry a command, a script or a path, so a
 //! rule never covers more than the calls that look exactly like it.
 //!
-//! A call the gate found risky has no rule, with one exception: a fetch whose
-//! only finding is a local address (a dev server on `localhost`) is covered
-//! by a rule keyed by the tool and the host ([`SessionRule::for_asked`]).
+//! A call the gate found risky has no rule, with one exception: a
+//! `browser_navigate` whose only finding is a local address (a dev server on
+//! `localhost`) is covered by a rule keyed by the tool and the host, when the
+//! host is an address or `localhost` ([`SessionRule::for_asked`]).
 
 use model::RiskFinding;
 use serde_json::Value;
 
-use crate::{fetches_url, ToolIdentity};
+use crate::{ToolIdentity, BROWSER_NAVIGATE};
 
 /// The wire name of the URL guard's `local_address` rule
 /// (`RiskFinding::rule`): the one finding a session rule can cover. The
@@ -224,20 +225,26 @@ impl SessionRule {
     /// `tool_name(args)` with `risks`, or `None` when none can cover it.
     ///
     /// With no risks it is [`Self::for_call`]. A call the gate found risky is
-    /// allowed once, with one exception: a `web_fetch` or `browser_navigate`
-    /// whose only finding is `local_address` (the user runs a dev server on
+    /// allowed once, with one exception: a `browser_navigate` whose only
+    /// finding is `local_address` (the user runs a dev server on
     /// `localhost:3000` and the agent must open it every turn) is covered by
     /// a rule keyed by the tool and the host the URL guard read, so
     /// `http://2130706433:3000/` and `http://127.0.0.1/` are one host. It
-    /// covers any port on that host and nothing else: a finding of any other
-    /// rule, a second finding, another host or another tool is asked again,
-    /// and a rule kept for a call with no risks never covers a risky one.
+    /// covers any port on that host and nothing else.
+    ///
+    /// The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
+    /// `localhost` or a name under it. Any other name gets no rule, because
+    /// a name can resolve elsewhere: `169.254.169.254.nip.io` is a
+    /// `local_address` to the guard and the metadata service on the wire. A
+    /// finding of any other rule, a second finding, another tool (`web_fetch`
+    /// refuses a local address itself, so a rule could never help it) and a
+    /// rule kept for a call with no risks never cover a risky call.
     #[must_use]
     pub fn for_asked(tool_name: &str, args: &Value, risks: &[RiskFinding]) -> Option<Self> {
         if risks.is_empty() {
             return Self::for_call(tool_name, args);
         }
-        if !fetches_url(tool_name) {
+        if tool_name != BROWSER_NAVIGATE {
             return None;
         }
         let [finding] = risks else {
@@ -246,7 +253,10 @@ impl SessionRule {
         if finding.rule != LOCAL_ADDRESS_RULE {
             return None;
         }
-        let host = finding.target.as_deref().filter(|host| !host.is_empty())?;
+        let host = finding
+            .target
+            .as_deref()
+            .filter(|host| pins_an_address(host))?;
         Some(Self {
             tool: tool_name.to_string(),
             program: Some(format!("fetches of {host}")),
@@ -259,6 +269,20 @@ impl SessionRule {
     pub fn words(&self) -> &str {
         self.program.as_deref().unwrap_or(&self.tool)
     }
+}
+
+/// Whether `host`, as the URL guard reads it (an IPv6 address in brackets),
+/// names a place and not a resolver's answer: an IP literal, `localhost`, or a
+/// name under `.localhost` (which a browser resolves to this machine itself).
+fn pins_an_address(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host.parse::<std::net::Ipv4Addr>().is_ok()
+        || host
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            .is_some_and(|inner| inner.parse::<std::net::Ipv6Addr>().is_ok())
+        || host == "localhost"
+        || host.ends_with(".localhost")
 }
 
 /// The rule for a command of the positive shape: `program`, or `program
@@ -626,41 +650,75 @@ mod tests {
         SessionRule::for_asked(tool, &json!({ "url": "http://localhost:3000/" }), risks)
     }
 
-    /// A fetch whose only finding is a local address is covered by a rule of
-    /// its tool and host; any port on the host is the same rule.
+    const NAVIGATE: &str = "browser_navigate";
+
+    fn local(host: &str) -> [RiskFinding; 1] {
+        [risk(LOCAL_ADDRESS_RULE, Some(host))]
+    }
+
+    /// A `browser_navigate` whose only finding is a local address is covered
+    /// by a rule of its host; any port on the host is the same rule.
     #[test]
-    fn a_fetch_of_a_local_host_has_a_rule_of_its_tool_and_host() {
-        let local = [risk(LOCAL_ADDRESS_RULE, Some("localhost"))];
-        for tool in ["web_fetch", "browser_navigate"] {
-            let rule = asked(tool, &local).expect("a rule");
-            assert_eq!(rule.words(), "fetches of localhost");
-            assert_eq!(
-                SessionRule::for_asked(
-                    tool,
-                    &json!({ "url": "http://localhost:9090/admin" }),
-                    &local
-                ),
-                Some(rule.clone()),
-                "the port is not part of it"
-            );
-            assert_ne!(
-                asked(tool, &[risk(LOCAL_ADDRESS_RULE, Some("127.0.0.1"))]),
-                Some(rule),
-                "another host"
-            );
-        }
+    fn a_navigation_to_a_local_host_has_a_rule_of_its_host() {
+        let rule = asked(NAVIGATE, &local("localhost")).expect("a rule");
+        assert_eq!(rule.words(), "fetches of localhost");
+        assert_eq!(
+            SessionRule::for_asked(
+                NAVIGATE,
+                &json!({ "url": "http://localhost:9090/admin" }),
+                &local("localhost")
+            ),
+            Some(rule.clone()),
+            "the port is not part of it"
+        );
         assert_ne!(
-            asked("web_fetch", &local),
-            asked("browser_navigate", &local),
-            "each tool its own"
+            asked(NAVIGATE, &local("127.0.0.1")),
+            Some(rule),
+            "another host"
         );
     }
 
-    /// Nothing else a gate asked about has a rule: another URL finding, a
-    /// second finding beside a local address, no host, another tool, a shell
-    /// line. A call with no risks keeps its own rule.
+    /// The host must pin an address: an IP literal, `localhost` or a name
+    /// under it. A name that resolves elsewhere gets no rule, so the question
+    /// asks every time: the guard calls `169.254.169.254.nip.io` a local
+    /// address, and on the wire it is the metadata service.
     #[test]
-    fn a_risky_call_has_no_rule_but_a_local_fetch() {
+    fn only_a_host_that_pins_an_address_has_a_rule() {
+        for host in [
+            "localhost",
+            "LOCALHOST",
+            "127.0.0.1",
+            "10.0.0.5",
+            "[::1]",
+            "[fe80::1]",
+            "app.localhost",
+        ] {
+            assert!(asked(NAVIGATE, &local(host)).is_some(), "{host}");
+        }
+        for host in [
+            "169.254.169.254.nip.io",
+            "7f000001.c0a80001.rbndr.us",
+            "localtest.me",
+            "intranet",
+            "box.local",
+            "metadata.google.internal",
+            "notlocalhost",
+            "localhost.example.com",
+            "::1",
+            "[not an address]",
+            "",
+        ] {
+            assert_eq!(asked(NAVIGATE, &local(host)), None, "{host}");
+        }
+    }
+
+    /// Nothing else a gate asked about has a rule: `web_fetch` (it refuses a
+    /// local address itself), another URL finding, a second finding beside a
+    /// local address, no host, another tool, a shell line. A call with no
+    /// risks keeps its own rule.
+    #[test]
+    fn a_risky_call_has_no_rule_but_a_local_navigation() {
+        assert_eq!(asked("web_fetch", &local("localhost")), None, "web_fetch");
         for rule in [
             "metadata",
             "credentials",
@@ -669,11 +727,15 @@ mod tests {
             "unreadable",
             "delete",
         ] {
-            assert_eq!(asked("web_fetch", &[risk(rule, Some("x"))]), None, "{rule}");
+            assert_eq!(
+                asked(NAVIGATE, &[risk(rule, Some("localhost"))]),
+                None,
+                "{rule}"
+            );
         }
         assert_eq!(
             asked(
-                "web_fetch",
+                NAVIGATE,
                 &[
                     risk(LOCAL_ADDRESS_RULE, Some("localhost")),
                     risk("credentials", Some("http://…@localhost/"))
@@ -683,18 +745,13 @@ mod tests {
             "a local address with a password in it"
         );
         assert_eq!(
-            asked("web_fetch", &[risk(LOCAL_ADDRESS_RULE, None)]),
+            asked(NAVIGATE, &[risk(LOCAL_ADDRESS_RULE, None)]),
             None,
             "no host"
         );
+        assert_eq!(asked("edit", &local("localhost")), None, "another tool");
         assert_eq!(
-            asked("web_fetch", &[risk(LOCAL_ADDRESS_RULE, Some(""))]),
-            None
-        );
-        let local = [risk(LOCAL_ADDRESS_RULE, Some("localhost"))];
-        assert_eq!(asked("edit", &local), None, "another tool");
-        assert_eq!(
-            SessionRule::for_asked("bash", &json!({"command": "git push"}), &local),
+            SessionRule::for_asked("bash", &json!({"command": "git push"}), &local("localhost")),
             None,
             "a shell line"
         );
@@ -704,9 +761,9 @@ mod tests {
             "no risks: the call's own rule"
         );
         assert_ne!(
-            asked("web_fetch", &[]),
-            asked("web_fetch", &local),
-            "a rule for a safe fetch is not one for a local host"
+            asked(NAVIGATE, &[]),
+            asked(NAVIGATE, &local("localhost")),
+            "a rule for a safe page is not one for a local host"
         );
     }
 

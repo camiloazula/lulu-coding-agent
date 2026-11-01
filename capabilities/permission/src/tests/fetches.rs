@@ -271,13 +271,14 @@ async fn a_deferred_fetch_carries_its_findings_and_a_decision_comes_first() {
     ));
 }
 
-/// A local address may be allowed for the session, by tool and host (a dev
-/// server on `localhost:3000`): the next fetch of that host by that tool
-/// runs without asking, in `Default` and in `Auto` with no classifier
-/// request. Another host, another tool, another session and a boundary ask
+/// A local address may be allowed for the session when the browser is sent
+/// to it, by host (a dev server on `localhost:3000`): the next navigation to
+/// that host runs without asking, in `Default` and in `Auto` with no
+/// classifier request. Another host, another session and a boundary ask
 /// again.
 #[tokio::test]
 async fn a_local_host_may_be_allowed_for_the_session() {
+    const NAVIGATE: &str = "browser_navigate";
     for mode in [Mode::Default, Mode::Auto] {
         let (provider, asked) = fetching(ApprovalDecision::AllowForSession);
         let (ctx, _workspace, classifier) = context(provider, mode);
@@ -297,35 +298,43 @@ async fn a_local_host_may_be_allowed_for_the_session() {
             "http://LOCALHOST:9090/",
         ] {
             assert!(matches!(
-                fetch(&ctx, "web_fetch", true, url).await,
+                fetch(&ctx, NAVIGATE, false, url).await,
                 ToolGate::Allow
             ));
         }
         assert_eq!(
             asked_urls(),
-            [format!("web_fetch {LOOPBACK}")],
+            [format!("{NAVIGATE} {LOOPBACK}")],
             "asked once in {mode:?}: the host is the rule, not the page"
         );
         assert_eq!(classifier.load(Ordering::SeqCst), 0, "no classifier call");
 
-        // Another host, another tool and a second finding ask again.
-        fetch(&ctx, "web_fetch", true, "http://127.0.0.1:3000/").await;
-        fetch(&ctx, "browser_navigate", false, LOOPBACK).await;
-        fetch(&ctx, "web_fetch", true, "http://me:pw@localhost:3000/").await;
-        assert_eq!(asked_urls().len(), 4, "{:?}", asked_urls());
+        // Another host, and a second finding, ask again.
+        fetch(&ctx, NAVIGATE, false, "http://127.0.0.1:3000/").await;
+        fetch(&ctx, NAVIGATE, false, "http://me:pw@localhost:3000/").await;
+        assert_eq!(asked_urls().len(), 3, "{:?}", asked_urls());
 
-        // The other tool's rule now covers its own host.
-        fetch(&ctx, "browser_navigate", false, LOOPBACK).await;
-        assert_eq!(asked_urls().len(), 4, "browser_navigate has its rule too");
+        // A name that can resolve elsewhere has no rule: asked every time.
+        for _ in 0..2 {
+            fetch(&ctx, NAVIGATE, false, "http://169.254.169.254.nip.io/").await;
+        }
+        assert_eq!(asked_urls().len(), 5, "{:?}", asked_urls());
+        assert_eq!(asked.lock().unwrap()[3].2[0].rule, "local_address");
+
+        // `web_fetch` refuses a local address itself: no rule, asked every time.
+        for _ in 0..2 {
+            fetch(&ctx, "web_fetch", true, LOOPBACK).await;
+        }
+        assert_eq!(asked_urls().len(), 7, "{:?}", asked_urls());
 
         // Another session keeps its own rules; a boundary drops them.
         let (provider, other_asked) = fetching(ApprovalDecision::Allow);
         let (other, _other_workspace, _) = context(provider, mode);
-        fetch(&other, "web_fetch", true, LOOPBACK).await;
+        fetch(&other, NAVIGATE, false, LOOPBACK).await;
         assert_eq!(other_asked.lock().unwrap().len(), 1, "another session asks");
         ctx.session_state.clear();
-        fetch(&ctx, "web_fetch", true, LOOPBACK).await;
-        assert_eq!(asked_urls().len(), 5, "asked after the boundary");
+        fetch(&ctx, NAVIGATE, false, LOOPBACK).await;
+        assert_eq!(asked_urls().len(), 8, "asked after the boundary");
     }
 }
 
@@ -363,13 +372,12 @@ async fn no_other_finding_is_allowed_for_the_session() {
     assert_eq!(asked.lock().unwrap().len(), 3, "a risky address is asked");
 }
 
-/// A rule for a local host never reaches the tools no guard reads or a
-/// shell line.
+/// A rule for a local host never reaches the tools no guard reads.
 #[tokio::test]
-async fn a_local_host_rule_covers_only_fetches_of_that_host() {
+async fn a_local_host_rule_covers_only_navigations_to_that_host() {
     let (provider, asked) = fetching(ApprovalDecision::AllowForSession);
     let (ctx, _workspace, _) = context(provider, Mode::Default);
-    fetch(&ctx, "web_fetch", true, LOOPBACK).await;
+    fetch(&ctx, "browser_navigate", false, LOOPBACK).await;
     assert_eq!(asked.lock().unwrap().len(), 1);
     assert!(matches!(
         gate(&ctx, "edit", false, serde_json::json!({"path": "a.rs"})).await,

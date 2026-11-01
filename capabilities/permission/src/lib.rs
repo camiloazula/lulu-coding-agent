@@ -36,8 +36,8 @@
 //!   with "for this session" ([`ApprovalDecision::AllowForSession`]); it
 //!   lives in the session's state, keyed by tool and program
 //!   (`capabilities_core::SessionRule`), and is never saved. The one risky
-//!   call a rule covers is a fetch of a local host (a dev server), keyed by
-//!   tool and host.
+//!   call a rule covers is a `browser_navigate` to a local address or
+//!   `localhost` (a dev server), keyed by tool and host.
 //!
 //! The ask has two routes. The agent's channel reaches the user inline and
 //! answers allow or deny while the run waits. With no such channel the ask
@@ -185,7 +185,7 @@ impl Capability for PermissionCapability {
             .unwrap_or_default();
         // A call the user allowed for this session runs without asking, and
         // without the auto-mode classifier's request. A risky call has no
-        // rule, bar a fetch of a local host (`SessionRule::for_asked`).
+        // rule, bar a navigation to a local host (`SessionRule::for_asked`).
         if session_rules::allows(ctx, tool_name, args, &risks) {
             return ToolGate::Allow;
         }
@@ -210,8 +210,8 @@ impl Capability for PermissionCapability {
 /// The interactive ask, shared by every mode that asks. With no interactive
 /// handler injected the channel defers, and the call waits for the caller's
 /// decision on a follow-up run. An allow for the session keeps the rule that
-/// covers the call (`session_rules`); a call with risks has none, bar a fetch
-/// of a local host, and is allowed once only.
+/// covers the call (`session_rules`); a call with risks has none, bar a
+/// `browser_navigate` to a local host, and is allowed once only.
 async fn ask_user(
     ctx: &CapabilityContext,
     tool_name: &str,
