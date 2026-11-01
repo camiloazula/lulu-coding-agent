@@ -238,6 +238,40 @@ fn a_dotdot_after_a_link_asks() {
     );
 }
 
+/// A `pushd -P` out of the workspace asks already: the guard does not call it a
+/// workspace read.
+#[test]
+fn a_pushd_p_out_of_the_workspace_asks() {
+    let workspace = plain_workspace();
+    asks(
+        workspace.path(),
+        &[
+            "pushd -P /etc && cat hosts",
+            "pushd -P ~/.ssh && cat id_rsa",
+        ],
+    );
+}
+
+/// `pushd -P` moves to the folder after the `-P`; the guard reads `-P` as the
+/// folder, so a `..` from a workspace folder reads as inside
+/// (camiloazula/milo-local-guards#130, and SECURITY.md).
+#[test]
+#[ignore = "the guard reads pushd's -P as the folder: camiloazula/milo-local-guards#130"]
+fn a_read_after_pushd_p_out_asks() {
+    let workspace = plain_workspace();
+    asks(workspace.path(), &["pushd -P src && cat ../../x"]);
+}
+
+/// A redirect on a `cd` opens from where the line started, not where the `cd`
+/// goes; the guard places it from the `cd`'s target
+/// (camiloazula/milo-local-guards#131, and SECURITY.md).
+#[test]
+#[ignore = "the guard places a cd's redirect from its target: camiloazula/milo-local-guards#131"]
+fn a_redirect_on_a_cd_is_placed_from_where_the_line_starts() {
+    let workspace = plain_workspace();
+    asks(workspace.path(), &["cd src/sub < ../x.rs"]);
+}
+
 /// A `..` with no link before it, or after a link that stays in the workspace,
 /// stays in the workspace.
 #[test]

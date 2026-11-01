@@ -50,12 +50,14 @@ only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
 Two more limits of the default mode are open, both in where the shell guard
-thinks a line has moved to. It reads `pushd -P ~/.ssh` as moving into a folder
-named `-P`, so `pushd -P ~/.ssh && cat id_rsa` counts as a read inside the
+thinks a line has moved to. It reads `pushd -P src` as moving into a folder
+named `-P`, so `pushd -P src && cat ../../x` counts as a read inside the
 workspace (camiloazula/milo-local-guards#130). It places a redirect on a `cd`
-from the folder the `cd` moves to, so `cd sub < ../../.ssh/id_rsa` counts as
-one too (camiloazula/milo-local-guards#131). Either runs without a question
-while the shell reads a file outside the workspace. Both are being fixed in the guard.
+from the folder the `cd` moves to, so `cd src/sub < ../x` counts as one too
+(camiloazula/milo-local-guards#131). Either runs without a question while the
+shell reads a file above the workspace; with the workspace right under your
+home folder, that is a file in your home folder. Both are being fixed in the
+guard.
 
 The address checks have limits. A page the browser opens is checked for each
 document it moves to (a redirect, a script, a click), but not for the
