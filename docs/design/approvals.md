@@ -206,19 +206,25 @@ in `policy`, exhaustive over the file guard's `Rule`
 - A call with no path to read (none, or one that is not text) is `unreadable`
   and asks, never safe. A path with a variable (`$HOME/x`) is `unreadable`
   too, as the guard reads it.
-- The classifier stays for a writable tool no guard reads (an MCP tool).
+- The classifier stays for a writable tool no guard reads (an MCP tool); Auto
+  runs a safe shell line and a safe file write and asks about a risky one.
 - The path is judged from the first workspace folder, where the io tools
   resolve a relative path, and not from the folder the shell is in now, which
   is where a shell line's paths start. The guard judges the spelling and
   never touches the disk, and the io tools then check the disk themselves
   (`workspace_fs::resolve_existing` for a read, `resolve_workspace_candidate`
-  for a write): they refuse a path outside the workspace and any symlink in
-  it, a stricter test than the guard's in every case, so the two never
-  disagree in the dangerous direction. The cost is a question the tool would
-  have refused anyway (`write /etc/hosts`: the guard asks, and an allowed call
-  fails with `outside the workspace`), and a `~` the tool does not expand
-  (`write ~/.zshrc` would write a folder named `~` in the workspace) is still
-  judged as the home folder.
+  for a write): they refuse a path outside the workspace and a symlink as the
+  last part of the path, but accept a symlinked folder inside the workspace
+  when what it resolves to is inside it too. So `docs/config` with `docs`
+  linked to `.git` is safe by its spelling and is a write into the
+  repository's history. The gate therefore judges the path twice, as written
+  and as the disk resolves it (the deepest part that exists with its links
+  followed, the rest appended: `policy::resolved_on_disk`; lulu may touch the
+  disk, the guard may not), and a finding on either counts. The cost is a
+  question the tool would have refused anyway (`write /etc/hosts`: the guard
+  asks, and an allowed call fails with `outside the workspace`), and a `~` the
+  tool does not expand (`write ~/.zshrc` would write a folder named `~` in the
+  workspace) is still judged as the home folder.
 - A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
   `write_sensitive`, `write_protected`, `network_share`, `unreadable`). The
   shell's own `read_secret` (milo-local-guards#46) comes with a later bump of

@@ -34,9 +34,9 @@ that it only reads and everything it reads is inside the workspace or in a
 temporary file (`ls`, `git status`, `rg TODO src`, `cat src/main.rs`); any other
 command is shown before it runs (one that changes the machine, one that reads
 beyond the workspace such as `cat /etc/passwd` or `cat ~/.ssh/id_ed25519`, one
-the guard cannot read in full). Auto mode runs a command the guard finds safe
-and asks a classifier about other tools, falling back to asking you, and
-bypass runs it. So a command you approved, or one your mode let run, that reads or
+the guard cannot read in full). Auto mode runs a command or a file write the
+guards find safe and asks about a risky one, and uses a classifier only for a
+tool no guard reads, falling back to asking you; bypass runs it. So a command you approved, or one your mode let run, that reads or
 writes outside the workspace is by design and not a vulnerability. A way
 past the gate, or past the file tools' confinement, is.
 

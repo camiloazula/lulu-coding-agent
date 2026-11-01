@@ -251,3 +251,44 @@ async fn a_session_rule_covers_a_safe_write_and_never_a_risky_one() {
         "a risky write is asked every time, whatever the rule"
     );
 }
+
+/// A symlinked folder inside the workspace does not go around the guard: the
+/// path is judged as the disk resolves it too. `docs` pointing at `.git` makes
+/// `docs/config` a write into the repository's history, and `link` pointing at
+/// `/etc` makes a read of `link/shadow` a read of the password hashes; a path
+/// with no link in it still runs in `Auto` with no classifier request.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_folder_is_judged_as_the_disk_resolves_it() {
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, workspace, classifier) = context(provider, Mode::Auto);
+    std::fs::create_dir(workspace.path().join(".git")).expect("a .git folder");
+    std::fs::create_dir(workspace.path().join("src")).expect("a src folder");
+    std::os::unix::fs::symlink(workspace.path().join(".git"), workspace.path().join("docs"))
+        .expect("a link to .git");
+    std::os::unix::fs::symlink("/etc", workspace.path().join("link")).expect("a link to /etc");
+
+    assert!(matches!(
+        touch(&ctx, EDIT, "docs/config").await,
+        ToolGate::Allow
+    ));
+    assert!(matches!(
+        touch(&ctx, READ, "link/shadow").await,
+        ToolGate::Allow
+    ));
+    {
+        let asked = asked.lock().unwrap();
+        let [edit, read] = asked.as_slice() else {
+            panic!("both are asked: {asked:?}");
+        };
+        assert!(rules(edit).contains(&"write_sensitive"), "{edit:?}");
+        assert!(rules(read).contains(&"read_secret"), "{read:?}");
+    }
+
+    assert!(matches!(
+        touch(&ctx, WRITE, "src/a.rs").await,
+        ToolGate::Allow
+    ));
+    assert_eq!(asked.lock().unwrap().len(), 2, "a plain write is not asked");
+    assert_eq!(classifier.load(Ordering::SeqCst), 0, "no model request");
+}

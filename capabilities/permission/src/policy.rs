@@ -281,9 +281,24 @@ fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
 /// judged from. A call with no path to read is `unreadable`, never safe.
 fn judge_file(ctx: &CapabilityContext, access: Access, args: &Value) -> Option<Judged> {
     let findings = match args.get(PATH_ARG).and_then(Value::as_str) {
-        Some(path) => file::judge(access, path, &tool_paths_of(ctx))
-            .findings()
-            .to_vec(),
+        Some(path) => {
+            let paths = tool_paths_of(ctx);
+            let mut findings = file::judge(access, path, &paths).findings().to_vec();
+            // The guard never touches the disk, and the io tools only refuse a
+            // symlink as the last part of a path: `docs/config` with `docs`
+            // a link to `.git` is safe by its spelling and writes into the
+            // repository's history. So the path is judged as the disk
+            // resolves it too, and a finding on either spelling counts.
+            let first = paths.cwd.clone();
+            if let Some(resolved) = resolved_on_disk(&first, path) {
+                for found in file::judge(access, &resolved, &paths).findings() {
+                    if !findings.iter().any(|known| known.rule == found.rule) {
+                        findings.push(found.clone());
+                    }
+                }
+            }
+            findings
+        }
         None => vec![Finding {
             rule: file::Rule::Unreadable,
             reason: "the path could not be read".to_string(),
@@ -293,6 +308,25 @@ fn judge_file(ctx: &CapabilityContext, access: Access, args: &Value) -> Option<J
     // A read with nothing found is read-only and runs as it did; a write
     // is always judged, since a safe one is not a risky one.
     (access == Access::Write || !findings.is_empty()).then_some(Judged::File(findings))
+}
+
+/// `path` as the disk resolves it: relative to `root` (the folder the io tools
+/// start from), `.` and `..` applied, and the deepest part that exists with
+/// its symlinks followed, the rest appended as written. `None` when that is
+/// the path as written already, or it cannot be spelled as text.
+fn resolved_on_disk(root: &Path, path: &str) -> Option<String> {
+    let given = Path::new(path);
+    let written = capabilities_core::workspace_fs::normalize_absolute(&if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        root.join(given)
+    });
+    let resolved = written.ancestors().find_map(|ancestor| {
+        let canonical = std::fs::canonicalize(ancestor).ok()?;
+        let rest = written.strip_prefix(ancestor).ok()?;
+        Some(canonical.join(rest))
+    })?;
+    (resolved != written).then(|| resolved.to_str().map(str::to_string))?
 }
 
 /// The directories a file tool's path is judged against: the workspace as the
