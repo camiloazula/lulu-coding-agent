@@ -64,15 +64,15 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
-pub use session_rule::SessionRule;
+pub use session_rule::{SessionRule, LOCAL_ADDRESS_RULE};
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
-    first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
-    SHELL_INSPECTION_COMMANDS,
+    fetches_url, first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
+    BROWSER_NAVIGATE, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

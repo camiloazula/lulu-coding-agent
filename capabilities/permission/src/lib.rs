@@ -15,7 +15,8 @@
 //! Otherwise the decision starts from one trivial fact — a tool is either
 //! read-only (no writes, no shell, no side effects) or it isn't:
 //!
-//! - read-only tool → `Allow`, in any mode.
+//! - read-only tool → `Allow`, in any mode, unless a guard has a finding in
+//!   the call (below).
 //! - writable tool → in `Bypass`, `Allow`; in `Default`, ask the user via the
 //!   interactive channel carried on [`CapabilityContext::approval`]; in
 //!   `Auto`, a separate classifier request (the `auto` module) decides between
@@ -26,12 +27,17 @@
 //!   `Auto` a safe line runs and a risky one asks, with the findings on the
 //!   question, and `Bypass` denies a line with a finding of a few rules
 //!   without asking.
-//! - a writable call one of the session's allow-rules covers runs without
-//!   asking, unless the guard found the line risky. The user adds one by
-//!   answering an ask with "for this session"
-//!   ([`ApprovalDecision::AllowForSession`]); it lives in the session's
-//!   state, keyed by tool and program (`capabilities_core::SessionRule`),
-//!   and is never saved.
+//! - a `web_fetch` or `browser_navigate` call is judged by the URL guard
+//!   before the read-only shortcut: an address with a finding asks in
+//!   `Default` and `Auto`, with the findings on the question, and runs in
+//!   `Bypass`; one with none is decided as before.
+//! - a call one of the session's allow-rules covers runs without asking,
+//!   unless a guard found it risky. The user adds one by answering an ask
+//!   with "for this session" ([`ApprovalDecision::AllowForSession`]); it
+//!   lives in the session's state, keyed by tool and program
+//!   (`capabilities_core::SessionRule`), and is never saved. The one risky
+//!   call a rule covers is a `browser_navigate` to a local address or
+//!   `localhost` (a dev server), keyed by tool and host.
 //!
 //! The ask has two routes. The agent's channel reaches the user inline and
 //! answers allow or deny while the run waits. With no such channel the ask
@@ -156,25 +162,31 @@ impl Capability for PermissionCapability {
             Some(Decision::Deny { reason }) => return ToolGate::Deny(reason.clone()),
             None => {}
         }
-        // Read-only tools run without confirmation, in any mode.
-        if read_only {
+        // A guard reads a call before anything else decides, the read-only
+        // shortcut included: a fetch of a local or metadata address is a
+        // read-only call too, and asks (`policy`). A risky shell line is
+        // never cleared by the classifier and in `Bypass` may be denied.
+        let judged = policy::judge(ctx, tool_name, args);
+        // Read-only tools run without confirmation, in any mode, where no
+        // guard has a finding.
+        if read_only && judged.is_none() {
             return ToolGate::Allow;
         }
         let mode = self.mode(ctx);
-        // The guard reads a shell line before anything else decides: a risky
-        // line is never covered by a session rule, never cleared by the
-        // classifier, and in `Bypass` may be denied (`policy`).
-        let judged = policy::judge(ctx, tool_name, args);
-        let stance = policy::stance(mode, judged.as_deref());
+        let stance = policy::stance(mode, judged.as_ref());
         match stance {
             policy::Stance::Run => return ToolGate::Allow,
             policy::Stance::Deny(reason) => return ToolGate::Deny(reason),
             policy::Stance::Ask | policy::Stance::Classify => {}
         }
-        let findings = judged.as_deref().unwrap_or_default();
+        let risks = judged
+            .as_ref()
+            .map(policy::Judged::risks)
+            .unwrap_or_default();
         // A call the user allowed for this session runs without asking, and
-        // without the auto-mode classifier's request.
-        if findings.is_empty() && session_rules::allows(ctx, tool_name, args) {
+        // without the auto-mode classifier's request. A risky call has no
+        // rule, bar a navigation to a local host (`SessionRule::for_asked`).
+        if session_rules::allows(ctx, tool_name, args, &risks) {
             return ToolGate::Allow;
         }
         // A separate classifier call decides; anything short of a positive
@@ -191,15 +203,15 @@ impl Capability for PermissionCapability {
         }
         // Ask the user via the interactive channel on the context. The
         // channel denies (fail-safe) if no real handler was injected.
-        ask_user(ctx, tool_name, args, &policy::risks(findings)).await
+        ask_user(ctx, tool_name, args, &risks).await
     }
 }
 
 /// The interactive ask, shared by every mode that asks. With no interactive
 /// handler injected the channel defers, and the call waits for the caller's
 /// decision on a follow-up run. An allow for the session keeps the rule that
-/// covers the call (`session_rules`), unless the call has risks: those are
-/// allowed once only.
+/// covers the call (`session_rules`); a call with risks has none, bar a
+/// `browser_navigate` to a local host, and is allowed once only.
 async fn ask_user(
     ctx: &CapabilityContext,
     tool_name: &str,
@@ -213,9 +225,7 @@ async fn ask_user(
     {
         ApprovalDecision::Allow => ToolGate::Allow,
         ApprovalDecision::AllowForSession => {
-            if risks.is_empty() {
-                session_rules::keep(ctx, tool_name, args);
-            }
+            session_rules::keep(ctx, tool_name, args, risks);
             ToolGate::Allow
         }
         ApprovalDecision::Deny(reason) => ToolGate::Deny(reason),
@@ -234,6 +244,8 @@ mod tests {
     use super::*;
     use capabilities_core::DeniedApproval;
     use model::ApprovalProvider;
+
+    mod fetches;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A context whose approval channel records how many times it was asked and

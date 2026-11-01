@@ -23,6 +23,25 @@ fn five_deferred_tools_registered() {
         .any(|t| t.def.name == "browser_navigate" && !t.read_only));
 }
 
+/// The permission gate reads the address `browser_navigate` opens through the
+/// URL guard, by the name and argument `capabilities-core` spells once.
+#[test]
+fn the_gate_reads_the_navigate_tool_by_its_name_and_url_argument() {
+    let tools = BrowserCapability::default().tools();
+    let navigate = tools
+        .iter()
+        .find(|t| t.def.name == capabilities_core::BROWSER_NAVIGATE)
+        .expect("browser_navigate is registered under the name the gate matches");
+    assert!(capabilities_core::fetches_url(&navigate.def.name));
+    assert!(
+        navigate.def.parameters["properties"]
+            .get(capabilities_core::URL_ARG)
+            .is_some(),
+        "{}",
+        navigate.def.parameters
+    );
+}
+
 #[test]
 fn browser_settings_are_instance_owned() {
     let first = BrowserCapability::default();

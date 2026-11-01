@@ -83,11 +83,9 @@ impl ApprovalProvider for InlineApprovalProvider {
                 args: args.clone(),
                 call_id: call_id.to_string(),
                 // A call the gate found risky is allowed once only: no rule
-                // covers it, so the question offers none.
-                session_rule: risks
-                    .is_empty()
-                    .then(|| SessionRule::for_call(tool_name, args))
-                    .flatten()
+                // covers it, so the question offers none. The one exception
+                // is a navigation to a local host (`SessionRule::for_asked`).
+                session_rule: SessionRule::for_asked(tool_name, args, risks)
                     .map(|rule| rule.words().to_string()),
                 findings: risks.to_vec(),
             })
@@ -148,6 +146,66 @@ mod tests {
         };
         assert_eq!(session_rule.as_deref(), Some("cargo test"));
         assert!(findings.is_empty());
+    }
+
+    /// A navigation to a local host carries its finding and offers the rule
+    /// of its host; a name that can resolve elsewhere, another finding and
+    /// `web_fetch` offer none.
+    #[tokio::test]
+    async fn a_navigation_to_a_local_host_offers_a_rule_of_its_host() {
+        let finding = |rule: &str, target: &str| RiskFinding {
+            rule: rule.to_string(),
+            reason: "fetches your own machine".to_string(),
+            target: Some(target.to_string()),
+        };
+        let (provider, mut events, _pending) = provider();
+        async fn rule_of(
+            provider: &Arc<InlineApprovalProvider>,
+            events: &mut mpsc::Receiver<AgentEvent>,
+            tool: &'static str,
+            risk: RiskFinding,
+        ) -> Option<String> {
+            let provider = Arc::clone(provider);
+            tokio::spawn(async move {
+                let args = serde_json::json!({"url": "http://x/"});
+                provider.approve(tool, &args, "call-1", &[risk]).await
+            });
+            let Some(AgentEvent::ApprovalRequest {
+                session_rule,
+                findings,
+                ..
+            }) = events.recv().await
+            else {
+                panic!("an approval request");
+            };
+            assert_eq!(findings.len(), 1);
+            session_rule
+        }
+        assert_eq!(
+            rule_of(
+                &provider,
+                &mut events,
+                "browser_navigate",
+                finding("local_address", "localhost")
+            )
+            .await
+            .as_deref(),
+            Some("fetches of localhost")
+        );
+        for (tool, risk) in [
+            (
+                "browser_navigate",
+                finding("local_address", "127.0.0.1.nip.io"),
+            ),
+            ("browser_navigate", finding("metadata", "169.254.169.254")),
+            ("web_fetch", finding("local_address", "localhost")),
+        ] {
+            assert_eq!(
+                rule_of(&provider, &mut events, tool, risk.clone()).await,
+                None,
+                "{tool} {risk:?}"
+            );
+        }
     }
 
     /// A call the gate found risky carries its findings and, though its

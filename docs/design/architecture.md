@@ -208,7 +208,8 @@ The guards live in their own repository,
 for now): each reads what an agent is about to do and says whether it is safe
 or risky, and why. lulu depends on its front-door crate, `milo-local-guards`,
 by git, pinned to a `rev` in the workspace manifest; `capability-permission`
-judges every `bash` call with its shell guard
+judges every `bash` call with its shell guard and the address of every
+`web_fetch` and `browser_navigate` call with its URL guard
 ([approvals.md](approvals.md#dangerous-commands)). The repository holds no
 lulu policy: what each mode does with a rule stays in permission. A change
 to a guard reaches lulu by a pull request here that bumps the `rev`, and a
@@ -220,7 +221,8 @@ to the directory you run in):
 It rewrites `Cargo.lock` (the guards lose their git source), so run
 `git checkout Cargo.lock` before the gates, which are `--locked`.
 Its crates are `publish = false`, so the notices leave them out like lulu's
-own; their dependencies (tree-sitter and its grammars) are listed. Cargo
+own; their dependencies (tree-sitter and its grammars, the `url` crate and
+its ICU tables, `Unicode-3.0`) are listed. Cargo
 fetches the private repository with the git command line
 (`.cargo/config.toml`, `net.git-fetch-with-cli`), so git's own credentials
 reach it; building lulu needs read access to that repository. tree-sitter is

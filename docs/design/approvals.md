@@ -15,6 +15,9 @@ run waits.
   - For `bash`, the rule exists only in a positive shape: a program (no runner
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
     `ls`).
+  - For a `browser_navigate` that asks because its address is local, the rule
+    is the tool and the host the URL guard read, when the host is an address
+    or `localhost` (`fetches of localhost`); see [Fetches](#fetches).
   - The skills' trust prompt keeps its own rule: the skill, kept by `skills`.
   - A frontend's revert (`revert`, see [Sessions](sessions.md)) has none:
     each puts back a different file, so every one is asked and the question
@@ -45,8 +48,8 @@ run waits.
   `Unknown`, `Unreadable`) runs in Bypass. Bypass promises never to
   interrupt, not to accept anything: these four are the rules where a weak
   local model being wrong once costs a disk, a home directory or a running
-  system. The user's own `!cmd` stays ungated, the escape hatch. A tool other
-  than `bash` has no line to judge and is decided as before (in Auto, by the
+  system. The user's own `!cmd` stays ungated, the escape hatch. A tool no
+  guard reads (not `bash`, not a fetch) is decided as before (in Auto, by the
   classifier).
 - The line is read with the grammar of the program the io capability runs it
   with (`capabilities_core::shell_program`, `$SHELL` else `/bin/sh`), from the
@@ -117,3 +120,48 @@ environment. What it reads and how is its own design, in that repository's
 above, in `capability-permission`'s `policy` module, and never in the guard.
 A finding's `rule` on the wire (`RiskFinding::rule`) is the guard's stable
 name for it (`delete`, `wipe_disk`, …).
+
+### Fetches
+
+`web_fetch` is a read-only tool and `browser_navigate` is not, but neither
+changes anything on the machine, and a fetch of `http://169.254.169.254/`
+(the cloud metadata service, which hands out credentials), of
+`http://localhost:9090/` (a local engine's own admin page) or of
+`https://me:hunter2@host/` is still a call a model should not make unasked.
+So the URL guard (the `url` module of the same crate; its own design is that
+repository's `docs/design/url.md`) reads the address in the call's `url`
+argument **before** the read-only shortcut, for these two tools only. The tool
+is matched by name in one place, `capabilities_core::fetches_url`
+(`browser_navigate` has no `ToolIdentity`), and the address is judged with the
+same `Paths` as the shell guard (they place a `file:` URL). Its table is in
+`policy`, exhaustive over the URL guard's `Rule`:
+
+| Mode | An address with no finding | An address with a finding |
+|---|---|---|
+| Default | as before: `web_fetch` runs, `browser_navigate` asks | asks, with the findings |
+| Auto | as before: `web_fetch` runs, `browser_navigate` goes to the classifier | asks, with the findings; the classifier is not consulted |
+| Bypass | runs | runs: no URL rule is denied in Bypass |
+
+A call with no URL to read (no `url`, or one that is not text) is
+`unreadable` and asks; in Bypass the tool fails on its own. The rules and
+their wire names (`RiskFinding::rule`) are the guard's: `local_address`,
+`metadata`, `credentials`, `local_file`, `scheme`, `unreadable`. The guard's
+`target` is already masked (a credentialed URL is shown as
+`https://…@host/`, never with its user-info) and lulu shows it as given.
+
+**A session rule for a local host.** A person who runs a dev server on
+`localhost:3000` needs the agent to open it every turn. A `browser_navigate`
+ask whose only finding is `local_address` can be allowed "for this session":
+the rule is the tool and the host the guard read (`SessionRule::for_asked`),
+so `http://2130706433:3000/` and `http://127.0.0.1/` are one host, and it
+covers any port on that host. It is kept in the session's state and never
+saved. The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
+`localhost` or a name under `.localhost`. Any other name gets no rule and asks
+every time, because a name can resolve elsewhere: the guard calls
+`169.254.169.254.nip.io` a `local_address`, and on the wire it is the metadata
+service. No other URL rule has a rule either (the metadata service, a password
+in the URL, a file, a scheme and an unreadable address are allowed once, and so
+is a local address with a second finding beside it), and `web_fetch` has none:
+it refuses a local or private address itself (its own SSRF check, unchanged),
+so a rule could never help it. Another host asks again, and a rule kept for a
+safe page (the browser's) never covers a risky address.
