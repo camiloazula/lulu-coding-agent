@@ -229,8 +229,10 @@ impl SessionRule {
     /// finding is `local_address` (the user runs a dev server on
     /// `localhost:3000` and the agent must open it every turn) is covered by
     /// a rule keyed by the tool and the host the URL guard read, so
-    /// `http://2130706433:3000/` and `http://127.0.0.1/` are one host. It
-    /// covers any port on that host and nothing else.
+    /// `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one host. It
+    /// covers any port on that host and nothing else. A spelling the guard
+    /// cannot read in one way (`http://2130706433:3000/`) carries a second
+    /// finding, `unreadable`, and so has no rule.
     ///
     /// The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
     /// `localhost` or a name under it. Any other name gets no rule, because

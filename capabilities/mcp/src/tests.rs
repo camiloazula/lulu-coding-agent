@@ -1334,11 +1334,31 @@ fn the_gate_reads_an_mcp_call_by_the_names_this_capability_gives_its_tools() {
         "the called tool's arguments are in `arguments`: {}",
         call.def.parameters
     );
-    // The other `mcp_*` tools are not read for an address.
-    for tool in tools
+    // `mcp_get_prompt` sends its `arguments` to the server too, and is read the
+    // same way.
+    let prompt = tools
         .iter()
-        .filter(|t| t.def.name != capabilities_core::MCP_CALL_TOOL)
-    {
+        .find(|tool| tool.def.name == capabilities_core::MCP_GET_PROMPT)
+        .expect("mcp_get_prompt is registered under the name the gate matches");
+    assert!(
+        prompt.def.parameters["properties"]
+            .get("arguments")
+            .is_some(),
+        "{}",
+        prompt.def.parameters
+    );
+    assert_eq!(
+        capabilities_core::mcp_addresses(
+            &prompt.def.name,
+            &json!({ "server": "s", "prompt": "p", "arguments": { "uri": "http://a/" } })
+        ),
+        Some(vec!["http://a/"])
+    );
+    // The other `mcp_*` tools are not read for an address.
+    for tool in tools.iter().filter(|t| {
+        t.def.name != capabilities_core::MCP_CALL_TOOL
+            && t.def.name != capabilities_core::MCP_GET_PROMPT
+    }) {
         assert_eq!(
             capabilities_core::mcp_addresses(&tool.def.name, &args),
             None,

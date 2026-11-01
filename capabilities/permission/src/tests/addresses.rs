@@ -97,6 +97,15 @@ fn mcp_calls(key: &str, address: &str) -> Vec<(&'static str, bool, Value)> {
                 "arguments": { key: address }
             }),
         ),
+        (
+            "mcp_get_prompt",
+            true,
+            serde_json::json!({
+                "server": "fetch",
+                "prompt": "summarize",
+                "arguments": { key: address }
+            }),
+        ),
     ]
 }
 
@@ -114,7 +123,6 @@ async fn an_mcp_address_with_a_finding_asks_in_default_and_auto_and_runs_in_bypa
         (CREDENTIALS, "credentials"),
         ("file:///etc/passwd", "local_file"),
         ("ftp://example.com/x", "scheme"),
-        ("", "unreadable"),
     ];
     for key in ["url", "uri", "href", "URL", "Uri", "hReF"] {
         for (address, rule) in cases {
@@ -149,6 +157,36 @@ async fn an_mcp_address_with_a_finding_asks_in_default_and_auto_and_runs_in_bypa
                 );
                 assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
                 assert_eq!(classifier.load(Ordering::SeqCst), 0);
+            }
+        }
+    }
+}
+
+/// A value that is no address (a server's own identifier, a path, an anchor, an
+/// empty string) under an address key is not judged: a read-only tool runs
+/// unasked, and a writable one is decided as before, never asked because of it.
+#[tokio::test]
+async fn an_mcp_value_with_no_web_scheme_is_not_an_address() {
+    for value in [
+        "repo://owner/name",
+        "/docs/page",
+        "#anchor",
+        "",
+        "mailto:me@example.com",
+    ] {
+        for key in ["url", "uri", "href"] {
+            for (tool, read_only, args) in mcp_calls(key, value) {
+                let (provider, asked) = answering(ApprovalDecision::Allow);
+                let (ctx, _workspace, _) = context(provider, Mode::Default);
+                assert!(matches!(
+                    gate(&ctx, tool, read_only, args).await,
+                    ToolGate::Allow
+                ));
+                assert_eq!(
+                    asked.lock().unwrap().len(),
+                    usize::from(!read_only),
+                    "{tool} {key}={value:?}: only a writable tool asks, as before"
+                );
             }
         }
     }

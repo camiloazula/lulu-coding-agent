@@ -87,8 +87,12 @@ pub(crate) enum Verdict {
 struct State {
     /// The address the model asked for, until its first request has passed.
     asked: Option<String>,
-    /// The local hosts (as the guard reads them) the user allowed a
-    /// navigation to: `localhost`, `127.0.0.1`, `[::1]`.
+    /// The hosts (as the guard reads them) the user allowed a navigation to
+    /// whose finding was `local_address` alone, and that name a place:
+    /// whatever `pinned_local_host` accepts. That is `localhost` and names under
+    /// `.localhost`, and every IP literal the guard calls local, a LAN address
+    /// (`192.168.1.10`), `0.0.0.0` and `[::ffff:7f00:1]` included, not only
+    /// loopback.
     local_hosts: HashSet<String>,
     /// Refusals nobody has been told about yet.
     refused: Vec<Refusal>,
@@ -473,6 +477,41 @@ mod tests {
             "file:///etc/passwd",
         ] {
             refused(&guard, address);
+        }
+    }
+
+    /// Every host `pinned_local_host` accepts is allowed host-wide once the
+    /// navigation to it was: a LAN address, `0.0.0.0` and an IPv4 inside an IPv6
+    /// literal as much as loopback. Another host of the same machine is not.
+    #[test]
+    fn every_pinned_local_host_is_trusted_host_wide() {
+        for (asked, same, other) in [
+            (
+                "http://192.168.1.10:3000/",
+                "http://192.168.1.10:8080/x",
+                "http://192.168.1.11/",
+            ),
+            (
+                "http://0.0.0.0:3000/",
+                "http://0.0.0.0:9/",
+                "http://127.0.0.1:3000/",
+            ),
+            (
+                "http://[::ffff:7f00:1]:3000/",
+                "http://[::ffff:7f00:1]/x",
+                "http://[::1]:3000/",
+            ),
+            (
+                "http://app.localhost:3000/",
+                "http://app.localhost:81/",
+                "http://localhost:3000/",
+            ),
+        ] {
+            let guard = guard();
+            guard.expect(asked);
+            assert_eq!(guard.decide(asked), Verdict::Continue, "{asked}");
+            assert_eq!(guard.decide(same), Verdict::Continue, "{same}");
+            refused(&guard, other);
         }
     }
 

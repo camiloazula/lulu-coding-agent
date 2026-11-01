@@ -546,11 +546,29 @@ async fn live_every_navigation_the_page_makes_is_judged() {
     let opened = serde_json::to_string(&page).unwrap();
     assert!(opened.contains("ok"), "{opened}");
 
+    // Positive control: a request to the counter path that is allowed does
+    // reach it, so `landed == 0` below cannot pass because the counter is dead.
+    open("/landed")
+        .await
+        .expect("the model's own navigation to the counter path opens");
+    assert_eq!(
+        landed.load(Ordering::SeqCst),
+        1,
+        "an allowed request counts"
+    );
+    landed.store(0, Ordering::SeqCst);
+
+    // A redirect fails the `browser_navigate` that followed it, as documented.
+    let error = open("/redirect")
+        .await
+        .expect_err("a redirect to a refused address fails the navigation itself");
+    assert!(error.contains(&refused), "/redirect: {error}");
+    assert!(error.contains("your own machine"), "/redirect: {error}");
+
     let session = capability.session_page(&ctx);
-    for path in ["/redirect", "/script", "/meta"] {
-        // A redirect fails the navigation itself. A script's or a meta
-        // refresh's request comes after the page has loaded, so the next call
-        // may be the one that says so.
+    for path in ["/script", "/meta"] {
+        // A script's or a meta refresh's request comes after the page has
+        // loaded, so the next call may be the one that says so.
         let error = if let Err(error) = open(path).await {
             error
         } else {

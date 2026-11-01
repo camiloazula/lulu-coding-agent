@@ -466,8 +466,10 @@ their wire names (`RiskFinding::rule`) are the guard's: `local_address`,
 `localhost:3000` needs the agent to open it every turn. A `browser_navigate`
 ask whose only finding is `local_address` can be allowed "for this session":
 the rule is the tool and the host the guard read (`SessionRule::for_asked`),
-so `http://2130706433:3000/` and `http://127.0.0.1/` are one host, and it
-covers any port on that host. It is kept in the session's state and never
+so `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one host, and it
+covers any port on that host. (A spelling the guard cannot read in one way,
+such as `http://2130706433:3000/`, carries a second finding, `unreadable`, and
+so gets no rule.) It is kept in the session's state and never
 saved. The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
 `localhost` or a name under `.localhost`. Any other name gets no rule and asks
 every time, because a name can resolve elsewhere: the guard calls
@@ -519,7 +521,11 @@ judged by the same URL guard.
     address, a scheme, any other finding and any other host, `127.0.0.1` after
     `localhost` included, are judged as ever. A host that is not pinned to an
     address (`169.254.169.254.nip.io`, allowed once) is allowed for that one
-    request and no more.
+    request and no more. Which hosts those are is the session rule's own
+    list (`pinned_local_host`): `localhost`, a name under `.localhost` and
+    every IP literal the guard calls a local address, so a LAN address
+    (`192.168.1.10`), `0.0.0.0` and `[::ffff:7f00:1]` are allowed host-wide
+    like `127.0.0.1` and `[::1]`, on any port.
   - *Known limits.* Subresources (images, scripts, stylesheets, `fetch` and
     `XMLHttpRequest`) are not judged: the model reads the page's text, not
     what they return, and pausing each would slow every page. A popup opened
@@ -540,9 +546,16 @@ judged by the same URL guard.
 - **An MCP tool's address arguments.** lulu has no metadata on a discovered
   tool that says which argument is an address, so until it does the gate reads
   the key. For a call of an MCP tool only (a discovered `mcp__server__tool`;
-  for `mcp_call_tool` the `arguments` it carries, where the called tool's
-  arguments are), every top-level string argument whose key is exactly `url`,
-  `uri` or `href`, without regard to ASCII case, is judged by the URL guard.
+  for `mcp_call_tool` and `mcp_get_prompt` the `arguments` they carry, where
+  the called tool's or prompt's arguments are), every top-level string argument
+  whose key is exactly `url`, `uri` or `href`, without regard to ASCII case,
+  and whose value has a scheme of `http`, `https`, `ws`, `wss`, `ftp` or `file`
+  (without regard to case, read as a URL parser reads it: leading spaces and
+  controls, and line breaks inside, are ignored) followed by `:`, is judged by
+  the URL guard. Any other value is not an address and is not judged: a
+  server's own identifier (`repo://owner/name`), a path (`/docs/page`),
+  `#anchor`, an empty string, so a tool that takes one is not asked about on
+  every call. A `file:` value is judged (`local_file` asks).
   A finding asks in Default and Auto (the classifier is not consulted) and
   runs in Bypass, as a fetch does, with the findings of all the addresses on
   one question and no session rule: allow once only. A call with none, or with
