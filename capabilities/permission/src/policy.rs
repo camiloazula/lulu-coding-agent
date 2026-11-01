@@ -68,9 +68,10 @@
 //! | `Auto` | as any call of the tool | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | as any call of the tool | runs ([`denies_url_in_bypass`] denies nothing) |
 //!
-//! `Bypass` promises never to interrupt, not to accept anything: the four
+//! `Bypass` promises never to interrupt, not to accept anything: the five
 //! shell rules that deny there are the ones where a weak local model being
-//! wrong once costs a disk, a home directory or a running system. A tool no
+//! wrong once costs a disk, a home directory, a running system or a key sent
+//! off the machine, which cannot be taken back. A tool no
 //! guard reads is decided as it always was (in `Auto`, by the classifier).
 
 use capabilities_core::{
@@ -194,7 +195,11 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
 /// says what `Bypass` does with it.
 const fn denies_in_bypass(rule: Rule) -> bool {
     match rule {
-        Rule::WipeDisk | Rule::StopSystem | Rule::Delete | Rule::SystemSettings => true,
+        Rule::WipeDisk
+        | Rule::StopSystem
+        | Rule::Delete
+        | Rule::SystemSettings
+        | Rule::SendSecret => true,
         Rule::Elevated
         | Rule::RunDownloaded
         | Rule::GitDiscard
@@ -1109,10 +1114,10 @@ mod tests {
         assert!(!last.reason.contains("like these"));
     }
 
-    /// Bypass denies exactly four shell rules, with a reason for each
+    /// Bypass denies exactly five shell rules, with a reason for each
     /// finding, and no URL rule.
     #[test]
-    fn bypass_denies_four_rules_and_names_each_finding() {
+    fn bypass_denies_five_rules_and_names_each_finding() {
         let denied: Vec<Rule> = Rule::ALL
             .into_iter()
             .filter(|rule| denies_in_bypass(*rule))
@@ -1123,7 +1128,8 @@ mod tests {
                 Rule::Delete,
                 Rule::WipeDisk,
                 Rule::SystemSettings,
-                Rule::StopSystem
+                Rule::StopSystem,
+                Rule::SendSecret
             ]
         );
         assert!(
