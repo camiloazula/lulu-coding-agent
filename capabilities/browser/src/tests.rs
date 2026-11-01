@@ -463,3 +463,142 @@ async fn live_a_session_resetting_leaves_the_others_page_and_the_process() {
     capability.reset_session().await;
     assert!(!capability.is_running(), "the last one to let go stops it");
 }
+
+/// A tiny HTTP server on the loopback interface for the live navigation test.
+/// `/ok` is a page, `/redirect` answers 302 to `localhost` (another host to the
+/// guard than the `127.0.0.1` the test opens), `/script` and `/link` lead to it
+/// by a script and by a link, `/meta` by a meta refresh. Returns the port and
+/// how many requests reached `/landed`: none may.
+async fn navigation_fixture() -> (u16, Arc<AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let landed = Arc::new(AtomicUsize::new(0));
+    let hits = landed.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let hits = hits.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let Ok(n) = socket.read(&mut buf).await else {
+                    return;
+                };
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let target = format!("http://localhost:{port}/landed");
+                let response = match path.as_str() {
+                    "/redirect" => format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    ),
+                    "/landed" => {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        html("<h1>landed</h1>")
+                    }
+                    "/script" => html(&format!("<script>location = '{target}'</script>")),
+                    "/meta" => html(&format!(
+                        "<meta http-equiv=\"refresh\" content=\"0;url={target}\">"
+                    )),
+                    "/link" => html(&format!("<a id=go href=\"{target}\">go</a>")),
+                    _ => html("<h1>ok</h1>"),
+                };
+                let _ = socket.write_all(response.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            });
+        }
+    });
+    (port, landed)
+}
+
+fn html(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// Live (#629): every navigation the page makes is judged, not only the one the
+/// model asked for. On a real Chrome, a page opened on `127.0.0.1` is sent to
+/// `localhost` by an HTTP redirect, by a script, by a meta refresh and by a
+/// click; each is blocked before the request is sent, nothing reaches the
+/// target, and the tool result names the address and why. The page the model
+/// asked for opens, and so does the next call. Ignored by default (needs
+/// Chrome); run with `-- --ignored`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "launches real Chrome; run manually with --ignored"]
+async fn live_every_navigation_the_page_makes_is_judged() {
+    let (port, landed) = navigation_fixture().await;
+    let capability = BrowserCapability::default();
+    capability.configure(&config::Config::default());
+    let ctx = session_context();
+    let base = format!("http://127.0.0.1:{port}");
+    let open =
+        |path: &str| capability.browser_navigate(ctx.clone(), navigate(&format!("{base}{path}")));
+    let refused = format!("blocked a navigation to http://localhost:{port}/landed");
+
+    let page = open("/ok")
+        .await
+        .expect("the page the model asked for opens");
+    let opened = serde_json::to_string(&page).unwrap();
+    assert!(opened.contains("ok"), "{opened}");
+
+    // Positive control: a request to the counter path that is allowed does
+    // reach it, so `landed == 0` below cannot pass because the counter is dead.
+    open("/landed")
+        .await
+        .expect("the model's own navigation to the counter path opens");
+    assert_eq!(
+        landed.load(Ordering::SeqCst),
+        1,
+        "an allowed request counts"
+    );
+    landed.store(0, Ordering::SeqCst);
+
+    // A redirect fails the `browser_navigate` that followed it, as documented.
+    let error = open("/redirect")
+        .await
+        .expect_err("a redirect to a refused address fails the navigation itself");
+    assert!(error.contains(&refused), "/redirect: {error}");
+    assert!(error.contains("your own machine"), "/redirect: {error}");
+
+    let session = capability.session_page(&ctx);
+    for path in ["/script", "/meta"] {
+        // A script's or a meta refresh's request comes after the page has
+        // loaded, so the next call may be the one that says so.
+        let error = if let Err(error) = open(path).await {
+            error
+        } else {
+            session
+                .navigation
+                .wait_for_refusal(std::time::Duration::from_secs(3))
+                .await;
+            capability
+                .browser_snapshot(
+                    ctx.clone(),
+                    serde_json::from_value(serde_json::json!({})).unwrap(),
+                )
+                .await
+                .expect_err(path)
+        };
+        assert!(error.contains(&refused), "{path}: {error}");
+        assert!(error.contains("your own machine"), "{path}: {error}");
+    }
+
+    open("/link").await.expect("the link's page opens");
+    let click = capability
+        .browser_click(
+            ctx.clone(),
+            serde_json::from_value(serde_json::json!({ "selector": "#go" })).unwrap(),
+        )
+        .await
+        .expect_err("a click that follows the link is blocked");
+    assert!(click.contains(&refused), "{click}");
+
+    assert_eq!(landed.load(Ordering::SeqCst), 0, "no request went out");
+    open("/ok").await.expect("the next navigation works");
+    capability.shutdown().await;
+}

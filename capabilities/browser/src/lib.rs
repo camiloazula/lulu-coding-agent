@@ -11,6 +11,14 @@
 //! (see `capability-tool-search`), not paid for every turn. The mutating ones go
 //! through the permission gate (not `read_only`); `snapshot` is read-only.
 //!
+//! **Every navigation is judged, not only the first.** The permission gate
+//! judges the address `browser_navigate` is asked to open. The page's own
+//! navigations (HTTP redirects, a script's `location`, a meta refresh, a
+//! click's link, a same-site frame) are requests for a document, paused through the
+//! `DevTools` `Fetch` domain and judged by the URL guard before they are sent:
+//! the `navigation` module. A finding blocks the request and the tool result
+//! says which address and why. Subresources are not judged.
+//!
 //! Each capability instance owns one lazily launched Chrome and its CDP
 //! `Handler` task. It uses an ephemeral profile (chromiumoxide's default temp
 //! `user-data-dir`), so it never touches the user's real cookies/sessions.
@@ -42,6 +50,7 @@ const BROWSER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_
 const BROWSER_HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 const BROWSER_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+mod navigation;
 mod tools;
 
 #[cfg(test)]
@@ -85,6 +94,10 @@ enum BrowserError {
     NotFound(String),
     #[error("chrome devtools protocol error: {0}")]
     Cdp(String),
+    /// The page tried to open an address the URL guard finds something in, and
+    /// the request was blocked (`navigation`). Carries each address and why.
+    #[error("{0}")]
+    Refused(String),
 }
 
 impl From<CdpError> for BrowserError {
@@ -190,15 +203,36 @@ struct SessionPage {
     /// for a page (a call that only reads, and finds none, holds nothing).
     held: AtomicBool,
     slot: Mutex<Option<(u64, Page)>>,
+    /// What this session's page is allowed to reach, shared with the task that
+    /// judges each document the page asks for (`navigation`). It outlives a
+    /// page: a Chrome restart opens the next page under the same trust.
+    navigation: Arc<navigation::NavigationGuard>,
 }
 
 impl SessionPage {
-    fn new(state: Arc<BrowserState>, cleanup: AsyncCleanupTracker) -> Self {
+    fn new(
+        state: Arc<BrowserState>,
+        cleanup: AsyncCleanupTracker,
+        workspace: Arc<[std::path::PathBuf]>,
+    ) -> Self {
         Self {
             state,
             cleanup,
             held: AtomicBool::new(false),
             slot: Mutex::new(None),
+            navigation: Arc::new(navigation::NavigationGuard::new(workspace)),
+        }
+    }
+
+    /// Report what the page's navigations were refused since the last call, once
+    /// (`navigation`): an error that names each address and why. No refusal, no
+    /// error. Every browser call looks at the start, and a call that may have
+    /// started a navigation looks again at its end.
+    fn report_refusals(&self) -> Result<(), BrowserError> {
+        let refusals = self.navigation.take_refusals();
+        match navigation::NavigationGuard::refusal_message(&refusals) {
+            Some(message) => Err(BrowserError::Refused(message)),
+            None => Ok(()),
         }
     }
 
@@ -432,7 +466,11 @@ impl BrowserCapability {
     /// The page this session keeps in its state.
     fn session_page(&self, ctx: &CapabilityContext) -> Arc<SessionPage> {
         ctx.session_state.get_or_insert_with("browser", "page", || {
-            SessionPage::new(self.state.clone(), ctx.cleanup_tracker())
+            SessionPage::new(
+                self.state.clone(),
+                ctx.cleanup_tracker(),
+                ctx.workspace_dirs.clone(),
+            )
         })
     }
 
@@ -547,6 +585,17 @@ impl BrowserCapability {
                 },
                 None => return Err(BrowserError::LaunchFailed),
             };
+            // Before the page loads anything, every document it asks for is
+            // judged (`navigation`). A page whose check cannot be installed is
+            // not used: it would follow a redirect anywhere.
+            if let Some(session) = session {
+                if let Err(error) = navigation::install(&page, session.navigation.clone()).await {
+                    let _ = tokio::time::timeout(BROWSER_IO_TIMEOUT, page.close()).await;
+                    return Err(BrowserError::Cdp(format!(
+                        "could not install the navigation check: {error}"
+                    )));
+                }
+            }
             if let Err(error) = self.ensure_epoch(epoch) {
                 self.state.generation.fetch_add(1, Ordering::SeqCst);
                 let browser = guard.take();
@@ -805,6 +854,14 @@ impl Capability for BrowserCapability {
 /// IPs, and `*.internal` hostnames. `browser_snapshot` reads pages back
 /// without an approval prompt, so a navigation there would hand the model
 /// cloud credentials un-gated. Hostnames are judged by name only — no DNS.
+///
+/// This block is kept beside the URL guard, not replaced by it (#629). The
+/// guard covers all of these addresses, but as findings: the permission gate
+/// asks about one (and `Bypass` runs it), and a document the page asks for on
+/// its own is refused for any finding, a local address included only where
+/// the user allowed that host. This function is the unconditional part, which
+/// no answer lifts: it runs before the tool opens anything, and again on every
+/// document the page requests (`navigation`).
 fn validate_url(raw: &str) -> Result<(), String> {
     let u = url::Url::parse(raw).map_err(|e| format!("invalid url: {e}"))?;
     match u.scheme() {

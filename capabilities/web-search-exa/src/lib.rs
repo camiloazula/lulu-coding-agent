@@ -358,6 +358,30 @@ mod tests {
         capabilities_core::check_tool_display(&WebSearchExaCapability::default().tools()).unwrap();
     }
 
+    /// The permission gate reads the address `find_similar` sends to Exa
+    /// through the URL guard (#629), by the name and argument
+    /// `capabilities-core` spells once.
+    #[test]
+    fn the_gate_reads_find_similar_by_its_name_and_url_argument() {
+        let tools = WebSearchExaCapability::default().tools();
+        let similar = tools
+            .iter()
+            .find(|t| t.def.name == capabilities_core::FIND_SIMILAR)
+            .expect("find_similar is registered under the name the gate matches");
+        assert!(capabilities_core::fetches_url(&similar.def.name));
+        assert!(
+            similar.read_only,
+            "the guard runs before the read-only shortcut"
+        );
+        assert!(
+            similar.def.parameters["properties"]
+                .get(capabilities_core::URL_ARG)
+                .is_some(),
+            "{}",
+            similar.def.parameters
+        );
+    }
+
     #[test]
     fn request_body_uses_exa_wire_casing() {
         let body = ExaSearchRequest {

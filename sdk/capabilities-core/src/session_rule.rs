@@ -229,8 +229,10 @@ impl SessionRule {
     /// finding is `local_address` (the user runs a dev server on
     /// `localhost:3000` and the agent must open it every turn) is covered by
     /// a rule keyed by the tool and the host the URL guard read, so
-    /// `http://2130706433:3000/` and `http://127.0.0.1/` are one host. It
-    /// covers any port on that host and nothing else.
+    /// `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one host. It
+    /// covers any port on that host and nothing else. A spelling the guard
+    /// cannot read in one way (`http://2130706433:3000/`) carries a second
+    /// finding, `unreadable`, and so has no rule.
     ///
     /// The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
     /// `localhost` or a name under it. Any other name gets no rule, because
@@ -247,16 +249,7 @@ impl SessionRule {
         if tool_name != BROWSER_NAVIGATE {
             return None;
         }
-        let [finding] = risks else {
-            return None;
-        };
-        if finding.rule != LOCAL_ADDRESS_RULE {
-            return None;
-        }
-        let host = finding
-            .target
-            .as_deref()
-            .filter(|host| pins_an_address(host))?;
+        let host = pinned_local_host(risks)?;
         Some(Self {
             tool: tool_name.to_string(),
             program: Some(format!("fetches of {host}")),
@@ -269,6 +262,26 @@ impl SessionRule {
     pub fn words(&self) -> &str {
         self.program.as_deref().unwrap_or(&self.tool)
     }
+}
+
+/// The host a call's findings pin, when the one finding is `local_address` and
+/// its host names a place and not a resolver's answer (an IP literal,
+/// `localhost` or a name under `.localhost`): what a session rule for a local
+/// fetch is keyed by. The browser reads it too, to know which local host the
+/// user allowed a navigation to, so that the pages it then opens on that host
+/// are not asked about again.
+#[must_use]
+pub fn pinned_local_host(risks: &[RiskFinding]) -> Option<&str> {
+    let [finding] = risks else {
+        return None;
+    };
+    if finding.rule != LOCAL_ADDRESS_RULE {
+        return None;
+    }
+    finding
+        .target
+        .as_deref()
+        .filter(|host| pins_an_address(host))
 }
 
 /// Whether `host`, as the URL guard reads it (an IPv6 address in brackets),

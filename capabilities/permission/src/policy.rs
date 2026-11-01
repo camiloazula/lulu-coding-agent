@@ -60,7 +60,11 @@
 //! the file holds: a key already in a file is not the agent's doing.
 //!
 //! The URL guard reads the address a `web_fetch` or `browser_navigate` call
-//! opens, before the read-only shortcut:
+//! opens, the one an Exa `find_similar` sends, and the `url`, `uri` and `href`
+//! string arguments of an MCP tool call (a discovered `mcp__server__tool`, or
+//! the `arguments` of `mcp_call_tool`), before the read-only shortcut. An
+//! address a tool follows on its own (a redirect, a click) is judged by that
+//! tool with the same guard, never here:
 //!
 //! | Mode | Address with no finding | Address with a finding |
 //! |---|---|---|
@@ -74,8 +78,9 @@
 //! off the machine, which cannot be taken back. A tool no
 //! guard reads is decided as it always was (in `Auto`, by the classifier).
 
+use capabilities_core::guard_paths::{self, judge_address};
 use capabilities_core::{
-    fetches_url, shell_cwd_now, shell_program, CapabilityContext, ToolIdentity, CONTENT_ARG,
+    fetches_url, mcp_addresses, shell_program, CapabilityContext, ToolIdentity, CONTENT_ARG,
     PATH_ARG, REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
@@ -83,10 +88,10 @@ use milo_local_guards::file::{self, Access};
 use milo_local_guards::secrets;
 use milo_local_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
 use milo_local_guards::url;
-use milo_local_guards::{Finding, Paths, Protected, RuleName};
+use milo_local_guards::{Finding, Paths, RuleName};
 use model::RiskFinding;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::Mode;
 
@@ -387,6 +392,9 @@ pub(crate) fn judge(
     if fetches_url(tool_name) {
         return judge_url(ctx, args);
     }
+    if let Some(addresses) = mcp_addresses(tool_name, args) {
+        return judge_mcp(ctx, &addresses);
+    }
     match ToolIdentity::parse(tool_name)? {
         ToolIdentity::Read => return judge_file(ctx, Access::Read, None, args),
         ToolIdentity::Write => return judge_file(ctx, Access::Write, Some(CONTENT_ARG), args),
@@ -411,7 +419,7 @@ pub(crate) fn judge(
         });
     };
     let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
-    let paths = paths_of(ctx);
+    let paths = guard_paths::guard_paths(ctx);
     let findings = classify(command, shell, &paths).findings().to_vec();
     let mut effect = effect(command, shell, &paths);
     // The guard places each read by its spelling, so a read it calls inside
@@ -432,13 +440,30 @@ pub(crate) fn judge(
 /// The URL guard's findings for a fetch of the address in `args`.
 fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
     let findings = match args.get(URL_ARG).and_then(Value::as_str) {
-        Some(address) => url::judge(address, &paths_of(ctx)).findings().to_vec(),
+        Some(address) => judge_address(address, &guard_paths::guard_paths(ctx)),
         None => vec![Finding {
             rule: url::Rule::Unreadable,
             reason: "the URL could not be read".to_string(),
             target: None,
         }],
     };
+    (!findings.is_empty()).then_some(Judged::Url(findings))
+}
+
+/// The URL guard's findings for the addresses an MCP tool call carries (its
+/// `url`, `uri` and `href` string arguments: `mcp_addresses`), one list for
+/// all of them. A call with none, or none with a finding, is not judged, and is
+/// decided as an MCP tool is: lulu has no metadata yet that says which
+/// argument of a discovered tool is an address, so the key is what tells.
+fn judge_mcp(ctx: &CapabilityContext, addresses: &[&str]) -> Option<Judged> {
+    if addresses.is_empty() {
+        return None;
+    }
+    let paths = guard_paths::guard_paths(ctx);
+    let findings: Vec<_> = addresses
+        .iter()
+        .flat_map(|address| judge_address(address, &paths))
+        .collect();
     (!findings.is_empty()).then_some(Judged::Url(findings))
 }
 
@@ -455,7 +480,7 @@ fn judge_file(
     args: &Value,
 ) -> Option<Judged> {
     let path = args.get(PATH_ARG).and_then(Value::as_str);
-    let paths = tool_paths_of(ctx);
+    let paths = guard_paths::tool_guard_paths(ctx);
     let mut spelled_on_disk = None;
     let file = match path {
         Some(path) => {
@@ -583,103 +608,8 @@ fn resolved_on_disk(root: &Path, path: &str) -> Option<String> {
     } else {
         root.join(given)
     });
-    let resolved = resolve_deepest(&written)?;
+    let resolved = guard_paths::resolve_deepest(&written)?;
     (resolved != written).then(|| resolved.to_str().map(str::to_string))?
-}
-
-/// `path` with the symlinks of its deepest existing part followed and the rest
-/// appended as written. `None` when no part of it exists.
-fn resolve_deepest(path: &Path) -> Option<PathBuf> {
-    path.ancestors().find_map(|ancestor| {
-        let canonical = std::fs::canonicalize(ancestor).ok()?;
-        let rest = path.strip_prefix(ancestor).ok()?;
-        Some(canonical.join(rest))
-    })
-}
-
-/// The directories a file tool's path is judged against: the workspace as the
-/// shell sees it, from the first workspace folder, where the io tools start.
-fn tool_paths_of(ctx: &CapabilityContext) -> Paths {
-    let cwd = ctx.workspace_dirs.first().cloned().unwrap_or_default();
-    paths(
-        &cwd,
-        std::env::home_dir(),
-        &ctx.workspace_dirs,
-        StorageDirs::lulu_home().root(),
-    )
-}
-
-/// The directories a call's paths are judged against: the one `Paths` every
-/// guard reads, from where the shell is now.
-fn paths_of(ctx: &CapabilityContext) -> Paths {
-    // Before the shell's first command it runs in the first workspace folder;
-    // with no folder at all, every relative path is outside.
-    let cwd = shell_cwd_now(ctx)
-        .or_else(|| ctx.workspace_dirs.first().cloned())
-        .unwrap_or_default();
-    paths(
-        &cwd,
-        std::env::home_dir(),
-        &ctx.workspace_dirs,
-        StorageDirs::lulu_home().root(),
-    )
-}
-
-/// The directories a line's paths are judged against, spelled the way the
-/// shell sees them: the working directory and home as the file system names
-/// them (`pwd` is physical), the workspace folders both as given and in that
-/// form, so an absolute path written either way lands in the workspace. A
-/// folder after the first that is not there now (a project's source on a disk
-/// not mounted) is left out, as the io capability leaves it out: a path under
-/// it is outside. The first is kept as given, since relative paths start there.
-fn paths(cwd: &Path, home: Option<PathBuf>, workspaces: &[PathBuf], lulu_home: &Path) -> Paths {
-    let mut folders = Vec::new();
-    for (at, folder) in workspaces.iter().enumerate() {
-        let canonical = match std::fs::canonicalize(folder) {
-            Ok(canonical) => canonical,
-            Err(_) if at == 0 => folder.clone(),
-            Err(_) => continue,
-        };
-        for spelling in [folder.clone(), canonical] {
-            if !folders.contains(&spelling) {
-                folders.push(spelling);
-            }
-        }
-    }
-    // lulu's own folders, which the gate runs on: the Lulu home (`~/.lulu`, or
-    // what `--home` and `LULU_HOME` chose, from the place `config` reads it)
-    // and each workspace folder's `.lulu`, in both spellings like the
-    // workspace folders.
-    let mut protected = Vec::new();
-    let named = std::iter::once(lulu_home.to_path_buf())
-        .chain(folders.iter().map(|folder| folder.join(".lulu")));
-    for folder in named {
-        let resolved = resolve_deepest(&folder);
-        for spelling in std::iter::once(folder).chain(resolved) {
-            if !protected
-                .iter()
-                .any(|known: &Protected| known.path == spelling)
-            {
-                protected.push(Protected::folder(spelling, LULU_SETTINGS));
-            }
-        }
-    }
-    Paths::new(
-        canonical(cwd),
-        // Without a home to name, `~` is the root of the disk: as risky as
-        // a place can be.
-        home.map_or_else(|| PathBuf::from("/"), |home| canonical(&home)),
-        folders,
-    )
-    .with_protected(protected)
-}
-
-/// What a question calls lulu's own folders: it follows `deletes` or
-/// `writes to` in the guard's reason (`deletes lulu's settings`).
-const LULU_SETTINGS: &str = "lulu's settings";
-
-fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[cfg(test)]
@@ -1175,7 +1105,7 @@ mod tests {
     /// workspace folder inside a temporary folder.
     fn lulu_paths(home: &Path, lulu_home: &Path) -> (tempfile::TempDir, Paths) {
         let workspace = tempfile::tempdir().expect("a workspace");
-        let paths = paths(
+        let paths = guard_paths::guard_paths_in(
             workspace.path(),
             Some(home.to_path_buf()),
             &[workspace.path().to_path_buf()],
@@ -1252,23 +1182,5 @@ mod tests {
             );
         }
         assert!(found(Access::Write, "src/main.rs").is_empty());
-    }
-
-    /// The workspace is kept in both spellings and the working directory in
-    /// the file system's: a path written either way is inside it.
-    #[test]
-    fn paths_spell_the_workspace_both_ways() {
-        let root = std::env::temp_dir();
-        let canonical_root = canonical(&root);
-        let paths = paths(
-            &root,
-            None,
-            std::slice::from_ref(&root),
-            Path::new("/nowhere/.lulu"),
-        );
-        assert_eq!(paths.cwd, canonical_root);
-        assert!(paths.workspaces.contains(&root));
-        assert!(paths.workspaces.contains(&canonical_root));
-        assert_eq!(paths.home, PathBuf::from("/"), "no home: the disk's root");
     }
 }

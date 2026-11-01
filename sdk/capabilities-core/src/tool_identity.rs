@@ -212,15 +212,103 @@ pub const CONTENT_ARG: &str = "content";
 /// an `edit` call: what the secrets guard reads. Pinned like [`CONTENT_ARG`].
 pub const REPLACEMENT_ARG: &str = "new_str";
 
+/// Exa's `find_similar`. It has no [`ToolIdentity`] either (it is one search
+/// backend's tool), so its name is spelled here, once, for the gate that reads
+/// the address it sends; the Exa capability's own tests pin that it is the
+/// tool's name. The address is sent to Exa, which fetches it on its own
+/// servers: what matters about it is a password inside it, which would leave
+/// the machine.
+pub const FIND_SIMILAR: &str = "find_similar";
+
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 
-/// Whether a call of `tool_name` fetches the address in its [`URL_ARG`]
-/// argument: `web_fetch` and `browser_navigate`. These are the calls the URL
-/// guard judges before anything else decides.
+/// Whether a call of `tool_name` fetches, or sends, the address in its
+/// [`URL_ARG`] argument: `web_fetch`, `browser_navigate` and Exa's
+/// `find_similar`. These are the calls the URL guard judges before anything
+/// else decides.
 #[must_use]
 pub fn fetches_url(tool_name: &str) -> bool {
-    ToolIdentity::parse(tool_name) == Some(ToolIdentity::WebFetch) || tool_name == BROWSER_NAVIGATE
+    ToolIdentity::parse(tool_name) == Some(ToolIdentity::WebFetch)
+        || tool_name == BROWSER_NAVIGATE
+        || tool_name == FIND_SIMILAR
+}
+
+/// The prefix of the name the MCP capability gives a tool it discovered:
+/// `mcp__<server>__<tool>`. The MCP capability builds every such name from
+/// this, so the gate that reads a call's address arguments cannot disagree
+/// with it.
+pub const MCP_TOOL_PREFIX: &str = "mcp__";
+
+/// The MCP capability's own `mcp_call_tool`, which calls any tool of a server
+/// by name with its arguments in `arguments`.
+pub const MCP_CALL_TOOL: &str = "mcp_call_tool";
+
+/// The MCP capability's own `mcp_get_prompt`, which renders a prompt of a server
+/// with the `arguments` it carries, sent to that server like a tool's.
+pub const MCP_GET_PROMPT: &str = "mcp_get_prompt";
+
+/// The keys, compared as ASCII text without regard to case, whose string value
+/// in an MCP tool call's arguments is judged as an address: `url`, `uri` and
+/// `href`, when the value has a scheme of [`MCP_ADDRESS_SCHEMES`]. lulu has no
+/// metadata on a discovered tool that says which argument is an address, so the
+/// key and the scheme are what tell; tool metadata will replace them.
+pub const MCP_ADDRESS_KEYS: [&str; 3] = ["url", "uri", "href"];
+
+/// The schemes, compared as ASCII text without regard to case, that make a value
+/// under an address key an address the URL guard reads. Any other value (a
+/// server's own `repo://owner/name`, a path `/docs/page`, `#anchor`, an empty
+/// string) names no place a fetch reaches and is not judged, so a tool that takes
+/// such an identifier is not asked about on every call. A `file:` value is
+/// judged (the guard finds `local_file`).
+pub const MCP_ADDRESS_SCHEMES: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
+
+/// The addresses an MCP tool call carries, or `None` when `tool_name` is not
+/// one. For a discovered tool (`mcp__server__tool`) these are the top-level
+/// string arguments whose key is one of [`MCP_ADDRESS_KEYS`]; for
+/// `mcp_call_tool` and `mcp_get_prompt` the same keys of their `arguments` object,
+/// which is where the called tool's (or prompt's) arguments are. A value that
+/// is not a string, one with no scheme of [`MCP_ADDRESS_SCHEMES`], a key nested
+/// deeper and any other key are not read.
+#[must_use]
+pub fn mcp_addresses<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<Vec<&'a str>> {
+    let arguments = if tool_name == MCP_CALL_TOOL || tool_name == MCP_GET_PROMPT {
+        args.get("arguments")?
+    } else if tool_name.starts_with(MCP_TOOL_PREFIX) {
+        args
+    } else {
+        return None;
+    };
+    let found = arguments
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| {
+            MCP_ADDRESS_KEYS
+                .iter()
+                .any(|address| key.eq_ignore_ascii_case(address))
+        })
+        .filter_map(|(_, value)| value.as_str())
+        .filter(|value| has_address_scheme(value))
+        .collect();
+    Some(found)
+}
+
+/// Whether `value` starts with a scheme of [`MCP_ADDRESS_SCHEMES`] and a `:`, as
+/// a URL parser reads it: the leading and trailing control characters and
+/// spaces it strips, and the tabs and line breaks it drops anywhere, are ignored,
+/// so ` http://x` and `ht\ntp://x` are addresses as they are to the server.
+fn has_address_scheme(value: &str) -> bool {
+    let cleaned: String = value
+        .trim_matches(|c: char| c.is_ascii_control() || c == ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    cleaned.split_once(':').is_some_and(|(scheme, _)| {
+        MCP_ADDRESS_SCHEMES
+            .iter()
+            .any(|known| scheme.eq_ignore_ascii_case(known))
+    })
 }
 
 /// What a step shows for a call of `name` when only its name is known (a
@@ -283,7 +371,10 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity};
+    use super::{
+        fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, tool_label,
+        ToolIdentity,
+    };
 
     #[test]
     fn parses_every_canonical_name_round_trip() {
@@ -425,5 +516,134 @@ mod tests {
         // Read/search tools gather regardless of arguments; writers never do.
         assert!(ToolIdentity::Read.is_gathering_call(&serde_json::json!({})));
         assert!(!ToolIdentity::Edit.is_gathering_call(&cat));
+    }
+
+    /// The calls whose address the URL guard reads, by name.
+    #[test]
+    fn the_calls_that_send_an_address_are_named_once() {
+        for name in ["web_fetch", "browser_navigate", "find_similar"] {
+            assert!(fetches_url(name), "{name}");
+        }
+        for name in [
+            "web_search",
+            "browser_snapshot",
+            "mcp_call_tool",
+            "find_similar_pages",
+            "",
+        ] {
+            assert!(!fetches_url(name), "{name}");
+        }
+    }
+
+    /// An MCP call's addresses: the top-level string arguments keyed `url`,
+    /// `uri` or `href` of a discovered tool, and the same keys of
+    /// `mcp_call_tool`'s `arguments`. Nothing else is read.
+    #[test]
+    fn an_mcp_calls_addresses_are_its_url_uri_and_href_strings() {
+        use serde_json::json;
+        let read = |name: &str, args: serde_json::Value| -> Option<Vec<String>> {
+            mcp_addresses(name, &args).map(|found| found.into_iter().map(String::from).collect())
+        };
+        assert_eq!(
+            read(
+                "mcp__fetch__get",
+                json!({ "url": "http://a/", "URI": "http://b/", "Href": "http://c/" })
+            )
+            .map(|mut found| {
+                found.sort();
+                found
+            }),
+            Some(vec![
+                "http://a/".to_string(),
+                "http://b/".to_string(),
+                "http://c/".to_string()
+            ])
+        );
+        // Another key, a longer key, a nested key and a value that is no
+        // string are not addresses.
+        assert_eq!(
+            read(
+                "mcp__s__t",
+                json!({ "link": "http://a/", "urls": "http://b/", "x": { "url": "http://c/" },
+                        "href": 3, "uri": null, "url ": "http://d/" })
+            ),
+            Some(vec![])
+        );
+        // `mcp_call_tool` carries the called tool's arguments in `arguments`.
+        assert_eq!(
+            read(
+                "mcp_call_tool",
+                json!({ "server": "s", "tool": "t", "url": "http://not-this/",
+                        "arguments": { "url": "http://a/" } })
+            ),
+            Some(vec!["http://a/".to_string()])
+        );
+        assert_eq!(read("mcp_call_tool", json!({ "server": "s" })), None);
+        assert_eq!(
+            read("mcp_call_tool", json!({ "arguments": "http://a/" })),
+            Some(vec![])
+        );
+        // `mcp_get_prompt` sends its `arguments` to the server like a call does.
+        assert_eq!(
+            read(
+                "mcp_get_prompt",
+                json!({ "server": "s", "prompt": "p", "url": "http://not-this/",
+                        "arguments": { "href": "https://a/", "x": "http://b/" } })
+            ),
+            Some(vec!["https://a/".to_string()])
+        );
+        assert_eq!(read("mcp_get_prompt", json!({ "server": "s" })), None);
+        // Only a value with a web scheme is an address: a server's own
+        // identifier, a path, an anchor, an empty string and another scheme
+        // name no place a fetch reaches.
+        for value in [
+            "repo://owner/name",
+            "/docs/page",
+            "docs/page",
+            "#anchor",
+            "",
+            "   ",
+            "mailto:me@example.com",
+            "javascript:alert(1)",
+            "httpx://a/",
+            "http",
+            "see http://a/",
+            "//a/b",
+        ] {
+            assert_eq!(
+                read(
+                    "mcp__s__t",
+                    json!({ "uri": value, "href": value, "url": value })
+                ),
+                Some(vec![]),
+                "{value:?}"
+            );
+        }
+        // Every web scheme is, in any case, and as a URL parser reads it:
+        // leading spaces and controls and line breaks inside are ignored.
+        for value in [
+            "http://a/",
+            "HTTPS://a/",
+            "Ws://a/",
+            "wss://a/",
+            "ftp://a/",
+            "file:///etc/passwd",
+            "http:a",
+            " http://a/",
+            "\thttp://a/ ",
+            "ht\ntp://a/",
+            "ht\ttps://a/",
+        ] {
+            assert_eq!(
+                read("mcp__s__t", json!({ "uri": value })),
+                Some(vec![value.to_string()]),
+                "{value:?}"
+            );
+        }
+        // Not an MCP tool: no address is read here.
+        assert_eq!(read("web_fetch", json!({ "url": "http://a/" })), None);
+        assert_eq!(read("mcp_list_tools", json!({ "url": "http://a/" })), None);
+        // A call whose arguments are no object has none.
+        assert_eq!(read("mcp__s__t", json!("http://a/")), Some(vec![]));
     }
 }

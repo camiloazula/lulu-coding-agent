@@ -5,6 +5,7 @@ use capabilities_core::{workspace_fs, CapabilityContext, ToolResponse};
 use serde::{Deserialize, Serialize};
 use tool_macro::{tool, ToolArgs, ToolResult};
 
+use super::navigation::NAVIGATION_SETTLE;
 use super::{cap_chars, page_text, validate_url, BrowserCapability, BrowserError};
 
 // ── Tools ─────────────────────────────────────────────────────────────────
@@ -114,12 +115,22 @@ impl BrowserCapability {
         ctx: CapabilityContext,
         args: NavigateArgs,
     ) -> Result<ToolResponse<NavigateData>, String> {
+        let session = self.session_page(&ctx);
+        session.report_refusals()?;
         validate_url(&args.url)?;
         let page = self.get_page(&ctx, true).await?;
-        page.goto(&args.url).await.map_err(BrowserError::from)?;
-        page.wait_for_navigation()
-            .await
-            .map_err(BrowserError::from)?;
+        // The gate judged this address before the tool ran: its own request is
+        // not judged again, every document the page asks for after it is.
+        session.navigation.expect(&args.url);
+        let went = match page.goto(&args.url).await {
+            Ok(_) => page.wait_for_navigation().await.map(|_| ()),
+            Err(error) => Err(error),
+        };
+        session.navigation.forget_expected();
+        // A refusal is the answer, whatever Chrome said about the request it
+        // failed.
+        session.report_refusals()?;
+        went.map_err(BrowserError::from)?;
         let title = page
             .get_title()
             .await
@@ -157,6 +168,7 @@ impl BrowserCapability {
         args: SnapshotArgs,
     ) -> Result<ToolResponse<SnapshotData>, String> {
         let SnapshotArgs {} = args; // no inputs; consume to satisfy the macro
+        self.session_page(&ctx).report_refusals()?;
         let page = self.get_page(&ctx, false).await?;
         let title = page
             .get_title()
@@ -190,7 +202,13 @@ impl BrowserCapability {
         ctx: CapabilityContext,
         args: ClickArgs,
     ) -> Result<ToolResponse<ActionData>, String> {
+        let session = self.session_page(&ctx);
+        session.report_refusals()?;
         self.focus_element(&ctx, &args.selector).await?;
+        // A link that leads somewhere the guard refuses is blocked within
+        // milliseconds; the call waits for that, briefly, so it can say so.
+        session.navigation.wait_for_refusal(NAVIGATION_SETTLE).await;
+        session.report_refusals()?;
         Ok(ToolResponse::ok(
             format!("clicked `{}`", args.selector),
             ActionData {
@@ -212,6 +230,7 @@ impl BrowserCapability {
         ctx: CapabilityContext,
         args: TypeArgs,
     ) -> Result<ToolResponse<ActionData>, String> {
+        self.session_page(&ctx).report_refusals()?;
         let element = self.focus_element(&ctx, &args.selector).await?;
         element
             .type_str(&args.text)
@@ -239,6 +258,7 @@ impl BrowserCapability {
         args: ScreenshotArgs,
     ) -> Result<ToolResponse<ScreenshotData>, String> {
         use chromiumoxide::page::ScreenshotParams;
+        self.session_page(&ctx).report_refusals()?;
         let page = self.get_page(&ctx, false).await?;
         let bytes = page
             .screenshot(ScreenshotParams::builder().build())

@@ -296,23 +296,23 @@ fn allow_loopback() {
 #[tokio::test]
 async fn the_gate_refuses_before_any_request_goes_out() {
     assert!(matches!(
-        fetch::fetch("not a url").await,
+        fetch::fetch("not a url", &[]).await,
         Err(FetchError::InvalidUrl(_))
     ));
     assert!(matches!(
-        fetch::fetch("ftp://example.com/x").await,
+        fetch::fetch("ftp://example.com/x", &[]).await,
         Err(FetchError::BadScheme(_))
     ));
     assert!(matches!(
-        fetch::fetch("http://localhost/x").await,
+        fetch::fetch("http://localhost/x", &[]).await,
         Err(FetchError::Blocked("local hostname"))
     ));
     assert!(matches!(
-        fetch::fetch("http://10.0.0.1/x").await,
+        fetch::fetch("http://10.0.0.1/x", &[]).await,
         Err(FetchError::Blocked("private/loopback ip"))
     ));
     assert!(matches!(
-        fetch::fetch("http://169.254.169.254/latest/meta-data").await,
+        fetch::fetch("http://169.254.169.254/latest/meta-data", &[]).await,
         Err(FetchError::Blocked(_))
     ));
 }
@@ -326,7 +326,7 @@ async fn a_text_page_is_fetched_and_typed() {
         "hello from the fixture",
     ))
     .await;
-    let ok = fetch::fetch(&format!("{base}/page.txt"))
+    let ok = fetch::fetch(&format!("{base}/page.txt"), &[])
         .await
         .expect("fetch succeeds");
     assert_eq!(ok.content.trim(), "hello from the fixture");
@@ -349,7 +349,7 @@ async fn a_redirect_is_followed_through_the_gate_and_reported_as_the_final_url()
     let (start, start_server) = fixture::serve_once(format!(
         "HTTP/1.1 302 Found\r\nLocation: {target}/landing.md\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     )).await;
-    let ok = fetch::fetch(&format!("{start}/go"))
+    let ok = fetch::fetch(&format!("{start}/go"), &[])
         .await
         .expect("redirect is followed");
     assert_eq!(ok.final_url, format!("{target}/landing.md"));
@@ -358,17 +358,133 @@ async fn a_redirect_is_followed_through_the_gate_and_reported_as_the_final_url()
     target_server.await.unwrap();
 }
 
-#[tokio::test]
-async fn a_redirect_to_a_blocked_host_is_refused_at_the_hop() {
+/// What a redirect to `target` does: the fixture server (on the loopback
+/// interface, which the test allowance lets through) answers with it, and the
+/// fetch is run.
+async fn fetch_redirected_to(target: &str) -> Result<fetch::FetchOk, FetchError> {
     allow_loopback();
-    let (start, server) = fixture::serve_once(
-        "HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
-    ).await;
-    assert!(matches!(
-        fetch::fetch(&format!("{start}/go")).await,
-        Err(FetchError::Blocked(_))
-    ));
+    let (start, server) = fixture::serve_once(format!(
+        "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    ))
+    .await;
+    let result = fetch::fetch(&format!("{start}/go"), &[]).await;
     server.await.unwrap();
+    result
+}
+
+/// A redirect to an address the URL guard finds something in is refused at the
+/// hop, before any lookup or connection, and the error names the address
+/// (without its password) and the guard's reason. These are the addresses the
+/// fetch's own SSRF rules do not all know: Oracle's `192.0.0.192`, Azure's
+/// `168.63.129.16`, a local engine's `localhost:9090`, an address that carries
+/// a password, and the schemes that are not the web.
+#[tokio::test]
+async fn a_redirect_to_an_address_the_guard_finds_something_in_is_refused_at_the_hop() {
+    for (target, shown, reason) in [
+        (
+            "http://169.254.169.254/latest/meta-data",
+            "http://169.254.169.254/latest/meta-data",
+            "metadata",
+        ),
+        (
+            "http://192.0.0.192/",
+            "http://192.0.0.192/",
+            "(192.0.0.192)",
+        ),
+        (
+            "http://168.63.129.16/machine?comp=goalstate",
+            "http://168.63.129.16/machine",
+            "(168.63.129.16)",
+        ),
+        (
+            "http://localhost:9090/admin",
+            "http://localhost:9090/admin",
+            "your own machine",
+        ),
+        (
+            "http://[::ffff:192.0.0.192]/",
+            "http://[::ffff:c000:c0]/",
+            "Oracle",
+        ),
+        (
+            "http://me:hunter2@example.com/private?token=s3cret",
+            "http://example.com/private",
+            "password",
+        ),
+        ("file:///etc/passwd", "file:///etc/passwd", "system folder"),
+        ("ftp://example.com/x", "ftp://example.com/x", "ftp"),
+    ] {
+        let Err(error) = fetch_redirected_to(target).await else {
+            panic!("a redirect to {target} must be refused");
+        };
+        let FetchError::RedirectRefused {
+            address,
+            reason: said,
+        } = &error
+        else {
+            panic!("{target}: the guard refuses it at the hop, got {error:?}");
+        };
+        assert_eq!(address, shown, "{target}");
+        assert!(said.contains(reason), "{target}: {said}");
+        let line = error.to_string();
+        assert!(
+            !line.contains("hunter2") && !line.contains("s3cret"),
+            "{target}: the refusal never echoes a secret: {line}"
+        );
+    }
+}
+
+/// A hop is refused in the middle of a chain too, not only at the first
+/// redirect, and the address the model asked for is not judged again: the
+/// fixture that starts the chain is on the loopback interface.
+#[tokio::test]
+async fn a_later_hop_is_judged_like_the_first() {
+    allow_loopback();
+    let (second, second_server) = fixture::serve_once(
+        "HTTP/1.1 301 Moved Permanently\r\nLocation: http://192.0.0.192/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+    )
+    .await;
+    let (start, start_server) = fixture::serve_once(format!(
+        "HTTP/1.1 302 Found\r\nLocation: {second}/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    ))
+    .await;
+    let result = fetch::fetch(&format!("{start}/go"), &[]).await;
+    assert!(
+        matches!(&result, Err(FetchError::RedirectRefused { address, .. }) if address == "http://192.0.0.192/"),
+        "{:?}",
+        result.err()
+    );
+    start_server.await.unwrap();
+    second_server.await.unwrap();
+}
+
+/// The test allowance lifts the `127.0.0.1` finding and nothing else, on the
+/// thread that asks for it: with it off, a loopback hop is refused, and with it
+/// on, every other local address still is.
+#[test]
+fn the_loopback_allowance_of_the_tests_lifts_one_finding_only() {
+    let paths = capabilities_core::guard_paths::workspace_guard_paths(&[]);
+    assert!(
+        !fetch::judge_hop("http://127.0.0.1:8080/", &paths).is_empty(),
+        "refused unless a test allows it"
+    );
+    allow_loopback();
+    assert!(fetch::judge_hop("http://127.0.0.1:8080/", &paths).is_empty());
+    for address in [
+        "http://localhost:9090/",
+        "http://192.0.0.192/",
+        "http://168.63.129.16/",
+        "http://169.254.169.254/",
+        "http://10.0.0.1/",
+        "http://127.0.0.1:8080/",
+    ] {
+        let found = fetch::judge_hop(address, &paths);
+        if address.contains("127.0.0.1") {
+            assert!(found.is_empty(), "{address}");
+        } else {
+            assert!(!found.is_empty(), "{address} is still refused");
+        }
+    }
 }
 
 #[tokio::test]
@@ -380,7 +496,7 @@ async fn an_error_status_carries_a_body_preview_and_a_binary_type_is_refused() {
         "try later",
     ))
     .await;
-    match fetch::fetch(&format!("{base}/x")).await {
+    match fetch::fetch(&format!("{base}/x"), &[]).await {
         Err(FetchError::Http { status, body }) => {
             assert_eq!(status, 503);
             assert_eq!(body, "try later");
@@ -396,7 +512,7 @@ async fn an_error_status_carries_a_body_preview_and_a_binary_type_is_refused() {
     ))
     .await;
     assert!(matches!(
-        fetch::fetch(&format!("{base}/blob")).await,
+        fetch::fetch(&format!("{base}/blob"), &[]).await,
         Err(FetchError::UnsupportedContentType(_))
     ));
     server.await.unwrap();
@@ -414,7 +530,7 @@ async fn a_chunked_body_is_streamed_and_cut_off_at_the_cap() {
         5,
     ))
     .await;
-    let ok = fetch::fetch(&format!("{base}/small"))
+    let ok = fetch::fetch(&format!("{base}/small"), &[])
         .await
         .expect("a chunked body under the cap is fine");
     assert_eq!(ok.content.trim(), "chunked but small");
@@ -428,7 +544,7 @@ async fn a_chunked_body_is_streamed_and_cut_off_at_the_cap() {
     ))
     .await;
     assert!(matches!(
-        fetch::fetch(&format!("{base}/big")).await,
+        fetch::fetch(&format!("{base}/big"), &[]).await,
         Err(FetchError::Blocked("response too large"))
     ));
     // The fixture may still be mid-write when the client hangs up.
@@ -443,7 +559,7 @@ async fn an_oversized_body_is_refused_before_download() {
         9 * 1024 * 1024
     )).await;
     assert!(matches!(
-        fetch::fetch(&format!("{base}/big")).await,
+        fetch::fetch(&format!("{base}/big"), &[]).await,
         Err(FetchError::Blocked("response too large"))
     ));
     server.abort();

@@ -28,6 +28,26 @@ impl Capability for PanickyCap {
         assert!(self.at != "before_tool", "boom");
         ToolGate::Allow
     }
+    async fn before_tool_interactive(
+        &self,
+        _ctx: &CapabilityContext,
+        _n: &str,
+        _ro: bool,
+        _a: &mut serde_json::Value,
+    ) -> ToolGate {
+        assert!(self.at != "before_tool_interactive", "boom");
+        ToolGate::Proceed
+    }
+    async fn before_tool_egress(
+        &self,
+        _ctx: &CapabilityContext,
+        _n: &str,
+        _ro: bool,
+        _a: &mut serde_json::Value,
+    ) -> ToolGate {
+        assert!(self.at != "before_tool_egress", "boom");
+        ToolGate::Proceed
+    }
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -142,6 +162,56 @@ async fn panicking_before_tool_denies_writable_tool() {
         seen.lock().expect("seen lock").is_none(),
         "a panicking gate must not authorize a writable tool"
     );
+}
+
+/// A panic in any phase of the tool gate is a denial, not an abstention: a
+/// read-only tool, which runs when no gate objects, does not run past a gate
+/// that failed (epic #618, #629: a panic in the permission gate used to let a
+/// read-only `web_fetch` through). The refusal says the gate failed.
+#[tokio::test]
+async fn a_panicking_gate_denies_even_a_read_only_tool_and_says_so() {
+    for at in [
+        "before_tool",
+        "before_tool_interactive",
+        "before_tool_egress",
+    ] {
+        let seen = Arc::new(HookMutex::new(None));
+        let model = ScriptedModel::new(vec![call_turn("c1", "do_it", "{}"), text_turn("done")]);
+        let agent = Arc::new(
+            Runner::<CapabilityContext, String>::builder()
+                .model_arc(Arc::new(model))
+                .system_prompt("sys")
+                .tool(recording_tool(seen.clone())) // read-only
+                .capabilities(vec![Arc::new(PanickyCap { at })])
+                .build()
+                .expect("test agent has a model"),
+        );
+        agent
+            .run(CapabilityContext::detached(), "go", &[])
+            .await
+            .expect("turn completes");
+        assert!(
+            seen.lock().expect("seen lock").is_none(),
+            "a panic in `{at}` must not let a read-only tool run"
+        );
+
+        let set = CapabilitySet::from(vec![Arc::new(PanickyCap { at }) as Arc<dyn Capability>]);
+        for read_only in [true, false] {
+            let outcome = set
+                .gate(
+                    &CapabilityContext::detached(),
+                    "do_it",
+                    read_only,
+                    &mut serde_json::json!({}),
+                )
+                .await;
+            assert!(
+                matches!(&outcome, GateOutcome::Denied(reason)
+                    if reason.contains("gate failed") && reason.contains(at)),
+                "`{at}` read_only={read_only}: {outcome:?}"
+            );
+        }
+    }
 }
 
 /// Whether the code that is about to panic is inside a catch

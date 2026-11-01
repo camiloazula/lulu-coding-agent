@@ -13,17 +13,21 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-model       = { path = "../model" }
-config      = { path = "../config" }
-async-trait = { workspace = true }
-base64      = { workspace = true }
-serde       = { workspace = true }
-serde_json  = { workspace = true }
-schemars    = { workspace = true }
-sha2        = { workspace = true }
-tracing     = { workspace = true }
-tokio       = { workspace = true }
-ignore      = "0.4"
+model             = { path = "../model" }
+config            = { path = "../config" }
+milo-local-guards = { workspace = true }
+async-trait       = { workspace = true }
+base64            = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+schemars          = { workspace = true }
+sha2              = { workspace = true }
+tracing           = { workspace = true }
+tokio             = { workspace = true }
+ignore            = "0.4"
+# Reads the address a tool follows (the guard crate re-judges it; `url` shows
+# it without its user-info).
+url               = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

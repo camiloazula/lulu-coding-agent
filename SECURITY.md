@@ -61,6 +61,15 @@ with no question asked. Do not open a repository you do not trust in the
 default mode. The fix is in the shell guard, tracked as
 camiloazula/milo-local-guards#66.
 
+The address checks have limits. A page the browser opens is checked for each
+document it moves to (a redirect, a script, a click), but not for the
+subresources it loads (images, scripts, `fetch` and `XMLHttpRequest`) or a
+popup window, which no tool reads. An address is judged by its spelling, with no
+lookup, so a public name whose DNS points at a private address passes the
+guard (`web_fetch` still resolves and refuses it). An MCP tool's address is
+found by the key of its argument (`url`, `uri`, `href`) until tool metadata can
+say which argument is one, and `mcp_read_resource` is not read for one.
+
 What the default mode counts as a secret is a place under the home folder or
 the system, not a name: `cat .env`, `cat secrets/id_rsa` and `cat server.pem`
 inside the workspace run without a question, as the `read` tool already allows.

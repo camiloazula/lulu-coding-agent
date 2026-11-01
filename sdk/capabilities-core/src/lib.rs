@@ -9,6 +9,7 @@ mod code_intelligence;
 mod context;
 mod defaults;
 mod external_content;
+pub mod guard_paths;
 pub mod history;
 mod history_maintenance;
 mod hooks;
@@ -64,15 +65,17 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
-pub use session_rule::{SessionRule, LOCAL_ADDRESS_RULE};
+pub use session_rule::{pinned_local_host, SessionRule, LOCAL_ADDRESS_RULE};
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
-    fetches_url, first_shell_command, is_shell_inspection_command, tool_label, ToolIdentity,
-    BROWSER_NAVIGATE, CONTENT_ARG, PATH_ARG, REPLACEMENT_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, tool_label,
+    ToolIdentity, BROWSER_NAVIGATE, CONTENT_ARG, FIND_SIMILAR, MCP_ADDRESS_KEYS,
+    MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG,
+    SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
