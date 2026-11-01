@@ -7,10 +7,20 @@
 //! A `bash` rule has a positive shape: a command gets one only when every
 //! word is of a kind that cannot carry a command, a script or a path, so a
 //! rule never covers more than the calls that look exactly like it.
+//!
+//! A call the gate found risky has no rule, with one exception: a fetch whose
+//! only finding is a local address (a dev server on `localhost`) is covered
+//! by a rule keyed by the tool and the host ([`SessionRule::for_asked`]).
 
+use model::RiskFinding;
 use serde_json::Value;
 
-use crate::ToolIdentity;
+use crate::{fetches_url, ToolIdentity};
+
+/// The wire name of the URL guard's `local_address` rule
+/// (`RiskFinding::rule`): the one finding a session rule can cover. The
+/// permission capability pins that it is the guard's own name.
+pub const LOCAL_ADDRESS_RULE: &str = "local_address";
 
 /// Programs that never get a rule: runners, which run a command, script or
 /// shell given as their arguments (`sudo`, `xargs`, `find -exec`, `npx`),
@@ -160,8 +170,8 @@ const RUNNER_SUBCOMMANDS: &[&str] = &[
 ];
 
 /// A call the user allowed for the rest of a session: a tool, and for `bash`
-/// the program it runs (`cargo test`). Kept in memory for its session only,
-/// never saved.
+/// the program it runs (`cargo test`), for a fetch of a local address the
+/// host. Kept in memory for its session only, never saved.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionRule {
     tool: String,
@@ -210,7 +220,41 @@ impl SessionRule {
         })
     }
 
-    /// What the rule covers, in words: the program, or the tool's name.
+    /// The rule an allow for the session keeps when the gate asked about
+    /// `tool_name(args)` with `risks`, or `None` when none can cover it.
+    ///
+    /// With no risks it is [`Self::for_call`]. A call the gate found risky is
+    /// allowed once, with one exception: a `web_fetch` or `browser_navigate`
+    /// whose only finding is `local_address` (the user runs a dev server on
+    /// `localhost:3000` and the agent must open it every turn) is covered by
+    /// a rule keyed by the tool and the host the URL guard read, so
+    /// `http://2130706433:3000/` and `http://127.0.0.1/` are one host. It
+    /// covers any port on that host and nothing else: a finding of any other
+    /// rule, a second finding, another host or another tool is asked again,
+    /// and a rule kept for a call with no risks never covers a risky one.
+    #[must_use]
+    pub fn for_asked(tool_name: &str, args: &Value, risks: &[RiskFinding]) -> Option<Self> {
+        if risks.is_empty() {
+            return Self::for_call(tool_name, args);
+        }
+        if !fetches_url(tool_name) {
+            return None;
+        }
+        let [finding] = risks else {
+            return None;
+        };
+        if finding.rule != LOCAL_ADDRESS_RULE {
+            return None;
+        }
+        let host = finding.target.as_deref().filter(|host| !host.is_empty())?;
+        Some(Self {
+            tool: tool_name.to_string(),
+            program: Some(format!("fetches of {host}")),
+        })
+    }
+
+    /// What the rule covers, in words: the program, the fetches of a host, or
+    /// the tool's name.
     #[must_use]
     pub fn words(&self) -> &str {
         self.program.as_deref().unwrap_or(&self.tool)
@@ -280,7 +324,8 @@ fn is_plain_flag(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::SessionRule;
+    use super::{SessionRule, LOCAL_ADDRESS_RULE};
+    use model::RiskFinding;
     use serde_json::json;
 
     fn bash(command: &str) -> Option<SessionRule> {
@@ -566,6 +611,102 @@ mod tests {
             SessionRule::for_call("bash", &json!({})),
             None,
             "no command"
+        );
+    }
+
+    fn risk(rule: &str, target: Option<&str>) -> RiskFinding {
+        RiskFinding {
+            rule: rule.to_string(),
+            reason: "fetches your own machine".to_string(),
+            target: target.map(str::to_string),
+        }
+    }
+
+    fn asked(tool: &str, risks: &[RiskFinding]) -> Option<SessionRule> {
+        SessionRule::for_asked(tool, &json!({ "url": "http://localhost:3000/" }), risks)
+    }
+
+    /// A fetch whose only finding is a local address is covered by a rule of
+    /// its tool and host; any port on the host is the same rule.
+    #[test]
+    fn a_fetch_of_a_local_host_has_a_rule_of_its_tool_and_host() {
+        let local = [risk(LOCAL_ADDRESS_RULE, Some("localhost"))];
+        for tool in ["web_fetch", "browser_navigate"] {
+            let rule = asked(tool, &local).expect("a rule");
+            assert_eq!(rule.words(), "fetches of localhost");
+            assert_eq!(
+                SessionRule::for_asked(
+                    tool,
+                    &json!({ "url": "http://localhost:9090/admin" }),
+                    &local
+                ),
+                Some(rule.clone()),
+                "the port is not part of it"
+            );
+            assert_ne!(
+                asked(tool, &[risk(LOCAL_ADDRESS_RULE, Some("127.0.0.1"))]),
+                Some(rule),
+                "another host"
+            );
+        }
+        assert_ne!(
+            asked("web_fetch", &local),
+            asked("browser_navigate", &local),
+            "each tool its own"
+        );
+    }
+
+    /// Nothing else a gate asked about has a rule: another URL finding, a
+    /// second finding beside a local address, no host, another tool, a shell
+    /// line. A call with no risks keeps its own rule.
+    #[test]
+    fn a_risky_call_has_no_rule_but_a_local_fetch() {
+        for rule in [
+            "metadata",
+            "credentials",
+            "local_file",
+            "scheme",
+            "unreadable",
+            "delete",
+        ] {
+            assert_eq!(asked("web_fetch", &[risk(rule, Some("x"))]), None, "{rule}");
+        }
+        assert_eq!(
+            asked(
+                "web_fetch",
+                &[
+                    risk(LOCAL_ADDRESS_RULE, Some("localhost")),
+                    risk("credentials", Some("http://…@localhost/"))
+                ]
+            ),
+            None,
+            "a local address with a password in it"
+        );
+        assert_eq!(
+            asked("web_fetch", &[risk(LOCAL_ADDRESS_RULE, None)]),
+            None,
+            "no host"
+        );
+        assert_eq!(
+            asked("web_fetch", &[risk(LOCAL_ADDRESS_RULE, Some(""))]),
+            None
+        );
+        let local = [risk(LOCAL_ADDRESS_RULE, Some("localhost"))];
+        assert_eq!(asked("edit", &local), None, "another tool");
+        assert_eq!(
+            SessionRule::for_asked("bash", &json!({"command": "git push"}), &local),
+            None,
+            "a shell line"
+        );
+        assert_eq!(
+            SessionRule::for_asked("bash", &json!({"command": "git push"}), &[]),
+            bash("git push"),
+            "no risks: the call's own rule"
+        );
+        assert_ne!(
+            asked("web_fetch", &[]),
+            asked("web_fetch", &local),
+            "a rule for a safe fetch is not one for a local host"
         );
     }
 

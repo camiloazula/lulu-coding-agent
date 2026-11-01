@@ -1225,6 +1225,7 @@ mod alias_gates;
 mod guide_guard;
 mod recovery;
 mod stable_prefix;
+mod url_guard;
 
 /// A server out of memory is not an overflow: the run does not shed tool
 /// results and send again (the machine, not the window, is full), it ends

@@ -193,6 +193,23 @@ impl ToolIdentity {
     }
 }
 
+/// The browser capability's `browser_navigate`. It has no [`ToolIdentity`]
+/// (the browser is not one of the tools the run loop reasons about), so its
+/// name is spelled here, once, for the gates that read the address it opens;
+/// the browser capability's own tests pin that it is the tool's name.
+pub const BROWSER_NAVIGATE: &str = "browser_navigate";
+
+/// The argument that holds the address, in a call that fetches one.
+pub const URL_ARG: &str = "url";
+
+/// Whether a call of `tool_name` fetches the address in its [`URL_ARG`]
+/// argument: `web_fetch` and `browser_navigate`. These are the calls the URL
+/// guard judges before anything else decides.
+#[must_use]
+pub fn fetches_url(tool_name: &str) -> bool {
+    ToolIdentity::parse(tool_name) == Some(ToolIdentity::WebFetch) || tool_name == BROWSER_NAVIGATE
+}
+
 /// What a step shows for a call of `name` when only its name is known (a
 /// call replayed from history): a canonical tool's own label, else its name
 /// made readable. A live call carries the label its definition declares.

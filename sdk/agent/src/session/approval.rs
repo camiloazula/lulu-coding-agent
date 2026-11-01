@@ -83,11 +83,9 @@ impl ApprovalProvider for InlineApprovalProvider {
                 args: args.clone(),
                 call_id: call_id.to_string(),
                 // A call the gate found risky is allowed once only: no rule
-                // covers it, so the question offers none.
-                session_rule: risks
-                    .is_empty()
-                    .then(|| SessionRule::for_call(tool_name, args))
-                    .flatten()
+                // covers it, so the question offers none. The one exception
+                // is a fetch of a local host (`SessionRule::for_asked`).
+                session_rule: SessionRule::for_asked(tool_name, args, risks)
                     .map(|rule| rule.words().to_string()),
                 findings: risks.to_vec(),
             })
@@ -148,6 +146,44 @@ mod tests {
         };
         assert_eq!(session_rule.as_deref(), Some("cargo test"));
         assert!(findings.is_empty());
+    }
+
+    /// A fetch of a local host carries its finding and offers the rule of its
+    /// host; any other finding on a fetch offers none.
+    #[tokio::test]
+    async fn a_fetch_of_a_local_host_offers_a_rule_of_its_host() {
+        let finding = |rule: &str, target: &str| RiskFinding {
+            rule: rule.to_string(),
+            reason: "fetches your own machine".to_string(),
+            target: Some(target.to_string()),
+        };
+        let (provider, mut events, _pending) = provider();
+        let args = serde_json::json!({"url": "http://localhost:3000/"});
+        let local = vec![finding("local_address", "localhost")];
+        let asking = Arc::clone(&provider);
+        tokio::spawn(async move { asking.approve("web_fetch", &args, "call-1", &local).await });
+        let Some(AgentEvent::ApprovalRequest {
+            session_rule,
+            findings,
+            ..
+        }) = events.recv().await
+        else {
+            panic!("an approval request");
+        };
+        assert_eq!(session_rule.as_deref(), Some("fetches of localhost"));
+        assert_eq!(findings.len(), 1);
+
+        let args = serde_json::json!({"url": "http://169.254.169.254/"});
+        let metadata = vec![finding("metadata", "169.254.169.254")];
+        tokio::spawn(async move {
+            provider
+                .approve("web_fetch", &args, "call-2", &metadata)
+                .await
+        });
+        let Some(AgentEvent::ApprovalRequest { session_rule, .. }) = events.recv().await else {
+            panic!("an approval request");
+        };
+        assert_eq!(session_rule, None, "the metadata service is allowed once");
     }
 
     /// A call the gate found risky carries its findings and, though its

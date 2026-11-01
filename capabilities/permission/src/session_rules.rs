@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::sync::{PoisonError, RwLock};
 
 use capabilities_core::{CapabilityContext, SessionRule};
+use model::RiskFinding;
 use serde_json::Value;
 
 const STATE_OWNER: &str = "permission";
@@ -14,9 +15,16 @@ const RULES_KEY: &str = "session_rules";
 
 type Rules = RwLock<HashSet<SessionRule>>;
 
-/// Whether one of the session's rules covers `tool_name(args)`.
-pub(crate) fn allows(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> bool {
-    let Some(rule) = SessionRule::for_call(tool_name, args) else {
+/// Whether one of the session's rules covers `tool_name(args)`, which the
+/// gate found `risks` in (none for a call it found nothing in): a risky call
+/// is covered only by the rule `SessionRule::for_asked` gives it.
+pub(crate) fn allows(
+    ctx: &CapabilityContext,
+    tool_name: &str,
+    args: &Value,
+    risks: &[RiskFinding],
+) -> bool {
+    let Some(rule) = SessionRule::for_asked(tool_name, args, risks) else {
         return false;
     };
     ctx.session_state
@@ -29,11 +37,11 @@ pub(crate) fn allows(ctx: &CapabilityContext, tool_name: &str, args: &Value) -> 
         })
 }
 
-/// Keep the rule that covers `tool_name(args)` for the rest of the session.
-/// A call no rule can cover (a free argument, a compound command) is allowed
-/// once only.
-pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value) {
-    if let Some(rule) = SessionRule::for_call(tool_name, args) {
+/// Keep the rule that covers `tool_name(args)`, asked about with `risks`, for
+/// the rest of the session. A call no rule can cover (a free argument, a
+/// compound command, a risky line) is allowed once only.
+pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks: &[RiskFinding]) {
+    if let Some(rule) = SessionRule::for_asked(tool_name, args, risks) {
         ctx.session_state
             .get_or_insert_with(STATE_OWNER, RULES_KEY, Rules::default)
             .write()

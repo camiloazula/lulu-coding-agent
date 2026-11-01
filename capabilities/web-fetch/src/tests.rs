@@ -7,6 +7,24 @@ fn tool_metadata_is_complete() {
     capabilities_core::check_tool_display(&WebFetchCapability.tools()).unwrap();
 }
 
+/// The permission gate reads the address `web_fetch` opens through the URL
+/// guard, by the tool's identity and the argument `capabilities-core` names.
+#[test]
+fn the_gate_reads_the_fetch_tool_by_its_url_argument() {
+    use capabilities_core::{Capability, ToolIdentity};
+    let tools = WebFetchCapability.tools();
+    let fetch = tools.iter().find(|t| t.def.name == "web_fetch").unwrap();
+    assert_eq!(
+        ToolIdentity::parse(&fetch.def.name),
+        Some(ToolIdentity::WebFetch)
+    );
+    assert!(capabilities_core::fetches_url(&fetch.def.name));
+    assert!(fetch.read_only, "the guard runs before this shortcut");
+    assert!(fetch.def.parameters["properties"]
+        .get(capabilities_core::URL_ARG)
+        .is_some());
+}
+
 #[test]
 fn rejects_file_scheme() {
     let u = url::Url::parse("file:///etc/passwd").unwrap();
