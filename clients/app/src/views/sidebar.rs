@@ -630,7 +630,7 @@ fn header(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let path = group.path.clone();
-    let name = group.name();
+    let name = group.name.clone();
     let label: SharedString = format!("New session in {name}").into();
     let more_label: SharedString = format!("More for {name}").into();
     let (raised, muted, text) = (t.raised, t.muted, t.text);
@@ -1885,7 +1885,7 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
 
 /// A workspace in the rail: its initial.
 fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl IntoElement {
-    let name = group.name();
+    let name = group.name.clone();
     let initial: SharedString = name
         .chars()
         .next()

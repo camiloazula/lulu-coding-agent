@@ -246,7 +246,7 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.show(show, window, cx));
             return settings;
         }
-        self.clear_for_sheet(window, cx);
+        self.clear_overlays(window, cx);
         let settings = cx.new(|cx| SettingsSheet::new(backend, show, window, cx));
         let closing = cx.subscribe_in(&settings, window, Self::sheet_closed);
         self.sheet = Some(Sheet {
@@ -268,7 +268,7 @@ impl Shell {
             help.update(cx, |help, cx| help.show(section, window, cx));
             return;
         }
-        self.clear_for_sheet(window, cx);
+        self.clear_overlays(window, cx);
         let help = cx.new(|cx| HelpSheet::new(section, window, cx));
         let closing = cx.subscribe_in(&help, window, Self::sheet_closed);
         self.sheet = Some(Sheet {
@@ -278,12 +278,12 @@ impl Shell {
         cx.notify();
     }
 
-    /// A sheet is about to open, the one place both pages come through:
-    /// overlays show one at a time (§9.12), so what else is up closes first,
-    /// as `esc` would close it, and the sheet that is up (Help for Settings)
-    /// is replaced, what it holds in hand saved. Left up, a palette or a menu
-    /// would be drawn behind the sheet with no keyboard when it closed.
-    fn clear_for_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// A sheet or the project dialog is about to open, the one place they
+    /// come through: overlays show one at a time (§9.12), so what else is up
+    /// closes first, as `esc` would close it, and the sheet that is up (Help
+    /// for Settings) is replaced, what it holds in hand saved. Left up, a
+    /// palette or a menu would be drawn behind with no keyboard when it closed.
+    pub(super) fn clear_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = self.sheet.take() {
             sheet.give_way(window, cx);
         }
@@ -292,6 +292,8 @@ impl Shell {
         self.finish_rename(false, window, cx);
         // A close that asks is kept, as `esc` keeps it.
         self.answer_close(false, window, cx);
+        // The project dialog is cancelled, as `esc` cancels it.
+        self.project = None;
         if let Some(front) = self.front().cloned() {
             front.update(cx, |ws, cx| ws.close_overlays(window, cx));
         }

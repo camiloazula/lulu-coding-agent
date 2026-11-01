@@ -33,6 +33,13 @@ pub enum Act {
     NewWorktreeSession,
     /// Open another workspace (`⌘O`).
     OpenWorkspace,
+    /// The project dialog, empty: Add folder… picks the primary first (the
+    /// sidebar's foot, the File menu, the palette; no key).
+    CreateProject,
+    /// The project dialog for the workspace of the session in front: its
+    /// record, or a new one with its folder as the primary (the palette; a
+    /// header's menu asks for its own workspace's; no key).
+    EditProject,
     /// Search sessions (`⇧⌘F`).
     SearchSessions,
     /// The session in the sidebar's `n`th place, from 1 (`⌘1…9`).
@@ -83,6 +90,8 @@ impl Act {
             Self::NewSession => "New session".to_string(),
             Self::NewWorktreeSession => "New session in a worktree".to_string(),
             Self::OpenWorkspace => "Open workspace".to_string(),
+            Self::CreateProject => "Create project".to_string(),
+            Self::EditProject => "Edit project".to_string(),
             Self::SearchSessions => "Search sessions".to_string(),
             Self::Switch(n) => format!("Switch to session {n}"),
             Self::ReviewPane => "Review pane".to_string(),
@@ -119,6 +128,8 @@ impl Act {
             | Self::NewSession
             | Self::NewWorktreeSession
             | Self::OpenWorkspace
+            | Self::CreateProject
+            | Self::EditProject
             | Self::SearchSessions
             | Self::Switch(_)
             | Self::ReviewPane

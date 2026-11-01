@@ -263,7 +263,8 @@ fn set_refuses_what_unusable_would_skip_and_changes_nothing() {
     );
     assert_eq!(
         ProjectError::NotAFolder(PathBuf::from("/work/a-file")).to_string(),
-        "The project is not saved: /work/a-file is not a folder."
+        "The project is not saved: /work/a-file is not a folder. A folder that is not there \
+         today can be kept in projects: in your config.yaml."
     );
 }
 

@@ -420,11 +420,23 @@ fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
             )
         }
     });
-    [(
-        Act::NewWorktreeSession,
-        "Start a session in a checkout and a branch of its own",
-        "worktree branch isolated parallel",
-    )]
+    [
+        (
+            Act::NewWorktreeSession,
+            "Start a session in a checkout and a branch of its own",
+            "worktree branch isolated parallel",
+        ),
+        (
+            Act::CreateProject,
+            "Name a project and the folders its sessions work in",
+            "project folders sources new",
+        ),
+        (
+            Act::EditProject,
+            "The name and folders of this workspace's project",
+            "project folders sources rename",
+        ),
+    ]
     .into_iter()
     .chain(pin)
     .map(|(act, description, words)| Entry {
@@ -792,7 +804,7 @@ mod tests {
             )
             .into_iter()
             .filter_map(|entry| match entry.target {
-                Target::Act(act) if act != Act::NewWorktreeSession => Some(act),
+                Target::Act(act @ (Act::PinSession | Act::UnpinSession)) => Some(act),
                 _ => None,
             })
             .collect()
@@ -809,6 +821,10 @@ mod tests {
         );
         let (rows, _) = matching(&entries, "pin", Scope::Everything, ago, &HashMap::new());
         assert!(labels(&rows, Group::Settings).contains(&"Sessions › Pin session"));
+        let (rows, _) = matching(&entries, "project", Scope::Everything, ago, &HashMap::new());
+        let found = labels(&rows, Group::Settings);
+        assert!(found.contains(&"Sessions › Create project"), "{found:?}");
+        assert!(found.contains(&"Sessions › Edit project"), "{found:?}");
     }
 
     #[test]

@@ -126,7 +126,7 @@ impl Shell {
         let folder = self
             .groups
             .get(self.open[at].group)
-            .map_or_else(String::new, directory::Group::name);
+            .map_or_else(String::new, |group| group.name.clone());
         let name = ws
             .current
             .as_deref()

@@ -147,9 +147,11 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
     notices.extend(project_notices(workspace.clone(), cfg.clone(), global.clone()).await?);
-    let mut writer = agent::config_writer::ConfigWriter::new(agent::config::user_config_path());
+    notices.extend(start_notices(&global));
+    let file = agent::config::user_config_path();
+    let mut writer = agent::config_writer::ConfigWriter::new(file.clone());
     writer.set_credentials(credentials);
-    let saver = Arc::new(Saver::new(cfg, global, writer));
+    let saver = Arc::new(Saver::new(cfg, global, writer).reading(file));
 
     let fleet = Fleet::new(
         memory_capability.clone(),
@@ -208,8 +210,46 @@ async fn project_notices(
     .await?)
 }
 
+/// What the start says of the user's own config `global` besides its keys
+/// and the project config: each of the user's projects the SDK skips
+/// (`agent::project::unusable`), once, with the start's notices. An agent
+/// started later in the window ([`Fleet::start`]) says none of them again.
+#[must_use]
+pub fn start_notices(global: &Config) -> Vec<String> {
+    agent::project::unusable(global)
+}
+
 /// A notice as the window shows it: it names paths and providers read from
 /// disk, so control characters are dropped before it is drawn.
 fn shown(notice: &str) -> String {
     notice.chars().filter(|c| !c.is_control()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A project the SDK skips is said once at the start, in its words; a
+    /// config with none says nothing.
+    #[test]
+    fn the_start_says_each_skipped_project_once() {
+        assert!(start_notices(&Config::default()).is_empty());
+        let config = Config {
+            projects: vec![
+                agent::config::ProjectConfig {
+                    name: "lulu".to_string(),
+                    folders: vec![PathBuf::from("/work/lulu")],
+                },
+                agent::config::ProjectConfig {
+                    name: String::new(),
+                    folders: vec![PathBuf::from("/work/guards")],
+                },
+            ],
+            ..Config::default()
+        };
+        assert_eq!(
+            start_notices(&config),
+            ["Project number 2 in your config is skipped: it has no name."]
+        );
+    }
 }

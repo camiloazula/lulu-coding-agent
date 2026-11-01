@@ -76,6 +76,27 @@ pub struct Saver {
     /// Where the answers of the agents that rebuilt in the background go, to
     /// move their sessions' trays.
     landed: Mutex<Option<crate::bridge::Sender<Landed>>>,
+    /// The user's file, as the writer writes it: a project save reads its
+    /// `projects:` again ([`Self::save_project`]). `None` reads nothing.
+    file: Option<std::path::PathBuf>,
+}
+
+/// Why [`Saver::save_project`] saved nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectSave {
+    /// The SDK refused the record (`agent::project::set`).
+    Refused(agent::project::ProjectError),
+    /// The file could not be written: the writer's words.
+    NotWritten(String),
+}
+
+impl std::fmt::Display for ProjectSave {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(error) => error.fmt(f),
+            Self::NotWritten(why) => f.write_str(&agent::present::config_not_saved(why)),
+        }
+    }
 }
 
 /// An agent the saver hands config to.
@@ -123,7 +144,16 @@ impl Saver {
             project: Mutex::new(None),
             projects: Mutex::new(Vec::new()),
             landed: Mutex::new(None),
+            file: None,
         }
+    }
+
+    /// The saver of the user's file at `path`, the one its writer writes: a
+    /// project save reads the file's `projects:` first.
+    #[must_use]
+    pub fn reading(mut self, path: std::path::PathBuf) -> Self {
+        self.file = Some(path);
+        self
     }
 
     /// The folder whose project config the merged document holds.
@@ -283,6 +313,42 @@ impl Saver {
         (**runtime).clone()
     }
 
+    /// Add `project` to the user's projects, or replace the one with its
+    /// primary (`agent::project::set`), and write the file; the user's own
+    /// config as it now is comes back. Blocks (it waits for the writer), so
+    /// the window calls it off its own thread.
+    ///
+    /// The window has no watch on the file, so the list it holds may be
+    /// older than the file's: an entry taken out of `config.yaml` by hand
+    /// while the app runs. The list is read from the file again (through the
+    /// SDK's loader, after what was handed to the writer has reached it) and
+    /// the project set on that, so a save never brings back what the person
+    /// removed, and both documents take the file's list. A refusal changes
+    /// nothing and writes nothing.
+    pub fn save_project(
+        &self,
+        project: &agent::config::ProjectConfig,
+    ) -> Result<Config, ProjectSave> {
+        self.flush().map_err(ProjectSave::NotWritten)?;
+        self.with_docs(|runtime, global, writer| {
+            let mut config = (**global).clone();
+            if let Some(file) = &self.file {
+                // An unreadable file keeps the list held: the writer will
+                // say what is wrong with the file when it writes.
+                if let Ok(read) = agent::config::load_config_files(file, None) {
+                    config.projects = read.projects;
+                }
+            }
+            agent::project::set(&mut config, project.clone()).map_err(ProjectSave::Refused)?;
+            apply_config_change(runtime, global, writer, |cfg| {
+                cfg.projects.clone_from(&config.projects);
+            });
+            Ok(())
+        })?;
+        self.flush().map_err(ProjectSave::NotWritten)?;
+        Ok(self.global())
+    }
+
     /// Run `f` with both documents and the writer: what the SDK's provider
     /// operations take (`agent::provider_ops`). The documents are the ones every
     /// other save builds on, so what `f` changes is saved with the next flush.
@@ -353,6 +419,66 @@ mod tests {
         saver.flush().unwrap();
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(written.contains("nemotron"), "{written}");
+    }
+
+    #[test]
+    fn a_project_is_saved_to_the_file_and_a_refused_one_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        let saver = saver(&path).reading(path.clone());
+        let refused = saver.save_project(&agent::config::ProjectConfig {
+            name: "  ".to_string(),
+            folders: vec![dir.path().to_path_buf()],
+        });
+        assert_eq!(
+            refused.map(|_| ()),
+            Err(ProjectSave::Refused(agent::project::ProjectError::NoName))
+        );
+        assert!(saver.global().projects.is_empty(), "nothing changed");
+        let project = agent::config::ProjectConfig {
+            name: "lulu".to_string(),
+            folders: vec![dir.path().to_path_buf()],
+        };
+        let global = saver.save_project(&project).unwrap();
+        assert_eq!(global.projects, std::slice::from_ref(&project));
+        assert_eq!(saver.global().projects, std::slice::from_ref(&project));
+        assert_eq!(saver.config().projects, [project]);
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            written.contains("projects:") && written.contains("lulu"),
+            "written by the save itself: {written}"
+        );
+    }
+
+    /// The window holds the list it read; a project taken out of the file by
+    /// hand meanwhile stays out after the next save, and both documents take
+    /// the file's list.
+    #[test]
+    fn a_save_reads_the_files_projects_so_one_removed_by_hand_stays_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let path = dir.path().join("config.yaml");
+        let saver = saver(&path).reading(path.clone());
+        let project = |name: &str, folder: &std::path::Path| agent::config::ProjectConfig {
+            name: name.to_string(),
+            folders: vec![folder.to_path_buf()],
+        };
+        saver.save_project(&project("first", &a)).unwrap();
+        // The person takes it out of the file by hand while the app runs.
+        std::fs::write(&path, "projects: []\n").unwrap();
+        assert_eq!(
+            saver.global().projects.len(),
+            1,
+            "the window still holds it"
+        );
+        let global = saver.save_project(&project("second", &b)).unwrap();
+        assert_eq!(global.projects, [project("second", &b)], "not brought back");
+        assert_eq!(saver.config().projects, [project("second", &b)]);
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("first"), "{written}");
+        assert!(written.contains("second"), "{written}");
     }
 
     #[test]

@@ -455,6 +455,8 @@ impl Workspace {
             Act::NewSession
             | Act::NewWorktreeSession
             | Act::OpenWorkspace
+            | Act::CreateProject
+            | Act::EditProject
             | Act::SearchSessions
             | Act::Switch(_)
             | Act::ArchiveSession

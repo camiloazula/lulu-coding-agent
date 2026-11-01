@@ -78,6 +78,9 @@ pub(in crate::views) enum Item {
     NewSession,
     /// A workspace header's menu: a session in a worktree of its own.
     NewWorktree,
+    /// A workspace header's menu: the dialog of its project, to edit it (or
+    /// create it, for a folder no project has).
+    EditProject,
     /// A workspace header's menu: archive the workspace's idle sessions.
     ArchiveAll,
     /// A workspace header's menu: close the workspace and its sessions.
@@ -107,6 +110,7 @@ impl Item {
             Self::Pin => "Pin",
             Self::Unpin => "Unpin",
             Self::Reveal => "Reveal folder",
+            Self::EditProject => "Edit project…",
             Self::CopyId => "Copy session id",
             Self::Archive => "Archive",
             Self::Restore => "Restore",
@@ -162,6 +166,7 @@ impl Item {
             Self::Pin => Chrome::Pin,
             Self::Unpin => Chrome::Unpin,
             Self::Reveal => Chrome::Folder,
+            Self::EditProject => Chrome::Edit,
             Self::CopyId => Chrome::Copy,
             Self::Archive | Self::ArchiveAll | Self::ViewArchived | Self::ArchiveSelected => {
                 Chrome::Archive
@@ -364,6 +369,7 @@ fn items(target: &Target) -> Vec<Item> {
             Item::NewSession,
             Item::NewWorktree,
             Item::Reveal,
+            Item::EditProject,
             Item::ArchiveAll,
             Item::CloseWorkspace,
         ];
@@ -635,7 +641,7 @@ impl Shell {
             selection: None,
             id: None,
             key: None,
-            title: found.name(),
+            title: found.name.clone(),
         };
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
@@ -844,6 +850,7 @@ impl Shell {
                 }
             }
             (Item::CloseWorkspace, _) => self.close_workspace(target.group, window, cx),
+            (Item::EditProject, _) => self.edit_project(target.group, window, cx),
             _ => {}
         }
     }
@@ -1551,10 +1558,13 @@ mod tests {
                 Item::NewSession,
                 Item::NewWorktree,
                 Item::Reveal,
+                Item::EditProject,
                 Item::ArchiveAll,
                 Item::CloseWorkspace
             ]
         );
+        assert_eq!(Item::EditProject.words(), "Edit project…");
+        assert!(!Item::EditProject.ends(), "before the separator");
         assert_eq!(Item::NewWorktree.words(), "New session in a worktree");
         assert_eq!(Item::ArchiveAll.words(), "Archive all done");
         assert!(Item::ArchiveAll.ends() && !Item::NewSession.ends());

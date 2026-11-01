@@ -77,10 +77,16 @@ pub fn resolve(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// A workspace in the sidebar: a folder, and the branch it is on now.
+/// A workspace in the sidebar: a folder, the project it is the primary of,
+/// and the branch it is on now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub path: PathBuf,
+    /// What its header, the rail and the rows away from it call it: its
+    /// project's name (`agent::project`), the folder's for a folder no project
+    /// has. Set when the group is made and again as the lists are read, so a
+    /// saved project renames it.
+    pub name: String,
     /// The folder resolved, read once: what two spellings of it are compared
     /// by.
     pub key: PathBuf,
@@ -100,10 +106,12 @@ pub struct Group {
 }
 
 impl Group {
+    /// The workspace of `path`, named as `config`'s projects name it.
     #[must_use]
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf, config: &agent::Config) -> Self {
         Self {
             key: resolve(&path),
+            name: project_name(config, &path),
             path,
             branch: None,
             saved: Vec::new(),
@@ -113,14 +121,24 @@ impl Group {
         }
     }
 
-    /// The folder's name, for the group's header.
+    /// The folder's own name, whatever its project is called: what the strip
+    /// shows beside the session's title.
     #[must_use]
-    pub fn name(&self) -> String {
+    pub fn folder_name(&self) -> String {
         self.path.file_name().map_or_else(
             || self.path.to_string_lossy().into_owned(),
             |name| name.to_string_lossy().into_owned(),
         )
     }
+}
+
+/// What a workspace in `folder` is called: the name of the project `config`
+/// has for it, else the folder's own (`agent::project::Project::find`). It
+/// may ask the file system, so it is called as the lists are read, never
+/// while drawing.
+#[must_use]
+pub fn project_name(config: &agent::Config, folder: &Path) -> String {
+    agent::project::Project::find(config, folder).name
 }
 
 /// A session the app has open: its agent's state.
@@ -1602,8 +1620,25 @@ mod tests {
         let here = tempfile::tempdir().unwrap();
         let folder = here.path().join("lulu-coding-agent");
         std::fs::create_dir(&folder).unwrap();
-        let groups = [Group::new(folder.clone())];
-        assert_eq!(groups[0].name(), "lulu-coding-agent");
+        let groups = [Group::new(folder.clone(), &agent::Config::default())];
+        assert_eq!(groups[0].name, "lulu-coding-agent");
+        let named = agent::Config {
+            projects: vec![agent::config::ProjectConfig {
+                name: "lulu".to_string(),
+                folders: vec![folder.clone(), here.path().to_path_buf()],
+            }],
+            ..agent::Config::default()
+        };
+        assert_eq!(
+            Group::new(folder.clone(), &named).name,
+            "lulu",
+            "a project's primary is named by the project"
+        );
+        assert_eq!(
+            project_name(&named, here.path()),
+            here.path().file_name().unwrap().to_string_lossy(),
+            "a source is named by its folder"
+        );
         assert_eq!(position(&groups, &folder), Some(0));
         assert_eq!(
             position(&groups, &folder.join("..").join("lulu-coding-agent")),

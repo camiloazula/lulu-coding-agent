@@ -836,3 +836,14 @@ badge and its notifications are written against the Metal path.
   replaced by a symlink grants what the link points to, as the first folder
   already does (`workspace_fs` canonicalizes each root). *From:* #614 review.
   *Done when:* a root is pinned by what it named when the session started.
+- **The app's project dialog has no Delete**: a record is removed by taking
+  its entry out of `projects:` in the home's `config.yaml`
+  (`agent::project::remove` is there for it). *From:* #616 ([app.md](design/app.md)
+  §9.20). *Done when:* Edit project has a Delete that asks, then calls
+  `project::remove` through the saver, and the workspace takes its folder's
+  name again.
+- **A running session keeps the folders it started with**: after a project
+  is saved the session in front says the sources apply to new sessions; the
+  io capability's roots are fixed per session (`capabilities/io/src/state.rs`).
+  *From:* #616. *Done when:* a running agent can be handed new roots between
+  turns, or the decision to keep them fixed is recorded in projects.md.

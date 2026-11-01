@@ -28,8 +28,8 @@ use image::RgbaImage;
 /// and Context boards of the design drew, the Markdown board (§9.8), the
 /// Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
-/// that fits its image.
-pub(crate) const BOARDS: [&str; 33] = [
+/// that fits its image, and the project dialog (`app-project-dialog`, §9.20).
+pub(crate) const BOARDS: [&str; 34] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -41,6 +41,7 @@ pub(crate) const BOARDS: [&str; 33] = [
     "app-approval-risky",
     "app-approval-sessions",
     "app-close-ask",
+    "app-project-dialog",
     "app-model-popover",
     "app-effort-popover",
     "app-context",

@@ -84,6 +84,7 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::NewSession),
                 item(Act::NewWorktreeSession),
                 item(Act::OpenWorkspace),
+                item(Act::CreateProject),
                 item(Act::SearchSessions),
                 Entry::Submenu {
                     name: "Sessions".to_string(),

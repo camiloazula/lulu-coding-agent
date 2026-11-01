@@ -388,7 +388,7 @@ impl Shell {
         let Some(group) = directory::position_of(&self.groups, key) else {
             return;
         };
-        let name = self.groups[group].name();
+        let name = self.groups[group].name.clone();
         let entries = self.every_entry(group, rows, cx);
         let count = directory::archivable(&entries).len();
         if count == 0 {
