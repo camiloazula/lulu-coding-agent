@@ -94,6 +94,16 @@ run waits.
   system. The user's own `!cmd` stays ungated, the escape hatch. A tool no
   guard reads (not `bash`, not a fetch) is decided as before (in Auto, by the
   classifier).
+- A `read`, `write` or `edit` call is judged by the file guard before the
+  read-only shortcut (see [Files](#files)), with the findings and its own
+  per-mode table:
+
+  | Mode | `read` | `write` or `edit` with no finding | With a finding |
+  |---|---|---|---|
+  | Default | runs; asks only with a finding | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
+  | Auto | runs; asks only with a finding | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
+  | Bypass | runs | runs | runs: no file rule is denied in Bypass |
+
 - The line is read with the grammar of the program the io capability runs it
   with (`capabilities_core::shell_program`, `$SHELL` else `/bin/sh`), from the
   folder its shell is in now (`capabilities_core::shell_cwd`, moved by each
@@ -153,6 +163,10 @@ plus the unchanged history.
 
 ## Dangerous commands
 
+Each guard of [milo-local-guards](https://github.com/camiloazula/milo-local-guards)
+has a section here: the shell guard below, then [Files](#files) and
+[Fetches](#fetches).
+
 The shell guard of [milo-local-guards](https://github.com/camiloazula/milo-local-guards)
 (the `milo-local-guards` crate, `shell` module) judges a shell line before it
 runs: `classify(line, shell, paths)` answers `Safe` or `Risky` with every
@@ -165,6 +179,51 @@ reading; it is not a rule and adds no finding. What it reads and how is its own 
 above, in `capability-permission`'s `policy` module, and never in the guard.
 A finding's `rule` on the wire (`RiskFinding::rule`) is the guard's stable
 name for it (`delete`, `wipe_disk`, …).
+
+### Files
+
+`read` is a read-only tool, and `write` and `edit` are not, but a `read` of
+`~/.ssh/id_ed25519` is a call a model should not make unasked, and a `write`
+of `~/.zshrc` should not hang on a one-word classifier verdict. So the file
+guard (the `file` module of the same crate; its own design is that
+repository's `docs/design/file.md`) reads the path in the call's `path`
+argument (`capabilities_core::PATH_ARG`) **before** the read-only shortcut:
+`read` is `Access::Read`, `write` and `edit` are `Access::Write`. Its table is
+in `policy`, exhaustive over the file guard's `Rule`
+(`denies_file_in_bypass` denies none):
+
+- A `read` with no finding is not judged at all and runs as it always did, in
+  every mode. A `read` of a key or a credential (`read_secret`) asks in Default
+  and Auto, with the finding on the question, and runs in Bypass.
+- A `write` or `edit` is always judged. With no finding it asks in Default (a
+  session rule for the tool may cover it) and runs in Auto with no classifier
+  request: a model call for every edit inside the project is gone, and the
+  guard is the one thing between the agent and `~/.zshrc`. With a finding
+  (`write_outside`, `write_sensitive`, `write_protected`, `network_share`,
+  `unreadable`) it asks in Default and Auto with the findings, and runs in
+  Bypass. A risky call has no session rule, and a rule kept for a safe write
+  never covers a risky one.
+- A call with no path to read (none, or one that is not text) is `unreadable`
+  and asks, never safe. A path with a variable (`$HOME/x`) is `unreadable`
+  too, as the guard reads it.
+- The classifier stays for a writable tool no guard reads (an MCP tool).
+- The path is judged from the first workspace folder, where the io tools
+  resolve a relative path, and not from the folder the shell is in now, which
+  is where a shell line's paths start. The guard judges the spelling and
+  never touches the disk, and the io tools then check the disk themselves
+  (`workspace_fs::resolve_existing` for a read, `resolve_workspace_candidate`
+  for a write): they refuse a path outside the workspace and any symlink in
+  it, a stricter test than the guard's in every case, so the two never
+  disagree in the dangerous direction. The cost is a question the tool would
+  have refused anyway (`write /etc/hosts`: the guard asks, and an allowed call
+  fails with `outside the workspace`), and a `~` the tool does not expand
+  (`write ~/.zshrc` would write a folder named `~` in the workspace) is still
+  judged as the home folder.
+- A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
+  `write_sensitive`, `write_protected`, `network_share`, `unreadable`). The
+  shell's own `read_secret` (milo-local-guards#46) comes with a later bump of
+  the pin; its arm in `denies_in_bypass` is where that bump says what Bypass
+  does with it.
 
 ### Fetches
 

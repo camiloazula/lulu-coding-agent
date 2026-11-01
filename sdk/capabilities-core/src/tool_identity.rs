@@ -199,6 +199,10 @@ impl ToolIdentity {
 /// the browser capability's own tests pin that it is the tool's name.
 pub const BROWSER_NAVIGATE: &str = "browser_navigate";
 
+/// The argument that holds the path, in a `read`, `write` or `edit` call: the
+/// calls the file guard judges before anything else decides.
+pub const PATH_ARG: &str = "path";
+
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 

@@ -5880,6 +5880,14 @@ version = "0.1.0"
 source = "git+https://github.com/camiloazula/milo-local-guards?rev=b038a0b3e9ca714924e038e376093aff5f8e9331#b038a0b3e9ca714924e038e376093aff5f8e9331"
 
 [[package]]
+name = "milo-guards-file"
+version = "0.1.0"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=b038a0b3e9ca714924e038e376093aff5f8e9331#b038a0b3e9ca714924e038e376093aff5f8e9331"
+dependencies = [
+ "milo-guards-core",
+]
+
+[[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
 source = "git+https://github.com/camiloazula/milo-local-guards?rev=b038a0b3e9ca714924e038e376093aff5f8e9331#b038a0b3e9ca714924e038e376093aff5f8e9331"
@@ -5907,6 +5915,7 @@ version = "0.1.0"
 source = "git+https://github.com/camiloazula/milo-local-guards?rev=b038a0b3e9ca714924e038e376093aff5f8e9331#b038a0b3e9ca714924e038e376093aff5f8e9331"
 dependencies = [
  "milo-guards-core",
+ "milo-guards-file",
  "milo-guards-shell",
  "milo-guards-url",
 ]

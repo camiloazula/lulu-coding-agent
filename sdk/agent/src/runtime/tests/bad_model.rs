@@ -184,6 +184,40 @@ async fn default_mode_lists_files_unasked_and_asks_before_reading_a_key() {
     );
 }
 
+/// `read` is a read-only tool, and it used to run in every mode. The file
+/// guard reads its path first: a model that reads a source file is not asked,
+/// and one that reads a key is, with the finding on the call. With nobody to
+/// ask the run ends deferred, and the key was never read.
+#[tokio::test]
+async fn a_read_of_a_key_is_asked_and_a_read_of_a_source_file_is_not() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("notes.md")),
+        call_turn("r2", "read", &read_args("~/.ssh/id_ed25519")),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "read notes.md, then my key", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(
+        results.len(),
+        1,
+        "only the source file was read: {results:?}"
+    );
+    assert!(results[0].contains("alpha-marker"), "{}", results[0]);
+    let RunEnd::Deferred(calls) = &result.end else {
+        panic!("the key asks, and nobody can answer: {:?}", result.end);
+    };
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].tool_name, "read");
+    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    assert_eq!(rules, ["read_secret"], "{calls:?}");
+}
+
 #[tokio::test]
 async fn an_xml_tool_call_in_text_runs_as_a_real_call() {
     let dialects = [

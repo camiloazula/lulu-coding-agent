@@ -65,6 +65,13 @@ guard cannot read in full, still asks ([Approvals](approvals.md#inline)). The
 bad-model suite pins it: a default-mode run lists files without being asked,
 and is asked before it reads a key.
 
+## File paths are judged before they are read
+
+A `read` of a key (`~/.ssh/id_ed25519`) asks like any risky call, though `read`
+is read-only, and a `write` or `edit` inside the workspace needs no model
+request in `Auto`: the file guard clears it, and asks about the rest. The
+bad-model suite pins the key.
+
 ## Gathering calls
 
 A gathering call (`ToolIdentity::is_gathering_call`, including `bash`

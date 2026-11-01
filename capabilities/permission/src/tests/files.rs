@@ -1,0 +1,253 @@
+//! The gate's reading of a file call: `read`, `write` and `edit` go through
+//! the file guard before the read-only shortcut. A `read` asks only on a
+//! finding, a safe `write` or `edit` runs in `Auto` with no classifier
+//! request, a risky one asks (never covered by a session rule), and `Bypass`
+//! runs all of them.
+
+use super::*;
+use capabilities_core::DeferredApproval;
+use serde_json::json;
+
+/// What each tool is: `read` is read-only, `write` and `edit` are not.
+const READ: (&str, bool) = ("read", true);
+const WRITE: (&str, bool) = ("write", false);
+const EDIT: (&str, bool) = ("edit", false);
+
+type Question = (String, String, Vec<RiskFinding>);
+type Questions = Arc<std::sync::Mutex<Vec<Question>>>;
+
+/// An approval channel that answers every ask the same way and records the
+/// tool, the path and the risks of each.
+struct Pathing {
+    answer: ApprovalDecision,
+    asked: Questions,
+}
+
+fn pathing(answer: ApprovalDecision) -> (Arc<Pathing>, Questions) {
+    let asked = Questions::default();
+    let provider = Arc::new(Pathing {
+        answer,
+        asked: asked.clone(),
+    });
+    (provider, asked)
+}
+
+#[async_trait]
+impl ApprovalProvider for Pathing {
+    async fn approve(
+        &self,
+        tool: &str,
+        args: &Value,
+        _call_id: &str,
+        risks: &[RiskFinding],
+    ) -> ApprovalDecision {
+        let path = args["path"].as_str().unwrap_or_default().to_string();
+        self.asked
+            .lock()
+            .unwrap()
+            .push((tool.to_string(), path, risks.to_vec()));
+        self.answer.clone()
+    }
+}
+
+/// A context in `mode` whose workspace is a fresh folder and whose
+/// classifier, in `Auto`, would allow anything and counts its requests.
+fn context(
+    provider: Arc<dyn ApprovalProvider>,
+    mode: Mode,
+) -> (CapabilityContext, tempfile::TempDir, Arc<AtomicUsize>) {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let mut ctx = ctx_with(provider);
+    ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
+    let classifier = Arc::new(AtomicUsize::new(0));
+    ctx.model = Some(Arc::new(ScriptedModel {
+        reply: "ALLOW",
+        calls: classifier.clone(),
+    }));
+    in_mode(&ctx, mode);
+    (ctx, workspace, classifier)
+}
+
+async fn touch(ctx: &CapabilityContext, (tool, read_only): (&str, bool), path: &str) -> ToolGate {
+    PermissionCapability::default()
+        .before_tool_interactive(ctx, tool, read_only, &mut json!({ "path": path }))
+        .await
+}
+
+fn rules(question: &Question) -> Vec<&str> {
+    question.2.iter().map(|risk| risk.rule.as_str()).collect()
+}
+
+/// A `read` of a key asks in `Default` and `Auto` (never the classifier),
+/// with the finding on the question, and runs in `Bypass`; a `read` of a
+/// source file runs in all three with no question.
+#[tokio::test]
+async fn a_read_of_a_key_asks_in_default_and_auto_and_runs_in_bypass() {
+    for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
+        let (provider, asked) = pathing(ApprovalDecision::Allow);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+
+        assert!(matches!(
+            touch(&ctx, READ, "src/main.rs").await,
+            ToolGate::Allow
+        ));
+        assert!(asked.lock().unwrap().is_empty(), "{mode:?}: no finding");
+
+        assert!(matches!(
+            touch(&ctx, READ, "~/.ssh/id_ed25519").await,
+            ToolGate::Allow
+        ));
+        let asked = asked.lock().unwrap();
+        if mode == Mode::Bypass {
+            assert!(asked.is_empty(), "Bypass never asks");
+        } else {
+            let [question] = asked.as_slice() else {
+                panic!("one ask in {mode:?}: {asked:?}");
+            };
+            assert_eq!(rules(question), ["read_secret"], "{mode:?}");
+            assert_eq!(question.1, "~/.ssh/id_ed25519");
+        }
+        assert_eq!(classifier.load(Ordering::SeqCst), 0, "{mode:?}");
+    }
+}
+
+/// With nobody to ask, a `read` of a key defers with its finding, and one of
+/// a source file does not.
+#[tokio::test]
+async fn a_read_of_a_key_defers_with_its_finding() {
+    let (ctx, _workspace, _) = context(Arc::new(DeferredApproval), Mode::Default);
+    assert!(matches!(
+        touch(&ctx, READ, "src/main.rs").await,
+        ToolGate::Allow
+    ));
+    let ToolGate::Defer(risks) = touch(&ctx, READ, "~/.ssh/id_ed25519").await else {
+        panic!("a key with nobody to ask defers");
+    };
+    assert_eq!(risks.len(), 1, "{risks:?}");
+    assert_eq!(risks[0].rule, "read_secret");
+}
+
+/// In `Auto` a `write` or `edit` inside the workspace runs and the model is
+/// not called; one beyond it, or into the repository's history, asks with the
+/// findings and the classifier is not consulted either.
+#[tokio::test]
+async fn auto_runs_a_write_inside_the_workspace_with_no_classifier_request() {
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, workspace, classifier) = context(provider, Mode::Auto);
+
+    for tool in [WRITE, EDIT] {
+        assert!(matches!(
+            touch(&ctx, tool, "src/lib.rs").await,
+            ToolGate::Allow
+        ));
+        let inside = workspace.path().join("notes.md");
+        assert!(matches!(
+            touch(&ctx, tool, &inside.display().to_string()).await,
+            ToolGate::Allow
+        ));
+    }
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "a safe write is not asked"
+    );
+    assert_eq!(classifier.load(Ordering::SeqCst), 0, "no model request");
+
+    for (tool, path, rule) in [
+        (WRITE, "/etc/hosts", "write_outside"),
+        (WRITE, "~/.zshrc", "write_sensitive"),
+        (EDIT, ".git/HEAD", "write_sensitive"),
+    ] {
+        assert!(matches!(touch(&ctx, tool, path).await, ToolGate::Allow));
+        let asked = asked.lock().unwrap();
+        let question = asked.last().expect("asked");
+        assert_eq!(question.1, path);
+        assert!(rules(question).contains(&rule), "{path}: {question:?}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), 3);
+    assert_eq!(classifier.load(Ordering::SeqCst), 0, "never the classifier");
+}
+
+/// `Default` asks before every `write` and `edit`, as it always did, with no
+/// findings on a safe one; `Bypass` runs them all.
+#[tokio::test]
+async fn default_asks_and_bypass_runs_a_write() {
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    assert!(matches!(
+        touch(&ctx, WRITE, "src/lib.rs").await,
+        ToolGate::Allow
+    ));
+    {
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].2.is_empty(), "a safe write has no findings");
+    }
+
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+    for (tool, path) in [
+        (WRITE, "src/lib.rs"),
+        (WRITE, "/etc/hosts"),
+        (EDIT, ".git/HEAD"),
+        (WRITE, "$HOME/x"),
+    ] {
+        assert!(matches!(touch(&ctx, tool, path).await, ToolGate::Allow));
+    }
+    assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+}
+
+/// A path that is not one literal path is `unreadable`, never safe: a
+/// variable in it, and a call with no path at all.
+#[tokio::test]
+async fn a_path_with_a_variable_or_none_is_unreadable() {
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
+
+    assert!(matches!(
+        touch(&ctx, WRITE, "$HOME/notes.md").await,
+        ToolGate::Allow
+    ));
+    assert!(matches!(
+        PermissionCapability::default()
+            .before_tool_interactive(&ctx, "write", false, &mut json!({}))
+            .await,
+        ToolGate::Allow
+    ));
+    assert!(matches!(
+        PermissionCapability::default()
+            .before_tool_interactive(&ctx, "read", true, &mut json!({ "path": 3 }))
+            .await,
+        ToolGate::Allow
+    ));
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(
+        asked.iter().all(|q| rules(q) == ["unreadable"]),
+        "{asked:?}"
+    );
+    assert_eq!(classifier.load(Ordering::SeqCst), 0);
+}
+
+/// A session rule for `write` covers a safe write and never a risky one,
+/// and a risky write allowed for the session is allowed once.
+#[tokio::test]
+async fn a_session_rule_covers_a_safe_write_and_never_a_risky_one() {
+    let (provider, asked) = pathing(ApprovalDecision::AllowForSession);
+    let (ctx, _workspace, _) = context(provider, Mode::Default);
+
+    touch(&ctx, WRITE, "src/a.rs").await;
+    touch(&ctx, WRITE, "src/b.rs").await;
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        1,
+        "the rule covers a safe write"
+    );
+
+    touch(&ctx, WRITE, "/etc/hosts").await;
+    touch(&ctx, WRITE, "/etc/hosts").await;
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        3,
+        "a risky write is asked every time, whatever the rule"
+    );
+}
