@@ -1986,13 +1986,12 @@ fn rail_session(
         )
 }
 
-/// The foot of the sidebar (§7): Open workspace…, Create project, Settings,
-/// Skills, Help, each with its key where it has one. A click asks for what
-/// the key and the menu bar ask for.
+/// The foot of the sidebar (§7): Open workspace…, Settings, Skills, Help,
+/// each with its key where it has one. A click asks for what the key and
+/// the menu bar ask for.
 fn nav(t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let items = [
         (Act::OpenWorkspace.name(), Act::OpenWorkspace),
-        (Act::CreateProject.name(), Act::CreateProject),
         ("Settings".to_string(), Act::Command(Builtin::Settings)),
         ("Skills".to_string(), Act::Command(Builtin::Skills)),
         ("Help".to_string(), Act::Command(Builtin::Keys)),

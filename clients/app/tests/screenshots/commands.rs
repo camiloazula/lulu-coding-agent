@@ -511,10 +511,9 @@ fn skills(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "escape");
     }
 
-    // The sidebar's Skills item (the fourth of its foot, after Open
-    // workspace…, Create project and Settings).
+    // The sidebar's Skills item (the third of its foot).
     cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("nav", 3usize), cx);
+        window.click(("nav", 2usize), cx);
         window.render_frame(cx);
     })
     .unwrap();
