@@ -69,7 +69,7 @@ fn expected(width: u16) -> Vec<String> {
             at(52, "Model   openai · nemotron-3.5-lightning"),
             at(
                 52,
-                "Mode    ● default  Confirm every file write/edit and shell comman…",
+                "Mode    ● default  Runs reads; asks before anything that changes …",
             ),
             at(52, "Reason  effort: low"),
             at(52, "Guide   CLAUDE.md"),
@@ -80,7 +80,7 @@ fn expected(width: u16) -> Vec<String> {
             at(33, "lulu  0.1.0  ·  coding agent for local LLMs"),
             at(33, "…/lulu-coding-agent  ·  main  ·  Rust"),
             at(33, "Model   openai · nemotron-3.5-lightning"),
-            at(33, "Mode    ● default  Confirm every file write/…"),
+            at(33, "Mode    ● default  Runs reads; asks before a…"),
             at(33, "Reason  effort: low"),
             String::new(),
         ],
@@ -92,7 +92,7 @@ fn expected(width: u16) -> Vec<String> {
             "  ╰────────╯".to_string(),
             String::new(),
             "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    ● default  Confirm every file write/e…".to_string(),
+            "  Mode    ● default  Runs reads; asks before an…".to_string(),
             String::new(),
         ],
     }

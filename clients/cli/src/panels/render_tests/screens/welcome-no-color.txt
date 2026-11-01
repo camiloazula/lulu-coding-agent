@@ -3,7 +3,7 @@
   ██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
   ██          ██      ██  ██          ██      ██
                                                     Model   openai · nemotron-3.5-lightning
-  ██          ██      ██  ██          ██      ██    Mode    ● default  Confirm every file write/edit and shell comman…
+  ██          ██      ██  ██          ██      ██    Mode    ● default  Runs reads; asks before anything that changes …
   ██          ██      ██  ██          ██      ██    Reason  effort: low
   ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
 

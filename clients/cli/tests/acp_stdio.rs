@@ -224,13 +224,17 @@ async fn read_prompt(editor: &mut Editor, id: u64, decision: &str) -> Prompted {
     seen
 }
 
+/// A command that prints `hi` and writes a file, so the default mode asks
+/// before it runs: a line that only reads (`echo hi`) would run unasked.
+const CHANGING_COMMAND: &str = "echo hi > hi.txt && cat hi.txt";
+
 fn run_echo_hi() -> Value {
     json!([{"type": "text", "text": "run echo hi"}])
 }
 
 #[tokio::test]
 async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
-    let fake = FakeOpenAi::start("echo hi").await;
+    let fake = FakeOpenAi::start(CHANGING_COMMAND).await;
     let home = home_for(&fake.base_url, "default");
     let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
         .await
@@ -258,7 +262,7 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
 /// call fails and the turn stops, so the user says why next.
 #[tokio::test]
 async fn a_rejected_tool_call_fails_and_stops_the_turn() {
-    let fake = FakeOpenAi::start("echo hi").await;
+    let fake = FakeOpenAi::start(CHANGING_COMMAND).await;
     let home = home_for(&fake.base_url, "default");
     let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "reject"))
         .await

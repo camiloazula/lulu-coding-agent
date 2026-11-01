@@ -84,7 +84,8 @@ pub enum Preview {
 /// a frontend maps its mode to this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
-    /// Asks before commands and edits.
+    /// Asks before edits and before a command that changes the machine; a
+    /// command that only reads runs.
     Default,
     /// Asks only for what the classifier did not clear.
     Auto,
@@ -246,7 +247,7 @@ impl Prompt {
             return Some("project skills ask before they run".to_string());
         }
         let what = match Verb::of(&self.tool_name) {
-            Some(Verb::Run) => "commands",
+            Some(Verb::Run) => "changes",
             Some(Verb::Edit | Verb::Create) => "edits",
             _ => "this tool",
         };

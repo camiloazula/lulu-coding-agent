@@ -1116,7 +1116,7 @@ recent sessions (they are in `/resume` and `ctrl+k`).
 ██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 ██          ██      ██  ██          ██      ██
                                                   Model   openai · nemotron-3.5-lightning
-██          ██      ██  ██          ██      ██    Mode    ● default  Confirm every file write/edit …
+██          ██      ██  ██          ██      ██    Mode    ● default  Runs reads; asks before anything that …
 ██          ██      ██  ██          ██      ██    Reason  effort: low
 ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
 ```

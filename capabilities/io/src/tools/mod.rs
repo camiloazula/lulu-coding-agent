@@ -13,7 +13,8 @@
 //! Permission convention (deliberately trivial): a tool's `read_only` marking
 //! is the whole spec. Read-only tools (`read` and the code-intel tools) run
 //! without confirmation in any mode; writable tools (`write`/`edit`/`bash`) are
-//! confirmed in Default and allowed in Bypass. Workspace confinement is a
+//! confirmed in Default (bar a `bash` line that only reads, which the
+//! permission capability's shell guard lets run) and allowed in Bypass. Workspace confinement is a
 //! separate impl guard: the un-prompted read-only tools must not read outside
 //! the workspace — `read` enforces it via `Inner::ensure_within_workspace`, the
 //! search tools via [`resolve_path`].

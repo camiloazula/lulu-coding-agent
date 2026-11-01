@@ -88,11 +88,12 @@ the system showed its permission prompt and took the question's notification,
 with the category that carries Allow once and Deny, into delivery
 (`usernoted`'s log says `Delivering`); nobody pressed a button on it. So **the
 buttons have not yet answered a question from the bundle.** By hand, with a model
-configured and `/mode` on `default` (the app asks before a command):
+configured and `/mode` on `default` (the app asks before a command that changes the machine, and runs one that only reads):
 
 1. `just bundle`, then `open -n target/bundle/Lulu.app`. `lsappinfo list | grep
    -A2 '"Lulu"'` shows the bundle id.
-2. Send `Run echo bundle-check with your shell tool.` and, at once, bring another
+2. In a scratch folder, send `Run touch bundle-check with your shell tool.` (a
+   line that only reads, like `echo`, would run without a question) and, at once, bring another
    application in front (`⌘Tab`) so that the window is behind when the question
    comes (a local model answers in seconds).
 3. With Notifications on (the default), Lulu asks macOS at launch whether it
@@ -101,7 +102,7 @@ configured and `/mode` on `default` (the app asks before a command):
    open, or Don't Allow, records a refusal under the bundle id; undo it in
    System Settings › Notifications › Lulu, or from Lulu's Settings › Editor and
    notifications, whose macOS row says what macOS last answered and opens that pane.) A banner titled with the folder and the
-   session says `Run a command? echo bundle-check in <folder>`, and the dock icon
+   session says `Run a command? touch bundle-check in <folder>`, and the dock icon
    shows a `1`.
 4. Hover the banner (or press Options) and press **Allow once**: the banner and
    the badge go, and in the session, when you come back, the command ran. Then

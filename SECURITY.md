@@ -28,7 +28,8 @@ workspace" lists what is by design.
 A shell command is not confined to the workspace. It runs as you, starts
 in the workspace, and can reach any file you can by its absolute path;
 nothing isolates it. The permission gate is what stands between the model
-and that shell: in the default mode every command is shown before it runs,
+and that shell: in the default mode a command that changes the machine is
+shown before it runs (one that only reads, like `ls`, runs),
 auto mode asks a classifier and falls back to asking you, and bypass runs
 it. So a command you approved, or one your mode let run, that reads or
 writes outside the workspace is by design and not a vulnerability. A way
