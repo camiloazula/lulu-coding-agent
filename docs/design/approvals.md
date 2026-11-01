@@ -58,6 +58,31 @@ run waits.
   the guard learns later (the match falls to the ask). Auto and Bypass do not
   read the effect.
 
+  **The disk check.** The guard places each read by how it is spelled, so a
+  symlink in the workspace that points out of it (`link -> /etc`) would make
+  `cat link/hosts` a workspace read. Before Default runs such a line, lulu asks
+  the guard for the places it reads and looks at each on the disk, and a line
+  that fails any check is a read beyond the workspace and asks. A place is
+  inside when its real path, with every link followed, is under a workspace
+  folder, under the Lulu home, or in a temporary folder (`/tmp`, `/var/tmp`
+  and `/var/folders`, with their `/private` spellings on macOS; the user's
+  `AppData\Local\Temp` and `C:\Windows\Temp` on Windows), which is the guard's
+  own list. A workspace folder's `.lulu` is inside because it is under the
+  workspace, so a `.lulu` that is a link out is not. A path that does not exist
+  yet is judged by its nearest folder that does; a link that leads nowhere, a
+  folder that cannot be listed and any other error from the disk is a line
+  that cannot be confirmed, and asks. A pattern (`cat *`, `cat src/*/x.rs`) is
+  expanded on the disk as the shell would, and so is every link among the
+  entries it could pick: a link that leaves the workspace asks, even when the
+  shell would not have matched its name, and a plain workspace with no such
+  link runs `cat *.rs` as before. A pattern over more than 20,000 entries asks.
+  A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
+  src`, `git status`) is checked at its root alone. A walk that opens what it
+  finds through links (`grep -R TODO src`, `rg -L`, `find -L`, `find -exec
+  cat`, `ls src | xargs cat`) asks in Default: only walking the folder would
+  show a link below it, and that was judged not worth the walk. Auto and
+  Bypass do not read the effect, so none of this is theirs.
+
   **A line that reads a key** (`cat ~/.ssh/id_ed25519`,
   `head -c 100 ~/.aws/credentials`, `base64 < ~/.ssh/id_rsa`) has the
   guard's `read_secret` finding. It asks in Default, as it did as a read
@@ -81,15 +106,11 @@ run waits.
   as reading, so in a cloned, untrusted repository Default and Auto run such a
   program without asking. SECURITY.md says so.
 
-  **Known limit: symlinks.** The guard judges a path as written, never on
-  disk. A symlink inside the workspace that points out of it (`link ->
-  ~/.ssh`) makes `cat link/id_rsa` a workspace read, and it runs in Default
-  without asking. The `read` tool refuses the same path (`confine_existing`);
-  the shell does not. A cloned repository can ship such a link, and with a
-  `web_fetch` to a public URL a key could leave the machine with no question
-  asked. Follow-up: milo-local-guards#56 (the guard returns the paths a line
-  reads) and lulu#631 (Default resolves them on disk before running a line
-  unasked).
+  **Known limit: a `..` after a link.** The guard folds `..` by spelling and
+  gives the disk check the folded path, so `cat link/../etc/hosts` with `link
+  -> /etc` is read as the workspace's own `etc/hosts` and runs in Default,
+  though the shell reads `/etc/hosts`. The fix is in the guard: its list of
+  paths has to keep the `..` (a test row for it is ignored until then).
 
   The Bypass denial is an ordinary gate outcome, so the tool result is
   `denied: <reason> (<target>)` for each such finding (joined by `; `), the
@@ -269,7 +290,8 @@ Known limits of lulu's own files:
   `patch -p1 < p.diff`, `cp -r tmpl/. .`, `rsync -a tmpl/ .` and `tar -xf`.
   This is a gap in the guard (follow-up: milo #58).
 - **Shell writes through a symlink.** `echo > cfg/config.yaml` with
-  `cfg -> .lulu` is judged by its spelling and is not a finding (lulu #631).
+  `cfg -> .lulu` is judged by its spelling and is not a finding. The disk check
+  of Default (lulu #631) covers reads only, never a write.
   The file tools resolve the path on disk and so are covered.
 - **The worktree case.** A session whose folders include both a repository and
   one of its own `.lulu/worktrees/…` folders is asked about edits in the
