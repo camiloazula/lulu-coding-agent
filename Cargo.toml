@@ -124,8 +124,7 @@ rust-version = "1.99"
 # The guards lulu reads are named, not left to the crate's defaults: `shell`
 # (a `bash` line), `url` (the address of a fetch) and `file` (the path of a
 # `read`, `write` or `edit`).
-# #52's branch head; move to main's merge commit once milo PR #55 merges.
-milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "b038a0b3e9ca714924e038e376093aff5f8e9331", default-features = false, features = ["shell", "url", "file"] }
+milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "fe449bb043f86c5215cbb0af5a02caefe55a551b", default-features = false, features = ["shell", "url", "file"] }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a
