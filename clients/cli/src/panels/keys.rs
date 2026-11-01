@@ -122,9 +122,12 @@ fn key_rows() -> Vec<Row> {
                     .in_group(group),
             );
         }
-        // The input's caret moves are typing keys (§6.1); no binding names
-        // them.
-        if group == Context::Input.name() {
+        // A field's caret moves are typing keys (§6.1); no binding names
+        // them. The input, a sheet's filter and field, the detail's search.
+        if [Context::Input, Context::Sheet, Context::Detail]
+            .iter()
+            .any(|context| group == context.name())
+        {
             for (key, words) in crate::keymap::CARET_KEYS {
                 rows.push(
                     Row::fact(

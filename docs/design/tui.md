@@ -159,7 +159,7 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 |---|---|
 | `↑` `↓` | Move |
 | `enter` | Choose, confirm, send, toggle (turn on or off): the one key that acts on the focused row, whatever its kind |
-| `←` `→` | Switch tab or section |
+| `←` `→` | Switch tab or section; inside a field's text, move its caret (below) |
 | `esc` | Back one level (§6.2) |
 | letters | Filter the list, in any sheet with a filter (`space` too) |
 | `ctrl+s` | Save as default (sheets whose changes are session-only) |
@@ -181,6 +181,16 @@ command or path), `ctrl+a` and `ctrl+e` (the caret to the start or end of
 the line: typing keys, so no hint row shows them; the keys sheet lists them
 under Input). After a problem, `enter` on the empty idle input resumes
 or tries again (§9.10) until a turn starts.
+
+Every one-line field types the same way (`agent::field`): the input, a
+sheet's filter, a sheet's field being edited (§9.12) and the detail view's
+search (§9.15). Typing inserts at the caret, `backspace` and `delete` remove
+on either side of it, `←` `→` move it, `ctrl+a` and `ctrl+e` take it to the
+ends, `ctrl+u` clears the field, a paste lands at the caret, and a text
+wider than its row scrolls so the caret stays on screen. In a sheet with
+sections, `←` `→` move through the filter's text and switch the section
+from its ends, so an empty filter switches at once. The keys sheet lists the
+caret keys under Input, Sheets and Detail view.
 
 In a question card: `↑↓` and `enter`, or the letter on each choice (`y`,
 `a`, `n`); `esc` is the safe choice (deny, keep). Questions have no filter,
@@ -706,6 +716,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   `filter`, a space, the caret's cell, then the
   placeholder (`filter  type to narrow the list`), as the input is `❯ `,
   the caret's cell, its placeholder; typed text starts on the caret's cell.
+  The filter is edited around its caret like every field (§6.1), and the
+  list follows the text as it changes.
 - Capabilities (Settings › Capabilities) are listed under their groups
   (`Core`, `Context`, `Tools`, `Search and web`), in registration order,
   each by its short name (`io`, `web fetch`) and one-line description. A
@@ -739,7 +751,9 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   refusal but a clear: the stored value is removed and the declared default
   applies again. A text setting takes anything, empty included.
 - Editing a value: the field follows its label, underlined, the caret the
-  terminal cursor; the hint row becomes `enter save the field · esc cancel
+  terminal cursor. The edit starts with the caret after the text and is
+  edited around it like every field (§6.1). The hint row
+  becomes `enter save the field · esc cancel
   the edit · ctrl+u clear the field`. Secrets are masked as typed; while a
   secret field is edited the hint row ends with `ctrl+r show`, which shows what
   was typed in this edit in clear (`ctrl+r hide` masks it again). The reveal
@@ -1083,7 +1097,9 @@ it shows is spent, until its result replaces them; one stopped, denied or
 timed out keeps them under `What it printed before it ended:`); a rule; the hint row
 `↑↓ scroll · ←→ previous or next step · / search · y copy · esc back to the
 conversation`; the status line. `/` opens a search field on the lower rule
-(`/ query`, `2 of 5`; matches on `accent_soft`, the current bold); `y`
+(`/ query`, `2 of 5`; matches on `accent_soft`, the current bold), edited
+around its caret like every field (§6.1): a change to the query seeks again,
+a caret move alone keeps the occurrence the view is on; `y`
 copies the content as plain text and says so there. Nothing prints and no
 reflow runs while it is open; an approval closes it so the card is seen.
 

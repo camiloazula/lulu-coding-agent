@@ -388,9 +388,10 @@ impl Sheet {
         if text.is_empty() {
             spans.push(Span::styled(" type to narrow the list", hint));
         } else {
+            // The filter scrolls to its caret: the cursor is always on screen.
             let room = (rect.width as usize).saturating_sub(FILTER.len() + 1);
-            let shown = crate::ui_text::truncate_start_to_width(&text, room);
-            caret += display_width(&shown);
+            let (shown, column) = text.window(room);
+            caret += column;
             spans.push(Span::styled(shown, Style::default().fg(t.text)));
         }
         let line = crate::ui_text::fit_line_to_width(Line::from(spans), rect.width as usize);
@@ -511,17 +512,20 @@ impl Sheet {
             // A secret's field shows a mask, one cell per character, unless
             // `ctrl+r` shows what was typed in this edit and the sheet still
             // has the keyboard (a question over it hides the text again).
+            // The mask is one char per char, so the caret counts the same.
             Step::Editing {
                 row: id,
-                text,
+                field,
                 revealed,
             } if *id == row.id && row.secret && !(*revealed && has_keyboard) => {
-                Some(MASK.repeat(text.chars().count()))
+                Some((MASK.repeat(field.chars().count()), field.caret()))
             }
-            Step::Editing { row: id, text, .. } if *id == row.id => Some(text.clone()),
+            Step::Editing { row: id, field, .. } if *id == row.id => {
+                Some((field.text().to_string(), field.caret()))
+            }
             _ => None,
         };
-        let line = if let Some(text) = editing {
+        let line = if let Some((text, caret)) = editing {
             let lead = crate::ui_text::line_width(&Line::from(left.clone()));
             // The unit follows the cursor's cell, which stays free.
             let unit = if row.unit.is_empty() {
@@ -530,8 +534,9 @@ impl Sheet {
                 format!(" {}", row.unit)
             };
             let room = width.saturating_sub(lead + 1 + display_width(&unit));
-            let shown = crate::ui_text::truncate_start_to_width(&text, room);
-            let x = rect.x as usize + lead + display_width(&shown);
+            // The field scrolls to its caret: the cursor is always on screen.
+            let (shown, column) = agent::field::window(&text, caret, room);
+            let x = rect.x as usize + lead + column;
             left.push(Span::styled(
                 shown,
                 Style::default()

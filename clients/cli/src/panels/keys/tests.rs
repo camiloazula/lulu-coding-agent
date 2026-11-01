@@ -224,11 +224,20 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
         "letters".to_string(),
         "filter the list".to_string(),
     ));
-    // The input's caret moves are typing keys it accepts, listed under Input.
+    // The caret moves are typing keys every field accepts: the input, a
+    // sheet's filter and field editor, the detail view's search; listed under
+    // Input, Sheets and Detail.
     let input = Keymap::input(InputState::every()[0]);
+    let filter = Sheet::new("T", Scope::Saved, Vec::new()).keymap();
+    let field = crate::panels::sheet::field_keymap();
+    let search = Keymap::detail(true);
     for (key, words) in crate::keymap::CARET_KEYS {
-        assert!(input.is_typing(key.event()));
-        expected.push(("Input".to_string(), key.label(), words.to_string()));
+        for keymap in [&input, &filter, &field, &search] {
+            assert!(keymap.is_typing(key.event()), "{}", key.label());
+        }
+        for group in ["Input", "Sheets", "Detail view"] {
+            expected.push((group.to_string(), key.label(), words.to_string()));
+        }
     }
 
     for row in &listed {

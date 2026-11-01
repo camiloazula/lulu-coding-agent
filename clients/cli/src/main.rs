@@ -1765,7 +1765,13 @@ mod cli_tests {
 
         let error = Cli::try_parse_from(["lulu", "acp", "--help"])
             .expect_err("help exits through clap's display-help result");
-        let acp_help = error.to_string();
+        // Read with its line breaks folded: clap wraps the help to the terminal,
+        // stdin's when the output is a file, and a narrow one splits the sentence.
+        let acp_help = error
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(acp_help.contains("Agent Client Protocol JSON-RPC server"));
         assert!(acp_help.contains("--model <MODEL>"));
     }

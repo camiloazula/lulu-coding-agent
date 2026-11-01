@@ -90,9 +90,11 @@ down, which is the proof it moved rather than changed.
 
 - **The turn** (`agent::turn`): the reducer above, the diff model under an edit
   (`turn::diff`) and the detail view's behaviour (`turn::detail`).
-- **Typed text** (`agent::typed`, `agent::paste`, `agent::choices`): which
-  characters of a line are a command, a path, an image chip or a held paste;
-  what a long paste is swapped for when sent; the effort groups and their
+- **Typed text** (`agent::typed`, `agent::paste`, `agent::field`,
+  `agent::choices`): which characters of a line are a command, a path, an
+  image chip or a held paste; what a long paste is swapped for when sent; a
+  one-line field edited around its caret (a sheet's filter and field editor,
+  the detail view's search); the effort groups and their
   locked rows; `agent::commands::fuzzy`, the palette's matching;
   `agent::file_picker`, the `@` picker's files, rows, mention and the state that opens, narrows and closes it.
 - **Providers, keys and settings** (`agent::provider_ops`, `provider_form`,

@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use agent::field::{Edit, Field};
 use agent::turn::detail::{self as shared, Search};
 use ratatui::text::Line;
 
@@ -312,17 +313,28 @@ impl App {
         }
     }
 
-    /// Type into the search field (`None`: backspace), then go to the first
-    /// occurrence at or below the top row.
-    pub(crate) fn type_detail_search(&mut self, ch: Option<char>) {
+    /// Edit the search field around its caret (§6.1), then, when the query
+    /// changed, go to the first occurrence at or below the top row. A caret
+    /// move alone keeps the occurrence the view is on.
+    pub(crate) fn type_detail_search(&mut self, edit: Edit) {
+        self.edit_detail_search(|query| query.apply(edit));
+    }
+
+    /// A paste into the search field: its first line, at the caret.
+    pub(crate) fn paste_detail_search(&mut self, text: &str) {
+        let line = text.lines().next().unwrap_or_default();
+        self.edit_detail_search(|query| query.paste(line));
+    }
+
+    fn edit_detail_search(&mut self, edit: impl FnOnce(&mut Field)) {
         let Some(search) = self.detail.as_mut().and_then(|view| view.search.as_mut()) else {
             return;
         };
-        match ch {
-            Some(ch) => search.push(ch),
-            None => search.pop(),
+        let before = search.query.text().to_string();
+        edit(&mut search.query);
+        if search.query != before.as_str() {
+            self.seek_detail(false);
         }
-        self.seek_detail(false);
     }
 
     /// `ctrl+u` in the search field: clear it.

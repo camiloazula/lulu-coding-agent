@@ -255,11 +255,9 @@ fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
             return match keymap.context() {
                 Context::Sheet => route_panel_key(app, key),
                 Context::Detail => {
-                    let ch = match key.code {
-                        KeyCode::Char(ch) => Some(ch),
-                        _ => None,
-                    };
-                    app.type_detail_search(ch);
+                    if let Some(edit) = crate::keymap::edit_of(key) {
+                        app.type_detail_search(edit);
+                    }
                     KeyAction::None
                 }
                 _ => type_into_input(app, key),

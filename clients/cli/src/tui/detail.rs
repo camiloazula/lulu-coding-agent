@@ -172,17 +172,17 @@ fn rule(width: usize) -> Line<'static> {
 fn search_row(search: &Search, found: usize, width: usize) -> (Line<'static>, u16) {
     let cells = width.saturating_sub(usize::from(LEFT_GUTTER + RIGHT_MARGIN));
     let place = search.place(found);
-    let query = search.query.as_str();
     let lead = Span::styled(
         "/ ",
         Style::default()
             .fg(theme().text)
             .add_modifier(Modifier::BOLD),
     );
+    // The field scrolls to its caret: the cursor is always on screen.
     let room = cells.saturating_sub(display_width(&place) + 2 + 2);
-    let shown = crate::ui_text::truncate_start_to_width(query, room);
-    let caret = 2 + display_width(&shown);
-    let pad = cells.saturating_sub(caret + display_width(&place));
+    let (shown, column) = search.query.window(room);
+    let caret = 2 + column;
+    let pad = cells.saturating_sub(2 + display_width(&shown) + display_width(&place));
     let line = Line::from(vec![
         lead,
         Span::styled(shown, Style::default().fg(theme().text)),
