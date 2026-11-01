@@ -120,13 +120,11 @@ run waits.
   as reading, so in a cloned, untrusted repository Default and Auto run such a
   program without asking. SECURITY.md says so.
 
-  **Known limit: a `..` after a link.** The guard folds `..` by spelling and
-  gives the disk check the folded path, so `cat link/../etc/hosts` with `link
-  -> /etc` is read as the workspace's own `etc/hosts` and runs in Default,
-  though the shell reads `/etc/hosts`. The same goes for a key: with `link ->
-  ~/.ssh`, `cat link/../.ssh/id_rsa` is read as the workspace's own
-  `.ssh/id_rsa`. The limit is open: the fix is in the guard, whose list of paths has to keep the `..`
-  (camiloazula/milo-local-guards#66). A test row for it is ignored until then.
+  A `..` goes up from where the parts before it lead on the disk, as the
+  shell does: with `link -> /etc`, `cat link/../etc/hosts` reads `/etc/hosts`
+  and asks, and with `link -> ~/.ssh`, `cat link/../.ssh/id_rsa` reads the key
+  and asks. The guard keeps each `..` where the line wrote it, so the disk
+  check sees it.
 
   The Bypass denial is an ordinary gate outcome, so the tool result is
   `denied: <reason> (<target>)` for each such finding (joined by `; `), the

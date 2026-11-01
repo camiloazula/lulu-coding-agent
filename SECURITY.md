@@ -49,17 +49,15 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
-A second limit of the default mode is open: the shell guard folds a `..` in a
-path by its spelling, so a path that goes through a symbolic link and then up
-counts as a read inside the workspace and runs without a question. With `link
--> ~/.ssh` in the workspace, `cat link/../.ssh/id_rsa` is read as the
-workspace's own `.ssh/id_rsa`, while the shell reads the key. A symbolic link
-that points out of the workspace is otherwise checked on the disk before the
-default mode runs a line unasked. A cloned repository can ship such a link, and
-together with a `web_fetch` to a public address a key could leave the machine
-with no question asked. Do not open a repository you do not trust in the
-default mode. The fix is in the shell guard, tracked as
-camiloazula/milo-local-guards#66.
+Two more limits of the default mode are open, both in where the shell guard
+thinks a line has moved to. It reads `pushd -P src` as moving into a folder
+named `-P`, so `pushd -P src && cat ../../x` counts as a read inside the
+workspace (camiloazula/milo-local-guards#130). It places a redirect on a `cd`
+from the folder the `cd` moves to, so `cd src/sub < ../x` counts as one too
+(camiloazula/milo-local-guards#131). Either runs without a question while the
+shell reads a file above the workspace; with the workspace right under your
+home folder, that is a file in your home folder. Both are being fixed in the
+guard.
 
 The address checks have limits. A page the browser opens is checked for each
 document it moves to (a redirect, a script, a click), but not for the

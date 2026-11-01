@@ -9,13 +9,12 @@
 //! not inside, an I/O error, a pattern with too many entries to look at, a walk
 //! that follows links.
 
-use capabilities_core::workspace_fs::normalize_absolute;
 use milo_local_guards::shell::{effect_paths, How, ReadPath, Shell};
 use milo_local_guards::Paths;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::guard_paths::canonical;
 
@@ -131,12 +130,30 @@ fn temporary_folders(home: &Path) -> Vec<PathBuf> {
     .to_vec()
 }
 
-/// `path` with the symlinks of its deepest existing part followed and the rest
-/// put back as written. A part that is not there is resolved by its nearest
-/// ancestor, and any other answer from the disk (no permission, a link loop, a
-/// link whose target is not there) is `None`: it cannot be confirmed.
+/// The place `path` names on the disk. A `..` goes up from where the parts
+/// before it lead, as the shell's open does, not from their spelling: with
+/// `link -> /etc`, `link/../hosts` is `/hosts`.
 fn resolve(path: &Path) -> Option<PathBuf> {
-    let written = normalize_absolute(path);
+    let mut place = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                place = settle(&place)?;
+                place.pop();
+            }
+            other => place.push(other.as_os_str()),
+        }
+    }
+    settle(&place)
+}
+
+/// `written` (with no `.` or `..`) with the symlinks of its deepest existing
+/// part followed and the rest put back as written. A part that is not there is
+/// resolved by its nearest ancestor, and any other answer from the disk (no
+/// permission, a link loop, a link whose target is not there) is `None`: it
+/// cannot be confirmed.
+fn settle(written: &Path) -> Option<PathBuf> {
     for ancestor in written.ancestors() {
         match fs::canonicalize(ancestor) {
             Ok(canonical) => return Some(canonical.join(written.strip_prefix(ancestor).ok()?)),
