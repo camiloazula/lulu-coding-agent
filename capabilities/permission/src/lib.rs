@@ -1094,11 +1094,35 @@ mod tests {
         };
         assert!(!reason.is_empty(), "the model reads why");
 
-        for command in [r#"psql -c "DROP TABLE users""#, "terraform destroy"] {
+        for command in [
+            r#"psql -c "DROP TABLE users""#,
+            "terraform destroy",
+            "kill 0",
+            "kill -9 -1234",
+            "trap 'kill 0' INT",
+            "pkill loginwindow",
+            "kill 0; kill $pid",
+        ] {
             let ToolGate::Deny(reason) = gate_bash(&ctx, command).await else {
                 panic!("Bypass runs {command}");
             };
             assert!(!reason.is_empty(), "{command}: the model reads why");
+        }
+
+        // A stop whose target is only known when it runs is `StopUnknown`,
+        // which runs; the shell runs in its own process group, so `-$$` is
+        // that group alone.
+        for command in [
+            "kill $pid",
+            "kill $(lsof -ti:3000)",
+            "pgrep node | xargs kill",
+            "lsof -ti:3000 | xargs kill -9",
+            "kill -- -$$",
+        ] {
+            assert!(
+                matches!(gate_bash(&ctx, command).await, ToolGate::Allow),
+                "{command}"
+            );
         }
 
         for command in [
