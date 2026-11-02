@@ -217,6 +217,11 @@ const fn denies_in_bypass(rule: Rule) -> bool {
         | Rule::Permissions
         | Rule::RunInput
         | Rule::ReadSecret
+        // A stop whose target is only known when it runs (`kill $pid`,
+        // `lsof -ti:3000 | xargs kill`): an everyday line, so `Bypass` runs it.
+        // `StopSystem` keeps the stops that are certain to hit a group or a
+        // process the system needs.
+        | Rule::StopUnknown
         | Rule::Unknown
         | Rule::Unreadable => false,
     }

@@ -131,7 +131,15 @@ run waits.
   turn continues and the step shows as failed, in the reducer's words, in
   every frontend. Every other rule (`Elevated`, `RunDownloaded`, `GitDiscard`,
   `GitHistory`, `GitRemote`, `Overwrite`, `Permissions`, `RunInput`,
-  `ReadSecret`, `Unknown`, `Unreadable`) runs in Bypass. Bypass promises never to
+  `ReadSecret`, `StopUnknown`, `Unknown`, `Unreadable`) runs in Bypass.
+  `StopSystem` is a stop certain to hit a whole process group or a process the
+  system needs (`kill 0`, `kill -9 -1234`, `trap 'kill 0' INT`,
+  `pkill loginwindow`, `shutdown`); a stop whose target is only known when it
+  runs is `StopUnknown` (`kill $pid`, `kill $(lsof -ti:3000)`,
+  `lsof -ti:3000 | xargs kill -9`), an everyday line that Bypass runs and
+  Default and Auto ask about. `kill -- -$$` is `StopUnknown` too: lulu runs each
+  line in its own process group, so that group is the line's own. A line with
+  both (`kill 0; kill $pid`) is denied. Bypass promises never to
   interrupt, not to accept anything: these seven are the rules where a weak
   local model being wrong once costs a disk, a home directory, a running
   system, a key sent off the machine (`SendSecret`: a line that pipes a key,
