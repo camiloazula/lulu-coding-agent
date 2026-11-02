@@ -12,7 +12,6 @@ use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
 use agent::{choices, ModelRef, ProviderName, StatusReport};
 use capability_permission::Mode;
-use capability_skills::sheet as skills_sheet;
 
 use crate::facts::Facts;
 use crate::popover::{Filter, Row, Scope, Sheet};
@@ -234,27 +233,6 @@ pub fn status(report: &StatusReport) -> Sheet {
         Sheet::new("Status", Scope::ReadOnly, Filter::None, rows).with_note(report.note());
     sheet.focus_on("warning/0");
     sheet
-}
-
-/// `/skills`: the skills the session's profile finds, each a switch, on or
-/// off (a global one too: none is locked), its trust and folder its detail,
-/// then Reload. The words are the skills capability's.
-pub fn skills(found: &[skills_sheet::Entry]) -> Sheet {
-    let mut rows: Vec<Row> = found
-        .iter()
-        .map(|found| {
-            Row::toggle(&found.id(), &found.skill.name, found.on)
-                .detail(&found.detail())
-                .describe(found.skill.description.trim_end())
-                .in_group(found.group())
-        })
-        .collect();
-    rows.push(
-        Row::choice(skills_sheet::RELOAD_ID, skills_sheet::RELOAD_LABEL, false)
-            .describe(skills_sheet::RELOAD_DESCRIPTION)
-            .in_group(skills_sheet::FOLDERS_GROUP),
-    );
-    Sheet::new("Skills", Scope::Saved, Filter::Open, rows).with_note(skills_sheet::NOTE)
 }
 
 #[cfg(test)]
@@ -496,15 +474,11 @@ mod tests {
         let cfg = config();
         let lists = [loaded("openai", &["nemotron", "gpt-oss-20b"])];
         let mut model = model(&cfg, cfg.model.as_ref(), &lists);
-        let mut skills = skills(&[]);
-        assert!(model.filterable() && skills.filterable());
+        assert!(model.filterable());
         "gpt".chars().for_each(|ch| model.type_char(ch));
         assert_eq!(model.filter(), "gpt", "letters filter the model list");
         let ids: Vec<_> = model.visible().iter().map(|row| row.id.clone()).collect();
         assert_eq!(ids, ["model:openai:gpt-oss-20b"]);
-        "rel".chars().for_each(|ch| skills.type_char(ch));
-        assert_eq!(skills.filter(), "rel", "and the skills");
-        assert_eq!(skills.visible()[0].id, skills_sheet::RELOAD_ID);
 
         let facts = Facts::new(Config::default(), None);
         let report = StatusReport {

@@ -34,7 +34,8 @@ pub(super) use rows::{
     PINNED_HEADER, STRIP_TITLE, VIEW_MENU,
 };
 pub(super) use sheet::{
-    help_up, open_help, open_settings, search_field, settings_up, Close, SECTIONS_WIDTH,
+    help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
+    SECTIONS_WIDTH,
 };
 
 use std::cell::RefCell;

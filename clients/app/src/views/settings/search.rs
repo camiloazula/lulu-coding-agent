@@ -141,6 +141,7 @@ impl SettingsSheet {
             &self.backend.saver.config(),
             &self.backend.saver.global(),
             registry.as_deref(),
+            &self.skills_where,
             &self.backend.home,
         );
         if let Some(openai) = self.draft_speaks_openai() {

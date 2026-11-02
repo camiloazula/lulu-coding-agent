@@ -1,4 +1,4 @@
-//! The Settings sheet (`app.md` §10): twelve sections on the left in four
+//! The Settings sheet (`app.md` §10): thirteen sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
 //! window hosts (`views::shell`'s `sheet`), with a search field over the
 //! section list (`search`). Every field saves as you leave it,
@@ -16,6 +16,7 @@ pub mod kit;
 mod model_pages;
 mod providers;
 mod search;
+pub mod skills;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -256,6 +257,31 @@ pub fn open(show: Show, cx: &mut App) {
     });
 }
 
+/// `/skills [text | form]`: Settings on Skills, its search holding `text`
+/// (`/skills reload` lands on Reload), or a form of `capability_skills::ops`
+/// carried out on the page (a removal asks on the skill's row).
+pub fn open_skills(arg: &str, cx: &mut App) {
+    let command = capability_skills::ops::parse(arg);
+    cx.defer(move |cx| {
+        let Some(hub) = cx.try_global::<Hub>() else {
+            tracing::warn!("Settings was asked for before the app started");
+            return;
+        };
+        let integrations = cx.try_global::<Integrations>().cloned();
+        let backend = Backend::of(hub, integrations);
+        let Some(sheet) = open_with(backend, Show::section(Section::Skills), cx) else {
+            return;
+        };
+        shell::in_main_window(cx, move |window, cx| {
+            sheet.update(cx, |sheet, cx| match command {
+                capability_skills::ops::Command::Open(text) if text.is_empty() => {}
+                capability_skills::ops::Command::Open(text) => sheet.set_search(&text, window, cx),
+                command => sheet.skills_command(command, cx),
+            });
+        });
+    });
+}
+
 /// [`open`] over `backend`, at once: a test's sheet has none of the app's.
 pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsSheet>> {
     shell::open_settings(backend, show, cx)
@@ -291,6 +317,10 @@ pub struct SettingsSheet {
     providers: providers::State,
     models: model_pages::State,
     integrations: integrations::State,
+    skills: skills::State,
+    /// Where the session in front reads skills, as of the last draw: what the
+    /// search lists the Skills page's rows from.
+    skills_where: skills::SkillsAt,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -314,6 +344,8 @@ impl SettingsSheet {
             providers: providers::State::default(),
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
+            skills: skills::State::default(),
+            skills_where: skills::SkillsAt::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -518,6 +550,11 @@ impl SettingsSheet {
             return;
         };
         if field.shown == text {
+            return;
+        }
+        // The Skills page's name is read by its Create button, and kept as
+        // typed until then.
+        if id.starts_with("s.") {
             return;
         }
         field.shown.clone_from(&text);
@@ -761,6 +798,7 @@ impl Render for SettingsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         self.drawn.clear();
+        self.skills_where = self.skills_at(cx);
         let aim = self.aim.clone();
         // Where the element was is only what this frame says: a page that
         // does not draw it leaves it unplaced.
@@ -774,6 +812,7 @@ impl Render for SettingsSheet {
             Section::Permissions => self.permissions_page(&t, cx),
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),
+            Section::Skills => self.skills_page(&t, window, cx),
             Section::Mcp => self.mcp_page(&t, window, cx),
             Section::WebSearch => self.web_search_page(&t, window, cx),
             Section::Browser => self.browser_page(&t, window, cx),

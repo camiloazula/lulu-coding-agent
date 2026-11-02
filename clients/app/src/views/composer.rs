@@ -77,8 +77,6 @@ pub enum Which {
     Profile,
     /// `/status`: the report, read only.
     Status,
-    /// `/skills`: the skills and their trust.
-    Skills,
     /// `/clear` while a turn runs: asks first.
     Clear,
 }
@@ -740,7 +738,6 @@ impl Workspace {
             Which::Effort => popovers::effort(&self.facts),
             Which::Model => popovers::model(self.facts.config(), self.facts.model_ref(), &[]),
             Which::Status => popovers::status_loading(),
-            Which::Skills => self.skills_sheet(),
             Which::Clear => popovers::clear_ask(),
         };
         let focus = cx.focus_handle();
@@ -915,8 +912,6 @@ impl Workspace {
                     cx,
                 );
             }
-            // The Skills sheet stays open: a switch is flipped in place.
-            Answer::Choose { id, .. } if which == Which::Skills => self.skills_chosen(&id, cx),
             Answer::Choose { id, save } => {
                 self.close_popover(window, cx);
                 match which {
@@ -944,8 +939,8 @@ impl Workspace {
                             self.clear_now(cx);
                         }
                     }
-                    // Facts to read; the Skills sheet answered above.
-                    Which::Status | Which::Skills => {}
+                    // Facts to read.
+                    Which::Status => {}
                 }
             }
         }

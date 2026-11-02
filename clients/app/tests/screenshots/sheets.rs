@@ -676,8 +676,105 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     }
 }
 
+/// `/skills` opens Settings on Skills, where the session's skills are
+/// managed: a switch turns one off in the config (none is locked), `/skills
+/// remove` asks on a lulu skill's row before its folder goes, another agent's
+/// skill has no Remove, and `/skills reload` searches the sheet for Reload.
+fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
+    let rig = rig(&mut cx);
+    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let profile = rig.saver.config().profile();
+    let write = |root: &Path, name: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: The {name} skill\n---\nBody\n"),
+        )
+        .unwrap();
+        dir
+    };
+    let mine = write(&folder.join(".lulu/skills"), "mine");
+    let convention = profile.skill_roots().first().map(|root| folder.join(root));
+    if let Some(root) = &convention {
+        write(root, "theirs");
+    }
+    let typed = |cx: &mut HeadlessAppContext, line: &str| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            rig.ws
+                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+        })
+        .unwrap();
+        rig.press(cx, "enter");
+        rig.frame(cx);
+        rig.frame(cx);
+    };
+    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+
+    typed(&mut cx, "/skills");
+    assert!(rig.settings_up(&mut cx), "/skills opens Settings");
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
+        Section::Skills
+    );
+    // Project skills come first: lulu's own, then the convention's.
+    assert!(found(&mut cx, ("skill", 0)), "mine is listed");
+    assert!(
+        found(&mut cx, ("skill-remove", 0)),
+        "lulu's own can be removed"
+    );
+    if convention.is_some() {
+        assert!(found(&mut cx, ("skill", 1)), "theirs is listed");
+        assert!(
+            !found(&mut cx, ("skill-remove", 1)),
+            "another agent's has no Remove"
+        );
+    }
+
+    // The switch turns it off in the config.
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("skill-switch", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    {
+        use capability_skills::SkillsConfigExt as _;
+        let off = rig.saver.config().skills_off();
+        assert!(off.iter().any(|key| key.ends_with(":mine")), "{off:?}");
+    }
+
+    // `/skills remove mine` asks on its row; Remove deletes its folder.
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/skills remove mine");
+    assert!(found(&mut cx, ("skill-asking", 0)), "asked on the row");
+    assert!(mine.exists(), "nothing happens until you answer");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("skill-remove-yes", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    assert!(!mine.exists(), "its folder is gone");
+
+    // `/skills reload` lands on the Reload row through the sheet's search.
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/skills reload");
+    let hits = cx.update(|cx| settings::current(cx).unwrap().read(cx).found());
+    assert_eq!(
+        hits.first().map(|hit| hit.row.as_str()),
+        Some(capability_skills::sheet::RELOAD_LABEL),
+        "{:?}",
+        hits.iter().map(|hit| &hit.row).collect::<Vec<_>>()
+    );
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
     the_corner_opens_settings_and_help(context());
+    skills_are_managed_in_settings(context());
     cmd_comma_opens_settings_on_the_main_window(context());
     a_sheet_closes_four_ways(context());
     one_sheet_at_a_time(context());
