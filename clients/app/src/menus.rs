@@ -1,7 +1,7 @@
-//! The menu bar (`docs/design/app.md` §6): every command of
-//! `agent::commands::Builtin` the window offers, the app's own items, and
-//! the key of each one, which the system shows beside the item because the
-//! item asks for the same [`Act`] the key does ([`crate::keymap`]).
+//! The menu bar (`docs/design/app.md` §6): the app's own items and the key
+//! of each one, which the system shows beside the item because the item asks
+//! for the same [`Act`] the key does ([`crate::keymap`]). The commands are
+//! listed by the palette and Help, not by a menu of their own.
 //!
 //! [`model`] is the bar as data, for the test that walks the keymap;
 //! [`menus`] turns it into what GPUI hands the system.
@@ -45,7 +45,7 @@ fn titled(name: impl Into<String>, act: Act) -> Entry {
     }
 }
 
-/// The name an item of the Commands menu carries: the command as it is
+/// The name a command carries in the palette and Help: the command as it is
 /// typed.
 #[must_use]
 pub fn command_name(builtin: Builtin) -> String {
@@ -60,7 +60,7 @@ pub fn commands() -> impl Iterator<Item = Builtin> {
         .filter(|builtin| builtin.scope() != CommandScope::Tui)
 }
 
-/// The bar: the app's menu, File, View, Commands, Help.
+/// The bar: the app's menu, File, View, Help.
 #[must_use]
 pub fn model() -> Vec<MenuModel> {
     let menu = |name: &str, items: Vec<Entry>| MenuModel {
@@ -114,12 +114,6 @@ pub fn model() -> Vec<MenuModel> {
                 Entry::Separator,
                 item(Act::CycleMode),
             ],
-        ),
-        menu(
-            "Commands",
-            commands()
-                .map(|builtin| item(Act::Command(builtin)))
-                .collect(),
         ),
         menu(
             "Help",
@@ -197,23 +191,34 @@ pub fn menus() -> Vec<Menu> {
 mod tests {
     use super::*;
 
+    /// The bar lists no commands of its own: a command is an item only where
+    /// the platform names it (Settings…, Quit) or Help opens it.
     #[test]
-    fn every_command_the_window_offers_is_in_the_bar_and_the_terminals_is_not() {
-        let acts = acts();
+    fn the_bar_offers_only_the_platforms_commands() {
+        let commands: Vec<Act> = acts()
+            .into_iter()
+            .filter(|act| matches!(act, Act::Command(_)))
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                Act::Command(Builtin::Settings),
+                Act::Command(Builtin::Exit),
+                Act::Command(Builtin::Keys),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_window_offers_every_command_but_the_terminals() {
         for builtin in Builtin::ALL {
-            let listed = acts.contains(&Act::Command(builtin));
             assert_eq!(
-                listed,
+                commands().any(|offered| offered == builtin),
                 builtin.scope() != CommandScope::Tui,
                 "{}",
                 builtin.name()
             );
         }
-        let menu = model()
-            .into_iter()
-            .find(|menu| menu.name == "Commands")
-            .unwrap();
-        assert_eq!(menu.items.len(), commands().count());
     }
 
     #[test]
@@ -246,7 +251,7 @@ mod tests {
             bar.iter()
                 .map(|menu| menu.name.as_ref())
                 .collect::<Vec<_>>(),
-            [APP_NAME, "File", "View", "Commands", "Help"]
+            [APP_NAME, "File", "View", "Help"]
         );
     }
 }
