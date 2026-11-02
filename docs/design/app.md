@@ -273,16 +273,15 @@ bar spells them (`⇧⌘F`, `⇧⌘O`): one spelling, derived from the stroke.
 There is no hint row under the composer. A window is discoverable in three
 ways the terminal lacked, and the app uses all three:
 
-- **The menu bar**: every command with its key, from the same enum the
-  palette and Help read. Built with GPUI's `set_menus` (`menus.rs`):
+- **The menu bar**: every key of the window as an item. Built with GPUI's `set_menus` (`menus.rs`):
   gpui-component's `NativeMenu` is a pop-up for a context menu, not the
   bar. An item asks for the same action the key does (`keymap::Do`), so the
   system draws the key beside it and the two cannot disagree. Menus: Lulu
   (About, Settings…, Quit), File (sessions, the next and previous recent
   session, workspaces, Archive session, Close), View (the
   palette, the sidebar, the review pane, commit, the sidebar's views By workspace, By time and
-  Archived, the mode), Commands (every
-  command the window offers; `/expand` is the terminal's) and Help.
+  Archived, the mode) and Help. There is no Commands menu: it repeated the
+  palette's list, so the commands live in the palette and Help alone.
 - **`⌘K Commands`** in the tray, the one visible entry point; the palette
   lists every command with its key beside its name.
 - **Tooltips** on every control a key duplicates: the mode fact says `⇧⇥

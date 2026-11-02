@@ -350,12 +350,12 @@ mod tests {
         }
     }
 
-    /// A command that names a key shows it in the menu bar and in Help.
+    /// A command that names a key shows it in Help. (Its key is in the menu
+    /// bar through the chord's own item: the test above.)
     #[test]
-    fn a_command_with_a_key_is_in_the_bar_and_in_commands() {
+    fn a_command_with_a_key_shows_it_in_commands() {
         for builtin in menus::commands() {
             if let Some(key) = keymap::command_key(builtin) {
-                assert!(menus::acts().contains(&Act::Command(builtin)));
                 let row = command_rows("")
                     .into_iter()
                     .find(|row| row.name == menus::command_name(builtin))
