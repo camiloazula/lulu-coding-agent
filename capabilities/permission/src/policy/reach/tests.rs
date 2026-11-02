@@ -238,38 +238,100 @@ fn a_dotdot_after_a_link_asks() {
     );
 }
 
-/// A `pushd -P` out of the workspace asks already: the guard does not call it a
-/// workspace read.
+/// `pushd` moves to the folder after its options, so a read after it is placed
+/// from there: through a link out of the workspace it asks, and inside it runs
+/// (camiloazula/milo-local-guards#130). The workspace is a temporary folder,
+/// which counts as inside, so the rows leave it through the link.
 #[test]
-fn a_pushd_p_out_of_the_workspace_asks() {
+fn a_read_after_pushd_is_placed_from_its_folder() {
     let workspace = plain_workspace();
+    let root = workspace.path();
+    link_out(root, "link");
     asks(
-        workspace.path(),
+        root,
         &[
             "pushd -P /etc && cat hosts",
             "pushd -P ~/.ssh && cat id_rsa",
+            "pushd -P link && cat hosts",
+            "pushd -L link && cat hosts",
+            "pushd -- link && cat hosts",
+        ],
+    );
+    runs(
+        root,
+        &[
+            "pushd -P src && cat main.rs",
+            "pushd -P src/sub && cat ../lib.rs",
+            "pushd -n link && cat a.rs",
         ],
     );
 }
 
-/// `pushd -P` moves to the folder after the `-P`; the guard reads `-P` as the
-/// folder, so a `..` from a workspace folder reads as inside
-/// (camiloazula/milo-local-guards#130, and SECURITY.md).
-#[test]
-#[ignore = "the guard reads pushd's -P as the folder: camiloazula/milo-local-guards#130"]
-fn a_read_after_pushd_p_out_asks() {
-    let workspace = plain_workspace();
-    asks(workspace.path(), &["pushd -P src && cat ../../x"]);
-}
-
 /// A redirect on a `cd` opens from where the line started, not where the `cd`
-/// goes; the guard places it from the `cd`'s target
-/// (camiloazula/milo-local-guards#131, and SECURITY.md).
+/// goes (camiloazula/milo-local-guards#131).
 #[test]
-#[ignore = "the guard places a cd's redirect from its target: camiloazula/milo-local-guards#131"]
 fn a_redirect_on_a_cd_is_placed_from_where_the_line_starts() {
     let workspace = plain_workspace();
-    asks(workspace.path(), &["cd src/sub < ../x.rs"]);
+    let root = workspace.path();
+    link_out(root, "link");
+    asks(
+        root,
+        &["cd src/sub < link/hosts", "pushd src/sub < link/hosts"],
+    );
+    runs(root, &["cd src/sub < a.rs", "cd src < src/main.rs"]);
+}
+
+/// A substitution in a `cd`'s folder or redirect cannot be read, so the line
+/// asks (camiloazula/milo-local-guards#140 is the guard's side of it).
+#[test]
+fn a_substitution_on_a_cd_asks() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    link_out(root, "link");
+    asks(
+        root,
+        &[
+            "cd src/sub < $(echo link/hosts)",
+            "cd \"$(echo src/sub)\" < link/hosts",
+            "f() { cd src/sub; }; f < link/hosts",
+            "(cd src/sub) < link/hosts",
+        ],
+    );
+}
+
+/// A redirect on a group or a loop opens before its body runs a `cd`; the
+/// guard places it from the `cd`'s folder (camiloazula/milo-local-guards#141,
+/// and SECURITY.md).
+#[test]
+#[ignore = "the guard places a group's redirect from a cd inside it: camiloazula/milo-local-guards#141"]
+fn a_redirect_on_a_group_that_runs_a_cd_asks() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    link_out(root, "link");
+    asks(
+        root,
+        &[
+            "{ cd src/sub; } < link/hosts",
+            "for d in 1; do cd src/sub; done < link/hosts",
+        ],
+    );
+}
+
+/// PowerShell writes with `>` and `1>` written against the file name; the
+/// guard reads such a line as a read (camiloazula/milo-local-guards#142, and
+/// SECURITY.md).
+#[test]
+#[ignore = "the guard misses PowerShell's > with no space: camiloazula/milo-local-guards#142"]
+fn a_powershell_write_with_no_space_is_no_read() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    let paths = Paths::new(root, "/home/nobody", [root.to_path_buf()]);
+    for line in ["Get-Content a.rs >/etc/x", "Get-Content a.rs 1>/etc/x"] {
+        assert!(
+            !stays_inside(line, Shell::PowerShell, &paths, Path::new("/nowhere/.lulu")),
+            "{line}"
+        );
+    }
 }
 
 /// A `..` with no link before it, or after a link that stays in the workspace,
