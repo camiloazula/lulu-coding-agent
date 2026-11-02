@@ -430,6 +430,7 @@ mod macos {
         sidebar::a_session_through_a_link_is_read_in_the_workspaces_folder(context());
         sidebar::a_long_running_title_is_cut_with_the_light_on_it(context());
         sidebar::the_centre_column_has_the_rails_width(context());
+        sidebar::the_sidebar_edge_drags(context());
         sidebar::the_panel_toggles(context());
         sidebar::the_strip_is_the_windows_handle(context());
         sidebar::the_strip_says_where_you_are(context());

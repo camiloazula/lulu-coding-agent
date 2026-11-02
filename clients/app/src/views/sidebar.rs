@@ -1,6 +1,7 @@
-//! The sidebar (`app.md` §7): 260 px of `sunk` running to the window's top
-//! edge, the window controls in its top row with the sidebar's toggle at its
-//! right, a search over every session's title and transcript, then NEEDS YOU
+//! The sidebar (`app.md` §7): 260 px of `sunk`, or as wide as its right edge
+//! was dragged (200 to 420 px, [`edge`]), running to the window's top edge,
+//! the window controls in its top row with the sidebar's toggle at its right,
+//! a search over every session's title and transcript, then NEEDS YOU
 //! (what waits on you, across every workspace, drawn only when something
 //! does), then each open workspace as a group (a folder, its name, its branch
 //! and a new-session button) with its sessions in one list by last activity,
@@ -33,8 +34,9 @@
 //! the current session's title and workspace in muted after it, so the folder
 //! is never out of sight.
 
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
-use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
@@ -57,8 +59,14 @@ use crate::keymap::{self, Act, Do};
 use crate::sessions::Age;
 use crate::theme::{mono, tokens, Tokens};
 
-/// The sidebar's width.
+/// The sidebar's width until its right edge is dragged, and what a double
+/// click on the edge puts it back to.
 pub(super) const WIDTH: f32 = 260.;
+
+/// The least and the most the sidebar may be dragged to: under 200 px a row's
+/// title keeps too few words, over 420 px the list competes with the
+/// transcript.
+pub(super) const WIDTH_RANGE: (f32, f32) = (200., 420.);
 
 /// The rail's width under [`super::shell::COMPACT_BELOW`]: the window
 /// controls fit in its top row.
@@ -108,7 +116,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
     v_flex()
         .id("sidebar")
         .test_support()
-        .w(px(WIDTH))
+        .w(px(shell.sidebar_width()))
         .h_full()
         .flex_none()
         .bg(t.sunk)
@@ -1984,6 +1992,34 @@ fn rail_session(
                 (None, None) => {}
             }),
         )
+}
+
+/// The sidebar's right edge (§7): a 6 px zone over the rule between it and the
+/// centre column, under the title row so it never takes a press that moves the
+/// window. Held and dragged it sets the sidebar's width; a double click puts
+/// it back to [`WIDTH`]. The shell draws it over both columns, so the half
+/// over the centre column is pressed too; `width` is the sidebar's.
+pub(super) fn edge(width: f32, cx: &mut Context<Shell>) -> impl IntoElement {
+    div()
+        .id("sidebar-edge")
+        .absolute()
+        .top(TITLE_BAR_HEIGHT)
+        .bottom_0()
+        .left(px(width - 3.))
+        .w(px(6.))
+        .cursor_col_resize()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|shell, _: &MouseDownEvent, _, cx| {
+                shell.hold_sidebar_edge();
+                cx.stop_propagation();
+            }),
+        )
+        .on_double_click(cx.listener(|shell, _: &ClickEvent, _, cx| {
+            shell.set_sidebar_drag_width(WIDTH, f32::INFINITY, cx);
+        }))
+        // After `on_double_click`, which is implemented for `Stateful` only.
+        .test_support()
 }
 
 /// The foot of the sidebar (§7): Open workspace…, Settings, Skills, Help,

@@ -26,6 +26,7 @@ use std::rc::Rc;
 
 use agent::turn::detail::{self, Row, Search};
 use agent::turn::Block;
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -48,9 +49,9 @@ use crate::theme::{tokens, Tokens};
 /// edge; the width they leave it at is kept between launches.
 pub const WIDTH: f32 = 480.;
 /// The least and the most the pane may be dragged to, and the room the
-/// transcript keeps beside it.
+/// transcript keeps beside it (the sidebar's drag keeps it too).
 pub const WIDTH_RANGE: (f32, f32) = (320., 760.);
-const TRANSCRIPT_LEAST: f32 = 360.;
+pub const TRANSCRIPT_LEAST: f32 = 360.;
 /// Under this width the pane replaces the transcript (§7).
 pub const REPLACES_BELOW: f32 = 1280.;
 /// A row of content text: the pane's line height.
@@ -682,10 +683,10 @@ pub(super) fn render(
         .when(beside, |pane| pane.border_l_1().border_color(t.line))
         .text_size(px(13.))
         .children(beside.then(|| {
-            // The edge: held and dragged, it sets the pane's width.
+            // The edge: held and dragged, it sets the pane's width; a double
+            // click puts it back to its own, as the sidebar's edge does.
             div()
                 .id("pane-edge")
-                .test_support()
                 .absolute()
                 .top_0()
                 .bottom_0()
@@ -699,6 +700,9 @@ pub(super) fn render(
                         cx.stop_propagation();
                     }),
                 )
+                .on_double_click(cx.listener(|ws, _, _, cx| ws.set_pane_width(WIDTH, cx)))
+                // After `on_double_click`, which is implemented for `Stateful` only.
+                .test_support()
         }))
         .child(tabs(ws.pane.tab, step_count, change_count, &t, cx))
         .child(body)

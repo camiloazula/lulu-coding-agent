@@ -1087,6 +1087,139 @@ pub(crate) fn the_centre_column_has_the_rails_width(mut cx: HeadlessAppContext) 
     assert_eq!(width(&mut cx, &narrow), 72);
 }
 
+/// The pointer presses the element `id` at its middle, moves to `to_x` with
+/// the button held, and lets go there; `clicks` is the press's count (2 for a
+/// double click, which moves nowhere).
+pub(crate) fn drag_edge(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: &'static str,
+    to_x: f32,
+    clicks: usize,
+) {
+    use gpui_kit::{
+        point, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+        MouseUpEvent,
+    };
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let from = window.find(id).bounds().center();
+        let to = point(px(to_x), from.y);
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: from,
+                pressed_button: None,
+                modifiers: Modifiers::none(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        for count in 1..=clicks {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: from,
+                    modifiers: Modifiers::none(),
+                    click_count: count,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            let at = if clicks == 1 { to } else { from };
+            if clicks == 1 {
+                window.dispatch_event(
+                    MouseMoveEvent {
+                        position: to,
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Modifiers::none(),
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.render_frame(cx);
+            }
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: count,
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
+    render(cx, handle);
+}
+
+/// The sidebar's right edge is dragged (§7): the sidebar follows the pointer
+/// between 200 and 420 px, every session is told the width, an open pane
+/// keeps its own width and the transcript its least beside it, and a double
+/// click puts it back to 260 px.
+pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1300., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-1"), None)]
+    });
+    let handle = rig.handle;
+    let widths = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| {
+            (
+                rig.shell.read(cx).sidebar_width().round() as u32,
+                rig.sessions[0].read(cx).sidebar_width().round() as u32,
+            )
+        })
+    };
+    assert_eq!(widths(&mut cx), (260, 260));
+    drag_edge(&mut cx, handle, "sidebar-edge", 330., 1);
+    assert_eq!(
+        widths(&mut cx),
+        (330, 330),
+        "the sidebar follows the pointer"
+    );
+    drag_edge(&mut cx, handle, "sidebar-edge", 40., 1);
+    assert_eq!(widths(&mut cx), (200, 200), "never under 200 px");
+    drag_edge(&mut cx, handle, "sidebar-edge", 1000., 1);
+    assert_eq!(widths(&mut cx), (420, 420), "never over 420 px");
+    drag_edge(&mut cx, handle, "sidebar-edge", 0., 2);
+    assert_eq!(widths(&mut cx), (260, 260), "a double click puts it back");
+
+    // With the pane open at 600 px the transcript keeps its 360 px: the
+    // sidebar stops at 1300 − 600 − 360, and the pane does not move.
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.sessions[0].update(cx, |ws, cx| {
+            ws.set_pane_width(600., cx);
+            ws.open_pane(lulu_app::views::Tab::Changes, window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    drag_edge(&mut cx, handle, "sidebar-edge", 420., 1);
+    assert_eq!(
+        widths(&mut cx),
+        (340, 340),
+        "the transcript keeps its least"
+    );
+    let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
+    assert_eq!(pane, 600, "the pane keeps its width");
+
+    // The pane's edge puts its width back the same way.
+    drag_edge(&mut cx, handle, "pane-edge", 0., 2);
+    let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
+    assert_eq!(pane, 480, "a double click on the pane's edge puts it back");
+
+    // The rail does not drag: it has no edge.
+    let narrow = super::sessions::rig(&mut cx, 1100., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("s-2"), None)]
+    });
+    assert!(!has(&mut cx, narrow.handle, "sidebar-edge"));
+}
+
 /// A git worktree: a folder whose `.git` is a file naming a git folder of
 /// its own, with `HEAD` on `branch`.
 fn worktree(name: &str, branch: &str) -> PathBuf {
