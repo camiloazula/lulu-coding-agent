@@ -49,16 +49,6 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
-Two more limits of the default mode are open in the shell guard. It places a
-redirect on a group or a loop from a folder a `cd` inside it moves to, though
-the shell opens the redirect first: with `link -> /etc` in the workspace,
-`{ cd src/sub; } < link/hosts` counts as a read inside the workspace and runs
-without a question, while the shell reads `/etc/hosts`
-(camiloazula/milo-local-guards#141). And where lulu's shell is PowerShell, a
-redirect written against its file name (`>/etc/x`, `1>/etc/x`) is not seen as
-a write, so `Get-Content a.rs >/etc/x` runs without a question
-(camiloazula/milo-local-guards#142). Both are being fixed in the guard.
-
 The address checks have limits. A page the browser opens is checked for each
 document it moves to (a redirect, a script, a click), but not for the
 subresources it loads (images, scripts, `fetch` and `XMLHttpRequest`) or a

@@ -299,11 +299,9 @@ fn a_substitution_on_a_cd_asks() {
     );
 }
 
-/// A redirect on a group or a loop opens before its body runs a `cd`; the
-/// guard places it from the `cd`'s folder (camiloazula/milo-local-guards#141,
-/// and SECURITY.md).
+/// A redirect on a group or a loop opens before its body runs a `cd`, so it is
+/// placed from where the line was (camiloazula/milo-local-guards#141).
 #[test]
-#[ignore = "the guard places a group's redirect from a cd inside it: camiloazula/milo-local-guards#141"]
 fn a_redirect_on_a_group_that_runs_a_cd_asks() {
     let workspace = plain_workspace();
     let root = workspace.path();
@@ -315,23 +313,30 @@ fn a_redirect_on_a_group_that_runs_a_cd_asks() {
             "for d in 1; do cd src/sub; done < link/hosts",
         ],
     );
+    runs(
+        root,
+        &["{ cd src/sub; } < a.rs", "{ cd src; cd sub; } < b.md"],
+    );
 }
 
-/// PowerShell writes with `>` and `1>` written against the file name; the
-/// guard reads such a line as a read (camiloazula/milo-local-guards#142, and
-/// SECURITY.md).
+/// PowerShell writes with a redirect written against the file name too: such
+/// a line is no read (camiloazula/milo-local-guards#142).
 #[test]
-#[ignore = "the guard misses PowerShell's > with no space: camiloazula/milo-local-guards#142"]
 fn a_powershell_write_with_no_space_is_no_read() {
     let workspace = plain_workspace();
     let root = workspace.path();
     let paths = Paths::new(root, "/home/nobody", [root.to_path_buf()]);
-    for line in ["Get-Content a.rs >/etc/x", "Get-Content a.rs 1>/etc/x"] {
-        assert!(
-            !stays_inside(line, Shell::PowerShell, &paths, Path::new("/nowhere/.lulu")),
-            "{line}"
-        );
+    let stays =
+        |line: &str| stays_inside(line, Shell::PowerShell, &paths, Path::new("/nowhere/.lulu"));
+    for line in [
+        "Get-Content a.rs >/etc/x",
+        "Get-Content a.rs 1>/etc/x",
+        "Get-Content a.rs *>/etc/x",
+        "Get-Content a.rs > /etc/x",
+    ] {
+        assert!(!stays(line), "{line}");
     }
+    assert!(stays("Get-Content a.rs"));
 }
 
 /// A `..` with no link before it, or after a link that stays in the workspace,
