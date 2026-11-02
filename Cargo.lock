@@ -5875,7 +5875,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-code"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-javascript 0.25.0",
@@ -5885,12 +5885,12 @@ dependencies = [
 [[package]]
 name = "milo-guards-core"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 
 [[package]]
 name = "milo-guards-file"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 dependencies = [
  "milo-guards-core",
 ]
@@ -5898,7 +5898,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-secrets"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 dependencies = [
  "milo-guards-core",
  "regex",
@@ -5907,7 +5907,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 dependencies = [
  "milo-guards-code",
  "milo-guards-core",
@@ -5920,7 +5920,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-url"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 dependencies = [
  "milo-guards-core",
  "percent-encoding",
@@ -5930,7 +5930,7 @@ dependencies = [
 [[package]]
 name = "milo-local-guards"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=224b989fe4732f32bb1ef76ffa6807a98ce0a017#224b989fe4732f32bb1ef76ffa6807a98ce0a017"
+source = "git+https://github.com/camiloazula/milo-local-guards?rev=6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0#6bbb01a5c058284b0b2759d3bb69a5c34bf70eb0"
 dependencies = [
  "milo-guards-core",
  "milo-guards-file",

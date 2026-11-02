@@ -319,6 +319,46 @@ fn a_redirect_on_a_group_that_runs_a_cd_asks() {
     );
 }
 
+/// A script a redirected group, branch or loop writes is run from a folder a
+/// `cd` in it may or may not have moved to, so running it is unknown and Auto
+/// asks rather than running it unasked (camiloazula/milo-local-guards#153).
+#[test]
+fn a_script_written_by_a_compound_that_may_cd_asks_in_auto() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    for line in [
+        "if test -d sub; then cd sub; else echo x; fi > x.sh; bash x.sh",
+        "{ echo x; [ -d sub ] && cd sub; } > x.sh; bash x.sh",
+        "echo x > x.sh; bash x.sh",
+    ] {
+        assert_eq!(
+            stance_in(Mode::Auto, root, line, None),
+            Stance::Ask,
+            "{line}"
+        );
+    }
+}
+
+/// A `cd` that may not have run between writing a script and running it
+/// leaves the run's folder unsure too; the guard places the run only where
+/// that `cd` went (camiloazula/milo-local-guards#157, and SECURITY.md).
+#[test]
+#[ignore = "the guard places a run after an unsure cd only where it went: camiloazula/milo-local-guards#157"]
+fn a_script_run_after_a_cd_that_may_not_have_run_asks_in_auto() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    for line in [
+        "echo x > x.sh; false && cd s; bash x.sh",
+        "echo x > x.sh; [ -d s ] && cd s; bash x.sh",
+    ] {
+        assert_eq!(
+            stance_in(Mode::Auto, root, line, None),
+            Stance::Ask,
+            "{line}"
+        );
+    }
+}
+
 /// PowerShell writes with a redirect written against the file name too: such
 /// a line is no read (camiloazula/milo-local-guards#142).
 #[test]
