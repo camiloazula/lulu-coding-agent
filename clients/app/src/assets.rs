@@ -49,6 +49,9 @@ gpui_kit::assets::icon_assets!(
         SquareSlash,
         Wrench,
         BookOpen,
+        Settings,
+        FolderPlus,
+        BadgeQuestionMark,
     ]
 );
 

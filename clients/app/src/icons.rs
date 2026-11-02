@@ -213,11 +213,17 @@ pub enum Chrome {
     Time,
     /// The view in use, in the view menu.
     Checked,
+    /// Open a workspace, in the window's corner.
+    OpenWorkspace,
+    /// The Settings sheet, in the window's corner.
+    Settings,
+    /// The Help sheet, in the window's corner.
+    Help,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 31] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -246,6 +252,9 @@ impl Chrome {
         Self::View,
         Self::Time,
         Self::Checked,
+        Self::OpenWorkspace,
+        Self::Settings,
+        Self::Help,
     ];
 
     /// The shape of this control's icon.
@@ -278,6 +287,9 @@ impl Chrome {
             Self::View => IconName::SlidersHorizontal,
             Self::Time => IconName::Calendar,
             Self::Checked => IconName::Check,
+            Self::OpenWorkspace => IconName::FolderPlus,
+            Self::Settings => IconName::Settings,
+            Self::Help => IconName::BadgeQuestionMark,
         }
     }
 

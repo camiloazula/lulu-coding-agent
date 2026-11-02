@@ -511,9 +511,10 @@ fn skills(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "escape");
     }
 
-    // The sidebar's Skills item (the third of its foot).
+    // The act a button or the menu bar dispatches (the sidebar's foot, which
+    // had a Skills item, is gone).
     cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("nav", 2usize), cx);
+        window.dispatch_action(Box::new(Do(Act::Command(Builtin::Skills))), cx);
         window.render_frame(cx);
     })
     .unwrap();
@@ -521,7 +522,7 @@ fn skills(mut cx: HeadlessAppContext) {
         assert_eq!(
             ws.read(cx).open_popover_kind(),
             Some(Which::Skills),
-            "sidebar"
+            "the act"
         );
     });
 

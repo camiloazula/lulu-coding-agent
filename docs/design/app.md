@@ -320,7 +320,7 @@ by default.
 
 ```
 ┌ sidebar ──────┬ centre ─────────────────────────────────┬ review pane ─────┐
-│ ● ● ●         │                                          │                  │
+│ ● ● ●       ▯ │ title ▾ folder ⎇ branch  +14 −3  ⊕ ⚙ ? ▯ │                  │
 │ Search   ⇧⌘F  │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
 │ NEEDS YOU  1  │ ▸ why does esc say leave out?   summary  │ ───────────────  │
 │ ⊘ waiting·coco│ ▌ your message                           │ M tui/shell.rs   │
@@ -329,11 +329,11 @@ by default.
 │   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
 │ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
 │ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
-│ ───────────── │   ↳ queued  ✎ ×                          │        [Commit…] │
-│ Open workspace│ ┌ composer ──────────────────────────┐   │                  │
-│ Settings  ⌘,  │ │ [thumb] [thumb]                    │   │                  │
-│ Skills        │ │ ❯ Ask Lulu anything, or drop files │   │                  │
-│ Help          │ │────────────────────────────────────│   │                  │
+│ older session │   ↳ queued  ✎ ×                          │        [Commit…] │
+│ ▸ 4 more      │ ┌ composer ──────────────────────────┐   │                  │
+│               │ │ [thumb] [thumb]                    │   │                  │
+│               │ │ ❯ Ask Lulu anything, or drop files │   │                  │
+│               │ │────────────────────────────────────│   │                  │
 │               │ │ ● default · model · effort · profile  ▰▰▰▰ 42% · ⌘K│      │
 │               │ └────────────────────────────────────┘   │                  │
 └───────────────┴──────────────────────────────────────────┴──────────────────┘
@@ -365,7 +365,18 @@ by default.
   reading as the sidebar's header; at the right, before the pane's toggle, the
   **changes** the session's tools made, `2 files +14 −3` (the io record the
   Changes tab lists, `+` in `ok` and `−` in `err`, hidden when nothing changed;
-  a click opens the pane on Changes). The pane's toggle is 24 px, `hint`, `raised`
+  a click opens the pane on Changes), then the window's **corner**: Open
+  workspace… (a folder with a plus), Settings (a gear) and Help (a badge with
+  a question mark), 4 px apart, and last, at the very edge, the pane's toggle,
+  since it toggles what is to its right. The corner's buttons are the panel
+  toggles' (`sidebar::panel_toggle`): 24 px, `hint`, `raised` under the
+  pointer, no word, an accessibility label and a tooltip that names the key
+  (`Open workspace…  ⌘O`, `Settings  ⌘,`, `Help  ?`); a press asks for what
+  the key, the menu bar and the palette ask for. They are drawn in every
+  state the strip is, the sidebar shown, hidden or a rail, and they replace
+  the sidebar's foot, which cost every window about 130 px of its list
+  (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
+  The pane's toggle is 24 px, `hint`, `raised`
   under the pointer, with a tooltip that names the key (`Show review pane
   ⇧⌘O`, `Hide review pane  ⇧⌘O` while it is open). With the sidebar hidden
   (`⌘B`) the strip starts after the window controls with the sidebar's toggle
@@ -426,9 +437,10 @@ by default.
   notification, Needs you's row) always has its row in sight: if the list's fold hides
   it, the fold opens, and if its workspace is collapsed, that opens
   (`Shell::switch_to`, as Rename opens them), and the person folds or collapses
-  them again if they like. At the bottom: Open workspace…, Settings, Skills,
-  Help (Create project is in the File menu and the palette, §10: a row here
-  would cost every window 30 px of its list).
+  them again if they like. The list runs to the window's bottom edge: the
+  sidebar has no foot. Open workspace…, Settings and Help are the window's
+  corner (the strip, above); Skills is `/skills` and the palette's (§10).
+  Create project is in the File menu and the palette (§10).
   - **Every workspace collapses** (#549). (The word is the workspace's: the
     list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
     header.) A header begins with a folder icon (14 px,
@@ -1209,8 +1221,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
 - **The sheet**: Settings is a sheet over the window, not a window of its
   own (below, §9.12): one at a time (opening it again shows the section asked
   for, and asking for Help replaces it, and whatever else is up closes first);
-  `⌘,`, the menu item, the sidebar's
-  Settings, the palette's Settings rows (`Section › Row`, from
+  `⌘,`, the menu item, the corner's
+  Settings button, the palette's Settings rows (`Section › Row`, from
   `sections::Section`) and the eight commands open it (`/settings` on the
   section last shown, Providers at first, kept for the run only); the model
   popover's `Providers…` link and the row of a provider that lists no model
@@ -1427,14 +1439,14 @@ unsearched. Every key and every command is
 built, so Keys marks no row and the sheet has no "not available yet" notice
 for a command, and a command with no arm in
 `Workspace::run_builtin` does not compile. The Help menu, the
-sidebar's Help item and `?` on an empty composer open it too (`?` is typed
+corner's Help button and `?` on an empty composer open it too (`?` is typed
 anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
 from the palette's Skills group or as `/name`.
 
 `/status`, `/skills`, `/clear`, `/copy`, `/title` and `/archive` do what the terminal does with
 them, reached through the SDK and the one dispatcher
-(`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette,
-the menu bar and, for Skills, the sidebar's item:
+(`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette
+and the menu bar:
 
 - **`/title <words>`** names the session the sidebar lists (#517): the
   words and the notice are `agent::title::set`'s, as the TUI's and an editor's
@@ -1457,7 +1469,7 @@ the menu bar and, for Skills, the sidebar's item:
   first warning. A fact's value wraps, so it is read whole; the line under the
   list is `report.note()` (`No warnings: …` or `Warnings: …`). Facts are rows the
   cursor stops on, and `enter` does nothing.
-- **`/skills [text]`**, the palette's row and the sidebar's Skills item open the
+- **`/skills [text]`** and the palette's row open the
   Skills popover ("saved in your config"): project skills first, then global
   ones, then Reload under Folders; `text` fills the filter, so `/skills
   reload` lands on Reload. A project skill is a switch for its trust, which
@@ -1606,7 +1618,9 @@ every setting is the SDK's and reachable from the TUI, and the words are the
 same. What only a window can do is the list above: several sessions at once
 with their notifications, the review pane's Changes with Revert and Commit,
 links, hover and drag and drop. No toolbar, no icons where a glyph has a meaning, no badges in the
-transcript, no hover-only controls, no modal dialogs beyond the platform's
+transcript; the window's corner holds its two panel toggles and its three doors
+(Open workspace…, Settings, Help) as icons with tooltips and keys, and nothing
+else is ever added to it (no "what's new", no `…` menu); no hover-only controls, no modal dialogs beyond the platform's
 own (a file chooser, the commit message).
 
 Taken away, because a window does not need them: the welcome banner, mark

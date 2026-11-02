@@ -20,10 +20,11 @@ use gpui_kit::{
 };
 
 use super::shell::{Shell, STRIP_TITLE};
-use super::sidebar::{panel_toggle, toggle_sidebar};
+use super::sidebar::{corner_button, panel_toggle, toggle_sidebar};
 use crate::icons::{Chrome, Glyph};
-use crate::keymap::Act;
+use crate::keymap::{self, Act, Do};
 use crate::theme::{mono, tokens, Tokens};
+use agent::commands::Builtin;
 
 /// The room after the window's own controls (the traffic lights) when the
 /// sidebar that holds them is hidden.
@@ -138,6 +139,9 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                         changes_pill(files, added, removed, &t, cx).into_any_element()
                     },
                 ))
+                // The window's three doors, then the pane's toggle at the very
+                // edge, since it toggles what is to its right.
+                .child(corner(&t))
                 .children(front.map(|_| {
                     panel_toggle(
                         "pane-toggle",
@@ -149,6 +153,50 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                 })),
         )
 }
+
+/// The window's doors in its corner (§7): Open workspace…, Settings and Help,
+/// the buttons of the panel toggles, `hint` with a tooltip that names the key;
+/// a press asks for what the key, the menu bar and the palette ask for. They
+/// are drawn in every state the strip is, so a hidden sidebar or the rail
+/// loses none of them.
+fn corner(t: &Tokens) -> impl IntoElement {
+    let help = corner_button(
+        "help-button",
+        Chrome::Help.icon(),
+        HELP,
+        keymap::tip_for(HELP, keymap::Context::Composer, "?"),
+        t,
+        |_, window, cx| window.dispatch_action(Box::new(Do(Act::Command(Builtin::Keys))), cx),
+    );
+    h_flex()
+        .id("corner")
+        .test_support()
+        .gap(px(4.))
+        .ml(px(4.))
+        .items_center()
+        .flex_none()
+        .child(panel_toggle(
+            "open-workspace-button",
+            Chrome::OpenWorkspace,
+            OPEN_WORKSPACE,
+            Act::OpenWorkspace,
+            t,
+        ))
+        .child(panel_toggle(
+            "settings-button",
+            Chrome::Settings,
+            SETTINGS,
+            Act::Command(Builtin::Settings),
+            t,
+        ))
+        .child(help)
+}
+
+/// The corner buttons' names: their accessibility labels and the words of
+/// their tooltips.
+const OPEN_WORKSPACE: &str = "Open workspace…";
+const SETTINGS: &str = "Settings";
+const HELP: &str = "Help";
 
 /// The session's title, with a chevron: a click opens its menu, hung from it.
 fn title_button(
