@@ -43,6 +43,21 @@ impl AcpState {
                 self.emit_agent_text(cx, sid, text)?;
                 return Ok(StopReason::EndTurn);
             }
+            // `/skills new`, `remove`, `trust`, `untrust`, `on` and `off`
+            // are answered here, as the TUI does; `/skills` and `/skills
+            // <text>` go on to the agent (its list and reload).
+            Some(Builtin::Skills)
+                if !matches!(
+                    capability_skills::ops::parse(&arg),
+                    capability_skills::ops::Command::Open(_)
+                ) =>
+            {
+                let text = self.skills_command(cx, sid, &conversation, &arg).await?;
+                self.emit_agent_text(cx, sid, text)?;
+                let commands = self.refresh_commands(&conversation).await;
+                self.advertise_commands(cx, sid, commands)?;
+                return Ok(StopReason::EndTurn);
+            }
             Some(Builtin::Settings) => {
                 self.emit_agent_text(cx, sid, self.settings_table(&conversation))?;
                 return Ok(StopReason::EndTurn);
@@ -611,16 +626,102 @@ impl AcpState {
         sid: &SessionId,
         id: &str,
     ) -> Result<bool> {
+        self.ask_to_delete(
+            cx,
+            sid,
+            format!("{}?", present::delete_session(id)),
+            "Delete",
+        )
+        .await
+    }
+
+    /// `/skills <form>` for thread `sid`, whose conversation is
+    /// `conversation`: what each form does and says is the skills
+    /// capability's (`capability_skills::ops`), as in the TUI. The skills are
+    /// the ones the thread's profile finds in the folder the editor opened it
+    /// in; a change is saved to the config and the agent rebuilt from it
+    /// (`save_default`), so its skills, index and commands follow. A removal
+    /// asks the editor first, and a skill in another agent's folder is
+    /// refused before the question.
+    async fn skills_command(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        conversation: &str,
+        arg: &str,
+    ) -> Result<String> {
+        use capability_skills::ops::{self, Command};
+        use capability_skills::sheet;
+
+        let workspace_dirs: Vec<std::path::PathBuf> = self
+            .cwd_for(sid)
+            .or_else(|| std::env::current_dir().ok())
+            .into_iter()
+            .collect();
+        let found = sheet::entries(
+            &self.current_config(),
+            self.session_profile(conversation),
+            &workspace_dirs,
+        );
+        let outcome = match ops::parse(arg) {
+            Command::Open(_) | Command::Usage => Err(ops::USAGE.to_string()),
+            Command::New { name, project } => ops::create(&name, project, &workspace_dirs, &found)
+                .map(|created| (created.pin.clone().into_iter().collect(), created.words())),
+            Command::Remove(name) => match sheet::find(&found, &name) {
+                Some(entry) if entry.removable() => {
+                    if !self
+                        .ask_to_delete(cx, sid, ops::remove_question(&name), "Remove")
+                        .await?
+                    {
+                        return Ok(format!("Kept skill {name}."));
+                    }
+                    ops::remove(&name, &found)
+                        .map(|removed| (removed.changes.clone(), removed.words()))
+                }
+                _ => ops::remove(&name, &found)
+                    .map(|removed| (removed.changes.clone(), removed.words())),
+            },
+            Command::Trust { name, trust } => {
+                ops::trust(&name, trust, &found).map(|(change, words)| (vec![change], words))
+            }
+            Command::Switch { name, on } => {
+                ops::switch(&name, on, &found).map(|(change, words)| (vec![change], words))
+            }
+        };
+        Ok(match outcome {
+            Ok((changes, words)) => {
+                self.save_default(conversation, |cfg| {
+                    for change in &changes {
+                        change.apply(cfg);
+                    }
+                })
+                .await;
+                words
+            }
+            Err(words) => command_failure(words),
+        })
+    }
+
+    /// Ask the editor `question` before something is deleted: a permission
+    /// request with `yes` and `Keep`. Only `yes` goes ahead; `Keep`, a cancel
+    /// or any other answer keeps it.
+    async fn ask_to_delete(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        question: String,
+        yes: &str,
+    ) -> Result<bool> {
         let call_id = self.next_tool_call_id("delete");
         let question = ToolCallUpdate::new(
             call_id.clone(),
             ToolCallUpdateFields::new()
-                .title(format!("{}?", present::delete_session(id)))
+                .title(question)
                 .kind(ToolKind::Delete)
                 .status(ToolCallStatus::Pending),
         );
         let options = vec![
-            PermissionOption::new(DELETE, "Delete", PermissionOptionKind::AllowOnce),
+            PermissionOption::new(DELETE, yes.to_string(), PermissionOptionKind::AllowOnce),
             PermissionOption::new(KEEP, "Keep", PermissionOptionKind::RejectOnce),
         ];
         let answer = cx

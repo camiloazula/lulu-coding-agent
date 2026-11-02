@@ -90,6 +90,13 @@ impl StorageDirs {
         &self.root
     }
 
+    /// Lulu's own global skills: `<root>/skills`, read under every profile
+    /// and the one global skill folder lulu writes.
+    #[must_use]
+    pub fn skills_dir(&self) -> PathBuf {
+        self.root.join("skills")
+    }
+
     /// The user-global config file: `<root>/config.yaml`.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {

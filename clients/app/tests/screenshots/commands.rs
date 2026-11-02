@@ -473,9 +473,9 @@ fn clear(mut cx: HeadlessAppContext) {
     cx.update(|cx| assert!(!ws.read(cx).conversation.running()));
 }
 
-/// `/skills`, the palette and its action open the sheet; a project
-/// skill's switch pins and unpins its trust in the config in use, and the
-/// sheet stays open; `/skills reload` narrows it to the Reload row.
+/// `/skills`, the palette and its action open the sheet; a skill's switch
+/// turns it off and on in the config in use, and the sheet stays open;
+/// `/skills reload` narrows it to the Reload row.
 fn skills(mut cx: HeadlessAppContext) {
     let folder = tempfile::tempdir().unwrap();
     let skill = folder.path().join(".agents/skills/demo");
@@ -486,10 +486,10 @@ fn skills(mut cx: HeadlessAppContext) {
     )
     .unwrap();
     let (handle, ws) = window(&mut cx, folder.path().to_path_buf());
-    let pins = |cx: &mut HeadlessAppContext| {
+    let offs = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             use capability_skills::SkillsConfigExt as _;
-            ws.read(cx).facts.config().skills_trusted_pins().len()
+            ws.read(cx).facts.config().skills_off().len()
         })
     };
     for route in ROUTES {
@@ -511,16 +511,16 @@ fn skills(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "escape");
     }
 
-    // Open again, trust it, and the sheet is still there; trust it no more.
+    // Open again, turn it off, and the sheet is still there; turn it on again.
     ask(&mut cx, handle, &ws, Builtin::Skills, Route::Menu);
-    assert_eq!(pins(&mut cx), 0);
-    for (flipped, now) in [("trusted", 1), ("untrusted", 0)] {
+    assert_eq!(offs(&mut cx), 0);
+    for (flipped, now) in [("off", 1), ("on", 0)] {
         cx.update_window(handle.into(), |_, window, cx| {
             window.click("popover-row-project:demo", cx);
             window.render_frame(cx);
         })
         .unwrap();
-        assert_eq!(pins(&mut cx), now, "{flipped}");
+        assert_eq!(offs(&mut cx), now, "{flipped}");
         cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Skills)));
     }
     press(&mut cx, handle, "escape");

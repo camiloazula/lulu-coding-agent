@@ -196,10 +196,12 @@ fn the_sessions_sheet_loads_and_asks_before_deleting() {
     );
 }
 
-/// A project skill's trust is a switch, said in words (`on`, `off`) and on
-/// the detail line; no retired checkbox or half-circle glyph stands in.
+/// Every skill is a switch, said in words (`on`, `off`); its trust and folder
+/// are on the detail line, and each folder the session reads is a row with
+/// how many skills it holds. No retired checkbox or half-circle glyph stands
+/// in.
 #[test]
-fn the_skills_panel_says_trust_in_words() {
+fn the_skills_panel_says_on_off_trust_and_folder_in_words() {
     let workspace = tempfile::tempdir().unwrap();
     let dir = workspace.path().join(".agents/skills/lint");
     std::fs::create_dir_all(&dir).unwrap();
@@ -218,11 +220,30 @@ fn the_skills_panel_says_trust_in_words() {
     assert!(rows[1].starts_with(" Skills   saved to ~/.lulu/config.yaml"));
     assert_eq!(line(&rows, "Project").1, " Project");
     let (_, row) = line(&rows, "lint");
-    assert!(row.starts_with("  › lint    Lints"), "{row}");
-    assert!(row.ends_with("off"), "{row}");
+    assert!(
+        row.starts_with("  › lint ") && row.contains(" Lints "),
+        "{row}"
+    );
+    assert!(row.ends_with("on"), "on until turned off: {row}");
     assert!(!row.contains(['☑', '☐', '◐', '●']), "{row}");
-    assert_eq!(line(&rows, "Reload").1, "    Reload  Look for skills again");
-    assert_eq!(rows[rows.len() - 4], " Untrusted: asks before it loads");
+    let (_, reload) = line(&rows, "Reload");
+    assert!(
+        reload.starts_with("    Reload ") && reload.ends_with(" Look for skills again"),
+        "{reload}"
+    );
+    let folder = rows
+        .iter()
+        .find(|row| row.trim_start().starts_with(".agents/skills"))
+        .expect("the workspace folder row");
+    assert!(
+        folder.ends_with("1 skill"),
+        "the folder counts it: {folder}"
+    );
+    assert_eq!(
+        rows[rows.len() - 4],
+        " Asks before it loads · .agents/skills · shared with other agents",
+        "{rows:#?}"
+    );
     assert_eq!(
         rows[rows.len() - 2],
         " ↑↓ move  ·  enter turn on or off  ·  esc close"

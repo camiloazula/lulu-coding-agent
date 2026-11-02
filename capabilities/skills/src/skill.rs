@@ -27,6 +27,16 @@ impl SkillRoot {
     }
 }
 
+/// Whose folder a skill was found in: lulu's own (`<lulu home>/skills`, a
+/// workspace's `.lulu/skills`), which lulu reads under every profile and is the
+/// one lulu writes, or a convention's (`.claude/skills`, `.agents/skills`,
+/// `.codex/skills`), another agent's folder lulu only reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Folder {
+    Lulu,
+    Convention,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skill {
     pub name: String,
@@ -36,6 +46,9 @@ pub struct Skill {
     pub body_truncated: bool,
     pub dir: PathBuf,
     pub root: SkillRoot,
+    /// Whose folder it was found in; discovery sets it, a parse alone says
+    /// [`Folder::Convention`].
+    pub folder: Folder,
     pub content_hash: String,
 }
 
@@ -136,6 +149,7 @@ impl Skill {
             body_truncated,
             dir,
             root,
+            folder: Folder::Convention,
             content_hash,
         })
     }
@@ -165,7 +179,7 @@ fn sanitize_description(raw: &str) -> String {
     out.trim().to_string()
 }
 
-fn validate_name(name: &str) -> Result<(), SkillParseError> {
+pub(crate) fn validate_name(name: &str) -> Result<(), SkillParseError> {
     let char_count = name.chars().count();
     if char_count == 0
         || char_count > MAX_NAME_CHARS
@@ -189,7 +203,7 @@ fn truncate_body(body: &str) -> String {
     format!("{}{}", &body[..cut], TRUNCATED_BODY_MARKER)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");

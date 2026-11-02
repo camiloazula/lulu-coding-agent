@@ -162,6 +162,9 @@ pub(crate) async fn dispatch_key_action(
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveWorktree { workspace, name }) => {
             crate::slash::session::remove_worktree(app, workspace, name).await;
         }
+        KeyAction::Confirm(crate::app::question::Confirmed::RemoveSkill(name)) => {
+            crate::slash::skills::remove(app, op_tx, pending_tx, &name).await;
+        }
         KeyAction::None => {}
     }
     Ok(ControlFlow::Continue(()))
@@ -361,7 +364,20 @@ pub(super) async fn dispatch_panel_action(
                 op_tx,
                 pending_tx,
                 cfg,
-                Some("Skills refreshed.".to_string()),
+                Some(capability_skills::sheet::REFRESHED.to_string()),
+                None,
+                Vec::new(),
+            )
+            .await;
+        }
+        PanelAction::SkillsRefreshWith(message) => {
+            let cfg = (*app.settings.config).clone();
+            let _ = pending_reply::start_config_reload(
+                app,
+                op_tx,
+                pending_tx,
+                cfg,
+                Some(message),
                 None,
                 Vec::new(),
             )

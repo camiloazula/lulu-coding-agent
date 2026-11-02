@@ -75,3 +75,24 @@ pub fn skill_trust_key(skill: &Skill) -> Option<String> {
 fn project_workspace_from_skill_dir(dir: &Path) -> Option<std::path::PathBuf> {
     dir.parent()?.parent()?.parent().map(Path::to_path_buf)
 }
+
+/// The key a skill is switched on and off by: a project skill's trust key
+/// (its workspace and name), so it is switched apart from a global skill of
+/// its name; `global:<name>` for a global one (discovery keeps one global
+/// skill of a name); a project skill with no workspace to key it by, its
+/// folder and name.
+#[must_use]
+pub fn switch_key(skill: &Skill) -> String {
+    match skill.root {
+        SkillRoot::Global => format!("global:{}", skill.name),
+        SkillRoot::Project => skill_trust_key(skill)
+            .unwrap_or_else(|| format!("{}:{}", skill.dir.display(), skill.name)),
+    }
+}
+
+/// What a client says when an off skill is asked for, by `/name` or by the
+/// model's `use_skill`.
+#[must_use]
+pub fn off_words(name: &str) -> String {
+    format!("Skill {name} is off; turn it on in /skills.")
+}

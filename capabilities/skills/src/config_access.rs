@@ -1,10 +1,11 @@
 //! Skills-owned access to the generic capability configuration document.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const CAPABILITY_ID: &str = "skills";
 const TRUST_MODE_KEY: &str = "trust_project_skills";
 const TRUSTED_PINS_KEY: &str = "trusted";
+const OFF_KEY: &str = "off";
 
 /// Skills-specific configuration access layered over [`config::Config`]'s
 /// generic capability configuration primitives.
@@ -20,6 +21,14 @@ pub trait SkillsConfigExt {
 
     /// Remove a durable project-skill content pin.
     fn remove_skill_trust_pin(&mut self, key: &str);
+
+    /// The skills turned off, by their switch key
+    /// ([`crate::trust::switch_key`]); a skill not named is on.
+    fn skills_off(&self) -> HashSet<String>;
+
+    /// Turn the skill with switch key `key` on or off. The list keeps its
+    /// order and holds a key once; an empty list is removed.
+    fn set_skill_on(&mut self, key: &str, on: bool);
 }
 
 impl SkillsConfigExt for config::Config {
@@ -71,6 +80,50 @@ impl SkillsConfigExt for config::Config {
             .and_then(serde_json::Value::as_object_mut)
         {
             pins.remove(key);
+        }
+    }
+
+    fn skills_off(&self) -> HashSet<String> {
+        self.capabilities
+            .get(CAPABILITY_ID)
+            .and_then(|entry| entry.configurations.get(OFF_KEY))
+            .and_then(serde_json::Value::as_array)
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn set_skill_on(&mut self, key: &str, on: bool) {
+        let entry = self
+            .capabilities
+            .entry(CAPABILITY_ID.to_string())
+            .or_default();
+        let mut keys: Vec<String> = entry
+            .configurations
+            .get(OFF_KEY)
+            .and_then(serde_json::Value::as_array)
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        keys.retain(|held| held != key);
+        if !on {
+            keys.push(key.to_string());
+        }
+        if keys.is_empty() {
+            entry.configurations.remove(OFF_KEY);
+        } else {
+            entry.configurations.insert(
+                OFF_KEY.to_string(),
+                serde_json::Value::Array(keys.into_iter().map(serde_json::Value::String).collect()),
+            );
         }
     }
 }

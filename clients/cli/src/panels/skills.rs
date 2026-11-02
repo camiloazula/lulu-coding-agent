@@ -1,9 +1,13 @@
 //! The skills sheet (§10 `/skills`): the Agent Skills the session's
-//! profile finds, by folder. A project skill is a toggle, its trust: `enter`
-//! pins it trusted in the config or removes the pin. A global skill is
-//! always trusted, so it is locked. The last row reloads the folders. What
-//! the rows say and the trust change are the skills capability's
-//! (`capability_skills::sheet`), the same in every frontend.
+//! profile finds, by folder. Every skill is a toggle, on or off, a global one
+//! too: `enter` flips it in the config, and an off skill is offered nowhere
+//! else. The row's note says its trust and its folder; trust is changed by
+//! `/skills trust` and `/skills untrust`, or by the question a project skill
+//! asks before it loads. A skill in one of lulu's own folders is removed with
+//! `ctrl+d`, after its question. Under Folders, each folder the session reads
+//! with how many skills it holds, then the reload row. What the rows say and
+//! every change are the skills capability's (`capability_skills::sheet`,
+//! `capability_skills::ops`), the same in every frontend.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,7 +35,10 @@ impl SkillsSheet {
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
         let found = sheet::entries(cfg, profile, &workspace_dirs);
-        let sheet = Sheet::new("Skills", Scope::Saved, rows(&found)).with_note(sheet::NOTE);
+        let rows = rows(&found, profile, &workspace_dirs);
+        let sheet = Sheet::new("Skills", Scope::Saved, rows)
+            .with_note(sheet::NOTE)
+            .deleting();
         Self {
             found,
             workspace_dirs,
@@ -51,11 +58,12 @@ impl SkillsSheet {
     /// Discover the skills again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
         self.found = sheet::entries(cfg, self.profile, &self.workspace_dirs);
-        self.sheet.set_rows(rows(&self.found));
+        self.sheet
+            .set_rows(rows(&self.found, self.profile, &self.workspace_dirs));
     }
 
-    /// Pin or unpin the trust of the project skill row `id`.
-    fn toggle_trust(
+    /// Turn the skill of row `id` on or off.
+    fn switch(
         &mut self,
         id: &str,
         cfg: &mut Arc<Config>,
@@ -66,7 +74,7 @@ impl SkillsSheet {
             .found
             .iter()
             .find(|found| found.id() == id)
-            .and_then(Entry::toggle)
+            .map(Entry::switch)
         else {
             return PanelAction::None;
         };
@@ -74,31 +82,71 @@ impl SkillsSheet {
         self.rebuild(cfg);
         PanelAction::SkillsRefresh
     }
+
+    /// Remove the skill of row `id` from lulu's folder, after its question.
+    fn remove(
+        &mut self,
+        id: &str,
+        cfg: &mut Arc<Config>,
+        global_cfg: &mut Arc<Config>,
+        writer: &ConfigWriter,
+    ) -> PanelAction {
+        let Some(name) = self
+            .found
+            .iter()
+            .find(|found| found.id() == id)
+            .map(|found| found.skill.name.clone())
+        else {
+            return PanelAction::None;
+        };
+        match capability_skills::ops::remove(&name, &self.found) {
+            Ok(removed) => {
+                agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
+                    for change in &removed.changes {
+                        change.apply(c);
+                    }
+                });
+                self.rebuild(cfg);
+                PanelAction::SkillsRefreshWith(removed.words())
+            }
+            Err(words) => PanelAction::Message(words),
+        }
+    }
 }
 
-/// Project skills first, then global ones, each under its folder's name;
-/// then the reload action.
-fn rows(found: &[Entry]) -> Vec<Row> {
+/// Project skills first, then global ones, each a toggle under its root's
+/// name with its trust and folder as its note; then each folder the session
+/// reads and the reload action, under Folders.
+fn rows(found: &[Entry], profile: agent::config::Profile, workspace_dirs: &[PathBuf]) -> Vec<Row> {
     let mut rows: Vec<Row> = found
         .iter()
         .map(|found| {
             let skill = &found.skill;
-            let row = if found.can_change() {
-                let row = Row::toggle(&found.id(), &skill.name, found.pinned());
-                match found.detail() {
-                    Some(detail) => row.detail(detail),
-                    None => row,
-                }
+            let row = Row::toggle(&found.id(), &skill.name, found.on)
+                .detail(&found.detail())
+                .describe(&first_chars(&skill.description, 72))
+                .in_group(found.group());
+            if found.removable() {
+                row.asking(&capability_skills::ops::remove_question(&skill.name))
             } else {
-                Row::locked(&found.id(), &skill.name)
-            };
-            row.describe(&first_chars(&skill.description, 72))
-                .in_group(found.group())
+                row.undeletable()
+            }
         })
         .collect();
+    rows.extend(
+        sheet::folder_rows(profile, workspace_dirs, found)
+            .iter()
+            .map(|folder| {
+                Row::fact(&folder.id(), &folder.label, Some(&folder.words()))
+                    .quiet()
+                    .undeletable()
+                    .in_group(sheet::FOLDERS_GROUP)
+            }),
+    );
     rows.push(
         Row::action(sheet::RELOAD_ID, sheet::RELOAD_LABEL, false)
             .describe(sheet::RELOAD_DESCRIPTION)
+            .undeletable()
             .in_group(sheet::FOLDERS_GROUP),
     );
     rows
@@ -125,7 +173,8 @@ impl SheetOwner for SkillsSheet {
         writer: &ConfigWriter,
     ) -> PanelAction {
         match event {
-            SheetEvent::Toggle(id) => self.toggle_trust(&id, cfg, global_cfg, writer),
+            SheetEvent::Toggle(id) => self.switch(&id, cfg, global_cfg, writer),
+            SheetEvent::Delete(id) => self.remove(&id, cfg, global_cfg, writer),
             SheetEvent::Run(id) if id == sheet::RELOAD_ID => {
                 self.rebuild(cfg);
                 PanelAction::SkillsRefresh
@@ -167,21 +216,14 @@ mod tests {
     }
 
     #[test]
-    fn project_skill_toggle_writes_and_removes_trust_pin() {
+    fn enter_turns_a_skill_off_and_on_and_leaves_its_trust() {
         let workspace = tempfile::tempdir().unwrap();
         write_project_skill(workspace.path(), "project");
         let workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
 
         let mut cfg = Arc::new(Config::default());
         let mut global_cfg = Arc::new(Config::default());
-        let path = std::env::temp_dir().join(format!(
-            "lulu-skills-panel-{}-{}.yaml",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let writer = ConfigWriter::new(path.clone());
+        let writer = ConfigWriter::test_sink();
         let mut panel = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
 
         // `space` is not the toggle's key (§9.12: enter toggles): it is
@@ -195,7 +237,7 @@ mod tests {
             ),
             PanelAction::None
         ));
-        assert!(cfg.skills_trusted_pins().is_empty());
+        assert!(cfg.skills_off().is_empty());
         assert_eq!(panel.sheet.filter_text(), " ");
         panel.sheet.handle_key(KeyEvent::from(KeyCode::Backspace));
 
@@ -203,32 +245,65 @@ mod tests {
             panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
             PanelAction::SkillsRefresh
         ));
-        assert!(cfg
-            .skills_trusted_pins()
-            .keys()
-            .any(|key| key.ends_with(":project")));
-        assert!(matches!(
-            panel.found[0].trust,
-            capability_skills::SkillTrustState::Trusted
-        ));
+        assert!(cfg.skills_off().iter().any(|key| key.ends_with(":project")));
+        assert!(!panel.found[0].on);
         assert_eq!(
             panel.sheet.focused().map(|row| &row.kind),
-            Some(&crate::panels::sheet::RowKind::Toggle { on: true })
+            Some(&crate::panels::sheet::RowKind::Toggle { on: false })
+        );
+        assert!(
+            cfg.skills_trusted_pins().is_empty(),
+            "the switch is not trust"
         );
 
         assert!(matches!(
             panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
             PanelAction::SkillsRefresh
         ));
-        assert!(!cfg
-            .skills_trusted_pins()
-            .keys()
-            .any(|key| key.ends_with(":project")));
+        assert!(cfg.skills_off().is_empty());
+        assert!(panel.found[0].on);
+    }
+
+    /// `ctrl+d` on a skill in lulu's own folder asks, then removes it; one in
+    /// another agent's folder offers no `ctrl+d`.
+    #[test]
+    fn ctrl_d_removes_a_lulu_skill_after_its_question() {
+        let workspace = tempfile::tempdir().unwrap();
+        let dir = workspace.path().join(".lulu/skills/mine");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: mine\ndescription: Mine\n---\nBody\n",
+        )
+        .unwrap();
+        write_project_skill(workspace.path(), "theirs");
+        let workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
+        let mut cfg = Arc::new(Config::default());
+        let mut global_cfg = Arc::new(Config::default());
+        let writer = ConfigWriter::test_sink();
+        let mut panel = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
+        let ctrl_d = KeyEvent::new(KeyCode::Char('d'), crossterm::event::KeyModifiers::CONTROL);
+
+        panel.sheet.set_focus("project:theirs");
         assert!(matches!(
-            panel.found[0].trust,
-            capability_skills::SkillTrustState::Untrusted
+            panel.handle_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
+            PanelAction::None
         ));
-        std::fs::remove_file(path).ok();
+        assert!(workspace.path().join(".agents/skills/theirs").exists());
+
+        panel.sheet.set_focus("project:mine");
+        assert!(matches!(
+            panel.handle_key(ctrl_d, &mut cfg, &mut global_cfg, &writer),
+            PanelAction::None
+        ));
+        assert!(dir.exists(), "asked first");
+        let action = panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer);
+        assert!(
+            matches!(&action, PanelAction::SkillsRefreshWith(words) if words == "Removed skill mine."),
+            "{action:?}"
+        );
+        assert!(!dir.exists());
+        assert!(panel.found.iter().all(|found| found.skill.name != "mine"));
     }
 
     /// `/skills <text>` opens the sheet with `text` in its filter: `reload`

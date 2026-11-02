@@ -16,6 +16,7 @@ workspace = true
 capabilities-core = { path = "../../sdk/capabilities-core" }
 config             = { path = "../../sdk/config" }
 model              = { path = "../../sdk/model" }
+secure-storage     = { path = "../../sdk/secure-storage" }
 tool-macro         = { path = "../../sdk/tool-macro" }
 async-trait        = { workspace = true }
 schemars           = { workspace = true }

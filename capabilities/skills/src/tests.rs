@@ -60,6 +60,7 @@ fn skill(root: SkillRoot, workspace: &Path, name: &str, description: &str, hash:
         body_truncated: false,
         dir,
         root,
+        folder: crate::skill::Folder::Convention,
         content_hash: hash.to_string(),
     }
 }
@@ -391,6 +392,7 @@ async fn use_skill_loads_support_file() {
         body_truncated: false,
         dir: skill_dir,
         root: SkillRoot::Global,
+        folder: crate::skill::Folder::Convention,
         content_hash: "g".to_string(),
     }]);
 
@@ -420,6 +422,7 @@ async fn support_file_escape_is_rejected() {
         body_truncated: false,
         dir: skill_dir,
         root: SkillRoot::Global,
+        folder: crate::skill::Folder::Convention,
         content_hash: "g".to_string(),
     }]);
 
@@ -761,6 +764,7 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
         body_truncated: false,
         dir: skill_dir,
         root: SkillRoot::Global,
+        folder: crate::skill::Folder::Convention,
         content_hash: "g".to_string(),
     }]);
 
@@ -968,6 +972,7 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
         body_truncated: true,
         dir: skill_dir,
         root: SkillRoot::Global,
+        folder: crate::skill::Folder::Convention,
         content_hash: "g".to_string(),
     }]);
 
@@ -983,4 +988,63 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
         .unwrap();
     assert_eq!(response.code, capabilities_core::ToolCode::Truncated);
     assert!(response.data.unwrap().content.ends_with("Body"));
+}
+
+/// An off skill is listed in the sheet and nowhere else: not in the index, no
+/// `/name` command, and `use_skill` and `/name` both say it is off; a global
+/// skill switches the same way.
+#[tokio::test]
+async fn an_off_skill_is_in_no_index_command_or_tool() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![
+        skill(
+            SkillRoot::Global,
+            workspace.path(),
+            "kept",
+            "Kept desc",
+            "k",
+        ),
+        skill(
+            SkillRoot::Global,
+            workspace.path(),
+            "quiet",
+            "Quiet desc",
+            "q",
+        ),
+    ]);
+    let mut cfg = config::Config::default();
+    cfg.set_skill_on("global:quiet", false);
+    *cap.state
+        .off
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = cfg.skills_off();
+
+    let instructions = index(&cap).unwrap();
+    assert!(instructions.contains("- kept: Kept desc"));
+    assert!(!instructions.contains("quiet"), "{instructions}");
+    let commands: Vec<String> = cap
+        .dynamic_slash_commands(&CapabilityContext::detached())
+        .into_iter()
+        .map(|command| command.name)
+        .collect();
+    assert_eq!(commands, ["kept"]);
+    let SlashOutcome::SysMsg(said) = cap
+        .handle_slash("quiet", "", &CapabilityContext::detached())
+        .await
+    else {
+        panic!("an off skill's command is answered, not run");
+    };
+    assert_eq!(said, crate::off_words("quiet"));
+    let refused = cap
+        .use_skill(
+            CapabilityContext::detached(),
+            UseSkillArgs {
+                name: "quiet".to_string(),
+                file: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused, crate::off_words("quiet"));
 }

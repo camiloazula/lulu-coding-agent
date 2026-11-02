@@ -236,23 +236,16 @@ pub fn status(report: &StatusReport) -> Sheet {
     sheet
 }
 
-/// `/skills`: the skills the session's profile finds, a project skill a
-/// switch for its trust, a global one locked, then Reload. The words are the
-/// skills capability's.
+/// `/skills`: the skills the session's profile finds, each a switch, on or
+/// off (a global one too: none is locked), its trust and folder its detail,
+/// then Reload. The words are the skills capability's.
 pub fn skills(found: &[skills_sheet::Entry]) -> Sheet {
     let mut rows: Vec<Row> = found
         .iter()
         .map(|found| {
-            let row = if found.can_change() {
-                let row = Row::toggle(&found.id(), &found.skill.name, found.pinned());
-                match found.detail() {
-                    Some(detail) => row.detail(detail),
-                    None => row,
-                }
-            } else {
-                Row::locked(&found.id(), &found.skill.name).value("always trusted")
-            };
-            row.describe(found.skill.description.trim_end())
+            Row::toggle(&found.id(), &found.skill.name, found.on)
+                .detail(&found.detail())
+                .describe(found.skill.description.trim_end())
                 .in_group(found.group())
         })
         .collect();

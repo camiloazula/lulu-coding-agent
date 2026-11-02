@@ -99,6 +99,9 @@ impl SkillsCapability {
                 format!("Unknown skill '{}'. Available skills: {names}.", args.name)
             }
         })?;
+        if !self.is_on(&skill) {
+            return Err(crate::trust::off_words(&skill.name));
+        }
         self.ensure_skill_trusted(&ctx, &skill).await?;
 
         match args.file {

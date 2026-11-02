@@ -6,11 +6,13 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
-use crate::panels::{self, SettingsTab};
+use crate::panels::SettingsTab;
 
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::{error_msg, sys_msg};
-use super::{aside, command_parts, compact, context, info, permissions, profile, session, status};
+use super::{
+    aside, command_parts, compact, context, info, permissions, profile, session, skills, status,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlashAction {
@@ -48,17 +50,6 @@ pub(crate) async fn handle_slash(
         error_msg(app, agent::commands::plan::unknown_command(&verb));
         SlashAction::Continue
     }
-}
-
-/// `/skills [text]`: the Skills sheet, its filter holding `text` (§10), so
-/// `/skills reload` lands on Reload and a skill's name on its row.
-pub(super) fn handle_skills_cli(app: &mut App, arg: &str) {
-    let sheet = panels::SkillsSheet::new(
-        &app.settings.config,
-        app.profile(),
-        app.settings.workspace_dirs.clone(),
-    );
-    app.panel = panels::ActivePanel::Skills(sheet.filtered(arg.trim()));
 }
 
 async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &str, arg: &str) {
@@ -132,7 +123,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Keys => info::keys(app),
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),
-        BuiltinHandler::Skills => handle_skills_cli(app, arg),
+        BuiltinHandler::Skills => skills::skills(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);

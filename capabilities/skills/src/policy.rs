@@ -9,7 +9,9 @@ use crate::capability::SkillsCapability;
 use crate::config_access::SkillsConfigExt;
 use crate::discovery;
 use crate::skill::{Skill, SkillRoot};
-use crate::trust::{session_grant_key, session_grants, skill_trust_key, SkillTrustState};
+use crate::trust::{
+    session_grant_key, session_grants, skill_trust_key, switch_key, SkillTrustState,
+};
 
 pub(crate) const DEFAULT_TRUST_PROJECT_SKILLS: TrustMode = TrustMode::Prompt;
 
@@ -63,6 +65,22 @@ impl SkillsCapability {
             .trusted_pins
             .write()
             .unwrap_or_else(PoisonError::into_inner) = cfg.skills_trusted_pins();
+        *self
+            .state
+            .off
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = cfg.skills_off();
+    }
+
+    /// Whether `skill` is on: not in the config's off list. An off skill is
+    /// in no index, no `/name` and no `use_skill`.
+    pub(crate) fn is_on(&self, skill: &Skill) -> bool {
+        !self
+            .state
+            .off
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&switch_key(skill))
     }
 
     pub(crate) fn is_visible(&self, skill: &Skill) -> bool {

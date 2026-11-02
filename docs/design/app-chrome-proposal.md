@@ -145,7 +145,7 @@ Settings sheet.
     names and `/name` and `use_skill` run it; off, it is listed here and
     nowhere else, and `/name` says `Skill <name> is off; turn it on in
     Settings › Skills` (the TUI says `in /skills`). Off is kept in the
-    user's config by the skill's key (`skills.off:`, the same key the
+    user's config by the skill's key (`capabilities.skills.configurations.off`, beside the trust pins; the same key the
     trust pin uses, `skill_trust_key`), so a project skill and a global one
     of a name are switched apart; a skill not named is on.
   - **Trust is not the switch.** It is what it is today: a project skill
@@ -246,11 +246,15 @@ Codex's to manage), so the actions below exist for lulu-root skills only,
 and a row from a convention root says so in its detail where an action
 would be.
 
-The operations are the SDK's, in `agent` (`agent::skill_ops`, beside
-`provider_ops`), so the TUI, ACP and the app drive one model and say one
-set of words (`capability_skills::sheet` keeps the rows' words):
+The operations are the skills capability's (`capability_skills::ops`,
+beside `capability_skills::sheet`, which keeps the rows' words), so the
+TUI, ACP and the app drive one model and say one set of words. (Built: the
+first draft put them in `agent`, but `sdk/` may not depend on a capability,
+and the sheet's model already lives in the skills crate where every client
+reads it.) Each operation hands back the config [`Change`]s, which the
+client writes through its own config path before it reloads the agent:
 
-- **Create** (`skill_ops::create(name, kind)`): refuses a name the parser
+- **Create** (`ops::create(name, project, …)`): refuses a name the parser
   would refuse (`validate_name`: lowercase, digits, hyphens, 64 at most)
   and a name a root of that kind already holds, in the parser's words;
   writes `<root>/<name>/SKILL.md` from a template (the frontmatter with
@@ -261,7 +265,7 @@ set of words (`capability_skills::sheet` keeps the rows' words):
   the pin is to that content, so an edit by anyone asks again as the hash
   rule says. The notice names the path: `Created skill <name> at
   <path>; edit its SKILL.md.`
-- **Remove** (`skill_ops::remove(name, kind)`): deletes the skill's folder
+- **Remove** (`ops::remove(name, …)`): deletes the skill's folder
   under lulu's root, takes its trust pin out of the config, reloads;
   `Removed skill <name>.` It is destructive, so every frontend asks first.
 - **Open**: the path of a row's `SKILL.md`, for the frontend to open or
@@ -277,6 +281,7 @@ set of words (`capability_skills::sheet` keeps the rows' words):
 | `/skills new <name> [--project]` | creates a global skill, or a project one, and prints the path; the sheet is not opened |
 | `/skills remove <name>` | asks on a card (the question card, §9.13 of tui.md), then removes |
 | `/skills trust <name>`, `/skills untrust <name>` | pins a project skill trusted, or takes the pin out; the sheet's row says the state |
+| `/skills on <name>`, `/skills off <name>` | turns a skill on or off without the sheet (ACP has no sheet) |
 
 In the sheet every row is a toggle, on or off, and `enter` flips it, a
 global skill's too: no row is locked. The detail line says the trust and
@@ -371,7 +376,7 @@ Settings › Skills:
 | Sidebar drag | `views/sidebar.rs` (the edge, `WIDTH_RANGE`), `views/shell.rs` (`sidebar_width`, the drag state, the double click), `window_state.rs` (`sidebar_width`), the pane's double click in `views/pane/mod.rs` | §7 Sidebar, §13 "What the window keeps", §14 "How the pane is built" |
 | Corner buttons | `views/sidebar.rs` (`nav` goes), `views/strip.rs` (three `panel_toggle`s), `icons.rs` (three `Chrome` icons), `keymap.rs` (`Act::Command(Builtin::Keys)` gets `Help` as its tooltip name) | §7 layout drawing and "No header, a strip", §10 (the openers), §12 "Not added" |
 | Skills in Settings | `sections.rs` (`Section::Skills`, `opened_by`), `views/settings/` (the page, the index rows), `views/commands.rs` (`open_skills` opens the sheet), `popovers.rs` (`skills` goes), `help.rs`/`palette.rs` where they name the popover | §9 table (the Skills popover row), §9 "The Settings sheet", §10 (`/skills`), §11 a screen `app-settings-skills-{dark,light}.png` |
-| Lulu's skill folders | `capabilities/skills` (`discovery::roots_for_profile_in`, `SkillRoot`'s origin, the Folders rows in `sheet`), `sdk/agent` (`skill_ops`, `commands::plan` for `/skills new` and `remove`), `clients/cli/src/panels/skills.rs` (the detail lines, the question), `clients/acp` (the two forms advertised), the app's Skills page (Add skill…, the row actions), `README.md` (the roots, the `--home` rule) | tui.md §10 (`/skills`), app.md §9 "The Settings sheet" and §10, a new short section in [system-prompt.md](system-prompt.md) only if the skills index names folders (it does not today) |
+| Lulu's skill folders | `capabilities/skills` (`discovery::roots_for_profile_in`, `SkillRoot`'s origin, the Folders rows in `sheet`), `capabilities/skills` (`ops`: the forms of `/skills`, create, remove, trust, switch), `clients/cli/src/panels/skills.rs` (the detail lines, the question), `clients/acp` (the two forms advertised), the app's Skills page (Add skill…, the row actions), `README.md` (the roots, the `--home` rule) | tui.md §10 (`/skills`), app.md §9 "The Settings sheet" and §10, a new short section in [system-prompt.md](system-prompt.md) only if the skills index names folders (it does not today) |
 
 Four pull requests: the sidebar, the corner, then lulu's folders in the SDK
 and the TUI (so the app's page is built once, on the final model), then
@@ -398,7 +403,7 @@ second.
   because the pin is to the content hash; the argument against is that
   "project skills ask until you trust them" then has one exception to
   explain.
-- Where a skill that is off is kept: `skills.off:` as a list of keys in the
-  user's config (proposed, beside the trust pins), or a per-skill table
-  that holds both the pin and the switch. A list is one line per skill and
-  nothing to migrate; the table is tidier once a skill has a third setting.
+- Where a skill that is off is kept. Decided and built: a list of switch
+  keys, `off`, in the skills capability's configurations beside the trust
+  pins (one line per skill, nothing to migrate). A per-skill table would be
+  tidier once a skill has a third setting.
