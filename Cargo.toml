@@ -125,7 +125,7 @@ rust-version = "1.99"
 # (a `bash` line), `url` (the address of a fetch), `file` (the path of a
 # `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
 # `edit` puts in a file, and in what `redaction` scrubs from a request).
-milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "e0bf3bca2addb874a9c4e661af8e13f530bbd206", default-features = false, features = ["shell", "url", "file", "secrets"] }
+milo-local-guards = { git = "https://github.com/camiloazula/milo-local-guards", rev = "783dc9eba37cb0782f0bc75805682a73b4020b70", default-features = false, features = ["shell", "url", "file", "secrets"] }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a
