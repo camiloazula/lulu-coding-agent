@@ -625,6 +625,68 @@ impl ServerState {
     pub fn describe(&self) -> String {
         format!("{}{FACT_SEPARATOR}{}", self.transport, self.trust)
     }
+
+    /// The status a server's form shows, in a word: `Error`, `Connected`,
+    /// `Not connected` or `Not loaded`.
+    #[must_use]
+    pub fn status_word(&self) -> &'static str {
+        match self.state {
+            "error" => "Error",
+            "connected" => "Connected",
+            "not connected" => "Not connected",
+            _ => "Not loaded",
+        }
+    }
+
+    /// What a failed server was told, whole and as the server gave it (no
+    /// `error:` in front); `None` for one that did not fail.
+    #[must_use]
+    pub fn raw_error(&self) -> Option<&str> {
+        self.failed
+            .then(|| self.detail.strip_prefix("error: ").unwrap_or(&self.detail))
+    }
+}
+
+/// The form's status row, and the button beside it that connects to the
+/// server on its own to see whether it works.
+pub const STATUS_LABEL: &str = "Status";
+pub const TEST_LABEL: &str = "Test";
+pub const TESTING: &str = "Testing…";
+/// The status of a server that failed, and what a test that failed says
+/// beside it (the error itself is the status's to show).
+pub const ERROR_WORD: &str = "Error";
+pub const TEST_FAILED: &str = "Test failed.";
+/// What the status of a failed server offers: to show, and to hide, the raw
+/// error.
+pub const SHOW_ERROR_LABEL: &str = "Show error";
+pub const HIDE_ERROR_LABEL: &str = "Hide error";
+
+/// Where a server's test stands.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum TestStanding {
+    /// No test was started, or it was forgotten.
+    #[default]
+    Idle,
+    /// The server is being connected to.
+    Testing,
+    /// The server connected and listed its tools: what it says of them.
+    Passed(String),
+    /// The server did not connect or list: the error, whole.
+    Failed(String),
+}
+
+/// What a test that passed says: the tools the server lists and who it is.
+#[must_use]
+pub fn test_passed(tools: usize, implementation: Option<&str>) -> String {
+    let count = if tools == 1 {
+        "1 tool".to_string()
+    } else {
+        format!("{tools} tools")
+    };
+    match implementation {
+        Some(name) => format!("Test passed: {count} from {name}."),
+        None => format!("Test passed: {count}."),
+    }
 }
 
 /// Server `id`'s state: its transport and trust, and how it is doing as

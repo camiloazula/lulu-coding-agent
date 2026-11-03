@@ -10,7 +10,7 @@ use agent::capability_rows::{
     toggle_capability, toggle_slot, web_search_note, CapabilityNode, GroupState, Row,
     SettingChange, SettingFieldKind, WEB_SEARCH,
 };
-use agent::mcp_config::{self, Field, ServerFormKind, ServerStatus};
+use agent::mcp_config::{self, Field, ServerFormKind, ServerState, ServerStatus, TestStanding};
 use agent::present::Frontend;
 use agent::settings_fields::browser;
 use gpui_kit::component::{h_flex, v_flex};
@@ -22,6 +22,7 @@ use gpui_kit::{
 use super::index::setting_element;
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
+use crate::icons::Glyph;
 use crate::theme::Tokens;
 
 /// What the integration pages keep between draws.
@@ -31,6 +32,10 @@ pub(super) struct State {
     pub(super) server: Option<String>,
     /// Delete was pressed on that server and is waiting to be confirmed.
     pub(super) asking_delete: bool,
+    /// Where the open server's own test stands.
+    pub(super) test: TestStanding,
+    /// The open server's raw error is shown under its status.
+    pub(super) raw_open: bool,
     /// The capability whose settings are shown under its row.
     expanded: Option<String>,
 }
@@ -155,6 +160,9 @@ impl SettingsSheet {
         let Some(integ) = self.backend.integrations.clone() else {
             return;
         };
+        // What was tested is not what is saved now.
+        self.integrations.test = TestStanding::Idle;
+        self.integrations.raw_open = false;
         let saver = self.backend.saver.clone();
         let work = self.backend.bridge.run(async move {
             let config = {
@@ -735,7 +743,62 @@ impl SettingsSheet {
     pub(super) fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
         self.integrations.server = Some(id);
         self.integrations.asking_delete = false;
+        self.integrations.test = TestStanding::Idle;
+        self.integrations.raw_open = false;
         self.resync_fields("i.mcp");
+        cx.notify();
+    }
+
+    /// Connect to the open server on its own and list its tools. What is
+    /// loaded stays as it is; a server that passed while the list still says
+    /// it failed has MCP read the servers again, so the list agrees.
+    fn test_mcp(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.integrations.server.clone() else {
+            return;
+        };
+        if self.integrations.test == TestStanding::Testing {
+            return;
+        }
+        let Some(integ) = self.backend.integrations.clone() else {
+            return;
+        };
+        let config = self.backend.saver.config();
+        let target = id.clone();
+        let was_failing = self.mcp_state_of(&id).failed;
+        let work = self
+            .backend
+            .bridge
+            .run(async move { integ.mcp.test_server(&config, &target).await });
+        self.integrations.test = TestStanding::Testing;
+        cx.spawn(async move |this, cx| {
+            let outcome = work.await;
+            let _ = this.update(cx, |settings, cx| {
+                // The window moved to another server, or the server was
+                // changed, while it ran: the answer is of what is gone.
+                if settings.integrations.server.as_deref() != Some(id.as_str())
+                    || settings.integrations.test != TestStanding::Testing
+                {
+                    return;
+                }
+                let standing = match outcome {
+                    Ok(Ok(report)) => TestStanding::Passed(mcp_config::test_passed(
+                        report.tools,
+                        report.implementation.as_deref(),
+                    )),
+                    Ok(Err(why)) => TestStanding::Failed(why),
+                    Err(failed) => TestStanding::Failed(failed.to_string()),
+                };
+                if was_failing && matches!(standing, TestStanding::Passed(_)) {
+                    let words = mcp_config::reloaded_notice(mcp_config::server_count(
+                        &settings.backend.saver.global(),
+                    ));
+                    settings.mcp_changed(words, cx);
+                }
+                settings.integrations.test = standing;
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -786,15 +849,9 @@ impl SettingsSheet {
         .detach();
     }
 
-    pub(super) fn mcp_page(
-        &mut self,
-        t: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let global = self.backend.saver.global();
-        let statuses: Vec<ServerStatus> = self
-            .backend
+    /// How MCP says each server is doing.
+    fn mcp_statuses(&self) -> Vec<ServerStatus> {
+        self.backend
             .integrations
             .as_ref()
             .map(|integ| {
@@ -812,17 +869,28 @@ impl SettingsSheet {
                     })
                     .collect()
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    /// Server `id`'s state as the list has it.
+    fn mcp_state_of(&self, id: &str) -> ServerState {
+        let statuses = self.mcp_statuses();
+        mcp_config::server_state(
+            id,
+            statuses.iter().find(|status| status.id == id),
+            &self.backend.saver.global(),
+        )
+    }
+
+    pub(super) fn mcp_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let global = self.backend.saver.global();
+        let statuses = self.mcp_statuses();
         let open = self.integrations.server.clone();
-        // What the open server failed with, said again over its form.
-        let failing = open.as_deref().and_then(|id| {
-            let state = mcp_config::server_state(
-                id,
-                statuses.iter().find(|status| status.id == id),
-                &global,
-            );
-            state.failed.then_some(state.detail)
-        });
         let mut list = Vec::new();
         for (at, id) in mcp_config::server_ids(&global).into_iter().enumerate() {
             let state = mcp_config::server_state(
@@ -856,22 +924,36 @@ impl SettingsSheet {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(id.clone()))
                             .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(if state.failed { t.err } else { t.hint })
-                                    .child(format!("{} · {}", state.describe(), state.state)),
+                                h_flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(if state.failed { t.err } else { t.text })
+                                            .child(id.clone()),
+                                    )
+                                    // A server that failed is marked by its
+                                    // name in `err` and the faulty glyph, not
+                                    // by words; what it failed with is on its
+                                    // form.
+                                    .children(state.failed.then(|| {
+                                        div()
+                                            .id(("mcp-server-faulty", at))
+                                            .test_support()
+                                            .aria_label(format!("{id} failed"))
+                                            .flex_none()
+                                            .child(Glyph::Faulty.element(t))
+                                    })),
                             )
-                            .children(state.failed.then(|| {
-                                div()
-                                    .id(("mcp-server-error", at))
-                                    .test_support()
-                                    .aria_label(state.detail.clone())
-                                    .text_size(px(12.))
-                                    .text_color(t.err)
-                                    .child(state.detail.clone())
-                            })),
+                            .child(div().text_size(px(12.)).text_color(t.hint).child(
+                                if state.failed {
+                                    state.describe()
+                                } else {
+                                    format!("{} · {}", state.describe(), state.state)
+                                },
+                            )),
                     )
                     .on_click(cx.listener(move |settings, _, _, cx| {
                         settings.open_mcp(target.clone(), cx);
@@ -938,7 +1020,14 @@ impl SettingsSheet {
             .as_deref()
             .and_then(|id| mcp_config::server_form(&global, id))
         {
-            Some(form) => self.mcp_form(form, failing, t, window, cx),
+            Some(form) => {
+                let state = mcp_config::server_state(
+                    &form.id,
+                    statuses.iter().find(|status| status.id == form.id),
+                    &global,
+                );
+                self.mcp_form(form, state, t, window, cx)
+            }
             None => v_flex()
                 .p(px(28.))
                 .gap(px(8.))
@@ -980,15 +1069,134 @@ impl SettingsSheet {
             .into_any_element()
     }
 
+    /// The status row of the open server: what it is doing and, beside it,
+    /// the button that tests it. A server that failed shows `Error`, and
+    /// pressing that shows what it failed with, as the server said it. A test
+    /// that failed is the newer word, so it stands in for the list's.
+    fn mcp_status(
+        &self,
+        state: &ServerState,
+        mono: gpui_kit::SharedString,
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let test = &self.integrations.test;
+        let raw = match test {
+            TestStanding::Failed(why) => Some(why.as_str()),
+            _ => state.raw_error(),
+        };
+        let (word, colour) = match (raw, state.state) {
+            (Some(_), _) => (mcp_config::ERROR_WORD, t.err),
+            (None, "connected") => (state.status_word(), t.ok),
+            (None, _) => (state.status_word(), t.hint),
+        };
+        let testing = *test == TestStanding::Testing;
+        let open = self.integrations.raw_open && raw.is_some();
+        let light = div().flex_none().size(px(8.)).rounded_full().bg(colour);
+        let status: AnyElement = if raw.is_some() {
+            h_flex()
+                .id("mcp-status")
+                .test_support()
+                .items_center()
+                .gap(px(6.))
+                .px(px(10.))
+                .h(px(26.))
+                .rounded(px(13.))
+                .border_1()
+                .border_color(colour)
+                .text_color(colour)
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(|pill| pill.bg(t.raised))
+                .aria_label(if open {
+                    mcp_config::HIDE_ERROR_LABEL
+                } else {
+                    mcp_config::SHOW_ERROR_LABEL
+                })
+                .child(light)
+                .child(word)
+                .child(div().text_color(t.hint).child(if open { "▾" } else { "▸" }))
+                .on_click(cx.listener(|settings, _, _, cx| {
+                    settings.integrations.raw_open = !settings.integrations.raw_open;
+                    cx.notify();
+                }))
+                .into_any_element()
+        } else {
+            h_flex()
+                .id("mcp-status")
+                .test_support()
+                .items_center()
+                .gap(px(6.))
+                .text_color(colour)
+                .font_weight(FontWeight::MEDIUM)
+                .aria_label(word)
+                .child(light)
+                .child(word)
+                .into_any_element()
+        };
+        let answer = match test {
+            TestStanding::Idle => None,
+            TestStanding::Testing => Some((Tone::Hint, mcp_config::TESTING.to_string())),
+            TestStanding::Passed(words) => Some((Tone::Ok, words.clone())),
+            TestStanding::Failed(_) => Some((Tone::Err, mcp_config::TEST_FAILED.to_string())),
+        };
+        v_flex()
+            .id("mcp-status-row")
+            .test_support()
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(t.muted)
+                            .child(mcp_config::STATUS_LABEL),
+                    )
+                    .child(status)
+                    .child(div().flex_1())
+                    .child(kit::button(
+                        "mcp-test",
+                        if testing {
+                            mcp_config::TESTING
+                        } else {
+                            mcp_config::TEST_LABEL
+                        },
+                        Kind::Plain,
+                        t,
+                        cx.listener(|settings, _, _, cx| settings.test_mcp(cx)),
+                    )),
+            )
+            .children(answer.map(|(tone, words)| kit::note("mcp-test-answer", words, tone, t)))
+            .children(raw.filter(|_| open).map(|words| {
+                div()
+                    .id("mcp-raw-error")
+                    .test_support()
+                    .aria_label(words.to_string())
+                    .p(px(10.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(t.line)
+                    .bg(t.sunk)
+                    .font_family(mono)
+                    .text_size(px(12.))
+                    .text_color(t.err)
+                    .child(words.to_string())
+            }))
+            .into_any_element()
+    }
+
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,
-        failing: Option<String>,
+        state: ServerState,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let asking = self.integrations.asking_delete;
+        let status = self.mcp_status(&state, crate::theme::mono(cx), t, cx);
         let mut fields: Vec<AnyElement> = Vec::new();
         let mut delete_words = String::new();
         for (at, field) in form.fields.iter().enumerate() {
@@ -1135,7 +1343,7 @@ impl SettingsSheet {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .child(kit::title(mcp_config::form_title(&form.id)))
-            .children(failing.map(|words| kit::note("mcp-form-error", words, Tone::Err, t)))
+            .child(status)
             .child(v_flex().gap(px(12.)).children(fields))
             .child(bar)
             .into_any_element()

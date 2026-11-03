@@ -12,7 +12,7 @@ use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
 
 use super::server_config::{file_uri, parse_server_configs};
-use super::transport::{connect_client, refresh_inventory, timeout_call};
+use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
 use super::{DiscoveredTool, McpCapability, ServerConfig, MCP_CAPABILITY};
 
 #[derive(Default, Clone)]
@@ -620,7 +620,51 @@ pub struct McpServerStatus {
     pub status: String,
 }
 
+/// What a test connection to one server found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpTestReport {
+    /// How many tools the server lists.
+    pub tools: usize,
+    /// The server's own name and version, when it gave them.
+    pub implementation: Option<String>,
+}
+
 impl McpCapability {
+    /// Connect to server `id` of `cfg` on a connection of its own, list its
+    /// tools and close it again. The capability's state, its tools and the
+    /// connections it keeps are left as they are, so a test of a server that
+    /// is failing neither fixes nor breaks the session; the error is the one
+    /// the connect or the listing gave, whole.
+    pub async fn test_server(
+        &self,
+        cfg: &config::Config,
+        id: &str,
+    ) -> Result<McpTestReport, String> {
+        let server = parse_server_configs(cfg).remove(id).ok_or_else(|| {
+            format!("MCP server `{id}` is not in the config, or MCP is turned off")
+        })?;
+        run_mcp_on_manager(
+            self.manager.clone(),
+            move |manager, _generation| async move {
+                let mut client = timeout_call(
+                    server.startup_timeout(),
+                    connect_client(&server, manager.client_handler()),
+                )
+                .await?;
+                let peer = client.peer().clone();
+                let implementation =
+                    ConnectedServer::from(peer.peer_info().as_deref()).implementation;
+                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools()).await;
+                let _ = client.close_with_timeout(Duration::from_secs(2)).await;
+                Ok(McpTestReport {
+                    tools: listed?.len(),
+                    implementation,
+                })
+            },
+        )
+        .await
+    }
+
     #[must_use]
     pub fn server_statuses(&self) -> Vec<McpServerStatus> {
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);

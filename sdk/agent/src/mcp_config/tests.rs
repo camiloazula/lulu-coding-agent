@@ -333,9 +333,14 @@ fn a_servers_status_becomes_its_state() {
     assert_eq!(state.detail, "error: spawn npx: not found");
     assert_eq!(state.describe(), "stdio · trusted");
 
+    assert_eq!(state.status_word(), "Error");
+    assert_eq!(state.raw_error(), Some("spawn npx: not found"));
+
     let state = server_state("github", Some(&status("ready", true)), &cfg);
     assert_eq!((state.state, state.failed), ("connected", false));
     assert_eq!(state.detail, "github-mcp 1.2");
+    assert_eq!(state.status_word(), "Connected");
+    assert_eq!(state.raw_error(), None);
 
     let state = server_state("github", Some(&status("closed", false)), &cfg);
     assert_eq!(
@@ -347,6 +352,16 @@ fn a_servers_status_becomes_its_state() {
     assert_eq!((state.state, state.failed), ("not loaded", false));
     assert_eq!(state.detail, NOT_LOADED_DETAIL);
     assert_eq!(state.describe(), "stdio · untrusted");
+    assert_eq!(state.status_word(), "Not loaded");
+}
+
+#[test]
+fn a_test_that_passed_counts_the_tools_and_names_the_server() {
+    assert_eq!(
+        test_passed(3, Some("github-mcp 1.2")),
+        "Test passed: 3 tools from github-mcp 1.2."
+    );
+    assert_eq!(test_passed(1, None), "Test passed: 1 tool.");
 }
 
 #[test]

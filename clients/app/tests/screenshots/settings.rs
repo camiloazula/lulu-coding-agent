@@ -663,7 +663,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     the_index_and_the_pages_agree(context());
     commands_open_their_section(context());
     an_http_servers_bearer_token_is_masked_and_saved(context());
-    a_servers_failure_is_said_in_its_list_and_form(context(), out);
+    a_failed_server_is_marked_and_its_form_shows_and_tests_it(context(), out);
     a_refused_setting_keeps_its_value_and_says_why(context());
 }
 
@@ -1554,13 +1554,15 @@ pub(crate) fn an_http_servers_bearer_token_is_masked_and_saved(mut cx: HeadlessA
     );
 }
 
-/// A server that failed says why: under its name in the list, and over its
-/// form, in the capability's own words. Here a variable that is not set.
-pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
+/// A server that failed is marked in the list; its form says `Error` in the
+/// status row, shows the capability's own words when that is pressed, and has
+/// a Test button that asks again. Here a variable that is not set.
+pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
     mut cx: HeadlessAppContext,
     out: &Path,
 ) {
     use agent::capabilities_core::Capability as _;
+    use agent::mcp_config;
     const VARIABLE: &str = "LULU_APP_TEST_TOKEN_THAT_IS_NEVER_SET";
     // The capability reads its servers from the Lulu home's file.
     let home = super::live::process_home();
@@ -1586,7 +1588,15 @@ pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
         browser,
     });
     saver.with_docs(|cfg, global, writer| {
-        agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
+        let id = mcp_config::add_server(cfg, global, writer, mcp_config::HTTP);
+        // The same server the capability reads from the home's file: a test
+        // connects with what the window has saved.
+        for (field, text) in [
+            (mcp_config::Field::Primary, "http://127.0.0.1:1"),
+            (mcp_config::Field::Secondary, VARIABLE),
+        ] {
+            mcp_config::save_field(&id, field, text, cfg, global, writer).unwrap();
+        }
     });
     let started = mcp.clone();
     backend
@@ -1602,14 +1612,19 @@ pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
             .is_some_and(|server| server.status == said)
     });
 
+    let raw_said = format!("bearer token env `{VARIABLE}` is not set");
     let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
-        let row = window
-            .try_find(("mcp-server-error", 0usize))
-            .expect("the list says why");
-        assert_eq!(row.label(), Some(said.as_str()));
-        assert!(window.try_find("mcp-form-error").is_none(), "no form yet");
+        assert!(
+            window.try_find(("mcp-server-faulty", 0usize)).is_some(),
+            "the list marks the server"
+        );
+        assert!(
+            window.try_find(("mcp-server-error", 0usize)).is_none(),
+            "the list does not say why"
+        );
+        assert!(window.try_find("mcp-status").is_none(), "no form yet");
     })
     .unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
@@ -1618,13 +1633,53 @@ pub(crate) fn a_servers_failure_is_said_in_its_list_and_form(
     .unwrap();
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
+        let status = window
+            .try_find("mcp-status")
+            .expect("the form has a status");
+        assert_eq!(status.label(), Some(mcp_config::SHOW_ERROR_LABEL));
+        assert!(window.try_find("mcp-test").is_some(), "the form can test");
         assert!(
-            window.try_find("mcp-form-error").is_some(),
-            "the form says it"
+            window.try_find("mcp-raw-error").is_none(),
+            "the error waits to be asked for"
         );
     })
     .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("mcp-status", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let raw = window
+            .try_find("mcp-raw-error")
+            .expect("the error is shown");
+        assert_eq!(raw.label(), Some(raw_said.as_str()));
+    })
+    .unwrap();
     save(&mut cx, handle, out, "app-settings-mcp-failed-dark");
+
+    // A test of the server fails the same way, and says so beside the status.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("mcp-test", cx);
+    })
+    .unwrap();
+    wait_until(&mut cx, "the test to answer", |cx| {
+        frame(cx, handle);
+        cx.update_window(handle.into(), |_, window, _| {
+            window
+                .try_find("mcp-test")
+                .is_some_and(|button| button.label() == Some(mcp_config::TEST_LABEL))
+                && window.try_find("mcp-test-answer").is_some()
+        })
+        .unwrap()
+    });
+    cx.update_window(handle.into(), |_, window, _| {
+        let raw = window
+            .try_find("mcp-raw-error")
+            .expect("the error is shown");
+        assert_eq!(raw.label(), Some(raw_said.as_str()));
+    })
+    .unwrap();
     std::fs::remove_file(home.join("config.yaml")).ok();
 }
 
