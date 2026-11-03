@@ -890,10 +890,14 @@ pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
     });
     let made = agent::worktree::list(&fx.repo).remove(0);
     close_front(&mut cx);
-    wait_for(&mut cx, handle, "the worktree removed", |_| {
-        !made.folder.exists()
-    });
-    assert!(!fx.branch_exists(&made.name), "a branch with nothing on it");
+    // The folder goes first and the branch with a second git call after it
+    // (`agent::worktree::abandon`): wait for both, not the folder alone.
+    wait_for(
+        &mut cx,
+        handle,
+        "the worktree and its empty branch removed",
+        |_| !made.folder.exists() && !fx.branch_exists(&made.name),
+    );
     assert_eq!(open_count(&mut cx, &rig), 1);
 
     press(&mut cx, handle, "alt-cmd-n");
