@@ -7,8 +7,9 @@
 //! and a new-session button) with its sessions in one list by last activity,
 //! open or saved alike: the newest six and a `▸ N more` row that unfolds the
 //! rest. A click on the header collapses the group to the header alone, the
-//! folder closed (Needs you still mirrors its waiting rows).
-//! At the foot Open workspace…, Settings, Skills and Help. The current session
+//! folder closed (Needs you still mirrors its waiting rows). The list runs to
+//! the window's bottom edge: Open workspace, Settings and Help are in the
+//! window's corner (`views/strip.rs`). The current session
 //! carries the `accent` bar. A view menu at the search row's right swaps the
 //! column for the Archived view: the archived sessions alone, by time across
 //! workspaces under the day groups, a `← Back to sessions` row on top, or for
@@ -45,7 +46,6 @@ use gpui_kit::{
     StyledText, TestSupportExt as _, Window,
 };
 
-use agent::commands::Builtin;
 use agent::worktree::Status;
 
 use super::keycap::keycap;
@@ -144,7 +144,6 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
                 .gap(px(2.))
                 .children(body),
         )
-        .child(nav(&t, cx))
         .into_any_element()
 }
 
@@ -2020,45 +2019,6 @@ pub(super) fn edge(width: f32, cx: &mut Context<Shell>) -> impl IntoElement {
         }))
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support()
-}
-
-/// The foot of the sidebar (§7): Open workspace…, Settings, Skills, Help,
-/// each with its key where it has one. A click asks for what the key and
-/// the menu bar ask for.
-fn nav(t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let items = [
-        (Act::OpenWorkspace.name(), Act::OpenWorkspace),
-        ("Settings".to_string(), Act::Command(Builtin::Settings)),
-        ("Skills".to_string(), Act::Command(Builtin::Skills)),
-        ("Help".to_string(), Act::Command(Builtin::Keys)),
-    ];
-    v_flex()
-        .id("sidebar-nav")
-        .test_support()
-        .flex_none()
-        .px(px(8.))
-        .py(px(8.))
-        .gap(px(2.))
-        .border_t_1()
-        .border_color(t.line)
-        .children(items.into_iter().enumerate().map(|(at, (name, act))| {
-            h_flex()
-                .id(("nav", at))
-                .test_support()
-                .h(px(28.))
-                .px(px(8.))
-                .gap(px(8.))
-                .rounded(px(4.))
-                .text_size(px(13.))
-                .text_color(t.muted)
-                .cursor_pointer()
-                .hover(|item| item.bg(t.raised).text_color(t.text))
-                .child(div().flex_1().child(name))
-                .children(keymap::for_act(act).map(|binding| keycap(binding.label(), t, false)))
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    window.dispatch_action(Box::new(Do(act)), cx);
-                }))
-        }))
 }
 
 /// A 24 px toggle of a panel in the window's corner: a `hint` icon, `raised`

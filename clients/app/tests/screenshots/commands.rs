@@ -25,7 +25,7 @@ enum Route {
     Composer,
     /// `⌘K`, the name, `enter`.
     Palette,
-    /// The menu bar's item (and the sidebar's, the keys': the action).
+    /// The action a menu bar item, a button or a key dispatches.
     Menu,
 }
 
@@ -473,7 +473,7 @@ fn clear(mut cx: HeadlessAppContext) {
     cx.update(|cx| assert!(!ws.read(cx).conversation.running()));
 }
 
-/// `/skills`, the menu and the sidebar's Skills item open the sheet; a project
+/// `/skills`, the palette and its action open the sheet; a project
 /// skill's switch pins and unpins its trust in the config in use, and the
 /// sheet stays open; `/skills reload` narrows it to the Reload row.
 fn skills(mut cx: HeadlessAppContext) {
@@ -511,21 +511,8 @@ fn skills(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "escape");
     }
 
-    // The sidebar's Skills item (the third of its foot).
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("nav", 2usize), cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.update(|cx| {
-        assert_eq!(
-            ws.read(cx).open_popover_kind(),
-            Some(Which::Skills),
-            "sidebar"
-        );
-    });
-
-    // Trust it, and the sheet is still there; trust it no more.
+    // Open again, trust it, and the sheet is still there; trust it no more.
+    ask(&mut cx, handle, &ws, Builtin::Skills, Route::Menu);
     assert_eq!(pins(&mut cx), 0);
     for (flipped, now) in [("trusted", 1), ("untrusted", 0)] {
         cx.update_window(handle.into(), |_, window, cx| {

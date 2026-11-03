@@ -213,7 +213,11 @@ window, that each icon is 14 px wide and high.
   session's menu: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
   session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`,
-  `FolderOpen` and `PaneToggle` (Trash, Folder and FolderOpen, the open folder of a workspace's header, are added in `assets.rs`), and the
+  `FolderOpen` and `PaneToggle` (Trash, Folder and FolderOpen, the open folder of a workspace's header, are added in `assets.rs`), the
+  window corner's (§7): `Chrome::OpenWorkspace` (a folder with a plus),
+  `Settings` (a gear) and `Help` (a badge with a question mark, apart from the
+  circled one that waits on you), Lucide's `folder-plus`, `settings` and
+  `badge-question-mark`, added in `assets.rs`, and the
   archive's (#536): `Chrome::Archive` (a box), `Restore` (the box with an arrow
   out of it), `Back` (a left arrow, the Archived view's way back), `View` (the
   view menu's sliders, at the right of the search) and `Checked` (the view in
@@ -320,7 +324,7 @@ by default.
 
 ```
 ┌ sidebar ──────┬ centre ─────────────────────────────────┬ review pane ─────┐
-│ ● ● ●         │                                          │                  │
+│ ● ● ●       ▯ │ title ▾ folder ⎇ branch  +14 −3  ⊕ ⚙ ? ▯ │                  │
 │ Search   ⇧⌘F  │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
 │ NEEDS YOU  1  │ ▸ why does esc say leave out?   summary  │ ───────────────  │
 │ ⊘ waiting·coco│ ▌ your message                           │ M tui/shell.rs   │
@@ -329,11 +333,11 @@ by default.
 │   yesterday   │   ✓ Edit shell.rs  +1 −1         12ms    │ the diff         │
 │ COCO… bridge  │   ⊙ Run cargo test …        running 14s  │                  │
 │ ⊘ waiting     │ live: ⠋ Running 14s · 3.1k · [Stop]      │ Open · Revert    │
-│ ───────────── │   ↳ queued  ✎ ×                          │        [Commit…] │
-│ Open workspace│ ┌ composer ──────────────────────────┐   │                  │
-│ Settings  ⌘,  │ │ [thumb] [thumb]                    │   │                  │
-│ Skills        │ │ ❯ Ask Lulu anything, or drop files │   │                  │
-│ Help          │ │────────────────────────────────────│   │                  │
+│ older session │   ↳ queued  ✎ ×                          │        [Commit…] │
+│ ▸ 4 more      │ ┌ composer ──────────────────────────┐   │                  │
+│               │ │ [thumb] [thumb]                    │   │                  │
+│               │ │ ❯ Ask Lulu anything, or drop files │   │                  │
+│               │ │────────────────────────────────────│   │                  │
 │               │ │ ● default · model · effort · profile  ▰▰▰▰ 42% · ⌘K│      │
 │               │ └────────────────────────────────────┘   │                  │
 └───────────────┴──────────────────────────────────────────┴──────────────────┘
@@ -365,7 +369,18 @@ by default.
   reading as the sidebar's header; at the right, before the pane's toggle, the
   **changes** the session's tools made, `2 files +14 −3` (the io record the
   Changes tab lists, `+` in `ok` and `−` in `err`, hidden when nothing changed;
-  a click opens the pane on Changes). The pane's toggle is 24 px, `hint`, `raised`
+  a click opens the pane on Changes), then the window's **corner**: Open
+  workspace… (a folder with a plus), Settings (a gear) and Help (a badge with
+  a question mark), 4 px apart, and last, 8 px on at the very edge, the pane's toggle,
+  since it toggles what is to its right. The corner's buttons are the panel
+  toggles' (`sidebar::panel_toggle`): 24 px, `hint`, `raised` under the
+  pointer, no word, an accessibility label and a tooltip that names the key
+  (`Open workspace  ⌘O`, `Settings  ⌘,`, `Help  ?`); a press asks for what
+  the key, the menu bar and the palette ask for. They are drawn in every
+  state the strip is, the sidebar shown, hidden or a rail, and they replace
+  the sidebar's foot, which cost every window about 130 px of its list
+  (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
+  The pane's toggle is 24 px, `hint`, `raised`
   under the pointer, with a tooltip that names the key (`Show review pane
   ⇧⌘O`, `Hide review pane  ⇧⌘O` while it is open). With the sidebar hidden
   (`⌘B`) the strip starts after the window controls with the sidebar's toggle
@@ -426,9 +441,10 @@ by default.
   notification, Needs you's row) always has its row in sight: if the list's fold hides
   it, the fold opens, and if its workspace is collapsed, that opens
   (`Shell::switch_to`, as Rename opens them), and the person folds or collapses
-  them again if they like. At the bottom: Open workspace…, Settings, Skills,
-  Help (Create project is in the File menu and the palette, §10: a row here
-  would cost every window 30 px of its list).
+  them again if they like. The list runs to the window's bottom edge: the
+  sidebar has no foot. Open workspace, Settings and Help are the window's
+  corner (the strip, above); Skills is `/skills` and the palette's (§10).
+  Create project is in the File menu and the palette (§10).
   - **Every workspace collapses** (#549). (The word is the workspace's: the
     list of sessions *folds*, `▸ N more`; a workspace *collapses* to its
     header.) A header begins with a folder icon (14 px,
@@ -1209,8 +1225,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
 - **The sheet**: Settings is a sheet over the window, not a window of its
   own (below, §9.12): one at a time (opening it again shows the section asked
   for, and asking for Help replaces it, and whatever else is up closes first);
-  `⌘,`, the menu item, the sidebar's
-  Settings, the palette's Settings rows (`Section › Row`, from
+  `⌘,`, the menu item, the corner's
+  Settings button, the palette's Settings rows (`Section › Row`, from
   `sections::Section`) and the eight commands open it (`/settings` on the
   section last shown, Providers at first, kept for the run only); the model
   popover's `Providers…` link and the row of a provider that lists no model
@@ -1427,14 +1443,14 @@ unsearched. Every key and every command is
 built, so Keys marks no row and the sheet has no "not available yet" notice
 for a command, and a command with no arm in
 `Workspace::run_builtin` does not compile. The Help menu, the
-sidebar's Help item and `?` on an empty composer open it too (`?` is typed
+corner's Help button and `?` on an empty composer open it too (`?` is typed
 anywhere else). The list scrolls; the first design's `… 9 more` is that scroll. A skill runs
 from the palette's Skills group or as `/name`.
 
 `/status`, `/skills`, `/clear`, `/copy`, `/title` and `/archive` do what the terminal does with
 them, reached through the SDK and the one dispatcher
-(`Workspace::run_builtin`, `views/sheets.rs`), from the composer, the palette,
-the menu bar and, for Skills, the sidebar's item:
+(`Workspace::run_builtin`, `views/sheets.rs`), from the composer and the
+palette:
 
 - **`/title <words>`** names the session the sidebar lists (#517): the
   words and the notice are `agent::title::set`'s, as the TUI's and an editor's
@@ -1457,7 +1473,7 @@ the menu bar and, for Skills, the sidebar's item:
   first warning. A fact's value wraps, so it is read whole; the line under the
   list is `report.note()` (`No warnings: …` or `Warnings: …`). Facts are rows the
   cursor stops on, and `enter` does nothing.
-- **`/skills [text]`**, the palette's row and the sidebar's Skills item open the
+- **`/skills [text]`** and the palette's row open the
   Skills popover ("saved in your config"): project skills first, then global
   ones, then Reload under Folders; `text` fills the filter, so `/skills
   reload` lands on Reload. A project skill is a switch for its trust, which
@@ -1568,7 +1584,7 @@ Thirty-four boards, sixty-eight references (each board is `app-<name>-dark.png` 
 | Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): PINNED with its pin icon under NEEDS YOU, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its workspace's fold, then the session in front, with the `accent` bar), each naming its workspace in `hint` before its slot (the waiting one's state icon, the others' git icon); the three gone from their workspaces' lists (the first workspace's fold says `▸ 36 more`, the second lists its one other session); the pointer on a pinned row, its `…` in the slot's place and its menu open (Rename, Unpin, Reveal folder, Copy session id, Archive, Delete…) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
 | Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, TODAY with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then YESTERDAY, LAST 7 DAYS and OLDER, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first workspace's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
-| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, and `3 files +184 −15` before the pane's toggle (§7) |
+| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, then `3 files +184 −15`, the corner's Open workspace, Settings and Help, and the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
@@ -1606,7 +1622,9 @@ every setting is the SDK's and reachable from the TUI, and the words are the
 same. What only a window can do is the list above: several sessions at once
 with their notifications, the review pane's Changes with Revert and Commit,
 links, hover and drag and drop. No toolbar, no icons where a glyph has a meaning, no badges in the
-transcript, no hover-only controls, no modal dialogs beyond the platform's
+transcript; the window's corner holds its two panel toggles and its three doors
+(Open workspace, Settings, Help) as icons with tooltips and keys, and nothing
+else is ever added to it (no "what's new", no `…` menu); no hover-only controls, no modal dialogs beyond the platform's
 own (a file chooser, the commit message).
 
 Taken away, because a window does not need them: the welcome banner, mark
@@ -1721,7 +1739,7 @@ Where several sessions and workspaces differ from the first design, and why:
   nothing, closes the window as it did; closing the last workspace leaves the
   window saying `No workspace is open` with `⌘O`. With nothing left to hold
   the keyboard the shell takes it (an empty element of its own, so a press
-  never moves the keyboard there), and `⌘O` and the sidebar's Open workspace
+  never moves the keyboard there), and `⌘O` and the corner's Open workspace
   still reach it; a second `⌘O` while the chooser is up does nothing. The app's
   own acts work there too: `⌘,`, `⌘Q`, `⌘W` and the menu bar's Settings, Help
   and About. The shell, with no session in front to give an act to, lets it

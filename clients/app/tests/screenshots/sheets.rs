@@ -632,7 +632,52 @@ fn a_narrow_window_is_filled_by_the_sheet(mut cx: HeadlessAppContext) {
     .unwrap();
 }
 
+/// The window's corner holds Open workspace, Settings and Help (§7), named
+/// for a screen reader as the menu bar names them, with the sidebar shown and
+/// hidden: Settings and Help open their sheets, and the sidebar has no foot
+/// of its own.
+fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
+    let rig = rig(&mut cx);
+    for id in ["open-workspace-button", "settings-button", "help-button"] {
+        assert!(rig.has(&mut cx, id), "{id} in the corner");
+    }
+    assert!(
+        !rig.has(&mut cx, "sidebar-nav"),
+        "the sidebar's foot is gone"
+    );
+    let label = |cx: &mut HeadlessAppContext, id: &'static str| {
+        super::sidebar::label_of(cx, rig.handle, id)
+    };
+    assert_eq!(
+        label(&mut cx, "open-workspace-button"),
+        Act::OpenWorkspace.name()
+    );
+    assert_eq!(label(&mut cx, "settings-button"), "Settings");
+    assert_eq!(label(&mut cx, "help-button"), "Help");
+
+    let click = |cx: &mut HeadlessAppContext, id: &'static str| {
+        cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
+            .unwrap();
+        rig.frame(cx);
+    };
+    click(&mut cx, "settings-button");
+    assert!(rig.settings_up(&mut cx), "Settings opened from the corner");
+    rig.press(&mut cx, "escape");
+    assert!(!rig.up(&mut cx));
+    click(&mut cx, "help-button");
+    assert!(rig.help_up(&mut cx), "Help opened from the corner");
+    rig.press(&mut cx, "escape");
+    assert!(!rig.up(&mut cx));
+
+    // With the sidebar hidden the strip still ends in the three.
+    rig.press(&mut cx, "cmd-b");
+    for id in ["open-workspace-button", "settings-button", "help-button"] {
+        assert!(rig.has(&mut cx, id), "{id} with the sidebar hidden");
+    }
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
+    the_corner_opens_settings_and_help(context());
     cmd_comma_opens_settings_on_the_main_window(context());
     a_sheet_closes_four_ways(context());
     one_sheet_at_a_time(context());

@@ -49,6 +49,9 @@ gpui_kit::assets::icon_assets!(
         SquareSlash,
         Wrench,
         BookOpen,
+        Settings,
+        FolderPlus,
+        BadgeQuestionMark,
     ]
 );
 
@@ -125,6 +128,9 @@ mod tests {
             "icons/square-slash.svg",
             "icons/wrench.svg",
             "icons/book-open.svg",
+            "icons/settings.svg",
+            "icons/folder-plus.svg",
+            "icons/badge-question-mark.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");
