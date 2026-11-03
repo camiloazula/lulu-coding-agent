@@ -24,6 +24,7 @@ use std::sync::Arc;
 use agent::capabilities_core::Registry;
 use agent::{AgentOp, ProviderName};
 use gpui_kit::component::input::{InputEvent, InputState, MoveDown, MoveUp};
+use gpui_kit::component::select::SelectState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -315,6 +316,8 @@ pub struct SettingsSheet {
     /// box the keyboard and has the page bring the row into view.
     arrival: Option<Spot>,
     providers: providers::State,
+    /// The Logs page's Level select, once it has been drawn.
+    log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
     models: model_pages::State,
     integrations: integrations::State,
     skills: skills::State,
@@ -339,6 +342,7 @@ impl SettingsSheet {
             aim: None,
             arrival: None,
             providers: providers::State::default(),
+            log_level: None,
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             skills: skills::State::default(),

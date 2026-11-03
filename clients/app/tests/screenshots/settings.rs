@@ -551,6 +551,74 @@ pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
     saver.change(|cfg| cfg.app.editor = None);
 }
 
+/// The log level is a select on the Level row: it opens a menu over the page
+/// (nothing under it moves), the keyboard walks it, `enter` saves the level,
+/// and `esc` shuts the menu without closing the sheet.
+pub(crate) fn the_log_level_is_a_select(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, saver) = backend(&board_config(), dir.path());
+    let (handle, _) = open_settings(&mut cx, backend, Show::section(Section::Logs));
+    frame(&mut cx, handle);
+    assert_eq!(saver.config().logger.level(), "info");
+    let below = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, _| {
+            window.find("logs-folder").bounds().origin
+        })
+        .unwrap()
+    };
+    let before = below(&mut cx);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("log-level-select", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(below(&mut cx), before, "the menu floats over the page");
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(
+            window.try_find("logs").is_some(),
+            "esc shut the menu, not the sheet"
+        );
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("log-level-select", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "down");
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(saver.config().logger.level(), "debug");
+}
+
+/// The Logs page with the Level select open.
+pub(crate) fn log_level_menu(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, _) = backend(&board_config(), dir.path());
+    let (handle, _) = open_settings(&mut cx, backend, Show::section(Section::Logs));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("log-level-select", cx);
+    })
+    .unwrap();
+    // The menu fades in: draw it whole.
+    frame(&mut cx, handle);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let theme = if dark { "dark" } else { "light" };
+    save(
+        &mut cx,
+        handle,
+        out,
+        &format!("app-settings-log-level-{theme}"),
+    );
+}
+
 /// A switch row (`app.md` §9.12): the switch is the last thing in its row, at
 /// its right edge and centred, so it has no `on`/`off` word after it; it names
 /// the row to a screen reader, shows its state as `checked`, and a click flips
@@ -642,10 +710,12 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_job_finishes_when_its_sheet_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
+    the_log_level_is_a_select(context());
     a_switch_row_has_no_word_and_names_itself(context());
     the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
+        log_level_menu(context(), out, dark);
         search_drawn(context(), out, dark);
         search_landing(context(), out, dark);
     }
@@ -2256,17 +2326,26 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
 ) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
-    let (sheet_backend, _) = with_sample_registry(&whole_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, sheet_backend, Show::section(Section::Logs));
+    let (sheet_backend, saver) = with_sample_registry(&whole_config(), dir.path());
+    let registry = sheet_backend
+        .integrations
+        .as_ref()
+        .unwrap()
+        .registry
+        .clone();
+    // The last capability, at the foot of the longest page.
+    let last = agent::capability_rows::build_rows(&saver.config(), &registry).len() - 1;
+    let (handle, settings) =
+        open_settings(&mut cx, sheet_backend, Show::section(Section::Capabilities));
     frame(&mut cx, handle);
     let land = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, cx| {
             settings.update(cx, |settings, cx| {
                 settings.show(
                     &Show {
-                        section: Some(Section::Logs),
+                        section: Some(Section::Capabilities),
                         place: settings::Place::Row(settings::Spot {
-                            id: "telemetry-experiment".into(),
+                            id: ("capability", last).into(),
                             field: None,
                             needs: settings::Needs::Nothing,
                         }),
@@ -2288,7 +2367,7 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
     // two frames: that page stays at its top.
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| {
-            settings.show(&Show::section(Section::Capabilities), window, cx);
+            settings.show(&Show::section(Section::Logs), window, cx);
         });
     })
     .unwrap();
@@ -2296,13 +2375,13 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
     land(&mut cx);
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| {
-            settings.show(&Show::section(Section::Capabilities), window, cx);
+            settings.show(&Show::section(Section::Logs), window, cx);
         });
     })
     .unwrap();
     arrive(&mut cx, handle);
     cx.update(|cx| {
-        assert_eq!(settings.read(cx).section(), Section::Capabilities);
+        assert_eq!(settings.read(cx).section(), Section::Logs);
         assert_eq!(settings.read(cx).scrolled(), px(0.));
     });
 }
@@ -2409,14 +2488,12 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
 
     // Choice lists the index holds no row of their own for: the models of each
     // provider are that provider's data, found by the Model field; the effort
-    // levels, the themes and the log levels by their group's heading; the
-    // Protocol and Engine lists are the open menus of the fields the index
-    // names.
-    const NOT_INDEXED_CHOICES: [&str; 6] = [
+    // levels and the themes by their group's heading; the Protocol and Engine
+    // lists are the open menus of the fields the index names.
+    const NOT_INDEXED_CHOICES: [&str; 5] = [
         "default-model",
         "effort-row",
         "theme",
-        "log-level",
         "protocol-choice",
         "engine-choice",
     ];
