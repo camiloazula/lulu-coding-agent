@@ -15,6 +15,7 @@ pub(crate) mod info;
 pub(crate) mod permissions;
 pub(crate) mod profile;
 pub(crate) mod session;
+pub(crate) mod skills;
 pub(crate) mod status;
 
 #[cfg(test)]

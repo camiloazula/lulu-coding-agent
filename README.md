@@ -94,7 +94,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `web-search-langsearch` | LangSearch search backend. | Requires a LangSearch API key. |
 | `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
 | `browser` | Drives a local Chrome instance: navigation, snapshots, clicks, typing, screenshots. | Deferred tools; configure with `/browser`. |
-| `skills` | Discovers Agent Skills from the session profile's skill folders and enforces trust when they are used. | Manage with `/skills`. |
+| `skills` | Discovers Agent Skills in lulu's own folders (`~/.lulu/skills`, the workspace's `.lulu/skills`, under every profile) and the session profile's, turns each on or off, and enforces trust when they are used. | Manage with `/skills`: `new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`. |
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
 | `vision` | Sends an image file to the model and returns a description or an answer about it. | `describe_image`; needs a model that accepts images. |
 
@@ -452,15 +452,15 @@ LULU_HOME=/tmp/agent-1 lulu -1 "summarise the open TODOs"
 lulu --home ./sandbox acp
 ```
 
-Everything that lives in `~/.lulu` (the `config.yaml`, the `sessions/` and the
-`logs/`) lives in that folder instead, created owner-only if it is missing; the
+Everything that lives in `~/.lulu` (the `config.yaml`, the `sessions/`, the
+`logs/` and lulu's own global `skills/`) lives in that folder instead, created owner-only if it is missing; the
 first start there writes its own default config. The flag wins over the
 variable, a relative path starts at the working directory, and a path that is a
 file or cannot be created exits with status 2 before anything runs. `/status`
 shows the home (a `home` row), and the title of every sheet that saves names it
 (`saved to /tmp/agent-1/config.yaml`). What does **not** move: the workspace's
-own `.lulu/` (project config, spilled output) and the global skill roots in your
-real home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox).
+own `.lulu/` (project config, project skills, spilled output) and the other
+agents' global skill roots in your real home (`~/.claude`, `~/.agents`, `~/.codex`, still readable by the sandbox).
 
 **Provider keys** do not leak either way. Every home, the default one included,
 keeps its keys in the OS keyring service `lulu-coding-agent:<its canonical

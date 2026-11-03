@@ -1,24 +1,31 @@
 //! What the Skills sheet (`/skills`) lists and does, for every frontend that
 //! draws one: the Agent Skills the session's profile finds, by folder, each
-//! with its trust and the words that say it. A project skill is a toggle, its
-//! trust: asking pins it trusted in the config, or removes the pin. A global
-//! skill is always trusted, so it cannot be changed. The last row reloads the
-//! folders. A client draws the rows and carries out the [`TrustChange`].
+//! with its switch, its trust, its folder and the words that say them.
+//!
+//! Every skill is switched on or off, a global one too: nothing is locked. An
+//! off skill is listed here and nowhere else (no index, no `/name`, no
+//! `use_skill`). Trust is apart from the switch: a project skill asks before
+//! it loads until it is trusted, a global one never asks, and the note under
+//! a row says which. The Folders rows say where skills are read from and how
+//! many each holds, then Reload reads them again. A client draws the rows and
+//! carries out the [`Change`] a row asks for.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use config::{Config, Profile};
 
-use crate::trust::{skill_trust_key, trust_state_from_config, SkillTrustState};
+use crate::discovery::folders_for_profile;
+use crate::skill::Folder;
+use crate::trust::{skill_trust_key, switch_key, trust_state_from_config, SkillTrustState};
 use crate::{discover_for_profile, Skill, SkillRoot, SkillsConfigExt as _};
 
-/// The reload row's id; a skill's is [`Entry::id`].
+/// The reload row's id; a skill's is [`Entry::id`], a folder's [`FolderRow::id`].
 pub const RELOAD_ID: &str = "reload";
 /// The reload row's label.
 pub const RELOAD_LABEL: &str = "Reload";
 /// What the reload row says it does.
 pub const RELOAD_DESCRIPTION: &str = "Look for skills again";
-/// The heading the reload row sits under.
+/// The heading the folder rows and the reload row sit under.
 pub const FOLDERS_GROUP: &str = "Folders";
 /// The line under the sheet.
 pub const NOTE: &str =
@@ -31,10 +38,12 @@ pub const REFRESHED: &str = "Skills refreshed.";
 pub struct Entry {
     pub skill: Skill,
     pub trust: SkillTrustState,
+    /// Whether it is on: not in the config's off list.
+    pub on: bool,
 }
 
 impl Entry {
-    /// The row's id: its folder and its name, since a project skill and a
+    /// The row's id: its root and its name, since a project skill and a
     /// global one may share a name.
     #[must_use]
     pub fn id(&self) -> String {
@@ -50,79 +59,141 @@ impl Entry {
         }
     }
 
-    /// Whether its trust is a choice: a global skill is always trusted.
+    /// The change that turns it off when it is on, and on when it is off.
     #[must_use]
-    pub fn can_change(&self) -> bool {
-        self.skill.root == SkillRoot::Project
+    pub fn switch(&self) -> Change {
+        let key = switch_key(&self.skill);
+        if self.on {
+            Change::Off { key }
+        } else {
+            Change::On { key }
+        }
+    }
+
+    /// Whether its trust is a choice: a project skill with a workspace to
+    /// key its pin by. A global skill is always trusted.
+    #[must_use]
+    pub fn can_trust(&self) -> bool {
+        self.skill.root == SkillRoot::Project && skill_trust_key(&self.skill).is_some()
     }
 
     /// Whether the config pins it trusted. A grant for this session only is
-    /// not a pin, so it reads `off` and says so in [`Self::detail`].
+    /// not a pin.
     #[must_use]
     pub fn pinned(&self) -> bool {
         self.trust == SkillTrustState::Trusted
     }
 
-    /// What its trust means, for a project skill.
+    /// The change that trusts it for good (`trust`) or takes the pin away;
+    /// `None` when its trust is no choice ([`Self::can_trust`]).
     #[must_use]
-    pub const fn detail(&self) -> Option<&'static str> {
-        if !matches!(self.skill.root, SkillRoot::Project) {
-            return None;
-        }
-        Some(match self.trust {
-            SkillTrustState::Trusted => "Trusted: loads without asking",
-            SkillTrustState::Session => "Trusted for this session only; enter trusts it for good",
-            SkillTrustState::Untrusted => "Untrusted: asks before it loads",
-        })
-    }
-
-    /// The change that flips its trust, `None` for a global skill (always
-    /// trusted) or a project skill with no workspace to key a pin by.
-    #[must_use]
-    pub fn toggle(&self) -> Option<TrustChange> {
-        if !self.can_change() {
+    pub fn trust_change(&self, trust: bool) -> Option<Change> {
+        if !self.can_trust() {
             return None;
         }
         let key = skill_trust_key(&self.skill)?;
-        Some(if self.pinned() {
-            TrustChange::Unpin { key }
-        } else {
-            TrustChange::Pin {
+        Some(if trust {
+            Change::Pin {
                 key,
                 hash: self.skill.content_hash.clone(),
             }
+        } else {
+            Change::Unpin { key }
         })
+    }
+
+    /// What its trust means.
+    #[must_use]
+    pub const fn trust_words(&self) -> &'static str {
+        match (self.skill.root, self.trust) {
+            (SkillRoot::Global, _) => "Always trusted",
+            (SkillRoot::Project, SkillTrustState::Trusted) => "Trusted: loads without asking",
+            (SkillRoot::Project, SkillTrustState::Session) => "Trusted for this session",
+            (SkillRoot::Project, SkillTrustState::Untrusted) => "Asks before it loads",
+        }
+    }
+
+    /// The folder it was found in, as a person reads it: a project skill's
+    /// relative to its workspace (`.lulu/skills`), a global one's from the
+    /// home (`~/.lulu/skills`).
+    #[must_use]
+    pub fn folder_label(&self) -> String {
+        let folder = self.skill.dir.parent().unwrap_or(&self.skill.dir);
+        folder_label(folder, self.skill.root)
+    }
+
+    /// Whose a convention folder is, when it is not lulu's: lulu reads it and
+    /// never writes it.
+    #[must_use]
+    pub fn managed_by(&self) -> Option<&'static str> {
+        if self.skill.folder == Folder::Lulu {
+            return None;
+        }
+        Some(managed_by(&self.folder_label()))
+    }
+
+    /// Whether lulu may remove it: it is in one of lulu's own folders.
+    #[must_use]
+    pub fn removable(&self) -> bool {
+        self.skill.folder == Folder::Lulu
+    }
+
+    /// Its `SKILL.md`, to open or print.
+    #[must_use]
+    pub fn skill_md(&self) -> PathBuf {
+        self.skill.dir.join("SKILL.md")
+    }
+
+    /// The note under its row: its trust, its folder, and whose the folder
+    /// is when it is not lulu's (`Asks before it loads · .lulu/skills`,
+    /// `Always trusted · ~/.claude/skills · managed by Claude Code`).
+    #[must_use]
+    pub fn detail(&self) -> String {
+        let mut detail = format!("{} · {}", self.trust_words(), self.folder_label());
+        if let Some(whose) = self.managed_by() {
+            detail.push_str(" · ");
+            detail.push_str(whose);
+        }
+        detail
     }
 }
 
-/// A change to a skill's trust in the config.
+/// A change a Skills sheet asks the config for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrustChange {
-    /// Trust the skill whose content has this hash, for good.
+pub enum Change {
+    /// Trust the project skill whose content has this hash, for good.
     Pin { key: String, hash: String },
     /// Take the pin away: the skill asks before it loads again.
     Unpin { key: String },
+    /// Turn the skill on.
+    On { key: String },
+    /// Turn the skill off.
+    Off { key: String },
 }
 
-impl TrustChange {
+impl Change {
     /// Write the change into `cfg`.
     pub fn apply(&self, cfg: &mut Config) {
         match self {
             Self::Pin { key, hash } => cfg.set_skill_trust_pin(key.clone(), hash.clone()),
             Self::Unpin { key } => cfg.remove_skill_trust_pin(key),
+            Self::On { key } => cfg.set_skill_on(key, true),
+            Self::Off { key } => cfg.set_skill_on(key, false),
         }
     }
 }
 
 /// The skills `profile` finds in the session's folders, project skills first,
-/// then global ones, each with its trust under `cfg`.
+/// then global ones, each with its trust and its switch under `cfg`.
 #[must_use]
 pub fn entries(cfg: &Config, profile: Profile, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
+    let off = cfg.skills_off();
     let mut found: Vec<Entry> = discover_for_profile(profile, workspace_dirs)
         .into_iter()
         .map(|skill| {
             let trust = trust_state_from_config(&skill, cfg);
-            Entry { skill, trust }
+            let on = !off.contains(&switch_key(&skill));
+            Entry { skill, trust, on }
         })
         .collect();
     // Project skills first (`SkillRoot` orders Global before Project).
@@ -130,12 +201,106 @@ pub fn entries(cfg: &Config, profile: Profile, workspace_dirs: &[PathBuf]) -> Ve
     found
 }
 
+/// The entry named `name`: discovery keeps one skill of a name per profile.
+#[must_use]
+pub fn find<'a>(found: &'a [Entry], name: &str) -> Option<&'a Entry> {
+    found.iter().find(|entry| entry.skill.name == name)
+}
+
+/// A folder the session reads skills from, under the Folders heading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRow {
+    /// The folder as a person reads it (`~/.lulu/skills`, `.claude/skills`).
+    pub label: String,
+    /// How many of the listed skills are in it.
+    pub count: usize,
+    /// Whether the folder is there at all.
+    pub exists: bool,
+    /// Whose it is: lulu's own, or a convention's.
+    pub folder: Folder,
+}
+
+impl FolderRow {
+    /// The row's id.
+    #[must_use]
+    pub fn id(&self) -> String {
+        format!("folder:{}", self.label)
+    }
+
+    /// What the row says of it: `2 skills`, `1 skill`, `none`, `missing`.
+    #[must_use]
+    pub fn words(&self) -> String {
+        match (self.exists, self.count) {
+            (false, _) => "missing".to_string(),
+            (true, 0) => "none".to_string(),
+            (true, 1) => "1 skill".to_string(),
+            (true, count) => format!("{count} skills"),
+        }
+    }
+}
+
+/// The folders `profile` reads in `workspace_dirs`, lulu's first in each
+/// kind, each with how many of `found` it holds.
+#[must_use]
+pub fn folder_rows(
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    found: &[Entry],
+) -> Vec<FolderRow> {
+    folders_for_profile(profile, workspace_dirs)
+        .into_iter()
+        .map(|folder| FolderRow {
+            label: folder_label(&folder.path, folder.kind),
+            count: found
+                .iter()
+                .filter(|entry| entry.skill.dir.parent() == Some(folder.path.as_path()))
+                .count(),
+            exists: folder.path.is_dir(),
+            folder: folder.folder,
+        })
+        .collect()
+}
+
+/// A skill folder as a person reads it: a project one relative to its
+/// workspace (`<workspace>/.lulu/skills` is `.lulu/skills`, two levels down),
+/// a global one from the home (`~/.claude/skills`).
+pub(crate) fn folder_label(folder: &Path, root: SkillRoot) -> String {
+    if root == SkillRoot::Project {
+        if let Some(workspace) = folder.parent().and_then(Path::parent) {
+            if let Ok(relative) = folder.strip_prefix(workspace) {
+                return relative.display().to_string();
+            }
+        }
+    }
+    tilde(folder)
+}
+
+/// `path` with the home directory written `~`.
+fn tilde(path: &Path) -> String {
+    match std::env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf))
+    {
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
+/// Whose a convention folder is, by its name.
+fn managed_by(label: &str) -> &'static str {
+    if label.contains(".claude/") {
+        "managed by Claude Code"
+    } else if label.contains(".codex/") {
+        "managed by Codex"
+    } else {
+        "shared with other agents"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn write_project_skill(workspace: &std::path::Path, name: &str) {
-        let dir = workspace.join(".agents/skills").join(name);
+    fn write_skill(workspace: &Path, folder: &str, name: &str) {
+        let dir = workspace.join(folder).join(name);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("SKILL.md"),
@@ -144,62 +309,142 @@ mod tests {
         .unwrap();
     }
 
+    fn entry_named(cfg: &Config, dirs: &[PathBuf], name: &str) -> Entry {
+        crate::scratch_home();
+        entries(cfg, config::DEFAULT_PROFILE, dirs)
+            .into_iter()
+            .find(|entry| entry.skill.name == name)
+            .unwrap()
+    }
+
     #[test]
-    fn a_project_skill_starts_untrusted_and_a_toggle_pins_then_unpins_it() {
+    fn a_project_skill_asks_until_its_trust_is_pinned_and_then_unpinned() {
         let workspace = tempfile::tempdir().unwrap();
-        write_project_skill(workspace.path(), "project");
+        write_skill(workspace.path(), ".agents/skills", "project");
         let dirs = [workspace.path().to_path_buf()];
         let mut cfg = Config::default();
 
-        let found = entries(&cfg, config::DEFAULT_PROFILE, &dirs);
-        let entry = found
-            .iter()
-            .find(|entry| entry.skill.name == "project")
-            .unwrap();
+        let entry = entry_named(&cfg, &dirs, "project");
         assert_eq!(entry.group(), "Project");
-        assert_eq!(entry.detail(), Some("Untrusted: asks before it loads"));
-        assert!(!entry.pinned());
-        entry.toggle().unwrap().apply(&mut cfg);
+        assert_eq!(
+            entry.detail(),
+            "Asks before it loads · .agents/skills · shared with other agents"
+        );
+        assert!(entry.can_trust() && !entry.pinned());
+        entry.trust_change(true).unwrap().apply(&mut cfg);
         assert!(cfg
             .skills_trusted_pins()
             .keys()
             .any(|key| key.ends_with(":project")));
 
-        let found = entries(&cfg, config::DEFAULT_PROFILE, &dirs);
-        let entry = found
-            .iter()
-            .find(|entry| entry.skill.name == "project")
-            .unwrap();
-        assert_eq!(entry.detail(), Some("Trusted: loads without asking"));
-        entry.toggle().unwrap().apply(&mut cfg);
+        let entry = entry_named(&cfg, &dirs, "project");
+        assert_eq!(entry.trust_words(), "Trusted: loads without asking");
+        entry.trust_change(false).unwrap().apply(&mut cfg);
         assert!(cfg.skills_trusted_pins().is_empty());
     }
 
     #[test]
-    fn a_global_skill_is_always_trusted_and_has_nothing_to_toggle() {
-        let entry = Entry {
+    fn every_skill_switches_on_and_off_a_global_one_too() {
+        let mut cfg = Config::default();
+        let global = Entry {
             skill: Skill {
                 name: "global".to_string(),
                 description: "d".to_string(),
                 body: String::new(),
                 body_truncated: false,
-                dir: PathBuf::from("/home/you/.agents/skills/global"),
+                dir: PathBuf::from("/nowhere/.claude/skills/global"),
                 root: SkillRoot::Global,
+                folder: Folder::Convention,
                 content_hash: "h".to_string(),
             },
             trust: SkillTrustState::Trusted,
+            on: true,
         };
-        assert_eq!(entry.group(), "Global");
-        assert_eq!(entry.id(), "global:global");
-        assert!(!entry.can_change());
-        assert_eq!(entry.detail(), None);
-        assert_eq!(entry.toggle(), None);
+        assert_eq!(global.group(), "Global");
+        assert_eq!(global.id(), "global:global");
+        assert!(!global.can_trust(), "a global skill is always trusted");
+        assert_eq!(global.trust_change(true), None);
+        assert_eq!(global.managed_by(), Some("managed by Claude Code"));
+        assert!(
+            !global.removable(),
+            "lulu never removes another agent's skill"
+        );
+
+        global.switch().apply(&mut cfg);
+        assert!(
+            cfg.skills_off().contains("/nowhere/.claude/skills/global"),
+            "turned off, by its folder"
+        );
+        let off = Entry {
+            on: false,
+            ..global
+        };
+        off.switch().apply(&mut cfg);
+        assert!(
+            cfg.skills_off().is_empty(),
+            "on again, and the list is gone"
+        );
+    }
+
+    /// A skill is switched by its own folder: lulu's `review` off leaves the
+    /// `.claude/skills/review` it hides on, for the profile that reads it
+    /// alone.
+    #[test]
+    fn skills_of_one_name_in_two_folders_are_switched_apart() {
+        let workspace = tempfile::tempdir().unwrap();
+        write_skill(workspace.path(), ".lulu/skills", "review");
+        write_skill(workspace.path(), ".claude/skills", "review");
+        let dirs = [workspace.path().to_path_buf()];
+        let mut cfg = Config::default();
+        let entry = entry_named(&cfg, &dirs, "review");
+        assert!(entry.on && entry.removable());
+        assert_eq!(entry.folder_label(), ".lulu/skills");
+        entry.switch().apply(&mut cfg);
+        let off = cfg.skills_off();
+        assert_eq!(off, [switch_key(&entry.skill)].into());
+        assert!(!off.contains(
+            &workspace
+                .path()
+                .join(".claude/skills/review")
+                .display()
+                .to_string()
+        ));
+        assert!(!entry_named(&cfg, &dirs, "review").on);
+    }
+
+    #[test]
+    fn the_folder_rows_say_how_many_skills_each_folder_holds() {
+        crate::scratch_home();
+        let workspace = tempfile::tempdir().unwrap();
+        write_skill(workspace.path(), ".lulu/skills", "one");
+        write_skill(workspace.path(), ".lulu/skills", "two");
+        let dirs = [workspace.path().to_path_buf()];
+        let found = entries(&Config::default(), Profile::Claude, &dirs);
+        let rows = folder_rows(Profile::Claude, &dirs, &found);
+        let project: Vec<(String, String)> = rows
+            .iter()
+            .filter(|row| !row.label.starts_with('~') && !row.label.starts_with('/'))
+            .map(|row| (row.label.clone(), row.words()))
+            .collect();
+        assert_eq!(
+            project,
+            [
+                (".lulu/skills".to_string(), "2 skills".to_string()),
+                (".claude/skills".to_string(), "missing".to_string()),
+            ]
+        );
+        assert_eq!(
+            rows[0].folder,
+            Folder::Lulu,
+            "lulu's global folder comes first"
+        );
     }
 
     #[test]
     fn project_skills_come_before_global_ones() {
+        crate::scratch_home();
         let workspace = tempfile::tempdir().unwrap();
-        write_project_skill(workspace.path(), "one");
+        write_skill(workspace.path(), ".agents/skills", "one");
         let found = entries(
             &Config::default(),
             config::DEFAULT_PROFILE,

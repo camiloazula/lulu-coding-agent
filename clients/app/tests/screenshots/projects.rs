@@ -384,10 +384,17 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
     assert!(found.editing, "the record of that primary");
     assert_eq!(found.name, "other");
     click(&mut cx, handle, "project-save");
+    // Its session in front, too: the next save's notice goes to the session
+    // in front, and one that repeats the last notice a session holds is not
+    // said twice, so the count below would miss it on the first session.
     super::cards::wait_for(&mut cx, handle, "the other workspace", |cx| {
         up(cx).is_none()
             && cx.update(|cx| {
-                lulu_app::directory::position(shell.read(cx).groups(), &other).is_some()
+                let shell = shell.read(cx);
+                lulu_app::directory::position(shell.groups(), &other).is_some()
+                    && shell
+                        .front()
+                        .is_some_and(|ws| ws.read(cx).folder() == other)
             })
     });
     assert_eq!(said(&mut cx), 1, "the same folders say nothing");

@@ -3,14 +3,14 @@ use std::fmt::Write as _;
 
 use crate::capability::SkillsCapability;
 use crate::skill::Skill;
-use crate::trust::SkillTrustState;
+use crate::trust::{off_words, SkillTrustState};
 use crate::use_skill::first_chars;
 
 pub(crate) const SKILLS_SLASH: [SlashCmd; 1] = [SlashCmd {
     name: "skills",
     desc: "List or reload Agent Skills",
     aliases: &[],
-    input_hint: Some("list | reload"),
+    input_hint: Some("text | new | remove | trust | untrust | on | off <name>"),
     starts_model_turn: false,
 }];
 
@@ -22,6 +22,7 @@ pub(crate) fn dynamic_slash_commands(
     capability
         .skills(ctx)
         .into_iter()
+        .filter(|skill| capability.is_on(skill))
         .map(|skill| {
             SlashCommandSpec::new(skill.name, skill.description)
                 .input_hint("optional instructions")
@@ -37,7 +38,7 @@ pub(crate) fn index(capability: &SkillsCapability, ctx: &CapabilityContext) -> O
     let skills = capability.skills(ctx);
     let visible: Vec<&Skill> = skills
         .iter()
-        .filter(|skill| capability.is_visible(skill))
+        .filter(|skill| capability.is_on(skill) && capability.is_visible(skill))
         .collect();
     if visible.is_empty() {
         return None;
@@ -58,6 +59,11 @@ pub(crate) fn index(capability: &SkillsCapability, ctx: &CapabilityContext) -> O
     Some(out)
 }
 
+/// What `/skills` says where it is not a client's own command (a one-shot
+/// run): the forms that change a skill need a client to write the config.
+const ELSEWHERE: &str = "Usage: /skills [list | reload]. To turn a skill on or off, trust, \
+     add or remove one, use /skills in lulu's terminal, app or editor session.";
+
 pub(crate) fn handle_slash(
     capability: &SkillsCapability,
     verb: &str,
@@ -65,21 +71,17 @@ pub(crate) fn handle_slash(
     ctx: &CapabilityContext,
 ) -> SlashOutcome {
     if verb != "skills" {
-        return if capability.lookup_skill(ctx, verb).is_some() {
-            SlashOutcome::Chat(skill_invocation_prompt(verb, arg))
-        } else {
-            SlashOutcome::Unhandled
+        return match capability.lookup_skill(ctx, verb) {
+            Some(skill) if !capability.is_on(&skill) => SlashOutcome::SysMsg(off_words(verb)),
+            Some(_) => SlashOutcome::Chat(skill_invocation_prompt(verb, arg)),
+            None => SlashOutcome::Unhandled,
         };
     }
     match parse_skills_subcommand(arg) {
         SkillsSubcommand::List => SlashOutcome::SysMsg(capability.list_message(ctx)),
         SkillsSubcommand::Reload => SlashOutcome::SysMsg(capability.reload_message(ctx)),
-        SkillsSubcommand::Trust | SkillsSubcommand::Untrust => SlashOutcome::SysMsg(
-            "Open /skills in the CLI and select a project skill to update durable trust pins."
-                .to_string(),
-        ),
-        SkillsSubcommand::Unknown => {
-            SlashOutcome::SysMsg("Usage: /skills [list | reload]".to_string())
+        SkillsSubcommand::Trust | SkillsSubcommand::Untrust | SkillsSubcommand::Unknown => {
+            SlashOutcome::SysMsg(ELSEWHERE.to_string())
         }
     }
 }

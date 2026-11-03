@@ -9,7 +9,7 @@ use capability_skills::SkillsConfigExt;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
-use super::dispatch::{apply_outcome, handle_skills_cli};
+use super::dispatch::apply_outcome;
 use super::session::{delete_session, remove_worktree};
 
 fn write_project_skill(workspace: &std::path::Path, name: &str, description: &str) {
@@ -1755,7 +1755,7 @@ async fn skills_subcommands_open_panel_without_mutating_config() {
         Vec::new(),
     );
 
-    handle_skills_cli(&mut app, "");
+    skills::open(&mut app, "");
 
     assert!(matches!(app.panel, panels::ActivePanel::Skills(_)));
     assert!(app.settings.global_config.skills_trusted_pins().is_empty());
@@ -2307,4 +2307,59 @@ async fn deleting_a_session_in_a_worktree_follows_the_one_rule() {
         .iter()
         .any(|line| line == agent::present::WORKTREE_IN_USE));
     assert!(memory.session_meta("s-two").await.is_some());
+}
+
+/// `/skills remove <name>` asks first for a skill in lulu's own folder, and a
+/// skill in another agent's folder is refused before any question; `/skills
+/// off <name>` writes the switch and says so once the agent reloads.
+#[tokio::test]
+async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
+    let workspace = tempfile::tempdir().unwrap();
+    write_project_skill(workspace.path(), "theirs", "Theirs");
+    let mine = workspace.path().join(".lulu/skills/mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(
+        mine.join("SKILL.md"),
+        "---\nname: mine\ndescription: Mine\n---\nBody\n",
+    )
+    .unwrap();
+    let workspace_dirs = vec![workspace.path().to_path_buf()];
+    let mut app = App::new_with_workspace_dirs(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        None,
+        Vec::new(),
+        Arc::from(workspace_dirs),
+    );
+    let (op_tx, _op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    skills::skills(&mut app, &op_tx, &pending_tx, "remove theirs").await;
+    assert!(app.confirmation.is_none(), "refused, not asked");
+    assert!(said(&app).is_empty());
+    assert!(workspace.path().join(".agents/skills/theirs").exists());
+
+    skills::skills(&mut app, &op_tx, &pending_tx, "remove mine").await;
+    let asked = app.confirmation.clone().expect("a question");
+    assert_eq!(asked.question, "Remove skill mine? Its folder is deleted.");
+    assert_eq!(asked.detail, ".lulu/skills");
+    assert!(mine.exists(), "nothing happens until you answer");
+    let crate::app::question::Confirmed::RemoveSkill(removal) = asked.action else {
+        panic!("the question removes a skill");
+    };
+    assert_eq!(removal.dir, mine, "the skill asked about, by its folder");
+    skills::remove(&mut app, &op_tx, &pending_tx, &removal).await;
+    assert!(!mine.exists());
+
+    skills::skills(&mut app, &op_tx, &pending_tx, "off theirs").await;
+    let theirs = workspace.path().join(".agents/skills/theirs");
+    assert!(app
+        .settings
+        .config
+        .skills_off()
+        .contains(&theirs.display().to_string()));
 }

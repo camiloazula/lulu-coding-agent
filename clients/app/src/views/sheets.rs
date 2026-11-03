@@ -121,8 +121,8 @@ impl Workspace {
         popovers::skills(&found)
     }
 
-    /// A row of the Skills sheet was chosen. The sheet stays open: a skill's
-    /// trust is flipped in the config (written to the user's file) and the rows
+    /// A row of the Skills sheet was chosen. The sheet stays open: a skill is
+    /// turned on or off in the config (written to the user's file) and the rows
     /// read again, Reload looks in the folders again. Either way the agent
     /// rebuilds from the config, and the tray says `Skills refreshed.` when it
     /// has, as the terminal does.
@@ -137,7 +137,7 @@ impl Workspace {
             let Some(change) = found
                 .iter()
                 .find(|entry| entry.id() == id)
-                .and_then(skills_sheet::Entry::toggle)
+                .map(skills_sheet::Entry::switch)
             else {
                 return;
             };

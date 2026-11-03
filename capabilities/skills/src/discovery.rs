@@ -3,9 +3,9 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use capabilities_core::workspace_fs;
-use config::Profile;
+use config::{Profile, StorageDirs};
 
-use crate::skill::{Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
+use crate::skill::{Folder, Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 
 pub const MAX_SKILLS: usize = 50;
 
@@ -38,15 +38,56 @@ pub(crate) struct SkillRoots {
 
 #[derive(Debug, Clone)]
 pub(crate) struct SkillRootSpec {
-    /// Base for global skills is the user's home dir (trusted root); base for
-    /// project skills is the first workspace root (untrusted content).
+    /// Base for global skills is the Lulu home (lulu's root) or the user's
+    /// home dir (a convention's), both trusted; base for project skills is
+    /// the first workspace root (untrusted content).
     pub base: PathBuf,
     pub relative: &'static str,
     pub kind: SkillRoot,
+    pub folder: Folder,
 }
 
+/// Lulu's own global skill folder, relative to the Lulu home.
+pub const LULU_GLOBAL_RELATIVE: &str = "skills";
+/// Lulu's own project skill folder, relative to the workspace.
+pub const LULU_PROJECT_RELATIVE: &str = ".lulu/skills";
+
+/// A folder a session reads skills from, whether or not it exists: what the
+/// Skills sheet's Folders rows list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillFolder {
+    /// The folder itself.
+    pub path: PathBuf,
+    pub kind: SkillRoot,
+    pub folder: Folder,
+}
+
+/// The folders `profile` reads in `workspace_dirs`, in the order discovery
+/// reads them: lulu's global one, the convention's global ones, lulu's
+/// project one, the convention's project ones.
+#[must_use]
+pub fn folders_for_profile(profile: Profile, workspace_dirs: &[PathBuf]) -> Vec<SkillFolder> {
+    roots_for_profile_in(profile, workspace_dirs)
+        .roots
+        .into_iter()
+        .map(|root| SkillFolder {
+            path: root.base.join(root.relative),
+            kind: root.kind,
+            folder: root.folder,
+        })
+        .collect()
+}
+
+/// The roots `profile` reads. Lulu's own come first in their kind, under
+/// every profile (`Off` included: lulu's folders are not a convention), so a
+/// skill written for lulu wins a name clash over a convention skill.
 pub(crate) fn roots_for_profile_in(profile: Profile, workspace_dirs: &[PathBuf]) -> SkillRoots {
-    let mut roots = Vec::new();
+    let mut roots = vec![SkillRootSpec {
+        base: StorageDirs::lulu_home().root().to_path_buf(),
+        relative: LULU_GLOBAL_RELATIVE,
+        kind: SkillRoot::Global,
+        folder: Folder::Lulu,
+    }];
     let relatives = profile.skill_roots();
     if let Some(home) = std::env::home_dir() {
         for relative in relatives {
@@ -54,15 +95,23 @@ pub(crate) fn roots_for_profile_in(profile: Profile, workspace_dirs: &[PathBuf])
                 base: home.clone(),
                 relative,
                 kind: SkillRoot::Global,
+                folder: Folder::Convention,
             });
         }
     }
     if let Some(project) = workspace_dirs.first().cloned() {
+        roots.push(SkillRootSpec {
+            base: project.clone(),
+            relative: LULU_PROJECT_RELATIVE,
+            kind: SkillRoot::Project,
+            folder: Folder::Lulu,
+        });
         for relative in relatives {
             roots.push(SkillRootSpec {
                 base: project.clone(),
                 relative,
                 kind: SkillRoot::Project,
+                folder: Folder::Convention,
             });
         }
     }
@@ -72,7 +121,8 @@ pub(crate) fn roots_for_profile_in(profile: Profile, workspace_dirs: &[PathBuf])
 pub(crate) fn discover(roots: &SkillRoots) -> Vec<Skill> {
     let mut skills: BTreeMap<String, Skill> = BTreeMap::new();
     for root in &roots.roots {
-        for skill in discover_root(&root.base, root.relative, root.kind) {
+        for mut skill in discover_root(&root.base, root.relative, root.kind) {
+            skill.folder = root.folder;
             insert_skill(&mut skills, skill);
         }
     }
@@ -194,22 +244,59 @@ fn read_skill(
 mod tests {
     use super::*;
 
-    #[test]
-    fn off_has_no_skill_roots_so_it_finds_no_skills() {
-        let workspace = tempfile::TempDir::new().unwrap();
-        let skills = workspace.path().join(".claude/skills/a");
-        std::fs::create_dir_all(&skills).unwrap();
+    fn write_at(dir: &Path, name: &str) {
+        let skill = dir.join(name);
+        std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(
-            skills.join("SKILL.md"),
-            "---\nname: a\ndescription: a\n---\nbody\n",
+            skill.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {name}\n---\nbody\n"),
         )
         .unwrap();
-        assert!(
-            roots_for_profile_in(Profile::Off, &[workspace.path().to_path_buf()])
-                .roots
-                .is_empty()
+    }
+
+    /// Off reads no convention folder, but lulu's own folders are read under
+    /// every profile: Off finds the workspace's `.lulu/skills` and not its
+    /// `.claude/skills`.
+    #[test]
+    fn off_reads_lulus_folders_and_no_convention_folder() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        write_at(&workspace.path().join(".claude/skills"), "a");
+        write_at(&workspace.path().join(".lulu/skills"), "b");
+        let dirs = [workspace.path().to_path_buf()];
+        let folders: Vec<(SkillRoot, Folder)> = folders_for_profile(Profile::Off, &dirs)
+            .into_iter()
+            .map(|folder| (folder.kind, folder.folder))
+            .collect();
+        assert_eq!(
+            folders,
+            [
+                (SkillRoot::Global, Folder::Lulu),
+                (SkillRoot::Project, Folder::Lulu)
+            ]
         );
-        assert!(discover_for_profile(Profile::Off, &[workspace.path().to_path_buf()]).is_empty());
+        let found: Vec<(String, Folder)> = discover_for_profile(Profile::Off, &dirs)
+            .into_iter()
+            .filter(|skill| skill.root == SkillRoot::Project)
+            .map(|skill| (skill.name, skill.folder))
+            .collect();
+        assert_eq!(found, [("b".to_string(), Folder::Lulu)]);
+    }
+
+    /// Lulu's project folder comes before the profile's: a skill of one name
+    /// in both is lulu's.
+    #[test]
+    fn a_lulu_skill_wins_a_name_clash_over_a_convention_skill() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        write_at(&workspace.path().join(".claude/skills"), "same");
+        write_at(&workspace.path().join(".lulu/skills"), "same");
+        let dirs = [workspace.path().to_path_buf()];
+        let same: Vec<Skill> = discover_for_profile(Profile::Claude, &dirs)
+            .into_iter()
+            .filter(|skill| skill.name == "same")
+            .collect();
+        assert_eq!(same.len(), 1);
+        assert_eq!(same[0].folder, Folder::Lulu);
+        assert!(same[0].dir.ends_with(".lulu/skills/same"));
     }
 
     #[cfg(unix)]
@@ -222,6 +309,7 @@ mod tests {
                 base: base.to_path_buf(),
                 relative: DEFAULT_TEST_SKILLS_RELATIVE,
                 kind: SkillRoot::Global,
+                folder: Folder::Convention,
             });
         }
         if let Some(base) = project {
@@ -229,6 +317,7 @@ mod tests {
                 base: base.to_path_buf(),
                 relative: DEFAULT_TEST_SKILLS_RELATIVE,
                 kind: SkillRoot::Project,
+                folder: Folder::Convention,
             });
         }
         SkillRoots { roots: specs }

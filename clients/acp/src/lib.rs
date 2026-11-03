@@ -161,6 +161,8 @@ struct AcpState {
     /// One-time notices from the client's boot (an ignored `api_key:` line, the
     /// keyring warnings), shown at the start of the first reply and then gone.
     startup_notices: StdMutex<Vec<String>>,
+    /// The agent's workspace folders ([`ServeConfig::workspace_dirs`]).
+    workspace_dirs: StdMutex<Vec<std::path::PathBuf>>,
     /// The bundle's session memory: where `session/load`, `session/list` and
     /// the `/session` command list, load, and delete saved sessions. The
     /// user's store in production, a scratch one in tests.
@@ -249,6 +251,7 @@ impl AcpState {
                 model: StdMutex::new(model),
                 live_models: StdMutex::new(BTreeMap::new()),
                 startup_notices: StdMutex::new(Vec::new()),
+                workspace_dirs: StdMutex::new(Vec::new()),
                 memory,
                 registry,
                 config: StdMutex::new((*config).clone()),

@@ -69,6 +69,9 @@ pub(crate) enum PanelAction {
     /// Skills panel changed durable trust or reloaded the skill roots. Refresh the
     /// running agent bundle and keep the panel open.
     SkillsRefresh,
+    /// [`Self::SkillsRefresh`] saying `message` once the agent has the config
+    /// (a skill was removed), instead of `Skills refreshed.`.
+    SkillsRefreshWith(String),
     /// Surface a system message while keeping the panel open.
     Message(String),
     /// Close the panel and submit a slash command selected from a picker.

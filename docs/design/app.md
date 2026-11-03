@@ -1476,14 +1476,17 @@ palette:
 - **`/skills [text]`** and the palette's row open the
   Skills popover ("saved in your config"): project skills first, then global
   ones, then Reload under Folders; `text` fills the filter, so `/skills
-  reload` lands on Reload. A project skill is a switch for its trust, which
-  `enter` flips in the config in use and writes to the user's config (the
-  sheet stays open); a global skill is locked, always trusted. Both a flip and
+  reload` lands on Reload. Every skill is a switch, on or off, a global one
+  too (none is locked): `enter` flips it in the config in use and writes it to
+  the user's config (the sheet stays open), and its detail says its trust and
+  folder. Both a flip and
   Reload write the user's config and rebuild the agent from it
   (`AgentOp::ReloadConfig`, as the terminal does); the tray says `Skills
   refreshed.` once the agent has taken it, else why not (a turn in flight, no
-  agent). The rows, their words and the trust change are
-  `capability_skills::sheet`, the terminal's too.
+  agent). The rows, their words and every change are
+  `capability_skills::sheet`, the terminal's too. (The popover is replaced
+  by Settings › Skills in the next change of
+  [app-chrome-proposal.md](app-chrome-proposal.md).)
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
   running turn and answers with `SessionCleared`), and clears the view at
   once: the transcript, the cards, the queue and the pane go, and the session

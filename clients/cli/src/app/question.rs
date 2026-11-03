@@ -223,6 +223,9 @@ pub(crate) enum Confirmed {
         workspace: std::path::PathBuf,
         name: String,
     },
+    /// Remove the skill the question named, by its name and its folder, from
+    /// lulu's own folder (`/skills remove`).
+    RemoveSkill(capability_skills::ops::Removal),
 }
 
 #[cfg(test)]

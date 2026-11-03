@@ -16,6 +16,30 @@ use capability_permission::PermissionConfigExt;
 
 impl AcpState {
     /// Hold the boot's one-time notices for the first reply.
+    pub(crate) fn set_workspace_dirs(&self, dirs: Vec<std::path::PathBuf>) {
+        if let Ok(mut held) = self.workspace_dirs.lock() {
+            *held = dirs;
+        }
+    }
+
+    /// The folders `/skills` acts in for thread `sid`: the agent's own; a
+    /// server started without them (the protocol tests) reads the folder
+    /// the thread was opened in.
+    pub(crate) fn skills_folders(&self, sid: &SessionId) -> Vec<std::path::PathBuf> {
+        let held = self
+            .workspace_dirs
+            .lock()
+            .map(|held| held.clone())
+            .unwrap_or_default();
+        if !held.is_empty() {
+            return held;
+        }
+        self.cwd_for(sid)
+            .or_else(|| std::env::current_dir().ok())
+            .into_iter()
+            .collect()
+    }
+
     pub(crate) fn set_startup_notices(&self, notices: Vec<String>) {
         if let Ok(mut held) = self.startup_notices.lock() {
             *held = notices;

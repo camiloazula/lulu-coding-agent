@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::{PoisonError, RwLock};
@@ -18,6 +18,9 @@ pub(crate) struct SkillsState {
     pub(crate) default_profile: RwLock<Profile>,
     pub(crate) trust_mode: RwLock<TrustMode>,
     pub(crate) trusted_pins: RwLock<HashMap<String, String>>,
+    /// The skills turned off, by switch key: listed in the sheet and nowhere
+    /// else.
+    pub(crate) off: RwLock<HashSet<String>>,
     pub(crate) workspace_dirs: RwLock<Arc<[PathBuf]>>,
 }
 
@@ -28,6 +31,7 @@ impl Default for SkillsState {
             default_profile: RwLock::new(config::DEFAULT_PROFILE),
             trust_mode: RwLock::new(TrustMode::default()),
             trusted_pins: RwLock::new(HashMap::new()),
+            off: RwLock::new(HashSet::new()),
             workspace_dirs: RwLock::new(Arc::from([])),
         }
     }

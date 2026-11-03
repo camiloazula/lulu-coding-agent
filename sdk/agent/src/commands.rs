@@ -264,7 +264,11 @@ impl Builtin {
                 "settings",
                 "Every setting, one tab each (the tab last used)",
             ),
-            Self::Skills => Entry::new("skills", "Agent Skills: trust a project skill, reload"),
+            Self::Skills => Entry::new(
+                "skills",
+                "Agent Skills: turn on or off, trust, add, remove, reload",
+            )
+            .usage("[text | new <name> [--project] | remove | trust | untrust | on | off <name>]"),
             Self::Status => Entry::new("status", "Show workspace, model, and configuration status"),
             Self::Telemetry => Entry::new("telemetry", "OpenTelemetry span export (Logs tab)"),
             Self::Thinking => Entry::new(
