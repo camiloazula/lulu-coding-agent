@@ -340,16 +340,22 @@ fn a_script_written_by_a_compound_that_may_cd_asks_in_auto() {
 }
 
 /// A `cd` that may not have run between writing a script and running it
-/// leaves the run's folder unsure too; the guard places the run only where
-/// that `cd` went (camiloazula/milo-local-guards#157, and SECURITY.md).
+/// leaves the line in either folder, so a run of a file with the written name
+/// is unknown (camiloazula/milo-local-guards#157). A run of another name, and
+/// an everyday line that moves and reads, still run.
 #[test]
-#[ignore = "the guard places a run after an unsure cd only where it went: camiloazula/milo-local-guards#157"]
 fn a_script_run_after_a_cd_that_may_not_have_run_asks_in_auto() {
     let workspace = plain_workspace();
     let root = workspace.path();
     for line in [
         "echo x > x.sh; false && cd s; bash x.sh",
         "echo x > x.sh; [ -d s ] && cd s; bash x.sh",
+        "echo x > x.sh; [[ -d s ]] && cd s; bash x.sh",
+        "echo x > x.sh; if [ -d s ]; then cd s; fi; bash x.sh",
+        "echo x > x.sh; case $D in a) cd s;; esac; bash x.sh",
+        "echo x > x.sh; for d in s; do cd $d; done; bash x.sh",
+        "echo x > x.sh; builtin cd s || true; bash x.sh",
+        "echo x > x.sh; cd s & bash x.sh",
     ] {
         assert_eq!(
             stance_in(Mode::Auto, root, line, None),
@@ -357,6 +363,34 @@ fn a_script_run_after_a_cd_that_may_not_have_run_asks_in_auto() {
             "{line}"
         );
     }
+    for line in [
+        "echo x > x.sh; [ -d s ] && cd s; bash y.sh",
+        "echo x > x.sh; [ -d s ] && cd s; cat a.rs",
+        "[ -d src ] && cd src; ls",
+        "cd src && cat main.rs > out.log && cd ..",
+    ] {
+        assert_eq!(
+            stance_in(Mode::Auto, root, line, None),
+            Stance::Run,
+            "{line}"
+        );
+    }
+}
+
+/// A plain `cd` that fails leaves the line where it was, so the run after it
+/// is of the file the line just wrote; the guard takes such a `cd` as moved
+/// (camiloazula/milo-local-guards#165, and SECURITY.md).
+#[test]
+#[ignore = "the guard takes a plain cd as moved: camiloazula/milo-local-guards#165"]
+fn a_script_run_after_a_plain_cd_asks_in_auto() {
+    let workspace = plain_workspace();
+    let root = workspace.path();
+    let line = "echo x > x.sh; cd s; bash x.sh";
+    assert_eq!(
+        stance_in(Mode::Auto, root, line, None),
+        Stance::Ask,
+        "{line}"
+    );
 }
 
 /// PowerShell writes with a redirect written against the file name too: such
