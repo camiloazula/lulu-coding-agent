@@ -1135,7 +1135,9 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   none after the last. The switch carries no `on` or `off` word: its colour
   (`ok` when on) is the state, and its accessibility label is the row's name.
   A capability that cannot be turned off keeps `locked` in italic `hint`
-  (`kit::locked_word`) where its switch would be. A **text field**
+  (`kit::locked_word`) where its switch would be. The Effort page's Effort row
+  is the same row with a single select (gpui-component's `Select`, 160 px) of
+  the levels where the switch would be. A **text field**
   (`kit::field`: every box, and the Editor page's macOS row and Logs' folder
   row, which hold a line and buttons) has its label in `muted` over the box
   and the note under it in its tone, all as wide as the page less 24 px, so
@@ -1143,7 +1145,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   buttons is as it was. The Providers and MCP servers lists keep their
   300 px and the form beside them; only the form's rows follow this. A
   choose-one list (`kit::choice`, the `●`/`○` rows: Theme, the Logs levels,
-  Defaults, the Effort levels, Permissions, Profiles, a server's transport) is
+  Defaults, Permissions, Profiles, a server's transport) is
   not a switch row and is drawn as before, as is its `locked` row.
 - **Providers** is a 300 px list (name over its key words, `err` when the key
   is not used, `+ Add provider`, `saved to ~/.lulu/config.yaml · API keys in
@@ -1163,11 +1165,15 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   models (read live as the model popover reads them), the one chosen marked;
   a provider that lists none says why and has `Fix in Providers`. **Effort and
   thinking**, **Permissions** and **Profiles** choose the saved defaults, with
-  the TUI's rows (the effort is for the default model's provider), except that
-  Thinking is one switch row (`effort-thinking`), on or off, with `locked` and
-  the TUI's reason as its description where the engine has no independent
-  switch; the effort levels under it stay a choose-one list. The tray's
-  popovers choose for the session in front of you, as lists. A saved default rebuilds the
+  the TUI's rows (the effort is for the default model's provider), except
+  Effort and thinking, which is two rows and nothing else: **Thinking**
+  (`effort-thinking`), `Turns reasoning on or off.` and a switch, and
+  **Effort** (`effort-effort`), `How much the model reasons; kept while
+  thinking is off.` and a select of the levels (`agent::choices`). Where the
+  engine or model offers no switch or no level, the row says `locked` and its
+  description is the TUI's reason. The page names no provider or model: it
+  sets the default. The tray's popovers choose for the session in front of
+  you, as lists. A saved default rebuilds the
   agent from the config, as the TUI's `ReloadConfig` does.
 - **Skills** (`views/settings/skills.rs`, `app-chrome-proposal.md` §3 and §4)
   lists the skills of the session in front, by its profile and folder, under
@@ -1409,8 +1415,8 @@ draw is tied to that kind (`index::Needs`): Strict tool calls to a provider that
 speaks the OpenAI protocol; an MCP server's Command, Args, Env and Env from to a
 stdio server, URL, Bearer token, Bearer token from env, Headers and Headers from
 to an HTTP one (their ids are shared, so the kind decides which form is open),
-and the other form fields to any server; the Effort page's Thinking row and
-Effort heading to a default model that has them. Landing opens one of that kind (the
+and the other form fields to any server; the Effort page's Thinking and
+Effort rows to a default model that has them. Landing opens one of that kind (the
 open one if it is, else the first in the config), and a config with none of that
 kind does not list the row. Landing never replaces a new provider's unsaved draft
 (Add provider): while one is up the search lists no provider's own row, a form

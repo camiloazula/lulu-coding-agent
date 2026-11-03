@@ -12,7 +12,12 @@ use agent::model_ops::{ModelList, ModelListState};
 use agent::present::{saved_as_default, Frontend, Setting};
 use agent::ModelRef;
 use capability_permission::{Mode, PermissionConfigExt as _};
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::IndexPath;
+use gpui_kit::{
+    px, AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
+    Styled as _, Subscription, Window,
+};
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
@@ -29,6 +34,17 @@ pub(super) struct State {
     lists: Vec<ModelList>,
     /// The lists were handed in (a scripted window): no fetch replaces them.
     scripted: bool,
+    /// The Effort page's select, while it shows one.
+    effort: Option<EffortSelect>,
+}
+
+/// The Effort page's select: the levels of one provider it was made for,
+/// and what saves a level chosen in it.
+pub(super) struct EffortSelect {
+    provider: agent::ProviderName,
+    levels: Vec<&'static str>,
+    state: Entity<SelectState<Vec<&'static str>>>,
+    _changed: Subscription,
 }
 
 impl SettingsSheet {
@@ -179,7 +195,7 @@ impl SettingsSheet {
                     let target = provider.clone();
                     body.push(
                         gpui_kit::component::h_flex()
-                            .gap(gpui_kit::px(10.))
+                            .gap(px(10.))
                             .items_center()
                             .child(kit::note(("default-list", at), words, tone, t))
                             .child(kit::button(
@@ -200,50 +216,41 @@ impl SettingsSheet {
         kit::page(&self.scroll, "defaults", "Defaults", body)
     }
 
-    pub(super) fn effort_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+    /// Effort and thinking: two rows, each its name and what it does on the
+    /// left and its control on the right, as a capability's row: Thinking a
+    /// switch, Effort a select of the levels. Either says `locked`, with the
+    /// reason as its description, where the engine or model offers none.
+    pub(super) fn effort_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let config = self.backend.saver.config();
         let facts = Facts::new(config.clone(), config.model.clone());
-        let mut body = vec![kit::note(
-            "effort-note",
-            choices::REASONING_NOTE,
-            Tone::Muted,
-            t,
-        )];
         let Some(provider) = config.model.as_ref().map(|model| model.provider.clone()) else {
-            body.push(kit::note(
+            self.models.effort = None;
+            let body = vec![kit::note(
                 "effort-empty",
                 "no model yet: choose one in Defaults",
                 Tone::Hint,
                 t,
-            ));
+            )];
             return kit::page(&self.scroll, "effort", "Effort and thinking", body);
         };
-        body.push(kit::note(
-            "effort-for",
-            format!(
-                "For {} ({}), the provider of the default model.",
-                provider,
-                config
-                    .model
-                    .as_ref()
-                    .map_or_else(String::new, |model| model.id.clone())
-            ),
-            Tone::Hint,
-            t,
-        ));
-        // Thinking is one switch row: on or off, `locked` where the engine
-        // has no independent switch. The effort levels stay a choose-one list.
-        let (thinking, effort): (Vec<_>, Vec<_>) = choices::reasoning(
+        let reasoning = choices::reasoning(
             &facts.effort_levels(),
             &facts.effort(),
             facts.effort_unavailable(),
             facts.thinking().as_deref(),
-        )
-        .into_iter()
-        .partition(|choice| choice.group == THINKING_GROUP);
+        );
+        let (thinking, effort): (Vec<_>, Vec<_>) = reasoning
+            .into_iter()
+            .partition(|choice| choice.group == THINKING_GROUP);
+        let mut rows = Vec::new();
         if let Some(first) = thinking.first() {
-            let (control, why) = if let Some(why) = first.locked {
-                (kit::locked_word(t), Some(why))
+            let (control, words) = if let Some(why) = first.locked {
+                (kit::locked_word(t), why)
             } else {
                 let on = thinking
                     .iter()
@@ -259,34 +266,92 @@ impl SettingsSheet {
                         settings.save_reasoning(&provider, &format!("{THINKING_ID}{state}"), cx);
                     }),
                 );
-                (switch, None)
+                (switch, choices::THINKING_DESCRIPTION)
             };
-            body.push(kit::rows(
-                vec![kit::row("effort-thinking", THINKING_GROUP, control, why, t)],
+            rows.push(kit::row(
+                "effort-thinking",
+                THINKING_GROUP,
+                control,
+                Some(words),
                 t,
             ));
         }
-        if !effort.is_empty() {
-            body.push(kit::heading(EFFORT_GROUP, t).into_any_element());
-        }
-        for (at, choice) in effort.into_iter().enumerate() {
-            if let Some(why) = choice.locked {
-                body.push(kit::locked(("effort-row", at), &choice.label, why, t));
+        if let Some(first) = effort.first() {
+            let (control, words) = if let Some(why) = first.locked {
+                self.models.effort = None;
+                (kit::locked_word(t), why)
             } else {
-                let (id, provider) = (choice.id.clone(), provider.clone());
-                body.push(kit::choice(
-                    ("effort-row", at),
-                    &choice.label,
-                    "",
-                    choice.chosen,
-                    t,
-                    cx.listener(move |settings, _, _, cx| {
-                        settings.save_reasoning(&provider, &id, cx);
-                    }),
-                ));
+                let levels: Vec<&'static str> = facts.effort_levels();
+                let chosen = effort
+                    .iter()
+                    .find(|choice| choice.chosen)
+                    .map(|choice| choice.id.clone());
+                let state = self.effort_select(&provider, levels, chosen.as_deref(), window, cx);
+                let select = Select::new(&state)
+                    .id("effort-effort-select")
+                    .accessibility_label(EFFORT_GROUP)
+                    .placeholder(agent::present::Unset::NotSet.render())
+                    .w(px(160.))
+                    .into_any_element();
+                (select, choices::EFFORT_DESCRIPTION)
+            };
+            rows.push(kit::row(
+                "effort-effort",
+                EFFORT_GROUP,
+                control,
+                Some(words),
+                t,
+            ));
+        }
+        let body = vec![kit::rows(rows, t)];
+        kit::page(&self.scroll, "effort", "Effort and thinking", body)
+    }
+
+    /// The Effort select for `provider`'s `levels`, made again when either
+    /// changes, showing `chosen` (the config's level) whatever it showed.
+    fn effort_select(
+        &mut self,
+        provider: &agent::ProviderName,
+        levels: Vec<&'static str>,
+        chosen: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Vec<&'static str>>> {
+        let at = chosen.and_then(|chosen| levels.iter().position(|level| *level == chosen));
+        if let Some(kept) = &self.models.effort {
+            if kept.provider == *provider && kept.levels == levels {
+                let state = kept.state.clone();
+                // The committed level, not the menu's cursor, which the
+                // arrows move while it is open.
+                let shown = state.read(cx).selected_value().copied();
+                if shown != at.map(|ix| levels[ix]) {
+                    state.update(cx, |state, cx| {
+                        state.set_selected_index(at.map(IndexPath::new), window, cx);
+                    });
+                }
+                return state;
             }
         }
-        kit::page(&self.scroll, "effort", "Effort and thinking", body)
+        let items = levels.clone();
+        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
+        let saved_for = provider.clone();
+        let changed = cx.subscribe_in(
+            &state,
+            window,
+            move |settings, _, event: &SelectEvent<Vec<&'static str>>, _, cx| {
+                let SelectEvent::Confirm(Some(level)) = event else {
+                    return;
+                };
+                settings.save_reasoning(&saved_for, level, cx);
+            },
+        );
+        self.models.effort = Some(EffortSelect {
+            provider: provider.clone(),
+            levels,
+            state: state.clone(),
+            _changed: changed,
+        });
+        state
     }
 
     /// An effort level or the thinking switch chosen as the default for

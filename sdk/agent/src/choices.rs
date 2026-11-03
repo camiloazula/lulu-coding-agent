@@ -21,6 +21,12 @@ pub const THINKING_ID: &str = "thinking:";
 /// Why the thinking row is locked on an engine with no independent switch.
 pub const NO_THINKING_SWITCH: &str = "this engine has no independent switch";
 
+/// What a Thinking row says it does, beside its switch.
+pub const THINKING_DESCRIPTION: &str = "Turns reasoning on or off.";
+
+/// What an Effort row says it does, beside its select.
+pub const EFFORT_DESCRIPTION: &str = "How much the model reasons; kept while thinking is off.";
+
 /// What the Effort sheet says about the two groups.
 pub const REASONING_NOTE: &str = "Thinking turns reasoning on or off; effort is how much it reasons, kept while thinking is off.";
 
