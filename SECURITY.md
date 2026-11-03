@@ -49,13 +49,6 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
-A limit of the auto mode is open in the shell guard. A line that writes a
-script, then runs a plain `cd`, then runs the script, is placed as if the `cd`
-worked: `echo x > x.sh; cd s; bash x.sh` runs in the auto mode without a
-question, though the shell runs the `x.sh` the line just wrote when there is
-no `s` (camiloazula/milo-guards#165). The default mode asks. It is being
-fixed in the guard.
-
 The address checks have limits. A page the browser opens is checked for each
 document it moves to (a redirect, a script, a click), but not for the
 subresources it loads (images, scripts, `fetch` and `XMLHttpRequest`) or a

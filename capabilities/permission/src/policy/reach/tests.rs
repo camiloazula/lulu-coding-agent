@@ -378,19 +378,36 @@ fn a_script_run_after_a_cd_that_may_not_have_run_asks_in_auto() {
 }
 
 /// A plain `cd` that fails leaves the line where it was, so the run after it
-/// is of the file the line just wrote; the guard takes such a `cd` as moved
-/// (camiloazula/milo-guards#165, and SECURITY.md).
+/// may be of the file the line just wrote (camiloazula/milo-guards#165). A run
+/// of another name, a read, and a line with no earlier write still run.
 #[test]
-#[ignore = "the guard takes a plain cd as moved: camiloazula/milo-guards#165"]
 fn a_script_run_after_a_plain_cd_asks_in_auto() {
     let workspace = plain_workspace();
     let root = workspace.path();
-    let line = "echo x > x.sh; cd s; bash x.sh";
-    assert_eq!(
-        stance_in(Mode::Auto, root, line, None),
-        Stance::Ask,
-        "{line}"
-    );
+    for line in [
+        "echo x > x.sh; cd s; bash x.sh",
+        "echo x > x.sh; pushd s; bash x.sh",
+        "echo x > x.sh; chdir s; bash x.sh",
+    ] {
+        assert_eq!(
+            stance_in(Mode::Auto, root, line, None),
+            Stance::Ask,
+            "{line}"
+        );
+    }
+    for line in [
+        "echo x > x.sh; cd s; bash y.sh",
+        "echo x > x.sh; cd src; cat main.rs",
+        "cd s && bash x.sh",
+        "cd src; cd ..; ls",
+        "cd src; cat main.rs > out.log; cd ..",
+    ] {
+        assert_eq!(
+            stance_in(Mode::Auto, root, line, None),
+            Stance::Run,
+            "{line}"
+        );
+    }
 }
 
 /// PowerShell writes with a redirect written against the file name too: such
