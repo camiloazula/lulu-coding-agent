@@ -8,7 +8,7 @@
 //! open or saved alike: the newest six and a `▸ N more` row that unfolds the
 //! rest. A click on the header collapses the group to the header alone, the
 //! folder closed (Needs you still mirrors its waiting rows). The list runs to
-//! the window's bottom edge: Open workspace…, Settings and Help are in the
+//! the window's bottom edge: Open workspace, Settings and Help are in the
 //! window's corner (`views/strip.rs`). The current session
 //! carries the `accent` bar. A view menu at the search row's right swaps the
 //! column for the Archived view: the archived sessions alone, by time across

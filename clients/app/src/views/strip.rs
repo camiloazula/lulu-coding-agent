@@ -5,7 +5,8 @@
 //! sidebar is hidden, the session's title (a click opens the session's menu,
 //! hung from it), the workspace's folder (a click reveals it) and its branch;
 //! at the right the changes the session's tools made (`2 files · +14 −3`, a
-//! click opens the pane on Changes) and the review pane's toggle. Apart from
+//! click opens the pane on Changes), the window's corner (Open workspace,
+//! Settings and Help) and the review pane's toggle. Apart from
 //! its buttons it is the window's handle: a press and a move drag the window
 //! and a double click zooms it, as the sidebar's row does.
 
@@ -154,7 +155,7 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
         )
 }
 
-/// The window's doors in its corner (§7): Open workspace…, Settings and Help,
+/// The window's doors in its corner (§7): Open workspace, Settings and Help,
 /// the buttons of the panel toggles, `hint` with a tooltip that names the key;
 /// a press asks for what the key, the menu bar and the palette ask for. They
 /// are drawn in every state the strip is, so a hidden sidebar or the rail
@@ -194,7 +195,7 @@ fn corner(t: &Tokens) -> impl IntoElement {
 
 /// The corner buttons' names: their accessibility labels and the words of
 /// their tooltips.
-const OPEN_WORKSPACE: &str = "Open workspace…";
+const OPEN_WORKSPACE: &str = "Open workspace";
 const SETTINGS: &str = "Settings";
 const HELP: &str = "Help";
 

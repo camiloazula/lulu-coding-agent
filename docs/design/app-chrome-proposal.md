@@ -9,7 +9,7 @@ layout was put beside Lulu's, and one to the SDK that the third needs to
 be worth its page:
 
 1. The sidebar's width is dragged, as the review pane's is.
-2. The sidebar's foot (Open workspace…, Settings, Skills, Help) goes, and
+2. The sidebar's foot (Open workspace, Settings, Skills, Help) goes, and
    the window's top-right corner holds what it held, as icons.
 3. Skills is a section of the Settings sheet, where a skill is managed, and
    not a popover of its own.
@@ -75,7 +75,7 @@ left to right:
 
 | Button | Icon (§5, `Chrome`) | Tooltip | Opens |
 |---|---|---|---|
-| Open workspace… | a folder with a plus (`Chrome::OpenWorkspace`, new) | `Open workspace…  ⌘O` | the folder chooser (`Act::OpenWorkspace`) |
+| Open workspace | a folder with a plus (`Chrome::OpenWorkspace`, new) | `Open workspace  ⌘O` | the folder chooser (`Act::OpenWorkspace`) |
 | Settings | a gear (`Chrome::Settings`, new; the Settings sheet has no icon of its own today) | `Settings  ⌘,` | the Settings sheet on its last section |
 | Help | a circled `?` (`Chrome::Help`, new) | `Help  ?` | the Help sheet on Keys |
 | Review pane | as today (`Chrome::PaneToggle`) | `Show review pane  ⇧⌘O` | the pane |
@@ -103,7 +103,7 @@ left to right:
   tooltip that names the key, nothing that needs reading. The departure is
   from the foot's words to icons for Open workspace, Settings and Help; they
   are the three things every desktop app keeps under the same three icons,
-  and the menu bar (File › Open workspace…, Lulu › Settings…, Help) and the
+  and the menu bar (File › Open workspace, Lulu › Settings…, Help) and the
   palette keep their words. §12 is amended to say so: the corner holds the
   window's toggles and its three doors, and nothing else is ever added to
   it (no "what's new", no `…` menu).

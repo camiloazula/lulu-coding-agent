@@ -34,7 +34,7 @@ pub enum Act {
     /// Open another workspace (`⌘O`).
     OpenWorkspace,
     /// The project dialog, empty: Add folder… picks the primary first (the
-    /// sidebar's foot, the File menu, the palette; no key).
+    /// File menu, the palette; no key).
     CreateProject,
     /// The project dialog for the workspace of the session in front: its
     /// record, or a new one with its folder as the primary (the palette; a

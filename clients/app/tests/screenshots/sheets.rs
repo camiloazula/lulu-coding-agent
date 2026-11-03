@@ -632,9 +632,10 @@ fn a_narrow_window_is_filled_by_the_sheet(mut cx: HeadlessAppContext) {
     .unwrap();
 }
 
-/// The window's corner holds Open workspace…, Settings and Help (§7), named
-/// for a screen reader, in every state the strip is drawn: Settings and Help
-/// open their sheets, and the sidebar has no foot of its own.
+/// The window's corner holds Open workspace, Settings and Help (§7), named
+/// for a screen reader as the menu bar names them, with the sidebar shown and
+/// hidden: Settings and Help open their sheets, and the sidebar has no foot
+/// of its own.
 fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
     for id in ["open-workspace-button", "settings-button", "help-button"] {
@@ -647,7 +648,10 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     let label = |cx: &mut HeadlessAppContext, id: &'static str| {
         super::sidebar::label_of(cx, rig.handle, id)
     };
-    assert_eq!(label(&mut cx, "open-workspace-button"), "Open workspace…");
+    assert_eq!(
+        label(&mut cx, "open-workspace-button"),
+        Act::OpenWorkspace.name()
+    );
     assert_eq!(label(&mut cx, "settings-button"), "Settings");
     assert_eq!(label(&mut cx, "help-button"), "Help");
 
