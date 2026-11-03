@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use agent::choices::{self, THINKING_ID};
+use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{ModelList, ModelListState};
 use agent::present::{saved_as_default, Frontend, Setting};
@@ -231,20 +231,45 @@ impl SettingsSheet {
             Tone::Hint,
             t,
         ));
-        let mut group = "";
-        for (at, choice) in choices::reasoning(
+        // Thinking is one switch row: on or off, `locked` where the engine
+        // has no independent switch. The effort levels stay a choose-one list.
+        let (thinking, effort): (Vec<_>, Vec<_>) = choices::reasoning(
             &facts.effort_levels(),
             &facts.effort(),
             facts.effort_unavailable(),
             facts.thinking().as_deref(),
         )
         .into_iter()
-        .enumerate()
-        {
-            if choice.group != group {
-                group = choice.group;
-                body.push(kit::heading(group, t).into_any_element());
-            }
+        .partition(|choice| choice.group == THINKING_GROUP);
+        if let Some(first) = thinking.first() {
+            let (control, why) = if let Some(why) = first.locked {
+                (kit::locked_word(t), Some(why))
+            } else {
+                let on = thinking
+                    .iter()
+                    .any(|choice| choice.chosen && choice.thinking_state() == Some("on"));
+                let provider = provider.clone();
+                let switch = kit::switch(
+                    "effort-thinking-switch",
+                    on,
+                    THINKING_GROUP,
+                    t,
+                    SettingsSheet::on_switch(cx, move |settings, on, cx| {
+                        let state = if on { "on" } else { "off" };
+                        settings.save_reasoning(&provider, &format!("{THINKING_ID}{state}"), cx);
+                    }),
+                );
+                (switch, None)
+            };
+            body.push(kit::rows(
+                vec![kit::row("effort-thinking", THINKING_GROUP, control, why, t)],
+                t,
+            ));
+        }
+        if !effort.is_empty() {
+            body.push(kit::heading(EFFORT_GROUP, t).into_any_element());
+        }
+        for (at, choice) in effort.into_iter().enumerate() {
             if let Some(why) = choice.locked {
                 body.push(kit::locked(("effort-row", at), &choice.label, why, t));
             } else {

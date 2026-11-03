@@ -295,7 +295,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
             }
         }),
         Setting::new(Effort, THINKING_GROUP, REASONING_NOTE)
-            .row(kit::heading_id(THINKING_GROUP))
+            .row("effort-thinking")
             .needing(Needs::Reasoning),
         Setting::new(Effort, EFFORT_GROUP, REASONING_NOTE)
             .row(kit::heading_id(EFFORT_GROUP))

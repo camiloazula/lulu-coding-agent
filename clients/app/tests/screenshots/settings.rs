@@ -632,6 +632,84 @@ pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppConte
     .unwrap();
 }
 
+/// Thinking on the Effort page is one switch row (`app.md` §9.12, "The
+/// Settings sheet"), not an on/off pair: for a default model whose engine has
+/// an independent switch, the row names itself, carries no word, shows the
+/// saved state as `checked`, and a click flips and saves it; the effort
+/// levels under it stay a choose-one list. With no switch, the row says
+/// `locked` and why, and draws no switch.
+pub(crate) fn thinking_is_a_switch_row(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = board_config();
+    cfg.add_provider(
+        name("llama"),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("http://127.0.0.1:9931/v1".to_string()),
+            engine: Some(EngineChoice::Named(Engine::LlamaCpp)),
+            ..Default::default()
+        },
+    );
+    cfg.model = Some("llama:qwen3".parse().unwrap());
+    let (with_switch, saver) = backend(&cfg, dir.path());
+    let (handle, _settings) = open_settings(&mut cx, with_switch, Show::section(Section::Effort));
+    let checked = |cx: &mut HeadlessAppContext| {
+        frame(cx, handle);
+        cx.update_window(handle.into(), |_, window, _| {
+            window.find("effort-thinking-switch").checked()
+        })
+        .unwrap()
+    };
+    assert_eq!(checked(&mut cx), Some(true), "thinking is on by default");
+    cx.update_window(handle.into(), |_, window, _| {
+        let (row, switch) = (
+            window.find("effort-thinking"),
+            window.find("effort-thinking-switch"),
+        );
+        assert_eq!(row.label(), Some("Thinking"), "the row is named");
+        assert_eq!(switch.label(), Some("Thinking"), "so is the switch");
+        assert_eq!(
+            switch.bounds().right(),
+            row.bounds().right(),
+            "nothing, no on/off word, after the switch"
+        );
+        assert!(
+            window.try_find(("effort-row", 0usize)).is_some(),
+            "the effort rows are still drawn under it"
+        );
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("effort-thinking-switch", cx);
+    })
+    .unwrap();
+    assert_eq!(checked(&mut cx), Some(false));
+    assert_eq!(saver.config().thinking(&name("llama")), "off", "saved");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("effort-thinking-switch", cx);
+    })
+    .unwrap();
+    assert_eq!(checked(&mut cx), Some(true));
+    assert_eq!(saver.config().thinking(&name("llama")), "on", "saved again");
+
+    // An engine with no independent switch: the row says `locked` and why.
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = board_config();
+    cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
+    let (no_switch, _) = backend(&cfg, dir.path());
+    let (handle, _settings) = open_settings(&mut cx, no_switch, Show::section(Section::Effort));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let row = window.find("effort-thinking");
+        assert_eq!(row.label(), Some("Thinking"));
+        assert!(
+            window.try_find("effort-thinking-switch").is_none(),
+            "a locked row draws no switch"
+        );
+    })
+    .unwrap();
+}
+
 /// Every check of this window but its board, in one go (`cargo test -p lulu-app --test
 /// screenshots -- settings`).
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
@@ -643,6 +721,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     pressing_create_saves_the_field_being_typed(context());
     appearance_and_editor_are_saved(context());
     a_switch_row_has_no_word_and_names_itself(context());
+    thinking_is_a_switch_row(context());
     the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
