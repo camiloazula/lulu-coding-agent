@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,6 +21,7 @@ use gpui_kit::{
     Window,
 };
 
+use crate::icons::Chrome;
 use crate::theme::Tokens;
 
 /// What a page draws that the search can take you to.
@@ -381,6 +383,38 @@ pub fn button(
         })
         .aria_label(label.to_string())
         .child(label.to_string())
+        .on_click(on_click)
+        .into_any_element()
+}
+
+/// A 30 px square [`button`] that shows `icon` in `muted`; `label` is its
+/// tooltip and its accessibility label, so it carries no word of its own.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon: Chrome,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label = label.into();
+    let tip = label.clone();
+    let raised = t.raised;
+    h_flex()
+        .id(id)
+        .test_support()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(30.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .cursor_pointer()
+        .hover(move |button| button.bg(raised))
+        .aria_label(label)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(icon.painted(t.muted))
         .on_click(on_click)
         .into_any_element()
 }

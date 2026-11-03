@@ -1137,17 +1137,19 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   (`ok` when on) is the state, and its accessibility label is the row's name.
   A capability that cannot be turned off keeps `locked` in italic `hint`
   (`kit::locked_word`) where its switch would be. The Effort page's Effort row
-  is the same row with a single select (gpui-component's `Select`, 160 px) of
-  the levels where the switch would be. A **text field**
-  (`kit::field`: every box, and the Editor page's macOS row and Logs' folder
-  row, which hold a line and buttons) has its label in `muted` over the box
+  and the Logs page's Level row are the same row with a single select
+  (gpui-component's `Select`, 160 px) where the switch would be; the Level
+  row says under its name what the chosen level logs, and its drop-down of
+  the six names opens over the page, the chosen one checked. A **text field**
+  (`kit::field`: every box, and the Editor page's macOS row, which holds a
+  line and buttons) has its label in `muted` over the box
   and the note under it in its tone, all as wide as the page less 24 px, so
   nothing wraps in a label column of its own (there is none). A row of
   buttons is as it was. The Providers and MCP servers lists keep their
   300 px and the form beside them; only the form's rows follow this. A
-  choose-one list (`kit::choice`, the `●`/`○` rows: Theme, the Logs levels,
-  Defaults, Permissions, Profiles, a server's transport) is
-  not a switch row and is drawn as before, as is its `locked` row.
+  choose-one list (`kit::choice`, the `●`/`○` rows: Theme, Defaults,
+  Permissions, Profiles, a server's transport) is not a switch row and is
+  drawn as before, as is its `locked` row.
 - **Providers** is a 300 px list (name over its key words, `err` when the key
   is not used, `+ Add provider`, `saved to ~/.lulu/config.yaml · API keys in
   the OS keyring`) and the form of the chosen provider. A text field saves
@@ -1263,9 +1265,11 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   time it is asked while the person has not answered, which would be a prompt
   on every focus; they redraw the last answer, so a change made in System
   Settings shows after the next ask or launch. Logs and telemetry are the TUI's
-  Logs tab: the switch, the level, the telemetry fields, applied at once, and
-  the folder the daily files go to with `Show in Finder` (`Show in Explorer` on
-  Windows, `Show in file manager` on Linux).
+  Logs tab: the switch, the level (a select under the switch), the telemetry
+  fields, applied at once, and a Log files row naming the folder the daily
+  files go to, with a folder icon button (`kit::icon_button`, 30 px) whose
+  tooltip is `Show in Finder` (`Show in Explorer` on Windows, `Show in file
+  manager` on Linux).
 - **The sheet**: Settings is a sheet over the window, not a window of its
   own (below, §9.12): one at a time (opening it again shows the section asked
   for, and asking for Help replaces it, and whatever else is up closes first);
@@ -2101,7 +2105,7 @@ machines still have to show.
 | | macOS | Linux | Windows |
 |---|---|---|---|
 | A web address (`http`, `https` only) | `open <url>` | `xdg-open <url>` | `explorer.exe <url>` |
-| The logs folder (Settings › Logs; the button says `Show in Finder`, `Show in file manager`, `Show in Explorer`) | `open <folder>` | `xdg-open <folder>` | `explorer.exe <folder>` |
+| The logs folder (Settings › Logs; the folder button's tooltip says `Show in Finder`, `Show in file manager`, `Show in Explorer`) | `open <folder>` | `xdg-open <folder>` | `explorer.exe <folder>` |
 | A file, with no editor named in Settings | `open -t <file>` | nothing opens (the log says to name an editor) | `notepad.exe <file>` |
 | A file, with an editor named | `open -a <editor> <file>` | `<editor> <file>` | `<editor> <file>` |
 | The alert sound (`app.sound`) | `afplay Glass.aiff` | `canberra-gtk-play --id message-new-instant`, else `paplay` on the freedesktop theme's file | `powershell.exe` playing the `Asterisk` system sound |

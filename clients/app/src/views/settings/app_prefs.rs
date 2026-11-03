@@ -7,14 +7,26 @@
 
 use agent::config::ThemeChoice;
 use agent::settings_fields::logs;
-use gpui_kit::component::h_flex;
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::{h_flex, IndexPath};
+use gpui_kit::{
+    px, AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
+    Styled as _, Window,
+};
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
 use crate::authorization::{self, Authorization};
+use crate::icons::Chrome;
 use crate::platform::{run, Platform};
 use crate::theme::Tokens;
+
+/// The Level select's width; its menu is as wide.
+const LEVEL_WIDTH: f32 = 160.;
+
+/// The Level select's menu: the levels by name, least to most verbose; the
+/// chosen one's description is under the row's name.
+pub(super) type Levels = Vec<&'static str>;
 
 /// The themes the window offers, each with what it does.
 const THEMES: [(ThemeChoice, &str, &str); 3] = [
@@ -207,7 +219,7 @@ impl SettingsSheet {
                         "editor-macos",
                         "macOS",
                         h_flex()
-                            .gap(gpui_kit::px(10.))
+                            .gap(px(10.))
                             .items_center()
                             .child(kit::note("editor-macos-words", macos.words, macos.tone, t))
                             .children(macos.buttons.iter().copied().map(|button| {
@@ -278,6 +290,46 @@ impl SettingsSheet {
         )
     }
 
+    /// The Level select, made the first time the page is drawn and moved to
+    /// `chosen` after, so a level set elsewhere (`/logger`, the config file)
+    /// shows. Choosing a level saves it, applied at once.
+    fn log_level(
+        &mut self,
+        levels: &[logs::LevelOption],
+        chosen: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Levels>> {
+        if let Some((state, _)) = &self.log_level {
+            let state = state.clone();
+            if state.read(cx).selected_value() != Some(&chosen) {
+                state.update(cx, |state, cx| {
+                    state.set_selected_value(&chosen, window, cx);
+                });
+            }
+            return state;
+        }
+        let items: Levels = levels.iter().map(|level| level.name).collect();
+        let at = items.iter().position(|name| *name == chosen);
+        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            |settings, _, event: &SelectEvent<Levels>, _, cx| {
+                let SelectEvent::Confirm(Some(name)) = event else {
+                    return;
+                };
+                let name = *name;
+                settings.backend.saver.with_docs(|cfg, global, writer| {
+                    logs::set_level(name, cfg, global, writer);
+                });
+                settings.written(None, cx);
+            },
+        );
+        self.log_level = Some((state.clone(), subscription));
+        state
+    }
+
     pub(super) fn logs_page(
         &mut self,
         t: &Tokens,
@@ -286,6 +338,13 @@ impl SettingsSheet {
     ) -> AnyElement {
         let config = self.backend.saver.config();
         let telemetry = logs::telemetry_fields(&config);
+        let levels = logs::level_options(&config);
+        let chosen = levels
+            .iter()
+            .find(|level| level.chosen)
+            .copied()
+            .unwrap_or(levels[0]);
+        let level = self.log_level(&levels, chosen.name, window, cx);
         let endpoint = self.field(
             "a.endpoint",
             telemetry.endpoint.as_deref().unwrap_or_default(),
@@ -307,66 +366,57 @@ impl SettingsSheet {
         let mut body = vec![
             kit::note("logs-note", logs::NOTE, Tone::Muted, t),
             kit::rows(
-                vec![kit::row(
-                    "logs-logging",
-                    logs::LOGGING.label,
-                    kit::switch(
-                        "logs-logging-switch",
-                        config.logger.enabled(),
+                vec![
+                    kit::row(
+                        "logs-logging",
                         logs::LOGGING.label,
+                        kit::switch(
+                            "logs-logging-switch",
+                            config.logger.enabled(),
+                            logs::LOGGING.label,
+                            t,
+                            SettingsSheet::on_switch(cx, |settings, _, cx| {
+                                settings.backend.saver.with_docs(|cfg, global, writer| {
+                                    logs::toggle_logging(cfg, global, writer);
+                                });
+                                settings.written(None, cx);
+                            }),
+                        ),
+                        Some(&logs::logging_description(&self.backend.home)),
                         t,
-                        SettingsSheet::on_switch(cx, |settings, _, cx| {
-                            settings.backend.saver.with_docs(|cfg, global, writer| {
-                                logs::toggle_logging(cfg, global, writer);
-                            });
-                            settings.written(None, cx);
-                        }),
                     ),
-                    Some(&logs::logging_description(&self.backend.home)),
-                    t,
-                )],
-                t,
-            ),
-            kit::field(
-                "logs-folder",
-                "Log files",
-                h_flex()
-                    .gap(gpui_kit::px(10.))
-                    .items_center()
-                    .child(kit::note("logs-folder-path", shown, Tone::Text, t))
-                    .child(kit::button(
-                        "logs-reveal",
-                        &format!("Show in {}", Platform::current().file_manager()),
-                        Kind::Plain,
+                    kit::row(
+                        "log-level",
+                        logs::LEVEL_GROUP,
+                        Select::new(&level)
+                            .id("log-level-select")
+                            .accessibility_label(logs::LEVEL_GROUP)
+                            .w(px(LEVEL_WIDTH)),
+                        Some(chosen.description),
                         t,
-                        move |_, _, _| {
-                            run(
-                                "the logs folder",
-                                &[Platform::current().show_folder(&folder)],
-                            );
-                        },
-                    )),
-                None,
+                    ),
+                    kit::row(
+                        "logs-folder",
+                        "Log files",
+                        kit::icon_button(
+                            "logs-reveal",
+                            Chrome::Folder,
+                            format!("Show in {}", Platform::current().file_manager()),
+                            t,
+                            move |_, _, _| {
+                                run(
+                                    "the logs folder",
+                                    &[Platform::current().show_folder(&folder)],
+                                );
+                            },
+                        ),
+                        Some(&shown),
+                        t,
+                    ),
+                ],
                 t,
             ),
-            kit::heading(logs::LEVEL_GROUP, t).into_any_element(),
         ];
-        for (at, level) in logs::level_options(&config).into_iter().enumerate() {
-            let name = level.name;
-            body.push(kit::choice(
-                ("log-level", at),
-                name,
-                level.description,
-                level.chosen,
-                t,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.backend.saver.with_docs(|cfg, global, writer| {
-                        logs::set_level(name, cfg, global, writer);
-                    });
-                    settings.written(None, cx);
-                }),
-            ));
-        }
         body.push(kit::heading(logs::TELEMETRY_GROUP, t).into_any_element());
         body.push(kit::note(
             "telemetry-note",

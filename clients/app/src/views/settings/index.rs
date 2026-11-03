@@ -389,8 +389,8 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(Logs, "Files", "The daily log files and span export").listed(nothing),
         Setting::new(Logs, logs::LOGGING.label, logs::logging_description(home))
             .row("logs-logging"),
+        Setting::new(Logs, logs::LEVEL_GROUP, "").row("log-level"),
         Setting::new(Logs, "Log files", "").row("logs-folder"),
-        Setting::new(Logs, logs::LEVEL_GROUP, "").row(kit::heading_id(logs::LEVEL_GROUP)),
         Setting::new(Logs, logs::TELEMETRY_GROUP, logs::TELEMETRY_NOTE)
             .row(kit::heading_id(logs::TELEMETRY_GROUP)),
         Setting::new(Logs, logs::TELEMETRY_ENABLED.label, logs::TELEMETRY_NOTE)
