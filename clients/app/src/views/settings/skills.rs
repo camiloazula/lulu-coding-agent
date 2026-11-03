@@ -11,15 +11,20 @@
 //! skill**, a name, where it goes (lulu's global folder or the workspace's
 //! `.lulu/skills`) and **Create skill**, which writes it and opens its
 //! `SKILL.md` in the editor. Every change and its words are the skills
-//! capability's (`capability_skills::ops`, `capability_skills::sheet`), the
-//! terminal's too; a change is written to the user's config and the agent
-//! rebuilt from it, as every page's is.
+//! capability's (`capability_skills::ops::run`, `capability_skills::sheet`),
+//! the terminal's and the editor's too; a change is written to the user's
+//! config and the agent rebuilt from it, as every page's is.
+//!
+//! The skills are read once ([`Found`]) and kept until the page changes them,
+//! the session in front changes, or the page is opened again: discovery reads
+//! every `SKILL.md`, too much for each draw.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use agent::config::Profile;
-use capability_skills::ops;
-use capability_skills::sheet::{self, Change, Entry, FOLDERS_GROUP};
+use capability_skills::ops::{self, Place, Removal, Step};
+use capability_skills::sheet::{self, Change, Entry, FolderRow, FOLDERS_GROUP};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window,
@@ -66,19 +71,53 @@ pub struct SkillsAt {
     pub folders: Vec<PathBuf>,
 }
 
-/// The skills `at` finds under `config`, project ones first.
-#[must_use]
-pub fn entries(config: &agent::Config, at: &SkillsAt) -> Vec<Entry> {
-    sheet::entries(config, at.profile, &at.folders)
+/// What the page lists, read at once: the skills `at` finds under a config,
+/// project ones first, and the folders it reads them from.
+#[derive(Debug, Clone, Default)]
+pub struct Found {
+    pub at: SkillsAt,
+    pub skills: Vec<Entry>,
+    pub folders: Vec<FolderRow>,
+}
+
+impl Found {
+    /// Read the skills and folders `at` finds under `config`.
+    #[must_use]
+    pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
+        let skills = sheet::entries(config, at.profile, &at.folders);
+        let folders = sheet::folder_rows(at.profile, &at.folders, &skills);
+        Self {
+            at,
+            skills,
+            folders,
+        }
+    }
 }
 
 /// The page's own state.
 #[derive(Debug, Default)]
 pub struct State {
-    /// The skill whose removal is being asked on its row.
-    removing: Option<String>,
+    /// The removal being asked on its skill's row: the skill by its folder.
+    removing: Option<Removal>,
     /// A new skill goes in the workspace's folder, not lulu's global one.
     project: bool,
+    /// What the page lists, as last read.
+    found: Rc<Found>,
+    /// What the page lists was read since anything changed it; until then
+    /// the next draw reads it again.
+    fresh: bool,
+}
+
+impl State {
+    /// Read the skills again before the next draw.
+    pub(super) fn forget(&mut self) {
+        self.fresh = false;
+    }
+
+    /// What the page lists, as last read: what the sheet's search finds.
+    pub(super) fn found(&self) -> &Found {
+        &self.found
+    }
 }
 
 impl SettingsSheet {
@@ -98,78 +137,140 @@ impl SettingsSheet {
             )
     }
 
-    /// Write `changes` and rebuild the agent, saying `words` once it has.
-    fn skills_change(&mut self, changes: Vec<Change>, words: String, cx: &mut Context<Self>) {
-        if self.refuse_while_busy(cx) {
-            return;
+    /// What the page lists: read again when it went stale or the session in
+    /// front reads skills elsewhere, else as last read.
+    pub(super) fn skills_found(&mut self, cx: &gpui_kit::App) -> Rc<Found> {
+        let at = self.skills_at(cx);
+        if !self.skills.fresh || self.skills.found.at != at {
+            self.skills.found = Rc::new(Found::read(&self.backend.saver.config(), at));
+            self.skills.fresh = true;
         }
+        Rc::clone(&self.skills.found)
+    }
+
+    /// Write `changes` and rebuild the agent, saying `words` once it has.
+    fn skills_change(&mut self, changes: &[Change], words: String, cx: &mut Context<Self>) {
         self.backend.saver.with_docs(|cfg, global, writer| {
             agent::config_writer::apply_config_change(cfg, global, writer, |doc| {
-                for change in &changes {
+                for change in changes {
                     change.apply(doc);
                 }
             });
         });
+        self.skills.forget();
         self.status = None;
         self.saved(Some(words), Vec::new(), cx);
     }
 
-    /// An operation's outcome: its changes written, or its refusal said.
-    fn skills_outcome(
-        &mut self,
-        outcome: Result<(Vec<Change>, String), String>,
-        cx: &mut Context<Self>,
-    ) {
-        match outcome {
-            Ok((changes, words)) => self.skills_change(changes, words, cx),
-            Err(words) => self.say(Tone::Err, words, cx),
+    /// Run `/skills <form>` here (the composer, the palette and the page's own
+    /// buttons hand it over), through the skills capability's one flow.
+    /// Nothing is written while a key is being saved: the check comes before
+    /// a skill is written or removed, not after.
+    pub fn skills_command(&mut self, command: ops::Command, cx: &mut Context<Self>) {
+        if matches!(command, ops::Command::Open(_)) || self.refuse_while_busy(cx) {
+            return;
+        }
+        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
+        let step = ops::run(
+            command,
+            &Place {
+                config: &config,
+                profile: at.profile,
+                workspace_dirs: &at.folders,
+            },
+        );
+        self.skills_follow(step, cx);
+    }
+
+    /// The removal asked on a row was answered Remove.
+    fn confirm_removal(&mut self, cx: &mut Context<Self>) {
+        let Some(removal) = self.skills.removing.take() else {
+            return;
+        };
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
+        let step = removal.confirm(&Place {
+            config: &config,
+            profile: at.profile,
+            workspace_dirs: &at.folders,
+        });
+        self.skills_follow(step, cx);
+    }
+
+    /// Do what the skills capability says comes next: write and reload (and
+    /// open a skill just written), ask on the skill's row (brought into
+    /// view), or say why nothing was done.
+    fn skills_follow(&mut self, step: Step, cx: &mut Context<Self>) {
+        match step {
+            Step::Open(_) => {}
+            Step::Save(saved) => {
+                if let Some(skill_md) = &saved.created {
+                    self.open_in_editor(skill_md, cx);
+                    self.clear_name_of(skill_md, cx);
+                }
+                self.skills_change(&saved.changes, saved.words, cx);
+            }
+            Step::Ask(removal) => {
+                let found = self.skills_found(cx);
+                if let Some(row) = found
+                    .skills
+                    .iter()
+                    .position(|entry| entry.skill.dir == removal.dir)
+                {
+                    self.aim = Some(kit::Aim::new((SKILL_ID, row).into()));
+                }
+                self.skills.removing = Some(removal);
+                cx.notify();
+            }
+            Step::Refuse(words) => self.say(Tone::Err, words, cx),
         }
     }
 
-    /// Run `/skills <form>` here (the composer and the palette hand it over):
-    /// a removal asks on the skill's row, the rest act at once.
-    pub fn skills_command(&mut self, command: ops::Command, cx: &mut Context<Self>) {
-        let found = entries(&self.backend.saver.config(), &self.skills_at(cx));
-        let outcome = match command {
-            ops::Command::Open(_) => return,
-            ops::Command::Usage => Err(ops::USAGE.to_string()),
-            ops::Command::Remove(name) => match sheet::find(&found, &name) {
-                Some(entry) if entry.removable() => {
-                    self.skills.removing = Some(name);
-                    cx.notify();
-                    return;
-                }
-                _ => ops::remove(&name, &found).map(|removed| (removed.changes, String::new())),
-            },
-            ops::Command::New { name, project } => {
-                self.create_skill(&name, project, cx);
-                return;
-            }
-            ops::Command::Trust { name, trust } => {
-                ops::trust(&name, trust, &found).map(|(change, words)| (vec![change], words))
-            }
-            ops::Command::Switch { name, on } => {
-                ops::switch(&name, on, &found).map(|(change, words)| (vec![change], words))
-            }
+    /// A skill was written from the Name field: empty it. A name typed for
+    /// another skill (`/skills new` from the composer) is kept.
+    fn clear_name_of(&mut self, skill_md: &std::path::Path, cx: &mut Context<Self>) {
+        let Some(field) = self.fields.get_mut(NAME_KEY) else {
+            return;
         };
-        self.skills_outcome(outcome, cx);
+        let typed = field.state.read(cx).value().trim().to_string();
+        let written = skill_md.parent().and_then(std::path::Path::file_name);
+        if !typed.is_empty() && written.is_some_and(|name| name == typed.as_str()) {
+            field.shown = String::new();
+            self.force.insert(NAME_KEY.to_string());
+        }
     }
 
-    /// Write a new skill and open its `SKILL.md` in the editor.
-    fn create_skill(&mut self, name: &str, project: bool, cx: &mut Context<Self>) {
-        let at = self.skills_at(cx);
-        let found = entries(&self.backend.saver.config(), &at);
-        match ops::create(name.trim(), project, &at.folders, &found) {
-            Ok(created) => {
-                open_in_editor(&created.skill_md, cx);
-                self.force.insert(NAME_KEY.to_string());
-                if let Some(field) = self.fields.get_mut(NAME_KEY) {
-                    field.shown = String::new();
-                }
-                let words = created.words();
-                self.skills_change(created.pin.into_iter().collect(), words, cx);
-            }
-            Err(words) => self.say(Tone::Err, words, cx),
+    /// Create the skill the Name field names, where the choice says: the
+    /// Create button, and `enter` in the field.
+    pub(super) fn create_named(&mut self, cx: &mut Context<Self>) {
+        let name = self
+            .fields
+            .get(NAME_KEY)
+            .map(|field| field.state.read(cx).value().trim().to_string())
+            .unwrap_or_default();
+        let project = self.skills.project;
+        self.skills_command(ops::Command::New { name, project }, cx);
+    }
+
+    /// Open `skill_md` in the editor Settings names, else the platform's
+    /// text editor, as a transcript's link does; say so when nothing opens
+    /// it.
+    fn open_in_editor(&mut self, skill_md: &std::path::Path, cx: &mut Context<Self>) {
+        let editor = crate::settings::Editor::current(cx);
+        let opened = Platform::current()
+            .edit_file(skill_md, editor.as_deref())
+            .is_some_and(|launch| run("a skill", &[launch]));
+        if !opened {
+            self.say(
+                Tone::Err,
+                format!(
+                    "No editor opened {}; name one in Settings › Editor.",
+                    skill_md.display()
+                ),
+                cx,
+            );
         }
     }
 
@@ -179,8 +280,7 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let at = self.skills_at(cx);
-        let found = entries(&self.backend.saver.config(), &at);
+        let found = self.skills_found(cx);
         let mut body = vec![kit::note(
             "skills-note",
             "Changes apply from the next turn.",
@@ -204,6 +304,7 @@ impl SettingsSheet {
         {
             body.push(kit::heading(heading, t).into_any_element());
             let listed: Vec<AnyElement> = found
+                .skills
                 .iter()
                 .enumerate()
                 .filter(|(_, entry)| entry.skill.root == root)
@@ -217,8 +318,9 @@ impl SettingsSheet {
         }
 
         body.push(kit::heading(FOLDERS, t).into_any_element());
-        let folders: Vec<AnyElement> = sheet::folder_rows(at.profile, &at.folders, &found)
-            .into_iter()
+        let folders: Vec<AnyElement> = found
+            .folders
+            .iter()
             .enumerate()
             .map(|(row, folder)| {
                 let tone = if folder.exists {
@@ -245,7 +347,9 @@ impl SettingsSheet {
                 Kind::Plain,
                 t,
                 cx.listener(|settings, _, _, cx| {
-                    settings.skills_change(Vec::new(), sheet::REFRESHED.to_string(), cx);
+                    if !settings.refuse_while_busy(cx) {
+                        settings.skills_change(&[], sheet::REFRESHED.to_string(), cx);
+                    }
                 }),
             ),
             Some(sheet::RELOAD_DESCRIPTION),
@@ -283,15 +387,7 @@ impl SettingsSheet {
                     "Create skill",
                     Kind::Primary,
                     t,
-                    cx.listener(move |settings, _, _, cx| {
-                        let name = settings
-                            .fields
-                            .get(NAME_KEY)
-                            .map(|field| field.state.read(cx).value().to_string())
-                            .unwrap_or_default();
-                        let project = settings.skills.project;
-                        settings.create_skill(&name, project, cx);
-                    }),
+                    cx.listener(|settings, _, _, cx| settings.create_named(cx)),
                 ))
                 .into_any_element(),
         );
@@ -347,7 +443,6 @@ impl SettingsSheet {
         if entry.can_trust() {
             let trust = !entry.pinned();
             let label = if trust { "Trust" } else { "Untrust" };
-            let name = name.clone();
             actions = actions.child(kit::button(
                 ("skill-trust", at),
                 label,
@@ -370,7 +465,7 @@ impl SettingsSheet {
             "Open in editor",
             Kind::Plain,
             t,
-            move |_, _, cx| open_in_editor(&skill_md, cx),
+            cx.listener(move |settings, _, _, cx| settings.open_in_editor(&skill_md, cx)),
         ));
         let folder = entry.skill.dir.clone();
         actions = actions.child(kit::button(
@@ -378,34 +473,45 @@ impl SettingsSheet {
             "Reveal",
             Kind::Plain,
             t,
-            move |_, _, _| {
-                run(
+            cx.listener(move |settings, _, _, cx| {
+                let shown = run(
                     "the skill's folder",
                     &[Platform::current().show_folder(&folder)],
                 );
-            },
+                if !shown {
+                    settings.say(
+                        Tone::Err,
+                        format!("Could not show {}.", folder.display()),
+                        cx,
+                    );
+                }
+            }),
         ));
-        if entry.removable() {
-            let name = name.clone();
+        if let Ok(removal) = Removal::of(entry) {
             actions = actions.child(kit::button(
                 ("skill-remove", at),
                 "Remove…",
                 Kind::Danger,
                 t,
                 cx.listener(move |settings, _, _, cx| {
-                    settings.skills.removing = Some(name.clone());
+                    settings.skills.removing = Some(removal.clone());
                     cx.notify();
                 }),
             ));
         }
-        let asking = (self.skills.removing.as_deref() == Some(name.as_str())).then(|| {
-            let (remove, keep) = (name.clone(), name.clone());
+        let asked = self
+            .skills
+            .removing
+            .as_ref()
+            .filter(|removal| removal.dir == entry.skill.dir);
+        let asking = asked.map(|removal| {
+            let keep = removal.dir.clone();
             h_flex()
                 .gap(px(8.))
                 .items_center()
                 .child(kit::note(
                     ("skill-asking", at),
-                    ops::remove_question(&name),
+                    removal.question.clone(),
                     Tone::Err,
                     t,
                 ))
@@ -414,16 +520,7 @@ impl SettingsSheet {
                     "Remove",
                     Kind::Danger,
                     t,
-                    cx.listener(move |settings, _, _, cx| {
-                        settings.skills.removing = None;
-                        let at = settings.skills_at(cx);
-                        let found = entries(&settings.backend.saver.config(), &at);
-                        let outcome = ops::remove(&remove, &found).map(|removed| {
-                            let words = removed.words();
-                            (removed.changes, words)
-                        });
-                        settings.skills_outcome(outcome, cx);
-                    }),
+                    cx.listener(|settings, _, _, cx| settings.confirm_removal(cx)),
                 ))
                 .child(kit::button(
                     ("skill-remove-keep", at),
@@ -431,7 +528,12 @@ impl SettingsSheet {
                     Kind::Plain,
                     t,
                     cx.listener(move |settings, _, _, cx| {
-                        if settings.skills.removing.as_deref() == Some(keep.as_str()) {
+                        if settings
+                            .skills
+                            .removing
+                            .as_ref()
+                            .is_some_and(|removal| removal.dir == keep)
+                        {
                             settings.skills.removing = None;
                             cx.notify();
                         }
@@ -444,14 +546,5 @@ impl SettingsSheet {
             .child(actions)
             .children(asking)
             .into_any_element()
-    }
-}
-
-/// Open `skill_md` in the editor Settings names, else the platform's text
-/// editor, as a transcript's link does.
-fn open_in_editor(skill_md: &std::path::Path, cx: &gpui_kit::App) {
-    let editor = crate::settings::Editor::current(cx);
-    if let Some(launch) = Platform::current().edit_file(skill_md, editor.as_deref()) {
-        run("a skill", &[launch]);
     }
 }

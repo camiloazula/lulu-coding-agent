@@ -318,9 +318,6 @@ pub struct SettingsSheet {
     models: model_pages::State,
     integrations: integrations::State,
     skills: skills::State,
-    /// Where the session in front reads skills, as of the last draw: what the
-    /// search lists the Skills page's rows from.
-    skills_where: skills::SkillsAt,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -345,7 +342,6 @@ impl SettingsSheet {
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             skills: skills::State::default(),
-            skills_where: skills::SkillsAt::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -439,6 +435,7 @@ impl SettingsSheet {
         now.section = section;
         cx.set_global(now);
         match section {
+            Section::Skills => self.skills.forget(),
             Section::Providers => self.enter_providers(cx),
             Section::Defaults => self.enter_defaults(cx),
             Section::Mcp => self.enter_mcp(cx),
@@ -515,6 +512,11 @@ impl SettingsSheet {
             &state,
             window,
             move |this, state, event: &InputEvent, window, cx| {
+                // `enter` in the Skills page's Name field creates the skill.
+                if key == skills::NAME_KEY && matches!(event, InputEvent::PressEnter { .. }) {
+                    this.create_named(cx);
+                    return;
+                }
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     let text = state.read(cx).value().to_string();
                     this.leave_field(&key, text, window, cx);
@@ -798,7 +800,9 @@ impl Render for SettingsSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         self.drawn.clear();
-        self.skills_where = self.skills_at(cx);
+        // What Settings › Skills lists and the search finds, read again only
+        // when it went stale or the session in front changed.
+        let _ = self.skills_found(cx);
         let aim = self.aim.clone();
         // Where the element was is only what this frame says: a page that
         // does not draw it leaves it unplaced.

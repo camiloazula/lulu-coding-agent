@@ -594,7 +594,7 @@ mod tests {
             &agent::Config::default(),
             &agent::Config::default(),
             None,
-            &crate::views::settings::skills::SkillsAt::default(),
+            &crate::views::settings::skills::Found::default(),
             "~/.lulu",
         )
     }
@@ -924,7 +924,7 @@ mod tests {
                 &config,
                 &config,
                 None,
-                &crate::views::settings::skills::SkillsAt::default(),
+                &crate::views::settings::skills::Found::default(),
                 "~/.lulu",
             ),
             &[],
@@ -956,7 +956,7 @@ mod tests {
                 &config,
                 &config,
                 None,
-                &crate::views::settings::skills::SkillsAt::default(),
+                &crate::views::settings::skills::Found::default(),
                 "~/.lulu",
             ),
             &[],

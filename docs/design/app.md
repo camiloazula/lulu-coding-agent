@@ -1042,8 +1042,8 @@ How they are built, where it differs from the first design, and why:
 
   A sheet's `filterable` is set by the builder that makes it
   (`popovers.rs`, as `Filter::Open` or `Filter::None`, an argument of
-  `Sheet::new` so a new builder cannot compile without choosing; Model and
-  Skills are open), never derived from how many rows it has, and the filter row
+  `Sheet::new` so a new builder cannot compile without choosing; Model is
+  open), never derived from how many rows it has, and the filter row
   is drawn only for an open one.
   On a sheet without a filter, letters never filter: a letter moves the focus
   to the next row that can be chosen whose label starts with it (any case,
@@ -1052,7 +1052,7 @@ How they are built, where it differs from the first design, and why:
   that share it. `space` does nothing there (no such sheet has a switch);
   `↑↓`, `enter`, `⌘S` where it saves, and `esc` are as everywhere. The terminal keeps its letter filter on
   every sheet (tui.md §9.12). Help's Popovers rows say it: letters filter on
-  Model and Skills and jump elsewhere.
+  Model and jump elsewhere.
 - **Commands**: `/model`, `/mode`, `/effort`, `/thinking` and `/profile` open
   their popover (their arguments are not read yet); `/context` and `/compact`
   are the inspector's, `/aside`, `/retry` and `!cmd` the cards', the setting
@@ -1172,12 +1172,17 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   profile reads, lulu's first, with how many skills it holds (`missing` when
   it is not there), and Reload. Under **Add a skill**, a Name, where it goes
   (Global: lulu's own folder in the Lulu home; Project: the workspace's
-  `.lulu/skills`, trusted to what lulu writes) and **Create skill**, which
-  writes it and opens its `SKILL.md` in the editor (`app.editor`). The words
-  and every change are `capability_skills::sheet` and `capability_skills::ops`,
-  the terminal's too; a change is written and the agent rebuilt, as every
-  page's is. The search finds each skill and folder by name
-  (`index::skill_rows`, from the session in front).
+  `.lulu/skills`, trusted to what lulu writes) and **Create skill** (or
+  `enter` in the Name field), which writes it and opens its `SKILL.md` in the
+  editor (`app.editor`; when nothing opens it, the status line says so). The
+  words and every change are `capability_skills::sheet` and
+  `capability_skills::ops::run`, the terminal's and the editor's too; a change
+  is written and the agent rebuilt, as every page's is, and nothing is written
+  or removed while a key is being saved. `/skills remove <name>` asks on the
+  skill's row and brings it into view. The skills are read once (`Found`) and
+  kept until the page changes them, the session in front changes, or the
+  section is opened again, not at each draw. The search finds each skill and
+  folder by name (`index::skill_rows`, from what the page last read).
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
@@ -2488,7 +2493,8 @@ How the transcript differs from the first design, and what it adds:
   for a file's row.
 - **Only open-ended overlays have a filter (#530).** Since #523 every popover
   drew a filter row; now `popover::Sheet` has a `filterable` the builder sets
-  (Model and Skills), and `views::popover` draws the row only for those. On
+  (Model; Skills was one until it moved to Settings), and `views::popover`
+  draws the row only for those. On
   the others a letter jumps to the next choosable row whose label starts with
   it (`Sheet::type_char`), and `space` does nothing. Help's
   Popovers rows gained `letters`; a popover's own keys row leaves it out. The

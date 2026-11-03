@@ -2435,10 +2435,13 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         Some(&registry),
         // What the page reads with no session in front: lulu's global folder
         // and the configured profile's.
-        &settings::skills::SkillsAt {
-            profile: saver.config().profile(),
-            folders: Vec::new(),
-        },
+        &settings::skills::Found::read(
+            &saver.config(),
+            settings::skills::SkillsAt {
+                profile: saver.config().profile(),
+                folders: Vec::new(),
+            },
+        ),
         "~/.lulu",
     );
     let providers: Vec<String> = saver

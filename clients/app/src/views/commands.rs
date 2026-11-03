@@ -119,7 +119,7 @@ impl Workspace {
             config,
             &global,
             registry.as_deref(),
-            &self.skills_at(),
+            &settings::skills::Found::read(config, self.skills_at()),
             &crate::settings::home_label(),
         );
         let now = self.clock.now_utc();
