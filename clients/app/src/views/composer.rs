@@ -720,7 +720,7 @@ impl Workspace {
     /// `⇧⇥`: the next permission mode, shown in the tray at once.
     pub fn cycle_mode(&mut self, cx: &mut Context<Self>) {
         let next = self.facts.mode().next();
-        self.set_mode(next, false, cx);
+        self.set_mode(next, cx);
     }
 
     // -- popovers -------------------------------------------------------
@@ -882,7 +882,7 @@ impl Workspace {
             return;
         };
         open.sheet.focus_on(id);
-        let answer = open.sheet.enter(false);
+        let answer = open.sheet.enter();
         self.answer_popover(answer, window, cx);
     }
 
@@ -912,26 +912,26 @@ impl Workspace {
                     cx,
                 );
             }
-            Answer::Choose { id, save } => {
+            Answer::Choose { id } => {
                 self.close_popover(window, cx);
                 match which {
                     Which::Mode => {
                         if let Some(mode) = Mode::parse(&id) {
-                            self.set_mode(mode, save, cx);
+                            self.set_mode(mode, cx);
                         }
                     }
                     Which::Profile => {
                         if let Some(profile) = Profile::parse(&id) {
-                            self.set_profile(profile, save, cx);
+                            self.set_profile(profile, cx);
                         }
                     }
                     Which::Effort => match id.strip_prefix(agent::choices::THINKING_ID) {
-                        Some(state) => self.set_thinking(state.to_string(), save, cx),
-                        None => self.set_effort(id, save, cx),
+                        Some(state) => self.set_thinking(state.to_string(), cx),
+                        None => self.set_effort(id, cx),
                     },
                     Which::Model => {
                         if let Some(model) = popovers::model_of(&id) {
-                            self.set_model(model, save, cx);
+                            self.set_model(model, cx);
                         }
                     }
                     Which::Clear => {
@@ -948,68 +948,38 @@ impl Workspace {
 
     // -- what a choice does ---------------------------------------------
 
-    /// The permission mode of this session, and with `save` the default.
-    pub fn set_mode(&mut self, mode: Mode, save: bool, cx: &mut Context<Self>) {
+    /// The permission mode: this session takes it at once, and it is saved as
+    /// the default, so a new session starts in it. A choice that works says
+    /// nothing: the tray's fact moving is the answer.
+    pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.change_setting(capability_permission::MODE_SETTING, mode.as_str(), cx);
-        if save {
-            self.save_default(move |cfg| cfg.set_permission_mode(mode.as_str()), cx);
-            self.say(
-                agent::present::saved_as_default(
-                    agent::present::Setting::Mode,
-                    mode.as_str(),
-                    None,
-                ),
-                cx,
-            );
-        }
+        self.save_default(move |cfg| cfg.set_permission_mode(mode.as_str()), cx);
     }
 
-    /// The profile of this session, and with `save` the default.
-    pub fn set_profile(&mut self, profile: Profile, save: bool, cx: &mut Context<Self>) {
+    /// The profile: this session takes it, and it is saved as the default.
+    pub fn set_profile(&mut self, profile: Profile, cx: &mut Context<Self>) {
         self.change_setting(agent::PROFILE_SETTING, profile.as_str(), cx);
-        if save {
-            self.save_default(move |cfg| cfg.set_profile(profile), cx);
-            self.say(agent::commands::plan::profile_message(profile, true), cx);
-        }
+        self.save_default(move |cfg| cfg.set_profile(profile), cx);
     }
 
-    /// The effort of this session for the model's provider, and with `save`
-    /// the default.
-    fn set_effort(&mut self, level: String, save: bool, cx: &mut Context<Self>) {
+    /// The effort for the model's provider: this session takes it, and it is
+    /// saved as that provider's default.
+    fn set_effort(&mut self, level: String, cx: &mut Context<Self>) {
         let Some(provider) = self.facts.model_ref().map(|model| model.provider.clone()) else {
             return;
         };
         self.change_setting(agent::EFFORT_SETTING, &level, cx);
-        let thinking_off = self.facts.thinking().as_deref() == Some("off");
-        if save {
-            let (saved_for, saved) = (provider.clone(), level.clone());
-            self.save_default(move |cfg| cfg.set_effort(&saved_for, &saved), cx);
-            self.say(
-                agent::commands::plan::effort_message(
-                    &level,
-                    provider.as_str(),
-                    true,
-                    thinking_off,
-                ),
-                cx,
-            );
-        }
+        self.save_default(move |cfg| cfg.set_effort(&provider, &level), cx);
     }
 
-    /// Thinking `on` or `off` for this session, and with `save` the default.
-    fn set_thinking(&mut self, state: String, save: bool, cx: &mut Context<Self>) {
+    /// Thinking `on` or `off` for the model's provider: this session takes
+    /// it, and it is saved as that provider's default.
+    fn set_thinking(&mut self, state: String, cx: &mut Context<Self>) {
         let Some(provider) = self.facts.model_ref().map(|model| model.provider.clone()) else {
             return;
         };
         self.change_setting(agent::THINKING_SETTING, &state, cx);
-        if save {
-            let (saved_for, saved) = (provider.clone(), state.clone());
-            self.save_default(move |cfg| cfg.set_thinking(&saved_for, &saved), cx);
-            self.say(
-                agent::commands::plan::thinking_message(&state, provider.as_str(), true),
-                cx,
-            );
-        }
+        self.save_default(move |cfg| cfg.set_thinking(&provider, &state), cx);
     }
 
     /// Change the session's live setting `name` to `value`: the tray shows it
@@ -1072,7 +1042,9 @@ impl Workspace {
     }
 
     /// Make a change the default: the user's config file is written (off this
-    /// thread) and the agent is handed the new config for later sessions.
+    /// thread) and every running agent is handed the new config, each its own
+    /// folder's (`Saver::config_in`), so a new session in any of them starts
+    /// with it. A session that chose its own value keeps it.
     fn save_default(
         &mut self,
         change: impl Fn(&mut agent::Config) + 'static,
@@ -1082,8 +1054,21 @@ impl Workspace {
             self.facts.change_config(|cfg| change(cfg));
             return;
         };
-        let config = link.saver.change(change);
+        let started_in = link.saver.change(change);
+        let config = link
+            .saver
+            .agent(&link.op_tx)
+            .map_or(started_in, |own| link.saver.config_in(&own.folder));
         self.facts.set_config(config.clone());
+        let others: Vec<_> = link
+            .saver
+            .other_agents(&link.op_tx)
+            .into_iter()
+            .map(|other| {
+                let cfg = link.saver.config_in(&other.folder);
+                (other, cfg)
+            })
+            .collect();
         let op_tx = link.op_tx.clone();
         let session_id = self.current.clone().unwrap_or_default();
         let saver = link.saver.clone();
@@ -1094,6 +1079,15 @@ impl Workspace {
                     session_id,
                 })
                 .await;
+            for (other, cfg) in others {
+                let _ = other
+                    .op_tx
+                    .send(AgentOp::RefreshConfig {
+                        cfg,
+                        session_id: other.session,
+                    })
+                    .await;
+            }
             tokio::task::spawn_blocking(move || saver.flush())
                 .await
                 .map_err(|failed| failed.to_string())?
@@ -1112,17 +1106,14 @@ impl Workspace {
         .detach();
     }
 
-    /// Swap the agent to `model` (the next request is made against it); with
-    /// `save`, also make it the default. The tray follows when the agent
-    /// confirms.
-    pub fn set_model(&mut self, model: agent::ModelRef, save: bool, cx: &mut Context<Self>) {
+    /// Swap the agent to `model` (the next request is made against it) and
+    /// make it the default, so a new session starts on it. The tray follows
+    /// when the agent confirms.
+    pub fn set_model(&mut self, model: agent::ModelRef, cx: &mut Context<Self>) {
         let Some(link) = self.link.clone() else {
             self.facts.set_model(model.clone());
-            if save {
-                self.facts
-                    .change_config(|cfg| cfg.model = Some(model.clone()));
-                self.say(format!("Saved as default: model {}", model.id), cx);
-            }
+            self.facts
+                .change_config(|cfg| cfg.model = Some(model.clone()));
             cx.notify();
             return;
         };
@@ -1153,11 +1144,7 @@ impl Workspace {
                 Ok(Ok(resolved)) => {
                     let adopted = resolved.unwrap_or(model);
                     ws.facts.set_model(adopted.clone());
-                    if save {
-                        let chosen = adopted.clone();
-                        ws.save_default(move |cfg| cfg.model = Some(chosen.clone()), cx);
-                        ws.say(format!("Saved as default: model {}", adopted.id), cx);
-                    }
+                    ws.save_default(move |cfg| cfg.model = Some(adopted.clone()), cx);
                     cx.notify();
                 }
                 Ok(Err(why)) => ws.say(format!("Model change: {why}"), cx),

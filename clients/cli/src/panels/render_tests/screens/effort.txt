@@ -6,7 +6,7 @@
 │ ❯                                                                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Settings   applies to this session                                                            ctrl+s save as default │
+│ Settings   saved to ~/.lulu/config.yaml                                                                    esc close │
 │                                                                                                                      │
 │ Model   Providers   Permissions   Effort   Profile   Capabilities   Integrations   Logs                              │
 │                                                                                                                      │
@@ -28,7 +28,7 @@
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter use  ·  esc close                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● default  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents                            ▰▰▰▰▰▰▰▰▰▰  47%
+  ● manual  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents                             ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

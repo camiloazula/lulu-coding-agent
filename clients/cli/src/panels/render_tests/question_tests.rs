@@ -73,7 +73,7 @@ fn an_approval_is_a_card_with_its_preview_and_three_choices() {
         let mut expected = card(
             width,
             &[
-                ("⊘ Run a command?", "default mode asks before commands"),
+                ("⊘ Run a command?", "manual mode asks before commands"),
                 ("  $ cargo test --workspace", ""),
                 ("  in /work/lulu-coding-agent", ""),
                 (" › Allow once", "y "),
@@ -93,7 +93,7 @@ fn an_approval_is_a_card_with_its_preview_and_three_choices() {
             "❯ Answer the question above to continue",
             "{width}: the disabled input follows"
         );
-        assert!(text.last().unwrap().starts_with("  ● default"), "{width}");
+        assert!(text.last().unwrap().starts_with("  ● manual"), "{width}");
     }
 }
 
@@ -115,7 +115,7 @@ fn the_approval_card_draws_from_its_tokens() {
             let title = style_of(&buffer, "Run a command?");
             assert_eq!(title.fg, Some(theme.warn));
             assert!(title.add_modifier.contains(Modifier::BOLD));
-            assert_eq!(style_of(&buffer, "default mode").fg, Some(theme.hint));
+            assert_eq!(style_of(&buffer, "manual mode").fg, Some(theme.hint));
             assert_eq!(style_of(&buffer, "$ cargo").fg, Some(theme.muted));
             let command = style_of(&buffer, "cargo test --workspace");
             assert_eq!(command.fg, Some(theme.text));
@@ -286,10 +286,7 @@ fn an_edit_previews_its_diff_and_a_new_file_its_first_rows() {
     let text = draw_live_area(&mut asking(edit), 120);
     let joined = text.join("\n");
     assert!(joined.contains("⊘ Edit a file?"), "{joined}");
-    assert!(
-        joined.contains("default mode asks before edits"),
-        "{joined}"
-    );
+    assert!(joined.contains("manual mode asks before edits"), "{joined}");
     let path_row = text.iter().find(|row| row.contains("lib.rs")).unwrap();
     assert!(
         path_row.trim_end_matches(" │").ends_with("+3 −3"),
@@ -369,6 +366,6 @@ fn a_confirmation_is_a_card_with_its_keys_inside() {
                 .any(|row| row.contains("Answer the question above")),
             "{text:#?}"
         );
-        assert!(last_row(&buffer).starts_with("  ● default"));
+        assert!(last_row(&buffer).starts_with("  ● manual"));
     });
 }

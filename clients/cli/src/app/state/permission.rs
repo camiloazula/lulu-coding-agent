@@ -3,8 +3,8 @@
 //! The mode is a live setting of the session, held by the agent. The TUI
 //! asks for a change with `AgentOp::SetSessionSetting` and shows what the
 //! agent confirms (`SessionSettingChanged`); a session that chose nothing
-//! runs at the configured default. A change never writes the config: saving
-//! a new default is the explicit `--save` (or `ctrl+s` in the sheet).
+//! runs at the configured default. A change is also saved as the default
+//! ([`App::save_permission_mode`]), so a new session starts in it.
 
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt, MODE_SETTING};
@@ -48,12 +48,45 @@ impl App {
     }
 
     /// Make `mode` the configured default: write it to the global config and
-    /// hand the agent the new config, so later sessions start in it.
-    pub(crate) async fn save_permission_mode(&mut self, op_tx: &mpsc::Sender<AgentOp>, mode: Mode) {
+    /// hand the agent the new config, so later sessions start in it. Saving
+    /// rebuilds the agent, so it waits for a rebuild already in flight: then
+    /// nothing is saved and the error names what it waits for. The session's
+    /// own switch never waits (`request_permission_mode`): taking a runaway
+    /// turn out of `bypass` must not queue behind anything.
+    pub(crate) async fn save_permission_mode(
+        &mut self,
+        op_tx: &mpsc::Sender<AgentOp>,
+        mode: Mode,
+    ) -> Result<(), &'static str> {
+        if let Some(waiting) = self.config_change_blocker() {
+            return Err(waiting);
+        }
         self.persist_config("permission mode", |cfg| {
             cfg.set_permission_mode(mode.as_str());
         });
         self.refresh_agent_config(op_tx).await;
+        Ok(())
+    }
+
+    /// `shift+tab`: the next mode in the cycle, for this session at once and
+    /// saved as the default, so a new session starts in it. No transcript
+    /// row per press: the status bar shows the mode once the agent confirms
+    /// it. The notice comes back only when the save has to wait for a rebuild
+    /// in flight.
+    pub(crate) async fn cycle_permission_mode(
+        &mut self,
+        op_tx: &mpsc::Sender<AgentOp>,
+    ) -> Option<String> {
+        let next = self.permission_mode().next();
+        if !self.request_permission_mode(op_tx, next).await {
+            return None;
+        }
+        let waiting = self.save_permission_mode(op_tx, next).await.err()?;
+        Some(agent::present::for_this_session_only(
+            agent::present::Setting::Mode,
+            next.as_str(),
+            waiting,
+        ))
     }
 
     /// Record a live-setting change the agent confirmed: the mode, the

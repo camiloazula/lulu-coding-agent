@@ -712,13 +712,13 @@ pub(crate) fn then_close_and_own_config(
     wait_until(cx, handle, "the app to forget the project", |_| {
         !WindowState::load(state_path).workspaces.contains(&project)
     });
+    // Forgotten: the folder runs on the user's own config again, whose model
+    // is the last one chosen (a choice is saved as the default), never the
+    // project's.
     wait_until(cx, handle, "its config to be forgotten", |_| {
-        saver
-            .config_in(&project_key)
-            .model
-            .as_ref()
-            .map(ToString::to_string)
-            .as_deref()
-            == Some("openai:fake")
+        let model = saver.config_in(&project_key).model;
+        model.is_some()
+            && model == saver.global().model
+            && model.as_ref().map(ToString::to_string).as_deref() != Some("openai:project-model")
     });
 }

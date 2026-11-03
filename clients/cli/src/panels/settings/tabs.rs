@@ -98,7 +98,7 @@ impl SettingsContext {
             registry: Arc::default(),
             mcp: capability_mcp::register(),
             browser: capability_browser::register(),
-            mode: Mode::Default,
+            mode: Mode::Manual,
             profile: Profile::default(),
             effort_levels: agent::providers::effort_level_names(agent::BackendProtocol::OpenAi),
             effort_unavailable: None,

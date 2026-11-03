@@ -125,6 +125,11 @@ impl Agent {
                 // that session's boundary; other sessions keep their state.
                 self.bundle.clear_session(session_id).await?;
                 self.bundle.reset_session_of(session_id).await;
+                let _ = event_tx
+                    .send(AgentEvent::SessionReset {
+                        session_id: session_id.to_string(),
+                    })
+                    .await;
                 let _ = event_tx.send(AgentEvent::SessionCleared).await;
                 "Conversation history cleared.".to_string()
             }

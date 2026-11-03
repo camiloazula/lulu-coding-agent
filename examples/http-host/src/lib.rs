@@ -29,6 +29,17 @@ use crate::wire::{Frame, Input, TurnRequest};
 /// The one route the host serves.
 pub const TURN_PATH: &str = "/turn";
 
+/// The host's configuration: the `manual` permission mode. The host keeps no
+/// session, so every writable call (bar a shell line that only reads inside
+/// the workspace) ends the run deferred for the client to decide; a fresh
+/// config would start in `auto`, which runs a write its guard finds safe.
+#[must_use]
+pub fn host_config() -> agent::Config {
+    let mut config = agent::Config::default();
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut config, "manual");
+    config
+}
+
 /// How long the host waits for a client and how many it serves at once.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {

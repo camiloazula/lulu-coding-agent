@@ -131,21 +131,12 @@ impl Sheet {
             return;
         }
         let (parts, list_gaps) = self.layout(content.height);
-        // The title row carries `ctrl+s` where the sheet saves defaults, else
-        // the way out; the hint row shows every other key, and `ctrl+s` too
-        // when the title row has no room for it.
+        // The title row carries the way out; the hint row shows every key.
         let title_key = keymap
-            .binding(Action::SaveDefault)
-            .or_else(|| keymap.binding(Action::Close))
+            .binding(Action::Close)
             .or_else(|| keymap.binding(Action::Back));
-        let (title, carried) = self.title_line(title_key, content.width as usize);
-        let carried = carried && parts.iter().any(|(part, _)| *part == Part::Title);
-        let hints: Vec<Binding> = keymap
-            .bindings()
-            .iter()
-            .copied()
-            .filter(|binding| !(carried && binding.action == Action::SaveDefault))
-            .collect();
+        let title = self.title_line(title_key, content.width as usize);
+        let hints: Vec<Binding> = keymap.bindings().to_vec();
         let mut y = content.y;
         for (part, height) in parts {
             let rect = Rect::new(content.x, y, content.width, height);
@@ -260,8 +251,8 @@ impl Sheet {
     }
 
     /// `Title   scope` on the left, `key action` on the right; short of
-    /// room the key goes, then the scope. Also whether the key is on it.
-    fn title_line(&self, key: Option<Binding>, width: usize) -> (Line<'static>, bool) {
+    /// room the key goes, then the scope.
+    fn title_line(&self, key: Option<Binding>, width: usize) -> Line<'static> {
         let t = theme();
         let bold = Style::default().fg(t.text).add_modifier(Modifier::BOLD);
         // A sub-screen's trail: the first sheet's title in bold, the rest
@@ -286,20 +277,19 @@ impl Sheet {
             Style::default().fg(t.hint),
         );
         let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
-        let carries = !right.is_empty();
         let own = vec![Span::styled(self.title.clone(), bold)];
         let with_scope = [title.clone(), vec![scope]].concat();
-        for (left, right, carried) in [
-            (with_scope.clone(), right, carries),
-            (with_scope, Vec::new(), false),
-            (title, Vec::new(), false),
+        for (left, right) in [
+            (with_scope.clone(), right),
+            (with_scope, Vec::new()),
+            (title, Vec::new()),
         ] {
             if let Some(line) = spread(left, right, width) {
-                return (line, carried);
+                return line;
             }
         }
         // Short of room the trail goes too.
-        (Line::from(own), false)
+        Line::from(own)
     }
 
     /// The tab names apart; the active one in accent, bold and underlined

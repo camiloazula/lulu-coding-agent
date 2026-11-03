@@ -38,7 +38,7 @@ fn the_block_names_lulu_the_workspace_and_the_settings_beside_the_logo() {
             format!("{at}~/Development/lulu-coding-agent  ·  main  ·  Rust"),
             String::new(),
             format!("{at}Model   openai · nemotron-3.5-lightning"),
-            format!("{at}Mode    ● default  Asks before anything that changes the machine …"),
+            format!("{at}Mode    ● manual  Asks before anything that changes the machine o…"),
             format!("{at}Reason  effort: low"),
             format!("{at}Guide   CLAUDE.md"),
             String::new(),
@@ -60,7 +60,7 @@ fn a_compact_terminal_has_the_small_logo_and_no_guide() {
             format!("{at}lulu  0.1.0  ·  coding agent for local LLMs"),
             format!("{at}…/lulu-coding-agent  ·  main  ·  Rust"),
             format!("{at}Model   openai · nemotron-3.5-lightning"),
-            format!("{at}Mode    ● default  Asks before anything that…"),
+            format!("{at}Mode    ● manual  Asks before anything that …"),
             format!("{at}Reason  effort: low"),
             String::new(),
         ]
@@ -83,7 +83,7 @@ fn a_minimal_terminal_has_the_prompt_mark() {
             "  ╰────────╯".to_string(),
             String::new(),
             "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    ● default  Asks before anything that …".to_string(),
+            "  Mode    ● manual  Asks before anything that c…".to_string(),
             String::new(),
         ]
     );
@@ -279,7 +279,7 @@ fn the_block_is_gathered_from_the_app() {
     let welcome = Welcome::gather(&app, vec!["rust".into(), "markdown".into()]);
     assert_eq!(welcome.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(welcome.model.as_deref(), Some("openai · nemotron"));
-    assert_eq!(welcome.mode, Mode::Default);
+    assert_eq!(welcome.mode, Mode::Auto, "a config that names no mode");
     assert_eq!(welcome.reasoning, app.reasoning_words());
     assert_eq!(welcome.guide, ["AGENTS.md"]);
     assert_eq!(welcome.languages, ["Rust", "Markdown"]);

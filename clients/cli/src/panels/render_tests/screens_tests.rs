@@ -240,7 +240,7 @@ impl Screen {
         use Paint::{Bg, Bold, Fg};
         use Token::{
             Accent, AccentSoft, ChipImage, ChipPaste, DiffAdd, DiffAddWord, DiffDel, DiffDelWord,
-            Err, Hint, Line as Rule, ModeBypass, ModeDefault, Muted, Ok, Raised, SignAdd, SignDel,
+            Err, Hint, Line as Rule, ModeBypass, ModeManual, Muted, Ok, Raised, SignAdd, SignDel,
             TagPath, Text, Warn,
         };
         match self {
@@ -263,7 +263,7 @@ impl Screen {
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
                 ("ctrl+k", Bold(Text)),
-                ("● default", Fg(ModeDefault)),
+                ("● manual", Fg(ModeManual)),
                 ("▰", Fg(Rule)),
             ],
             Screen::Working => &[
@@ -309,7 +309,7 @@ impl Screen {
             Screen::Approval => &[
                 ("╭", Fg(Warn)),
                 ("Run a command?", Bold(Warn)),
-                ("default mode asks", Fg(Hint)),
+                ("manual mode asks", Fg(Hint)),
                 ("cargo test --workspace", Bold(Text)),
                 ("in /work", Fg(Hint)),
                 ("›", Fg(Accent)),
@@ -471,14 +471,14 @@ impl Screen {
                 ("──", Fg(Hint)),
                 ("30", Bg(DiffDelWord)),
                 ("↑↓", Bold(Text)),
-                ("● default", Fg(ModeDefault)),
+                ("● manual", Fg(ModeManual)),
             ],
             Screen::States => &[
                 ("↻", Fg(Hint)),
                 ("Stopped before finishing", Bold(Warn)),
                 ("The turn failed", Bold(Err)),
                 ("⊘ Stopped by you", Fg(Hint)),
-                ("→ Permission", Fg(Muted)),
+                ("→ Saved as default", Fg(Muted)),
                 ("Delete session 3fa2c1?", Bold(Warn)),
                 ("▲ bypass", Fg(ModeBypass)),
                 ("bypass  ·", Fg(ModeBypass)),
@@ -489,7 +489,7 @@ impl Screen {
                 ("−    ", Bg(DiffDel)),
                 ("⊙ Run", Fg(Accent)),
                 ("Running", Bold(Accent)),
-                ("● default", Fg(ModeDefault)),
+                ("● manual", Fg(ModeManual)),
             ],
             Screen::ProviderEngineUnset => &[
                 ("╭", Fg(Rule)),
@@ -599,7 +599,7 @@ impl Screen {
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::ProviderNew => {
-                let mut app = after_a_turn(crate::app::test_config());
+                let mut app = after_a_turn(crate::app::manual_test_config());
                 app.panel = crate::panels::ActivePanel::settings(
                     crate::panels::ProvidersSheet::new(&Config::default()),
                 );
@@ -675,7 +675,7 @@ impl Screen {
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::Settings => {
-                let mut app = after_a_turn(crate::app::test_config());
+                let mut app = after_a_turn(crate::app::manual_test_config());
                 let registry = std::sync::Arc::new(crate::registration::capability_registry(
                     capability_memory::register(),
                     capability_mcp::register(),
@@ -859,6 +859,10 @@ fn after_a_turn(cfg: Config) -> App {
             .entry(agent::ProviderName::openai())
             .or_default()
             .effort_levels = Some(crate::app::test_effort_levels());
+    }
+    // The screens show the mode that asks, unless a screen chose another.
+    if capability_permission::PermissionConfigExt::permission_mode(&cfg).is_none() {
+        capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
     }
     let cfg = std::sync::Arc::new(cfg);
     let mut app = App::new(
@@ -1369,7 +1373,7 @@ fn every_screen_ends_with_the_status_line() {
             .find(|row| !row.is_empty())
             .unwrap_or_default();
         assert!(
-            ["● default", "◆ auto", "▲ bypass"]
+            ["● manual", "◆ auto", "▲ bypass"]
                 .iter()
                 .any(|mode| last.starts_with(&format!("  {mode}  ·  "))),
             "{}: {last}",

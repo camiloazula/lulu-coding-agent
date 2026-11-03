@@ -11,7 +11,6 @@
 
 use config::{Config, ModelRef, Profile};
 
-use crate::commands::split_save_flag;
 use crate::effort::{effort_levels_for, effort_unavailable};
 use crate::present::{self, Setting};
 
@@ -21,9 +20,9 @@ pub enum Ask<T> {
     /// Nothing was typed: open the setting's section, on the `focus` row when
     /// there is one.
     Open { focus: Option<String> },
-    /// Switch to `value` for this session; with `save`, make it the
-    /// configured default too.
-    Set { value: T, save: bool },
+    /// Switch to `value`: the session takes it at once, and it is saved as
+    /// the configured default, so a new session starts at it too.
+    Set { value: T },
     /// Nothing changes, and it is not an error: a notice says why.
     Notice(String),
     /// Nothing changes, and the words are an error.
@@ -49,8 +48,6 @@ pub struct EffortState<'a> {
     /// nothing to configure.
     pub model: Option<&'a ModelRef>,
     pub cfg: &'a Config,
-    /// The session's level now.
-    pub current: &'a str,
     /// What the agent is rebuilding for, when it is: the valid levels and the
     /// slot the agent stores a level under both follow the provider it is
     /// rebuilding for, which a frontend learns only from the reply. A turn
@@ -63,15 +60,14 @@ fn waiting(label: &str, noun: &str) -> String {
     format!("Still waiting for {label}; the {noun} is unchanged.")
 }
 
-/// `/effort`: open Settings › Effort. `/effort <level>` switches the current
-/// session's reasoning effort for the selected provider, applied by the
-/// agent at once (the next model request carries it, mid-turn included) and
-/// never written to the config. `--save` also makes it the configured
-/// default; `/effort --save` alone saves the current one.
+/// `/effort`: open Settings › Effort. `/effort <level>` switches the
+/// reasoning effort for the selected provider: the session takes it at once
+/// (the next model request carries it, mid-turn included) and it is saved as
+/// the configured default.
 #[must_use]
 pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
+    let words: Vec<&str> = arg.split_whitespace().collect();
+    if words.is_empty() {
         return Ask::Open { focus: None };
     }
     let Some(model) = state.model else {
@@ -89,7 +85,6 @@ pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
     }
     let levels = effort_levels_for(state.cfg, model);
     let requested = match words.as_slice() {
-        [] => Some(state.current),
         [word] => Some(*word),
         _ => None,
     };
@@ -98,7 +93,7 @@ pub fn effort(arg: &str, state: &EffortState<'_>) -> Ask<&'static str> {
     let level =
         requested.and_then(|requested| levels.iter().find(|l| l.eq_ignore_ascii_case(requested)));
     match level {
-        Some(&level) => Ask::Set { value: level, save },
+        Some(&level) => Ask::Set { value: level },
         None => Ask::Error(present::unknown_setting(
             Setting::Effort,
             &words.join(" "),
@@ -136,15 +131,11 @@ pub fn check_effort(level: &str, state: &EffortState<'_>) -> Result<&'static str
         })
 }
 
-/// What a switched effort says: for this session, or saved as the default of
-/// `provider`, and when thinking is off that the level applies once it is on.
+/// What a switched effort says: saved as the default of `provider`, and when
+/// thinking is off that the level applies once it is on.
 #[must_use]
-pub fn effort_message(level: &str, provider: &str, save: bool, thinking_off: bool) -> String {
-    let message = if save {
-        present::saved_as_default(Setting::Effort, level, Some(provider))
-    } else {
-        present::for_this_session(Setting::Effort, level)
-    };
+pub fn effort_message(level: &str, provider: &str, thinking_off: bool) -> String {
+    let message = present::saved_as_default(Setting::Effort, level, Some(provider));
     // Stored while thinking is off, and used again when it is on.
     if thinking_off {
         present::applies_when_thinking_is_on(&message)
@@ -166,15 +157,15 @@ pub struct ThinkingState<'a> {
 }
 
 /// `/thinking`: open Settings › Effort. `/thinking on` and `/thinking off`
-/// turn the current session's thinking on or off for the selected provider,
-/// applied by the agent at once and never written to the config; the effort
-/// level is kept and applies again when thinking is on. `--save` also makes
-/// it the configured default. Where the engine has no independent thinking
-/// switch it says so, rather than map `on` or `off` onto an effort level.
+/// turn thinking on or off for the selected provider: the session takes it at
+/// once and it is saved as the configured default; the effort level is kept
+/// and applies again when thinking is on. Where the engine has no independent
+/// thinking switch it says so, rather than map `on` or `off` onto an effort
+/// level.
 #[must_use]
 pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> Ask<&'static str> {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
+    let words: Vec<&str> = arg.split_whitespace().collect();
+    if words.is_empty() {
         // Open on the Thinking group's chosen row where there is one.
         return Ask::Open {
             focus: state.current.map(|state| format!("thinking:{state}")),
@@ -189,7 +180,6 @@ pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> Ask<&'static str> {
         return Ask::Notice(waiting(label, "thinking"));
     }
     let requested = match words.as_slice() {
-        [] => state.current,
         [word] => Some(*word),
         _ => None,
     };
@@ -199,11 +189,7 @@ pub fn thinking(arg: &str, state: &ThinkingState<'_>) -> Ask<&'static str> {
             .find(|value| value.eq_ignore_ascii_case(requested))
     });
     match value {
-        Some(value) => Ask::Set { value, save },
-        // No state given and no switch to read, or a word that is neither.
-        None if requested.is_none() && !state.has_switch => {
-            Ask::Error(present::THINKING_UNSUPPORTED.to_string())
-        }
+        Some(value) => Ask::Set { value },
         None => Ask::Error(present::unknown_setting(
             Setting::Thinking,
             &words.join(" "),
@@ -231,29 +217,23 @@ pub fn check_thinking(state: &ThinkingState<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// What a switched thinking says.
+/// What a switched thinking says: saved as the default of `provider`.
 #[must_use]
-pub fn thinking_message(state: &str, provider: &str, save: bool) -> String {
-    if save {
-        present::saved_as_default(Setting::Thinking, state, Some(provider))
-    } else {
-        present::for_this_session(Setting::Thinking, state)
-    }
+pub fn thinking_message(state: &str, provider: &str) -> String {
+    present::saved_as_default(Setting::Thinking, state, Some(provider))
 }
 
 /// `/profile`: open Settings › Profile. `/profile <profile>` switches the
-/// current session, applied by the agent at once (the next model request
+/// convention profile: the session takes it at once (the next model request
 /// reads that profile's instruction files and skills, mid-turn included) and
-/// never written to the config. `--save` also makes it the configured
-/// default; `/profile --save` alone saves the current one.
+/// it is saved as the configured default.
 #[must_use]
-pub fn profile(arg: &str, current: Profile) -> Ask<Profile> {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
+pub fn profile(arg: &str) -> Ask<Profile> {
+    let words: Vec<&str> = arg.split_whitespace().collect();
+    if words.is_empty() {
         return Ask::Open { focus: None };
     }
     let profile = match words.as_slice() {
-        [] => Some(current),
         [word] => Profile::parse(word),
         _ => None,
     };
@@ -269,7 +249,7 @@ pub fn profile(arg: &str, current: Profile) -> Ask<Profile> {
             &names,
         ));
     };
-    Ask::Set { value, save }
+    Ask::Set { value }
 }
 
 /// Said while a rebuild is in flight, for a profile that was asked for.
@@ -278,14 +258,11 @@ pub fn profile_waiting(label: &str) -> String {
     waiting(label, "profile")
 }
 
-/// What a switched profile says, on one line: what the profile reads.
+/// What a switched profile says, on one line: saved as the default, and what
+/// the profile reads.
 #[must_use]
-pub fn profile_message(profile: Profile, save: bool) -> String {
-    let message = if save {
-        present::saved_as_default(Setting::Profile, profile.as_str(), None)
-    } else {
-        present::for_this_session(Setting::Profile, profile.as_str())
-    };
+pub fn profile_message(profile: Profile) -> String {
+    let message = present::saved_as_default(Setting::Profile, profile.as_str(), None);
     format!("{message}; {}", present::profile_reads(profile))
 }
 

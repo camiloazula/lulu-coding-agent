@@ -1,6 +1,6 @@
 //! The gate's reading of the text a `write` or an `edit` puts in a file: the
 //! secrets guard reads a `write`'s `content` and an `edit`'s `new_str`. A
-//! credential asks in `Default` and `Auto` (never the classifier) with the
+//! credential asks in `Manual` and `Auto` (never the classifier) with the
 //! guard's reason and masked target beside the file guard's findings, and
 //! runs in `Bypass`; a page of ordinary source runs; a `.env` file inside the
 //! workspace is where a project keeps credentials; a `read` is not judged for
@@ -109,13 +109,13 @@ fn assert_masked(question: &Question, secret: &str) {
     }
 }
 
-/// A `write` with an AWS key asks in `Default` and `Auto`, with the guard's
+/// A `write` with an AWS key asks in `Manual` and `Auto`, with the guard's
 /// rule, its reason and its masked target on the question and no raw key, and
 /// the classifier is never consulted; `Bypass` runs it and never asks.
 #[tokio::test]
 async fn a_write_with_a_key_asks_in_default_and_auto_and_runs_in_bypass() {
     let key = aws_key();
-    for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
         let (provider, asked) = pathing(ApprovalDecision::Allow);
         let (ctx, _workspace, classifier) = context(provider, mode);
         let content = format!("const KEY: &str = \"{key}\";\n");
@@ -141,7 +141,7 @@ async fn a_write_with_a_key_asks_in_default_and_auto_and_runs_in_bypass() {
 
 /// A `write` of a page of Rust full of SHAs, checksums and fields named like
 /// secrets runs in `Auto` with no question and no classifier request; in
-/// `Default` it asks as every write does, with no finding on the question.
+/// `Manual` it asks as every write does, with no finding on the question.
 #[tokio::test]
 async fn a_page_of_rust_with_hashes_runs_in_auto() {
     let page = a_page_of_rust();
@@ -157,7 +157,7 @@ async fn a_page_of_rust_with_hashes_runs_in_auto() {
     assert_eq!(classifier.load(Ordering::SeqCst), 0, "no model request");
 
     let (provider, asked) = pathing(ApprovalDecision::Allow);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     assert!(matches!(
         call(&ctx, WRITE, write("src/lib.rs", &page)).await,
         ToolGate::Allow
@@ -367,7 +367,7 @@ async fn the_question_names_every_finding_by_the_guards_wire_name() {
 /// already holds a key on disk is read without a question.
 #[tokio::test]
 async fn a_read_is_never_judged_for_content() {
-    for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
         let (provider, asked) = pathing(ApprovalDecision::Allow);
         let (ctx, workspace, classifier) = context(provider, mode);
         std::fs::write(
@@ -519,7 +519,7 @@ async fn a_write_with_no_path_and_a_key_shows_both() {
 #[tokio::test]
 async fn a_session_rule_never_covers_a_write_with_a_key() {
     let (provider, asked) = pathing(ApprovalDecision::AllowForSession);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
 
     call(&ctx, WRITE, write("src/a.rs", "fn a() {}\n")).await;
     call(&ctx, WRITE, write("src/b.rs", "fn b() {}\n")).await;

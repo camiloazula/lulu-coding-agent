@@ -86,7 +86,7 @@ pub enum Preview {
 pub enum Gate {
     /// Asks before edits and before a command that changes the machine or
     /// reads beyond the workspace; a command that only reads inside it runs.
-    Default,
+    Manual,
     /// Asks only for what the classifier did not clear.
     Auto,
     /// Asks for nothing but what no mode clears (a skill).
@@ -252,7 +252,7 @@ impl Prompt {
             _ => "this tool",
         };
         match gate {
-            Gate::Default => Some(format!("default mode asks before {what}")),
+            Gate::Manual => Some(format!("manual mode asks before {what}")),
             Gate::Auto => Some("auto mode did not clear this".to_string()),
             Gate::Bypass => None,
         }

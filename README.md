@@ -149,9 +149,9 @@ is a global option, so `lulu --model <MODEL> acp` and `lulu acp --model
 conversation in the TUI or one-shot mode; ACP clients manage their own
 sessions, so it cannot be combined with `acp`. With `--session`, the one-shot
 prompt `/retry` runs that conversation's last question again.
-`--permission-mode <MODE>` (`default`, `auto` or `bypass`) sets the permission
+`--permission-mode <MODE>` (`manual`, `auto` or `bypass`) sets the permission
 mode for one one-shot run without changing the configured default. One-shot
-denies every approval, so `--permission-mode default` keeps a run read-only
+denies every approval, so `--permission-mode manual` keeps a run read-only
 even when the configuration says `bypass`. `--worktree` runs the TUI or a
 one-shot in a git worktree of its own (`.lulu/worktrees/<name>` on a new branch
 `lulu/<name>`, made from the folder `lulu` starts in), so two sessions in one
@@ -171,7 +171,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/keys`, `/status`, `/context` | List every key and command; inspect workspace, model, configuration and context usage. |
 | `/clear`, `/compact`, `/copy`, `/retry` | Manage conversation history, copy the latest response, or run the last question again from scratch. |
 | `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
-| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to this session only, at once; `--save` (or `ctrl+s` in their sheet) makes them the default. |
+| `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to the session at once and are saved as the default, so a new session starts with them. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/websearch` | Choose the web search provider (DuckDuckGo, Exa, Tavily or LangSearch) and set its API key; `/capabilities` turns web search on or off. |
@@ -206,7 +206,8 @@ notice, with the commands that fix it. A rejected permission request stops the t
 as the TUI's `Deny, and tell Lulu why` does. LULU advertises the TUI's
 commands, but `/expand`, under the same names (`/mode`, `/effort`,
 `/resume`, `/aside`, …; the old names stay aliases), with descriptions and
-argument hints; `--save` saves a default, and deleting a session asks first. It
+argument hints; a setting changed there is saved as the default, and deleting a
+session asks first. It
 exposes the permission mode, model, reasoning effort and profile as
 session settings and reopens saved sessions from the editor's thread
 list. Commands that open a sheet in the TUI report their state in the
@@ -494,12 +495,15 @@ names you give). `--service` is refused (exit 2) unless it starts with
 
 ## What to know before pointing it at a workspace
 
-- **It edits files and runs commands.** In the default mode every write
-  and every command that changes the machine or reads beyond the workspace
-  (`cat /etc/passwd`, `cat ~/.ssh/id_ed25519`) is shown before it runs, and a
-  command that only reads inside the workspace (`ls`, `git status`) runs
-  without a question; auto and bypass modes do what their names say. Choose
-  the mode for the workspace you are in.
+- **It edits files and runs commands.** The mode starts at `auto`: the shell
+  and file guards let a safe command or edit run and ask about a risky one,
+  and a separate model screens what no guard reads, asking whenever it cannot
+  tell. In `manual` mode every write and every command that changes the
+  machine or reads beyond the workspace (`cat /etc/passwd`,
+  `cat ~/.ssh/id_ed25519`) is shown before it runs, and a command that only
+  reads inside the workspace (`ls`, `git status`) runs without a question;
+  `bypass` never asks. Choose the mode for the workspace you are in: the one
+  you pick is kept for new sessions.
 - **What leaves the machine.** Requests go to the model endpoint you
   configured, search queries to the backend you enabled, fetched URLs to
   their hosts, and MCP calls to the servers you added. Nothing else does.

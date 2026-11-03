@@ -375,9 +375,22 @@ impl AcpState {
 
     /// Switch `conversation`'s convention profile. The agent applies it at
     /// once, mid-turn included (the next model request reads that profile's
-    /// instruction files and skills), to that session only. Nothing is
-    /// written to the config and nothing is rebuilt.
+    /// instruction files and skills), and it is saved as the configured
+    /// default ([`Self::save_default`]), so a new thread starts with it.
     pub(super) async fn apply_profile(
+        &self,
+        conversation: &str,
+        profile: Profile,
+    ) -> std::result::Result<(), String> {
+        self.switch_profile(conversation, profile).await?;
+        self.save_default(conversation, |cfg| cfg.set_profile(profile))
+            .await;
+        Ok(())
+    }
+
+    /// [`Self::apply_profile`]'s switch of the session, under the thread's
+    /// order lock, which is let go before the save.
+    async fn switch_profile(
         &self,
         conversation: &str,
         profile: Profile,
@@ -549,9 +562,24 @@ impl AcpState {
     }
 
     /// Switch `conversation`'s permission mode. The agent applies it at
-    /// once, mid-turn included, to that session only. Nothing is written to
-    /// the config: a change lasts for the session.
+    /// once, mid-turn included, and only then is it saved as the configured
+    /// default ([`Self::save_default`]), so a new thread starts in it: the
+    /// switch itself waits for nothing, and taking a runaway turn out of
+    /// `bypass` never queues behind a model switch.
     pub(super) async fn apply_permission_mode(
+        &self,
+        conversation: &str,
+        mode: Mode,
+    ) -> std::result::Result<(), String> {
+        self.switch_permission_mode(conversation, mode).await?;
+        self.save_default(conversation, |cfg| cfg.set_permission_mode(mode.as_str()))
+            .await;
+        Ok(())
+    }
+
+    /// [`Self::apply_permission_mode`]'s switch of the session, under the
+    /// thread's order lock, which is let go before the save.
+    async fn switch_permission_mode(
         &self,
         conversation: &str,
         mode: Mode,
@@ -609,9 +637,9 @@ impl AcpState {
 
     /// Switch `conversation`'s reasoning effort for the active model's
     /// provider. The agent applies it at once, mid-turn included (the next
-    /// model request carries it), to that session only. Nothing is written
-    /// to the config. Returns the level's canonical spelling, or why it was
-    /// refused.
+    /// model request carries it), and it is saved as that provider's
+    /// configured default, so a new thread starts at it. Returns the provider
+    /// and the level's canonical spelling, or why it was refused.
     ///
     /// Holds `settings` throughout: the valid levels and the provider the
     /// agent files the level under both follow the model, so a switch in
@@ -633,7 +661,7 @@ impl AcpState {
             return Err(EffortRefusal::Unknown { provider, levels });
         }
         let order = self.session_settings.order(conversation);
-        let _order = order.lock().await;
+        let in_order = order.lock().await;
         let (reply, answer) = oneshot::channel();
         self.op_tx
             .send(AgentOp::SetSessionSetting {
@@ -650,6 +678,9 @@ impl AcpState {
             .map_err(EffortRefusal::Agent)?;
         self.session_settings
             .effort_answered(conversation, &provider, &level);
+        drop(in_order);
+        self.save_default_holding(conversation, |cfg| cfg.set_effort(&provider, &level))
+            .await;
         Ok((provider, level))
     }
 
@@ -702,9 +733,9 @@ impl AcpState {
     }
 
     /// Turn `conversation`'s thinking `on` or `off` for the active model's
-    /// provider. The agent applies it at once, mid-turn included, to that
-    /// session only; nothing is written to the config. Returns the provider
-    /// it was filed under and the state's canonical spelling, or why it was
+    /// provider. The agent applies it at once, mid-turn included, and it is
+    /// saved as that provider's configured default. Returns the provider it
+    /// was filed under and the state's canonical spelling, or why it was
     /// refused. Holds `settings` throughout, as [`Self::apply_effort`] does.
     pub(super) async fn apply_thinking(
         &self,
@@ -727,7 +758,7 @@ impl AcpState {
             return Err(ThinkingRefusal::Unsupported);
         }
         let order = self.session_settings.order(conversation);
-        let _order = order.lock().await;
+        let in_order = order.lock().await;
         let (reply, answer) = oneshot::channel();
         self.op_tx
             .send(AgentOp::SetSessionSetting {
@@ -744,6 +775,9 @@ impl AcpState {
             .map_err(ThinkingRefusal::Agent)?;
         self.session_settings
             .thinking_answered(conversation, &provider, &state);
+        drop(in_order);
+        self.save_default_holding(conversation, |cfg| cfg.set_thinking(&provider, &state))
+            .await;
         Ok((provider, state))
     }
 
@@ -782,8 +816,9 @@ impl AcpState {
         }
     }
 
-    /// Make a setting the configured default (`--save`), as the TUI does:
-    /// `f` writes it into the runtime config and the user-global one, which
+    /// Make a setting the configured default, as the TUI does: every switch
+    /// of a mode, profile, effort or thinking is saved, so a new thread
+    /// starts with it. `f` writes it into the runtime config and the user-global one, which
     /// is saved, and the agent takes the new config at its next idle
     /// boundary, so later sessions start with it. `conversation` is the
     /// thread whose gauge the agent republishes. Waits out a model switch in
@@ -791,6 +826,11 @@ impl AcpState {
     /// the agent carries the model the agent is switching to.
     pub(super) async fn save_default(&self, conversation: &str, f: impl Fn(&mut Config)) {
         let _settings = self.settings.lock().await;
+        self.save_default_holding(conversation, f).await;
+    }
+
+    /// [`Self::save_default`] for a caller that already holds `settings`.
+    async fn save_default_holding(&self, conversation: &str, f: impl Fn(&mut Config)) {
         if let Ok(mut cfg) = self.config.lock() {
             f(&mut cfg);
         }

@@ -28,7 +28,7 @@
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter run  ·  esc back                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● default  ·  nemotron-3.5-lightning  ·  profile agents                                              ▰▰▰▰▰▰▰▰▰▰  47%
+  ● manual  ·  nemotron-3.5-lightning  ·  profile agents                                               ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

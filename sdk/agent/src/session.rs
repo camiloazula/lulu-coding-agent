@@ -23,6 +23,7 @@ mod busy;
 mod change_watch;
 mod compaction;
 mod events;
+mod kept;
 mod ops;
 mod revert;
 mod shell;
@@ -168,6 +169,10 @@ pub struct Agent {
     /// cancellation can still join the entire turn boundary.
     active_turn_completion: Option<tokio::sync::oneshot::Receiver<()>>,
     active_turn_cleanup: Option<capabilities_core::AsyncCleanupTracker>,
+    /// What the last rebuild kept in the sessions that had not chosen a
+    /// setting whose default it changed ([`kept`]), for the op that asked
+    /// for the rebuild to tell the frontend.
+    kept_settings: Vec<AgentEvent>,
     /// The tasks forwarding a session's record changes to the frontend
     /// (`AgentOp::WatchChanges`), by session id.
     change_watchers: HashMap<String, tokio::task::JoinHandle<()>>,
@@ -195,6 +200,7 @@ impl Agent {
             pending_candidate: None,
             active_turn_completion: None,
             active_turn_cleanup: None,
+            kept_settings: Vec::new(),
             change_watchers: HashMap::new(),
         }
     }
@@ -319,6 +325,8 @@ impl Agent {
     ) -> Result<Option<ModelRef>, String> {
         let label = err_label.to_string();
         debug_assert!(self.pending_build.is_none());
+        // The defaults before: a session that never chose keeps them.
+        let before = self.bundle.live_settings();
         self.pending_build = Some(
             spawn_agent_build(opts)
                 .map_err(|error| format!("{label}: failed to start build thread: {error}"))?,
@@ -355,6 +363,9 @@ impl Agent {
                 // keeps it.
                 let replaced = Arc::clone(self.bundle.runner.model());
                 self.bundle = Arc::new(candidate);
+                let changed = kept::changed_defaults(&before, &self.bundle.live_settings());
+                self.kept_settings
+                    .extend(kept::keep_in(&self.bundle.session_states(), &changed));
                 let adopted = self.bundle.runner.model();
                 if model_identity(replaced.as_ref()) != model_identity(adopted.as_ref()) {
                     replaced.memory_limit(None);
@@ -579,6 +590,11 @@ impl Agent {
                     match self.bundle.open_session(&session_id).await {
                         Ok(restored) => {
                             self.bundle.reset_session_of(&session_id).await;
+                            let _ = event_tx
+                                .send(AgentEvent::SessionReset {
+                                    session_id: session_id.clone(),
+                                })
+                                .await;
                             self.emit_context_usage(&session_id, &event_tx).await;
                             let _ = reply.send(Ok(restored));
                         }
@@ -590,6 +606,11 @@ impl Agent {
 
                 AgentOp::ResetSession { session_id, reply } => {
                     self.bundle.reset_session_of(&session_id).await;
+                    let _ = event_tx
+                        .send(AgentEvent::SessionReset {
+                            session_id: session_id.clone(),
+                        })
+                        .await;
                     let _ = reply.send(());
                 }
 
@@ -635,6 +656,7 @@ impl Agent {
                             &session_id,
                         )
                         .await;
+                    self.emit_kept_settings(&event_tx).await;
                     if result.is_ok() {
                         crate::effort::forget_session_reasoning(
                             &self.bundle.session_states(),
@@ -660,6 +682,7 @@ impl Agent {
                     // capability slots, per-model context_window, …) without a
                     // restart.
                     let result = self.reload_from_config(cfg, &renames, &session_id).await;
+                    self.emit_kept_settings(&event_tx).await;
                     // Re-emit usage so the gauge re-renders against the new
                     // window immediately (e.g. after a /model settings
                     // context_window edit), not at the next turn.
@@ -677,6 +700,7 @@ impl Agent {
                     // tool set always lands before the next turn, never during
                     // the current one.
                     let result = self.reload_from_config(cfg, &[], &session_id).await;
+                    self.emit_kept_settings(&event_tx).await;
                     self.emit_context_usage(&session_id, &event_tx).await;
                     if result.is_ok() {
                         self.emit_slash_commands(&session_id, &event_tx).await;

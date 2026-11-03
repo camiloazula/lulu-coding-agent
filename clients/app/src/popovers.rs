@@ -33,7 +33,7 @@ pub fn mode(current: Mode) -> Sheet {
             Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
         })
         .collect();
-    Sheet::new("Mode", Scope::Session, Filter::None, rows)
+    Sheet::new("Mode", Scope::Saved, Filter::None, rows)
 }
 
 /// `/profile`: the profiles, the one in use chosen, each saying what it reads.
@@ -46,7 +46,7 @@ pub fn profile(current: Profile) -> Sheet {
                 .detail(&choices::profile_reads(*profile))
         })
         .collect();
-    Sheet::new("Profile", Scope::Session, Filter::None, rows)
+    Sheet::new("Profile", Scope::Saved, Filter::None, rows)
 }
 
 /// `/effort` and `/thinking`: the Effort tab's two groups for the model in
@@ -67,7 +67,7 @@ pub fn effort(facts: &Facts) -> Sheet {
         row.in_group(choice.group)
     })
     .collect();
-    Sheet::new("Effort", Scope::Session, Filter::None, rows)
+    Sheet::new("Effort", Scope::Saved, Filter::None, rows)
         .with_note(choices::REASONING_NOTE)
         .with_empty("no model yet: choose one on the Model popover")
 }
@@ -120,7 +120,7 @@ pub fn model(cfg: &Config, current: Option<&ModelRef>, lists: &[ModelList]) -> S
             }
         }
     }
-    Sheet::new("Model", Scope::Session, Filter::Open, rows)
+    Sheet::new("Model", Scope::Saved, Filter::Open, rows)
         .with_corner("Providers…", PROVIDERS_LINK)
         .with_empty("no providers yet: add one in Providers")
 }
@@ -274,10 +274,14 @@ mod tests {
     fn the_mode_popover_has_three_rows_and_the_one_in_use_chosen() {
         let sheet = mode(Mode::Auto);
         let ids: Vec<_> = sheet.rows().iter().map(|row| row.id.as_str()).collect();
-        assert_eq!(ids, ["default", "auto", "bypass"]);
+        assert_eq!(ids, ["manual", "auto", "bypass"]);
         assert_eq!(sheet.focused().unwrap().id, "auto");
-        assert_eq!(sheet.rows()[0].describe, Mode::Default.blurb());
-        assert!(sheet.scope.saves(), "⌘S saves the mode as the default");
+        assert_eq!(sheet.rows()[0].describe, Mode::Manual.blurb());
+        assert_eq!(
+            sheet.scope,
+            Scope::Saved,
+            "a choice is saved as the default"
+        );
     }
 
     #[test]
@@ -505,7 +509,7 @@ mod tests {
 
     #[test]
     fn a_letter_on_the_mode_popover_jumps_and_never_filters() {
-        let mut sheet = mode(Mode::Default);
+        let mut sheet = mode(Mode::Manual);
         sheet.type_char('b');
         assert_eq!(sheet.focused().unwrap().id, "bypass");
         assert_eq!(sheet.filter(), "");

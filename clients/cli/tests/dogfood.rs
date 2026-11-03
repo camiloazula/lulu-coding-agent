@@ -72,7 +72,7 @@ fn dogfood() {
             lulu.args(["-m", model]);
         }
         let output = lulu
-            .args(["--permission-mode", "default", "-1", QUESTION])
+            .args(["--permission-mode", "manual", "-1", QUESTION])
             .current_dir(&root)
             .output()
             .expect("run lulu");

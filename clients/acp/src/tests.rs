@@ -260,7 +260,7 @@ fn command_parts_parse_bare_slash_command() {
 fn permission_cycle_matches_the_tui_command() {
     // The full cycle, in increasing-autonomy order with wrap-around.
     assert_eq!(
-        requested_permission_mode("cycle", Mode::Default),
+        requested_permission_mode("cycle", Mode::Manual),
         Some(Mode::Auto)
     );
     assert_eq!(
@@ -269,16 +269,16 @@ fn permission_cycle_matches_the_tui_command() {
     );
     assert_eq!(
         requested_permission_mode("cycle", Mode::Bypass),
-        Some(Mode::Default)
+        Some(Mode::Manual)
     );
     // The new mode is directly addressable too.
     assert_eq!(
-        requested_permission_mode("auto", Mode::Default),
+        requested_permission_mode("auto", Mode::Manual),
         Some(Mode::Auto)
     );
     assert_eq!(
-        requested_permission_mode("default", Mode::Bypass),
-        Some(Mode::Default)
+        requested_permission_mode("manual", Mode::Bypass),
+        Some(Mode::Manual)
     );
 }
 
@@ -646,7 +646,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
                 present::Setting::Mode,
                 "unsafe",
                 None,
-                &["default", "auto", "bypass", "cycle"]
+                &["manual", "auto", "bypass", "cycle"]
             )
         )));
 
@@ -696,11 +696,13 @@ async fn local_command_failures_are_marked_without_marking_information() {
     ));
 }
 
-/// A mode change lasts for its session: the agent is told, no config is
-/// written, another session keeps the configured default, and only the
-/// session's own boundary returns it there.
+/// A mode change applies to its session and is saved as the configured
+/// default: the agent is told, the config is written, and a thread opened
+/// after starts in it. A thread that ran before the change keeps what it ran
+/// at, as the agent says (`SessionSettingKept`), until its own boundary
+/// returns it to the configured default.
 #[tokio::test]
-async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
+async fn a_mode_change_is_saved_as_the_default_for_new_threads() {
     use capability_permission::PermissionConfigExt;
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (_event_tx, event_rx) = mpsc::channel(1);
@@ -736,33 +738,41 @@ async fn a_mode_change_lasts_for_the_session_and_writes_no_config() {
     agent.await.unwrap();
 
     assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
-    assert_eq!(
-        state.session_mode("thread-b"),
-        Mode::Auto,
-        "the configured default"
-    );
     for cfg in [
         state.current_config(),
         state.global_config.lock().unwrap().clone(),
     ] {
         assert_eq!(
             cfg.permission_mode().as_deref(),
-            Some("auto"),
-            "no config write"
+            Some("bypass"),
+            "the choice is the saved default"
         );
     }
-    // A boundary for another session leaves this one's mode; its own
-    // boundary returns it to the configured default.
-    state
-        .session_boundary("thread-b", async { Ok(()) })
-        .await
-        .unwrap();
-    assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
+    assert_eq!(
+        state.session_mode("thread-b"),
+        Mode::Bypass,
+        "a thread opened after starts in it"
+    );
+    // A thread that ran before keeps what it ran at, as the agent said.
+    state.session_settings.kept(
+        "thread-c",
+        capability_permission::MODE_SETTING,
+        "auto",
+        None,
+    );
+    assert_eq!(state.session_mode("thread-c"), Mode::Auto);
+    // A boundary for another session leaves it; its own returns it to the
+    // configured default.
     state
         .session_boundary("thread-a", async { Ok(()) })
         .await
         .unwrap();
-    assert_eq!(state.session_mode("thread-a"), Mode::Auto);
+    assert_eq!(state.session_mode("thread-c"), Mode::Auto);
+    state
+        .session_boundary("thread-c", async { Ok(()) })
+        .await
+        .unwrap();
+    assert_eq!(state.session_mode("thread-c"), Mode::Bypass);
 }
 
 /// An effort change waits out a model switch in flight (`switch_model`
@@ -900,6 +910,16 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         })
         .await
         .unwrap();
+    // A thread that ran before a new default keeps what it ran at: state too.
+    event_tx
+        .send(AgentEvent::SessionSettingKept {
+            session_id: "thread-c".to_string(),
+            name: "mode".to_string(),
+            value: "manual".to_string(),
+            provider: None,
+        })
+        .await
+        .unwrap();
     event_tx
         .send(AgentEvent::TextDelta {
             data: "turn marker".to_string(),
@@ -918,7 +938,8 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         AgentEvent::TextDelta { ref data } if data == "turn marker"
     ));
     assert_eq!(state.session_mode("thread-a"), Mode::Bypass);
-    assert_eq!(state.session_mode("thread-b"), Mode::Default);
+    assert_eq!(state.session_mode("thread-b"), Mode::Auto);
+    assert_eq!(state.session_mode("thread-c"), Mode::Manual);
     assert_eq!(
         state.parse_command("/fresh-skill details"),
         Some(("fresh-skill".to_string(), "details".to_string()))
@@ -1360,8 +1381,8 @@ async fn config_options_carry_mode_model_and_effort_with_categories() {
     };
     assert_eq!(
         mode.current_value.0.as_ref(),
-        "default",
-        "a session that chose nothing is at the configured default"
+        "auto",
+        "a session that chose nothing is at the configured default, auto when none is set"
     );
     assert!(state
         .set_config_option("", "mode", "not-a-mode".to_string())
@@ -1846,6 +1867,8 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
                 AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
+                AgentEvent::SessionSettingKept { .. } => "SessionSettingKept",
+                AgentEvent::SessionReset { .. } => "SessionReset",
                 AgentEvent::SessionCleared => "SessionCleared",
                 AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
                 AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",

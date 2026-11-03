@@ -52,7 +52,7 @@ fn every_sheet_state() -> Vec<Sheet> {
     let variants: [fn(Sheet) -> Sheet; 6] = [
         |sheet| sheet,
         |sheet| sheet.with_tabs(&["A", "B"], 0),
-        |sheet| sheet.deleting().saving_default(),
+        |sheet| sheet.deleting().with_note("a note"),
         |sheet| sheet.loading().going_back(),
         |sheet| sheet.read_only().without_filter(),
         |sheet| sheet.deleting(),

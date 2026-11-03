@@ -145,9 +145,9 @@ type Started = (
 );
 
 /// A started agent whose model plays `turns`, with the `save` tool and the
-/// real permission capability at the `default` mode.
+/// real permission capability at the `manual` mode.
 fn start(turns: Vec<Vec<StreamEvent>>, release: Option<Arc<Notify>>) -> Started {
-    start_in("default", turns, release)
+    start_in("manual", turns, release)
 }
 
 /// [`start`], with `default_mode` as the configured default.
@@ -353,7 +353,7 @@ async fn stop(task: AgentTask) {
     task.await.unwrap();
 }
 
-/// A running turn in `bypass` switched to `default` asks on
+/// A running turn in `bypass` switched to `manual` asks on
 /// its very next write. The first write runs unasked and is held open while
 /// the mode changes; the second write of the same turn waits for approval.
 #[tokio::test]
@@ -373,7 +373,7 @@ async fn a_running_turn_switched_out_of_bypass_asks_on_its_next_write() {
     .await;
     assert!(!before.iter().any(is_approval), "bypass runs c1 unasked");
     // c1 is running (held by the tool); switch the session mid-turn.
-    set_mode(&op_tx, "s-1", "default").await;
+    set_mode(&op_tx, "s-1", "manual").await;
     let (changed, _) = until(&mut event_rx, |event| {
         matches!(event, AgentEvent::SessionSettingChanged { .. })
     })
@@ -381,7 +381,7 @@ async fn a_running_turn_switched_out_of_bypass_asks_on_its_next_write() {
     assert!(matches!(
         changed,
         AgentEvent::SessionSettingChanged { session_id, name, value }
-            if session_id == "s-1" && name == "mode" && value == "default"
+            if session_id == "s-1" && name == "mode" && value == "manual"
     ));
     release.notify_one();
 
@@ -496,13 +496,17 @@ async fn a_loaded_session_starts_at_the_default() {
         .unwrap();
     assert_eq!(loaded.await.unwrap(), Ok(None));
     ctx.session_state = states.get(id);
-    assert_eq!(permission.mode(&ctx), capability_permission::Mode::Default);
+    assert_eq!(
+        permission.mode(&ctx),
+        capability_permission::Mode::Manual,
+        "the default"
+    );
     stop(task).await;
 }
 
 /// A boundary for one session leaves every other session's mode alone, even
 /// when the configured default is looser than what that session chose:
-/// with `bypass` configured, session A picks `default`; resetting session B
+/// with `bypass` configured, session A picks `manual`; resetting session B
 /// must not put A back in `bypass`.
 #[tokio::test]
 async fn resetting_one_session_keeps_another_sessions_stricter_mode() {
@@ -516,8 +520,8 @@ async fn resetting_one_session_keeps_another_sessions_stricter_mode() {
         ],
         None,
     );
-    set_mode(&op_tx, "session-a", "default").await;
-    set_mode(&op_tx, "session-b", "default").await;
+    set_mode(&op_tx, "session-a", "manual").await;
+    set_mode(&op_tx, "session-b", "manual").await;
 
     let (reply, reset) = tokio::sync::oneshot::channel();
     op_tx
@@ -574,7 +578,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
         ctx.session_state = states.get(id);
         permission.mode(&ctx)
     };
-    set_mode(&op_tx, "session-a", "default").await;
+    set_mode(&op_tx, "session-a", "manual").await;
     set_mode(&op_tx, loaded, "auto").await;
     set_mode(&op_tx, "session-c", "auto").await;
 
@@ -588,7 +592,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
         .unwrap();
     assert_eq!(answer.await.unwrap(), Ok(None));
     assert_eq!(mode_of(loaded), capability_permission::Mode::Bypass);
-    assert_eq!(mode_of("session-a"), capability_permission::Mode::Default);
+    assert_eq!(mode_of("session-a"), capability_permission::Mode::Manual);
 
     let (reply, answer) = tokio::sync::oneshot::channel();
     op_tx
@@ -602,7 +606,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
         .unwrap();
     assert!(answer.await.unwrap().is_ok());
     assert_eq!(mode_of("session-c"), capability_permission::Mode::Bypass);
-    assert_eq!(mode_of("session-a"), capability_permission::Mode::Default);
+    assert_eq!(mode_of("session-a"), capability_permission::Mode::Manual);
     stop(task).await;
 }
 
@@ -619,7 +623,7 @@ fn efforts(seen: &SeenEfforts) -> Vec<Option<model::Reasoning>> {
 #[tokio::test]
 async fn two_sessions_in_one_agent_keep_their_own_effort() {
     let ((op_tx, mut event_rx, task, _runs), seen) = start_recording(
-        "default",
+        "manual",
         vec![text("a"), text("b"), text("b off"), text("b again")],
         None,
     );
@@ -699,7 +703,7 @@ async fn status_reasoning(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) -> St
 /// ACP runs both read the session they name.
 #[tokio::test]
 async fn status_shows_the_sessions_own_effort() {
-    let ((op_tx, _event_rx, task, _runs), _seen) = start_recording("default", vec![], None);
+    let ((op_tx, _event_rx, task, _runs), _seen) = start_recording("manual", vec![], None);
     assert_eq!(
         set_setting(&op_tx, "session-a", "effort", "high").await,
         Ok("high".to_string())
@@ -867,7 +871,7 @@ async fn an_allow_for_the_session_covers_the_same_program_in_that_session_only()
 async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
     let workspace = WorkspaceGuard::new("deny-why");
     let ((op_tx, mut event_rx, task, runs), _, requests) = start_with(
-        "default",
+        "manual",
         // The call; on the resume, the same call; then the answer. The stop
         // lands before the run sends the first deny back to the model.
         vec![

@@ -110,7 +110,7 @@ pub struct Tool<D> {
     /// Whether the tool only observes the environment and never mutates it
     /// (no writes, no shell, no side effects). This single bit drives the
     /// permission gateway — read-only tools run without confirmation in any
-    /// mode; writable tools (the default) are confirmed in `Default` mode (bar
+    /// mode; writable tools (the default) are confirmed in `Manual` mode (bar
     /// a `bash` line that only reads inside the workspace) and allowed in
     /// `Bypass`. It is the SOLE access control: the agent is handed
     /// the full tool set, and whether a given call may mutate is decided here.

@@ -37,11 +37,11 @@ run waits.
 
   | Mode | Safe line that only reads inside the workspace | Other safe line | Risky line |
   |---|---|---|---|
-  | Default | runs, with no question | asks; a session rule may cover it | asks, with the findings |
+  | Manual | runs, with no question | asks; a session rule may cover it | asks, with the findings |
   | Auto | runs, with no question and no classifier request | the same | asks, with the findings; the classifier is not consulted |
   | Bypass | runs | runs | runs, unless a finding is of `WipeDisk`, `StopSystem`, `Delete`, `SystemSettings`, `SendSecret`, `DropData` or `DestroyResources`: then it is denied without asking |
 
-  **What Default runs.** A line runs in Default without a question only when
+  **What Manual runs.** A line runs in Manual without a question only when
   it has no finding and the guard's `effect` for it is
   `ReadsOnly(Reach::Workspace)`: every program in it is a known reader run
   with reading flags, nothing is written, and everything it reads is inside a
@@ -60,7 +60,7 @@ run waits.
 
   **The disk check.** The guard places each read by how it is spelled, so a
   symlink in the workspace that points out of it (`link -> /etc`) would make
-  `cat link/hosts` a workspace read. Before Default runs such a line, lulu asks
+  `cat link/hosts` a workspace read. Before Manual runs such a line, lulu asks
   the guard for the places it reads and looks at each on the disk, and a line
   that fails any check is a read beyond the workspace and asks. A place is
   inside when its real path, with every link followed, is under a workspace
@@ -92,32 +92,32 @@ run waits.
   many files. A walk that does not open links (`rg TODO src`, `grep -r TODO src`, `find
   src`, `git status`) is checked at its root alone. A walk that opens what it
   finds through links (`grep -R TODO src`, `rg -L`, `find -L`, `find -exec
-  cat`, `ls src | xargs cat`) asks in Default: only walking the folder would
+  cat`, `ls src | xargs cat`) asks in Manual: only walking the folder would
   show a link below it, and that was judged not worth the walk. Auto and
   Bypass do not read the effect, so none of this is theirs, and the disk is
-  only looked at in Default.
+  only looked at in Manual.
 
   **A line that reads a key** (`cat ~/.ssh/id_ed25519`,
   `head -c 100 ~/.aws/credentials`, `base64 < ~/.ssh/id_rsa`) has the
-  guard's `read_secret` finding. It asks in Default, as it did as a read
+  guard's `read_secret` finding. It asks in Manual, as it did as a read
   beyond the workspace, and now in Auto too, with the finding on the
   question; Bypass runs it. The guard's keys are the same places under the
   home folder and the system as above, so the workspace's own `.env` is no
   finding and runs in Auto as before.
 
-  **Default's promise** (decided 2026-11-01, epic #618, decision 4, ticket
+  **Manual's promise** (decided 2026-11-01, epic #618, decision 4, ticket
   #622, narrowed after review): it asks before anything that changes the
   machine or reads beyond the workspace, and runs what only reads inside it.
   Every other agent runs a read-only line without a question, and for a weak
   local model that reads a lot before it writes, a question on `ls` and `git
-  status` was most of what a Default session asked. The first build ran every
+  status` was most of what a Manual session asked. The first build ran every
   reads-only line and was refused: `cat /etc/passwd` and `cat ~/.ssh/id_ed25519`
   ran unasked.
 
   **Known limit.** A repository's own configuration can make git run a program
   (`core.fsmonitor` on `git status`; `diff.external` and a textconv filter on
   `git diff`, `git show`, `git log -p` and `git blame`). The guard reads these
-  as reading, so in a cloned, untrusted repository Default and Auto run such a
+  as reading, so in a cloned, untrusted repository Manual and Auto run such a
   program without asking. SECURITY.md says so.
 
   A `..` goes up from where the parts before it lead on the disk, as the
@@ -137,7 +137,7 @@ run waits.
   `pkill loginwindow`, `shutdown`); a stop whose target is only known when it
   runs is `StopUnknown` (`kill $pid`, `kill $(lsof -ti:3000)`,
   `lsof -ti:3000 | xargs kill -9`), an everyday line that Bypass runs and
-  Default and Auto ask about. `kill -- -$$` is `StopUnknown` too: lulu runs each
+  Manual and Auto ask about. `kill -- -$$` is `StopUnknown` too: lulu runs each
   line in its own process group, so that group is the line's own. A line with
   both (`kill 0; kill $pid`) is denied. Bypass promises never to
   interrupt, not to accept anything: these seven are the rules where a weak
@@ -156,7 +156,7 @@ run waits.
 
   | Mode | `read` | `write` or `edit` with no finding | With a finding |
   |---|---|---|---|
-  | Default | runs; asks only with a finding | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
+  | Manual | runs; asks only with a finding | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
   | Auto | runs; asks only with a finding | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
   | Bypass | runs | runs | runs: no file rule is denied in Bypass |
 
@@ -166,7 +166,7 @@ run waits.
 
   | Mode | `write` or `edit` with no credential in its text | With a credential |
   |---|---|---|
-  | Default | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
+  | Manual | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
   | Auto | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
   | Bypass | runs | runs: no secrets rule is denied in Bypass |
 
@@ -224,11 +224,11 @@ plus the unchanged history.
   path and the text of a `write`, a fetched or sent address, an MCP tool's
   address arguments.
   - An edit with no finding runs, in every mode, with no question: the caller
-    chose it and no guard has anything to say. (The disk check of Default,
+    chose it and no guard has anything to say. (The disk check of Manual,
     which only decides whether a safe read asks, is not applied: a finding is
     what asks again.)
   - An edit with a finding asks again, with that finding on the question, in
-    Default and Auto (the classifier is not consulted, as for any call with a
+    Manual and Auto (the classifier is not consulted, as for any call with a
     finding), and a session rule that covers it still does. Bypass runs it
     unless the finding is of the rules Bypass denies, which deny it.
   - It cannot loop. An answer ends the pass: allow once runs the edit, deny
@@ -296,14 +296,14 @@ in `policy`, exhaustive over the file guard's `Rule`
 (`denies_file_in_bypass` denies none):
 
 - A `read` with no finding is not judged at all and runs as it always did, in
-  every mode. A `read` of a key or a credential (`read_secret`) asks in Default
+  every mode. A `read` of a key or a credential (`read_secret`) asks in Manual
   and Auto, with the finding on the question, and runs in Bypass.
-- A `write` or `edit` is always judged. With no finding it asks in Default (a
+- A `write` or `edit` is always judged. With no finding it asks in Manual (a
   session rule for the tool may cover it) and runs in Auto with no classifier
   request: a model call for every edit inside the project is gone, and the
   guard is the one thing between the agent and `~/.zshrc`. With a finding
   (`write_outside`, `write_sensitive`, `write_protected`, `network_share`,
-  `unreadable`) it asks in Default and Auto with the findings, and runs in
+  `unreadable`) it asks in Manual and Auto with the findings, and runs in
   Bypass. `write_sensitive` covers a file inside the workspace that a tool
   runs on its own, at any depth: `.envrc`, a CI workflow
   (`.github/workflows/ci.yml`), an editor's tasks (`.vscode/tasks.json`),
@@ -355,7 +355,7 @@ and is not read), before anything else decides:
 
 - **A credential asks.** A finding of `private_key`, `cloud_key`, `api_key`,
   `jwt`, `basic_auth`, `bearer_token`, `connection_string`, `url_credentials`
-  or `generic_secret` asks in Default and Auto, with the guard's reason and
+  or `generic_secret` asks in Manual and Auto, with the guard's reason and
   masked target on the question, and the classifier is not consulted. Bypass
   runs it: `denies_secret_in_bypass` denies none, and is exhaustive over the
   guard's `Rule`, so a rule the guard learns breaks the build until the table
@@ -416,7 +416,7 @@ workspace folder, each spelled as given and as the disk names it, like the
 workspace. The words on the question come from here: the shell guard reports a
 `Delete`, `Overwrite` or `Permissions` of them (`deletes lulu's settings`), the
 file guard `write_protected` (`writes to lulu's settings`). No new rule and no
-new table row: Default and Auto ask, and Bypass runs it, as it runs any risky
+new table row: Manual and Auto ask, and Bypass runs it, as it runs any risky
 write (epic #618, decision 5). Reading them is quiet: a path the caller
 protects inside the workspace counts as a workspace read. The guard's own pin
 in `Cargo.toml` is not protected: an agent that bumps it is doing an ordinary
@@ -430,14 +430,14 @@ Known limits of lulu's own files:
   This is a gap in the guard (follow-up: milo #58).
 - **Shell writes through a symlink.** `echo > cfg/config.yaml` with
   `cfg -> .lulu` is judged by its spelling and is not a finding. The disk check
-  of Default (lulu #631) covers reads only, never a write.
+  of Manual (lulu #631) covers reads only, never a write.
   The file tools resolve the path on disk and so are covered.
 - **The worktree case.** A session whose folders include both a repository and
   one of its own `.lulu/worktrees/…` folders is asked about edits in the
   worktree, since the repository's `.lulu` is protected as a whole.
 - **Parent folders.** A `.lulu/config.yaml` in a parent folder, which
   `find_project_config` can pick up, is outside the workspace and is not named
-  as lulu's settings. Writing to it asks in Default and Auto as any write
+  as lulu's settings. Writing to it asks in Manual and Auto as any write
   beyond the workspace does, and runs in Bypass.
 
 ### Fetches
@@ -460,7 +460,7 @@ exhaustive over the URL guard's `Rule`:
 
 | Mode | An address with no finding | An address with a finding |
 |---|---|---|
-| Default | as before: `web_fetch` runs, `browser_navigate` asks | asks, with the findings |
+| Manual | as before: `web_fetch` runs, `browser_navigate` asks | asks, with the findings |
 | Auto | as before: `web_fetch` runs, `browser_navigate` goes to the classifier | asks, with the findings; the classifier is not consulted |
 | Bypass | runs | runs: no URL rule is denied in Bypass |
 
@@ -565,7 +565,7 @@ judged by the same URL guard.
   server's own identifier (`repo://owner/name`), a path (`/docs/page`),
   `#anchor`, an empty string, so a tool that takes one is not asked about on
   every call. A `file:` value is judged (`local_file` asks).
-  A finding asks in Default and Auto (the classifier is not consulted) and
+  A finding asks in Manual and Auto (the classifier is not consulted) and
   runs in Bypass, as a fetch does, with the findings of all the addresses on
   one question and no session rule: allow once only. A call with none, or with
   no finding, is decided as an MCP tool is. Another key (`link`, `target_url`),
@@ -578,6 +578,6 @@ judged by the same URL guard.
   it on its servers, so it is not a local fetch; what matters is a password
   inside it, which would leave the machine. It is judged like a fetch (the
   `credentials` rule is the one that applies; a local address there asks too,
-  which is acceptable): a finding asks in Default and Auto and runs in Bypass.
+  which is acceptable): a finding asks in Manual and Auto and runs in Bypass.
   The tool is `find_similar` and its argument `url`, matched by name in
   `fetches_url`.

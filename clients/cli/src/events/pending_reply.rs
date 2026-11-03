@@ -684,7 +684,7 @@ mod tests {
         start_session_load(&mut app, &op_tx, &pending_tx, "3fa2c1".to_string()).await;
         let _load = op_rx.recv().await;
 
-        assert!(app.request_permission_mode(&op_tx, Mode::Default).await);
+        assert!(app.request_permission_mode(&op_tx, Mode::Manual).await);
         let Some(AgentOp::SetSessionSetting { session_id, .. }) = op_rx.recv().await else {
             panic!("a setting op");
         };
@@ -704,8 +704,8 @@ mod tests {
         let (op_tx, _op_rx) = mpsc::channel(8);
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
         start_session_load(&mut app, &op_tx, &pending_tx, "same".to_string()).await;
-        app.session_setting_changed("same", capability_permission::MODE_SETTING, "default");
-        assert_eq!(app.settings.session_permission_mode, Some(Mode::Default));
+        app.session_setting_changed("same", capability_permission::MODE_SETTING, "manual");
+        assert_eq!(app.settings.session_permission_mode, Some(Mode::Manual));
         assert!(app
             .pending_reply
             .loading

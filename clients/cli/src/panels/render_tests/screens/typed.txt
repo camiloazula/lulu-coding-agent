@@ -15,7 +15,7 @@
 │ ❯ !cargo test -p lulu status                                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   enter send  ·  shift+enter new line  ·  shift+tab mode  ·  ctrl+c clear  ·  esc dismiss
-  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
+  ● manual  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

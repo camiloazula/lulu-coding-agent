@@ -2,7 +2,7 @@
 //!
 //! Three modes:
 //!
-//! - `Default` — read-only tools (reads, code search) run automatically, and
+//! - `Manual` — read-only tools (reads, code search) run automatically, and
 //!   so does a shell line that only reads inside the workspace (`ls`,
 //!   `git status`); the user confirms every other writable call (write/edit,
 //!   and a `bash` line that changes the machine, reads beyond the workspace
@@ -13,7 +13,7 @@
 //!   `edit` by the file guard: a safe one runs, a risky one asks with the
 //!   findings. A model classifies only the writable calls no guard reads:
 //!   routine, easily-reversed actions run without asking; anything risky
-//!   falls back to the `Default` prompt. The classifier is a SEPARATE model
+//!   falls back to the `Manual` prompt. The classifier is a SEPARATE model
 //!   request (see [`crate::auto`]), never the agent approving itself, and every
 //!   failure — garbage verdict, error, timeout, no model — degrades to asking,
 //!   not allowing.
@@ -29,7 +29,8 @@
 //! for approval or denied.
 //!
 //! The mode is a live setting: each session holds its own in its
-//! `SessionState`, starting at the configured default.
+//! `SessionState`, starting at the configured default: `Auto` when none is
+//! configured.
 
 /// The selectable permission modes.
 ///
@@ -42,8 +43,8 @@
 /// variant is a compile error until you give it a spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
+    Manual,
     #[default]
-    Default,
     Auto,
     Bypass,
 }
@@ -52,13 +53,13 @@ impl Mode {
     /// Every mode, in Shift+Tab cycle order — arranged by increasing autonomy,
     /// so each press hands the agent more rope and the wrap-around returns to
     /// the safest posture.
-    pub const ALL: [Mode; 3] = [Mode::Default, Mode::Auto, Mode::Bypass];
+    pub const ALL: [Mode; 3] = [Mode::Manual, Mode::Auto, Mode::Bypass];
 
     /// The canonical lowercase spelling — the inverse of [`Self::parse`] /
     /// [`Self::from_config_str`]. The single place mode strings are written.
     pub fn as_str(self) -> &'static str {
         match self {
-            Mode::Default => "default",
+            Mode::Manual => "manual",
             Mode::Auto => "auto",
             Mode::Bypass => "bypass",
         }
@@ -72,9 +73,10 @@ impl Mode {
             .find(|m| m.as_str().eq_ignore_ascii_case(s))
     }
 
-    /// Lenient parse for the persisted config: unknown / missing → [`Mode::Default`].
+    /// Lenient parse for the persisted config: an unknown spelling lands on the
+    /// safest mode, [`Mode::Manual`], never on a more permissive one.
     pub fn from_config_str(s: &str) -> Self {
-        Mode::parse(s).unwrap_or(Mode::Default)
+        Mode::parse(s).unwrap_or(Mode::Manual)
     }
 
     /// The one-line blurb for the mode (presentation copy only: spelling and
@@ -83,7 +85,7 @@ impl Mode {
     /// renders.
     pub fn blurb(self) -> &'static str {
         match self {
-            Mode::Default => {
+            Mode::Manual => {
                 "Asks before anything that changes the machine or reads beyond the workspace."
             }
             Mode::Auto => {
@@ -115,7 +117,7 @@ mod tests {
     #[test]
     fn parse_is_case_insensitive_but_strict() {
         assert_eq!(Mode::parse("BYPASS"), Some(Mode::Bypass));
-        assert_eq!(Mode::parse("Default"), Some(Mode::Default));
+        assert_eq!(Mode::parse("Manual"), Some(Mode::Manual));
         assert_eq!(Mode::parse("nope"), None);
         assert_eq!(Mode::parse(""), None);
     }
@@ -123,16 +125,25 @@ mod tests {
     #[test]
     fn from_config_str_falls_back_to_default() {
         assert_eq!(Mode::from_config_str("bypass"), Mode::Bypass);
-        assert_eq!(Mode::from_config_str("garbage"), Mode::Default);
-        assert_eq!(Mode::from_config_str(""), Mode::Default);
+        assert_eq!(Mode::from_config_str("garbage"), Mode::Manual);
+        assert_eq!(Mode::from_config_str(""), Mode::Manual);
+    }
+
+    #[test]
+    fn auto_is_the_default_and_manual_is_spelled_manual() {
+        assert_eq!(Mode::default(), Mode::Auto);
+        assert_eq!(Mode::Manual.as_str(), "manual");
+        // The old spelling names no mode now: it lands on the safest one.
+        assert_eq!(Mode::parse("default"), None);
+        assert_eq!(Mode::from_config_str("default"), Mode::Manual);
     }
 
     #[test]
     fn next_cycles_and_wraps() {
         // Increasing autonomy, wrapping back to the safest posture.
-        assert_eq!(Mode::Default.next(), Mode::Auto);
+        assert_eq!(Mode::Manual.next(), Mode::Auto);
         assert_eq!(Mode::Auto.next(), Mode::Bypass);
-        assert_eq!(Mode::Bypass.next(), Mode::Default);
+        assert_eq!(Mode::Bypass.next(), Mode::Manual);
     }
 
     #[test]
@@ -144,7 +155,7 @@ mod tests {
 
     #[test]
     fn all_lists_every_variant_in_declaration_order() {
-        assert_eq!(Mode::ALL, [Mode::Default, Mode::Auto, Mode::Bypass]);
+        assert_eq!(Mode::ALL, [Mode::Manual, Mode::Auto, Mode::Bypass]);
     }
 
     #[test]
@@ -154,6 +165,6 @@ mod tests {
         assert_eq!(Mode::parse("AUTO"), Some(Mode::Auto));
         assert_eq!(Mode::from_config_str("auto"), Mode::Auto);
         // Unknown spellings still land on the safest mode.
-        assert_eq!(Mode::from_config_str("automatic"), Mode::Default);
+        assert_eq!(Mode::from_config_str("automatic"), Mode::Manual);
     }
 }

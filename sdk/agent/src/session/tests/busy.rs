@@ -44,7 +44,7 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
         "the running turn's context sees the change"
     );
     assert_eq!(agent.bundle.session_setting("s-1", "mode"), Some("bypass"));
-    assert_eq!(agent.bundle.session_setting("s-2", "mode"), Some("default"));
+    assert_eq!(agent.bundle.session_setting("s-2", "mode"), Some("manual"));
 }
 
 /// An unknown name or value is rejected with a reason, and nothing changes.
@@ -63,7 +63,7 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
         (
             "mode",
             "yolo",
-            "`yolo` is not a value of `mode`; use one of: default, auto, bypass",
+            "`yolo` is not a value of `mode`; use one of: manual, auto, bypass",
         ),
     ] {
         let (reply, answer) = tokio::sync::oneshot::channel();
@@ -81,7 +81,7 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
         assert_eq!(answer.await.unwrap(), Err(reason.to_string()));
     }
     assert!(event_rx.try_recv().is_err(), "a rejection confirms nothing");
-    assert_eq!(agent.bundle.session_setting("s-1", "mode"), Some("default"));
+    assert_eq!(agent.bundle.session_setting("s-1", "mode"), Some("manual"));
 }
 
 #[tokio::test]

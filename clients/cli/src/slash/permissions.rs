@@ -11,47 +11,36 @@ use crate::panels::SettingsTab;
 use super::feedback::{error_msg, sys_msg};
 
 pub(super) use agent::commands::plan::{self, Ask};
-use agent::commands::split_save_flag;
 use agent::present::{self, Setting};
 
-/// `/effort`: open Settings › Effort. `/effort <level>` switches the current
-/// session's reasoning effort for the selected provider, applied by the
-/// agent at once (the next model request carries it, mid-turn included) and
-/// never written to the config. `--save` also makes it the configured
-/// default; `/effort --save` alone saves the current one. What a typed line
+/// `/effort`: open Settings › Effort. `/effort <level>` switches the
+/// reasoning effort for the selected provider: the session takes it at once
+/// (the next model request carries it, mid-turn included) and it is saved as
+/// the configured default, so a new session starts at it. What a typed line
 /// asks is `agent::commands::plan::effort`'s, the same for every frontend.
 pub(crate) async fn effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
-    let current = app.effort_level();
     let blocker = app.config_change_blocker();
     let state = plan::EffortState {
         model: app.settings.model.as_ref(),
         cfg: &app.settings.config,
-        current: &current,
         blocker,
     };
     match plan::effort(arg, &state) {
         Ask::Open { .. } => super::info::open(app, SettingsTab::Effort, None),
-        Ask::Set { value, save } => set_effort(app, op_tx, value, save).await,
+        Ask::Set { value } => set_effort(app, op_tx, value).await,
         Ask::Notice(words) => sys_msg(app, words),
         Ask::Error(words) => error_msg(app, words),
     }
 }
 
-/// Switch the current session's effort to `level` and, with `save`, make it
-/// the configured default for the selected provider. Shared by `/effort`
-/// and its tab, so both read the same in the transcript.
-pub(crate) async fn set_effort(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    level: &str,
-    save: bool,
-) {
-    let current = app.effort_level();
+/// Switch the current session's effort to `level` and make it the configured
+/// default for the selected provider. Shared by `/effort` and its tab, so
+/// both read the same in the transcript.
+pub(crate) async fn set_effort(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, level: &str) {
     let blocker = app.config_change_blocker();
     let state = plan::EffortState {
         model: app.settings.model.as_ref(),
         cfg: &app.settings.config,
-        current: &current,
         blocker,
     };
     let level = match plan::check_effort(level, &state) {
@@ -71,20 +60,17 @@ pub(crate) async fn set_effort(
         return;
     }
     let thinking_off = app.thinking_state().as_deref() == Some("off");
-    if save {
-        app.save_effort(op_tx, &provider, level).await;
-    }
+    app.save_effort(op_tx, &provider, level).await;
     sys_msg(
         app,
-        plan::effort_message(level, provider.as_str(), save, thinking_off),
+        plan::effort_message(level, provider.as_str(), thinking_off),
     );
 }
 
 /// `/thinking`: open Settings › Effort. `/thinking on` and `/thinking off`
-/// turn the current session's thinking on or off for the selected provider,
-/// applied by the agent at once and never written to the config; the effort
-/// level is kept and applies again when thinking is on. `--save` also makes
-/// it the configured default. Where the engine has no independent thinking
+/// turn thinking on or off for the selected provider: the session takes it at
+/// once and it is saved as the configured default; the effort level is kept
+/// and applies again when thinking is on. Where the engine has no independent thinking
 /// switch it says so, rather than map `on` or `off` onto an effort level.
 pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     let current = app.thinking_state();
@@ -92,7 +78,7 @@ pub(crate) async fn thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: 
     match plan::thinking(arg, &state) {
         // Open on the Thinking group's chosen row where there is one.
         Ask::Open { focus } => super::info::open(app, SettingsTab::Effort, focus.as_deref()),
-        Ask::Set { value, save } => set_thinking(app, op_tx, value, save).await,
+        Ask::Set { value } => set_thinking(app, op_tx, value).await,
         Ask::Notice(words) => sys_msg(app, words),
         Ask::Error(words) => error_msg(app, words),
     }
@@ -108,15 +94,10 @@ fn thinking_state<'a>(app: &'a App, current: Option<&'a str>) -> plan::ThinkingS
     }
 }
 
-/// Turn the current session's thinking `on` or `off` and, with `save`, make
-/// it the configured default for the selected provider. Shared by
-/// `/thinking` and its tab, so both read the same in the transcript.
-pub(crate) async fn set_thinking(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    state: &str,
-    save: bool,
-) {
+/// Turn the current session's thinking `on` or `off` and make it the
+/// configured default for the selected provider. Shared by `/thinking` and
+/// its tab, so both read the same in the transcript.
+pub(crate) async fn set_thinking(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, state: &str) {
     let Some(provider) = app
         .settings
         .model
@@ -133,10 +114,8 @@ pub(crate) async fn set_thinking(
         error_msg(app, "The agent is not running; thinking is unchanged.");
         return;
     }
-    if save {
-        app.save_thinking(op_tx, &provider, state).await;
-    }
-    sys_msg(app, plan::thinking_message(state, provider.as_str(), save));
+    app.save_thinking(op_tx, &provider, state).await;
+    sys_msg(app, plan::thinking_message(state, provider.as_str()));
 }
 
 /// Say why a change was refused.
@@ -149,18 +128,16 @@ fn refuse(app: &mut App, refusal: plan::Refusal) {
 }
 
 /// `/mode`: open Settings › Permissions. `/mode <mode>|cycle` switches the
-/// current session only, applied by the agent at once (mid-turn included)
-/// and never written to the config. `--save` also makes the mode the
-/// configured default; `/mode --save` alone saves the current one.
+/// permission mode: the session takes it at once (mid-turn included) and it
+/// is saved as the configured default, so a new session starts in it.
 pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
-    let (words, save) = split_save_flag(arg);
-    if words.is_empty() && !save {
+    let words: Vec<&str> = arg.split_whitespace().collect();
+    if words.is_empty() {
         super::info::open(app, SettingsTab::Permissions, None);
         return;
     }
     let current = app.permission_mode();
     let mode = match words.as_slice() {
-        [] => Some(current),
         [word] if word.eq_ignore_ascii_case("cycle") => Some(current.next()),
         [word] => Mode::parse(word),
         _ => None,
@@ -174,30 +151,12 @@ pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str
         );
         return;
     };
-    set_permission_mode(app, op_tx, mode, save).await;
+    set_permission_mode(app, op_tx, mode).await;
 }
 
-/// Switch the current session to `mode` and, with `save`, make it the
-/// configured default. Shared by `/mode` and its tab, so both read the same
-/// in the transcript.
-pub(crate) async fn set_permission_mode(
-    app: &mut App,
-    op_tx: &mpsc::Sender<AgentOp>,
-    mode: Mode,
-    save: bool,
-) {
-    // Saving writes the config and rebuilds the agent, so it waits for any
-    // rebuild already in flight. A session-only change never does: switching
-    // a runaway turn out of `bypass` must not queue behind anything.
-    if save {
-        if let Some(label) = app.config_change_blocker() {
-            sys_msg(
-                app,
-                format!("Still waiting for {label}; cannot save the permission mode yet."),
-            );
-            return;
-        }
-    }
+/// Switch the current session to `mode` and make it the configured default.
+/// Shared by `/mode` and its tab, so both read the same in the transcript.
+pub(crate) async fn set_permission_mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, mode: Mode) {
     if !app.request_permission_mode(op_tx, mode).await {
         error_msg(
             app,
@@ -205,11 +164,9 @@ pub(crate) async fn set_permission_mode(
         );
         return;
     }
-    let message = if save {
-        app.save_permission_mode(op_tx, mode).await;
-        present::saved_as_default(Setting::Mode, mode.as_str(), None)
-    } else {
-        present::for_this_session(Setting::Mode, mode.as_str())
+    let message = match app.save_permission_mode(op_tx, mode).await {
+        Ok(()) => present::saved_as_default(Setting::Mode, mode.as_str(), None),
+        Err(waiting) => present::for_this_session_only(Setting::Mode, mode.as_str(), waiting),
     };
     sys_msg(app, message);
 }

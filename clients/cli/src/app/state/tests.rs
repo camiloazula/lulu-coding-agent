@@ -216,7 +216,7 @@ fn a_mark_the_writer_dropped_does_not_come_back_with_the_next_save() {
     other.apply_key_change(&y, Some(SecretString::from("k3".to_string())));
     agent::config::save_config_to_path(&path, &other).unwrap();
 
-    for mode in ["bypass", "default"] {
+    for mode in ["bypass", "manual"] {
         app.persist_config("mode", |cfg| cfg.set_permission_mode(mode));
         let saved = agent::config::read_config_file(&path).unwrap();
         assert!(
@@ -377,7 +377,7 @@ fn our_own_save_is_not_taken_for_an_external_edit() {
     assert_ne!(app.settings.config_stamp, Some(seen), "moved");
     assert!(!watcher_would_reload(&app, &path));
     // And again: each save follows the last.
-    app.persist_config("mode", |cfg| cfg.set_permission_mode("default"));
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("manual"));
     assert!(!watcher_would_reload(&app, &path));
     std::fs::remove_file(path).ok();
 }
@@ -410,7 +410,7 @@ fn a_later_save_of_ours_does_not_hide_an_edit_either() {
     let (path, mut app, seen) = seen_file(500);
     external_edit(&path, 900);
     app.persist_config("mode", |cfg| cfg.set_permission_mode("bypass"));
-    app.persist_config("mode", |cfg| cfg.set_permission_mode("default"));
+    app.persist_config("mode", |cfg| cfg.set_permission_mode("manual"));
     assert_eq!(app.settings.config_stamp, Some(seen));
     assert!(watcher_would_reload(&app, &path));
     std::fs::remove_file(path).ok();

@@ -54,6 +54,14 @@ struct Session {
     bundle: AgentBundle,
 }
 
+/// A config in the `manual` mode, which asks before a write (a fresh config
+/// is in `auto`).
+fn manual_config() -> Config {
+    let mut cfg = Config::default();
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
+    cfg
+}
+
 impl Session {
     /// A bundle of the real io capability and, unless `gated` is false, the
     /// real permission capability.
@@ -72,7 +80,7 @@ impl Session {
         }
         let bundle = build_agent(BuildAgentOptions {
             model: None,
-            config: Some(Config::default()),
+            config: Some(manual_config()),
             registry: Some(registry),
             existing_capabilities: None,
             ..BuildAgentOptions::default()

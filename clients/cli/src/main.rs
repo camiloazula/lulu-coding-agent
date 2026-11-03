@@ -1599,9 +1599,9 @@ mod cli_tests {
             Cli::try_parse_validated_from(["lulu", "--permission-mode", "yolo", "-1", "x"])
                 .expect_err("an unknown mode is rejected");
         assert_eq!(unknown.kind(), ErrorKind::ValueValidation);
-        assert!(unknown.to_string().contains("default, auto, bypass"));
+        assert!(unknown.to_string().contains("manual, auto, bypass"));
 
-        let alone = Cli::try_parse_validated_from(["lulu", "--permission-mode", "default"])
+        let alone = Cli::try_parse_validated_from(["lulu", "--permission-mode", "manual"])
             .expect_err("the flag only applies to a one-shot run");
         assert_eq!(alone.kind(), ErrorKind::MissingRequiredArgument);
     }
@@ -1623,13 +1623,13 @@ mod cli_tests {
             (session_id, name, value)
         });
 
-        set_one_shot_permission_mode(&op_tx, "one-shot-id", capability_permission::Mode::Default)
+        set_one_shot_permission_mode(&op_tx, "one-shot-id", capability_permission::Mode::Manual)
             .await
             .expect("the agent accepted the mode");
         let (session_id, name, value) = agent.await.expect("the agent task");
         assert_eq!(session_id, "one-shot-id");
         assert_eq!(name, capability_permission::MODE_SETTING);
-        assert_eq!(value, "default");
+        assert_eq!(value, "manual");
     }
 
     #[tokio::test]
@@ -1658,7 +1658,7 @@ mod cli_tests {
         let (closed_tx, closed_rx) = mpsc::channel(1);
         drop(closed_rx);
         let error =
-            set_one_shot_permission_mode(&closed_tx, "id", capability_permission::Mode::Default)
+            set_one_shot_permission_mode(&closed_tx, "id", capability_permission::Mode::Manual)
                 .await
                 .expect_err("a stopped agent fails the run");
         assert!(error.to_string().contains("the agent stopped"));
@@ -2680,6 +2680,8 @@ mod cli_tests {
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
                 AgentEvent::SessionSaved { .. } => "SessionSaved",
                 AgentEvent::SessionSettingChanged { .. } => "SessionSettingChanged",
+                AgentEvent::SessionSettingKept { .. } => "SessionSettingKept",
+                AgentEvent::SessionReset { .. } => "SessionReset",
                 AgentEvent::SessionCleared => "SessionCleared",
                 AgentEvent::WorkingSetChanged { .. } => "WorkingSetChanged",
                 AgentEvent::ApprovalRequest { .. } => "ApprovalRequest",

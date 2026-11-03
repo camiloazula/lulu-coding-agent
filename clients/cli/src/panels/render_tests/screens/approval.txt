@@ -8,7 +8,7 @@
   ⠋ Running  14s
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ ⊘ Run a command?                                                               default mode asks before commands │
+  │ ⊘ Run a command?                                                                manual mode asks before commands │
   │   $ cargo test --workspace                                                                                       │
   │   in /work/lulu-coding-agent                                                                                     │
   │  › Allow once                                                                                                 y  │
@@ -20,7 +20,7 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ❯ Answer the question above to continue                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  31%
+  ● manual  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  31%
 
 
 

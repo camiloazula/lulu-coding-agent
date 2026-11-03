@@ -181,10 +181,10 @@ fn a_test_can_draw_with_another_theme_and_gets_the_default_back() {
 fn each_mode_token_has_its_value_at_every_depth() {
     use ratatui::style::Color;
     let table = [
-        (Mode::Dark, Token::ModeDefault, [0xB5, 0xD4, 0x6A], 149),
+        (Mode::Dark, Token::ModeManual, [0xB5, 0xD4, 0x6A], 149),
         (Mode::Dark, Token::ModeAuto, [0x5B, 0x9C, 0xFF], 75),
         (Mode::Dark, Token::ModeBypass, [0xFF, 0x5C, 0x5C], 203),
-        (Mode::Light, Token::ModeDefault, [0x5E, 0x7F, 0x12], 64),
+        (Mode::Light, Token::ModeManual, [0x5E, 0x7F, 0x12], 64),
         (Mode::Light, Token::ModeAuto, [0x25, 0x63, 0xEB], 26),
         (Mode::Light, Token::ModeBypass, [0xD9, 0x2D, 0x20], 160),
     ];
@@ -204,7 +204,7 @@ fn each_mode_token_has_its_value_at_every_depth() {
         }
     }
     let theme = Theme::default();
-    let modes = [Token::ModeDefault, Token::ModeAuto, Token::ModeBypass];
+    let modes = [Token::ModeManual, Token::ModeAuto, Token::ModeBypass];
     for (at, token) in modes.iter().enumerate() {
         for other in &modes[at + 1..] {
             assert_ne!(theme.get(*token), theme.get(*other), "the modes differ");

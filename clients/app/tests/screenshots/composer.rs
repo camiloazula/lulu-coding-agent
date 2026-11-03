@@ -341,13 +341,19 @@ fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Auto));
+    cx.update(|cx| {
+        assert_eq!(
+            ws.read(cx).facts.mode(),
+            Mode::Bypass,
+            "from auto, the default"
+        );
+    });
     cx.update_window(handle, |_, window, cx| {
         window.press("shift-tab", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Bypass));
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Manual));
 
     // The mode fact opens its popover, `escape` closes it.
     cx.update_window(handle, |_, window, cx| {
@@ -470,7 +476,7 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     })
     .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx));
+        ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx));
     });
     cx.update_window(handle, |_, window, cx| {
         let ws = ws.clone();

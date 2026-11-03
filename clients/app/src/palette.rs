@@ -632,7 +632,7 @@ mod tests {
         };
         let values = SettingValues {
             model: "nemotron-3.5-lightning".to_string(),
-            mode: "default".to_string(),
+            mode: "manual".to_string(),
             reasoning: "effort: low".to_string(),
             profile: "default".to_string(),
         };
@@ -697,7 +697,7 @@ mod tests {
                 .find(|row| row.label == "Permissions › Mode")
                 .unwrap()
                 .value,
-            "default"
+            "manual"
         );
         assert_eq!(labels(&rows, Group::Skills), ["/release-model"]);
         let sessions = labels(&rows, Group::Sessions);

@@ -763,6 +763,8 @@ impl AcpState {
                 | AgentEvent::SlashCommandsUpdated { .. }
                 | AgentEvent::SessionSaved { .. }
                 | AgentEvent::SessionSettingChanged { .. }
+                | AgentEvent::SessionSettingKept { .. }
+                | AgentEvent::SessionReset { .. }
                 | AgentEvent::WorkingSetChanged { .. }
                 | AgentEvent::SessionCleared => {}
             }
@@ -1272,6 +1274,24 @@ pub(super) async fn route_agent_events(
             } if name == capability_permission::MODE_SETTING => {
                 session_settings.routed(&session_id, Mode::from_config_str(&value));
             }
+            // A new default reached the agent, and a session that chose
+            // nothing kept what it ran at: the editor keeps showing that.
+            AgentEvent::SessionSettingKept {
+                session_id,
+                name,
+                value,
+                provider,
+            } => {
+                session_settings.kept(&session_id, &name, &value, provider.as_ref());
+                if let Some(state) = state.upgrade() {
+                    state.announce_changed_options();
+                }
+            }
+            // The session's boundary ran in the agent: what was kept for it
+            // before is gone, however late its event came.
+            AgentEvent::SessionReset { session_id } => {
+                session_settings.reset_routed(&session_id);
+            }
             AgentEvent::SlashCommandsUpdated {
                 commands: agent_commands,
             } => {
@@ -1356,7 +1376,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // Persistence and boundaries: the editor names its own session.
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.
-        AgentEvent::SlashCommandsUpdated { .. } | AgentEvent::SessionSettingChanged { .. } => false,
+        AgentEvent::SlashCommandsUpdated { .. }
+        | AgentEvent::SessionSettingChanged { .. }
+        | AgentEvent::SessionSettingKept { .. }
+        | AgentEvent::SessionReset { .. } => false,
         // A frontend's own list (the app's Changes tab); ACP sends no such thing.
         AgentEvent::WorkingSetChanged { .. } => false,
     }

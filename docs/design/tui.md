@@ -72,7 +72,7 @@ value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 | `accent_soft` | Background of inline code and search matches |
 | `glint` | The light that crosses the live line's word (§7): a pale orange over `accent` (`#FFC6A8` dark, `#F2905E` light, where `text` is near-black and would read as a shadow) |
 | `ok` / `warn` / `err` | Done, needs attention, failed |
-| `mode_default` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
+| `mode_manual` / `mode_auto` / `mode_bypass` | The permission mode's icon and word (§9.3): green `#B5D46A`, blue `#5B9CFF`, red `#FF5C5C` dark; `#5E7F12`, `#2563EB`, `#D92D20` light |
 | `tag_path` | An `@path` you typed (§9.1): the `syn_number` periwinkle, `#86AAF5` dark, `#1E4ED0` light |
 | `chip_image` | An `[Image #N]` chip: the `syn_function` peach, `#F2C4A2` dark, `#7A3514` light, in the accent's family |
 | `chip_paste` | A `[Pasted text #N · …]` chip: a teal at the family's saturation, `#7FCFC8` dark, `#146E68` light |
@@ -122,7 +122,7 @@ border asks for attention and is not focus.
 
 One meaning each (`glyph::Glyph`); a test fails if a status glyph is
 written as a literal elsewhere. Two symbols serve two variants, each always
-beside its words: `●` the chosen option and the default mode, `▲`
+beside its words: `●` the chosen option and the manual mode, `▲`
 attention (a turn stopped early; the mode with no checks).
 
 | Glyph | Colour | Meaning |
@@ -144,7 +144,7 @@ attention (a turn stopped early; the mode with no checks).
 | `└` | hint | A step's output |
 | `↳` | hint | A queued message |
 | `▰` | accent / line | Context meter cells, filled / empty |
-| `●` | mode_default | Permission mode `default`, before its word |
+| `●` | mode_manual | Permission mode `manual`, before its word |
 | `◆` | mode_auto | Permission mode `auto`, before its word |
 | `▲` | mode_bypass | Attention: permission mode `bypass` (no checks), before its word |
 
@@ -162,7 +162,6 @@ Not used: `⚠` (double width in some terminals), `⌕`, `⎿`, `┃`, `◉`, `�
 | `←` `→` | Switch tab or section; inside a field's text, move its caret (below) |
 | `esc` | Back one level (§6.2) |
 | letters | Filter the list, in any sheet with a filter (`space` too) |
-| `ctrl+s` | Save as default (sheets whose changes are session-only) |
 | `ctrl+e` | Edit the focused item's details (a provider) |
 | `ctrl+d` | Delete the focused item, always after a question |
 | `ctrl+u` | Clear the field being edited |
@@ -328,8 +327,9 @@ One formatter each (`format.rs`):
 - **Counts of models**: `1 model`, `12 models` (the connection test's answer).
 - **Labels**: sentence case, no trailing colons, no snake_case.
 - **Problems**: glyph and title, one line of cause, then the keys.
-- **Scope** on every sheet's title row: `applies to this session`, `saved
-  to ~/.lulu/config.yaml`, `saved to ~/.lulu/config.yaml · API keys in the OS
+- **Scope** on every sheet's title row: `saved to ~/.lulu/config.yaml` (the
+  Permissions, Effort and Profile sheets too: a choice there is saved as the
+  default, so a new session starts with it), `saved to ~/.lulu/config.yaml · API keys in the OS
   keyring` (the sheets that hold a provider's key), `saved in
   ~/.lulu/sessions`, `read-only`, or a folder (`in ~/…`). `~/.lulu` is the
   Lulu home as `agent::StorageDirs::lulu_home` has it: with `--home` or
@@ -402,7 +402,7 @@ typing from 82).
 `● mode  ·  model  ·  reasoning  ·  profile name` on the left (the model
 without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
 the used share in accent, the rest in `line`. The reasoning is the words every frontend uses (`present::reasoning`): `thinking: on · effort: low`, `thinking: off` (the effort is kept, with none to show), or `effort: low` where the engine has no independent thinking switch; a provider with no effort levels (its protocol cannot be resolved) shows no effort it does not run at, so the status line leaves the reasoning out and the welcome's Reason row says `not set`. The mode is its icon and its
-word, both in the mode's own token: `● default` in `mode_default`, `◆ auto`
+word, both in the mode's own token: `● manual` in `mode_manual`, `◆ auto`
 in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
 and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
 Mode row shows the mode the same way. The meter and its figure
@@ -534,7 +534,11 @@ collapses it with the rest. `/copy` holds the reply so far, across a thought or 
 
 ### 9.9 Notice
 
-`→ ` and one line in muted: `→ Permission mode is bypass for this session`,
+`→ ` and one line in muted: `→ Saved as default: permission mode bypass` (every
+choice of a mode, effort, thinking or profile is saved, and says so; while a
+rebuild is in flight the session still switches and the save waits:
+`→ Permission mode is bypass for this session; not saved while waiting for
+model change`),
 `→ Compacted 42 messages → 6` (after a turn, or inside one when a request
 would otherwise be refused "context full": the saved conversation is
 compacted once and the turn goes on; `→ Compacting the conversation to make
@@ -1116,7 +1120,7 @@ recent sessions (they are in `/resume` and `ctrl+k`).
 ██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 ██          ██      ██  ██          ██      ██
                                                   Model   openai · nemotron-3.5-lightning
-██          ██      ██  ██          ██      ██    Mode    ● default  Asks before anything that changes the …
+██          ██      ██  ██          ██      ██    Mode    ● manual  Asks before anything that changes the …
 ██          ██      ██  ██          ██      ██    Reason  effort: low
 ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
 ```
@@ -1323,10 +1327,10 @@ command naming one). An entry may name the key that does the same
 |---|---|
 | `/model [provider:id]` | Settings › Model; with an argument, sets it (notice). A provider's details (`ctrl+e`) end with `Engine`: a picker of `auto` and each engine, saved to the provider section of the Lulu home's `config.yaml`; naming one fills an empty base URL with its usual address. The model in use has `Model settings` and `Engine and limits` (read-only: the engine and how it was known, the window, input limit and output cap each with its source, the input budget, what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`), and the engine's own setting for a window it reports, in `agent::present::model_fact_rows`'s words; where the engine names the model's training maximum it has a `Training maximum` row of its own (`N tokens, named by the engine`) before that setting, which is left out once the window is at or above the maximum; the sheet's title follows the model in use through a config reload) |
 | `/provider` (`/providers`) | Settings › Providers: the configured providers as links (name, protocol · base URL, whether it has a key), `Add provider`, and `ctrl+d` to delete one (§9.12). In ACP a read-only table |
-| `/mode [default\|auto\|bypass\|cycle] [--save]` | Settings › Permissions; alias `/permissions` |
-| `/effort [level] [--save]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
-| `/thinking [on\|off] [--save]` | Settings › Effort: thinking on or off, apart from the effort level, which is kept while it is off and applies again when it is on. Only where the engine has an independent switch (its `EngineProfile`): elsewhere the sheet's Thinking row is locked and the command says so (`present::THINKING_UNSUPPORTED`) instead of mapping `on` or `off` onto an effort level |
-| `/profile [name] [--save]` | Settings › Profile |
+| `/mode [manual\|auto\|bypass\|cycle]` | Settings › Permissions; alias `/permissions` |
+| `/effort [level]` | Settings › Effort: the reasoning effort level, the provider's own levels (no `off`) |
+| `/thinking [on\|off]` | Settings › Effort: thinking on or off, apart from the effort level, which is kept while it is off and applies again when it is on. Only where the engine has an independent switch (its `EngineProfile`): elsewhere the sheet's Thinking row is locked and the command says so (`present::THINKING_UNSUPPORTED`) instead of mapping `on` or `off` onto an effort level |
+| `/profile [name]` | Settings › Profile |
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities (web search one toggle) |
 | `/mcp`, `/browser` | Settings › Integrations, that row's sheet |
@@ -1346,7 +1350,7 @@ The Effort tab holds two groups (golden `screens/effort.txt`): **Thinking**,
 `on` and `off`, one chosen, only where the engine has an independent switch
 (a locked row, `this engine has no independent switch`, otherwise), and
 **Effort**, the levels lulu can back for the model (`agent::effort_levels_for`: the model's own where its list published them, else the ones the person declared under the provider as `effort_levels`), kept while thinking is off; where it can back none a locked row stands in place of the levels (`agent::EffortUnavailable::row`): `this engine or model takes no effort hint, so lulu sends none` for an engine that ignores the hint (its profile records it: oMLX, `mlx_lm`) or a model whose list says it has no effort control, `unknown for this model: set effort_levels under the provider` where it cannot tell. `/effort <level>` says the same (`present::EFFORT_IGNORED`, `present::EFFORT_UNKNOWN`) and sends nothing. `enter`
-uses the focused row and `ctrl+s` saves it as the default, for either group;
+uses the focused row and saves it as the default, for either group;
 `/thinking` opens it on the Thinking row, `/effort` on the level. The note
 under the list says what each is. The status line's reasoning words are cut
 before the model's short name is (`status.rs`): at compact widths on a switch
@@ -1359,7 +1363,7 @@ runs `/permissions` and `/session` as `/mode` and
 `/resume` (`acp.md` §10). A value `/mode`, `/effort` or `/profile` does not
 know (`/thinking` among them) is an error in `present::unknown_setting`'s
 words, the same in ACP:
-the value, the choices, and `--save` to make one the default.
+the value and the choices.
 
 ## 11. Screens
 

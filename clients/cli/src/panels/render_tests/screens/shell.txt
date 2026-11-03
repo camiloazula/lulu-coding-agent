@@ -29,4 +29,4 @@
 │ ❯  Ask Lulu anything                                                                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   enter save  ·  / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+k everything  ·  ctrl+o expand  ·  esc skip
-  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  42%
+  ● manual  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  42%

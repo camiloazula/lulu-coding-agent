@@ -6,8 +6,10 @@
 //! with a name, its allowed values and a default read from config. The value
 //! a session chose lives in that session's [`SessionState`], so two sessions
 //! never share one, and a running turn sees a change on its next read because
-//! it holds the same state. Nothing is a process static, and a change never
-//! writes the config: saving a new default is a separate, explicit action.
+//! it holds the same state. Nothing is a process static. A frontend also
+//! saves a change as the configured default, so a new session starts with
+//! it; a session that never chose keeps the value it ran at when that
+//! default changes (the agent records it, `SessionStates::keep_unchosen`).
 //! The agent routes a change (`AgentOp::SetSessionSetting`) to the declaration
 //! by name without knowing what the setting means.
 
@@ -161,7 +163,7 @@ mod tests {
     use super::*;
 
     fn mode(default: &'static str) -> LiveSetting {
-        LiveSetting::new("mode", vec!["default", "auto", "bypass"], default)
+        LiveSetting::new("mode", vec!["manual", "auto", "bypass"], default)
     }
 
     #[test]
@@ -179,12 +181,12 @@ mod tests {
     #[test]
     fn a_session_reads_its_own_value_or_the_default() {
         let (a, b) = (SessionState::new(), SessionState::new());
-        let setting = mode("default");
+        let setting = mode("manual");
         a.set_live_setting("mode", "bypass");
         assert_eq!(setting.current(&a), "bypass");
         assert_eq!(
             setting.current(&b),
-            "default",
+            "manual",
             "another session is untouched"
         );
         assert_eq!(
@@ -201,19 +203,19 @@ mod tests {
         state.set_live_setting("mode", "bypass");
         assert_eq!(running_turn.live_setting("mode").as_deref(), Some("bypass"));
         state.clear();
-        assert_eq!(mode("default").current(&running_turn), "default");
+        assert_eq!(mode("manual").current(&running_turn), "manual");
     }
 
     #[test]
     fn canonical_matches_without_case_and_rejects_the_rest() {
-        let setting = mode("default");
+        let setting = mode("manual");
         assert_eq!(setting.canonical("BYPASS"), Some("bypass"));
         assert_eq!(setting.canonical("yolo"), None);
         let state = SessionState::new();
         state.set_live_setting("mode", "yolo");
         assert_eq!(
             setting.current(&state),
-            "default",
+            "manual",
             "an unknown value is the default"
         );
     }

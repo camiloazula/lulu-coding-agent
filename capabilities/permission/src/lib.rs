@@ -19,28 +19,28 @@
 //!
 //! - read-only tool → `Allow`, in any mode, unless a guard has a finding in
 //!   the call (below).
-//! - writable tool → in `Bypass`, `Allow`; in `Default`, ask the user (bar a
+//! - writable tool → in `Bypass`, `Allow`; in `Manual`, ask the user (bar a
 //!   `bash` line that only reads inside the workspace, which runs; see below)
 //!   via the
 //!   interactive channel carried on [`CapabilityContext::approval`]; in
 //!   `Auto`, a separate classifier request (the `auto` module) decides between
-//!   allowing outright and falling back to the `Default` ask — with every
+//!   allowing outright and falling back to the `Manual` ask — with every
 //!   classifier failure degrading to the ask, never to an allow.
 //! - a `bash` call is judged by the shell guard first (the `policy` module,
 //!   which holds the table of what each mode does with the findings and the
-//!   line's effect): in `Default` a safe line that only reads inside the
+//!   line's effect): in `Manual` a safe line that only reads inside the
 //!   workspace runs and any other asks; in `Auto` a safe line runs and a risky
 //!   one asks, with the findings on the question, and `Bypass` denies a line
 //!   with a finding of a few rules without asking.
 //! - a `web_fetch`, `browser_navigate` or Exa `find_similar` call is judged by
 //!   the URL guard before the read-only shortcut, and so is an MCP tool call's
 //!   `url`, `uri` or `href` string argument: an address with a finding asks in
-//!   `Default` and `Auto`, with the findings on the question, and runs in
+//!   `Manual` and `Auto`, with the findings on the question, and runs in
 //!   `Bypass`; one with none is decided as before.
 //! - a `read`, `write` or `edit` call is judged by the file guard before the
 //!   read-only shortcut: a `read` with no finding runs as before and one of a
-//!   key asks in `Default` and `Auto`; a safe `write` or `edit` asks in
-//!   `Default` and runs in `Auto` with no classifier request; a risky one asks
+//!   key asks in `Manual` and `Auto`; a safe `write` or `edit` asks in
+//!   `Manual` and runs in `Auto` with no classifier request; a risky one asks
 //!   with the findings, and `Bypass` runs them all.
 //! - a call one of the session's allow-rules covers runs without asking,
 //!   unless a guard found it risky. The user adds one by answering an ask
@@ -80,9 +80,19 @@ pub const MODE_SETTING: &str = "mode";
 /// The approval-gate capability. It keeps only the configured default mode;
 /// each session's own mode is a live setting in its `SessionState`, and the
 /// interactive channel arrives per call on the context.
-#[derive(Default)]
 pub struct PermissionCapability {
     default_mode: RwLock<Mode>,
+}
+
+/// A gate no config reached yet asks the most: it starts in [`Mode::Manual`].
+/// [`Capability::configure`] then sets the configured default, which is
+/// [`Mode::Auto`] when the config names none.
+impl Default for PermissionCapability {
+    fn default() -> Self {
+        Self {
+            default_mode: RwLock::new(Mode::Manual),
+        }
+    }
 }
 
 impl PermissionCapability {
@@ -150,7 +160,7 @@ impl Capability for PermissionCapability {
         let mut m = serde_json::Map::new();
         m.insert(
             MODE_SETTING.to_string(),
-            Value::String(Mode::Default.as_str().to_string()),
+            Value::String(Mode::default().as_str().to_string()),
         );
         m
     }
@@ -208,7 +218,7 @@ impl Capability for PermissionCapability {
         }
         // A separate classifier call decides; anything short of a positive
         // ALLOW — including a context with no model — falls back to the
-        // interactive ask `Default` uses. The classifier can convert an ask
+        // interactive ask `Manual` uses. The classifier can convert an ask
         // into an allow, never a deny: the user stays the deny authority, at
         // the prompt.
         if stance == policy::Stance::Classify {
@@ -350,6 +360,16 @@ mod tests {
             .set_live_setting(MODE_SETTING, mode.as_str());
     }
 
+    /// A gate no config reached asks the most; a config that names no mode
+    /// starts sessions in `auto`.
+    #[test]
+    fn an_unconfigured_gate_is_manual_and_an_unset_mode_is_auto() {
+        let permission = PermissionCapability::default();
+        assert_eq!(permission.default_mode(), Mode::Manual);
+        permission.configure(&config::Config::default());
+        assert_eq!(permission.default_mode(), Mode::Auto);
+    }
+
     #[test]
     fn configure_seeds_the_default_mode_and_a_chosen_mode_wins() {
         let mut cfg = config::Config::default();
@@ -376,7 +396,7 @@ mod tests {
         assert_eq!(declared.len(), 1);
         assert_eq!(declared[0].name, MODE_SETTING);
         assert_eq!(declared[0].default, "bypass");
-        assert_eq!(declared[0].values, ["default", "auto", "bypass"]);
+        assert_eq!(declared[0].values, ["manual", "auto", "bypass"]);
     }
 
     /// Two sessions of one capability keep their own mode: one in `bypass`
@@ -451,7 +471,7 @@ mod tests {
         let ctx = ctx_with(Arc::new(AllowingForSession {
             asked: asked.clone(),
         }));
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
 
         run_bash(&permission, &ctx, "cargo test --lib").await;
         run_bash(&permission, &ctx, "cargo test").await;
@@ -546,7 +566,7 @@ mod tests {
         let ctx = ctx_with(Arc::new(CountingApproval {
             calls: calls.clone(),
         }));
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
         let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
@@ -565,7 +585,7 @@ mod tests {
         let ctx = ctx_with(Arc::new(CountingApproval {
             calls: calls.clone(),
         }));
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
         let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
@@ -731,7 +751,7 @@ mod tests {
     }
 
     /// No model on the context (detached / dry-run) → the ask path, exactly as
-    /// `Default` would behave. Never an unprompted allow.
+    /// `Manual` would behave. Never an unprompted allow.
     #[tokio::test]
     async fn auto_mode_without_a_model_asks() {
         let approvals = Arc::new(AtomicUsize::new(0));
@@ -771,7 +791,7 @@ mod tests {
     async fn writable_without_handler_defers() {
         // The detached context's approval channel defers: nobody can be asked.
         let ctx = CapabilityContext::detached();
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
         let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
@@ -781,7 +801,7 @@ mod tests {
     #[tokio::test]
     async fn writable_with_a_deny_all_handler_denies() {
         let ctx = ctx_with(Arc::new(DeniedApproval));
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
         let gate = PermissionCapability::default()
             .before_tool_interactive(&ctx, "bash", false, &mut serde_json::json!({}))
             .await;
@@ -794,7 +814,7 @@ mod tests {
         let mut ctx = ctx_with(Arc::new(CountingApproval {
             calls: asked.clone(),
         }));
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
         // An approval of the model's own call is the answer. An edit with no
         // finding is too (`the_edited_arguments_are_judged_again` has the rest).
         for decision in [
@@ -932,14 +952,14 @@ mod tests {
         assert_eq!(classifier.load(Ordering::SeqCst), 0, "no classifier call");
     }
 
-    /// `Default` runs a line that only reads inside the workspace without a
+    /// `Manual` runs a line that only reads inside the workspace without a
     /// question, and asks about a safe line that reads beyond it, that
     /// changes the machine, or that the guard cannot read in full; with
     /// nobody to ask, the second defers.
     #[tokio::test]
     async fn default_runs_a_line_that_reads_inside_the_workspace_and_asks_about_the_rest() {
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
-        let (ctx, _workspace) = guarded(provider, Mode::Default);
+        let (ctx, _workspace) = guarded(provider, Mode::Manual);
 
         for line in [
             "ls -la",
@@ -971,7 +991,7 @@ mod tests {
         assert_eq!(asked.lock().unwrap().len(), 7, "every other line asks");
 
         let (ctx, _workspace) =
-            guarded(Arc::new(capabilities_core::DeferredApproval), Mode::Default);
+            guarded(Arc::new(capabilities_core::DeferredApproval), Mode::Manual);
         assert!(matches!(gate_bash(&ctx, "ls").await, ToolGate::Allow));
         assert!(matches!(
             gate_bash(&ctx, "cat ~/.ssh/id_ed25519").await,
@@ -979,11 +999,11 @@ mod tests {
         ));
     }
 
-    /// The same asks as `Default`'s: a risky line's question carries the
+    /// The same asks as `Manual`'s: a risky line's question carries the
     /// findings, one per reason.
     #[tokio::test]
     async fn the_findings_reach_the_request() {
-        for mode in [Mode::Default, Mode::Auto] {
+        for mode in [Mode::Manual, Mode::Auto] {
             let (provider, asked) = Recording::new(ApprovalDecision::Allow);
             let (ctx, _workspace) = guarded(provider, mode);
             gate_bash(&ctx, "rm -rf ~").await;
@@ -998,7 +1018,7 @@ mod tests {
         }
         // A safe line that changes the machine asks with none.
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
-        let (ctx, _workspace) = guarded(provider, Mode::Default);
+        let (ctx, _workspace) = guarded(provider, Mode::Manual);
         gate_bash(&ctx, "mkdir build").await;
         assert!(asked.lock().unwrap()[0].1.is_empty());
     }
@@ -1009,7 +1029,7 @@ mod tests {
     #[tokio::test]
     async fn a_deferred_risky_line_carries_its_findings() {
         let (ctx, _workspace) =
-            guarded(Arc::new(capabilities_core::DeferredApproval), Mode::Default);
+            guarded(Arc::new(capabilities_core::DeferredApproval), Mode::Manual);
         let ToolGate::Defer(risks) = gate_bash(&ctx, "rm -rf ~").await else {
             panic!("a risky line with nobody to ask defers");
         };
@@ -1028,7 +1048,7 @@ mod tests {
     #[tokio::test]
     async fn a_risky_line_gets_no_session_rule() {
         let (provider, asked) = Recording::new(ApprovalDecision::AllowForSession);
-        let (ctx, _workspace) = guarded(provider, Mode::Default);
+        let (ctx, _workspace) = guarded(provider, Mode::Manual);
         for _ in 0..2 {
             assert!(matches!(
                 gate_bash(&ctx, "git push --force").await,
@@ -1041,7 +1061,7 @@ mod tests {
         // A rule kept for a safe line of the same program does not cover the
         // risky one.
         let (provider, asked) = Recording::new(ApprovalDecision::AllowForSession);
-        let (ctx, _workspace) = guarded(provider, Mode::Default);
+        let (ctx, _workspace) = guarded(provider, Mode::Manual);
         gate_bash(&ctx, "git push").await;
         gate_bash(&ctx, "git push").await;
         gate_bash(&ctx, "git push --force").await;
@@ -1159,7 +1179,7 @@ mod tests {
     }
 
     /// A project's second source is workspace as much as the first
-    /// (`docs/design/projects.md`): in `Default`, an `edit` there asks with no
+    /// (`docs/design/projects.md`): in `Manual`, an `edit` there asks with no
     /// finding, a line writing there by absolute path is judged as the same
     /// line in the first folder is, and a path in neither is still outside.
     #[tokio::test]
@@ -1168,7 +1188,7 @@ mod tests {
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
         let mut ctx = ctx_with(provider);
         ctx.workspace_dirs = Arc::from(vec![app.clone(), lib.clone()]);
-        in_mode(&ctx, Mode::Default);
+        in_mode(&ctx, Mode::Manual);
         let permission = PermissionCapability::default();
 
         let edited = lib.join("src/lib.rs").display().to_string();
@@ -1188,7 +1208,7 @@ mod tests {
         }
         let asked = asked.lock().unwrap();
         let risks: Vec<&Vec<RiskFinding>> = asked.iter().map(|(_, risks)| risks).collect();
-        assert_eq!(risks.len(), 4, "Default asks each: {asked:?}");
+        assert_eq!(risks.len(), 4, "Manual asks each: {asked:?}");
         assert!(risks[0].is_empty(), "the edit: {:?}", risks[0]);
         assert!(risks[1].is_empty(), "the first folder: {:?}", risks[1]);
         assert_eq!(risks[2], risks[1], "the second folder as the first");
@@ -1197,13 +1217,13 @@ mod tests {
 
     /// A second folder that is not there now (a source on a disk not mounted)
     /// is left out, as the io capability leaves it out: a line writing under
-    /// it is outside the workspace, in `Default` and in `Auto` alike.
+    /// it is outside the workspace, in `Manual` and in `Auto` alike.
     #[tokio::test]
     async fn a_missing_second_folder_is_outside_the_workspace() {
         let (_root, app, _lib, other) = folders_outside_temp();
         // Beside the first folder, never inside it.
         let gone = other.join("gone");
-        for mode in [Mode::Default, Mode::Auto] {
+        for mode in [Mode::Manual, Mode::Auto] {
             let (provider, asked) = Recording::new(ApprovalDecision::Allow);
             let mut ctx = ctx_with(provider);
             ctx.workspace_dirs = Arc::from(vec![app.clone(), gone.clone()]);

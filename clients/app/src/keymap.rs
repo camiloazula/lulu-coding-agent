@@ -350,7 +350,7 @@ pub const BINDINGS: &[Binding] = &[
         Composer,
         "",
         "Cycle mode",
-        "Cycle default, auto, bypass for this session",
+        "Cycle manual, auto, bypass; kept for new sessions",
     )
     .chords(&[chord("shift-tab", Act::CycleMode)])
     .command(Builtin::Mode),
@@ -518,12 +518,6 @@ pub const BINDINGS: &[Binding] = &[
         "letters",
         POPOVER_LETTERS,
         "Filter the list on Model; on the others, jump to the next row whose name starts with it",
-    ),
-    Binding::new(
-        Popover,
-        "⌘S",
-        "Save as default",
-        "Where a choice is for this session only",
     ),
     Binding::new(Popover, "esc", "Close", ""),
     Binding::new(Files, "↑ ↓", "Move", ""),

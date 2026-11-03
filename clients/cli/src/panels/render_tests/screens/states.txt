@@ -16,7 +16,7 @@
 
   ⊘ Stopped by you after 12s
 
-  → Permission mode is bypass for this session
+  → Saved as default: permission mode bypass
   → Compacted 42 messages → 6
   → Saved as default: effort high for openai
 

@@ -202,6 +202,16 @@ pub(crate) fn test_config() -> Config {
     cfg
 }
 
+/// [`test_config`] in the `manual` permission mode: the drawing tests show the
+/// mode that asks (a question card says why it asks), where a fresh config
+/// would be in `auto`.
+#[cfg(test)]
+pub(crate) fn manual_test_config() -> Config {
+    let mut cfg = test_config();
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
+    cfg
+}
+
 /// The levels a test provider declares under `effort_levels` (the `OpenAI`
 /// protocol's), for fixtures that build a `ProviderConfig` by hand.
 #[cfg(test)]

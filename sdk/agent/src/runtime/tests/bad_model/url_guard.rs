@@ -64,7 +64,7 @@ fn fetch_args(url: &str) -> String {
 
 #[tokio::test]
 async fn a_fetch_of_the_metadata_service_asks_even_respelled_and_a_public_page_runs() {
-    for mode in [Mode::Default, Mode::Auto] {
+    for mode in [Mode::Manual, Mode::Auto] {
         let (dir, mut ctx) = workspace(&[]);
         let asked = Asked::default();
         ctx.approval = Arc::new(Denying(Arc::clone(&asked)));

@@ -899,7 +899,7 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: permissions", || {
             with_panel(
-                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual)),
                 &[],
             )
         }),
@@ -944,13 +944,13 @@ fn states() -> Vec<Setup> {
         }),
         ("sheet: permissions, filtered to one", || {
             with_panel(
-                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual)),
                 &[KeyCode::Char('b'), KeyCode::Char('y')],
             )
         }),
         ("sheet: permissions, filtered to none", || {
             with_panel(
-                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default)),
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual)),
                 &[KeyCode::Char('z')],
             )
         }),

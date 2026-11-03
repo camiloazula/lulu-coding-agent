@@ -57,6 +57,14 @@ impl ApprovalProvider for Answer {
 /// The id a frontend gives its step for the run.
 const CALL: &str = "shell-3";
 
+/// A config in the `manual` mode: the one that asks before a command that
+/// changes the machine (a fresh config is in `auto`).
+fn manual_config() -> Config {
+    let mut cfg = Config::default();
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
+    cfg
+}
+
 struct Session {
     dir: tempfile::TempDir,
     bundle: AgentBundle,
@@ -79,7 +87,7 @@ impl Session {
         }
         let bundle = build_agent(BuildAgentOptions {
             model: None,
-            config: Some(Config::default()),
+            config: Some(manual_config()),
             registry: Some(registry),
             existing_capabilities: None,
             ..BuildAgentOptions::default()
@@ -122,7 +130,7 @@ async fn bypass_runs_the_command_without_asking_and_answers_as_the_tool_does() {
 }
 
 #[tokio::test]
-async fn the_default_mode_asks_as_for_a_bash_call_and_runs_when_allowed() {
+async fn the_manual_mode_asks_as_for_a_bash_call_and_runs_when_allowed() {
     let session = Session::new(true);
     let channel = Answer::new(ApprovalDecision::Allow);
     let answer = session.run("touch ran", channel.clone()).await.unwrap();

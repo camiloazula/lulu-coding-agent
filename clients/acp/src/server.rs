@@ -45,7 +45,7 @@ fn same_directory(saved: &str, wanted: &Path) -> bool {
 /// Human `(name, description)` for a lulu permission mode.
 pub(super) fn mode_label(mode: Mode) -> (&'static str, &'static str) {
     match mode {
-        Mode::Default => ("Ask", Mode::Default.blurb()),
+        Mode::Manual => ("Ask", Mode::Manual.blurb()),
         Mode::Auto => ("Auto", Mode::Auto.blurb()),
         Mode::Bypass => ("Full access", Mode::Bypass.blurb()),
     }

@@ -270,18 +270,14 @@ impl SettingsSheet {
         let provider = provider.clone();
         if let Some(state) = id.strip_prefix(THINKING_ID) {
             let (saved_for, state) = (provider.clone(), state.to_string());
-            let message = agent::commands::plan::thinking_message(&state, provider.as_str(), true);
+            let message = agent::commands::plan::thinking_message(&state, provider.as_str());
             self.save_default(message, move |cfg| cfg.set_thinking(&saved_for, &state), cx);
         } else {
             let config = self.backend.saver.config();
             let thinking_off = config.thinking(&provider) == "off";
             let (saved_for, level) = (provider.clone(), id.to_string());
-            let message = agent::commands::plan::effort_message(
-                &level,
-                provider.as_str(),
-                true,
-                thinking_off,
-            );
+            let message =
+                agent::commands::plan::effort_message(&level, provider.as_str(), thinking_off);
             self.save_default(message, move |cfg| cfg.set_effort(&saved_for, &level), cx);
         }
     }
@@ -334,7 +330,7 @@ impl SettingsSheet {
                 profile == current,
                 t,
                 cx.listener(move |settings, _, _, cx| {
-                    let message = agent::commands::plan::profile_message(profile, true);
+                    let message = agent::commands::plan::profile_message(profile);
                     settings.save_default(message, move |cfg| cfg.set_profile(profile), cx);
                 }),
             ));

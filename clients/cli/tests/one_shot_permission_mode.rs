@@ -72,7 +72,7 @@ async fn permission_mode_default_blocks_a_write_the_configured_bypass_would_run(
     let output = one_shot(
         home.path(),
         guarded.path(),
-        &["--permission-mode", "default"],
+        &["--permission-mode", "manual"],
     )
     .await;
     assert!(

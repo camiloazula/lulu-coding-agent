@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn a_session_that_chose_nothing_shows_the_configured_defaults() {
         let facts = Facts::new(Config::default(), None);
-        assert_eq!(facts.mode(), Mode::Default);
+        assert_eq!(facts.mode(), Mode::Auto, "a config that names no mode");
         assert_eq!(facts.model(), "not set");
         assert_eq!(facts.reasoning(), "effort: not set");
         assert_eq!(facts.profile(), Config::default().profile().as_str());
@@ -395,7 +395,7 @@ mod tests {
         assert_eq!(facts.mode(), Mode::Bypass);
         assert_eq!(facts.profile(), "claude");
         facts.reset_settings();
-        assert_eq!(facts.mode(), Mode::Default);
+        assert_eq!(facts.mode(), Mode::Auto);
     }
 
     #[test]

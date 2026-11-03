@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::*;
 use crate::panels::sheet::RowKind;
@@ -54,7 +54,7 @@ fn a_page_sits_under_the_title_and_the_tabs() {
     assert_eq!(tabs[active], "Permissions");
     assert_eq!(
         sheet.focused().map(|row| row.id.as_str()),
-        Some("default"),
+        Some("manual"),
         "the mode in use"
     );
     assert_eq!(settings.tab(), SettingsTab::Permissions);
@@ -123,18 +123,12 @@ fn a_sub_screen_has_the_trail_and_esc_goes_back_then_closes() {
 fn every_page_answers_its_own_keys() {
     let mut cfg = Arc::new(Config::default());
     let mut settings = open(SettingsTab::Permissions, None);
+    // The tab opens on the mode in use (`manual` in the test context).
     press(&mut settings, &mut cfg, key(KeyCode::Down));
-    let action = press(
-        &mut settings,
-        &mut cfg,
-        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
-    );
+    let action = press(&mut settings, &mut cfg, key(KeyCode::Enter));
     assert!(matches!(
         action,
-        PanelAction::SetPermissionMode {
-            mode: Mode::Auto,
-            save: true
-        }
+        PanelAction::SetPermissionMode { mode: Mode::Auto }
     ));
 
     let mut settings = open(
@@ -157,7 +151,7 @@ fn every_page_answers_its_own_keys() {
     let action = press(&mut settings, &mut cfg, key(KeyCode::Enter));
     assert!(matches!(
         action,
-        PanelAction::SetEffort { level, save: false } if level == "medium"
+        PanelAction::SetEffort { level } if level == "medium"
     ));
 }
 

@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn status_permission_label_reads_live_capability_state() {
         let mut app = test_app(None);
-        assert_eq!(shown_mode(&app), "default");
+        assert_eq!(shown_mode(&app), "auto");
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "mode", "bypass");
         assert_eq!(shown_mode(&app), "bypass");
@@ -471,7 +471,7 @@ mod tests {
             "another session's change is not shown"
         );
         app.reset_session_settings();
-        assert_eq!(shown_mode(&app), "default");
+        assert_eq!(shown_mode(&app), "auto");
     }
 
     /// The effort shown is the current session's for the selected provider,
@@ -541,7 +541,7 @@ mod tests {
         let left = |app: &App, width| text(&status_content(app, width, None).0);
         assert_eq!(
             left(&app, 120),
-            "  ● default  ·  nemotron-3.5-lightning  ·  thinking: on · effort: low  ·  profile agents"
+            "  ◆ auto  ·  nemotron-3.5-lightning  ·  thinking: on · effort: low  ·  profile agents"
         );
         for width in [60, 70, 99] {
             let line = left(&app, width);
@@ -557,7 +557,7 @@ mod tests {
         app.session_setting_changed("s-1", "thinking", "off");
         assert_eq!(
             left(&app, 120),
-            "  ● default  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents"
+            "  ◆ auto  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents"
         );
         // The longest level cannot push the model out either.
         app.session_setting_changed("s-1", "thinking", "on");
@@ -575,16 +575,13 @@ mod tests {
         let left = |width| text(&status_content(&app, width, None).0);
         assert_eq!(
             left(100),
-            format!("  ● default  ·  gpt-5-codex  ·  {effort}  ·  profile agents")
+            format!("  ◆ auto  ·  gpt-5-codex  ·  {effort}  ·  profile agents")
         );
-        assert_eq!(
-            left(99),
-            format!("  ● default  ·  gpt-5-codex  ·  {effort}")
-        );
-        // The words are longer than `effort low` was: at 60 columns the model's
-        // name gives way first.
-        assert_eq!(left(60), format!("  ● default  ·  gpt-5-cod…  ·  {effort}"));
-        assert_eq!(left(59), "  ● default  ·  gpt");
+        assert_eq!(left(99), format!("  ◆ auto  ·  gpt-5-codex  ·  {effort}"));
+        // The words are longer than `effort low` was: short of room the
+        // model's name gives way first.
+        assert_eq!(left(60), format!("  ◆ auto  ·  gpt-5-codex  ·  {effort}"));
+        assert_eq!(left(59), "  ◆ auto  ·  gpt");
         for width in [120, 80, 50] {
             assert_eq!(
                 text(&status_content(&app, width, None).1),
@@ -595,14 +592,14 @@ mod tests {
     }
 
     /// Each mode is its own glyph and its word, both in its own token:
-    /// `● default` in `mode_default`, `◆ auto` in `mode_auto`, `▲ bypass`
+    /// `● manual` in `mode_manual`, `◆ auto` in `mode_auto`, `▲ bypass`
     /// in `mode_bypass`, in every width tier.
     #[test]
     fn the_mode_glyph_and_word_take_the_modes_token() {
         let mut app = test_app(Some("openai:gpt".parse().unwrap()));
         app.session_id = Some("s-1".to_string());
         for (mode, glyph, token) in [
-            ("default", "●", theme().mode_default),
+            ("manual", "●", theme().mode_manual),
             ("auto", "◆", theme().mode_auto),
             ("bypass", "▲", theme().mode_bypass),
         ] {
@@ -628,7 +625,7 @@ mod tests {
             let left_text = text(&left);
             let right_text = text(&right);
             assert!(
-                left_text.contains("default"),
+                left_text.contains("auto"),
                 "mode remains visible at {width}"
             );
             assert!(

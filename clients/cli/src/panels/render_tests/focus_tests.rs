@@ -97,7 +97,7 @@ fn an_open_sheet_has_the_hint_border_and_the_input_line() {
         with_theme(theme, || {
             let mut app = status_app();
             app.panel =
-                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default));
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual));
             let (buffer, cursor) = live_area(&mut app, WIDTH);
             assert_eq!(borders(&buffer), (theme.line, Some(theme.hint)));
             // The caret, if any, is the sheet's (its filter), below the input.
@@ -218,7 +218,7 @@ fn a_question_leaves_every_other_box_line() {
 
             let mut app = asking();
             app.panel =
-                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default));
+                ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual));
             let buffer = live_area_buffer(&mut app, WIDTH);
             assert_eq!(borders(&buffer), (theme.line, Some(theme.line)));
 

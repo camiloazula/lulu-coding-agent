@@ -7,14 +7,14 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Commands                                                                                                             │
-│  › /mode   This session's permission mode (Permissions tab) · alias: /permissions                                    │
+│  › /mode   The permission mode, kept for new sessions (Permissions tab) · alias: /permissions                        │
 │    /model  Switch model · per-model sampling · provider keys (Model tab)                                             │
 │                                                                                                                      │
-│ /mode [default | auto | bypass | cycle [--save]]                                                                     │
+│ /mode [manual | auto | bypass | cycle]                                                                               │
 │                                                                                                                      │
 │ ↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+c clear  ·  esc close                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● default  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                              ▰▰▰▰▰▰▰▰▰▰  47%
+  ● manual  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents                               ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

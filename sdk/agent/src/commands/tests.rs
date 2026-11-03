@@ -134,15 +134,6 @@ fn scope_and_waits_mark_the_commands_the_spec_names() {
     assert_eq!(waits, ["mcp", "retry"]);
 }
 
-/// `--save` comes off a command's words in any case and any place.
-#[test]
-fn the_save_flag_comes_off_the_words() {
-    assert_eq!(super::split_save_flag("auto --save"), (vec!["auto"], true));
-    assert_eq!(super::split_save_flag("--SAVE high"), (vec!["high"], true));
-    assert_eq!(super::split_save_flag("cycle"), (vec!["cycle"], false));
-    assert_eq!(super::split_save_flag(""), (Vec::<&str>::new(), false));
-}
-
 /// A command's spec carries its row: name, description, usage, aliases and
 /// scope.
 #[test]
@@ -152,7 +143,7 @@ fn a_spec_carries_the_row() {
     assert_eq!(mode.aliases, ["permissions"]);
     assert_eq!(
         mode.input_hint.as_deref(),
-        Some("default | auto | bypass | cycle [--save]")
+        Some("manual | auto | bypass | cycle")
     );
     assert_eq!(mode.scope, CommandScope::Every);
     assert_eq!(Builtin::Expand.spec().scope, CommandScope::Tui);
@@ -176,7 +167,6 @@ mod plan {
         EffortState {
             model,
             cfg,
-            current: "medium",
             blocker,
         }
     }
@@ -201,9 +191,9 @@ mod plan {
             effort("", &effort_state(None, &cfg, None)),
             Ask::Open { focus: None }
         );
-        // `--save` alone is a request, not a way to open the section.
+        // A level with no model to set it for says so.
         assert!(matches!(
-            effort("--save", &effort_state(None, &cfg, None)),
+            effort("high", &effort_state(None, &cfg, None)),
             Ask::Notice(words) if words.contains("Choose a model first")
         ));
     }
@@ -235,13 +225,7 @@ mod plan {
                 focus: Some("thinking:off".to_string())
             }
         );
-        assert_eq!(
-            thinking("ON --save", &state),
-            Ask::Set {
-                value: "on",
-                save: true
-            }
-        );
+        assert_eq!(thinking("ON", &state), Ask::Set { value: "on" });
         assert!(
             matches!(thinking("maybe", &state), Ask::Error(words) if words.contains("Unknown thinking"))
         );
@@ -250,8 +234,9 @@ mod plan {
             current: None,
             ..state
         };
+        // `--save` is gone: every switch is saved, so the word is unknown.
         assert!(
-            matches!(thinking("--save", &none), Ask::Error(words) if words.contains("no independent thinking switch"))
+            matches!(thinking("on --save", &state), Ask::Error(words) if words.contains("Unknown thinking"))
         );
         assert_eq!(
             check_thinking(&none),
@@ -278,26 +263,30 @@ mod plan {
     }
 
     #[test]
-    fn a_profile_is_read_by_name_or_kept_when_only_saved() {
-        assert_eq!(profile("", Profile::Off), Ask::Open { focus: None });
+    fn a_profile_is_read_by_name() {
+        assert_eq!(profile(""), Ask::Open { focus: None });
         assert_eq!(
-            profile("--save", Profile::Off),
+            profile("CLAUDE"),
             Ask::Set {
-                value: Profile::Off,
-                save: true
+                value: Profile::Claude
             }
         );
-        assert!(
-            matches!(profile("nope", Profile::Off), Ask::Error(words) if words.contains("Unknown profile"))
-        );
-        assert!(profile_message(Profile::Off, false).contains("it reads no guide and no skills"));
+        assert!(matches!(profile("nope"), Ask::Error(words) if words.contains("Unknown profile")));
+        assert!(profile_message(Profile::Off).contains("it reads no guide and no skills"));
     }
 
     #[test]
-    fn the_notices_say_session_or_default() {
-        assert!(effort_message("high", "openai", true, false).contains("openai"));
-        assert!(effort_message("high", "openai", false, true).contains("thinking"));
-        assert!(thinking_message("off", "openai", true).contains("default"));
+    fn the_notices_say_the_change_is_the_default() {
+        assert_eq!(
+            effort_message("high", "openai", false),
+            "Saved as default: effort high for openai"
+        );
+        assert!(effort_message("high", "openai", true).contains("thinking"));
+        assert_eq!(
+            thinking_message("off", "openai"),
+            "Saved as default: thinking off for openai"
+        );
+        assert!(profile_message(Profile::Off).starts_with("Saved as default: profile off; "));
     }
 
     /// `/copy` is the last answer, `/copy 2` the one before; a count past

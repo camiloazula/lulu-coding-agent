@@ -5,8 +5,8 @@
 //! `AgentOp::SetSessionSetting`, applied at once (the next model request
 //! carries it, mid-turn included), and shows what the agent confirms
 //! (`SessionSettingChanged`); a session that chose nothing runs at the
-//! configured default. A change never writes the config: saving a new default
-//! is the explicit `--save` (or `ctrl+s` in the sheet).
+//! configured default. A change is also saved as the default for that
+//! provider, so a new session starts at it.
 
 use std::collections::BTreeSet;
 

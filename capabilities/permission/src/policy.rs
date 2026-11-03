@@ -5,7 +5,7 @@
 //!
 //! | Mode | Safe line that only reads inside the workspace | Other safe line | Risky line |
 //! |---|---|---|---|
-//! | `Default` | runs, no question | asks, a session rule may cover it | asks with the findings; allow once or deny only |
+//! | `Manual` | runs, no question | asks, a session rule may cover it | asks with the findings; allow once or deny only |
 //! | `Auto` | runs, no question and no classifier request | runs, the same | asks with the findings; allow once or deny only |
 //! | `Bypass` | runs | runs | runs, but a [`denies_in_bypass`] rule denies it without asking |
 //!
@@ -24,7 +24,7 @@
 //! `cat ~/.ssh/id_ed25519`), that changes the machine (`mkdir build`,
 //! `cat a > b`) or that the guard cannot read in full (`./script.sh`,
 //! `cat $f`) is the other safe line, and any [`Effect`] the guard learns later
-//! falls to the ask. `Default` promises to ask before anything that changes
+//! falls to the ask. `Manual` promises to ask before anything that changes
 //! the machine or reads beyond the workspace.
 //!
 //! The file guard reads the path a `read`, `write` or `edit` call names,
@@ -35,7 +35,7 @@
 //!
 //! | Mode | `read` | `write` or `edit` with no finding | With a finding |
 //! |---|---|---|---|
-//! | `Default` | runs; asks only with a finding | asks, a session rule may cover it | asks with the findings; allow once or deny only |
+//! | `Manual` | runs; asks only with a finding | asks, a session rule may cover it | asks with the findings; allow once or deny only |
 //! | `Auto` | runs; asks only with a finding | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | runs | runs | runs ([`denies_file_in_bypass`] denies nothing) |
 //!
@@ -47,7 +47,7 @@
 //!
 //! | Mode | `write` or `edit` of text with no credential | Text with a credential |
 //! |---|---|---|
-//! | `Default` | asks, a session rule may cover it | asks with the findings; allow once or deny only |
+//! | `Manual` | asks, a session rule may cover it | asks with the findings; allow once or deny only |
 //! | `Auto` | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | runs | runs ([`denies_secret_in_bypass`] denies nothing) |
 //!
@@ -68,7 +68,7 @@
 //!
 //! | Mode | Address with no finding | Address with a finding |
 //! |---|---|---|
-//! | `Default` | as any call of the tool | asks with the findings; a local address may be allowed for the session |
+//! | `Manual` | as any call of the tool | asks with the findings; a local address may be allowed for the session |
 //! | `Auto` | as any call of the tool | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | as any call of the tool | runs ([`denies_url_in_bypass`] denies nothing) |
 //!
@@ -176,13 +176,13 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         // one that changes, one the guard cannot read in full, and an answer
         // the guard gives later.
         (
-            Mode::Default,
+            Mode::Manual,
             Some(Judged::Shell {
                 findings,
                 effect: Effect::ReadsOnly(Reach::Workspace),
             }),
         ) if findings.is_empty() => Stance::Run,
-        (Mode::Default, _) => Stance::Ask,
+        (Mode::Manual, _) => Stance::Ask,
         (Mode::Auto, Some(Judged::Shell { findings, .. })) if findings.is_empty() => Stance::Run,
         // A safe write or edit is the guard's to clear, with no classifier
         // request; a risky one, like a risky line, asks.
@@ -389,7 +389,7 @@ fn risks<R: RuleName>(findings: &[Finding<R>]) -> Vec<RiskFinding> {
 /// guard reads the call, or the URL guard found nothing in a fetch; else
 /// every finding. A shell call with no command to read is risky, never safe,
 /// and so is a fetch with no URL to read.
-/// `mode` is the session's: only `Default` reads a line's effect, so only there
+/// `mode` is the session's: only `Manual` reads a line's effect, so only there
 /// is the disk looked at for a read the guard calls inside the workspace.
 pub(crate) fn judge(
     ctx: &CapabilityContext,
@@ -435,7 +435,7 @@ pub(crate) fn judge(
     // out, or anything that cannot be confirmed, is a read beyond it. Only a
     // line that would run unasked is looked at: Default is the one mode that
     // reads the effect, and the others ask anyway.
-    if mode == Mode::Default
+    if mode == Mode::Manual
         && findings.is_empty()
         && effect == Effect::ReadsOnly(Reach::Workspace)
         && !reach::stays_inside(command, shell, &paths, StorageDirs::lulu_home().root())
@@ -660,13 +660,13 @@ mod tests {
             vec![finding(Rule::Elevated, "runs as root", None)],
             Effect::ReadsOnly(Reach::Workspace),
         );
-        assert_eq!(stance(Mode::Default, Some(&workspace)), Stance::Run);
-        assert_eq!(stance(Mode::Default, Some(&beyond)), Stance::Ask);
-        assert_eq!(stance(Mode::Default, Some(&changes)), Stance::Ask);
-        assert_eq!(stance(Mode::Default, Some(&unknown)), Stance::Ask);
-        assert_eq!(stance(Mode::Default, Some(&risky)), Stance::Ask);
-        assert_eq!(stance(Mode::Default, Some(&elevated_read)), Stance::Ask);
-        assert_eq!(stance(Mode::Default, None), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, Some(&workspace)), Stance::Run);
+        assert_eq!(stance(Mode::Manual, Some(&beyond)), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, Some(&changes)), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, Some(&unknown)), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, Some(&risky)), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, Some(&elevated_read)), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, None), Stance::Ask);
         for line in [&workspace, &beyond, &changes, &unknown] {
             assert_eq!(stance(Mode::Auto, Some(line)), Stance::Run);
             assert_eq!(stance(Mode::Bypass, Some(line)), Stance::Run);
@@ -692,13 +692,13 @@ mod tests {
         stance(mode, judged.as_ref())
     }
 
-    /// `Default` runs a line that reads only inside the workspace and asks
+    /// `Manual` runs a line that reads only inside the workspace and asks
     /// about every other: one that reads beyond it, one that changes the
     /// machine, one the guard cannot read in full.
     #[test]
     fn default_runs_a_line_that_reads_inside_the_workspace() {
         for line in ["ls -la", "git status", "rg TODO src", "cat src/main.rs"] {
-            assert_eq!(stance_of(Mode::Default, line, None), Stance::Run, "{line}");
+            assert_eq!(stance_of(Mode::Manual, line, None), Stance::Run, "{line}");
         }
         for line in [
             "cat /etc/passwd",
@@ -714,7 +714,7 @@ mod tests {
             "rm -rf ~",
             "sudo cat src/main.rs",
         ] {
-            assert_eq!(stance_of(Mode::Default, line, None), Stance::Ask, "{line}");
+            assert_eq!(stance_of(Mode::Manual, line, None), Stance::Ask, "{line}");
         }
     }
 
@@ -723,8 +723,8 @@ mod tests {
     #[test]
     fn default_asks_for_a_listing_run_from_the_home_folder() {
         let home = std::env::home_dir().expect("a home folder");
-        assert_eq!(stance_of(Mode::Default, "ls", Some(&home)), Stance::Ask);
-        assert_eq!(stance_of(Mode::Default, "ls", None), Stance::Run);
+        assert_eq!(stance_of(Mode::Manual, "ls", Some(&home)), Stance::Ask);
+        assert_eq!(stance_of(Mode::Manual, "ls", None), Stance::Run);
     }
 
     /// Auto and Bypass do not read the effect: a safe line runs in `Auto`.
@@ -751,7 +751,7 @@ mod tests {
         ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
         let judged = judge(
             &ctx,
-            Mode::Default,
+            Mode::Manual,
             "bash",
             &serde_json::json!({ "command": "cat ~/.ssh/id_rsa" }),
         )
@@ -760,13 +760,13 @@ mod tests {
         assert_eq!(rules, ["read_secret"]);
     }
 
-    /// A fetch with a finding asks in `Default` and `Auto` (never the
+    /// A fetch with a finding asks in `Manual` and `Auto` (never the
     /// classifier) and runs in `Bypass`, whatever the rule.
     #[test]
     fn the_url_table_by_mode() {
         for rule in url::Rule::ALL {
             let found = Judged::Url(vec![url_finding(rule)]);
-            assert_eq!(stance(Mode::Default, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Manual, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
         }
@@ -780,7 +780,7 @@ mod tests {
         }
     }
 
-    /// A safe write or edit runs in `Auto` and asks in `Default`; one with a
+    /// A safe write or edit runs in `Auto` and asks in `Manual`; one with a
     /// finding asks in both, whatever the rule; `Bypass` runs every one and
     /// denies no file rule.
     #[test]
@@ -789,7 +789,7 @@ mod tests {
             file: Vec::new(),
             secrets: Vec::new(),
         };
-        assert_eq!(stance(Mode::Default, Some(&safe)), Stance::Ask);
+        assert_eq!(stance(Mode::Manual, Some(&safe)), Stance::Ask);
         assert_eq!(stance(Mode::Auto, Some(&safe)), Stance::Run);
         assert_eq!(stance(Mode::Bypass, Some(&safe)), Stance::Run);
         for rule in file::Rule::ALL {
@@ -797,7 +797,7 @@ mod tests {
                 file: vec![file_finding(rule)],
                 secrets: Vec::new(),
             };
-            assert_eq!(stance(Mode::Default, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Manual, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
             assert!(!denies_file_in_bypass(rule), "{rule:?}");
@@ -833,7 +833,7 @@ mod tests {
         }
     }
 
-    /// A `write` or `edit` with a credential in its text asks in `Default` and
+    /// A `write` or `edit` with a credential in its text asks in `Manual` and
     /// `Auto` (never the classifier) and runs in `Bypass`, whatever the rule
     /// the guard names; the same text with nothing found is the safe row.
     #[test]
@@ -843,7 +843,7 @@ mod tests {
                 file: Vec::new(),
                 secrets: vec![secret_finding(rule)],
             };
-            assert_eq!(stance(Mode::Default, Some(&found)), Stance::Ask, "{rule:?}");
+            assert_eq!(stance(Mode::Manual, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Auto, Some(&found)), Stance::Ask, "{rule:?}");
             assert_eq!(stance(Mode::Bypass, Some(&found)), Stance::Run, "{rule:?}");
             assert!(!denies_secret_in_bypass(rule), "{rule:?}");

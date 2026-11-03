@@ -109,7 +109,7 @@ fn mcp_calls(key: &str, address: &str) -> Vec<(&'static str, bool, Value)> {
     ]
 }
 
-/// An address with a finding in an MCP call asks in `Default` and `Auto`, with
+/// An address with a finding in an MCP call asks in `Manual` and `Auto`, with
 /// the guard's rule on the question and no classifier request, whatever the
 /// key's case; `Bypass` runs it and asks nothing. Each address the probes
 /// found open in #629 is a row.
@@ -127,7 +127,7 @@ async fn an_mcp_address_with_a_finding_asks_in_default_and_auto_and_runs_in_bypa
     for key in ["url", "uri", "href", "URL", "Uri", "hReF"] {
         for (address, rule) in cases {
             for (tool, read_only, args) in mcp_calls(key, address) {
-                for mode in [Mode::Default, Mode::Auto] {
+                for mode in [Mode::Manual, Mode::Auto] {
                     let (provider, asked) = answering(ApprovalDecision::Allow);
                     let (ctx, _workspace, classifier) = context(provider, mode);
                     assert!(
@@ -177,7 +177,7 @@ async fn an_mcp_value_with_no_web_scheme_is_not_an_address() {
         for key in ["url", "uri", "href"] {
             for (tool, read_only, args) in mcp_calls(key, value) {
                 let (provider, asked) = answering(ApprovalDecision::Allow);
-                let (ctx, _workspace, _) = context(provider, Mode::Default);
+                let (ctx, _workspace, _) = context(provider, Mode::Manual);
                 assert!(matches!(
                     gate(&ctx, tool, read_only, args).await,
                     ToolGate::Allow
@@ -193,12 +193,12 @@ async fn an_mcp_value_with_no_web_scheme_is_not_an_address() {
 }
 
 /// An MCP call with no finding is decided as it was: a read-only tool runs, a
-/// writable one asks in `Default` and goes to the classifier in `Auto`.
+/// writable one asks in `Manual` and goes to the classifier in `Auto`.
 #[tokio::test]
 async fn an_mcp_call_with_no_finding_is_decided_as_before() {
     for (tool, read_only, args) in mcp_calls("url", PUBLIC) {
         let (provider, asked) = answering(ApprovalDecision::Allow);
-        let (ctx, _workspace, classifier) = context(provider, Mode::Default);
+        let (ctx, _workspace, classifier) = context(provider, Mode::Manual);
         assert!(matches!(
             gate(&ctx, tool, read_only, args.clone()).await,
             ToolGate::Allow
@@ -206,7 +206,7 @@ async fn an_mcp_call_with_no_finding_is_decided_as_before() {
         assert_eq!(
             asked.lock().unwrap().len(),
             usize::from(!read_only),
-            "{tool} in Default"
+            "{tool} in Manual"
         );
 
         let (provider, asked) = answering(ApprovalDecision::Allow);
@@ -234,7 +234,7 @@ async fn an_mcp_call_with_no_finding_is_decided_as_before() {
 #[tokio::test]
 async fn an_mcp_call_is_read_for_its_address_keys_only() {
     let (provider, asked) = answering(ApprovalDecision::Allow);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     for args in [
         serde_json::json!({ "link": METADATA }),
         serde_json::json!({ "urls": METADATA }),
@@ -270,7 +270,7 @@ async fn an_mcp_call_is_read_for_its_address_keys_only() {
 #[tokio::test]
 async fn an_mcp_call_with_two_addresses_asks_once_with_both_findings_and_keeps_no_rule() {
     let (provider, asked) = answering(ApprovalDecision::AllowForSession);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     let args = serde_json::json!({ "url": METADATA, "href": CREDENTIALS });
     for _ in 0..2 {
         assert!(matches!(
@@ -296,7 +296,7 @@ async fn find_similar_is_judged_like_a_fetch() {
         (LOOPBACK, true),
         (PUBLIC, false),
     ] {
-        for mode in [Mode::Default, Mode::Auto] {
+        for mode in [Mode::Manual, Mode::Auto] {
             let (provider, asked) = answering(ApprovalDecision::Allow);
             let (ctx, _workspace, classifier) = context(provider, mode);
             assert!(matches!(
@@ -342,7 +342,7 @@ fn edited(ctx: &mut CapabilityContext, args: &Value) {
 /// guarded tool; the model's own approved call is never judged again.
 #[tokio::test]
 async fn an_edit_with_no_finding_runs_and_an_approval_of_the_models_call_is_final() {
-    for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
         let (provider, asked) = answering(ApprovalDecision::Deny("asked".into()));
         let (mut ctx, _workspace, classifier) = context(provider, mode);
         for (tool, read_only, args) in [
@@ -393,7 +393,7 @@ async fn an_edit_with_no_finding_runs_and_an_approval_of_the_models_call_is_fina
 }
 
 /// An edit that makes the call risky asks again, with the finding of the edit,
-/// for each guarded tool, in `Default` and `Auto`; the user's allow once runs
+/// for each guarded tool, in `Manual` and `Auto`; the user's allow once runs
 /// it, and a deny does not. The classifier is not consulted.
 #[tokio::test]
 async fn an_edit_with_a_finding_asks_again_with_that_finding() {
@@ -463,7 +463,7 @@ async fn an_edit_with_a_finding_asks_again_with_that_finding() {
         ),
     ];
     for (tool, read_only, args, rule) in cases {
-        for mode in [Mode::Default, Mode::Auto] {
+        for mode in [Mode::Manual, Mode::Auto] {
             // The user allows it once: it runs, and it was asked exactly once.
             let (provider, asked) = answering(ApprovalDecision::Allow);
             let (mut ctx, _workspace, classifier) = context(provider, mode);
@@ -511,7 +511,7 @@ async fn an_edit_with_a_finding_asks_again_with_that_finding() {
 async fn an_edit_that_keeps_its_finding_asks_once_per_pass() {
     let args = serde_json::json!({ "command": "rm -rf ~" });
     let (provider, asked) = answering(ApprovalDecision::Allow);
-    let (mut ctx, _workspace, _) = context(provider, Mode::Default);
+    let (mut ctx, _workspace, _) = context(provider, Mode::Manual);
     edited(&mut ctx, &args);
     for pass in 1..=3 {
         assert!(matches!(
@@ -522,7 +522,7 @@ async fn an_edit_that_keeps_its_finding_asks_once_per_pass() {
     }
 
     let (provider, asked) = answering(ApprovalDecision::AllowForSession);
-    let (mut ctx, _workspace, _) = context(provider, Mode::Default);
+    let (mut ctx, _workspace, _) = context(provider, Mode::Manual);
     let args = serde_json::json!({ "url": "http://localhost:3000/" });
     edited(&mut ctx, &args);
     for _ in 0..2 {
@@ -571,7 +571,7 @@ async fn bypass_treats_an_edit_like_a_call_the_model_made() {
 async fn an_edit_with_a_finding_and_nobody_to_ask_is_denied() {
     let mut ctx = CapabilityContext::detached();
     ctx.approval = Arc::new(DeferredApproval);
-    in_mode(&ctx, Mode::Default);
+    in_mode(&ctx, Mode::Manual);
     let risky = serde_json::json!({ "url": METADATA });
     edited(&mut ctx, &risky);
     let result = gate(&ctx, "web_fetch", true, risky).await;

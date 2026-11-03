@@ -26,7 +26,7 @@ fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
 
 /// A runner with the real local tools over `dir`, and the sanitizer,
 /// grounding and permission capabilities. Bash runs only when the test sets
-/// [`Mode::Bypass`]; the default mode defers it with nobody to ask, except a
+/// [`Mode::Bypass`]; the manual mode defers it with nobody to ask, except a
 /// line that only reads, which runs.
 fn runner(model: ScriptedModel, dir: &tempfile::TempDir) -> Arc<Runner<CapabilityContext, String>> {
     runner_with(model, dir, Vec::new())
@@ -152,7 +152,7 @@ async fn whitespace_varied_shell_reads_run_once() {
     assert!(results[1..].iter().all(|r| repeated(r)), "{results:?}");
 }
 
-/// In the default mode a weak model that lists files through the shell is not
+/// In the manual mode a weak model that lists files through the shell is not
 /// asked: a line that only reads inside the workspace runs. Reading a key
 /// under the home folder is asked, and with nobody to ask the run ends
 /// deferred, so the listing ran because it stayed in the workspace and not

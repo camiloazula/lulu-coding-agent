@@ -3,7 +3,7 @@
 //!
 //! ```text
 //!   ╭──────────────────────────────────────────────────────────────╮
-//!   │ ⊘ Run a command?            default mode asks before commands │
+//!   │ ⊘ Run a command?            manual mode asks before commands │
 //!   │   $ cargo test --workspace                                    │
 //!   │   in ~/Development/lulu-coding-agent                          │
 //!   │  › Allow once                                               y │

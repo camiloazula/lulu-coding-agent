@@ -10,19 +10,6 @@
 
 use capabilities_core::{CommandScope, SlashCommandSpec};
 
-/// The flag that also makes the chosen mode, effort or profile the
-/// configured default (`/mode auto --save`).
-pub const SAVE_FLAG: &str = "--save";
-
-/// `arg`'s words without [`SAVE_FLAG`], and whether it was given.
-#[must_use]
-pub fn split_save_flag(arg: &str) -> (Vec<&str>, bool) {
-    let (flags, words): (Vec<&str>, Vec<&str>) = arg
-        .split_whitespace()
-        .partition(|word| word.eq_ignore_ascii_case(SAVE_FLAG));
-    (words, !flags.is_empty())
-}
-
 pub mod fuzzy;
 pub mod plan;
 
@@ -218,9 +205,9 @@ impl Builtin {
             Self::Copy => Entry::new("copy", "Copy last response to clipboard").usage("[n]"),
             Self::Effort => Entry::new(
                 "effort",
-                "This session's reasoning effort level (Effort tab)",
+                "The reasoning effort level, kept for new sessions (Effort tab)",
             )
-            .usage("level [--save]"),
+            .usage("level"),
             Self::Exit => Entry::new("exit", "Exit").aliases(&["quit"]),
             // The detail view `ctrl+o` opens (§9.15). It acts on what the
             // terminal draws, so no editor lists it.
@@ -238,18 +225,22 @@ impl Builtin {
                 "MCP servers: edit, reload, disconnect (Integrations tab)",
             )
             .waits(),
-            Self::Mode => Entry::new("mode", "This session's permission mode (Permissions tab)")
-                .usage("default | auto | bypass | cycle [--save]")
-                .aliases(&["permissions"]),
+            Self::Mode => Entry::new(
+                "mode",
+                "The permission mode, kept for new sessions (Permissions tab)",
+            )
+            .usage("manual | auto | bypass | cycle")
+            .aliases(&["permissions"]),
             Self::Model => Entry::new(
                 "model",
                 "Switch model · per-model sampling · provider keys (Model tab)",
             )
             .usage("provider:model"),
-            Self::Profile => {
-                Entry::new("profile", "This session's convention profile (Profile tab)")
-                    .usage("agents | claude | off [--save]")
-            }
+            Self::Profile => Entry::new(
+                "profile",
+                "The convention profile, kept for new sessions (Profile tab)",
+            )
+            .usage("agents | claude | off"),
             Self::Provider => Entry::new(
                 "provider",
                 "The providers lulu talks to: add, edit or remove one (Providers tab)",
@@ -273,9 +264,9 @@ impl Builtin {
             Self::Telemetry => Entry::new("telemetry", "OpenTelemetry span export (Logs tab)"),
             Self::Thinking => Entry::new(
                 "thinking",
-                "Turn thinking on or off for this session; the effort is kept (Effort tab)",
+                "Turn thinking on or off; the effort level is kept (Effort tab)",
             )
-            .usage("on | off [--save]"),
+            .usage("on | off"),
             // The name a session list shows instead of its first message;
             // saved with the session (`SessionMemory::set_title`).
             Self::Title => Entry::new("title", "Name this session in the session list")

@@ -55,9 +55,9 @@ fn every_kind() -> Sheet {
 fn a_sheet_opens_on_its_chosen_option_or_its_first_row() {
     assert_eq!(focus(&every_kind()), "stdio");
     let rows = vec![Row::choice("a", "A", false), Row::choice("b", "B", true)];
-    assert_eq!(focus(&Sheet::new("T", Scope::Session, rows)), "b");
+    assert_eq!(focus(&Sheet::new("T", Scope::Saved, rows)), "b");
     let rows = vec![Row::locked("a", "A"), Row::toggle("b", "B", false)];
-    assert_eq!(focus(&Sheet::new("T", Scope::Session, rows)), "b");
+    assert_eq!(focus(&Sheet::new("T", Scope::Saved, rows)), "b");
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn groups_and_a_destructive_action_are_set_apart_by_one_blank_row() {
 /// Each kind answers to its one key (§9.12).
 #[test]
 fn each_row_kind_answers_to_its_key() {
-    let mut sheet = every_kind().saving_default();
+    let mut sheet = every_kind();
     let on = |sheet: &mut Sheet, id: &str| sheet.set_focus(id);
     let words = |sheet: &Sheet| {
         sheet
@@ -225,23 +225,12 @@ fn each_row_kind_answers_to_its_key() {
     };
 
     on(&mut sheet, "http");
-    assert_eq!(
-        words(&sheet),
-        [
-            "↑↓ move",
-            "enter use",
-            "ctrl+s save as default",
-            "esc close"
-        ]
-    );
+    assert_eq!(words(&sheet), ["↑↓ move", "enter use", "esc close"]);
     assert_eq!(
         press(&mut sheet, KeyCode::Enter),
         SheetEvent::Choose("http".into())
     );
-    assert_eq!(
-        ctrl(&mut sheet, 's'),
-        SheetEvent::SaveDefault("http".into())
-    );
+    assert_eq!(ctrl(&mut sheet, 's'), SheetEvent::None, "no save key");
 
     on(&mut sheet, "enabled");
     assert_eq!(
@@ -252,7 +241,6 @@ fn each_row_kind_answers_to_its_key() {
         press(&mut sheet, KeyCode::Enter),
         SheetEvent::Toggle("enabled".into())
     );
-    assert_eq!(ctrl(&mut sheet, 's'), SheetEvent::None, "choices only");
 
     on(&mut sheet, "tools");
     assert_eq!(words(&sheet), ["↑↓ move", "enter open", "esc close"]);
@@ -275,14 +263,6 @@ fn each_row_kind_answers_to_its_key() {
     assert_ne!(focus(&sheet), "name", "a locked row never takes the focus");
 
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::Close);
-}
-
-/// Without `saving_default`, `ctrl+s` is not offered.
-#[test]
-fn only_a_sheet_that_saves_defaults_offers_ctrl_s() {
-    let mut sheet = every_kind();
-    assert_eq!(sheet.keymap().binding(Action::SaveDefault), None);
-    assert_eq!(ctrl(&mut sheet, 's'), SheetEvent::None);
 }
 
 /// The one field editor: enter edits the value, `ctrl+u` clears it, esc
@@ -626,7 +606,7 @@ fn a_sheet_asks_for_its_rows() {
     };
     // Group, row, blank row, group, row.
     assert_eq!(
-        Sheet::new("T", Scope::Session, rows()).height(),
+        Sheet::new("T", Scope::Saved, rows()).height(),
         2 + 2 + 3 + 5 + 2
     );
     // Nothing for the detail line to say: no blank row and detail line.
@@ -634,18 +614,18 @@ fn a_sheet_asks_for_its_rows() {
         .map(|at| Row::choice(&at.to_string(), &at.to_string(), false))
         .collect();
     assert_eq!(
-        Sheet::new("T", Scope::Session, many).height(),
+        Sheet::new("T", Scope::Saved, many).height(),
         2 + 2 + 3 + 12 + 2
     );
     assert_eq!(
-        Sheet::new("T", Scope::Session, Vec::new())
+        Sheet::new("T", Scope::Saved, Vec::new())
             .with_note("A note")
             .height(),
         2 + 2 + 3 + 1 + 2 + 2
     );
     // The palette: no title, no filter.
     assert_eq!(
-        Sheet::new("T", Scope::Session, rows())
+        Sheet::new("T", Scope::Saved, rows())
             .untitled()
             .without_filter()
             .height(),
@@ -662,7 +642,7 @@ fn a_sheet_takes_its_share_of_the_screen_or_all_of_a_short_one() {
     let many = (0..40)
         .map(|at| Row::choice(&at.to_string(), &at.to_string(), false))
         .collect();
-    let sheet = Sheet::new("T", Scope::Session, many).with_note("A note");
+    let sheet = Sheet::new("T", Scope::Saved, many).with_note("A note");
     let whole = 2 + 2 + 3 + 12 + 2 + 2;
     assert_eq!(sheet.height(), whole);
     assert_eq!(sheet.height_on(None), whole);
@@ -709,7 +689,7 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
     for id in [
         "stdio", "http", "enabled", "timeout", "token", "tools", "reload", "delete",
     ] {
-        let mut sheet = every_kind().saving_default().with_tabs(&["A", "B"], 0);
+        let mut sheet = every_kind().with_tabs(&["A", "B"], 0);
         sheet.set_focus(id);
         setups.push((id.to_string(), sheet));
     }
@@ -743,7 +723,6 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
             copy.tab = sheet.tab;
             copy.filter.clone_from(&sheet.filter);
             copy.focus.clone_from(&sheet.focus);
-            copy.saves_default = sheet.saves_default;
             copy.read_only = sheet.read_only;
             copy.deletes = sheet.deletes;
             copy.runs = sheet.runs;

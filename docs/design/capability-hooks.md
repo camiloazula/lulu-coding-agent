@@ -60,7 +60,13 @@ Live settings live there too, never in process statics.
 and never deferred like `Slash`. A setting is declared by
 `Capability::live_settings` or by the SDK: `agent::effort`, `thinking` (per
 provider), and `profile`, which `skills` and `workspace-context` read. Setting
-one writes no config.
+one writes no config; a frontend saves the choice as the default next, so a
+new session starts with it. When a rebuild changes a setting's default, every
+session that never chose that setting keeps the value it ran at
+(`SessionStates::keep_unchosen`) and the agent says so
+(`AgentEvent::SessionSettingKept`); a session's boundary drops it again and
+says so too (`AgentEvent::SessionReset`), so a saved default reaches new
+sessions only.
 
 ## Lifecycle boundaries are awaited and bounded
 

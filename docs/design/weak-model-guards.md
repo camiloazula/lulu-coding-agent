@@ -54,10 +54,10 @@ next request still offers the read tools. The refusal may be asking for a read
 (the guide), and the budget tells the model to make its change. The call that
 runs closes the budget again.
 
-## Reads run in the default mode
+## Reads run in the manual mode
 
 A weak model reads a lot before it writes, and a question on every `ls` or
-`git status` is most of what a default-mode session would ask. So a `bash`
+`git status` is most of what a manual-mode session would ask. So a `bash`
 line the shell guard finds safe and reads-only inside the workspace (`ls`,
 `git status`, `rg TODO src`) runs without a question; one that changes the
 machine, reads beyond the workspace (`cat ~/.ssh/id_ed25519`) or that the
