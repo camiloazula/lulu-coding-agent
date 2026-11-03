@@ -1,4 +1,4 @@
-//! What the guards (`milo-local-guards`) mean for each mode: the tables of
+//! What the guards (`milo-guards`) mean for each mode: the tables of
 //! the policy, and the glue that reads a call's input for a guard.
 //!
 //! The shell guard reads a `bash` call's line:
@@ -85,11 +85,11 @@ use capabilities_core::{
     PATH_ARG, REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
-use milo_local_guards::file::{self, Access};
-use milo_local_guards::secrets;
-use milo_local_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
-use milo_local_guards::url;
-use milo_local_guards::{Finding, Paths, RuleName};
+use milo_guards::file::{self, Access};
+use milo_guards::secrets;
+use milo_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
+use milo_guards::url;
+use milo_guards::{Finding, Paths, RuleName};
 use model::RiskFinding;
 use serde_json::Value;
 use std::path::Path;

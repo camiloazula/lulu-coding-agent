@@ -5,8 +5,8 @@ use capabilities_core::guard_paths::{
     describe_findings, judge_address, shown_address, workspace_guard_paths,
 };
 
-use milo_local_guards::url as guard_url;
-use milo_local_guards::{Finding, Paths};
+use milo_guards::url as guard_url;
+use milo_guards::{Finding, Paths};
 
 use super::content::dispatch;
 use super::ssrf::{resolve_and_validate, validate_url};

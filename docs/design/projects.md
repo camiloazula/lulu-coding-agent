@@ -16,7 +16,7 @@ projects:
   - name: lulu
     folders:
       - /Users/me/Development/lulu-coding-agent   # the primary
-      - /Users/me/Development/milo-local-guards   # a source
+      - /Users/me/Development/milo-guards   # a source
 ```
 
 - `name` is what the sidebar's header and the status sheet call it. `folders`

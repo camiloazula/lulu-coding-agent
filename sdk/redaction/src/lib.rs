@@ -19,7 +19,7 @@
 //! `Thinking` parts are deliberately left untouched — rewriting their content
 //! invalidates the Anthropic extended-thinking signature (a 400 on replay).
 //!
-//! What is a secret is the secrets guard's to say (`milo_local_guards::secrets`,
+//! What is a secret is the secrets guard's to say (`milo_guards::secrets`,
 //! behind its `secrets` feature): this engine replaces each thing the guard
 //! finds, credentials and personal data alike, with `[redacted:<rule>]`, where
 //! `<rule>` is the guard's own wire name (`api_key`, `cloud_key`,

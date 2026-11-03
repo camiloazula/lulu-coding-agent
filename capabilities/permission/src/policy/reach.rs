@@ -9,8 +9,8 @@
 //! not inside, an I/O error, a pattern with too many entries to look at, a walk
 //! that follows links.
 
-use milo_local_guards::shell::{effect_paths, How, ReadPath, Shell};
-use milo_local_guards::Paths;
+use milo_guards::shell::{effect_paths, How, ReadPath, Shell};
+use milo_guards::Paths;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;

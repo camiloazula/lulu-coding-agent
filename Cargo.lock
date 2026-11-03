@@ -1258,7 +1258,7 @@ dependencies = [
  "config",
  "ignore",
  "libc",
- "milo-local-guards",
+ "milo-guards",
  "model",
  "nix 0.31.3",
  "schemars 1.2.2",
@@ -1280,7 +1280,7 @@ dependencies = [
  "chromiumoxide",
  "config",
  "futures",
- "milo-local-guards",
+ "milo-guards",
  "model",
  "schemars 1.2.2",
  "serde",
@@ -1409,7 +1409,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "config",
- "milo-local-guards",
+ "milo-guards",
  "model",
  "serde_json",
  "tempfile",
@@ -1500,7 +1500,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "htmd",
- "milo-local-guards",
+ "milo-guards",
  "model",
  "primp",
  "regex",
@@ -5875,9 +5875,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "milo-guards"
+version = "0.1.0"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
+dependencies = [
+ "milo-guards-core",
+ "milo-guards-file",
+ "milo-guards-secrets",
+ "milo-guards-shell",
+ "milo-guards-url",
+]
+
+[[package]]
 name = "milo-guards-code"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
 dependencies = [
  "tree-sitter",
  "tree-sitter-javascript 0.25.0",
@@ -5887,12 +5899,12 @@ dependencies = [
 [[package]]
 name = "milo-guards-core"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
 
 [[package]]
 name = "milo-guards-file"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
 dependencies = [
  "milo-guards-core",
 ]
@@ -5900,7 +5912,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-secrets"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
 dependencies = [
  "milo-guards-core",
  "regex",
@@ -5909,7 +5921,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
 dependencies = [
  "milo-guards-code",
  "milo-guards-core",
@@ -5922,23 +5934,11 @@ dependencies = [
 [[package]]
 name = "milo-guards-url"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
+source = "git+https://github.com/camiloazula/milo-guards?rev=9851c0b5bb6562a9597f5eba6266d05294f99f50#9851c0b5bb6562a9597f5eba6266d05294f99f50"
 dependencies = [
  "milo-guards-core",
  "percent-encoding",
  "url",
-]
-
-[[package]]
-name = "milo-local-guards"
-version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-local-guards?rev=0db784c6f7798d8673fea0e340aae7ab8f0208d2#0db784c6f7798d8673fea0e340aae7ab8f0208d2"
-dependencies = [
- "milo-guards-core",
- "milo-guards-file",
- "milo-guards-secrets",
- "milo-guards-shell",
- "milo-guards-url",
 ]
 
 [[package]]
@@ -7987,7 +7987,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "futures",
- "milo-local-guards",
+ "milo-guards",
  "model",
  "regex",
  "serde_json",

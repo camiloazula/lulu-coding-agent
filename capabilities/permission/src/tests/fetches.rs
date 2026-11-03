@@ -391,7 +391,7 @@ async fn a_local_host_rule_covers_only_navigations_to_that_host() {
 #[test]
 fn the_names_the_gate_matches_are_the_guards_and_the_tools() {
     assert_eq!(
-        milo_local_guards::url::Rule::LocalAddress.name(),
+        milo_guards::url::Rule::LocalAddress.name(),
         capabilities_core::LOCAL_ADDRESS_RULE
     );
     assert!(capabilities_core::fetches_url("web_fetch"));

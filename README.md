@@ -400,7 +400,7 @@ cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lu
 ```
 
 While the guards' repository
-([milo-local-guards](https://github.com/camiloazula/milo-local-guards)) is
+([milo-guards](https://github.com/camiloazula/milo-guards)) is
 private, the install needs read access to it and Cargo fetching with git's
 own credentials: `cargo install --git` does not read this repository's
 `.cargo/config.toml`, so set `CARGO_NET_GIT_FETCH_WITH_CLI=true` for the
