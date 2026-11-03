@@ -146,6 +146,13 @@ impl Sheet {
     }
 }
 
+/// Run `then` with the main window, if there is one.
+pub(in crate::views) fn in_main_window(cx: &mut App, then: impl FnOnce(&mut Window, &mut App)) {
+    if let Some(main) = cx.try_global::<Main>().cloned() {
+        let _ = main.window.update(cx, |_, window, cx| then(window, cx));
+    }
+}
+
 /// Open the Settings sheet on `show` over the main window, at once. `None`
 /// when there is no main window.
 pub(in crate::views) fn open_settings(

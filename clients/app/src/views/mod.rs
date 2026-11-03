@@ -466,6 +466,15 @@ impl Workspace {
         &self.workspace
     }
 
+    /// Where the session reads skills: its profile, and its folder.
+    #[must_use]
+    pub fn skills_at(&self) -> settings::skills::SkillsAt {
+        settings::skills::SkillsAt {
+            profile: agent::config::Profile::parse(self.facts.profile()).unwrap_or_default(),
+            folders: vec![self.workspace.clone()],
+        }
+    }
+
     /// What the session is doing, from its agent's state (`app.md` §5, §13):
     /// the sidebar shows it, and the dock badge counts the ones waiting.
     #[must_use]

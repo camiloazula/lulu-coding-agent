@@ -1,7 +1,7 @@
 //! `/status`, `/clear`, `/copy` and `/skills` (`app.md` §10): what the
 //! terminal does with them, reached the same way, through the SDK. `/status`
-//! and `/skills` are popovers on the shared shell (§9.12), `/clear` and
-//! `/copy` act and say what they did in the tray.
+//! is a popover on the shared shell (§9.12), `/skills` opens Settings ›
+//! Skills, `/clear` and `/copy` act and say what they did in the tray.
 //!
 //! The words are the SDK's: `agent::status_report` (the groups and their
 //! notes), `agent::present` (what `/clear` and `/copy` say) and the skills
@@ -9,9 +9,7 @@
 //! change). The conversation is cleared by the reducer, on the agent's
 //! `SessionCleared`, as the terminal's is.
 
-use agent::config::Profile;
 use agent::{AgentOp, StatusReport};
-use capability_skills::sheet as skills_sheet;
 use gpui_kit::{ClipboardItem, Context, Window};
 use tokio::sync::mpsc::error::TrySendError;
 
@@ -92,118 +90,12 @@ impl Workspace {
 
     // -- /skills ----------------------------------------------------------
 
-    /// `/skills [text]`: the sheet over the session; `text` fills its
-    /// filter, so `/skills reload` lands on Reload.
-    pub(super) fn open_skills(
-        &mut self,
-        filter: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_popover(Which::Skills, window, cx);
-        if let Some(open) = self.composer.open.as_mut() {
-            filter
-                .trim()
-                .chars()
-                .for_each(|ch| open.sheet.type_char(ch));
-        }
-    }
-
-    /// The Skills sheet as it reads now: the skills the session's profile
-    /// finds in its folder, each with its trust under the config in use.
-    pub(super) fn skills_sheet(&self) -> Sheet {
-        let profile = Profile::parse(self.facts.profile()).unwrap_or_default();
-        let found = skills_sheet::entries(
-            self.facts.config(),
-            profile,
-            std::slice::from_ref(&self.workspace),
-        );
-        popovers::skills(&found)
-    }
-
-    /// A row of the Skills sheet was chosen. The sheet stays open: a skill is
-    /// turned on or off in the config (written to the user's file) and the rows
-    /// read again, Reload looks in the folders again. Either way the agent
-    /// rebuilds from the config, and the tray says `Skills refreshed.` when it
-    /// has, as the terminal does.
-    pub(super) fn skills_chosen(&mut self, id: &str, cx: &mut Context<Self>) {
-        if id != skills_sheet::RELOAD_ID {
-            let profile = Profile::parse(self.facts.profile()).unwrap_or_default();
-            let found = skills_sheet::entries(
-                self.facts.config(),
-                profile,
-                std::slice::from_ref(&self.workspace),
-            );
-            let Some(change) = found
-                .iter()
-                .find(|entry| entry.id() == id)
-                .map(skills_sheet::Entry::switch)
-            else {
-                return;
-            };
-            match self.link.clone() {
-                Some(link) => {
-                    let config = link.saver.change(move |cfg| change.apply(cfg));
-                    self.facts.set_config(config);
-                }
-                None => self.facts.change_config(|cfg| change.apply(cfg)),
-            }
-        }
-        self.show_skills(cx);
-        self.rebuild_agent(cx);
-    }
-
-    /// Hand the agent the config as it is (written first) and say, once it has
-    /// taken it, that skills are refreshed: the words and the rebuild are the
-    /// terminal's (`ReloadConfig`), so a turn in flight, or an agent that is
-    /// not there, says why instead.
-    fn rebuild_agent(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = self.link.clone() else {
-            return;
-        };
-        let session_id = self.current.clone().unwrap_or_default();
-        let work = link.bridge.run(settings::jobs::reload_agent(
-            link.saver.clone(),
-            Some(link.op_tx.clone()),
-            session_id,
-            Vec::new(),
-        ));
-        cx.spawn(async move |this, cx| {
-            let outcome = work.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Err(failed) => ws.say(failed.to_string(), cx),
-                Ok(reloaded) => match (&reloaded.flushed, &reloaded.agent) {
-                    (Err(why), _) => ws.say(agent::present::config_not_saved(why), cx),
-                    (_, Some(Err(why))) => {
-                        ws.say(format!("The agent could not use it: {why}"), cx);
-                    }
-                    (_, Some(Ok(model))) => {
-                        ws.facts.reloaded(
-                            reloaded.config.clone(),
-                            &reloaded.renames,
-                            model.clone(),
-                        );
-                        ws.say(skills_sheet::REFRESHED, cx);
-                    }
-                    (_, None) => {}
-                },
-            });
-        })
-        .detach();
-    }
-
-    /// The open Skills sheet reads its rows again, its filter and focus kept.
-    fn show_skills(&mut self, cx: &mut Context<Self>) {
-        let rows = self.skills_sheet().rows().to_vec();
-        if let Some(open) = self
-            .composer
-            .open
-            .as_mut()
-            .filter(|open| open.which == Which::Skills)
-        {
-            open.sheet.set_rows(rows);
-            cx.notify();
-        }
+    /// `/skills [text | form]`: Settings › Skills, where skills are managed
+    /// (`settings::open_skills`): `text` is its search, so `/skills reload`
+    /// lands on Reload, and a form (`new`, `remove`, `trust`, `untrust`, `on`,
+    /// `off`) is carried out there.
+    pub(super) fn open_skills(&mut self, arg: &str, cx: &mut Context<Self>) {
+        settings::open_skills(arg, cx);
     }
 
     // -- /clear -----------------------------------------------------------

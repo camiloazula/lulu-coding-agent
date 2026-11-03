@@ -594,6 +594,7 @@ mod tests {
             &agent::Config::default(),
             &agent::Config::default(),
             None,
+            &crate::views::settings::skills::Found::default(),
             "~/.lulu",
         )
     }
@@ -919,7 +920,13 @@ mod tests {
         let with_provider = entries(
             &Catalog::default(),
             &SettingValues::default(),
-            &index::settings(&config, &config, None, "~/.lulu"),
+            &index::settings(
+                &config,
+                &config,
+                None,
+                &crate::views::settings::skills::Found::default(),
+                "~/.lulu",
+            ),
             &[],
             None,
         );
@@ -945,7 +952,13 @@ mod tests {
         let entries = entries(
             &Catalog::default(),
             &SettingValues::default(),
-            &index::settings(&config, &config, None, "~/.lulu"),
+            &index::settings(
+                &config,
+                &config,
+                None,
+                &crate::views::settings::skills::Found::default(),
+                "~/.lulu",
+            ),
             &[],
             None,
         );

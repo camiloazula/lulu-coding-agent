@@ -473,81 +473,6 @@ fn clear(mut cx: HeadlessAppContext) {
     cx.update(|cx| assert!(!ws.read(cx).conversation.running()));
 }
 
-/// `/skills`, the palette and its action open the sheet; a skill's switch
-/// turns it off and on in the config in use, and the sheet stays open;
-/// `/skills reload` narrows it to the Reload row.
-fn skills(mut cx: HeadlessAppContext) {
-    let folder = tempfile::tempdir().unwrap();
-    let skill = folder.path().join(".agents/skills/demo");
-    std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
-        "---\nname: demo\ndescription: A skill for the test\n---\nBody\n",
-    )
-    .unwrap();
-    let (handle, ws) = window(&mut cx, folder.path().to_path_buf());
-    let offs = |cx: &mut HeadlessAppContext| {
-        cx.update(|cx| {
-            use capability_skills::SkillsConfigExt as _;
-            ws.read(cx).facts.config().skills_off().len()
-        })
-    };
-    for route in ROUTES {
-        ask(&mut cx, handle, &ws, Builtin::Skills, route);
-        cx.update(|cx| {
-            assert_eq!(
-                ws.read(cx).open_popover_kind(),
-                Some(Which::Skills),
-                "{route:?}"
-            );
-        });
-        assert!(
-            has(&mut cx, handle, "popover-row-project:demo"),
-            "{route:?}"
-        );
-        assert!(has(&mut cx, handle, "popover-row-reload"), "{route:?}");
-        // Skills is open-ended: it has a filter.
-        assert!(has(&mut cx, handle, "popover-filter"), "{route:?}");
-        press(&mut cx, handle, "escape");
-    }
-
-    // Open again, turn it off, and the sheet is still there; turn it on again.
-    ask(&mut cx, handle, &ws, Builtin::Skills, Route::Menu);
-    assert_eq!(offs(&mut cx), 0);
-    for (flipped, now) in [("off", 1), ("on", 0)] {
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.click("popover-row-project:demo", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        assert_eq!(offs(&mut cx), now, "{flipped}");
-        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Skills)));
-    }
-    press(&mut cx, handle, "escape");
-
-    // `/skills reload` fills the filter.
-    cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("/skills reload", window, cx);
-        });
-    })
-    .unwrap();
-    press(&mut cx, handle, "enter");
-    cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Skills)));
-    assert!(has(&mut cx, handle, "popover-row-reload"));
-    assert!(
-        !has(&mut cx, handle, "popover-row-project:demo"),
-        "the filter narrowed it"
-    );
-    press(&mut cx, handle, "enter");
-    assert_eq!(
-        saying(&mut cx, &ws),
-        None,
-        "with no agent to rebuild, nothing is refreshed and nothing is said"
-    );
-    assert_eq!(turns(&mut cx, &ws), 0, "no command started a turn");
-}
-
 /// What a stand-in agent was asked.
 #[derive(Clone, Debug, PartialEq)]
 enum Seen {
@@ -829,42 +754,6 @@ fn archive(mut cx: HeadlessAppContext) {
     });
 }
 
-/// A trust switch and Reload say `Skills refreshed.` once the agent has
-/// rebuilt from the config, and why not when it refused or is not there.
-fn skills_say_it_when_the_agent_has_taken_the_config(mut cx: HeadlessAppContext) {
-    let folder = tempfile::tempdir().unwrap();
-    let skill = folder.path().join(".agents/skills/demo");
-    std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
-        "---\nname: demo\ndescription: A skill for the test\n---\nBody\n",
-    )
-    .unwrap();
-    for (reload, said) in [
-        (Ok(None), capability_skills::sheet::REFRESHED.to_string()),
-        (
-            Err("a turn is running".to_string()),
-            "The agent could not use it: a turn is running".to_string(),
-        ),
-    ] {
-        let (link, log, _dir) = stand_in(true, reload);
-        let (handle, ws) = window_with(&mut cx, folder.path().to_path_buf(), Some(link));
-        for row in ["popover-row-project:demo", "popover-row-reload"] {
-            ask(&mut cx, handle, &ws, Builtin::Skills, Route::Menu);
-            let before = seen(&log).len();
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.click(row, cx);
-                window.render_frame(cx);
-            })
-            .unwrap();
-            settle(&mut cx);
-            assert_eq!(seen(&log).len(), before + 1, "{row}: the agent rebuilt");
-            assert_eq!(saying(&mut cx, &ws), Some(said.clone()), "{row}");
-            press(&mut cx, handle, "escape");
-        }
-    }
-}
-
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     status(context());
     copy(context());
@@ -873,12 +762,10 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     clear_behind_a_turn(context());
     clear_with_the_agent_stopped(context());
     archive(context());
-    skills(context());
-    skills_say_it_when_the_agent_has_taken_the_config(context());
 }
 
 /// The four commands against a started agent, in the live flow: `/status`
-/// shows the agent's own report, `/skills` lists what its folders hold,
+/// shows the agent's own report, `/skills` opens Settings on its skills,
 /// `/copy` takes the answer its last turn streamed, and `/clear` resets the
 /// agent, so the next message is saved as a session of its own.
 pub(crate) fn then_run_them_live(
@@ -947,12 +834,14 @@ pub(crate) fn then_run_them_live(
     })
     .unwrap();
 
-    // /skills: this folder has none; Reload is there.
+    // /skills: Settings opens on Skills, Reload under its folders.
     typed(cx, "/skills");
-    cx.update_window(handle, |_, window, _| {
-        assert!(window.try_find("popover-row-reload").is_some());
-    })
-    .unwrap();
+    wait(cx, "Settings › Skills", &|cx| {
+        cx.update_window(handle, |_, window, _| {
+            window.try_find("skills-reload-row").is_some()
+        })
+        .unwrap()
+    });
     cx.update_window(handle, |_, window, cx| {
         window.press("escape", cx);
         window.render_frame(cx);

@@ -119,6 +119,7 @@ impl Workspace {
             config,
             &global,
             registry.as_deref(),
+            &settings::skills::Found::read(config, self.skills_at()),
             &crate::settings::home_label(),
         );
         let now = self.clock.now_utc();
@@ -312,7 +313,7 @@ impl Workspace {
     ) {
         match builtin {
             Builtin::Aside => self.aside_command(arg, cx),
-            Builtin::Skills => self.open_skills(arg, window, cx),
+            Builtin::Skills => self.open_skills(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
             _ => self.run(Act::Command(builtin), window, cx),
@@ -520,7 +521,7 @@ impl Workspace {
             Builtin::Compact => self.compact_now(cx),
             // The sheets and acts the terminal has (`sheets.rs`).
             Builtin::Status => self.open_status(window, cx),
-            Builtin::Skills => self.open_skills("", window, cx),
+            Builtin::Skills => self.open_skills("", cx),
             Builtin::Clear => self.clear_command(window, cx),
             Builtin::Copy => self.copy_command("", cx),
             // A side question and a retry take no words from a menu: the

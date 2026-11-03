@@ -37,7 +37,7 @@ use agent::{BackendProtocol, Config, ProviderName};
 use capability_permission::Mode;
 use gpui_kit::ElementId;
 
-use super::{app_prefs, integrations, kit, Show};
+use super::{app_prefs, integrations, kit, skills, Show};
 use crate::facts::Facts;
 use crate::palette::SettingValues;
 use crate::sections::Section;
@@ -197,19 +197,22 @@ fn nothing(_: &SettingValues) -> String {
 }
 
 /// The rows the config's data adds to [`statics`]: the providers, the MCP
-/// servers (`global` is what the page lists), and, where the agent's registry
-/// is at hand, the capabilities and the Web search members with their
-/// settings. A row tied to a kind the config has none of is left out.
+/// servers (`global` is what the page lists), the skills and skill folders
+/// of the session in front (`skills`, as the page last read them), and, where the agent's registry is at
+/// hand, the capabilities and the Web search members with their settings. A
+/// row tied to a kind the config has none of is left out.
 #[must_use]
 pub fn settings(
     config: &Config,
     global: &Config,
     registry: Option<&Registry>,
+    skills: &skills::Found,
     home: &str,
 ) -> Vec<Setting> {
     let mut all = statics(home);
     all.extend(provider_rows(config));
     all.extend(server_rows(global));
+    all.extend(skill_rows(skills));
     if let Some(registry) = registry {
         all.extend(capability_rows(config, registry));
         all.extend(member_rows(config, registry));
@@ -241,7 +244,7 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
         Appearance, Browser, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions,
-        Profiles, Providers, WebSearch,
+        Profiles, Providers, Skills, WebSearch,
     };
     let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
@@ -308,6 +311,31 @@ pub fn statics(home: &str) -> Vec<Setting> {
             .row(("profile", Profile::ALL[0] as usize))
             .listed(|values| values.profile.clone()),
         Setting::new(Capabilities, "Capabilities", "Turn capabilities on or off").listed(nothing),
+        Setting::new(
+            Skills,
+            "Skills",
+            "Turn skills on or off, trust them, add or remove one",
+        )
+        .listed(nothing),
+        Setting::new(Skills, skills::PROJECT, "Skills found in this workspace")
+            .row(kit::heading_id(skills::PROJECT)),
+        Setting::new(Skills, skills::GLOBAL, "Skills found in your home")
+            .row(kit::heading_id(skills::GLOBAL)),
+        Setting::new(Skills, skills::FOLDERS, "Where skills are read from")
+            .row(kit::heading_id(skills::FOLDERS)),
+        Setting::new(
+            Skills,
+            capability_skills::sheet::RELOAD_LABEL,
+            capability_skills::sheet::RELOAD_DESCRIPTION,
+        )
+        .row(skills::RELOAD_ID),
+        Setting::new(Skills, skills::ADD, "Write a new skill in lulu's folder")
+            .row(kit::heading_id(skills::ADD)),
+        Setting::new(Skills, skills::NAME, skills::NAME_NOTE)
+            .row(skills::NAME_ID)
+            .typed(skills::NAME_KEY),
+        Setting::new(Skills, skills::WHERE[0].0, skills::WHERE[0].1)
+            .row((skills::WHERE_ID, 0usize)),
         Setting::new(Mcp, "Servers", "Servers whose tools lulu may call").listed(nothing),
     ];
     all.extend(mcp_form_rows());
@@ -474,6 +502,30 @@ fn server_rows(global: &Config) -> impl Iterator<Item = Setting> + '_ {
     })
 }
 
+/// Each skill the Skills page lists, by name and description, and each folder
+/// it reads skills from, by its path and what it holds: the page's rows, in
+/// its order, for the session in front's profile and folder.
+fn skill_rows(found: &skills::Found) -> Vec<Setting> {
+    let mut rows: Vec<Setting> = found
+        .skills
+        .iter()
+        .enumerate()
+        .map(|(row, entry)| {
+            Setting::new(
+                Section::Skills,
+                entry.skill.name.clone(),
+                entry.skill.description.clone(),
+            )
+            .row((skills::SKILL_ID, row))
+        })
+        .collect();
+    rows.extend(found.folders.iter().enumerate().map(|(row, folder)| {
+        Setting::new(Section::Skills, folder.label.clone(), folder.words())
+            .row((skills::FOLDER_ID, row))
+    }));
+    rows
+}
+
 /// Each capability the Capabilities page lists, by name and description, with
 /// its settings (opened by landing on one), and each slot with alternatives
 /// (Web search) as its row says it. The row's id is where the page puts it,
@@ -571,7 +623,7 @@ mod tests {
             .collect();
         for key in &keys {
             let (page, _) = key.split_once('.').unwrap();
-            assert!(["p", "a", "i"].contains(&page), "{key}");
+            assert!(["p", "a", "i", "s"].contains(&page), "{key}");
         }
         assert!(keys.contains(&"i.mcp.primary".to_string()));
     }
@@ -619,7 +671,7 @@ mod tests {
     #[test]
     fn a_servers_field_is_listed_only_for_a_transport_the_config_holds() {
         let stdio = with_servers(&[("local", STDIO)]);
-        let all = settings(&stdio, &stdio, None, "~/.lulu");
+        let all = settings(&stdio, &stdio, None, &skills::Found::default(), "~/.lulu");
         assert!(
             rows_named(&all, "Headers").is_empty(),
             "no HTTP server draws it"
@@ -638,7 +690,7 @@ mod tests {
         );
 
         let both = with_servers(&[("local", STDIO), ("web", HTTP)]);
-        let all = settings(&both, &both, None, "~/.lulu");
+        let all = settings(&both, &both, None, &skills::Found::default(), "~/.lulu");
         let headers = rows_named(&all, "Headers");
         assert_eq!(headers.len(), 1);
         assert_eq!(headers[0].needs, Needs::Server(Some(HTTP)));
@@ -649,7 +701,7 @@ mod tests {
         );
 
         let none = Config::default();
-        let all = settings(&none, &none, None, "~/.lulu");
+        let all = settings(&none, &none, None, &skills::Found::default(), "~/.lulu");
         assert!(
             rows_named(&all, "Env").is_empty()
                 && rows_named(&all, "Name")
@@ -661,13 +713,17 @@ mod tests {
     #[test]
     fn a_providers_rows_are_listed_only_where_a_form_draws_them() {
         let none = Config::default();
-        assert!(rows_named(&settings(&none, &none, None, "~/.lulu"), "API key").is_empty());
+        assert!(rows_named(
+            &settings(&none, &none, None, &skills::Found::default(), "~/.lulu"),
+            "API key"
+        )
+        .is_empty());
         let mut config = Config::default();
         config.add_provider(
             ProviderName::new("claude").unwrap(),
             provider(BackendProtocol::Anthropic),
         );
-        let all = settings(&config, &config, None, "~/.lulu");
+        let all = settings(&config, &config, None, &skills::Found::default(), "~/.lulu");
         assert_eq!(rows_named(&all, "API key").len(), 1);
         assert!(
             rows_named(&all, "Strict tool calls").is_empty(),
@@ -677,7 +733,7 @@ mod tests {
             ProviderName::new("local").unwrap(),
             provider(BackendProtocol::OpenAi),
         );
-        let all = settings(&config, &config, None, "~/.lulu");
+        let all = settings(&config, &config, None, &skills::Found::default(), "~/.lulu");
         let strict = rows_named(&all, "Strict tool calls");
         assert_eq!(strict.len(), 1);
         assert_eq!(strict[0].needs, Needs::Provider { openai: true });
@@ -691,7 +747,7 @@ mod tests {
             provider(BackendProtocol::OpenAi),
         );
         let held = |openai: bool| {
-            let mut all = settings(&config, &config, None, "~/.lulu");
+            let mut all = settings(&config, &config, None, &skills::Found::default(), "~/.lulu");
             over_draft(&mut all, openai);
             all
         };
@@ -711,7 +767,7 @@ mod tests {
     #[test]
     fn the_effort_groups_are_listed_only_for_a_model_that_has_them() {
         let none = Config::default();
-        let all = settings(&none, &none, None, "~/.lulu");
+        let all = settings(&none, &none, None, &skills::Found::default(), "~/.lulu");
         assert!(rows_named(&all, THINKING_GROUP).is_empty());
         assert!(rows_named(&all, EFFORT_GROUP).is_empty());
         assert!(

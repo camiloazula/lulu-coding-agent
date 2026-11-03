@@ -2429,7 +2429,21 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::HTTP);
     });
     let registry = backend.integrations.as_ref().unwrap().registry.clone();
-    let all = index::settings(&saver.config(), &saver.global(), Some(&registry), "~/.lulu");
+    let all = index::settings(
+        &saver.config(),
+        &saver.global(),
+        Some(&registry),
+        // What the page reads with no session in front: lulu's global folder
+        // and the configured profile's.
+        &settings::skills::Found::read(
+            &saver.config(),
+            settings::skills::SkillsAt {
+                profile: saver.config().profile(),
+                folders: Vec::new(),
+            },
+        ),
+        "~/.lulu",
+    );
     let providers: Vec<String> = saver
         .config()
         .provider_names()

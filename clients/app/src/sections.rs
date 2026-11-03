@@ -1,4 +1,4 @@
-//! The sections of the Settings sheet (`app.md` §10): twelve, in four
+//! The sections of the Settings sheet (`app.md` §10): thirteen, in four
 //! groups, and the slash commands that open them. The one list the window's
 //! navigation, the palette's Settings rows and the command dispatcher read.
 
@@ -44,6 +44,7 @@ pub enum Section {
     Permissions,
     Profiles,
     Capabilities,
+    Skills,
     Mcp,
     WebSearch,
     Browser,
@@ -53,13 +54,14 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Providers,
         Self::Defaults,
         Self::Effort,
         Self::Permissions,
         Self::Profiles,
         Self::Capabilities,
+        Self::Skills,
         Self::Mcp,
         Self::WebSearch,
         Self::Browser,
@@ -78,6 +80,7 @@ impl Section {
             Self::Permissions => "Permissions",
             Self::Profiles => "Profiles",
             Self::Capabilities => "Capabilities",
+            Self::Skills => "Skills",
             Self::Mcp => "MCP servers",
             Self::WebSearch => "Web search",
             Self::Browser => "Browser",
@@ -91,7 +94,7 @@ impl Section {
     pub const fn group(self) -> Group {
         match self {
             Self::Providers | Self::Defaults | Self::Effort => Group::Model,
-            Self::Permissions | Self::Profiles | Self::Capabilities => Group::Agent,
+            Self::Permissions | Self::Profiles | Self::Capabilities | Self::Skills => Group::Agent,
             Self::Mcp | Self::WebSearch | Self::Browser => Group::Integrations,
             Self::Editor | Self::Appearance | Self::Logs => Group::App,
         }
@@ -111,6 +114,7 @@ impl Section {
         match builtin {
             Builtin::Provider => Some(Self::Providers),
             Builtin::Capabilities => Some(Self::Capabilities),
+            Builtin::Skills => Some(Self::Skills),
             Builtin::Mcp => Some(Self::Mcp),
             Builtin::Browser => Some(Self::Browser),
             Builtin::Websearch => Some(Self::WebSearch),
@@ -131,7 +135,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_groups_hold_twelve_sections_in_the_designs_order() {
+    fn four_groups_hold_thirteen_sections_in_the_designs_order() {
         let names: Vec<(&str, Vec<&str>)> = Group::ALL
             .into_iter()
             .map(|group| (group.name(), group.sections().map(Section::name).collect()))
@@ -143,7 +147,10 @@ mod tests {
                     "Model",
                     vec!["Providers", "Defaults", "Effort and thinking"]
                 ),
-                ("Agent", vec!["Permissions", "Profiles", "Capabilities"]),
+                (
+                    "Agent",
+                    vec!["Permissions", "Profiles", "Capabilities", "Skills"]
+                ),
                 ("Integrations", vec!["MCP servers", "Web search", "Browser"]),
                 (
                     "App",
@@ -162,6 +169,7 @@ mod tests {
         let opened = |builtin| Section::opened_by(builtin);
         assert_eq!(opened(Builtin::Provider), Some(Section::Providers));
         assert_eq!(opened(Builtin::Capabilities), Some(Section::Capabilities));
+        assert_eq!(opened(Builtin::Skills), Some(Section::Skills));
         assert_eq!(opened(Builtin::Mcp), Some(Section::Mcp));
         assert_eq!(opened(Builtin::Browser), Some(Section::Browser));
         assert_eq!(opened(Builtin::Websearch), Some(Section::WebSearch));

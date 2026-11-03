@@ -676,8 +676,180 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     }
 }
 
+/// `/skills` opens Settings on Skills, where the session's skills are
+/// managed: a switch turns one off in the config (none is locked), `/skills
+/// remove` asks on a lulu skill's row before its folder goes (Keep keeps it),
+/// another agent's skill has no Remove, `enter` in Add a skill's Name field
+/// writes a project skill trusted to its content, and `/skills reload`
+/// searches the sheet for Reload.
+fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
+    let rig = rig(&mut cx);
+    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let profile = rig.saver.config().profile();
+    let write = |root: &Path, name: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: The {name} skill\n---\nBody\n"),
+        )
+        .unwrap();
+        dir
+    };
+    let mine = write(&folder.join(".lulu/skills"), "mine");
+    let convention = profile.skill_roots().first().map(|root| folder.join(root));
+    if let Some(root) = &convention {
+        write(root, "theirs");
+    }
+    let typed = |cx: &mut HeadlessAppContext, line: &str| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            rig.ws
+                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+        })
+        .unwrap();
+        rig.press(cx, "enter");
+        rig.frame(cx);
+        rig.frame(cx);
+    };
+    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+
+    typed(&mut cx, "/skills");
+    assert!(rig.settings_up(&mut cx), "/skills opens Settings");
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
+        Section::Skills
+    );
+    // Project skills come first: lulu's own, then the convention's.
+    assert!(found(&mut cx, ("skill", 0)), "mine is listed");
+    assert!(
+        found(&mut cx, ("skill-remove", 0)),
+        "lulu's own can be removed"
+    );
+    if convention.is_some() {
+        assert!(found(&mut cx, ("skill", 1)), "theirs is listed");
+        assert!(
+            !found(&mut cx, ("skill-remove", 1)),
+            "another agent's has no Remove"
+        );
+    }
+
+    // The switch turns it off in the config.
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("skill-switch", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    {
+        use capability_skills::SkillsConfigExt as _;
+        let off = rig.saver.config().skills_off();
+        assert!(off.contains(&mine.display().to_string()), "{off:?}");
+    }
+
+    // `/skills remove mine` asks on its row: Keep keeps it, Remove deletes
+    // its folder.
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/skills remove mine");
+    assert!(found(&mut cx, ("skill-asking", 0)), "asked on the row");
+    assert!(mine.exists(), "nothing happens until you answer");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("skill-remove-keep", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    assert!(
+        !found(&mut cx, ("skill-asking", 0)),
+        "Keep ends the question"
+    );
+    assert!(mine.exists(), "and keeps the skill");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("skill-remove", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    assert!(found(&mut cx, ("skill-asking", 0)), "Remove… asks again");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("skill-remove-yes", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    assert!(!mine.exists(), "its folder is gone");
+
+    // A name typed in Add a skill, Project chosen, and `enter`: the skill is
+    // written in the workspace's `.lulu/skills`, trusted to what lulu wrote,
+    // listed, and the field is emptied. (An editor that does not exist, so
+    // the test opens no window.)
+    cx.update(|cx| {
+        cx.set_global(lulu_app::settings::Editor(Some(
+            "lulu-test-no-such-editor".to_string(),
+        )));
+    });
+    // Add a skill is at the page's end.
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.scroll(
+            "skills",
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-2000.))),
+            cx,
+        );
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click((settings::skills::WHERE_ID, 1usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    let sheet = cx.update(|cx| settings::current(cx).unwrap());
+    let name = cx
+        .update(|cx| sheet.read(cx).input_of(settings::skills::NAME_KEY))
+        .expect("the Name field is drawn");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        name.update(cx, |state, cx| state.focus(window, cx));
+        window.input("fresh", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    let fresh = folder.join(".lulu/skills/fresh/SKILL.md");
+    assert!(fresh.exists(), "enter in the Name field creates the skill");
+    {
+        use capability_skills::SkillsConfigExt as _;
+        let pins = rig.saver.config().skills_trusted_pins();
+        assert!(pins.keys().any(|key| key.ends_with(":fresh")), "{pins:?}");
+    }
+    assert!(found(&mut cx, ("skill", 0)), "it is listed");
+    assert_eq!(
+        cx.update(|cx| name.read(cx).value().to_string()),
+        "",
+        "the field is emptied"
+    );
+
+    // `/skills reload` lands on the Reload row through the sheet's search.
+    // (The first `esc` leaves the Name field, the next closes the sheet.)
+    for _ in 0..3 {
+        if !rig.up(&mut cx) {
+            break;
+        }
+        rig.press(&mut cx, "escape");
+    }
+    assert!(!rig.up(&mut cx), "the sheet is closed");
+    typed(&mut cx, "/skills reload");
+    let hits = cx.update(|cx| settings::current(cx).unwrap().read(cx).found());
+    assert_eq!(
+        hits.first().map(|hit| hit.row.as_str()),
+        Some(capability_skills::sheet::RELOAD_LABEL),
+        "{:?}",
+        hits.iter().map(|hit| &hit.row).collect::<Vec<_>>()
+    );
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
     the_corner_opens_settings_and_help(context());
+    skills_are_managed_in_settings(context());
     cmd_comma_opens_settings_on_the_main_window(context());
     a_sheet_closes_four_ways(context());
     one_sheet_at_a_time(context());

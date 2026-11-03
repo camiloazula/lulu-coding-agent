@@ -52,6 +52,7 @@ gpui_kit::assets::icon_assets!(
         Settings,
         FolderPlus,
         BadgeQuestionMark,
+        ScrollText,
     ]
 );
 
