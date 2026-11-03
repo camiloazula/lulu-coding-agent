@@ -1158,9 +1158,11 @@ pub(crate) fn drag_edge(
 }
 
 /// The sidebar's right edge is dragged (§7): the sidebar follows the pointer
-/// between 200 and 420 px, every session is told the width, an open pane
-/// keeps its own width and the transcript its least beside it, and a double
-/// click puts it back to 260 px.
+/// between 200 and 420 px, the session in front is told the width, an open
+/// pane keeps its own width and the transcript its least beside it, and a
+/// double click puts it back to 260 px, or as near as that room allows. A
+/// pane opened beside a sidebar widened while it was closed gives way, and
+/// hiding the sidebar mid-drag ends the hold.
 pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     let lulu = super::boards::repo();
     let rig = rig(&mut cx, 1300., 0, true, None, |window, cx| {
@@ -1212,6 +1214,94 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     drag_edge(&mut cx, handle, "pane-edge", 0., 2);
     let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
     assert_eq!(pane, 480, "a double click on the pane's edge puts it back");
+
+    // A pane opened beside a sidebar widened while it was closed gives way:
+    // it keeps its 600 px for later, and is drawn 1300 − 420 − 360 wide.
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.sessions[0].update(cx, |ws, cx| ws.close_pane(window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    drag_edge(&mut cx, handle, "sidebar-edge", 420., 1);
+    assert_eq!(widths(&mut cx), (420, 420));
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.sessions[0].update(cx, |ws, cx| {
+            ws.set_pane_width(600., cx);
+            ws.open_pane(lulu_app::views::Tab::Changes, window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let drawn = bounds_of(&mut cx, handle, "pane")
+        .size
+        .width
+        .as_f32()
+        .round() as u32;
+    assert_eq!(drawn, 520, "the pane gives the transcript its least");
+    let pane = cx.update(|cx| rig.sessions[0].read(cx).pane_width().round() as u32);
+    assert_eq!(pane, 600, "and keeps the width it was dragged to");
+
+    // A double click goes back only as far as the room allows: with the
+    // pane at 760 px and the sidebar at 200, 1300 − 740 − 360 is 200.
+    drag_edge(&mut cx, handle, "sidebar-edge", 0., 1);
+    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.set_pane_width(760., cx)));
+    render(&mut cx, handle);
+    drag_edge(&mut cx, handle, "sidebar-edge", 0., 2);
+    assert_eq!(
+        widths(&mut cx),
+        (200, 200),
+        "the double click keeps the room"
+    );
+
+    // Hiding the sidebar mid-drag ends the hold: a move after it changes
+    // nothing, and the sidebar comes back at the width it had.
+    cx.update(|cx| rig.sessions[0].update(cx, |ws, cx| ws.set_pane_width(480., cx)));
+    let toggle = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_action(
+                Box::new(lulu_app::keymap::Do(lulu_app::keymap::Act::ToggleSidebar)),
+                cx,
+            );
+        })
+        .unwrap();
+        render(cx, handle);
+    };
+    let from = bounds_of(&mut cx, handle, "sidebar-edge").center();
+    cx.update_window(handle.into(), |_, window, cx| {
+        use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseDownEvent};
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    toggle(&mut cx);
+    cx.update_window(handle.into(), |_, window, cx| {
+        use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseMoveEvent};
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: gpui_kit::point(px(380.), from.y),
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    toggle(&mut cx);
+    assert_eq!(
+        widths(&mut cx),
+        (200, 200),
+        "a hidden sidebar does not drag"
+    );
 
     // The rail does not drag: it has no edge.
     let narrow = super::sessions::rig(&mut cx, 1100., 0, true, None, |window, cx| {

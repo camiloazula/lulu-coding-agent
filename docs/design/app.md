@@ -385,9 +385,12 @@ by default.
   under 200 px a row keeps too few words of its title, over 420 px the list
   competes with the transcript), never so wide that the transcript has less
   than its 360 px beside an open pane (`pane::TRANSCRIPT_LEAST`, the pane's
-  own drag keeps it too): the pane does not move, the transcript gives. A
-  double click on the edge puts it back to 260 px, and on the pane's edge to
-  480 px. A drag under 200 px stops there and never hides the sidebar: `⌘B`
+  own drag keeps it too): the pane does not move, the transcript gives; a
+  pane opened later beside a sidebar widened while it was closed is drawn
+  narrower to leave the transcript its 360 px, and keeps its own width for a
+  wider window. A double click on the edge puts it back to 260 px (or as near
+  as that room allows), and on the pane's edge to 480 px. Hiding the sidebar
+  or the rail taking its place ends a drag. A drag under 200 px stops there and never hides the sidebar: `⌘B`
   and the toggle do. The rail does not drag. Then a search field over every
   session's title and transcript, with the **view menu**'s button (a sliders
   icon, 28 px, `hint`, `accent` while the column is not the workspaces') at its

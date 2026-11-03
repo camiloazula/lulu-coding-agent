@@ -2015,8 +2015,8 @@ pub(super) fn edge(width: f32, cx: &mut Context<Shell>) -> impl IntoElement {
                 cx.stop_propagation();
             }),
         )
-        .on_double_click(cx.listener(|shell, _: &ClickEvent, _, cx| {
-            shell.set_sidebar_drag_width(WIDTH, f32::INFINITY, cx);
+        .on_double_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
+            shell.reset_sidebar_width(window, cx);
         }))
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support()

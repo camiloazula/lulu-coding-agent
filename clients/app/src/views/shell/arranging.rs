@@ -10,7 +10,7 @@
 use gpui_kit::{Context, MouseButton, MouseMoveEvent, Window};
 
 use super::Shell;
-use crate::views::{pane, Workspace};
+use crate::views::pane;
 
 impl Shell {
     /// The window is narrower than [`super::COMPACT_BELOW`]: the sidebar shows
@@ -63,9 +63,34 @@ impl Shell {
         }
     }
 
+    /// The most the sidebar may be in this window: the window less the pane
+    /// beside the transcript (when it is open and beside it) and the
+    /// transcript's least.
+    fn sidebar_room(&self, window: &Window, cx: &Context<Self>) -> f32 {
+        let viewport = window.viewport_size().width.as_f32();
+        let pane = self
+            .front()
+            .map(|ws| ws.read(cx))
+            .filter(|ws| ws.pane_open() && viewport >= pane::REPLACES_BELOW)
+            .map_or(0., |ws| ws.pane_shown_width(viewport));
+        viewport - pane - pane::TRANSCRIPT_LEAST
+    }
+
+    /// The edge was double clicked: the sidebar goes back to its own width,
+    /// or as near it as the room allows.
+    pub(in crate::views) fn reset_sidebar_width(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let room = self.sidebar_room(window, cx);
+        self.set_sidebar_drag_width(super::sidebar::WIDTH, room, cx);
+    }
+
     /// The pointer moved while the sidebar's edge is held: the sidebar is as
     /// wide as the pointer is from the window's left edge, leaving the
-    /// transcript its room beside the pane.
+    /// transcript its room beside the pane. The hold ends when the button is
+    /// up, and when the sidebar is hidden or gives way to the rail.
     pub(super) fn drag_sidebar_edge(
         &mut self,
         event: &MouseMoveEvent,
@@ -75,17 +100,11 @@ impl Shell {
         if !self.sidebar_resizing {
             return;
         }
-        if event.pressed_button != Some(MouseButton::Left) {
+        if event.pressed_button != Some(MouseButton::Left) || !self.sidebar_edge_shown() {
             self.sidebar_resizing = false;
             return;
         }
-        let viewport = window.viewport_size().width.as_f32();
-        let pane = self
-            .front()
-            .map(|ws| ws.read(cx))
-            .filter(|ws| ws.pane_open() && viewport >= pane::REPLACES_BELOW)
-            .map_or(0., Workspace::pane_width);
-        let room = viewport - pane - pane::TRANSCRIPT_LEAST;
+        let room = self.sidebar_room(window, cx);
         self.set_sidebar_drag_width(event.position.x.as_f32(), room, cx);
     }
 

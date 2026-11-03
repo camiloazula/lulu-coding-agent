@@ -231,10 +231,20 @@ impl Workspace {
         self.pane.busy && self.conversation.waiting.is_some()
     }
 
-    /// How wide the pane is beside the transcript.
+    /// The width the pane was dragged to: what the window keeps.
     #[must_use]
     pub fn pane_width(&self) -> f32 {
         self.pane.width
+    }
+
+    /// How wide the pane is drawn beside the transcript in a window of
+    /// `viewport`: the width it was dragged to, less what the transcript
+    /// needs for its least beside a sidebar widened while this pane was
+    /// closed or in another session; never under the pane's own least.
+    #[must_use]
+    pub fn pane_shown_width(&self, viewport: f32) -> f32 {
+        let room = viewport - self.sidebar_width() - TRANSCRIPT_LEAST;
+        self.pane.width.min(room).max(WIDTH_RANGE.0)
     }
 
     /// Set the pane's width, within what it may be.
@@ -676,7 +686,12 @@ pub(super) fn render(
             }),
         )
         .relative()
-        .when(beside, |pane| pane.w(px(ws.pane.width)).flex_none())
+        .when(beside, |pane| {
+            pane.w(px(
+                ws.pane_shown_width(window.viewport_size().width.as_f32())
+            ))
+            .flex_none()
+        })
         .when(!beside, |pane| pane.flex_1().min_w_0())
         .h_full()
         .bg(t.sunk)

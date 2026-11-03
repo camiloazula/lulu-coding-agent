@@ -27,8 +27,8 @@ the same code shape, so the two edges feel the same under the hand.
 - **The edge.** The sidebar's right edge is a grab zone 6 px wide over the
   `line` rule that already separates it from the strip and the centre column
   (the pane's edge is the same zone, `pane::render`'s). The cursor is the
-  column resize cursor over it; nothing is drawn until it is pressed, then
-  the rule is `accent` for the length of the drag, as the pane's is.
+  column resize cursor over it, and nothing else is drawn: the rule stays
+  `line` while it is dragged, as the pane's does.
 - **The range.** 200 to 420 px, 260 by default (`sidebar::WIDTH_RANGE`,
   `sidebar::WIDTH` stays the default). Under 200 px the rows' titles lose
   their words and the row's one right-end slot; above 420 px the sidebar
@@ -37,15 +37,21 @@ the same code shape, so the two edges feel the same under the hand.
   open) less the 360 px the transcript is never without
   (`pane::TRANSCRIPT_LEAST`), so the two drags share one constant and neither
   can push the transcript out. Dragging the sidebar never moves the pane,
-  and dragging the pane never moves the sidebar: the transcript gives.
-- **A double click** on the edge puts the width back to 260 px. The pane's
-  edge gets the same (back to 480 px): one rule for both edges.
+  and dragging the pane never moves the sidebar: the transcript gives. A pane
+  opened later beside a sidebar widened while it was closed (or in another
+  session) gives way instead: it is drawn as wide as leaves the transcript
+  its 360 px, and keeps the width it was dragged to for a wider window.
+- **A double click** on the edge puts the width back to 260 px, or as near
+  it as the room allows. The pane's edge gets the same (back to 480 px): one
+  rule for both edges. Hiding the sidebar (`⌘B`) or the rail taking its place
+  mid-drag ends the drag.
 - **Kept.** `sidebar_width` joins `pane_width` in `app-state.json`
   (`WindowState`), checked the same way on load (`usable`: a width that is
-  not finite or not in range is dropped and the default is drawn), so a
-  file an earlier build wrote still loads.
+  not finite or not above 0 is dropped and the default is drawn; one out of
+  200 to 420 px is brought into it), so a file an earlier build wrote still
+  loads.
 - **What reads the width** already reads it from one place:
-  `Shell::sidebar_width` tells every session's `Workspace::set_sidebar_width`
+  `Shell::sidebar_width` tells the session in front's `Workspace::set_sidebar_width`
   (the composer's measure, the pane's room, the overlays' centring), so no
   other code learns about the drag. The rail (under 1180 px, `COMPACT_BELOW`)
   is 72 px and is not dragged: the window-width rule stays as it is, and the
