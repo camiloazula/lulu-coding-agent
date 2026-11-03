@@ -59,6 +59,11 @@ pub(crate) fn index(capability: &SkillsCapability, ctx: &CapabilityContext) -> O
     Some(out)
 }
 
+/// What `/skills` says where it is not a client's own command (a one-shot
+/// run): the forms that change a skill need a client to write the config.
+const ELSEWHERE: &str = "Usage: /skills [list | reload]. To turn a skill on or off, trust, \
+     add or remove one, use /skills in lulu's terminal, app or editor session.";
+
 pub(crate) fn handle_slash(
     capability: &SkillsCapability,
     verb: &str,
@@ -75,12 +80,8 @@ pub(crate) fn handle_slash(
     match parse_skills_subcommand(arg) {
         SkillsSubcommand::List => SlashOutcome::SysMsg(capability.list_message(ctx)),
         SkillsSubcommand::Reload => SlashOutcome::SysMsg(capability.reload_message(ctx)),
-        SkillsSubcommand::Trust | SkillsSubcommand::Untrust => SlashOutcome::SysMsg(
-            "Open /skills in the CLI and select a project skill to update durable trust pins."
-                .to_string(),
-        ),
-        SkillsSubcommand::Unknown => {
-            SlashOutcome::SysMsg("Usage: /skills [list | reload]".to_string())
+        SkillsSubcommand::Trust | SkillsSubcommand::Untrust | SkillsSubcommand::Unknown => {
+            SlashOutcome::SysMsg(ELSEWHERE.to_string())
         }
     }
 }

@@ -4050,8 +4050,9 @@ async fn effort_and_profile_take_save() {
 
 /// `/skills off <name>` saves the switch and rebuilds the agent, as the TUI's
 /// does, in the skills capability's words; `/skills remove` of a skill in
-/// another agent's folder is refused without a question; an unknown form
-/// says how to write one.
+/// another agent's folder is refused without a question; a skill lulu made
+/// is kept when the editor answers Keep; an unknown form says how to write
+/// one.
 #[tokio::test]
 async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
     let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
@@ -4066,6 +4067,8 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
         prompt(&cx, &sid, "/skills off theirs").await?;
         prompt(&cx, &sid, "/skills remove theirs").await?;
         prompt(&cx, &sid, "/skills new").await?;
+        prompt(&cx, &sid, "/skills new mine --project").await?;
+        prompt(&cx, &sid, "/skills remove mine").await?;
         Ok(harness.dir.0.join("config.yaml"))
     })
     .await;
@@ -4077,14 +4080,17 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
         "{text}"
     );
     assert!(text.contains("Usage: /skills"), "{text}");
+    assert!(text.contains("Created skill mine"), "{text}");
+    assert!(text.contains("Kept skill mine."), "{text}");
+    assert!(harness.dir.0.join(".lulu/skills/mine/SKILL.md").exists());
     assert_eq!(
         harness.seen.lock().unwrap().refreshes,
-        1,
-        "one change, one rebuild"
+        2,
+        "one rebuild a change, none for a kept skill"
     );
     let saved = std::fs::read_to_string(&config_file).expect("the switch is saved");
     assert!(
-        saved.contains("off:") && saved.contains(":theirs"),
+        saved.contains("off:") && saved.contains(".agents/skills/theirs"),
         "{saved}"
     );
     assert!(harness
@@ -4092,6 +4098,26 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
         .0
         .join(".agents/skills/theirs/SKILL.md")
         .exists());
+}
+
+/// `/skills remove` of a skill lulu made asks the editor, and Remove deletes
+/// its folder and rebuilds the agent.
+#[tokio::test]
+async fn skills_remove_deletes_a_lulu_skill_once_the_editor_answers_remove() {
+    let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/skills new mine --project").await?;
+        prompt(&cx, &sid, "/skills remove mine").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("Removed skill mine."), "{text}");
+    assert!(!harness.dir.0.join(".lulu/skills/mine").exists());
+    assert_eq!(harness.seen.lock().unwrap().refreshes, 2);
+    let asked = &client.permission_requests;
+    assert_eq!(asked.len(), 1, "one question, for the removal");
 }
 
 /// `/title <words>` names the thread's saved conversation, in the SDK's

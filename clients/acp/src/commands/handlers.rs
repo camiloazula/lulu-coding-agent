@@ -637,12 +637,12 @@ impl AcpState {
 
     /// `/skills <form>` for thread `sid`, whose conversation is
     /// `conversation`: what each form does and says is the skills
-    /// capability's (`capability_skills::ops`), as in the TUI. The skills are
-    /// the ones the thread's profile finds in the folder the editor opened it
-    /// in; a change is saved to the config and the agent rebuilt from it
-    /// (`save_default`), so its skills, index and commands follow. A removal
-    /// asks the editor first, and a skill in another agent's folder is
-    /// refused before the question.
+    /// capability's (`capability_skills::ops::run`), as in the TUI and the
+    /// app. The skills are the ones the thread's profile finds in the
+    /// agent's own workspace folders; a change is saved to the config and the
+    /// agent rebuilt from it (`save_default`), so its skills, index and
+    /// commands follow. A removal asks the editor first, and removes the skill
+    /// the question named, by its folder.
     async fn skills_command(
         &self,
         cx: &ConnectionTo<Client>,
@@ -650,55 +650,50 @@ impl AcpState {
         conversation: &str,
         arg: &str,
     ) -> Result<String> {
-        use capability_skills::ops::{self, Command};
-        use capability_skills::sheet;
+        use capability_skills::ops::{self, Command, Place, Step};
 
-        let workspace_dirs: Vec<std::path::PathBuf> = self
-            .cwd_for(sid)
-            .or_else(|| std::env::current_dir().ok())
-            .into_iter()
-            .collect();
-        let found = sheet::entries(
-            &self.current_config(),
-            self.session_profile(conversation),
-            &workspace_dirs,
-        );
-        let outcome = match ops::parse(arg) {
-            Command::Open(_) | Command::Usage => Err(ops::USAGE.to_string()),
-            Command::New { name, project } => ops::create(&name, project, &workspace_dirs, &found)
-                .map(|created| (created.pin.clone().into_iter().collect(), created.words())),
-            Command::Remove(name) => match sheet::find(&found, &name) {
-                Some(entry) if entry.removable() => {
-                    if !self
-                        .ask_to_delete(cx, sid, ops::remove_question(&name), "Remove")
-                        .await?
-                    {
-                        return Ok(format!("Kept skill {name}."));
-                    }
-                    ops::remove(&name, &found)
-                        .map(|removed| (removed.changes.clone(), removed.words()))
-                }
-                _ => ops::remove(&name, &found)
-                    .map(|removed| (removed.changes.clone(), removed.words())),
-            },
-            Command::Trust { name, trust } => {
-                ops::trust(&name, trust, &found).map(|(change, words)| (vec![change], words))
-            }
-            Command::Switch { name, on } => {
-                ops::switch(&name, on, &found).map(|(change, words)| (vec![change], words))
-            }
+        let workspace_dirs = self.skills_folders(sid);
+        let config = self.current_config();
+        let profile = self.session_profile(conversation);
+        let place = Place {
+            config: &config,
+            profile,
+            workspace_dirs: &workspace_dirs,
         };
-        Ok(match outcome {
-            Ok((changes, words)) => {
+        let step = match ops::parse(arg) {
+            // The sheet is the TUI's and the app's; an editor has none.
+            Command::Open(_) => Step::Refuse(ops::USAGE.to_string()),
+            command => ops::run(command, &place),
+        };
+        let step = match step {
+            Step::Ask(removal) => {
+                if !self
+                    .ask_to_delete(cx, sid, removal.question.clone(), "Remove")
+                    .await?
+                {
+                    return Ok(format!("Kept skill {}.", removal.name));
+                }
+                let config = self.current_config();
+                removal.confirm(&Place {
+                    config: &config,
+                    profile,
+                    workspace_dirs: &workspace_dirs,
+                })
+            }
+            step => step,
+        };
+        Ok(match step {
+            Step::Save(saved) => {
                 self.save_default(conversation, |cfg| {
-                    for change in &changes {
+                    for change in &saved.changes {
                         change.apply(cfg);
                     }
                 })
                 .await;
-                words
+                saved.words
             }
-            Err(words) => command_failure(words),
+            Step::Refuse(words) => command_failure(words),
+            Step::Open(_) | Step::Ask(_) => command_failure(ops::USAGE.to_string()),
         })
     }
 

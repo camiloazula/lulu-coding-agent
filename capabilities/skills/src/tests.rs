@@ -226,7 +226,7 @@ async fn unknown_slash_subcommand_shows_the_advertised_usage() {
 
     assert!(matches!(
         outcome,
-        SlashOutcome::SysMsg(ref text) if text == "Usage: /skills [list | reload]"
+        SlashOutcome::SysMsg(ref text) if text.starts_with("Usage: /skills [list | reload].")
     ));
 }
 
@@ -856,6 +856,7 @@ async fn each_session_reads_its_own_profiles_skills() {
 /// is the default a session that chose none reads.
 #[test]
 fn configure_discovers_every_profile_and_keeps_the_configured_default() {
+    crate::scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     for (folder, name) in [
         (".agents/skills", "from-agents"),
@@ -1014,7 +1015,10 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
         ),
     ]);
     let mut cfg = config::Config::default();
-    cfg.set_skill_on("global:quiet", false);
+    cfg.set_skill_on(
+        &crate::switch_key(&cap.state.skills_of(config::DEFAULT_PROFILE)[1]),
+        false,
+    );
     *cap.state
         .off
         .write()
@@ -1047,4 +1051,65 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
         .await
         .unwrap_err();
     assert_eq!(refused, crate::off_words("quiet"));
+}
+
+/// A switch a client writes reaches the agent: `/skills off` saved to the
+/// config and the capability configured from it (as a reload does) takes the
+/// skill out of the index and the commands; `on` brings it back.
+#[tokio::test]
+async fn a_switch_written_to_the_config_reaches_the_agent() {
+    use crate::ops::{run, Command, Place, Step};
+
+    crate::scratch_home();
+    let workspace = tempfile::tempdir().unwrap();
+    let dirs = vec![workspace.path().to_path_buf()];
+    let cap = SkillsCapability::default();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(dirs.clone()),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Off);
+    let apply = |command: Command, cfg: &mut config::Config| {
+        let place = Place {
+            config: &cfg.clone(),
+            profile: config::Profile::Off,
+            workspace_dirs: &dirs,
+        };
+        let Step::Save(saved) = run(command, &place) else {
+            panic!("the form saves");
+        };
+        for change in &saved.changes {
+            change.apply(cfg);
+        }
+        cap.configure(cfg);
+    };
+    for name in ["kept", "quiet"] {
+        apply(
+            Command::New {
+                name: name.to_string(),
+                project: true,
+            },
+            &mut cfg,
+        );
+    }
+    let commands = |cap: &SkillsCapability| -> Vec<String> {
+        cap.dynamic_slash_commands(&CapabilityContext::detached())
+            .into_iter()
+            .map(|command| command.name)
+            .collect()
+    };
+    assert_eq!(commands(&cap), ["kept", "quiet"]);
+
+    let switch = |on| Command::Switch {
+        name: "quiet".to_string(),
+        on,
+    };
+    apply(switch(false), &mut cfg);
+    assert_eq!(commands(&cap), ["kept"]);
+    let instructions = index(&cap).unwrap();
+    assert!(instructions.contains("- kept:"), "{instructions}");
+    assert!(!instructions.contains("quiet"), "{instructions}");
+
+    apply(switch(true), &mut cfg);
+    assert_eq!(commands(&cap), ["kept", "quiet"]);
 }

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::Config;
+use capability_skills::ops::{Place, Removal, Step};
 use capability_skills::sheet::{self, Entry};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
@@ -83,7 +84,8 @@ impl SkillsSheet {
         PanelAction::SkillsRefresh
     }
 
-    /// Remove the skill of row `id` from lulu's folder, after its question.
+    /// Remove the skill of row `id` from lulu's folder, after its question:
+    /// the one in that row's folder, as the skills capability removes it.
     fn remove(
         &mut self,
         id: &str,
@@ -91,25 +93,30 @@ impl SkillsSheet {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let Some(name) = self
-            .found
-            .iter()
-            .find(|found| found.id() == id)
-            .map(|found| found.skill.name.clone())
-        else {
+        let Some(entry) = self.found.iter().find(|found| found.id() == id) else {
             return PanelAction::None;
         };
-        match capability_skills::ops::remove(&name, &self.found) {
-            Ok(removed) => {
+        let place = Place {
+            config: cfg,
+            profile: self.profile,
+            workspace_dirs: &self.workspace_dirs,
+        };
+        let step = match Removal::of(entry) {
+            Ok(removal) => removal.confirm(&place),
+            Err(words) => Step::Refuse(words),
+        };
+        match step {
+            Step::Save(saved) => {
                 agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
-                    for change in &removed.changes {
+                    for change in &saved.changes {
                         change.apply(c);
                     }
                 });
                 self.rebuild(cfg);
-                PanelAction::SkillsRefreshWith(removed.words())
+                PanelAction::SkillsRefreshWith(saved.words)
             }
-            Err(words) => PanelAction::Message(words),
+            Step::Refuse(words) => PanelAction::Message(words),
+            Step::Open(_) | Step::Ask(_) => PanelAction::None,
         }
     }
 }
@@ -245,7 +252,10 @@ mod tests {
             panel.handle_key(enter_key(), &mut cfg, &mut global_cfg, &writer),
             PanelAction::SkillsRefresh
         ));
-        assert!(cfg.skills_off().iter().any(|key| key.ends_with(":project")));
+        assert!(
+            cfg.skills_off().iter().any(|key| key.ends_with("/project")),
+            "switched by its folder"
+        );
         assert!(!panel.found[0].on);
         assert_eq!(
             panel.sheet.focused().map(|row| &row.kind),

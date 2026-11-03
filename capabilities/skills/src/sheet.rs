@@ -264,7 +264,7 @@ pub fn folder_rows(
 /// A skill folder as a person reads it: a project one relative to its
 /// workspace (`<workspace>/.lulu/skills` is `.lulu/skills`, two levels down),
 /// a global one from the home (`~/.claude/skills`).
-fn folder_label(folder: &Path, root: SkillRoot) -> String {
+pub(crate) fn folder_label(folder: &Path, root: SkillRoot) -> String {
     if root == SkillRoot::Project {
         if let Some(workspace) = folder.parent().and_then(Path::parent) {
             if let Ok(relative) = folder.strip_prefix(workspace) {
@@ -310,6 +310,7 @@ mod tests {
     }
 
     fn entry_named(cfg: &Config, dirs: &[PathBuf], name: &str) -> Entry {
+        crate::scratch_home();
         entries(cfg, config::DEFAULT_PROFILE, dirs)
             .into_iter()
             .find(|entry| entry.skill.name == name)
@@ -370,7 +371,10 @@ mod tests {
         );
 
         global.switch().apply(&mut cfg);
-        assert!(cfg.skills_off().contains("global:global"), "turned off");
+        assert!(
+            cfg.skills_off().contains("/nowhere/.claude/skills/global"),
+            "turned off, by its folder"
+        );
         let off = Entry {
             on: false,
             ..global
@@ -382,10 +386,14 @@ mod tests {
         );
     }
 
+    /// A skill is switched by its own folder: lulu's `review` off leaves the
+    /// `.claude/skills/review` it hides on, for the profile that reads it
+    /// alone.
     #[test]
-    fn a_project_skill_is_switched_apart_from_a_global_one_of_its_name() {
+    fn skills_of_one_name_in_two_folders_are_switched_apart() {
         let workspace = tempfile::tempdir().unwrap();
         write_skill(workspace.path(), ".lulu/skills", "review");
+        write_skill(workspace.path(), ".claude/skills", "review");
         let dirs = [workspace.path().to_path_buf()];
         let mut cfg = Config::default();
         let entry = entry_named(&cfg, &dirs, "review");
@@ -393,17 +401,20 @@ mod tests {
         assert_eq!(entry.folder_label(), ".lulu/skills");
         entry.switch().apply(&mut cfg);
         let off = cfg.skills_off();
-        assert_eq!(off.len(), 1);
-        assert!(
-            off.iter()
-                .all(|key| key.ends_with(":review") && !key.starts_with("global:")),
-            "{off:?}"
-        );
+        assert_eq!(off, [switch_key(&entry.skill)].into());
+        assert!(!off.contains(
+            &workspace
+                .path()
+                .join(".claude/skills/review")
+                .display()
+                .to_string()
+        ));
         assert!(!entry_named(&cfg, &dirs, "review").on);
     }
 
     #[test]
     fn the_folder_rows_say_how_many_skills_each_folder_holds() {
+        crate::scratch_home();
         let workspace = tempfile::tempdir().unwrap();
         write_skill(workspace.path(), ".lulu/skills", "one");
         write_skill(workspace.path(), ".lulu/skills", "two");
@@ -431,6 +442,7 @@ mod tests {
 
     #[test]
     fn project_skills_come_before_global_ones() {
+        crate::scratch_home();
         let workspace = tempfile::tempdir().unwrap();
         write_skill(workspace.path(), ".agents/skills", "one");
         let found = entries(

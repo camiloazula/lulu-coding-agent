@@ -69,25 +69,35 @@ pub fn skill_trust_key(skill: &Skill) -> Option<String> {
     if skill.root != SkillRoot::Project {
         return None;
     }
-    project_workspace_from_skill_dir(&skill.dir).map(|workspace| trust_key(&workspace, &skill.name))
+    project_trust_key(&skill.dir, &skill.name)
+}
+
+/// The trust key of the project skill `name` in the folder `dir`
+/// (`<workspace>/<root>/<name>`): its workspace, read off its folder, so a
+/// pin written for a skill lulu just made matches the key its discovery
+/// computes.
+#[must_use]
+pub(crate) fn project_trust_key(dir: &Path, name: &str) -> Option<String> {
+    project_workspace_from_skill_dir(dir).map(|workspace| trust_key(&workspace, name))
 }
 
 fn project_workspace_from_skill_dir(dir: &Path) -> Option<std::path::PathBuf> {
     dir.parent()?.parent()?.parent().map(Path::to_path_buf)
 }
 
-/// The key a skill is switched on and off by: a project skill's trust key
-/// (its workspace and name), so it is switched apart from a global skill of
-/// its name; `global:<name>` for a global one (discovery keeps one global
-/// skill of a name); a project skill with no workspace to key it by, its
-/// folder and name.
+/// The key a skill is switched on and off by: its own folder. Two skills of
+/// one name in different folders (lulu's and a convention's, one workspace's
+/// and another's, a global and a project one) are switched apart, so turning
+/// one off under one profile leaves another profile's alone.
 #[must_use]
 pub fn switch_key(skill: &Skill) -> String {
-    match skill.root {
-        SkillRoot::Global => format!("global:{}", skill.name),
-        SkillRoot::Project => skill_trust_key(skill)
-            .unwrap_or_else(|| format!("{}:{}", skill.dir.display(), skill.name)),
-    }
+    switch_key_for_dir(&skill.dir)
+}
+
+/// The switch key of the skill whose folder is `dir`.
+#[must_use]
+pub(crate) fn switch_key_for_dir(dir: &Path) -> String {
+    dir.display().to_string()
 }
 
 /// What a client says when an off skill is asked for, by `/name` or by the

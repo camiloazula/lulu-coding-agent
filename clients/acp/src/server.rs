@@ -76,6 +76,10 @@ pub struct ServeConfig {
     pub global_config: Arc<Config>,
     /// One-time notices from the boot, shown at the start of the first reply.
     pub startup_notices: Vec<String>,
+    /// The agent's workspace folders, as its capabilities read them: where
+    /// `/skills` finds, writes and switches skills, so a form acts on the
+    /// skills the agent offers whatever folder the editor opened a thread in.
+    pub workspace_dirs: Vec<PathBuf>,
 }
 
 /// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
@@ -103,6 +107,7 @@ pub async fn serve(
     // One-time notices from the boot (an ignored `api_key:` line, the keyring
     // warnings): shown once, at the start of the first reply.
     state.set_startup_notices(settings.startup_notices);
+    state.set_workspace_dirs(settings.workspace_dirs);
     serve_on(Stdio::new(), state).await
 }
 

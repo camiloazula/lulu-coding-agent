@@ -92,7 +92,13 @@ impl SkillsCapability {
         args: UseSkillArgs,
     ) -> Result<ToolResponse<UseSkillData>, String> {
         let skill = self.lookup_skill(&ctx, &args.name).ok_or_else(|| {
-            let names = self.skill_names(&ctx).join(", ");
+            let names = self
+                .skills(&ctx)
+                .into_iter()
+                .filter(|skill| self.is_on(skill))
+                .map(|skill| skill.name)
+                .collect::<Vec<_>>()
+                .join(", ");
             if names.is_empty() {
                 "Unknown skill; no skills are currently loaded.".to_string()
             } else {

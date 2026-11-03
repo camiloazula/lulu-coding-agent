@@ -162,8 +162,8 @@ pub(crate) async fn dispatch_key_action(
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveWorktree { workspace, name }) => {
             crate::slash::session::remove_worktree(app, workspace, name).await;
         }
-        KeyAction::Confirm(crate::app::question::Confirmed::RemoveSkill(name)) => {
-            crate::slash::skills::remove(app, op_tx, pending_tx, &name).await;
+        KeyAction::Confirm(crate::app::question::Confirmed::RemoveSkill(removal)) => {
+            crate::slash::skills::remove(app, op_tx, pending_tx, &removal).await;
         }
         KeyAction::None => {}
     }

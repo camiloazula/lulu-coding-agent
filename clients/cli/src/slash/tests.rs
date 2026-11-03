@@ -2348,14 +2348,18 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
     assert_eq!(asked.question, "Remove skill mine? Its folder is deleted.");
     assert_eq!(asked.detail, ".lulu/skills");
     assert!(mine.exists(), "nothing happens until you answer");
-    skills::remove(&mut app, &op_tx, &pending_tx, "mine").await;
+    let crate::app::question::Confirmed::RemoveSkill(removal) = asked.action else {
+        panic!("the question removes a skill");
+    };
+    assert_eq!(removal.dir, mine, "the skill asked about, by its folder");
+    skills::remove(&mut app, &op_tx, &pending_tx, &removal).await;
     assert!(!mine.exists());
 
     skills::skills(&mut app, &op_tx, &pending_tx, "off theirs").await;
+    let theirs = workspace.path().join(".agents/skills/theirs");
     assert!(app
         .settings
         .config
         .skills_off()
-        .iter()
-        .any(|key| key.ends_with(":theirs")));
+        .contains(&theirs.display().to_string()));
 }

@@ -638,6 +638,7 @@ async fn main() -> Result<std::process::ExitCode> {
                     config: cfg.clone(),
                     global_config: std::sync::Arc::new(global_cfg.clone()),
                     startup_notices: key_notices.clone(),
+                    workspace_dirs: workspace_dirs.to_vec(),
                 },
                 session_memory.clone(),
                 std::sync::Arc::clone(&registry),

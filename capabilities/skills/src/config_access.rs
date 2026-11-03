@@ -98,6 +98,10 @@ impl SkillsConfigExt for config::Config {
     }
 
     fn set_skill_on(&mut self, key: &str, on: bool) {
+        if on && !self.skills_off().contains(key) {
+            // Nothing to take off the list: leave the config as it is.
+            return;
+        }
         let entry = self
             .capabilities
             .entry(CAPABILITY_ID.to_string())

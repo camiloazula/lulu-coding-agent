@@ -145,9 +145,11 @@ Settings sheet.
     names and `/name` and `use_skill` run it; off, it is listed here and
     nowhere else, and `/name` says `Skill <name> is off; turn it on in
     Settings › Skills` (the TUI says `in /skills`). Off is kept in the
-    user's config by the skill's key (`capabilities.skills.configurations.off`, beside the trust pins; the same key the
-    trust pin uses, `skill_trust_key`), so a project skill and a global one
-    of a name are switched apart; a skill not named is on.
+    user's config by the skill's own folder (`capabilities.skills.configurations.off`,
+    beside the trust pins; `switch_key`), so two skills of a name in two
+    folders (lulu's and a convention's, a project and a global one, two
+    workspaces') are switched apart, and turning one off under one profile
+    leaves another profile's alone; a skill not named is on.
   - **Trust is not the switch.** It is what it is today: a project skill
     asks before it loads until it is trusted, a global one never asks. It
     is said in the row's note under the description (`Entry::detail`:
@@ -251,12 +253,21 @@ beside `capability_skills::sheet`, which keeps the rows' words), so the
 TUI, ACP and the app drive one model and say one set of words. (Built: the
 first draft put them in `agent`, but `sdk/` may not depend on a capability,
 and the sheet's model already lives in the skills crate where every client
-reads it.) Each operation hands back the config [`Change`]s, which the
-client writes through its own config path before it reloads the agent:
+reads it.) Every client goes through one flow, `ops::run(command, place)`:
+the place is the config in use, the session's profile and the agent's own
+workspace folders, and the answer is a `Step`: open the client's sheet, save
+config [`Change`]s (the client writes them through its own config path, then
+reloads the agent), ask before a removal (`Removal`, which names the skill by
+its folder, and `Removal::confirm` removes that skill and no other), or say
+why nothing was done. A client only draws the question and writes the config:
 
-- **Create** (`ops::create(name, project, …)`): refuses a name the parser
-  would refuse (`validate_name`: lowercase, digits, hyphens, 64 at most)
-  and a name a root of that kind already holds, in the parser's words;
+- **Create** (`/skills new`): refuses a name the parser would refuse
+  (`validate_name`: lowercase, digits, hyphens, 64 at most), a name the
+  session lists, and a name a root of that kind holds under any profile
+  (lulu's folders win a clash, so the new skill would hide it), in the
+  parser's words; refuses to write through a link (discovery reads no
+  folder that is one) and into a folder that holds as many skills as
+  discovery reads;
   writes `<root>/<name>/SKILL.md` from a template (the frontmatter with
   the name and a `description:` placeholder, then one body line that says
   what goes there), owner-only as the config is; then reloads
@@ -265,14 +276,15 @@ client writes through its own config path before it reloads the agent:
   the pin is to that content, so an edit by anyone asks again as the hash
   rule says. The notice names the path: `Created skill <name> at
   <path>; edit its SKILL.md.`
-- **Remove** (`ops::remove(name, …)`): deletes the skill's folder
-  under lulu's root, takes its trust pin out of the config, reloads;
+- **Remove** (`/skills remove`, then `Removal::confirm`): deletes the
+  skill's folder under lulu's root, takes its trust pin and its off entry
+  out of the config, reloads;
   `Removed skill <name>.` It is destructive, so every frontend asks first.
 - **Open**: the path of a row's `SKILL.md`, for the frontend to open or
   print.
 
-**TUI.** `/skills` keeps its sheet and gains two forms, through
-`agent::commands::plan` as `/copy N` does, so ACP gets them too:
+**TUI.** `/skills` keeps its sheet and gains these forms; ACP answers the
+same forms itself (it has no sheet), through the same `ops::run`:
 
 | Command | Does |
 |---|---|
@@ -404,6 +416,7 @@ second.
   "project skills ask until you trust them" then has one exception to
   explain.
 - Where a skill that is off is kept. Decided and built: a list of switch
-  keys, `off`, in the skills capability's configurations beside the trust
-  pins (one line per skill, nothing to migrate). A per-skill table would be
+  keys (each skill's folder), `off`, in the skills capability's
+  configurations beside the trust pins (one line per skill, nothing to
+  migrate). A per-skill table would be
   tidier once a skill has a third setting.

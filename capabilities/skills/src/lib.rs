@@ -35,5 +35,16 @@ pub fn register() -> Arc<dyn Capability> {
     Arc::new(SkillsCapability::default())
 }
 
+/// A Lulu home of the test process's own, so no test reads or writes the
+/// developer's `~/.lulu/skills`. Every test that discovers skills calls it
+/// first; the first call picks the folder for the whole process.
+#[cfg(test)]
+pub(crate) fn scratch_home() -> &'static std::path::Path {
+    static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let home = HOME.get_or_init(|| tempfile::tempdir().unwrap());
+    let _ = config::StorageDirs::set_lulu_home_override(home.path());
+    home.path()
+}
+
 #[cfg(test)]
 mod tests;
