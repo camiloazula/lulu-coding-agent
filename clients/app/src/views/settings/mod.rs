@@ -816,7 +816,7 @@ impl Render for SettingsSheet {
         let content = kit::aiming(aim.as_ref(), || match self.section {
             Section::Providers => self.providers_page(&t, window, cx),
             Section::Defaults => self.defaults_page(&t, window, cx),
-            Section::Effort => self.effort_page(&t, cx),
+            Section::Effort => self.effort_page(&t, window, cx),
             Section::Permissions => self.permissions_page(&t, cx),
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),

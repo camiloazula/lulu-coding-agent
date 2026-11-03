@@ -24,7 +24,9 @@ use agent::capability_rows::{
     build_rows, members_of, setting_fields, slot_members, CapabilityNode, Row as Node,
     SettingField, SettingFieldKind, SLOT_DESCRIPTION, WEB_SEARCH,
 };
-use agent::choices::{self, EFFORT_GROUP, REASONING_NOTE, THINKING_GROUP};
+use agent::choices::{
+    self, EFFORT_DESCRIPTION, EFFORT_GROUP, THINKING_DESCRIPTION, THINKING_GROUP,
+};
 use agent::config::schema::CapabilityEntry;
 use agent::config::Profile;
 use agent::mcp_config::{
@@ -294,11 +296,11 @@ pub fn statics(home: &str) -> Vec<Setting> {
                 values.reasoning.clone()
             }
         }),
-        Setting::new(Effort, THINKING_GROUP, REASONING_NOTE)
-            .row(kit::heading_id(THINKING_GROUP))
+        Setting::new(Effort, THINKING_GROUP, THINKING_DESCRIPTION)
+            .row("effort-thinking")
             .needing(Needs::Reasoning),
-        Setting::new(Effort, EFFORT_GROUP, REASONING_NOTE)
-            .row(kit::heading_id(EFFORT_GROUP))
+        Setting::new(Effort, EFFORT_GROUP, EFFORT_DESCRIPTION)
+            .row("effort-effort")
             .needing(Needs::Reasoning),
         Setting::new(
             Permissions,

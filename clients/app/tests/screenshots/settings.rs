@@ -700,6 +700,120 @@ pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppConte
     .unwrap();
 }
 
+/// Effort and thinking is two rows (`app.md` §9.12, "The Settings sheet"),
+/// each its name and what it does on the left and its control on the right:
+/// Thinking a switch, Effort a single select of the levels. The switch shows
+/// the saved state and a click flips and saves it; a level picked in the
+/// select is saved. The page names no provider or model. Where the engine
+/// offers neither, both rows say `locked` and draw no control.
+pub(crate) fn effort_and_thinking_are_two_rows(mut cx: HeadlessAppContext, out: &Path) {
+    cx.update(lulu_app::keymap::bind);
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = board_config();
+    cfg.add_provider(
+        name("llama"),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("http://127.0.0.1:9931/v1".to_string()),
+            engine: Some(EngineChoice::Named(Engine::LlamaCpp)),
+            effort_levels: Some(vec!["low".to_string(), "high".to_string()]),
+            ..Default::default()
+        },
+    );
+    cfg.model = Some("llama:qwen3".parse().unwrap());
+    cfg.set_effort(&name("llama"), "high");
+    let (with_both, saver) = backend(&cfg, dir.path());
+    let (handle, _settings) = open_settings(&mut cx, with_both, Show::section(Section::Effort));
+    let checked = |cx: &mut HeadlessAppContext| {
+        frame(cx, handle);
+        cx.update_window(handle.into(), |_, window, _| {
+            window.find("effort-thinking-switch").checked()
+        })
+        .unwrap()
+    };
+    assert_eq!(checked(&mut cx), Some(true), "thinking is on by default");
+    save(&mut cx, handle, out, "app-settings-effort-controls-dark");
+    cx.update_window(handle.into(), |_, window, _| {
+        for (row, control, name) in [
+            ("effort-thinking", "effort-thinking-switch", "Thinking"),
+            ("effort-effort", "effort-effort-select", "Effort"),
+        ] {
+            let (row, control) = (window.find(row), window.find(control));
+            assert_eq!(row.label(), Some(name), "{name}: the row is named");
+            assert_eq!(
+                control.bounds().right(),
+                row.bounds().right(),
+                "{name}: the control is at the row's right, nothing after it"
+            );
+            assert!(
+                (control.bounds().center().y - row.bounds().center().y).abs() < px(1.),
+                "{name}: the control is centred in its row"
+            );
+        }
+        assert!(
+            window.try_find("effort-for").is_none() && window.try_find("effort-note").is_none(),
+            "the page names no provider or model"
+        );
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("effort-thinking-switch", cx);
+    })
+    .unwrap();
+    assert_eq!(checked(&mut cx), Some(false));
+    assert_eq!(saver.config().thinking(&name("llama")), "off", "saved");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("effort-thinking-switch", cx);
+    })
+    .unwrap();
+    assert_eq!(checked(&mut cx), Some(true));
+    assert_eq!(saver.config().thinking(&name("llama")), "on", "saved again");
+
+    // The select opens its menu of the levels (a press on its trigger, the
+    // select's `input`), and the one picked is saved.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("input", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert_eq!(
+            window.find("effort-effort-select").expanded(),
+            Some(true),
+            "the menu is open"
+        );
+    })
+    .unwrap();
+    // The menu has the keyboard on the saved level, `high`: `up` is `low`.
+    press(&mut cx, handle, "up");
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(
+        saver.config().effort(&name("llama")),
+        "low",
+        "the level picked is saved"
+    );
+
+    // An engine with no switch and a model with no levels: both locked.
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = board_config();
+    cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
+    let (neither, _) = backend(&cfg, dir.path());
+    let (handle, _settings) = open_settings(&mut cx, neither, Show::section(Section::Effort));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert_eq!(window.find("effort-thinking").label(), Some("Thinking"));
+        assert_eq!(window.find("effort-effort").label(), Some("Effort"));
+        assert!(
+            window.try_find("effort-thinking-switch").is_none()
+                && window.try_find("effort-effort-select").is_none(),
+            "a locked row draws no control"
+        );
+    })
+    .unwrap();
+}
+
 /// Every check of this window but its board, in one go (`cargo test -p lulu-app --test
 /// screenshots -- settings`).
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
@@ -712,6 +826,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     appearance_and_editor_are_saved(context());
     the_log_level_is_a_select(context());
     a_switch_row_has_no_word_and_names_itself(context());
+    effort_and_thinking_are_two_rows(context(), out);
     the_macos_row_follows_what_macos_says(context());
     for dark in [true, false] {
         the_other_sections(context(), out, dark);
@@ -2487,16 +2602,11 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
     use lulu_app::views::settings::kit::{self, Part};
 
     // Choice lists the index holds no row of their own for: the models of each
-    // provider are that provider's data, found by the Model field; the effort
-    // levels and the themes by their group's heading; the Protocol and Engine
-    // lists are the open menus of the fields the index names.
-    const NOT_INDEXED_CHOICES: [&str; 5] = [
-        "default-model",
-        "effort-row",
-        "theme",
-        "protocol-choice",
-        "engine-choice",
-    ];
+    // provider are that provider's data, found by the Model field; the themes
+    // by their group's heading; the Protocol and Engine lists are the open
+    // menus of the fields the index names.
+    const NOT_INDEXED_CHOICES: [&str; 4] =
+        ["default-model", "theme", "protocol-choice", "engine-choice"];
 
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
