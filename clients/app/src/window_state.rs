@@ -35,6 +35,9 @@ pub struct WindowState {
     /// `⌘B` hid the sidebar.
     #[serde(default)]
     pub sidebar_hidden: bool,
+    /// The sidebar's width as its edge was left; none is the default width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_width: Option<f32>,
     /// The workspaces in the sidebar, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<PathBuf>,
@@ -130,6 +133,9 @@ impl WindowState {
         if self.pane_width.is_some_and(|width| !usable(width)) {
             self.pane_width = None;
         }
+        if self.sidebar_width.is_some_and(|width| !usable(width)) {
+            self.sidebar_width = None;
+        }
         self
     }
 }
@@ -148,6 +154,7 @@ mod tests {
             pane_open: true,
             pane_tab: Tab::Changes,
             sidebar_hidden: true,
+            sidebar_width: Some(320.),
             workspaces: vec![PathBuf::from("/a"), PathBuf::from("/b")],
             collapsed: vec![PathBuf::from("/b")],
             pinned_collapsed: true,
@@ -274,12 +281,13 @@ mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            r#"{"size":[0.0,900.0],"pane_width":-3.0,"pane_open":true,"pane_tab":"changes","sidebar_hidden":true,"workspaces":["/a"]}"#,
+            r#"{"size":[0.0,900.0],"pane_width":-3.0,"pane_open":true,"pane_tab":"changes","sidebar_hidden":true,"sidebar_width":0.0,"workspaces":["/a"]}"#,
         )
         .unwrap();
         let state = WindowState::load(&path);
         assert_eq!(state.size, None);
         assert_eq!(state.pane_width, None);
+        assert_eq!(state.sidebar_width, None);
         assert!(state.pane_open);
         assert_eq!(state.pane_tab, Tab::Changes);
         assert!(state.sidebar_hidden);

@@ -378,7 +378,20 @@ by default.
   is at the right of its top row, always (the native title bar's drag area may
   take its click on macOS: a live check, [backlog](../backlog.md)). Both toggles
   press what their keys press.
-- **Sidebar** (260 px, `sunk`, `⌘B` hides it): a search field over every
+- **Sidebar** (260 px, or as dragged, `sunk`, `⌘B` hides it): its right edge
+  is a 6 px zone over the rule beside the centre column, under the title row
+  so it never takes a press that moves the window; held and dragged, the
+  sidebar follows the pointer between 200 and 420 px (`sidebar::WIDTH_RANGE`:
+  under 200 px a row keeps too few words of its title, over 420 px the list
+  competes with the transcript), never so wide that the transcript has less
+  than its 360 px beside an open pane (`pane::TRANSCRIPT_LEAST`, the pane's
+  own drag keeps it too): the pane does not move, the transcript gives; a
+  pane opened later beside a sidebar widened while it was closed is drawn
+  narrower to leave the transcript its 360 px, and keeps its own width for a
+  wider window. A double click on the edge puts it back to 260 px (or as near
+  as that room allows), and on the pane's edge to 480 px. Hiding the sidebar
+  or the rail taking its place ends a drag. A drag under 200 px stops there and never hides the sidebar: `⌘B`
+  and the toggle do. The rail does not drag. Then a search field over every
   session's title and transcript, with the **view menu**'s button (a sliders
   icon, 28 px, `hint`, `accent` while the column is not the workspaces') at its
   right (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
@@ -552,7 +565,7 @@ by default.
     time, also names its workspace, in `hint` and 11 px between the title and the
     slot. The title, which says which session it is, keeps at least 120 px, and
     the workspace's name takes what is left, at most 90 px, cut to `…` (a name
-    that fits in that room shows whole, and in the 260 px column the room is
+    that fits in that room shows whole, and in a 260 px column the room is
     small, so a long name is cut). A test measures that the title is the wider. The
     row is 30 px and never changes height. Under the pointer, with the keyboard
     on the row, or with its menu open, the slot's content is **replaced** (not
@@ -893,7 +906,7 @@ by default.
   composer.
 
 Widths: the window is 1100 px wide at least (and 640 high). The sidebar is
-260 px, or hidden with `⌘B`; under 1180 px it is the 72 px rail of state icons
+260 px or as its edge was dragged (200 to 420 px), or hidden with `⌘B`; under 1180 px it is the 72 px rail of state icons
 (the window can be as narrow as 1100 px), and `⌘B` hides that too and gives the
 room back. Under 1280 px the pane replaces the
 transcript instead of sitting beside it. The tray drops the profile when the
@@ -1859,7 +1872,9 @@ Where several sessions and workspaces differ from the first design, and why:
   pane's width (its left edge is dragged, 320 to 760 px), whether it is open
   and its tab (the front session's; the first session of the next launch gets
   them back, a session opened later starts closed), whether the sidebar is
-  shown, the workspaces and how the sidebar groups the
+  shown and its width (`sidebar_width`, as its edge was left; the default is
+  not written, a width that is not a number or not above 0 is dropped and one
+  outside 200 to 420 px is brought inside), the workspaces and how the sidebar groups the
   sessions (`group_by`: `workspace` or `time`; the default is not written, an
   unknown value reads as it), and which workspaces are collapsed (`collapsed`, the
   paths of the collapsed ones, read leniently like `group_by`; an empty list is not written), in

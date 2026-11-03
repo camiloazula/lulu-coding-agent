@@ -270,6 +270,11 @@ pub struct Shell {
     pane_to_restore: Option<(bool, Tab)>,
     size: Option<(f32, f32)>,
     sidebar_hidden: bool,
+    /// The sidebar's width as its edge was dragged ([`sidebar::WIDTH`] until
+    /// it is), kept between launches. The rail does not drag.
+    sidebar_dragged: f32,
+    /// The sidebar's edge is held: a move sets its width.
+    sidebar_resizing: bool,
     /// The window is narrower than [`COMPACT_BELOW`]: the sidebar shows its
     /// state icons only. Read from the window each time it is drawn.
     compact: bool,
@@ -382,6 +387,10 @@ impl Shell {
             .collect();
         let mut this = Self {
             sidebar_hidden: kept.sidebar_hidden,
+            sidebar_dragged: kept.sidebar_width.map_or(sidebar::WIDTH, |width| {
+                width.clamp(sidebar::WIDTH_RANGE.0, sidebar::WIDTH_RANGE.1)
+            }),
+            sidebar_resizing: false,
             compact: false,
             sheet: None,
             menu: None,
@@ -1780,6 +1789,8 @@ impl Shell {
             pane_open,
             pane_tab,
             sidebar_hidden: self.sidebar_hidden,
+            sidebar_width: ((self.sidebar_dragged - sidebar::WIDTH).abs() > 0.5)
+                .then_some(self.sidebar_dragged),
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
             collapsed: self
                 .groups
@@ -1939,6 +1950,13 @@ impl Render for Shell {
                     .bg(t.bg)
                     .text_color(t.text)
                     .on_action(cx.listener(Self::on_do))
+                    // The sidebar's edge, held, follows the pointer over the
+                    // whole window; let go anywhere, it is dropped.
+                    .on_mouse_move(cx.listener(Self::drag_sidebar_edge))
+                    .on_mouse_up(
+                        gpui_kit::MouseButton::Left,
+                        cx.listener(|shell, _, _, cx| shell.drop_sidebar_edge(cx)),
+                    )
                     // `ctrl` let go ends the cycle through the recent sessions.
                     .on_modifiers_changed(cx.listener(
                         |shell, event: &ModifiersChangedEvent, _, cx| {
@@ -1978,6 +1996,9 @@ impl Render for Shell {
                                     .children(recent::chooser(self, window, cx)),
                             ),
                     )
+                    // Over both columns, so its half over the centre column
+                    // is pressed as well as its half over the sidebar.
+                    .children(self.sidebar_edge_shown().then(|| sidebar::edge(width, cx)))
                     .children(toast::render(self, cx))
                     .children(closing::render(self, window, cx))
                     .children(project::render(self, window, cx))

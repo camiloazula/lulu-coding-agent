@@ -114,6 +114,8 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
             });
         })
         .unwrap();
+        // The sidebar's edge is dragged to 300 px.
+        super::sidebar::drag_edge(&mut cx, handle, "sidebar-edge", 300., 1);
         let dir = tempfile::tempdir().unwrap();
         let (backend, _) = super::settings::backend(&agent::Config::default(), dir.path());
         cx.update(|cx| {
@@ -127,6 +129,7 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         });
         let kept = WindowState::load(&state_path);
         assert_eq!(kept.pane_width, Some(600.));
+        assert_eq!(kept.sidebar_width, Some(300.));
         assert_eq!(kept.pane_tab, Tab::Changes);
         let text = std::fs::read_to_string(&state_path).unwrap();
         assert!(
@@ -145,6 +148,13 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         assert!(ws.pane_open(), "the pane was open");
         assert_eq!(ws.pane_tab(), Tab::Changes, "on the tab it was on");
         assert!((ws.pane_width() - 600.).abs() < 0.5, "at the width it had");
+    });
+    cx.update(|cx| {
+        let width = shell.read(cx).sidebar_width();
+        assert!(
+            (width - 300.).abs() < 0.5,
+            "the sidebar at the width it was left: {width}"
+        );
     });
     // Only the first session of a launch gets it back: one that comes later
     // starts closed.
@@ -168,20 +178,26 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
     assert!(WindowState::load(&old).pane_open);
 }
 
-/// A pane that was closed stays closed, on the tab it was left on.
+/// A pane that was closed stays closed, on the tab it was left on; a kept
+/// sidebar width out of 200 to 420 px comes back brought into it.
 pub(crate) fn a_closed_pane_stays_closed(context: impl Fn() -> HeadlessAppContext) {
     let folder = super::sessions::folder("kept-state-closed");
-    let mut cx = context();
-    let state = WindowState {
-        pane_tab: Tab::Changes,
-        ..WindowState::default()
-    };
-    let (_, _, ws) = launch(&mut cx, None, state, &folder);
-    cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(!ws.pane_open());
-        assert_eq!(ws.pane_tab(), Tab::Changes);
-    });
+    for (kept, drawn) in [(900., 420.), (120., 200.)] {
+        let mut cx = context();
+        let state = WindowState {
+            pane_tab: Tab::Changes,
+            sidebar_width: Some(kept),
+            ..WindowState::default()
+        };
+        let (_, shell, ws) = launch(&mut cx, None, state, &folder);
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            assert!(!ws.pane_open());
+            assert_eq!(ws.pane_tab(), Tab::Changes);
+            let width = shell.read(cx).sidebar_width();
+            assert!((width - drawn).abs() < 0.5, "{kept} comes back as {width}");
+        });
+    }
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
