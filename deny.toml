@@ -82,9 +82,9 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# The guards (milo-local-guards) are lulu's own, in their own repository,
+# The guards (milo-guards) are lulu's own, in their own repository,
 # pinned by `rev` in Cargo.toml.
-allow-git = ["https://github.com/camiloazula/milo-local-guards"]
+allow-git = ["https://github.com/camiloazula/milo-guards"]
 # A git dependency is pinned to a commit, never a branch or a tag.
 required-git-spec = "rev"
 

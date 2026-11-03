@@ -53,10 +53,7 @@ pub(crate) fn dialog_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let shown = Draft {
         editing: true,
         name: "lulu".to_string(),
-        folders: vec![
-            home.join("lulu-coding-agent"),
-            home.join("milo-local-guards"),
-        ],
+        folders: vec![home.join("lulu-coding-agent"), home.join("milo-guards")],
         ..Draft::default()
     };
     cx.update_window(rig.handle.into(), |_, window, cx| {

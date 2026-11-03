@@ -52,8 +52,8 @@ use chromiumoxide::cdp::browser_protocol::network::{ErrorReason, ResourceType};
 use chromiumoxide::error::CdpError;
 use chromiumoxide::page::Page;
 use futures::StreamExt;
-use milo_local_guards::url as guard_url;
-use milo_local_guards::Finding;
+use milo_guards::url as guard_url;
+use milo_guards::Finding;
 use model::RiskFinding;
 
 /// How long a click waits for a refusal to be recorded when it may have

@@ -16,7 +16,7 @@ workspace = true
 model             = { path = "../../sdk/model" }
 config            = { path = "../../sdk/config" }
 capabilities-core = { path = "../../sdk/capabilities-core" }
-milo-local-guards = { workspace = true }
+milo-guards = { workspace = true }
 async-trait       = { workspace = true }
 serde_json        = { workspace = true }
 # `time` is production code here: the auto-mode classifier bounds its model call

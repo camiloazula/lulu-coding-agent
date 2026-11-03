@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use milo_local_guards::secrets::{Rule, Span};
+use milo_guards::secrets::{Rule, Span};
 use regex::Regex;
 
 /// The spans of every supplement in `text`, in no particular order (the caller

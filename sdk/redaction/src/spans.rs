@@ -1,4 +1,4 @@
-//! The scrub of one string: what the secrets guard (`milo_local_guards::secrets`)
+//! The scrub of one string: what the secrets guard (`milo_guards::secrets`)
 //! finds, replaced by `[redacted:<rule>]`, where `<rule>` is the guard's own
 //! stable wire name (`api_key`, `cloud_key`, `generic_secret`).
 //!
@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-use milo_local_guards::secrets::{find_high_entropy, find_spans, Rule, Span};
+use milo_guards::secrets::{find_high_entropy, find_spans, Rule, Span};
 use regex::Regex;
 
 use crate::supplements;

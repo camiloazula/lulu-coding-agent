@@ -14,8 +14,8 @@
 use std::path::{Path, PathBuf};
 
 use config::StorageDirs;
-use milo_local_guards::url;
-use milo_local_guards::{Finding, Paths, Protected};
+use milo_guards::url;
+use milo_guards::{Finding, Paths, Protected};
 
 use crate::{shell_cwd_now, CapabilityContext};
 

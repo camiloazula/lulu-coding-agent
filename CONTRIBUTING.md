@@ -8,7 +8,7 @@ submit a change. How the code is organised, and the rules it follows, are in
 
 Requires [`just`](https://github.com/casey/just) and rustup; plain `just`
 lists the recipes. It also needs read access to the guards' private
-repository, [milo-local-guards](https://github.com/camiloazula/milo-local-guards),
+repository, [milo-guards](https://github.com/camiloazula/milo-guards),
 which Cargo fetches with the git command line and git's own credentials
 (`.cargo/config.toml`).
 

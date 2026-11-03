@@ -265,13 +265,13 @@ plus the unchanged history.
 
 ## Dangerous commands
 
-Each guard of [milo-local-guards](https://github.com/camiloazula/milo-local-guards)
+Each guard of [milo-guards](https://github.com/camiloazula/milo-guards)
 has a section here: the shell guard below, then [Files](#files),
 [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file)
 and [Fetches](#fetches).
 
-The shell guard of [milo-local-guards](https://github.com/camiloazula/milo-local-guards)
-(the `milo-local-guards` crate, `shell` module) judges a shell line before it
+The shell guard of [milo-guards](https://github.com/camiloazula/milo-guards)
+(the `milo-guards` crate, `shell` module) judges a shell line before it
 runs: `classify(line, shell, paths)` answers `Safe` or `Risky` with every
 finding (a rule, a reason a prompt can show, the argument it is about). It
 reads the line, never runs it, and touches neither the file system nor the
@@ -335,7 +335,7 @@ in `policy`, exhaustive over the file guard's `Rule`
   workspace) is still judged as the home folder.
 - A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
   `write_sensitive`, `write_protected`, `network_share`, `unreadable`). The
-  shell's own `read_secret` (milo-local-guards#46) comes with a later bump of
+  shell's own `read_secret` (milo-guards#46) comes with a later bump of
   the pin; its arm in `denies_in_bypass` is where that bump says what Bypass
   does with it.
 
