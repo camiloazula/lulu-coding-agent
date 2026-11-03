@@ -22,6 +22,12 @@
 //! made for: the agent keeps one level per provider, and its event does not
 //! name the provider, and a thinking change the same. A profile change is
 //! recorded from the reply alone too.
+//!
+//! A third source is the agent's: when a new default reaches it, a session
+//! that had not chosen keeps what it ran at (`SessionSettingKept`). That is
+//! kept apart from the conversation's own choices and read after them, and
+//! the agent's `SessionReset` for the conversation, which follows every
+//! event it sent before the boundary, drops it again.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -51,8 +57,28 @@ struct Entry {
     routed: u64,
     /// `issued` at the latest boundary: events up to it predate it.
     boundary: u64,
+    /// What the agent kept for it when a new default reached it
+    /// (`SessionSettingKept`), read after its own choices; dropped at its
+    /// boundary, and again when the router sees the agent's `SessionReset`,
+    /// so a kept value routed late never outlives the boundary.
+    kept: Kept,
+    /// Boundaries recorded here (from their replies) and the agent's
+    /// `SessionReset`s the router has seen. While more were recorded than
+    /// seen, a kept event the router delivers predates the boundary: the
+    /// agent emits a reset after everything it sent before one.
+    boundaries: u64,
+    resets: u64,
     /// Held from sending a change or a boundary until its reply is recorded.
     order: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// The values the agent kept for a conversation that had not chosen them.
+#[derive(Default)]
+struct Kept {
+    mode: Option<Mode>,
+    efforts: HashMap<ProviderName, String>,
+    thinkings: HashMap<ProviderName, String>,
+    profile: Option<Profile>,
 }
 
 /// The live settings of every conversation, shared by the ACP state and the
@@ -74,7 +100,7 @@ impl SessionSettings {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(conversation)
-            .and_then(|entry| entry.mode)
+            .and_then(|entry| entry.mode.or(entry.kept.mode))
     }
 
     /// The lock a change or a boundary for `conversation` holds from sending
@@ -106,7 +132,13 @@ impl SessionSettings {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(conversation)
-            .and_then(|entry| entry.efforts.get(provider).cloned())
+            .and_then(|entry| {
+                entry
+                    .efforts
+                    .get(provider)
+                    .or_else(|| entry.kept.efforts.get(provider))
+                    .cloned()
+            })
     }
 
     /// The agent accepted `level` as `conversation`'s effort for `provider`.
@@ -124,7 +156,13 @@ impl SessionSettings {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(conversation)
-            .and_then(|entry| entry.thinkings.get(provider).cloned())
+            .and_then(|entry| {
+                entry
+                    .thinkings
+                    .get(provider)
+                    .or_else(|| entry.kept.thinkings.get(provider))
+                    .cloned()
+            })
     }
 
     /// The agent accepted `state` as `conversation`'s thinking for
@@ -147,13 +185,56 @@ impl SessionSettings {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(conversation)
-            .and_then(|entry| entry.profile)
+            .and_then(|entry| entry.profile.or(entry.kept.profile))
     }
 
     /// The agent accepted `profile` as `conversation`'s. Call with its order
     /// lock held.
     pub(crate) fn profile_answered(&self, conversation: &str, profile: Profile) {
         self.with(conversation, |entry| entry.profile = Some(profile));
+    }
+
+    /// The agent kept `value` as `conversation`'s `name` when a new default
+    /// reached it (`AgentEvent::SessionSettingKept`): recorded where the
+    /// conversation has no value of its own, as the agent did, and never
+    /// counted as a change, since nothing here issued it. `provider` names
+    /// the provider of an effort or a thinking switch.
+    pub(crate) fn kept(
+        &self,
+        conversation: &str,
+        name: &str,
+        value: &str,
+        provider: Option<&ProviderName>,
+    ) {
+        self.with(conversation, |entry| {
+            if entry.resets < entry.boundaries {
+                return;
+            }
+            let kept = &mut entry.kept;
+            match (name, provider) {
+                (capability_permission::MODE_SETTING, _) => {
+                    kept.mode = Some(Mode::from_config_str(value));
+                }
+                (agent::PROFILE_SETTING, _) => kept.profile = Profile::parse(value),
+                (agent::EFFORT_SETTING, Some(provider)) => {
+                    kept.efforts.insert(provider.clone(), value.to_string());
+                }
+                (agent::THINKING_SETTING, Some(provider)) => {
+                    kept.thinkings.insert(provider.clone(), value.to_string());
+                }
+                _ => {}
+            }
+        });
+    }
+
+    /// The router saw the agent's `SessionReset` for `conversation`: what
+    /// was kept for it is gone. Its own choices stay, since one made after
+    /// the boundary may already be recorded here.
+    pub(crate) fn reset_routed(&self, conversation: &str) {
+        self.with(conversation, |entry| {
+            entry.resets += 1;
+            entry.kept = Kept::default();
+        });
     }
 
     /// The agent ran a session boundary for `conversation`: it is back at
@@ -164,6 +245,12 @@ impl SessionSettings {
             entry.mode = None;
             entry.efforts.clear();
             entry.thinkings.clear();
+            // What was kept predates the boundary, unless the agent's reset
+            // was routed first: what came after it is for the new session.
+            entry.boundaries += 1;
+            if entry.resets < entry.boundaries {
+                entry.kept = Kept::default();
+            }
             entry.profile = None;
             entry.boundary = entry.issued;
         });
@@ -186,15 +273,65 @@ impl SessionSettings {
 mod tests {
     use super::*;
 
+    /// A value the agent kept is read after the conversation's own choice; a
+    /// kept event routed after a boundary it predates (the agent's reset for
+    /// that boundary not seen yet) is ignored, one after the reset is kept,
+    /// and a choice made since the boundary is never touched.
+    #[test]
+    fn a_kept_value_yields_to_a_choice_and_goes_with_the_reset() {
+        let settings = SessionSettings::default();
+        let openai = ProviderName::openai();
+        settings.kept("a", capability_permission::MODE_SETTING, "manual", None);
+        settings.kept("a", agent::EFFORT_SETTING, "low", Some(&openai));
+        assert_eq!(settings.get("a"), Some(Mode::Manual));
+        assert_eq!(settings.effort("a", &openai).as_deref(), Some("low"));
+        settings.answered("a", Some(Mode::Bypass));
+        assert_eq!(
+            settings.get("a"),
+            Some(Mode::Bypass),
+            "its own choice first"
+        );
+
+        // The boundary, then a choice, then the stale kept event and the reset.
+        settings.boundary("b");
+        settings.profile_answered("b", Profile::Claude);
+        settings.kept("b", agent::PROFILE_SETTING, "off", None);
+        settings.kept("b", capability_permission::MODE_SETTING, "bypass", None);
+        assert_eq!(
+            settings.get("b"),
+            None,
+            "stale: back at the configured default"
+        );
+        settings.reset_routed("b");
+        assert_eq!(
+            settings.profile("b"),
+            Some(Profile::Claude),
+            "the choice stays"
+        );
+        settings.kept("b", capability_permission::MODE_SETTING, "manual", None);
+        assert_eq!(
+            settings.get("b"),
+            Some(Mode::Manual),
+            "after the reset: kept"
+        );
+
+        // The reset routed before the boundary's reply is recorded: what was
+        // kept after it stays.
+        settings.reset_routed("c");
+        settings.kept("c", capability_permission::MODE_SETTING, "auto", None);
+        settings.boundary("c");
+        assert_eq!(settings.get("c"), Some(Mode::Auto));
+    }
+
     #[test]
     fn a_boundary_drops_one_conversation_and_keeps_the_others() {
         let modes = SessionSettings::default();
-        for (conversation, mode) in [("a", Mode::Default), ("b", Mode::Bypass)] {
+        for (conversation, mode) in [("a", Mode::Manual), ("b", Mode::Bypass)] {
             modes.issue(conversation);
             modes.answered(conversation, Some(mode));
         }
         modes.boundary("b");
-        assert_eq!(modes.get("a"), Some(Mode::Default));
+        assert_eq!(modes.get("a"), Some(Mode::Manual));
         assert_eq!(modes.get("b"), None);
     }
 
@@ -266,14 +403,14 @@ mod tests {
     #[test]
     fn a_late_event_never_undoes_a_newer_reply() {
         let modes = SessionSettings::default();
-        for mode in [Mode::Bypass, Mode::Default] {
+        for mode in [Mode::Bypass, Mode::Manual] {
             modes.issue("a");
             modes.answered("a", Some(mode));
         }
         modes.routed("a", Mode::Bypass);
-        assert_eq!(modes.get("a"), Some(Mode::Default));
-        modes.routed("a", Mode::Default);
-        assert_eq!(modes.get("a"), Some(Mode::Default));
+        assert_eq!(modes.get("a"), Some(Mode::Manual));
+        modes.routed("a", Mode::Manual);
+        assert_eq!(modes.get("a"), Some(Mode::Manual));
     }
 
     #[test]

@@ -772,7 +772,7 @@ mod tests {
         let path = unique_tmp_path();
         let writer = ConfigWriter::new(path.clone());
         let mut cfg = Config::default();
-        cfg.set_permission_mode("default");
+        cfg.set_permission_mode("manual");
         writer.save(cfg.clone());
         writer.flush().unwrap();
         let seen = stamp(&path, 500);
@@ -782,7 +782,7 @@ mod tests {
         cfg.set_permission_mode("bypass");
         writer.save(cfg.clone());
         writer.flush().unwrap();
-        cfg.set_permission_mode("default");
+        cfg.set_permission_mode("manual");
         writer.save(cfg.clone());
         writer.flush().unwrap();
         let ours = writer.take_writes().expect("two writes");
@@ -796,7 +796,7 @@ mod tests {
         writer.save(cfg.clone());
         writer.flush().unwrap();
         stamp(&path, 900);
-        cfg.set_permission_mode("default");
+        cfg.set_permission_mode("manual");
         writer.save(cfg.clone());
         writer.flush().unwrap();
         let between = writer.take_writes().expect("two writes");

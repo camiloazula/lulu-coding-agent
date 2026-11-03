@@ -46,8 +46,8 @@ fn a_registered_tool_asks_in_its_own_words() {
     }
     let run = prompt("bash", json!({"command": "ls"}), w);
     assert_eq!(
-        run.reason(Mode::Default).as_deref(),
-        Some("default mode asks before commands")
+        run.reason(Mode::Manual).as_deref(),
+        Some("manual mode asks before commands")
     );
     assert_eq!(run.reason(Mode::Bypass), None);
 }

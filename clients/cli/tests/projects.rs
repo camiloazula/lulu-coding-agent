@@ -65,7 +65,7 @@ async fn a_one_shot_in_a_projects_primary_reads_its_other_source_and_names_a_ski
     std::fs::write(&notes, "the-other-source-marker\n").expect("write the source's file");
     let fake =
         FakeOpenAi::start_calling("read", &json!({"path": notes.display().to_string()})).await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let workspace = tempfile::tempdir().expect("a primary folder");
     add_projects(
         home.path(),

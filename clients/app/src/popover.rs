@@ -1,5 +1,5 @@
 //! The tray's popovers as plain data (`app.md` §9.12): a title row with its
-//! scope and `⌘S` where a save applies, a filter, rows in groups, a detail
+//! scope, a filter, rows in groups, a detail
 //! line for the focused row, and a keys row. This holds what a popover shows
 //! and how its focus and filter move; `views::popover` draws it and
 //! `popovers` builds one from the agent's facts. Nothing here touches a
@@ -11,14 +11,12 @@
 //! matching label, description or group in any case). On any other sheet a
 //! letter jumps to the next row whose label starts with it, as a macOS menu
 //! does, and never filters. `↑↓` move over the rows that can be chosen (a
-//! locked row is skipped), `enter` chooses, `⌘S` chooses and saves as the
-//! default, `esc` closes.
+//! locked row is skipped), `enter` chooses (a setting's choice is saved as the
+//! default too), `esc` closes.
 
 /// What the popover's title row says about where a choice applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// This session only; `⌘S` makes the choice the default too.
-    Session,
     /// Read only, nothing to choose.
     ReadOnly,
     /// Each choice is written to the config as it is made.
@@ -31,16 +29,10 @@ impl Scope {
     /// The words after the title.
     pub const fn words(self) -> &'static str {
         match self {
-            Scope::Session => "applies to this session",
             Scope::ReadOnly => "read only",
             Scope::Saved => "saved in your config",
             Scope::Asks => "asks first",
         }
-    }
-
-    /// Whether `⌘S` saves a choice as the default.
-    pub const fn saves(self) -> bool {
-        matches!(self, Scope::Session)
     }
 }
 
@@ -176,8 +168,8 @@ impl Row {
 pub enum Answer {
     /// Nothing for the window to do.
     None,
-    /// Choose the row `id`; with `save`, also make it the default.
-    Choose { id: String, save: bool },
+    /// Choose the row `id`.
+    Choose { id: String },
     /// Follow the link row `id`.
     Follow(String),
     /// Close the popover.
@@ -388,22 +380,15 @@ impl Sheet {
         self.moved = true;
     }
 
-    /// `enter`, or `⌘S` with `save`.
-    pub fn enter(&self, save: bool) -> Answer {
+    /// `enter`.
+    pub fn enter(&self) -> Answer {
         let Some(row) = self.focused() else {
             return Answer::None;
         };
         match &row.kind {
-            Kind::Choice { .. } => Answer::Choose {
-                id: row.id.clone(),
-                save,
-            },
-            Kind::Toggle { .. } if !save => Answer::Choose {
-                id: row.id.clone(),
-                save: false,
-            },
-            Kind::Link if !save => Answer::Follow(row.id.clone()),
-            Kind::Link | Kind::Locked | Kind::Fact | Kind::Toggle { .. } => Answer::None,
+            Kind::Choice { .. } | Kind::Toggle { .. } => Answer::Choose { id: row.id.clone() },
+            Kind::Link => Answer::Follow(row.id.clone()),
+            Kind::Locked | Kind::Fact => Answer::None,
         }
     }
 
@@ -422,7 +407,7 @@ mod tests {
     fn sheet() -> Sheet {
         Sheet::new(
             "Model",
-            Scope::Session,
+            Scope::Saved,
             Filter::Open,
             vec![
                 Row::choice("a", "qwen3-coder", false).in_group("OLLAMA"),
@@ -440,12 +425,7 @@ mod tests {
 
     /// The same rows on a sheet with no filter.
     fn plain() -> Sheet {
-        Sheet::new(
-            "Mode",
-            Scope::Session,
-            Filter::None,
-            sheet().rows().to_vec(),
-        )
+        Sheet::new("Mode", Scope::Saved, Filter::None, sheet().rows().to_vec())
     }
 
     #[test]
@@ -453,7 +433,7 @@ mod tests {
         assert_eq!(sheet().focused().unwrap().id, "b");
         let none = Sheet::new(
             "X",
-            Scope::Session,
+            Scope::Saved,
             Filter::None,
             vec![Row::choice("a", "a", false)],
         );
@@ -485,7 +465,7 @@ mod tests {
         sheet.type_char('x');
         assert!(sheet.visible().is_empty(), "OPENA + x matches nothing");
         assert!(sheet.focused().is_none());
-        assert_eq!(sheet.enter(false), Answer::None);
+        assert_eq!(sheet.enter(), Answer::None);
         let mut spaced = self::sheet();
         spaced.type_char('3');
         spaced.type_char(' ');
@@ -544,14 +524,14 @@ mod tests {
             "d",
             "space and controls do not jump"
         );
-        assert_eq!(sheet.enter(false), Answer::Follow("d".into()));
+        assert_eq!(sheet.enter(), Answer::Follow("d".into()));
     }
 
     #[test]
     fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
         let mut locked = Sheet::new(
             "Effort",
-            Scope::Session,
+            Scope::Saved,
             Filter::None,
             vec![
                 Row::locked("a", "thinking").describe("no switch"),
@@ -564,20 +544,20 @@ mod tests {
         }
         assert_eq!(locked.focused().map(|row| row.id.clone()), before);
         assert_eq!(locked.visible().len(), 2, "and the list is whole");
-        assert_eq!(locked.enter(false), Answer::None);
+        assert_eq!(locked.enter(), Answer::None);
 
         let mut empty = Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new());
         empty.type_char('s');
         empty.backspace();
         assert!(empty.focused().is_none());
-        assert_eq!(empty.enter(false), Answer::None);
+        assert_eq!(empty.enter(), Answer::None);
     }
 
     #[test]
     fn repeating_a_letter_walks_the_rows_that_share_it() {
         let mut sheet = Sheet::new(
             "Profile",
-            Scope::Session,
+            Scope::Saved,
             Filter::None,
             vec![
                 Row::choice("a", "auto", true),
@@ -594,25 +574,11 @@ mod tests {
     }
 
     #[test]
-    fn enter_chooses_and_save_chooses_and_saves() {
+    fn enter_chooses_a_choice_and_follows_a_link() {
         let mut sheet = sheet();
-        assert_eq!(
-            sheet.enter(false),
-            Answer::Choose {
-                id: "b".into(),
-                save: false
-            }
-        );
-        assert_eq!(
-            sheet.enter(true),
-            Answer::Choose {
-                id: "b".into(),
-                save: true
-            }
-        );
+        assert_eq!(sheet.enter(), Answer::Choose { id: "b".into() });
         sheet.move_focus(1);
-        assert_eq!(sheet.enter(false), Answer::Follow("d".into()));
-        assert_eq!(sheet.enter(true), Answer::None, "a link saves nothing");
+        assert_eq!(sheet.enter(), Answer::Follow("d".into()));
     }
 
     #[test]
@@ -630,7 +596,7 @@ mod tests {
     fn the_detail_line_is_the_focused_rows() {
         let mut sheet = Sheet::new(
             "Mode",
-            Scope::Session,
+            Scope::Saved,
             Filter::None,
             vec![
                 Row::choice("a", "a", true).detail("about a"),
@@ -660,22 +626,13 @@ mod tests {
             ],
         );
         assert_eq!(sheet.focused().unwrap().id, "a", "a fact has the cursor");
-        assert_eq!(sheet.enter(false), Answer::None, "nothing to do on it");
+        assert_eq!(sheet.enter(), Answer::None, "nothing to do on it");
         sheet.move_focus(1);
-        assert_eq!(
-            sheet.enter(false),
-            Answer::Choose {
-                id: "b".into(),
-                save: false
-            }
-        );
-        assert_eq!(sheet.enter(true), Answer::None, "a toggle saves nothing");
+        assert_eq!(sheet.enter(), Answer::Choose { id: "b".into() });
     }
 
     #[test]
     fn the_scope_says_where_a_choice_applies() {
-        assert_eq!(Scope::Session.words(), "applies to this session");
-        assert!(Scope::Session.saves());
-        assert!(!Scope::ReadOnly.saves());
+        assert_eq!(Scope::Saved.words(), "saved in your config");
     }
 }

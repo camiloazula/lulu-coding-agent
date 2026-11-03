@@ -34,7 +34,7 @@ fn permission_and_compaction_capabilities_are_discovered() {
     agent::capabilities_core::materialize_defaults(&mut fresh, &registry);
     assert_eq!(
         fresh.permission_mode().as_deref(),
-        Some("default"),
+        Some("auto"),
         "permission default mode materialized"
     );
 }

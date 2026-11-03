@@ -45,11 +45,11 @@ fn stance_in(mode: Mode, workspace: &Path, line: &str, cwd: Option<&Path>) -> St
     stance(mode, judged.as_ref())
 }
 
-/// Every line must have the stance `want` in `Default`.
+/// Every line must have the stance `want` in `Manual`.
 fn default_stance(workspace: &Path, lines: &[&str], want: &Stance) {
     for line in lines {
         assert_eq!(
-            &stance_in(Mode::Default, workspace, line, None),
+            &stance_in(Mode::Manual, workspace, line, None),
             want,
             "{line}"
         );
@@ -548,14 +548,14 @@ fn a_shell_folder_inside_a_link_that_leaves_asks() {
         "cat *",
     ] {
         assert_eq!(
-            stance_in(Mode::Default, root, line, Some(&root.join("link"))),
+            stance_in(Mode::Manual, root, line, Some(&root.join("link"))),
             Stance::Ask,
             "{line}"
         );
     }
     for line in ["ls", "cat main.rs", "cat *.rs", "rg TODO"] {
         assert_eq!(
-            stance_in(Mode::Default, root, line, Some(&root.join("alias"))),
+            stance_in(Mode::Manual, root, line, Some(&root.join("alias"))),
             Stance::Run,
             "{line}"
         );
@@ -895,7 +895,7 @@ fn each_entry_is_counted_once_for_the_whole_line() {
     assert!(!with_room(6));
 }
 
-/// Only `Default` reads a line's effect, so only there is the disk looked at:
+/// Only `Manual` reads a line's effect, so only there is the disk looked at:
 /// the effect of the same line is `Beyond` there and what the guard said in
 /// the other modes.
 #[test]
@@ -914,7 +914,7 @@ fn the_disk_is_only_looked_at_in_default() {
         other => panic!("a shell line is judged: {other:?}"),
     };
     use milo_guards::shell::{Effect, Reach};
-    assert_eq!(effect_in(Mode::Default), Effect::ReadsOnly(Reach::Beyond));
+    assert_eq!(effect_in(Mode::Manual), Effect::ReadsOnly(Reach::Beyond));
     assert_eq!(effect_in(Mode::Auto), Effect::ReadsOnly(Reach::Workspace));
     assert_eq!(effect_in(Mode::Bypass), Effect::ReadsOnly(Reach::Workspace));
 }
@@ -940,7 +940,7 @@ fn a_pattern_with_too_many_parts_asks_without_overflowing() {
     let stances = std::thread::Builder::new()
         .stack_size(256 * 1024)
         .spawn(move || {
-            [deep_stars, dots, just_under].map(|line| stance_in(Mode::Default, &root, &line, None))
+            [deep_stars, dots, just_under].map(|line| stance_in(Mode::Manual, &root, &line, None))
         })
         .expect("a thread")
         .join()
@@ -960,13 +960,13 @@ fn an_empty_listing_is_a_look_too() {
     }
     let line = format!("cat e/{}x", "**/".repeat(MAX_PARTS - 2));
     let started = std::time::Instant::now();
-    assert_eq!(stance_in(Mode::Default, root, &line, None), Stance::Ask);
+    assert_eq!(stance_in(Mode::Manual, root, &line, None), Stance::Ask);
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
     // The same over `.` parts: each `.` and `..` it names is a look.
     let dots = format!("cat e/*{}x", "/.*".repeat(MAX_PARTS - 2));
     let started = std::time::Instant::now();
-    assert_eq!(stance_in(Mode::Default, root, &dots, None), Stance::Ask);
+    assert_eq!(stance_in(Mode::Manual, root, &dots, None), Stance::Ask);
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
 }

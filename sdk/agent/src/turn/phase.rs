@@ -97,6 +97,8 @@ impl Phase {
             | AgentEvent::SessionSaved { .. }
             | AgentEvent::SessionCleared
             | AgentEvent::SessionSettingChanged { .. }
+            | AgentEvent::SessionSettingKept { .. }
+            | AgentEvent::SessionReset { .. }
             | AgentEvent::WorkingSetChanged { .. } => self,
         }
     }

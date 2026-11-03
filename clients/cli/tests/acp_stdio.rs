@@ -224,7 +224,7 @@ async fn read_prompt(editor: &mut Editor, id: u64, decision: &str) -> Prompted {
     seen
 }
 
-/// A command that prints `hi` and writes a file, so the default mode asks
+/// A command that prints `hi` and writes a file, so the manual mode asks
 /// before it runs: a line that only reads (`echo hi`) would run unasked.
 const CHANGING_COMMAND: &str = "echo hi > hi.txt && cat hi.txt";
 
@@ -235,7 +235,7 @@ fn run_echo_hi() -> Value {
 #[tokio::test]
 async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
     let fake = FakeOpenAi::start(CHANGING_COMMAND).await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
         .await
         .expect("the prompt finishes");
@@ -267,7 +267,7 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
 #[tokio::test]
 async fn a_rejected_tool_call_fails_and_stops_the_turn() {
     let fake = FakeOpenAi::start(CHANGING_COMMAND).await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "reject"))
         .await
         .expect("the prompt finishes");
@@ -289,7 +289,7 @@ async fn a_rejected_tool_call_fails_and_stops_the_turn() {
 #[tokio::test]
 async fn a_mentioned_file_reaches_the_model_under_its_path() {
     let fake = FakeOpenAi::start("echo hi").await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let file = home.path().join("notes.txt");
     std::fs::write(&file, "the-mentioned-file-marker\n").expect("write the mentioned file");
     // Zed mentions a file as a resource block with no text.
@@ -332,7 +332,7 @@ fn saved_sessions(home: &Path) -> Vec<String> {
 #[tokio::test]
 async fn an_aside_is_answered_and_saves_nothing() {
     let fake = FakeOpenAi::start("echo hi").await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let turn = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
         .await
         .expect("the turn finishes");
@@ -378,7 +378,7 @@ async fn an_aside_is_answered_and_saves_nothing() {
 #[tokio::test]
 async fn an_ignored_api_key_is_announced_before_the_first_reply_only() {
     let fake = FakeOpenAi::start("echo hi").await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let workspace = tempfile::tempdir().expect("a workspace");
     let project = workspace.path().join(".lulu/config.yaml");
     std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
@@ -422,7 +422,7 @@ async fn an_ignored_api_key_is_announced_before_the_first_reply_only() {
 async fn a_withheld_key_is_announced_before_the_first_reply_only() {
     let global = FakeOpenAi::start("echo hi").await;
     let project_server = FakeOpenAi::start("echo hi").await;
-    let home = home_for(&global.base_url, "default");
+    let home = home_for(&global.base_url, "manual");
     let workspace = tempfile::tempdir().expect("a workspace");
     let project = workspace.path().join(".lulu/config.yaml");
     std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
@@ -830,7 +830,7 @@ async fn a_project_cannot_replace_the_system_prompt_and_is_told_once() {
 #[tokio::test]
 async fn a_directory_named_with_control_bytes_reaches_the_editor_clean() {
     let fake = FakeOpenAi::start("echo hi").await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let parent = tempfile::tempdir().expect("a parent directory");
     let workspace = parent.path().join("ws\u{1b}]0;pwned\u{7}end");
     std::fs::create_dir_all(workspace.join(".lulu")).expect("project dir");
@@ -879,7 +879,7 @@ async fn status_counts_the_files_the_sessions_tools_wrote() {
         &json!({"path": "note.txt", "content": "written by the session\n"}),
     )
     .await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let workspace = tempfile::tempdir().expect("a workspace");
     std::fs::write(workspace.path().join("outside.txt"), "not ours\n").expect("outside file");
 
@@ -946,7 +946,7 @@ async fn a_session_in_a_projects_primary_reads_its_other_source() {
 
     for defined in [false, true] {
         let fake = FakeOpenAi::start_calling("read", &read_notes).await;
-        let home = home_for(&fake.base_url, "default");
+        let home = home_for(&fake.base_url, "manual");
         let workspace = tempfile::tempdir().expect("a primary folder");
         if defined {
             let config = home.path().join(".lulu/config.yaml");
@@ -982,7 +982,7 @@ async fn a_session_in_a_projects_primary_reads_its_other_source() {
 #[tokio::test]
 async fn an_unusable_project_is_announced_before_the_first_reply() {
     let fake = FakeOpenAi::start("echo hi").await;
-    let home = home_for(&fake.base_url, "default");
+    let home = home_for(&fake.base_url, "manual");
     let config = home.path().join(".lulu/config.yaml");
     let mut text = std::fs::read_to_string(&config).expect("the home's config");
     text.push_str("projects:\n  - name: empty\n    folders: []\n");

@@ -43,7 +43,7 @@ pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<Choice> {
 /// The permission mode, as a question words its reason.
 fn gate(mode: Mode) -> Gate {
     match mode {
-        Mode::Default => Gate::Default,
+        Mode::Manual => Gate::Manual,
         Mode::Auto => Gate::Auto,
         Mode::Bypass => Gate::Bypass,
     }
@@ -397,8 +397,8 @@ mod tests {
     #[test]
     fn why_is_the_reason_said_as_a_sentence() {
         assert_eq!(
-            why_words("default mode asks before edits"),
-            "Default mode asks before edits. Change the mode in the tray to be asked less, or more."
+            why_words("manual mode asks before edits"),
+            "Manual mode asks before edits. Change the mode in the tray to be asked less, or more."
         );
     }
 }

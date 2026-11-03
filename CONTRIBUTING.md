@@ -88,7 +88,7 @@ the system showed its permission prompt and took the question's notification,
 with the category that carries Allow once and Deny, into delivery
 (`usernoted`'s log says `Delivering`); nobody pressed a button on it. So **the
 buttons have not yet answered a question from the bundle.** By hand, with a model
-configured and `/mode` on `default` (the app asks before a command that changes the machine or reads beyond the
+configured and `/mode` on `manual` (the app asks before a command that changes the machine or reads beyond the
 workspace, and runs one that only reads inside it):
 
 1. `just bundle`, then `open -n target/bundle/Lulu.app`. `lsappinfo list | grep

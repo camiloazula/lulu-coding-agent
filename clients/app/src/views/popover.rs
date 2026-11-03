@@ -1,6 +1,6 @@
 //! A popover from the tray (`app.md` §9.12): 540 px, `surface`, a `hint`
 //! border (it has the keyboard), centred in the window on a scrim. A title row
-//! with its scope and `⌘S` where a save applies, a filter only where the list
+//! with its scope, a filter only where the list
 //! is open-ended (the model list, the skills), rows in groups, a
 //! detail line for the focused row and a keys row. What it shows is a
 //! `popover::Sheet`; this draws it and turns its keys into answers.
@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::composer::Open;
 use super::Workspace;
-use crate::keymap::{Binding, Context as KeyContext, BINDINGS, POPOVER_LETTERS};
+use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
 use crate::theme::{mono, tokens, Tokens};
 
@@ -173,12 +173,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
                 .gap(px(4.))
                 .text_size(px(12.))
                 .text_color(t.hint)
-                .child(sheet.scope.words())
-                .when(sheet.scope.saves(), |el| {
-                    el.child("·")
-                        .child(div().font_weight(FontWeight::BOLD).child(save_key()))
-                        .child("saves as default")
-                }),
+                .child(sheet.scope.words()),
         )
         .when_some(sheet.corner.clone(), |el, (label, id)| {
             el.child(
@@ -356,14 +351,6 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
         .into_any_element()
 }
 
-/// The popover's save key, from the keymap.
-fn save_key() -> String {
-    BINDINGS
-        .iter()
-        .find(|binding| binding.context == KeyContext::Popover && binding.word == "Save as default")
-        .map_or_else(String::new, Binding::label)
-}
-
 fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
     v_flex()
         .id("popover-foot")
@@ -383,13 +370,11 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
                 .child(sheet.detail().map(ToString::to_string).unwrap_or_default()),
         )
         .child(
-            // The keys row is the keymap's Popover rows; the save key only
-            // where a save applies.
+            // The keys row is the keymap's Popover rows.
             h_flex().gap(px(14.)).children(
                 BINDINGS
                     .iter()
                     .filter(|binding| binding.context == KeyContext::Popover)
-                    .filter(|binding| sheet.scope.saves() || binding.word != "Save as default")
                     .filter(|binding| binding.word != POPOVER_LETTERS)
                     .map(|binding| {
                         h_flex()
@@ -421,12 +406,11 @@ pub(super) fn answer_of(sheet: &mut Sheet, event: &KeyDownEvent) -> Answer {
             sheet.move_focus(1);
             Answer::None
         }
-        "enter" => sheet.enter(false),
+        "enter" => sheet.enter(),
         "backspace" => {
             sheet.backspace();
             Answer::None
         }
-        "s" if modifiers.platform => sheet.enter(true),
         _ if modifiers.platform || modifiers.control => Answer::None,
         _ => {
             if let Some(chars) = event.keystroke.key_char.as_deref() {

@@ -276,6 +276,24 @@ impl Workspace {
                 {
                     self.facts.setting_changed(name, value);
                 }
+                // A new default reached the agent and this session kept what
+                // it ran at: the tray keeps showing it, as a choice. An effort
+                // or thinking kept for another provider is not the tray's.
+                AgentEvent::SessionSettingKept {
+                    session_id,
+                    name,
+                    value,
+                    provider,
+                } if self
+                    .current
+                    .as_ref()
+                    .is_none_or(|current| current == session_id)
+                    && (provider.is_none()
+                        || provider.as_ref()
+                            == self.facts.model_ref().map(|model| &model.provider)) =>
+                {
+                    self.facts.setting_changed(name, value);
+                }
                 AgentEvent::ContextUsage {
                     used_tokens,
                     window_tokens,

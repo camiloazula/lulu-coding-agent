@@ -92,7 +92,7 @@ fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
     assert!(rows.len() <= usize::from(height), "{what}: {rows:#?}");
     let status = rows.last().map(String::as_str).unwrap_or_default();
     assert!(
-        status.starts_with("  ● default") && status.ends_with(METER),
+        status.starts_with("  ● manual") && status.ends_with(METER),
         "{what}: {rows:#?}"
     );
     assert_eq!(
@@ -361,7 +361,7 @@ fn a_narrow_tab_row_keeps_the_active_tab() {
     for (page, tab, row) in [
         (
             crate::panels::Page::from(crate::panels::PermissionsSheet::new(
-                capability_permission::Mode::Default,
+                capability_permission::Mode::Manual,
             )),
             "Permissions",
             "Model   Providers   Permissions   Effort   …",

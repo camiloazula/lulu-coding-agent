@@ -26,6 +26,8 @@ pub(super) fn model_cfg() -> Config {
         ..Config::default()
     };
     crate::app::with_cloud_providers(&mut cfg);
+    // The mockups show the mode that asks.
+    capability_permission::PermissionConfigExt::set_permission_mode(&mut cfg, "manual");
     cfg.providers
         .entry(agent::ProviderName::openai())
         .or_default()
@@ -892,7 +894,7 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
             }
             let (screen, _) = draw_terminal(&mut app);
             let status = screen.last().cloned().unwrap_or_default();
-            assert!(status.starts_with("  ● default"), "{name}: {screen:#?}");
+            assert!(status.starts_with("  ● manual"), "{name}: {screen:#?}");
             // The focused row's lead, not a sub-screen's trail.
             let focused = screen
                 .iter()

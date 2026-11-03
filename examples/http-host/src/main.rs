@@ -9,9 +9,10 @@
 //! `--storage`, or a temporary directory removed on exit. The provider's API
 //! key comes from its environment variable (`OPENAI_API_KEY`,
 //! `ANTHROPIC_API_KEY`); a local server needs none.
-//! The host keeps no session, so each turn runs in the `default` permission
-//! mode: every writable call (bar a shell line that only reads inside the
-//! workspace) ends the run deferred for the client to decide.
+//! The host keeps no session, so each turn runs in the `manual` permission
+//! mode (`http_host::host_config`): every writable call (bar a shell line
+//! that only reads inside the workspace) ends the run deferred for the client
+//! to decide.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -95,6 +96,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> anyhow::Result<Args> {
 /// under `storage`.
 fn host_agent(args: &Args, storage: &Path) -> AgentBuilder {
     let mut builder = Agent::builder()
+        .config(http_host::host_config())
         .capability(LocalIo::new())
         .capability_arc(capability_permission::register())
         .storage_dir(storage);

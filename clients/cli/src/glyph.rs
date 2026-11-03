@@ -53,8 +53,8 @@ pub(crate) enum Glyph {
     Queued,
     /// `▰` A context meter cell, filled or empty.
     Meter,
-    /// `●` The permission mode `default`, always followed by its word.
-    ModeDefault,
+    /// `●` The permission mode `manual`, always followed by its word.
+    ModeManual,
     /// `◆` The permission mode `auto`, always followed by its word.
     ModeAuto,
     /// `▲` The permission mode `bypass`, always followed by its word: like
@@ -88,7 +88,7 @@ impl Glyph {
         Glyph::Output,
         Glyph::Queued,
         Glyph::Meter,
-        Glyph::ModeDefault,
+        Glyph::ModeManual,
         Glyph::ModeAuto,
         Glyph::ModeBypass,
     ];
@@ -114,7 +114,7 @@ impl Glyph {
             Glyph::Output => "└",
             Glyph::Queued => "↳",
             Glyph::Meter => "▰",
-            Glyph::ModeDefault => "●",
+            Glyph::ModeManual => "●",
             Glyph::ModeAuto => "◆",
             Glyph::ModeBypass => "▲",
         }
@@ -149,7 +149,7 @@ impl Glyph {
             | Glyph::Unfolded
             | Glyph::Output
             | Glyph::Queued => Token::Hint,
-            Glyph::ModeDefault => Token::ModeDefault,
+            Glyph::ModeManual => Token::ModeManual,
             Glyph::ModeAuto => Token::ModeAuto,
             Glyph::ModeBypass => Token::ModeBypass,
         }
@@ -185,7 +185,7 @@ impl Glyph {
     /// bypass.
     pub(crate) const fn mode(mode: Mode) -> Glyph {
         match mode {
-            Mode::Default => Glyph::ModeDefault,
+            Mode::Manual => Glyph::ModeManual,
             Mode::Auto => Glyph::ModeAuto,
             Mode::Bypass => Glyph::ModeBypass,
         }

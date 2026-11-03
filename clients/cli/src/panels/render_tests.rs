@@ -321,8 +321,8 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let cfg = Config::default();
     let mut app = crate::app::App::new(
         Some("openai:gpt".parse().unwrap()),
-        std::sync::Arc::new(crate::app::test_config()),
-        std::sync::Arc::new(crate::app::test_config()),
+        std::sync::Arc::new(crate::app::manual_test_config()),
+        std::sync::Arc::new(crate::app::manual_test_config()),
         None,
         Vec::new(),
     );
@@ -673,7 +673,7 @@ fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
             .unwrap_or_else(|| panic!("{mode}: {rows:?}"))
     };
     assert!(row("auto").starts_with("  › ● auto"), "{rows:?}");
-    assert!(row("default").starts_with("    ○ default"), "{rows:?}");
+    assert!(row("manual").starts_with("    ○ manual"), "{rows:?}");
     assert!(row("bypass").starts_with("    ○ bypass"), "{rows:?}");
     let text = rows.join("\n");
     assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
@@ -721,8 +721,8 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
 fn live_app() -> crate::app::App {
     crate::app::App::new(
         Some("openai:gpt".parse().unwrap()),
-        std::sync::Arc::new(crate::app::test_config()),
-        std::sync::Arc::new(crate::app::test_config()),
+        std::sync::Arc::new(crate::app::manual_test_config()),
+        std::sync::Arc::new(crate::app::manual_test_config()),
         None,
         Vec::new(),
     )
@@ -763,35 +763,32 @@ fn line_text(line: &ratatui::text::Line<'_>) -> String {
         .collect()
 }
 
-/// A sheet shows its keymap: `ctrl+s` on the title row, every other key on
+/// A sheet shows its keymap: the way out on the title row, every key on
 /// its hint row, the last row inside the box; a form editing a field shows
 /// the field editor's keys (§9.12).
 #[test]
 fn a_panels_hint_row_is_its_keymap() {
     let cfg = Config::default();
-    let panel = super::PermissionsSheet::new(capability_permission::Mode::Default);
+    let panel = super::PermissionsSheet::new(capability_permission::Mode::Manual);
     let lines = draw(|frame, area| panel.sheet().render(frame, area, true));
     let keymap = panel.sheet().keymap();
-    let (title_keys, row_keys): (Vec<_>, Vec<_>) = keymap
-        .bindings()
-        .iter()
-        .partition(|binding| binding.action == crate::keymap::Action::SaveDefault);
     let hints = inside(&lines[lines.len() - 2]);
     assert_eq!(hints.trim(), "↑↓ move  ·  enter use  ·  esc close");
     assert_eq!(
         hints.trim(),
-        line_text(&crate::keymap::hint_line(&row_keys, 96))
+        line_text(&crate::keymap::hint_line(keymap.bindings(), 96))
     );
+    // A choice is saved as the default: the title row says where, and
+    // carries the way out.
     let title = inside(&lines[1]);
     assert!(
-        title.starts_with(" Permissions   applies to this session"),
+        title.starts_with(" Permissions   saved to ~/.lulu/config.yaml"),
         "{title}"
     );
-    assert!(title.ends_with("ctrl+s save as default "), "{title}");
-    assert_eq!(title_keys.len(), 1);
+    assert!(title.ends_with("esc close "), "{title}");
 
     use crossterm::event::{KeyCode, KeyEvent};
-    let shared = std::sync::Arc::new(crate::app::test_config());
+    let shared = std::sync::Arc::new(crate::app::manual_test_config());
     let mut global = std::sync::Arc::clone(&shared);
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
@@ -882,8 +879,8 @@ fn the_approval_row_and_the_live_line_show_what_esc_does() {
 fn status_app() -> crate::app::App {
     let mut app = crate::app::App::new(
         Some("openai:nemotron-3.5-lightning".parse().unwrap()),
-        std::sync::Arc::new(crate::app::test_config()),
-        std::sync::Arc::new(crate::app::test_config()),
+        std::sync::Arc::new(crate::app::manual_test_config()),
+        std::sync::Arc::new(crate::app::manual_test_config()),
         None,
         Vec::new(),
     );
@@ -925,13 +922,13 @@ fn the_status_line_draws_each_width_tier() {
     for (width, facts) in [
         (
             120,
-            format!("  ● default  ·  nemotron-3.5-lightning  ·  {effort}  ·  profile agents"),
+            format!("  ● manual  ·  nemotron-3.5-lightning  ·  {effort}  ·  profile agents"),
         ),
         (
             80,
-            format!("  ● default  ·  nemotron-3.5-lightning  ·  {effort}"),
+            format!("  ● manual  ·  nemotron-3.5-lightning  ·  {effort}"),
         ),
-        (50, "  ● default  ·  nemotron".to_string()),
+        (50, "  ● manual  ·  nemotron".to_string()),
     ] {
         let status = last_row(&live_area_buffer(&mut app, width));
         let gap = usize::from(width) - 2 - facts.chars().count() - meter.chars().count();
@@ -951,7 +948,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
     let openings: [(&str, &str, Open); 5] = [
         ("sheet", "esc close", |app| {
             app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
-                capability_permission::Mode::Default,
+                capability_permission::Mode::Manual,
             ));
         }),
         ("palette", "/model", |app| {
@@ -994,7 +991,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
             assert!(text.contains(shows), "{what} at {width}: {text}");
             let status = last_row(&buffer);
             assert!(
-                status.starts_with("  ● default  ·  nemotron") && status.ends_with("42%"),
+                status.starts_with("  ● manual  ·  nemotron") && status.ends_with("42%"),
                 "{what} at {width}: {text}"
             );
             if what == "sheet" {
@@ -1017,12 +1014,11 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
 fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
     let mut app = status_app();
     app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
-        capability_permission::Mode::Default,
+        capability_permission::Mode::Manual,
     ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        rows.last()
-            .is_some_and(|row| row.starts_with("  ● default")),
+        rows.last().is_some_and(|row| row.starts_with("  ● manual")),
         "{rows:#?}"
     );
     assert!(rows.iter().any(|row| row.starts_with("│ ❯")), "{rows:#?}");
@@ -1041,8 +1037,7 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
     let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        rows.last()
-            .is_some_and(|row| row.starts_with("  ● default")),
+        rows.last().is_some_and(|row| row.starts_with("  ● manual")),
         "{rows:#?}"
     );
     assert!(
@@ -1056,7 +1051,7 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
 }
 
 /// The status line's mode is its glyph and its word, every cell of both in
-/// the mode's own token (`● default`, `◆ auto`, `▲ bypass`), at 120, 80 and
+/// the mode's own token (`● manual`, `◆ auto`, `▲ bypass`), at 120, 80 and
 /// 50 columns; the meter turns `warn` at 80%: in dark and light.
 #[test]
 fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
@@ -1068,7 +1063,7 @@ fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
             let mut app = status_app();
             app.session_id = Some("s-1".to_string());
             for (mode, glyph, token) in [
-                ("default", "●", theme.mode_default),
+                ("manual", "●", theme.mode_manual),
                 ("auto", "◆", theme.mode_auto),
                 ("bypass", "▲", theme.mode_bypass),
             ] {
@@ -1103,7 +1098,7 @@ fn without_colour_each_mode_keeps_its_own_glyph() {
         app.session_id = Some("s-1".to_string());
         for width in [120, 80, 50] {
             let mut glyphs = Vec::new();
-            for mode in ["default", "auto", "bypass"] {
+            for mode in ["manual", "auto", "bypass"] {
                 app.session_setting_changed("s-1", "mode", mode);
                 let buffer = live_area_buffer(&mut app, width);
                 let y = buffer.area.height - 1;
@@ -1145,7 +1140,7 @@ fn the_live_line_shows_time_tokens_and_the_stop_key() {
             .style()
             .add_modifier
             .contains(ratatui::style::Modifier::BOLD));
-        assert!(last_row(&buffer).starts_with("  ● default"));
+        assert!(last_row(&buffer).starts_with("  ● manual"));
     }
 }
 
@@ -1293,7 +1288,7 @@ fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
             // A sheet takes the keyboard: the box goes to `line`, and the
             // sheet carries its own keys row instead of the input's.
             app.panel = super::ActivePanel::settings(super::PermissionsSheet::new(
-                capability_permission::Mode::Default,
+                capability_permission::Mode::Manual,
             ));
             let (buffer, _) = live_area(&mut app, 80);
             let (top, rows) = input_box(&buffer);

@@ -546,7 +546,7 @@ fn a_long_list_scrolls_with_the_focused_row_on_screen() {
     let rows_in = (1..=30)
         .map(|at| Row::choice(&at.to_string(), &format!("Option {at}"), at == 1))
         .collect();
-    let mut sheet = Sheet::new("Many", Scope::Session, rows_in);
+    let mut sheet = Sheet::new("Many", Scope::Saved, rows_in);
     let height = sheet.height();
     assert_eq!(height, 2 + 2 + 3 + 12 + 2, "at most twelve list rows");
     let focused = |sheet: &Sheet| {
@@ -596,7 +596,7 @@ fn a_scrolled_list_says_what_it_hides() {
             .map(|at| Row::choice(&at.to_string(), &format!("Option {at}"), false))
             .collect::<Vec<Row>>()
     };
-    let mut sheet = Sheet::new("Many", Scope::Session, rows_in(31));
+    let mut sheet = Sheet::new("Many", Scope::Saved, rows_in(31));
     let height = sheet.height();
     // The list's rows: under the filter's rule, above the hint row.
     let list = |sheet: &Sheet, height: u16| {
@@ -672,7 +672,7 @@ fn a_scrolled_list_says_what_it_hides() {
     );
 
     // A list that fits has no cues.
-    let fits = Sheet::new("Few", Scope::Session, rows_in(12));
+    let fits = Sheet::new("Few", Scope::Saved, rows_in(12));
     let (_, shown) = list(&fits, fits.height());
     assert_eq!(shown.len(), 12);
     assert!(!shown.iter().any(|row| row.starts_with('…')), "{shown:#?}");
@@ -680,7 +680,7 @@ fn a_scrolled_list_says_what_it_hides() {
     // A short sheet: untitled and without a filter, its box of six rows
     // leaves the list three (all a short terminal leaves it): three rows,
     // no cue. Two rows more, the list has five: three between its cues.
-    let mut short = Sheet::new("Many", Scope::Session, rows_in(31))
+    let mut short = Sheet::new("Many", Scope::Saved, rows_in(31))
         .untitled()
         .without_filter();
     short.set_focus("20");
@@ -730,15 +730,15 @@ fn a_narrow_sheet_draws_without_a_panic() {
     for width in 1..=12 {
         let mut app = status_app();
         let mut permissions =
-            super::super::PermissionsSheet::new(capability_permission::Mode::Default);
+            super::super::PermissionsSheet::new(capability_permission::Mode::Manual);
         press(permissions.sheet_mut(), KeyCode::Char('d'));
         app.panel = super::super::ActivePanel::settings(permissions);
         live_area(&mut app, width);
     }
 }
 
-/// The four settings sheets on the sheet: their titles, their scope, and
-/// `ctrl+s` on the title row where the change is session-only.
+/// The four settings sheets on the sheet: their titles, their scope (every
+/// change is saved), and the way out on the title row.
 #[test]
 fn the_settings_sheets_state_their_scope() {
     use crate::panels::sheet::SheetOwner;
@@ -747,19 +747,19 @@ fn the_settings_sheets_state_their_scope() {
         (
             &|| {
                 draw_title(
-                    super::super::PermissionsSheet::new(capability_permission::Mode::Default)
+                    super::super::PermissionsSheet::new(capability_permission::Mode::Manual)
                         .sheet(),
                 )
             },
-            " Permissions   applies to this session",
+            " Permissions   saved to ~/.lulu/config.yaml",
         ),
         (
             &|| draw_title(super::super::EffortSheet::new(&["off", "low"], "low").sheet()),
-            " Effort   applies to this session",
+            " Effort   saved to ~/.lulu/config.yaml",
         ),
         (
             &|| draw_title(super::super::ProfileSheet::new(agent::config::Profile::Agents).sheet()),
-            " Profile   applies to this session",
+            " Profile   saved to ~/.lulu/config.yaml",
         ),
         (
             &|| draw_title(LogsSheet::new(&cfg).sheet()),
@@ -769,39 +769,8 @@ fn the_settings_sheets_state_their_scope() {
     for (title, starts) in sheets {
         let title = title();
         assert!(title.starts_with(starts), "{title}");
-        let way = if starts.contains("session") {
-            "ctrl+s save as default "
-        } else {
-            "esc close "
-        };
-        assert!(title.ends_with(way), "{title}");
+        assert!(title.ends_with("esc close "), "{title}");
     }
-}
-
-/// A title row with no room for `ctrl+s` leaves it to the hint row, so the
-/// key is always on screen.
-#[test]
-fn ctrl_s_moves_to_the_hint_row_when_the_title_row_has_no_room() {
-    let choices = vec![Row::choice("a", "A", true), Row::choice("b", "B", false)];
-    let sheet = Sheet::new(
-        "A much longer title for this one sheet",
-        Scope::Session,
-        choices,
-    )
-    .saving_default();
-    let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
-    let inner: Vec<String> = rows(&buffer)
-        .iter()
-        .map(|row| inside(row).trim_end().to_string())
-        .collect();
-    assert_eq!(
-        inner[1],
-        " A much longer title for this one sheet   applies to this session"
-    );
-    assert_eq!(
-        inner[inner.len() - 2],
-        " ↑↓ move  ·  enter use  ·  ctrl+s save as default  ·  esc close"
-    );
 }
 
 fn draw_title(sheet: &Sheet) -> String {
@@ -815,7 +784,7 @@ fn draw_title(sheet: &Sheet) -> String {
 fn an_open_sheet_holds_the_cursor_in_its_filter() {
     let mut app = status_app();
     app.panel = super::super::ActivePanel::settings(super::super::PermissionsSheet::new(
-        capability_permission::Mode::Default,
+        capability_permission::Mode::Manual,
     ));
     let (buffer, cursor) = live_area(&mut app, WIDTH);
     let (y, _) = find(&buffer, "filter");
@@ -823,7 +792,7 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
     let text = rows(&buffer);
     let top = text
         .iter()
-        .position(|row| row.contains("Settings   applies to this session"))
+        .position(|row| row.contains("Settings   saved to ~/.lulu/config.yaml"))
         .unwrap()
         - 1;
     assert_eq!(text[top], border(WIDTH, '╭', '╮'));
@@ -831,7 +800,7 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
         text[top - 1].starts_with('╰'),
         "the input box above: {text:#?}"
     );
-    assert!(last_row(&buffer).starts_with("  ● default"), "{text:#?}");
+    assert!(last_row(&buffer).starts_with("  ● manual"), "{text:#?}");
 }
 
 /// A secret's field shows one `•` per character, the cursor after them; a

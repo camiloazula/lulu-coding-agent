@@ -3,10 +3,10 @@
 //! logs. Each builds its rows and answers the sheet's events; the sheet
 //! draws them and takes the keys.
 //!
-//! The mode, effort and profile apply to the session (`enter`), and
-//! `ctrl+s` also saves the focused one as the default. The App applies
-//! either through the one path that asks the agent, as the typed command
-//! does; a sheet never touches that state itself. The logs are saved to the
+//! The mode, effort and profile apply to the session on `enter` and are saved
+//! as the default, so a new session starts with them. The App applies them
+//! through the one path that asks the agent, as the typed command does; a
+//! sheet never touches that state itself. The logs are saved to the
 //! config at once and applied live.
 
 use std::sync::Arc;
@@ -25,7 +25,7 @@ mod tabs;
 pub(crate) use tabs::Page;
 pub(crate) use tabs::{every_row, SettingsContext, SettingsSheet, SettingsTab};
 
-/// `/permissions`: the session's permission mode.
+/// `/permissions`: the permission mode.
 #[derive(Debug)]
 pub(crate) struct PermissionsSheet {
     sheet: Sheet,
@@ -40,8 +40,7 @@ impl PermissionsSheet {
             })
             .collect();
         Self {
-            sheet: Sheet::new("Permissions", Scope::Session, rows)
-                .saving_default()
+            sheet: Sheet::new("Permissions", Scope::Saved, rows)
                 .with_note("shift+tab in the input cycles the mode"),
         }
     }
@@ -63,15 +62,13 @@ impl SheetOwner for PermissionsSheet {
         _global_cfg: &mut Arc<Config>,
         _writer: &ConfigWriter,
     ) -> PanelAction {
-        let (id, save) = match event {
-            SheetEvent::Choose(id) => (id, false),
-            SheetEvent::SaveDefault(id) => (id, true),
+        let id = match event {
+            SheetEvent::Choose(id) => id,
             SheetEvent::Close => return PanelAction::Close,
             _ => return PanelAction::None,
         };
         Mode::parse(&id).map_or(PanelAction::None, |mode| PanelAction::SetPermissionMode {
             mode,
-            save,
         })
     }
 }
@@ -103,9 +100,7 @@ impl EffortSheet {
             .iter()
             .map(row_of)
             .collect();
-        let mut sheet = Sheet::new("Effort", Scope::Session, rows)
-            .saving_default()
-            .with_note(choices::REASONING_NOTE);
+        let mut sheet = Sheet::new("Effort", Scope::Saved, rows).with_note(choices::REASONING_NOTE);
         // The levels are a provider's: without a model there are none.
         sheet.set_empty("no model yet: choose one on the Model tab", false);
         Self { sheet }
@@ -154,23 +149,21 @@ impl SheetOwner for EffortSheet {
         _global_cfg: &mut Arc<Config>,
         _writer: &ConfigWriter,
     ) -> PanelAction {
-        let (id, save) = match event {
-            SheetEvent::Choose(id) => (id, false),
-            SheetEvent::SaveDefault(id) => (id, true),
+        let id = match event {
+            SheetEvent::Choose(id) => id,
             SheetEvent::Close => return PanelAction::Close,
             _ => return PanelAction::None,
         };
         match id.strip_prefix(THINKING_ID) {
             Some(state) => PanelAction::SetThinking {
                 state: state.to_string(),
-                save,
             },
-            None => PanelAction::SetEffort { level: id, save },
+            None => PanelAction::SetEffort { level: id },
         }
     }
 }
 
-/// `/profile`: the session's agent convention profile.
+/// `/profile`: the agent convention profile.
 #[derive(Debug)]
 pub(crate) struct ProfileSheet {
     sheet: Sheet,
@@ -187,7 +180,7 @@ impl ProfileSheet {
             })
             .collect();
         Self {
-            sheet: Sheet::new("Profile", Scope::Session, rows).saving_default(),
+            sheet: Sheet::new("Profile", Scope::Saved, rows),
         }
     }
 }
@@ -208,15 +201,13 @@ impl SheetOwner for ProfileSheet {
         _global_cfg: &mut Arc<Config>,
         _writer: &ConfigWriter,
     ) -> PanelAction {
-        let (id, save) = match event {
-            SheetEvent::Choose(id) => (id, false),
-            SheetEvent::SaveDefault(id) => (id, true),
+        let id = match event {
+            SheetEvent::Choose(id) => id,
             SheetEvent::Close => return PanelAction::Close,
             _ => return PanelAction::None,
         };
         Profile::parse(&id).map_or(PanelAction::None, |profile| PanelAction::SetProfile {
             profile,
-            save,
         })
     }
 }

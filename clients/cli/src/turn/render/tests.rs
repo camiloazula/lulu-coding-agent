@@ -402,7 +402,7 @@ fn system_rows_share_turn_gutter() {
 fn errors_are_red_and_notices_muted() {
     let ordinary = block_to_lines(
         &TurnBlock::System {
-            text: "Permission mode is bypass for this session".into(),
+            text: "Saved as default: permission mode bypass".into(),
         },
         80,
     );
@@ -415,7 +415,7 @@ fn errors_are_red_and_notices_muted() {
 
     assert_eq!(
         line_text(&ordinary[0]),
-        "  → Permission mode is bypass for this session"
+        "  → Saved as default: permission mode bypass"
     );
     assert_eq!(ordinary[0].spans[1].style.fg, Some(theme().muted));
     assert_eq!(ordinary[0].spans[2].style.fg, Some(theme().muted));

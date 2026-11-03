@@ -78,12 +78,12 @@ pub(super) fn rules(question: &Question) -> Vec<&str> {
     question.2.iter().map(|risk| risk.rule.as_str()).collect()
 }
 
-/// A `read` of a key asks in `Default` and `Auto` (never the classifier),
+/// A `read` of a key asks in `Manual` and `Auto` (never the classifier),
 /// with the finding on the question, and runs in `Bypass`; a `read` of a
 /// source file runs in all three with no question.
 #[tokio::test]
 async fn a_read_of_a_key_asks_in_default_and_auto_and_runs_in_bypass() {
-    for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
         let (provider, asked) = pathing(ApprovalDecision::Allow);
         let (ctx, _workspace, classifier) = context(provider, mode);
 
@@ -115,7 +115,7 @@ async fn a_read_of_a_key_asks_in_default_and_auto_and_runs_in_bypass() {
 /// a source file does not.
 #[tokio::test]
 async fn a_read_of_a_key_defers_with_its_finding() {
-    let (ctx, _workspace, _) = context(Arc::new(DeferredApproval), Mode::Default);
+    let (ctx, _workspace, _) = context(Arc::new(DeferredApproval), Mode::Manual);
     assert!(matches!(
         touch(&ctx, READ, "src/main.rs").await,
         ToolGate::Allow
@@ -167,12 +167,12 @@ async fn auto_runs_a_write_inside_the_workspace_with_no_classifier_request() {
     assert_eq!(classifier.load(Ordering::SeqCst), 0, "never the classifier");
 }
 
-/// `Default` asks before every `write` and `edit`, as it always did, with no
+/// `Manual` asks before every `write` and `edit`, as it always did, with no
 /// findings on a safe one; `Bypass` runs them all.
 #[tokio::test]
 async fn default_asks_and_bypass_runs_a_write() {
     let (provider, asked) = pathing(ApprovalDecision::Allow);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     assert!(matches!(
         touch(&ctx, WRITE, "src/lib.rs").await,
         ToolGate::Allow
@@ -233,7 +233,7 @@ async fn a_path_with_a_variable_or_none_is_unreadable() {
 #[tokio::test]
 async fn a_session_rule_covers_a_safe_write_and_never_a_risky_one() {
     let (provider, asked) = pathing(ApprovalDecision::AllowForSession);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
 
     touch(&ctx, WRITE, "src/a.rs").await;
     touch(&ctx, WRITE, "src/b.rs").await;

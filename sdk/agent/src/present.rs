@@ -832,7 +832,7 @@ pub const COMPACTED_STILL_FULL: &str =
 
 /// What `/mode`, `/effort` and `/profile` say to a value they do not know,
 /// in every client: `Unknown effort 'max' for openai. Use one of: low,
-/// medium, high (add --save to make it the default)`. `scope` names what the
+/// medium, high`. `scope` names what the
 /// choices depend on (the provider, for an effort).
 #[must_use]
 pub fn unknown_setting(
@@ -845,10 +845,9 @@ pub fn unknown_setting(
         .map(|scope| format!(" for {scope}"))
         .unwrap_or_default();
     format!(
-        "Unknown {} '{value}'{scope}. Use one of: {} (add {} to make it the default)",
+        "Unknown {} '{value}'{scope}. Use one of: {}",
         setting.words(),
         choices.join(", "),
-        crate::commands::SAVE_FLAG
     )
 }
 
@@ -1056,11 +1055,16 @@ pub fn applies_when_thinking_is_on(notice: &str) -> String {
     format!("{notice}; it applies when thinking is on")
 }
 
-/// The notice for a change that lasts the session (§9.9): `Permission mode
-/// is bypass for this session`.
+/// The notice for a change the session took that could not be saved yet,
+/// because the agent is rebuilding for `waiting` (§9.9): `Permission mode is
+/// bypass for this session; not saved while waiting for model change`.
+/// A change is saved as the default otherwise ([`saved_as_default`]).
 #[must_use]
-pub fn for_this_session(setting: Setting, value: &str) -> String {
-    format!("{} is {value} for this session", setting.label())
+pub fn for_this_session_only(setting: Setting, value: &str, waiting: &str) -> String {
+    format!(
+        "{} is {value} for this session; not saved while waiting for {waiting}",
+        setting.label()
+    )
 }
 
 /// The notice for a change saved as the default (§9.9): `Saved as default:

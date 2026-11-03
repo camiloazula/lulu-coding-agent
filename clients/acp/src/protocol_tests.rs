@@ -1325,7 +1325,7 @@ async fn run<R: Send + 'static>(
     model: Option<&str>,
     scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
 ) -> (R, Harness) {
-    run_in("default", decision, model, scenario).await
+    run_in("manual", decision, model, scenario).await
 }
 
 /// [`run`], with `default_mode` as the configured permission mode.
@@ -3046,13 +3046,13 @@ fn option_value(options: &[SessionConfigOption], id: &str) -> serde_json::Value 
     serde_json::to_value(option).unwrap()["currentValue"].clone()
 }
 
-/// A different effort on session A leaves session B at the
-/// configured default, over the wire. The change applies without waiting
-/// for the prompt boundary, names A's own session, and each thread reports
-/// its own level through the config options and `/effort`; `/effort`
+/// An effort chosen on session A is saved as the default, so session B,
+/// opened after, starts at it, over the wire. The change applies without
+/// waiting for the prompt boundary, names A's own session, and each thread
+/// reports its own level through the config options and `/effort`; `/effort`
 /// tells the editor, so the effort selector follows.
 #[tokio::test]
-async fn effort_on_one_session_leaves_another_at_its_default() {
+async fn effort_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) =
         run("allow", Some("openai:alpha"), async |cx, harness| {
             let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -3075,7 +3075,7 @@ async fn effort_on_one_session_leaves_another_at_its_default() {
             }
             prompt(&cx, &b, "/effort xhigh").await?;
             let b_options = cx
-                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "default"))
+                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "manual"))
                 .block_task()
                 .await?
                 .config_options;
@@ -3089,7 +3089,7 @@ async fn effort_on_one_session_leaves_another_at_its_default() {
         [
             format!("{RESERVED_ID}=effort=high"),
             format!("{NEXT_RESERVED_ID}=effort=xhigh"),
-            format!("{NEXT_RESERVED_ID}=mode=default"),
+            format!("{NEXT_RESERVED_ID}=mode=manual"),
         ]
     );
     let client = harness.client.lock().unwrap();
@@ -3108,8 +3108,8 @@ async fn effort_on_one_session_leaves_another_at_its_default() {
         .collect();
     assert_eq!(reports.len(), 2, "{reports:?}");
     assert!(
-        reports[0].contains("| current | low |"),
-        "B: {}",
+        reports[0].contains("| current | high |"),
+        "B starts at the saved default: {}",
         reports[0]
     );
     assert!(
@@ -3140,13 +3140,13 @@ fn advertised_skills(client: &ClientSide) -> Vec<String> {
         .collect()
 }
 
-/// A profile on session A leaves session B at the configured
-/// default, over the wire, without writing the config. The change names A's
-/// own session and applies without waiting for the prompt boundary; each
-/// thread reports its own profile and lists its own profile's skills, and
-/// `/profile` takes an alias and tells the editor, so the selector follows.
+/// A profile chosen on session A is saved as the default, so session B,
+/// opened after, starts with it. The change names A's own session and applies
+/// without waiting for the prompt boundary; each thread reports its own
+/// profile and lists its own profile's skills, and `/profile` takes an alias
+/// and tells the editor, so the selector follows.
 #[tokio::test]
-async fn a_profile_on_one_session_leaves_another_at_its_default() {
+async fn a_profile_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) = run("allow", None, async |cx, harness| {
         let a = initialize_and_open(&cx, &harness.dir.0).await?;
         let a_options = cx
@@ -3163,7 +3163,7 @@ async fn a_profile_on_one_session_leaves_another_at_its_default() {
             .send_request(SetSessionConfigOptionRequest::new(
                 b.clone(),
                 "mode",
-                "default",
+                "manual",
             ))
             .block_task()
             .await?
@@ -3173,13 +3173,13 @@ async fn a_profile_on_one_session_leaves_another_at_its_default() {
     })
     .await;
     assert_eq!(option_value(&a_options, "profile"), "claude");
-    assert_eq!(option_value(&b_options, "profile"), "agents");
+    assert_eq!(option_value(&b_options, "profile"), "claude");
     let seen = harness.seen.lock().unwrap();
     assert_eq!(
         seen.settings,
         [
             format!("{RESERVED_ID}=profile=claude"),
-            format!("{NEXT_RESERVED_ID}=mode=default"),
+            format!("{NEXT_RESERVED_ID}=mode=manual"),
             format!("{NEXT_RESERVED_ID}=profile=agents"),
         ]
     );
@@ -3220,11 +3220,12 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
     );
 }
 
-/// `bypass` on session A leaves session B at `default`, over
-/// the wire. Each thread reports its own mode, through the config options
-/// and `/permissions`, and only A's session reached the agent.
+/// `bypass` on session A is saved as the default, so session B, opened
+/// after, starts in it, over the wire. Each thread reports its own mode,
+/// through the config options and `/permissions`, and only A's session's
+/// change reached the agent as a session setting.
 #[tokio::test]
-async fn bypass_on_one_session_leaves_another_at_default() {
+async fn bypass_on_one_session_is_where_a_new_session_starts() {
     let ((a_options, b_options), harness) =
         run("allow", Some("openai:alpha"), async |cx, harness| {
             let a = initialize_and_open(&cx, &harness.dir.0).await?;
@@ -3254,7 +3255,7 @@ async fn bypass_on_one_session_leaves_another_at_default() {
                 .await?
                 .config_options;
             let b_options = cx
-                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "default"))
+                .send_request(SetSessionConfigOptionRequest::new(b, "mode", "manual"))
                 .block_task()
                 .await?
                 .config_options;
@@ -3262,13 +3263,13 @@ async fn bypass_on_one_session_leaves_another_at_default() {
         })
         .await;
     assert_eq!(mode_value(&a_options), "bypass");
-    assert_eq!(mode_value(&b_options), "default");
+    assert_eq!(mode_value(&b_options), "manual");
     assert_eq!(
         harness.seen.lock().unwrap().settings,
         [
             format!("{RESERVED_ID}=mode=bypass"),
             format!("{RESERVED_ID}=mode=bypass"),
-            format!("{NEXT_RESERVED_ID}=mode=default"),
+            format!("{NEXT_RESERVED_ID}=mode=manual"),
         ]
     );
     let client = harness.client.lock().unwrap();
@@ -3287,8 +3288,8 @@ async fn bypass_on_one_session_leaves_another_at_default() {
         .collect();
     assert_eq!(reports.len(), 2, "{reports:?}");
     assert!(
-        reports[0].contains("| mode | default |"),
-        "B: {}",
+        reports[0].contains("| mode | bypass |"),
+        "B starts in the saved default: {}",
         reports[0]
     );
     assert!(
@@ -3375,9 +3376,9 @@ fn announced_modes(client: &ClientSide) -> Vec<String> {
 }
 
 /// Opening, loading or reopening another thread leaves a thread's own mode
-/// alone, in what ACP reports and in what the agent enforces. The configured
-/// default (`bypass`) is looser than thread A's choice (`default`), so a
-/// reset of A would silently let its writes through.
+/// alone, in what ACP reports and in what the agent enforces. Thread B's
+/// choice (`bypass`), saved as the configured default, is looser than thread
+/// A's (`manual`), so a reset of A would silently let its writes through.
 #[tokio::test]
 async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
     let (saved, harness) = run_in(
@@ -3387,7 +3388,7 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
         async |cx, harness| {
             let cwd = harness.dir.0.clone();
             let a = initialize_and_open(&cx, &cwd).await?;
-            cx.send_request(SetSessionModeRequest::new(a.clone(), "default"))
+            cx.send_request(SetSessionModeRequest::new(a.clone(), "manual"))
                 .block_task()
                 .await?;
             let b = cx
@@ -3395,6 +3396,9 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
                 .block_task()
                 .await?
                 .session_id;
+            cx.send_request(SetSessionModeRequest::new(b.clone(), "bypass"))
+                .block_task()
+                .await?;
             let saved = saved_session(harness).await?;
             cx.send_request(LoadSessionRequest::new(saved.clone(), cwd.clone()))
                 .block_task()
@@ -3422,12 +3426,12 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
         .iter()
         .map(|request| request.session_id.0.as_ref())
         .collect();
-    assert_eq!(asked, [RESERVED_ID], "A asks; B runs at the bypass default");
+    assert_eq!(asked, [RESERVED_ID], "A asks; B runs in its bypass");
     assert!(
         client.updates.iter().any(|update| matches!(
             update,
             SessionUpdate::AgentMessageChunk(chunk)
-                if matches!(&chunk.content, ContentBlock::Text(text) if text.text.contains("| mode | default |"))
+                if matches!(&chunk.content, ContentBlock::Text(text) if text.text.contains("| mode | manual |"))
         )),
         "A still reports its own mode"
     );
@@ -3439,18 +3443,31 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
 
 /// Loading a saved session into a thread, or clearing it, returns that
 /// thread to the configured default, in the agent and in the editor's mode
-/// picker.
+/// picker. A thread's own choice is saved as the default too, so thread B's
+/// `manual`, chosen after A's `bypass`, is the default A returns to. B is
+/// opened first: the thread opened last is the one `/session load` moves.
 #[tokio::test]
 async fn loading_or_clearing_a_threads_session_announces_the_default() {
     let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
+        let b = initialize_and_open(&cx, &harness.dir.0).await?;
+        let a = cx
+            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+            .block_task()
+            .await?
+            .session_id;
         let saved = saved_session(harness).await?;
         cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            .block_task()
+            .await?;
+        cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
             .block_task()
             .await?;
         prompt(&cx, &a, &format!("/session load {saved}")).await?;
         prompt(&cx, &a, "run it").await?;
         cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+            .block_task()
+            .await?;
+        cx.send_request(SetSessionModeRequest::new(b, "manual"))
             .block_task()
             .await?;
         prompt(&cx, &a, "/clear").await?;
@@ -3461,7 +3478,7 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
     let client = harness.client.lock().unwrap();
     assert_eq!(
         announced_modes(&client),
-        ["default", "default"],
+        ["manual", "manual"],
         "the load and the clear each tell the picker"
     );
     assert_eq!(
@@ -3989,14 +4006,16 @@ async fn settings_show_the_engine_and_limits_in_the_shared_words() {
     }
 }
 
-/// `/mode auto --save` switches the session and saves the default, as the
-/// TUI's does; the old name `/permissions` still works.
+/// `/mode auto` switches the session and saves the default, as the TUI's
+/// does; the old name `/permissions` still works, and saves too; `--save` is
+/// no word of the command any more.
 #[tokio::test]
-async fn mode_takes_save_and_its_old_name() {
+async fn mode_saves_the_default_under_its_old_name_too() {
     let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/mode auto --save").await?;
+        prompt(&cx, &sid, "/mode auto").await?;
         prompt(&cx, &sid, "/permissions bypass").await?;
+        prompt(&cx, &sid, "/mode auto --save").await?;
         Ok(harness.dir.0.join("config.yaml"))
     })
     .await;
@@ -4007,27 +4026,32 @@ async fn mode_takes_save_and_its_old_name() {
         "{text}"
     );
     assert!(
-        text.contains("Permission mode is bypass for this session"),
+        text.contains("Saved as default: permission mode bypass"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Unknown permission mode 'auto --save'"),
         "{text}"
     );
     let seen = harness.seen.lock().unwrap();
-    assert_eq!(seen.refreshes, 1, "the agent takes the saved config");
+    assert_eq!(seen.refreshes, 2, "the agent takes each saved config");
     let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
     assert!(
-        saved.contains("  permission:\n    enabled: true\n    configurations:\n      mode: auto\n"),
+        saved.contains(
+            "  permission:\n    enabled: true\n    configurations:\n      mode: bypass\n"
+        ),
         "the permission capability's mode: {saved}"
     );
 }
 
-/// `/effort <level> --save` saves the level for the model's provider, and
-/// `/profile <name> --save` the profile, as the TUI's do; each also says
-/// so.
+/// `/effort <level>` saves the level for the model's provider, and
+/// `/profile <name>` the profile, as the TUI's do; each also says so.
 #[tokio::test]
-async fn effort_and_profile_take_save() {
+async fn effort_and_profile_save_the_default() {
     let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/effort high --save").await?;
-        prompt(&cx, &sid, "/profile claude --save").await?;
+        prompt(&cx, &sid, "/effort high").await?;
+        prompt(&cx, &sid, "/profile claude").await?;
         Ok(harness.dir.0.join("config.yaml"))
     })
     .await;
@@ -5208,7 +5232,7 @@ fn select_choices(options: &[SessionConfigOption], id: &str) -> Vec<(String, Str
 async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_keys() {
     let ((advertised, after), harness) = run_with(
         named_providers_config().await,
-        "default",
+        "manual",
         "allow",
         Some("Groq:llama-3.3-70b"),
         async |cx, harness| {
@@ -5297,7 +5321,7 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
 async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
     let (options, harness) = run_with(
         llamacpp_config(),
-        "default",
+        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -5339,7 +5363,7 @@ async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
     let text = all_agent_text(&client);
     assert!(text.contains("| current | off |"), "{text}");
     assert!(
-        text.contains("Effort is low for this session; it applies when thinking is on"),
+        text.contains("Saved as default: effort low for openai; it applies when thinking is on"),
         "{text}"
     );
     assert!(text.contains("| Reasoning | thinking: off |"), "{text}");
@@ -5400,7 +5424,7 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
         .insert(ProviderName::new("Stray").unwrap(), provider);
     let ((), harness) = run_with(
         cfg,
-        "default",
+        "manual",
         "allow",
         Some("Stray:alpha"),
         async |cx, harness| {
@@ -5459,7 +5483,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
     let detect_at = base_url.clone();
     let ((before, after_repeat), harness) = run_with(
         cfg,
-        "default",
+        "manual",
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -5514,18 +5538,18 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
     assert_eq!(after_repeat, 1, "announced once, not once per refresh");
 }
 
-/// `/thinking off --save` saves the state for the model's provider, beside
-/// its effort, as the TUI's does.
+/// `/thinking off` saves the state for the model's provider, beside its
+/// effort, as the TUI's does.
 #[tokio::test]
-async fn thinking_takes_save() {
+async fn thinking_saves_the_default() {
     let (config_file, harness) = run_with(
         llamacpp_config(),
-        "default",
+        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/thinking off --save").await?;
+            prompt(&cx, &sid, "/thinking off").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -5547,7 +5571,7 @@ async fn thinking_takes_save() {
 
 /// A save that has to wait for another process's save of the config file does
 /// not stall the server: the wait happens on a blocking thread, so other tasks
-/// keep running while `/mode --save` is held up.
+/// keep running while a `/mode` save is held up.
 #[tokio::test]
 async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -5579,7 +5603,7 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
             std::thread::sleep(Duration::from_millis(800));
             drop(lock);
         });
-        prompt(&cx, &sid, "/mode auto --save").await?;
+        prompt(&cx, &sid, "/mode bypass").await?;
         release.join().expect("the lock holder ends");
         Ok(())
     })
@@ -5613,7 +5637,7 @@ fn omlx_config() -> Config {
 async fn effort_is_not_offered_where_the_engine_ignores_it() {
     let (options, harness) = run_with(
         omlx_config(),
-        "default",
+        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -5682,7 +5706,7 @@ async fn effort_options_are_the_models_published_levels() {
     );
     let (options, harness) = run_with(
         cfg,
-        "default",
+        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -5753,7 +5777,7 @@ async fn effort_is_not_offered_where_lulu_cannot_back_it() {
     }
     let (options, harness) = run_with(
         cfg,
-        "default",
+        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {

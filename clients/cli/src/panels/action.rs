@@ -19,29 +19,23 @@ pub(crate) enum PanelAction {
     /// open so the user stays on the list (the active marker just moves). The
     /// CLI handles the oneshot reply through pending-reply state.
     SwapModel(agent::ModelRef),
-    /// Switch the session's reasoning effort for the selected provider, and
-    /// with `save` make it the configured default. The CLI routes this
-    /// through `slash::permissions::set_effort`, as `/effort` does.
-    SetEffort { level: String, save: bool },
-    /// Turn the session's thinking `on` or `off` for the selected provider,
-    /// and with `save` make it the configured default. The CLI routes this
-    /// through `slash::permissions::set_thinking`, as `/thinking` does.
-    SetThinking { state: String, save: bool },
-    /// Switch the session's permission mode, and with `save` make it the
-    /// configured default. The CLI routes this through
+    /// Switch the session's reasoning effort for the selected provider and
+    /// make it the configured default. The CLI routes this through
+    /// `slash::permissions::set_effort`, as `/effort` does.
+    SetEffort { level: String },
+    /// Turn the session's thinking `on` or `off` for the selected provider
+    /// and make it the configured default. The CLI routes this through
+    /// `slash::permissions::set_thinking`, as `/thinking` does.
+    SetThinking { state: String },
+    /// Switch the session's permission mode and make it the configured
+    /// default. The CLI routes this through
     /// `slash::permissions::set_permission_mode`, the one path that asks the
-    /// agent (and writes the config only when saving).
-    SetPermissionMode {
-        mode: capability_permission::Mode,
-        save: bool,
-    },
-    /// Switch the session's convention profile, and with `save` make it the
-    /// configured default. The CLI routes this through
-    /// `slash::profile::set_profile`, as `/profile` does.
-    SetProfile {
-        profile: agent::config::Profile,
-        save: bool,
-    },
+    /// agent and writes the config.
+    SetPermissionMode { mode: capability_permission::Mode },
+    /// Switch the session's convention profile and make it the configured
+    /// default. The CLI routes this through `slash::profile::set_profile`, as
+    /// `/profile` does.
+    SetProfile { profile: agent::config::Profile },
     /// Tell the agent that `app.settings.config` was mutated and persisted — it
     /// should rebuild its agent bundle so the new `api_key` / `base_url` /
     /// capability slots take effect without a restart.

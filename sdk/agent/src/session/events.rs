@@ -183,6 +183,26 @@ pub enum AgentEvent {
         name: String,
         value: String,
     },
+    /// A new configured default reached the agent (a frontend saved a
+    /// choice, or the config was edited), and `session_id`, which had not
+    /// chosen its own `name`, keeps the value it ran at, `value`: a saved
+    /// default reaches new sessions only. `provider` names the provider of a
+    /// setting kept per provider (the effort, the thinking switch). From now
+    /// on the session reads as one that chose `value`.
+    SessionSettingKept {
+        session_id: String,
+        name: String,
+        value: String,
+        provider: Option<model::ProviderName>,
+    },
+    /// `session_id`'s boundary ran (`LoadSession`, `ResetSession`, `/clear`):
+    /// its state is dropped, so its live settings are back at the configured
+    /// defaults and whatever was kept for it before (`SessionSettingKept`) is
+    /// gone. It follows every event the agent sent for the session before the
+    /// boundary, so a frontend that mirrors kept values drops them here.
+    SessionReset {
+        session_id: String,
+    },
     /// The agent applied `AgentOp::NewSession`: history and capability
     /// session state are now reset. The CLI uses this as the boundary for
     /// ignoring stale events after `/clear` cancels an in-flight turn.

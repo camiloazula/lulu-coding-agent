@@ -5,9 +5,8 @@
 //! `AgentOp::SetSessionSetting`, applied at once (the next model request
 //! reads the new profile's instruction files and skills, mid-turn included),
 //! and shows what the agent confirms (`SessionSettingChanged`); a session
-//! that chose nothing uses the configured default. A change never writes the
-//! config: saving a new default is the explicit `--save` (or `ctrl+s` in
-//! the sheet).
+//! that chose nothing uses the configured default. A change is also saved as
+//! the default, so a new session starts with it.
 
 use agent::config::Profile;
 use agent::{AgentOp, PROFILE_SETTING};

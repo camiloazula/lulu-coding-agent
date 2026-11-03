@@ -80,6 +80,20 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             name,
             value,
         } => app.session_setting_changed(&session_id, &name, &value),
+        // A new default reached the agent and the session kept what it ran
+        // at: the status bar keeps showing that, as if the session chose it.
+        // An effort or thinking kept for another provider is not shown.
+        AgentEvent::SessionSettingKept {
+            session_id,
+            name,
+            value,
+            provider,
+        } => {
+            let shown = app.settings.model.as_ref().map(|model| &model.provider);
+            if provider.is_none() || provider.as_ref() == shown {
+                app.session_setting_changed(&session_id, &name, &value);
+            }
+        }
 
         // Interactive approval request. Stash the prompt on App; the TUI
         // draws it as the question card (design spec §9.11) and the key
@@ -418,7 +432,7 @@ mod tests {
         assert_eq!(app.permission_mode(), capability_permission::Mode::Bypass);
 
         handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
-        assert_eq!(app.permission_mode(), capability_permission::Mode::Default);
+        assert_eq!(app.permission_mode(), capability_permission::Mode::Auto);
     }
 
     /// An effort change confirmed mid-turn reaches the status bar the same

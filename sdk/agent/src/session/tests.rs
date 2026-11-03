@@ -1266,3 +1266,69 @@ mod rename_effort;
 mod shell;
 mod turns;
 mod working_set;
+
+/// A saved default reaches new sessions only: a rebuild with another default
+/// profile leaves a running session that never chose one where it was, says
+/// so, and keeps the choice of one that did.
+#[tokio::test]
+async fn a_new_default_reaches_new_sessions_and_a_running_one_keeps_its_own() {
+    let mut agent = test_agent();
+    let was = config::Config::default().profile();
+    let new = *config::Profile::ALL
+        .iter()
+        .find(|profile| **profile != was)
+        .expect("another profile");
+    let chosen = *config::Profile::ALL
+        .iter()
+        .find(|profile| **profile != was && **profile != new)
+        .expect("a third profile");
+    let states = agent.bundle.session_states();
+    let _ = states.get("running");
+    states
+        .get("chose")
+        .set_live_setting(capabilities_core::PROFILE_SETTING, chosen.as_str());
+
+    let mut cfg = config::Config::default();
+    cfg.set_profile(new);
+    let opts = build_main_agent_options(
+        Some("openai:test-model".parse().unwrap()),
+        cfg,
+        Some(&agent.bundle),
+    );
+    agent
+        .rebuild_and_adopt(opts, "failed to apply config change", "")
+        .await
+        .expect("the rebuild applies");
+
+    let profile = |session: &str| agent.bundle.session_setting(session, "profile");
+    assert_eq!(
+        profile("running"),
+        Some(was.as_str()),
+        "kept what it ran at"
+    );
+    assert_eq!(profile("chose"), Some(chosen.as_str()), "its own choice");
+    assert_eq!(
+        profile("new"),
+        Some(new.as_str()),
+        "a new session: the new default"
+    );
+    let kept: Vec<_> = agent
+        .kept_settings
+        .iter()
+        .map(|event| match event {
+            AgentEvent::SessionSettingKept {
+                session_id,
+                name,
+                value,
+                provider,
+            } => (
+                session_id.as_str(),
+                name.as_str(),
+                value.as_str(),
+                provider.clone(),
+            ),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(kept, [("running", "profile", was.as_str(), None)]);
+}

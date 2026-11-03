@@ -389,10 +389,10 @@ fn answer_command_refresh(
 }
 
 /// `/profile <profile>` switches the current session at once, mid-turn
-/// included, accepts an alias, never writes the config, and refreshes the
-/// palette with that session's commands (its profile's skills).
+/// included, accepts any case, saves the default, and refreshes the palette
+/// with that session's commands (its profile's skills).
 #[tokio::test]
-async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
+async fn profile_switches_the_session_mid_turn_and_saves_the_default() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
         Arc::new(crate::app::test_config()),
@@ -417,15 +417,23 @@ async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
     assert_eq!(app.settings.slash_commands.len(), 1);
     assert_eq!(app.settings.slash_commands[0].name, "claude-skill");
     assert!(app.turn.is_streaming, "the turn keeps running");
-    assert!(app.settings.global_config.profile.is_none());
-    assert!(app.settings.config.profile.is_none());
+    assert_eq!(
+        app.settings.global_config.profile.as_deref(),
+        Some("claude")
+    );
+    assert_eq!(app.settings.config.profile.as_deref(), Some("claude"));
     assert_eq!(
         app.profile(),
-        agent::config::Profile::Agents,
-        "until confirmed"
+        agent::config::Profile::Claude,
+        "the saved default, before the agent confirms the session's"
     );
     app.session_setting_changed("s-1", "profile", "claude");
     assert_eq!(app.profile(), agent::config::Profile::Claude);
+    // The save hands the agent the new config after the switch.
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { cfg, .. }) if cfg.profile.as_deref() == Some("claude")
+    ));
 
     // An alias is sent as its canonical profile.
     let agent = answer_command_refresh(
@@ -439,7 +447,8 @@ async fn profile_switches_the_session_mid_turn_without_writing_the_config() {
         [AgentOp::SetSessionSetting { name, value, .. }] if name == "profile" && value == "agents"
     ));
 
-    // A session boundary is back at the configured default.
+    // A session boundary is back at the configured default: the last one
+    // saved.
     app.reset_session_settings();
     assert_eq!(app.profile(), agent::config::Profile::Agents);
 }
@@ -493,7 +502,7 @@ async fn profile_save_writes_the_default_and_refreshes_the_agent() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let agent = answer_command_refresh(op_rx, Vec::new());
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude --save").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
     let (before, mut op_rx) = agent.await.unwrap();
     assert!(matches!(
         before.as_slice(),
@@ -554,13 +563,14 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
         None,
         vec![],
     );
+    app.session_id = Some("s-1".to_string());
     app.begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
         .unwrap();
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions default --save").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high --save").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions manual").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/profile claude").await;
 
     assert!(app.settings.config.permission_mode().is_none());
@@ -569,14 +579,29 @@ async fn pending_model_rebuild_blocks_newer_local_config_mutations() {
         agent::config::DEFAULT_EFFORT
     );
     assert!(app.settings.config.profile.is_none());
-    assert!(op_rx.try_recv().is_err());
+    // The mode still switches the session (taking a turn out of `bypass`
+    // waits for nothing); only its save waits, and says so.
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "mode" && value == "manual"
+    ));
+    assert!(
+        op_rx.try_recv().is_err(),
+        "nothing saved, nothing else sent"
+    );
+    assert!(app
+        .conversation
+        .transcript
+        .pending_blocks
+        .iter()
+        .any(|block| matches!(block, TurnBlock::System { text } if text.ends_with("not saved while waiting for model change"))));
 }
 
 /// `/effort <level>` switches the current session at once, mid-turn
-/// included, and never writes the config; a level the selected provider does
-/// not accept is rejected before anything is sent.
+/// included, and saves the provider's default; a level the selected provider
+/// does not accept is rejected before anything is sent.
 #[tokio::test]
-async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
+async fn effort_switches_the_session_mid_turn_and_saves_the_default() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
         Arc::new(crate::app::test_config()),
@@ -595,6 +620,10 @@ async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
             if session_id == "s-1" && name == "effort" && value == "high"
     ));
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { .. })
+    ));
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort max").await;
     assert!(op_rx.try_recv().is_err(), "`max` is not an OpenAI level");
@@ -602,7 +631,8 @@ async fn thinking_switches_the_session_mid_turn_without_writing_the_config() {
         app.settings
             .global_config
             .effort(&agent::ProviderName::openai()),
-        agent::config::DEFAULT_EFFORT
+        "high",
+        "the level saved, not the refused one"
     );
 }
 
@@ -633,7 +663,7 @@ async fn an_effort_change_waits_for_a_pending_model_switch() {
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort none").await;
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     // The picker's path.
-    permissions::set_effort(&mut app, &op_tx, "high", false).await;
+    permissions::set_effort(&mut app, &op_tx, "high").await;
 
     assert!(op_rx.try_recv().is_err(), "nothing sent mid-switch");
     assert!(app.settings.session_effort.is_empty());
@@ -1359,11 +1389,11 @@ fn results_are_notices_and_failures_are_errors() {
     ));
 }
 
-/// `/permissions <mode>` switches the session only, mid-turn and with a
-/// prompt on screen alike: the agent is asked, the config is not written,
-/// and the waiting prompt stays. `--save` also writes the default.
+/// `/permissions <mode>` switches the session, mid-turn and with a prompt
+/// on screen alike, and saves the default: the agent is asked, then handed
+/// the saved config, and the waiting prompt stays.
 #[tokio::test]
-async fn permissions_change_the_session_and_only_save_writes_the_config() {
+async fn permissions_change_the_session_and_save_the_default() {
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
         Arc::new(crate::app::test_config()),
@@ -1386,12 +1416,21 @@ async fn permissions_change_the_session_and_only_save_writes_the_config() {
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
             if session_id == "s-1" && name == "mode" && value == "bypass"
     ));
-    assert!(op_rx.try_recv().is_err());
-    assert!(app.settings.config.permission_mode().is_none());
-    assert!(app.settings.global_config.permission_mode().is_none());
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { cfg, .. }) if cfg.permission_mode().as_deref() == Some("bypass")
+    ));
+    assert_eq!(
+        app.settings.config.permission_mode().as_deref(),
+        Some("bypass")
+    );
+    assert_eq!(
+        app.settings.global_config.permission_mode().as_deref(),
+        Some("bypass")
+    );
     assert!(app.turn.approval_prompt.is_some(), "the prompt still waits");
 
-    permissions::mode(&mut app, &op_tx, "auto --save").await;
+    permissions::mode(&mut app, &op_tx, "auto").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { value, .. }) if value == "auto"
@@ -1429,7 +1468,7 @@ async fn invalid_permissions_guidance_includes_cycle() {
 
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
-        [TurnBlock::Error { text }] if text.contains("default, auto, bypass, cycle")
+        [TurnBlock::Error { text }] if text.contains("manual, auto, bypass, cycle")
     ));
 }
 
@@ -1871,6 +1910,10 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
             if session_id == "s-1" && name == "thinking" && value == "off"
     ));
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { .. })
+    ));
     assert!(
         op_rx.try_recv().is_err(),
         "the effort is not asked to change"
@@ -1880,7 +1923,7 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
     assert_eq!(app.effort_level(), "low", "the level is kept");
     assert_eq!(
         system_rows(&app),
-        ["Thinking is off for this session".to_string()]
+        ["Saved as default: thinking off for openai".to_string()]
     );
 
     // `/effort <level>` while thinking is off is accepted, and shown again
@@ -1890,16 +1933,24 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "effort" && value == "high"
     ));
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { .. })
+    ));
     app.session_setting_changed("s-1", "effort", "high");
     assert_eq!(app.reasoning_words(), "thinking: off");
     assert_eq!(
         system_rows(&app).last().map(String::as_str),
-        Some("Effort is high for this session; it applies when thinking is on")
+        Some("Saved as default: effort high for openai; it applies when thinking is on")
     );
     handle_slash(&mut app, &op_tx, &pending_tx, "/thinking on").await;
     assert!(matches!(
         op_rx.try_recv(),
         Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "thinking" && value == "on"
+    ));
+    assert!(matches!(
+        op_rx.try_recv(),
+        Ok(AgentOp::RefreshConfig { .. })
     ));
     app.session_setting_changed("s-1", "thinking", "on");
     assert_eq!(app.reasoning_words(), "thinking: on · effort: high");
@@ -1912,15 +1963,15 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         .is_some_and(|row| row.contains("Unknown thinking 'maybe'")));
 }
 
-/// `/thinking off --save` also saves the state for the provider, beside its
-/// effort, without touching the saved effort.
+/// `/thinking off` saves the state for the provider, beside its effort,
+/// without touching the saved effort.
 #[tokio::test]
-async fn thinking_takes_save_and_leaves_the_saved_effort() {
+async fn thinking_saves_and_leaves_the_saved_effort() {
     let mut app = thinking_app(Some(agent::model::Engine::LlamaCpp));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high --save").await;
-    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking off --save").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/thinking off").await;
     let provider = agent::ProviderName::openai();
     assert_eq!(app.settings.config.thinking(&provider), "off");
     assert_eq!(app.settings.config.effort(&provider), "high");
@@ -1943,7 +1994,7 @@ async fn thinking_reports_that_an_engine_has_no_switch() {
     let mut app = thinking_app(None);
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    for command in ["/thinking off", "/thinking on", "/thinking off --save"] {
+    for command in ["/thinking off", "/thinking on", "/thinking off"] {
         handle_slash(&mut app, &op_tx, &pending_tx, command).await;
     }
     assert!(op_rx.try_recv().is_err(), "nothing is sent");

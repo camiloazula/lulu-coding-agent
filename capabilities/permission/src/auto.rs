@@ -11,7 +11,7 @@
 //!
 //! The failure direction is fixed: every way this can go wrong — no model on the
 //! context, a request error, a garbage verdict, a timeout — resolves to
-//! [`Verdict::Ask`], falling back to the interactive prompt `Default` mode would
+//! [`Verdict::Ask`], falling back to the interactive prompt `Manual` mode would
 //! have shown. Auto mode can therefore never allow MORE than the user would
 //! have; it can only convert some prompts into automatic allows when the
 //! classifier positively says so.

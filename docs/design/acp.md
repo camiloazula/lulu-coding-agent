@@ -351,10 +351,10 @@ under the canonical names with the old ones as aliases, as the TUI does:
 
 | Command | What ACP does |
 |---|---|
-| `/mode [mode\|cycle] [--save]` (`/permissions`) | Shows the thread's mode, or sets it for the session (`Permission mode is auto for this session`); `--save` also saves the default (`Saved as default: permission mode auto`) and hands the agent the new config |
-| `/thinking [on\|off] [--save]` | Whether the thread thinks, for the model's provider, by its configured name (`Saved as default: thinking off for Groq`); the effort level is kept while it is off. Only where the engine has an independent switch: elsewhere it says so (`present::THINKING_UNSUPPORTED`). |
-| `/effort [level] [--save]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved, or whose engine ignores an effort hint (`agent::effort_ignored`: oMLX, `mlx_lm`), has none (the `effort` config option is then not offered, and the command says `present::EFFORT_IGNORED`) |
-| `/profile [name] [--save]` | The same for the convention profile |
+| `/mode [mode\|cycle]` (`/permissions`) | Shows the thread's mode, or sets it for the thread and saves it as the default (`Saved as default: permission mode auto`), handing the agent the new config: a thread opened after starts in it, and an open thread that never chose keeps what it runs at (below) |
+| `/thinking [on\|off]` | Whether the thread thinks, for the model's provider, by its configured name (`Saved as default: thinking off for Groq`); the effort level is kept while it is off. Only where the engine has an independent switch: elsewhere it says so (`present::THINKING_UNSUPPORTED`). |
+| `/effort [level]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved, or whose engine ignores an effort hint (`agent::effort_ignored`: oMLX, `mlx_lm`), has none (the `effort` config option is then not offered, and the command says `present::EFFORT_IGNORED`) |
+| `/profile [name]` | The same for the convention profile |
 | `/archive` | Puts the thread's saved conversation away and continues the thread in a new one, the editor's session id unchanged (`Archived <title>. This thread continues in a new session: ``<id>``.`); the archived conversation is kept, so the next prompt does not write over it. Its words are the TUI's (`agent::sessions::archive_current`): `Nothing is saved yet to archive; send a message first, then archive the session.` before the first turn is saved ([sessions.md](sessions.md)) |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions, archived ones left out, the pinned ones first in the order they were pinned (a `State` column marks them `pinned`; it appears when one is pinned), and `session/list` does too, pinned sessions first (an editor reopening the thread of a conversation archived under that id, `session/load`, restores it and is told); `--archived` (or `list --archived`) lists the archived ones alone, marked `archived`; editors show the pins but have no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette); `load <id>` (or the id alone) loads one (``Session loaded: `<id>`. A saved session shows your messages and its answers, not the steps behind them.``, then `Restored <title>` for an archived one); `delete <id>` asks first (below) |
 | `/title <words>` | Names the thread's saved conversation (`Session titled: <name>`, the TUI's words from `agent::title::set`); `✗ Usage: /title <words>, or /title --clear for the first message` with none (`--clear` takes the name back), `✗ Nothing is saved yet to title; send a message first, then name the session.` before the first turn is saved. `/resume` lists the name |
@@ -380,7 +380,7 @@ to the default. The TUI and the app use that rule today
 ([tui.md](tui.md) §9.12).
 
 The words a setting's notice says come from `agent::present` (`Setting`,
-`for_this_session`, `saved_as_default`), and so does the error for a value
+`saved_as_default`), and so does the error for a value
 `/mode`, `/effort`, `/thinking` or `/profile` does not know (`present::unknown_setting`,
 the TUI's). Every destructive action asks:
 `/resume delete <id>` sends `session/request_permission` titled `Delete
@@ -396,13 +396,25 @@ user's `~/.lulu/config.yaml` (the path `lulu acp` hands the server: the folder
 sandbox) and
 waits out a model switch in flight.
 
+Every change of a mode, effort, thinking or profile is saved as the default,
+from a command, the mode selector (`session/set_mode`) or a config option
+(`session/set_config_option`) alike: the thread switches at once, then the
+save hands the agent the new config, so a thread opened after starts with it.
+An open thread that never chose that setting keeps what it runs at: the agent
+records the old value in each such session and says so
+(`SessionSettingKept`, with the provider for an effort or a thinking switch),
+and the event router mirrors it apart from the thread's own choices
+(`session_settings.rs`). A boundary (`/session load`, `/clear`, a reset)
+drops it: the agent's `SessionReset` for the conversation follows every event
+it sent before the boundary, so a kept value routed late never outlives it.
+
 Thinking and effort in an editor: the `effort` config option lists the levels lulu can back for the
 model (`agent::effort_levels_for`: its list's where it published some, else the
 ones the person declared under the provider) (its description says it is used while thinking is on, where
 there is a `thinking` option), and a `thinking` option (id `thinking`, values
 `on` and `off`) is listed **before** it, only where the engine has an
 independent switch recorded (`ModelFacts::has_thinking_switch`). No `effort` option is listed where lulu can back none: the engine ignores an effort hint, the model's list says it takes none, or lulu cannot tell which levels it takes (`/effort` and a stale request then say which, `present::EFFORT_IGNORED`, `present::EFFORT_UNKNOWN`). Both apply
-mid-turn, to that session only, like `mode` and `profile` (no prompt lock);
+mid-turn, and are saved as the default, like `mode` and `profile` (no prompt lock);
 the options are static, so effort stays listed while thinking is off and its
 stored level applies again when thinking is on (`/effort <level>` while off
 says `; it applies when thinking is on`, `present::applies_when_thinking_is_on`).

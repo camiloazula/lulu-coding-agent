@@ -176,12 +176,15 @@ pub(crate) fn process_home() -> &'static Path {
     })
 }
 
-/// A Lulu home whose config sends the `openai` provider to `base_url`. It
-/// still holds an `api_key:` line, which lulu ignores and says so once.
+/// A Lulu home whose config sends the `openai` provider to `base_url`, in
+/// the `manual` permission mode, which asks before a write (a config that
+/// names no mode is in `auto`). It still holds an `api_key:` line, which lulu
+/// ignores and says so once.
 fn home_for(home: &Path, base_url: &str) {
     let config = format!(
         "model: {{provider: openai, id: fake}}\n\
-         providers: {{openai: {{base_url: {base_url}, api_key: sk-ignored, models: {{}}}}}}\n"
+         providers: {{openai: {{base_url: {base_url}, api_key: sk-ignored, models: {{}}}}}}\n\
+         capabilities: {{permission: {{enabled: true, configurations: {{mode: manual}}}}}}\n"
     );
     std::fs::write(home.join("config.yaml"), config).unwrap();
 }
@@ -289,7 +292,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
         // A setting chosen in the same breath as the message must land on the
         // session the message runs in (one reservation, shared).
         ws.update(cx, |ws, cx| {
-            ws.set_profile(agent::config::Profile::Claude, false, cx);
+            ws.set_profile(agent::config::Profile::Claude, cx);
         });
         window.input("say hello", cx);
         window.render_frame(cx);
@@ -405,6 +408,14 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     super::review::then_see_a_command_print_before_it_ends(&mut cx, handle.into(), &ws);
 
     super::files::then_pick_a_file_and_send(&mut cx, handle.into(), &ws, &workspace, &requests);
+
+    // The review flows chose `bypass`, which is saved as the default a new
+    // agent starts at. The default goes back to `manual` (as if set in
+    // Settings), so the second workspace's agent asks before its write, while
+    // this session keeps the `bypass` it chose.
+    kept_saver.change(|cfg| {
+        capability_permission::PermissionConfigExt::set_permission_mode(cfg, "manual");
+    });
 
     super::sessions::then_two_workspaces(
         &mut cx,

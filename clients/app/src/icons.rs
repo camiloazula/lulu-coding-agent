@@ -73,7 +73,7 @@ impl Glyph {
         Self::Queued,
         Self::Folded,
         Self::Unfolded,
-        Self::Mode(Mode::Default),
+        Self::Mode(Mode::Manual),
         Self::Mode(Mode::Auto),
         Self::Mode(Mode::Bypass),
     ];
@@ -104,7 +104,7 @@ impl Glyph {
             Self::Queued => IconName::CornerDownRight,
             Self::Folded => IconName::ChevronRight,
             Self::Unfolded => IconName::ChevronDown,
-            Self::Mode(Mode::Default) => IconName::ShieldCheck,
+            Self::Mode(Mode::Manual) => IconName::ShieldCheck,
             Self::Mode(Mode::Auto) => IconName::Zap,
             Self::Mode(Mode::Bypass) => IconName::ShieldOff,
         }
@@ -125,7 +125,7 @@ impl Glyph {
             | Self::Unfolded => Role::Hint,
             Self::Notice => Role::Muted,
             Self::Running => Role::Accent,
-            Self::Mode(Mode::Default) => Role::ModeDefault,
+            Self::Mode(Mode::Manual) => Role::ModeManual,
             Self::Mode(Mode::Auto) => Role::ModeAuto,
             Self::Mode(Mode::Bypass) => Role::ModeBypass,
         }
@@ -488,9 +488,9 @@ mod tests {
             (Glyph::Folded, IconName::ChevronRight, Role::Hint),
             (Glyph::Unfolded, IconName::ChevronDown, Role::Hint),
             (
-                Glyph::Mode(Mode::Default),
+                Glyph::Mode(Mode::Manual),
                 IconName::ShieldCheck,
-                Role::ModeDefault,
+                Role::ModeManual,
             ),
             (Glyph::Mode(Mode::Auto), IconName::Zap, Role::ModeAuto),
             (

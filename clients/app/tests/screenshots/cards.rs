@@ -1351,7 +1351,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
                 "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
                     .to_string(),
             ];
-            ws.set_mode(capability_permission::Mode::Bypass, false, cx);
+            ws.set_mode(capability_permission::Mode::Bypass, cx);
             ws.begin_turn("/retry", cx);
         });
     });

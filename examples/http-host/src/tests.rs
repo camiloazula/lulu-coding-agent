@@ -94,6 +94,7 @@ async fn start_host_with(
     // a temporary directory for storage.
     let storage = tempfile::tempdir().expect("a storage directory");
     let bundle = Agent::builder()
+        .config(host_config())
         .model_impl(Arc::new(ScriptedModel {
             turns: Mutex::new(turns.into()),
         }))

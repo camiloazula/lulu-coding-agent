@@ -65,10 +65,10 @@ fn a_project_cannot_name_an_mcp_command_or_endpoint() {
 fn a_project_cannot_start_a_session_in_a_looser_permission_mode() {
     let project = "capabilities:\n  permission:\n    configurations:\n      mode: bypass\n";
     let cfg = merged(
-        "capabilities:\n  permission:\n    configurations:\n      mode: default\n",
+        "capabilities:\n  permission:\n    configurations:\n      mode: manual\n",
         project,
     );
-    assert_eq!(setting(&cfg, "permission", "mode"), "default");
+    assert_eq!(setting(&cfg, "permission", "mode"), "manual");
     let cfg = merged("profile: agents\n", project);
     assert_eq!(setting(&cfg, "permission", "mode"), "<unset>");
 }

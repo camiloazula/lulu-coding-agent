@@ -6,7 +6,7 @@ use crate::theme::{theme, Token};
 /// Each glyph, its symbol and its one meaning, as design spec §5 lists them.
 #[test]
 fn each_glyph_has_its_symbol_and_one_meaning() {
-    use Token::{Accent, Err, Hint, ModeAuto, ModeBypass, ModeDefault, Muted, Ok, Warn};
+    use Token::{Accent, Err, Hint, ModeAuto, ModeBypass, ModeManual, Muted, Ok, Warn};
     let table = [
         (Glyph::Prompt, "❯", "the input prompt", Accent),
         (Glyph::YourMessage, "▌", "your message", Accent),
@@ -32,10 +32,10 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
         (Glyph::Queued, "↳", "a queued message", Hint),
         (Glyph::Meter, "▰", "a context meter cell", Accent),
         (
-            Glyph::ModeDefault,
+            Glyph::ModeManual,
             "●",
             "permission mode default",
-            ModeDefault,
+            ModeManual,
         ),
         (Glyph::ModeAuto, "◆", "permission mode auto", ModeAuto),
         (Glyph::ModeBypass, "▲", "permission mode bypass", ModeBypass),
@@ -62,7 +62,7 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
 /// mode, and `▲` asks for attention, whether a turn stopped before
 /// finishing or the mode runs no checks. No other symbol is shared.
 const SHARED: [(Glyph, Glyph); 2] = [
-    (Glyph::Chosen, Glyph::ModeDefault),
+    (Glyph::Chosen, Glyph::ModeManual),
     (Glyph::Incomplete, Glyph::ModeBypass),
 ];
 
@@ -107,7 +107,7 @@ fn each_mode_has_its_glyph_and_token() {
 
     use crate::theme::{with_theme, Depth, Mode as Background, Theme};
     let table = [
-        (Mode::Default, Glyph::ModeDefault, "●", Token::ModeDefault),
+        (Mode::Manual, Glyph::ModeManual, "●", Token::ModeManual),
         (Mode::Auto, Glyph::ModeAuto, "◆", Token::ModeAuto),
         (Mode::Bypass, Glyph::ModeBypass, "▲", Token::ModeBypass),
     ];

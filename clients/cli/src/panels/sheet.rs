@@ -47,8 +47,6 @@ fn share_of(screen: u16) -> u16 {
 /// Where a sheet's changes go, stated on its title row (§8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
-    /// The current session only; `ctrl+s` saves as default where offered.
-    Session,
     /// The user-global config file.
     Saved,
     /// The user-global config file, with the secrets it points at kept in the
@@ -68,7 +66,6 @@ impl Scope {
     /// (`~/.lulu` by default, else wherever it was put).
     pub(crate) fn words(&self, home: &str) -> String {
         match self {
-            Scope::Session => "applies to this session".to_string(),
             Scope::Saved => agent::present::saved_scope(home, false),
             Scope::SavedWithKeys => agent::present::saved_scope(home, true),
             Scope::Sessions => format!("saved in {home}/sessions"),
@@ -396,8 +393,6 @@ pub(crate) enum SheetEvent {
     Close,
     /// Enter on a choice.
     Choose(String),
-    /// `ctrl+s` on a choice: use it, and save it as the default.
-    SaveDefault(String),
     /// Enter on a toggle.
     Toggle(String),
     /// Enter on a link.
@@ -484,8 +479,6 @@ pub(crate) struct Sheet {
     /// Offers `ctrl+e` ([`SheetEvent::Details`]) whatever row is focused;
     /// without it, only on a row [editing its details](Row::editing_details).
     details: bool,
-    /// Offers `ctrl+s` on choices (a session-scoped sheet).
-    saves_default: bool,
     /// Value rows show their value and never edit it.
     read_only: bool,
     /// A write the owner started is running: no row answers `enter` (and no
@@ -537,7 +530,6 @@ impl std::fmt::Debug for Sheet {
             .field("note", &self.note)
             .field("empty", &self.empty)
             .field("details", &self.details)
-            .field("saves_default", &self.saves_default)
             .field("read_only", &self.read_only)
             .field("busy", &self.busy)
             .field("deletes", &self.deletes)
@@ -563,7 +555,6 @@ const RUN: Binding = Binding::new(&[Key::ENTER], Action::Run);
 const LOAD: Binding = Binding::new(&[Key::ENTER], Action::Load);
 const ASK: Binding = Binding::new(&[Key::ENTER], Action::Delete);
 const DELETE: Binding = Binding::new(const { &[Key::ctrl('d')] }, Action::Delete);
-const SAVE_DEFAULT: Binding = Binding::new(const { &[Key::ctrl('s')] }, Action::SaveDefault);
 const CLOSE: Binding = Binding::new(&[Key::ESC], Action::Close);
 const BACK: Binding = Binding::new(&[Key::ESC], Action::Back);
 const SAVE_FIELD: Binding = Binding::new(&[Key::ENTER], Action::SaveField);
@@ -585,7 +576,6 @@ pub(crate) const KEYS: &[Binding] = &[
     RUN,
     LOAD,
     COMPLETE,
-    SAVE_DEFAULT,
     DETAILS,
     DELETE,
     ASK,
@@ -636,7 +626,6 @@ impl Sheet {
             note: String::new(),
             empty: ("nothing to show".to_string(), false),
             details: false,
-            saves_default: false,
             read_only: false,
             busy: false,
             deletes: false,
@@ -768,12 +757,6 @@ impl Sheet {
     #[cfg(test)]
     pub(crate) fn title(&self) -> &str {
         &self.title
-    }
-
-    /// Offer `ctrl+s save as default` on choices.
-    pub(crate) fn saving_default(mut self) -> Self {
-        self.saves_default = true;
-        self
     }
 
     /// Value rows are facts: `enter` edits none of them.
@@ -1004,9 +987,8 @@ impl Sheet {
         u16::try_from(2 + others + list).unwrap_or(u16::MAX)
     }
 
-    /// What the sheet answers to now: the focused row's key, `ctrl+s` where
-    /// a choice can be saved, and the filter's letters; the field editor's
-    /// keys while a value is edited; `enter` / `esc` while it asks.
+    /// What the sheet answers to now: the focused row's key and the
+    /// filter's letters; the field editor's keys while a value is edited; `enter` / `esc` while it asks.
     pub(crate) fn keymap(&self) -> Keymap {
         match &self.step {
             Step::Editing { row, revealed, .. } if self.is_secret(row) => {
@@ -1045,9 +1027,6 @@ impl Sheet {
                         && row.kind != (RowKind::Action { destructive: true })
                     {
                         bindings.push(DELETE);
-                    }
-                    if self.saves_default && matches!(row.kind, RowKind::Choice { .. }) {
-                        bindings.push(SAVE_DEFAULT);
                     }
                 }
                 if self.details || self.focused().is_some_and(|row| row.edits_details) {
@@ -1143,7 +1122,6 @@ impl Sheet {
                 };
             }
             (Action::Choose, Some(row)) => return SheetEvent::Choose(row),
-            (Action::SaveDefault, Some(row)) => return SheetEvent::SaveDefault(row),
             (Action::Toggle, Some(row)) => return SheetEvent::Toggle(row),
             (Action::Open, Some(row)) => return SheetEvent::Open(row),
             (Action::Run | Action::Load, Some(row)) => return SheetEvent::Run(row),

@@ -41,7 +41,7 @@ fn chosen(sheet: &Sheet) -> Vec<String> {
 }
 
 #[test]
-fn the_permissions_sheet_uses_or_saves_the_focused_mode() {
+fn the_permissions_sheet_uses_the_focused_mode() {
     let mut cfg = Arc::new(Config::default());
     let mut sheet = PermissionsSheet::new(Mode::Auto);
     assert_eq!(chosen(sheet.sheet()), ["auto"]);
@@ -51,17 +51,20 @@ fn the_permissions_sheet_uses_or_saves_the_focused_mode() {
     );
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
-        PanelAction::SetPermissionMode {
-            mode: Mode::Auto,
-            save: false
-        }
+        PanelAction::SetPermissionMode { mode: Mode::Auto }
     ));
     assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[key(KeyCode::Down), ctrl_s()]),
-        PanelAction::SetPermissionMode {
-            mode: Mode::Bypass,
-            save: true
-        }
+        drive(
+            &mut sheet,
+            &mut cfg,
+            &[key(KeyCode::Down), key(KeyCode::Enter)]
+        ),
+        PanelAction::SetPermissionMode { mode: Mode::Bypass }
+    ));
+    // `ctrl+s` is no key of the sheet: `enter` already saves.
+    assert!(matches!(
+        drive(&mut sheet, &mut cfg, &[ctrl_s()]),
+        PanelAction::None
     ));
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Esc)]),
@@ -74,7 +77,7 @@ fn the_permissions_sheet_uses_or_saves_the_focused_mode() {
 #[test]
 fn a_bare_letter_filters_the_permissions_sheet() {
     let mut cfg = Arc::new(Config::default());
-    let mut sheet = PermissionsSheet::new(Mode::Default);
+    let mut sheet = PermissionsSheet::new(Mode::Manual);
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &letters("s")),
         PanelAction::None
@@ -84,10 +87,7 @@ fn a_bare_letter_filters_the_permissions_sheet() {
     keys.push(key(KeyCode::Enter));
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &keys),
-        PanelAction::SetPermissionMode {
-            mode: Mode::Bypass,
-            save: false
-        }
+        PanelAction::SetPermissionMode { mode: Mode::Bypass }
     ));
 }
 
@@ -119,21 +119,21 @@ fn the_effort_sheet_shows_each_providers_own_levels() {
 }
 
 #[test]
-fn the_effort_sheet_uses_or_saves_the_focused_level() {
+fn the_effort_sheet_uses_the_focused_level() {
     let mut cfg = Arc::new(Config::default());
     let mut sheet = EffortSheet::new(&["none", "low", "high"], "low");
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Down), key(KeyCode::Enter)]),
-        PanelAction::SetEffort { level, save: false } if level == "high"
+        PanelAction::SetEffort { level } if level == "high"
     ));
     assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[key(KeyCode::Up), key(KeyCode::Up), ctrl_s()]),
-        PanelAction::SetEffort { level, save: true } if level == "none"
+        drive(&mut sheet, &mut cfg, &[key(KeyCode::Up), key(KeyCode::Up), key(KeyCode::Enter)]),
+        PanelAction::SetEffort { level } if level == "none"
     ));
 }
 
 #[test]
-fn the_profile_sheet_uses_or_saves_the_focused_profile() {
+fn the_profile_sheet_uses_the_focused_profile() {
     let mut cfg = Arc::new(Config::default());
     let mut sheet = ProfileSheet::new(Profile::Agents);
     let claude = sheet
@@ -145,10 +145,13 @@ fn the_profile_sheet_uses_or_saves_the_focused_profile() {
         .unwrap();
     assert!(claude.detail.contains("CLAUDE.md"), "{claude:?}");
     assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[key(KeyCode::Down), ctrl_s()]),
+        drive(
+            &mut sheet,
+            &mut cfg,
+            &[key(KeyCode::Down), key(KeyCode::Enter)]
+        ),
         PanelAction::SetProfile {
-            profile: Profile::Claude,
-            save: true
+            profile: Profile::Claude
         }
     ));
     let mut keys = letters("agen");
@@ -156,15 +159,13 @@ fn the_profile_sheet_uses_or_saves_the_focused_profile() {
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &keys),
         PanelAction::SetProfile {
-            profile: Profile::Agents,
-            save: false
+            profile: Profile::Agents
         }
     ));
 }
 
 /// The logs are saved at once: enter turns logging on or off, enter picks
-/// the level, and the rows follow the new config (no `ctrl+s`: nothing
-/// here is session-only).
+/// the level, and the rows follow the new config.
 #[test]
 fn the_logs_sheet_saves_the_switch_and_the_level() {
     let mut cfg = Arc::new(Config::default());
@@ -193,13 +194,6 @@ fn the_logs_sheet_saves_the_switch_and_the_level() {
         drive(&mut sheet, &mut cfg, &[ctrl_s()]),
         PanelAction::None
     ));
-    assert_eq!(
-        sheet
-            .sheet()
-            .keymap()
-            .binding(crate::keymap::Action::SaveDefault),
-        None
-    );
 }
 
 /// Move the focus to the row `id` with the arrow keys.
@@ -216,8 +210,8 @@ fn focus(sheet: &mut EffortSheet, cfg: &mut Arc<Config>, id: &str) {
 }
 
 /// The effort sheet has a Thinking group above its Effort group where the
-/// engine has an independent switch: `on` and `off`, one chosen, `enter` and
-/// `ctrl+s` using or saving the focused one apart from the effort level.
+/// engine has an independent switch: `on` and `off`, one chosen, `enter`
+/// using the focused one apart from the effort level.
 #[test]
 fn the_effort_sheet_has_a_thinking_group_that_is_not_an_effort_level() {
     let mut cfg = Arc::new(Config::default());
@@ -238,21 +232,17 @@ fn the_effort_sheet_has_a_thinking_group_that_is_not_an_effort_level() {
         ]
     );
     assert_eq!(chosen(sheet.sheet()), ["thinking:on", "high"]);
-    // `enter` on `off` turns thinking off, `ctrl+s` saves it.
+    // `enter` on `off` turns thinking off.
     focus(&mut sheet, &mut cfg, "thinking:off");
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
-        PanelAction::SetThinking { state, save: false } if state == "off"
-    ));
-    assert!(matches!(
-        drive(&mut sheet, &mut cfg, &[ctrl_s()]),
-        PanelAction::SetThinking { state, save: true } if state == "off"
+        PanelAction::SetThinking { state } if state == "off"
     ));
     // An effort level still answers as one.
     focus(&mut sheet, &mut cfg, "low");
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]),
-        PanelAction::SetEffort { level, save: false } if level == "low"
+        PanelAction::SetEffort { level } if level == "low"
     ));
     let off = EffortSheet::new(&["low"], "low").with_thinking(Some("off"));
     assert_eq!(chosen(off.sheet()), ["thinking:off", "low"]);

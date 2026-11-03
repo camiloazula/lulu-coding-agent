@@ -423,18 +423,10 @@ fn a_compaction_reads_as_its_notice() {
 /// A setting's notices read as the TUI's (§9.9).
 #[test]
 fn a_settings_notices_say_where_the_change_goes() {
-    use super::{for_this_session, saved_as_default, Setting};
+    use super::{for_this_session_only, saved_as_default, Setting};
     assert_eq!(
-        for_this_session(Setting::Mode, "bypass"),
-        "Permission mode is bypass for this session"
-    );
-    assert_eq!(
-        for_this_session(Setting::Effort, "high"),
-        "Effort is high for this session"
-    );
-    assert_eq!(
-        for_this_session(Setting::Profile, "claude"),
-        "Profile is claude for this session"
+        for_this_session_only(Setting::Mode, "bypass", "model change"),
+        "Permission mode is bypass for this session; not saved while waiting for model change"
     );
     assert_eq!(
         saved_as_default(Setting::Effort, "high", Some("openai")),
@@ -594,14 +586,19 @@ fn a_learned_memory_limit_reads_as_the_input_limit() {
 /// `/mode`, `/effort` and `/profile` answer a value they do not know in one
 /// sentence, the same in both clients.
 #[test]
-fn an_unknown_setting_names_its_choices_and_how_to_save() {
+fn an_unknown_setting_names_its_choices() {
     assert_eq!(
-        super::unknown_setting(super::Setting::Effort, "max", Some("openai"), &["low", "medium", "high"]),
-        "Unknown effort 'max' for openai. Use one of: low, medium, high (add --save to make it the default)"
+        super::unknown_setting(
+            super::Setting::Effort,
+            "max",
+            Some("openai"),
+            &["low", "medium", "high"]
+        ),
+        "Unknown effort 'max' for openai. Use one of: low, medium, high"
     );
     assert_eq!(
         super::unknown_setting(super::Setting::Profile, "x", None, &["agents", "claude"]),
-        "Unknown profile 'x'. Use one of: agents, claude (add --save to make it the default)"
+        "Unknown profile 'x'. Use one of: agents, claude"
     );
 }
 

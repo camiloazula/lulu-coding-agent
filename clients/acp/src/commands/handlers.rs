@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use agent::commands::plan;
-use agent::commands::{split_save_flag, Builtin, SAVE_FLAG};
+use agent::commands::Builtin;
 use agent::present::{self, Setting};
-use capability_permission::PermissionConfigExt;
 
 use super::super::{
     format_command_help, format_profiles_markdown, markdown_table, merge_command_lists, oneshot,
@@ -235,18 +234,16 @@ impl AcpState {
         }
     }
 
-    /// `/profile [profile] [--save]` for the thread whose conversation is
+    /// `/profile [profile]` for the thread whose conversation is
     /// `conversation`: list the profiles with its current one, or switch it
-    /// for this session (the next model request reads the new profile's
-    /// instruction files and skills, mid-turn included); `--save` also
-    /// makes it the configured default, as the TUI's does. Returns the text
-    /// and whether the profile changed.
+    /// (the next model request reads the new profile's instruction files and
+    /// skills, mid-turn included) and save it as the configured default, as
+    /// the TUI's does. Returns the text and whether the profile changed.
     pub(crate) async fn profile_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let current = self.session_profile(conversation);
-        let (words, save) = split_save_flag(arg);
+        let words: Vec<&str> = arg.split_whitespace().collect();
         let profile = match words.as_slice() {
-            [] if !save => return (format_profiles_markdown(current), false),
-            [] => Some(current),
+            [] => return (format_profiles_markdown(current), false),
             [word] => agent::config::Profile::parse(word),
             _ => None,
         };
@@ -274,13 +271,7 @@ impl AcpState {
                 false,
             );
         }
-        let notice = if save {
-            self.save_default(conversation, |cfg| cfg.set_profile(profile))
-                .await;
-            present::saved_as_default(Setting::Profile, profile.as_str(), None)
-        } else {
-            present::for_this_session(Setting::Profile, profile.as_str())
-        };
+        let notice = present::saved_as_default(Setting::Profile, profile.as_str(), None);
         // What the profile reads, as the TUI's notice says it.
         (
             format!("{notice}; {}", present::profile_reads(profile)),
@@ -451,18 +442,18 @@ impl AcpState {
         }
     }
 
-    /// `/mode [mode|cycle] [--save]` (alias `/permissions`) for the thread
-    /// whose conversation is `conversation`: show its mode, or switch it for
-    /// this session; `--save` also makes it the configured default, as the
-    /// TUI's does. Returns the text and whether the mode changed.
+    /// `/mode [mode|cycle]` (alias `/permissions`) for the thread whose
+    /// conversation is `conversation`: show its mode, or switch it and save it
+    /// as the configured default, as the TUI's does. Returns the text and
+    /// whether the mode changed.
     pub(crate) async fn mode_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let current = self.session_mode(conversation);
-        let (words, save) = split_save_flag(arg);
+        let words: Vec<&str> = arg.split_whitespace().collect();
         let mode = match words.as_slice() {
-            [] if !save => {
+            [] => {
                 return (
                     format!(
-                        "{}\n\nUse `/mode default|auto|bypass|cycle [{SAVE_FLAG}]` or the ACP mode selector to change it.",
+                        "{}\n\nUse `/mode manual|auto|bypass|cycle` or the ACP mode selector to change it.",
                         markdown_table(
                             &["Field", "Value"],
                             &[vec!["mode".to_string(), current.as_str().to_string()]]
@@ -471,7 +462,6 @@ impl AcpState {
                     false,
                 );
             }
-            [] => Some(current),
             [word] => requested_permission_mode(word, current),
             _ => None,
         };
@@ -491,14 +481,10 @@ impl AcpState {
                 false,
             );
         }
-        let text = if save {
-            self.save_default(conversation, |cfg| cfg.set_permission_mode(mode.as_str()))
-                .await;
-            present::saved_as_default(Setting::Mode, mode.as_str(), None)
-        } else {
-            present::for_this_session(Setting::Mode, mode.as_str())
-        };
-        (text, true)
+        (
+            present::saved_as_default(Setting::Mode, mode.as_str(), None),
+            true,
+        )
     }
 
     /// `/resume` (aliases `/session`, `/sessions`): `list` (or nothing),
@@ -808,13 +794,12 @@ impl AcpState {
         )
     }
 
-    /// `/thinking [on|off] [--save]` for the thread whose conversation is
-    /// `conversation`: show whether it thinks, or turn thinking on or off for
-    /// this session (the next model request carries it, mid-turn included;
-    /// the effort level is kept and applies when thinking is on); `--save`
-    /// also makes it the provider's configured default. Where the engine has
-    /// no independent thinking switch it says so. Returns the text and
-    /// whether the state changed.
+    /// `/thinking [on|off]` for the thread whose conversation is
+    /// `conversation`: show whether it thinks, or turn thinking on or off (the
+    /// next model request carries it, mid-turn included; the effort level is
+    /// kept and applies when thinking is on) and save it as the provider's
+    /// configured default. Where the engine has no independent thinking
+    /// switch it says so. Returns the text and whether the state changed.
     pub(crate) async fn thinking_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let Some(model) = self.current_model() else {
             return (
@@ -825,15 +810,15 @@ impl AcpState {
             );
         };
         let provider = model.provider;
-        let (words, save) = split_save_flag(arg);
+        let words: Vec<&str> = arg.split_whitespace().collect();
         let current = self.session_thinking(conversation, &provider);
         let requested = match words.as_slice() {
-            [] if !save => {
+            [] => {
                 let Some(current) = current else {
                     return (command_failure(present::THINKING_UNSUPPORTED), false);
                 };
                 let text = format!(
-                    "{}\n\nUse `/thinking on|off [{SAVE_FLAG}]` or the ACP thinking selector to change it; the effort level is kept while thinking is off.",
+                    "{}\n\nUse `/thinking on|off` or the ACP thinking selector to change it; the effort level is kept while thinking is off.",
                     markdown_table(
                         &["Field", "Value"],
                         &[
@@ -844,21 +829,14 @@ impl AcpState {
                 );
                 return (text, false);
             }
-            [] => current.unwrap_or_else(|| "on".to_string()),
             [word] => (*word).to_string(),
             _ => words.join(" "),
         };
         match self.apply_thinking(conversation, &requested).await {
-            Ok((provider, state)) => {
-                let text = if save {
-                    self.save_default(conversation, |cfg| cfg.set_thinking(&provider, &state))
-                        .await;
-                    present::saved_as_default(Setting::Thinking, &state, Some(provider.as_str()))
-                } else {
-                    present::for_this_session(Setting::Thinking, &state)
-                };
-                (text, true)
-            }
+            Ok((provider, state)) => (
+                present::saved_as_default(Setting::Thinking, &state, Some(provider.as_str())),
+                true,
+            ),
             Err(ThinkingRefusal::NoModel) => (
                 command_failure(
                     "Assign a model first with /model before turning thinking on or off.",
@@ -884,12 +862,11 @@ impl AcpState {
         }
     }
 
-    /// `/effort [level] [--save]` for the thread whose
-    /// conversation is `conversation`: show its reasoning effort for the
-    /// active provider, or switch it for this session (the next model
-    /// request carries it, mid-turn included); `--save` also makes it the
-    /// provider's configured default, as the TUI's does. Returns the text
-    /// and whether the effort changed.
+    /// `/effort [level]` for the thread whose conversation is
+    /// `conversation`: show its reasoning effort for the active provider, or
+    /// switch it (the next model request carries it, mid-turn included) and
+    /// save it as the provider's configured default, as the TUI's does.
+    /// Returns the text and whether the effort changed.
     pub(crate) async fn effort_command(&self, conversation: &str, arg: &str) -> (String, bool) {
         let Some(model) = self.current_model() else {
             return (
@@ -903,12 +880,12 @@ impl AcpState {
             return (command_failure(reason.notice()), false);
         }
         let levels = agent::effort_levels_for(&self.current_config(), &model);
-        let (words, save) = split_save_flag(arg);
+        let words: Vec<&str> = arg.split_whitespace().collect();
         let current = self.shown_effort(conversation, &model);
         let requested = match words.as_slice() {
-            [] if !save => {
+            [] => {
                 let text = format!(
-                    "{}\n\nAvailable levels: {}\n\nUse `/effort <level> [{SAVE_FLAG}]` or the ACP reasoning-effort selector to change it.",
+                    "{}\n\nAvailable levels: {}\n\nUse `/effort <level>` or the ACP reasoning-effort selector to change it.",
                     markdown_table(
                         &["Field", "Value"],
                         &[
@@ -924,7 +901,6 @@ impl AcpState {
                 );
                 return (text, false);
             }
-            [] => current,
             [word] => (*word).to_string(),
             _ => words.join(" "),
         };
@@ -934,13 +910,8 @@ impl AcpState {
             // The provider the agent filed the level under: a model switch in
             // flight may have changed it since `current_model` above.
             Ok((provider, level)) => {
-                let text = if save {
-                    self.save_default(conversation, |cfg| cfg.set_effort(&provider, &level))
-                        .await;
-                    present::saved_as_default(Setting::Effort, &level, Some(provider.as_str()))
-                } else {
-                    present::for_this_session(Setting::Effort, &level)
-                };
+                let text =
+                    present::saved_as_default(Setting::Effort, &level, Some(provider.as_str()));
                 // Stored while thinking is off, and used again when it is on.
                 let text =
                     if self.session_thinking(conversation, &provider).as_deref() == Some("off") {

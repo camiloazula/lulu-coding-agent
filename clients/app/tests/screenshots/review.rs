@@ -245,7 +245,7 @@ pub(crate) fn then_review_the_changes(
     git(workspace, &["commit", "-q", "-m", "start"]);
 
     // The agent asks nothing: this window cannot answer a question yet.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
     // The inspector the last step left open is closed first (the meter toggles
     // it), and the message is put in the composer as typing would, so it does not
@@ -299,10 +299,10 @@ pub(crate) fn then_review_the_changes(
         .unwrap()
     });
 
-    // In default mode the revert asks, and the question names the pane's step.
+    // In manual mode the revert asks, and the question names the pane's step.
     // This window has no card to answer it with, so `esc` cancels it: nothing
     // is removed, and the window is not stuck.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Default, false, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Manual, cx)));
     settle(cx, handle);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.choose_file("b.txt", cx)));
     click(cx, handle, "revert-file");
@@ -353,7 +353,7 @@ pub(crate) fn then_review_the_changes(
 
     // Allowed, it asks nothing: the file is gone, the transcript shows the
     // step and the record forgets the file.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
@@ -444,7 +444,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
         std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
         "y\n"
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     let (before, _) = reverts(cx, ws);
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
@@ -638,7 +638,7 @@ pub(crate) fn then_see_a_command_print_before_it_ends(
     handle: AnyWindowHandle,
     ws: &Entity<Workspace>,
 ) {
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     cx.update_window(handle, |_, window, cx| {
         ws.update(cx, |ws, cx| {
@@ -696,7 +696,7 @@ pub(crate) fn then_queue_a_commit_during_a_turn(
     ws: &Entity<Workspace>,
     workspace: &Path,
 ) {
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, false, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
     let commits = git(workspace, &["rev-list", "--count", "HEAD"]);

@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use capabilities_core::SessionState;
+use capabilities_core::{LiveSetting, SessionState};
 
 /// Shared map from session id to that session's capability state. Cheap to
 /// clone; clones share the map.
@@ -70,6 +70,28 @@ impl SessionStates {
         {
             state.forget_live_setting(key);
         }
+    }
+
+    /// In every session that has not chosen its own value of one of
+    /// `settings`, record that setting's default as its value, so a later
+    /// change of the default leaves the session where it is. Returns each
+    /// session and setting it recorded.
+    pub(crate) fn keep_unchosen(&self, settings: &[LiveSetting]) -> Vec<(String, LiveSetting)> {
+        let mut kept = Vec::new();
+        for (session_id, state) in self
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            for setting in settings {
+                if state.live_setting(&setting.key).is_none() {
+                    state.set_live_setting(&setting.key, setting.default);
+                    kept.push((session_id.clone(), setting.clone()));
+                }
+            }
+        }
+        kept
     }
 
     /// Whether state is registered under `session_id`, without creating it.

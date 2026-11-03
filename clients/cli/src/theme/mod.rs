@@ -80,7 +80,7 @@ tokens! {
     ok => Ok,
     warn => Warn,
     err => Err,
-    mode_default => ModeDefault,
+    mode_manual => ModeManual,
     mode_auto => ModeAuto,
     mode_bypass => ModeBypass,
     tag_path => TagPath,

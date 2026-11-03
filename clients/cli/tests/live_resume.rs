@@ -163,7 +163,7 @@ async fn one_message_after_a_stall_gets_the_model_reading_files() {
             lulu.args(["-m", model]);
         }
         let output = lulu
-            .args(["--permission-mode", "default", "-s", &id, "-1", words])
+            .args(["--permission-mode", "manual", "-s", &id, "-1", words])
             .current_dir(&root)
             .output()
             .expect("run lulu");

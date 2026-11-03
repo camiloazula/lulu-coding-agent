@@ -259,7 +259,7 @@ fn the_transcript_matches_the_states_mockup() {
             "",
             "  ⊘ Stopped by you after 12s",
             "",
-            "  → Permission mode is bypass for this session",
+            "  → Saved as default: permission mode bypass",
             "  → Compacted 42 messages → 6",
             "  → Saved as default: effort high for openai",
         ]
@@ -329,13 +329,13 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
         )),
         TurnBlock::Cancelled { elapsed_ms: 12_000 },
         TurnBlock::System {
-            text: "Permission mode is bypass for this session".to_string(),
+            text: "Saved as default: permission mode bypass".to_string(),
         },
         TurnBlock::System {
             text: "Compacted 42 messages → 6".to_string(),
         },
         TurnBlock::System {
-            text: agent::commands::plan::effort_message("high", "openai", true, false),
+            text: agent::commands::plan::effort_message("high", "openai", false),
         },
     ]
 }

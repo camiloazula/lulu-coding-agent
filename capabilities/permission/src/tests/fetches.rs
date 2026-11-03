@@ -1,6 +1,6 @@
 //! The gate's reading of a fetch: `web_fetch` and `browser_navigate` go
 //! through the URL guard before the read-only shortcut, ask on a finding in
-//! `Default` and `Auto`, run in `Bypass`, and a local host may be allowed for
+//! `Manual` and `Auto`, run in `Bypass`, and a local host may be allowed for
 //! the session.
 
 use super::*;
@@ -81,7 +81,7 @@ async fn fetch(ctx: &CapabilityContext, tool: &str, read_only: bool, url: &str) 
 }
 
 /// A metadata address, a loopback address and a credentialed URL ask in
-/// `Default` and `Auto` with the guard's rule on the question, for both
+/// `Manual` and `Auto` with the guard's rule on the question, for both
 /// tools, and the auto-mode classifier is not consulted; `Bypass` runs them
 /// all and asks nothing.
 #[tokio::test]
@@ -95,7 +95,7 @@ async fn a_fetch_with_a_finding_asks_in_default_and_auto_and_runs_in_bypass() {
     ];
     for (tool, read_only) in TOOLS {
         for (url, rule) in cases {
-            for mode in [Mode::Default, Mode::Auto] {
+            for mode in [Mode::Manual, Mode::Auto] {
                 let (provider, asked) = fetching(ApprovalDecision::Allow);
                 let (ctx, _workspace, classifier) = context(provider, mode);
                 assert!(
@@ -133,7 +133,7 @@ async fn a_fetch_with_a_finding_asks_in_default_and_auto_and_runs_in_bypass() {
 #[tokio::test]
 async fn the_question_names_the_host_and_masks_the_password() {
     let (provider, asked) = fetching(ApprovalDecision::Allow);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     fetch(&ctx, "web_fetch", true, "http://2130706433:9090/admin").await;
     fetch(&ctx, "web_fetch", true, CREDENTIALS).await;
     let asked = asked.lock().unwrap();
@@ -154,11 +154,11 @@ async fn the_question_names_the_host_and_masks_the_password() {
 
 /// A public page runs as it does today: `web_fetch`, read-only, runs unasked
 /// in every mode; `browser_navigate` is decided as any call of a tool that is
-/// not read-only is (asks in `Default`, the classifier in `Auto`, runs in
+/// not read-only is (asks in `Manual`, the classifier in `Auto`, runs in
 /// `Bypass`), and the question carries no finding.
 #[tokio::test]
 async fn a_public_page_runs_as_it_does_today() {
-    for mode in [Mode::Default, Mode::Auto, Mode::Bypass] {
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
         let (provider, asked) = fetching(ApprovalDecision::Allow);
         let (ctx, _workspace, classifier) = context(provider, mode);
         assert!(matches!(
@@ -174,7 +174,7 @@ async fn a_public_page_runs_as_it_does_today() {
         ));
         let asked = asked.lock().unwrap();
         let (questions, classified) = match mode {
-            Mode::Default => (1, 0),
+            Mode::Manual => (1, 0),
             Mode::Auto => (0, 1),
             Mode::Bypass => (0, 0),
         };
@@ -195,7 +195,7 @@ async fn a_fetch_with_no_url_is_unreadable() {
             serde_json::json!({ "address": PUBLIC }),
             serde_json::json!({ "url": "" }),
         ] {
-            for mode in [Mode::Default, Mode::Auto] {
+            for mode in [Mode::Manual, Mode::Auto] {
                 let (provider, asked) = fetching(ApprovalDecision::Allow);
                 let (ctx, _workspace, _) = context(provider, mode);
                 assert!(matches!(
@@ -225,7 +225,7 @@ async fn a_fetch_with_no_url_is_unreadable() {
 #[tokio::test]
 async fn a_file_url_is_placed_against_the_workspace() {
     let (provider, asked) = fetching(ApprovalDecision::Allow);
-    let (ctx, workspace, _) = context(provider, Mode::Default);
+    let (ctx, workspace, _) = context(provider, Mode::Manual);
     let url = format!(
         "file://{}",
         workspace
@@ -250,7 +250,7 @@ async fn a_file_url_is_placed_against_the_workspace() {
 /// comes before the guard.
 #[tokio::test]
 async fn a_deferred_fetch_carries_its_findings_and_a_decision_comes_first() {
-    let (mut ctx, _workspace, _) = context(Arc::new(DeferredApproval), Mode::Default);
+    let (mut ctx, _workspace, _) = context(Arc::new(DeferredApproval), Mode::Manual);
     let ToolGate::Defer(risks) = fetch(&ctx, "web_fetch", true, METADATA).await else {
         panic!("a fetch with a finding and nobody to ask defers");
     };
@@ -273,13 +273,13 @@ async fn a_deferred_fetch_carries_its_findings_and_a_decision_comes_first() {
 
 /// A local address may be allowed for the session when the browser is sent
 /// to it, by host (a dev server on `localhost:3000`): the next navigation to
-/// that host runs without asking, in `Default` and in `Auto` with no
+/// that host runs without asking, in `Manual` and in `Auto` with no
 /// classifier request. Another host, another session and a boundary ask
 /// again.
 #[tokio::test]
 async fn a_local_host_may_be_allowed_for_the_session() {
     const NAVIGATE: &str = "browser_navigate";
-    for mode in [Mode::Default, Mode::Auto] {
+    for mode in [Mode::Manual, Mode::Auto] {
         let (provider, asked) = fetching(ApprovalDecision::AllowForSession);
         let (ctx, _workspace, classifier) = context(provider, mode);
         let asked_urls = || -> Vec<String> {
@@ -345,7 +345,7 @@ async fn a_local_host_may_be_allowed_for_the_session() {
 #[tokio::test]
 async fn no_other_finding_is_allowed_for_the_session() {
     let (provider, asked) = fetching(ApprovalDecision::AllowForSession);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     for url in [
         METADATA,
         CREDENTIALS,
@@ -363,7 +363,7 @@ async fn no_other_finding_is_allowed_for_the_session() {
     // A rule for a safe page (the browser asks about it, so it can keep the
     // tool as a whole) does not cover a risky address.
     let (provider, asked) = fetching(ApprovalDecision::AllowForSession);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     fetch(&ctx, "browser_navigate", false, PUBLIC).await;
     fetch(&ctx, "browser_navigate", false, "https://docs.rs/other").await;
     assert_eq!(asked.lock().unwrap().len(), 1, "the safe page is covered");
@@ -376,7 +376,7 @@ async fn no_other_finding_is_allowed_for_the_session() {
 #[tokio::test]
 async fn a_local_host_rule_covers_only_navigations_to_that_host() {
     let (provider, asked) = fetching(ApprovalDecision::AllowForSession);
-    let (ctx, _workspace, _) = context(provider, Mode::Default);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
     fetch(&ctx, "browser_navigate", false, LOOPBACK).await;
     assert_eq!(asked.lock().unwrap().len(), 1);
     assert!(matches!(

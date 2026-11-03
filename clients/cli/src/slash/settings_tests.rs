@@ -80,7 +80,7 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
         (
             &["/mode", "/permissions"],
             Some(SettingsTab::Permissions),
-            Some("default"),
+            Some("auto"),
         ),
         (&["/effort", "/thinking"], Some(SettingsTab::Effort), None),
         (&["/profile"], Some(SettingsTab::Profile), Some("agents")),
@@ -169,16 +169,16 @@ async fn settings_opens_on_the_tab_last_used() {
 }
 
 /// The alias with arguments is the command with arguments:
-/// `/permissions bypass --save` switches the session, saves the default,
-/// and says so in one notice.
+/// `/permissions bypass` switches the session, saves the default, and says
+/// so in one notice.
 #[tokio::test]
-async fn permissions_bypass_save_still_works() {
+async fn permissions_bypass_switches_and_saves() {
     let mut app = app();
     app.session_id = Some("s-1".to_string());
     let (op_tx, mut op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions bypass --save").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/permissions bypass").await;
 
     assert!(matches!(
         op_rx.try_recv(),
@@ -210,10 +210,10 @@ async fn permissions_bypass_save_still_works() {
     assert_eq!(drawn, "  → Saved as default: permission mode bypass");
 
     // `/mode` is the same command.
-    handle_slash(&mut app, &op_tx, &pending_tx, "/mode default").await;
+    handle_slash(&mut app, &op_tx, &pending_tx, "/mode manual").await;
     assert!(matches!(
         op_rx.try_recv(),
-        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "mode" && value == "default"
+        Ok(AgentOp::SetSessionSetting { name, value, .. }) if name == "mode" && value == "manual"
     ));
 }
 

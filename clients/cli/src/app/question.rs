@@ -45,7 +45,7 @@ pub(crate) fn choice_of(action: Action) -> Option<Choice> {
 /// The permission mode, as a question words its reason.
 const fn gate(mode: Mode) -> Gate {
     match mode {
-        Mode::Default => Gate::Default,
+        Mode::Manual => Gate::Manual,
         Mode::Auto => Gate::Auto,
         Mode::Bypass => Gate::Bypass,
     }

@@ -69,11 +69,10 @@ pub(crate) async fn dispatch_key_action(
             }
         }
         KeyAction::CyclePermissions => {
-            // Session-only and applied at once, even mid-turn: nothing to
-            // wait for. The status bar shows the mode once the agent
-            // confirms it, as it did before; no transcript row per press.
-            let next = app.permission_mode().next();
-            app.request_permission_mode(op_tx, next).await;
+            // Applied at once, even mid-turn, and saved as the default.
+            if let Some(notice) = app.cycle_permission_mode(op_tx).await {
+                sys_msg(app, notice);
+            }
         }
         KeyAction::Submit(text) => {
             // TUI-native slash actions and attachment-free `!cmd` escapes run
@@ -251,27 +250,27 @@ pub(super) async fn dispatch_panel_action(
             // user stays on the list and the active marker moves to the new row.
             pending_reply::start_model_change(app, op_tx, pending_tx, model).await;
         }
-        PanelAction::SetEffort { level, save } => {
-            // Picking a level in the panel IS `/effort <level> [--save]`:
+        PanelAction::SetEffort { level } => {
+            // Picking a level in the panel IS `/effort <level>`:
             // one code path, so the guards and the transcript row are
             // identical.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_effort(app, op_tx, &level, save).await;
+            crate::slash::permissions::set_effort(app, op_tx, &level).await;
         }
-        PanelAction::SetThinking { state, save } => {
-            // Picking a state in the panel IS `/thinking <state> [--save]`.
+        PanelAction::SetThinking { state } => {
+            // Picking a state in the panel IS `/thinking <state>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_thinking(app, op_tx, &state, save).await;
+            crate::slash::permissions::set_thinking(app, op_tx, &state).await;
         }
-        PanelAction::SetPermissionMode { mode, save } => {
-            // Picking a mode in the panel IS `/permissions <mode> [--save]`.
+        PanelAction::SetPermissionMode { mode } => {
+            // Picking a mode in the panel IS `/permissions <mode>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::permissions::set_permission_mode(app, op_tx, mode, save).await;
+            crate::slash::permissions::set_permission_mode(app, op_tx, mode).await;
         }
-        PanelAction::SetProfile { profile, save } => {
-            // Picking a profile in the panel IS `/profile <profile> [--save]`.
+        PanelAction::SetProfile { profile } => {
+            // Picking a profile in the panel IS `/profile <profile>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::profile::set_profile(app, op_tx, profile, save).await;
+            crate::slash::profile::set_profile(app, op_tx, profile).await;
         }
         PanelAction::BrowserRestart => {
             if app.turn.is_streaming {
@@ -485,9 +484,9 @@ mod tests {
         )
     }
 
-    /// `↓` then `ctrl+s` in the open sheet `panel`: what the sheet asks for.
-    fn save_from(app: &mut App, panel: &mut ActivePanel) -> PanelAction {
-        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// `↓` then `enter` in the open sheet `panel`: what the sheet asks for.
+    fn choose_from(app: &mut App, panel: &mut ActivePanel) -> PanelAction {
+        use crossterm::event::{KeyCode, KeyEvent};
         let mut press = |key| {
             panel.handle_key(
                 key,
@@ -497,7 +496,7 @@ mod tests {
             )
         };
         let _ = press(KeyEvent::from(KeyCode::Down));
-        press(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+        press(KeyEvent::from(KeyCode::Enter))
     }
 
     /// A `!cmd` run going, so a test can tell whether a notice touched the
@@ -578,11 +577,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn selecting_a_permission_mode_renders_like_the_typed_command() {
+    async fn selecting_a_permission_mode_saves_it_as_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         app.panel =
-            ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default));
+            ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual));
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -594,40 +593,89 @@ mod tests {
             &pending_tx,
             PanelAction::SetPermissionMode {
                 mode: capability_permission::Mode::Auto,
-                save: false,
             },
         )
         .await;
 
         assert!(!app.panel.is_open());
-        // The session's mode goes to the agent; the config is untouched.
+        // The session's mode goes to the agent, and the new default with the
+        // config it is saved in, so a new session starts in it.
         assert!(matches!(
             op_rx.try_recv(),
             Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
                 if session_id == "s-1" && name == "mode" && value == "auto"
         ));
-        assert!(op_rx.try_recv().is_err(), "no config reload");
-        assert!(app.settings.config.permission_mode().is_none());
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::RefreshConfig { cfg, .. })
+                if cfg.permission_mode().as_deref() == Some("auto")
+        ));
+        assert_eq!(
+            app.settings.global_config.permission_mode().as_deref(),
+            Some("auto")
+        );
         assert!(matches!(
             app.conversation.transcript.pending_blocks.as_slice(),
-            [TurnBlock::System { text }] if text == "Permission mode is auto for this session"
+            [TurnBlock::System { text }] if text == "Saved as default: permission mode auto"
         ));
     }
 
-    /// `ctrl+s` in the sheet is the explicit save: the session switches, the
-    /// config gets the new default, and the agent is handed that config.
+    /// `shift+tab` saves the mode it moves to, so a new session starts in
+    /// it, and says nothing; while a rebuild is in flight the session still
+    /// switches at once, and the notice says the default is not saved.
     #[tokio::test]
-    async fn saving_a_permission_mode_from_the_picker_writes_the_default() {
+    async fn cycling_the_permission_mode_saves_it_as_the_default() {
+        use capability_permission::Mode;
+        let mut app = app();
+        app.session_id = Some("s-1".to_string());
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+
+        assert_eq!(app.cycle_permission_mode(&op_tx).await, None);
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::SetSessionSetting { name, value, .. })
+                if name == "mode" && value == Mode::Auto.next().as_str()
+        ));
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::RefreshConfig { .. })
+        ));
+        assert_eq!(
+            app.settings.global_config.permission_mode().as_deref(),
+            Some(Mode::Auto.next().as_str()),
+            "the configured default was auto, the next is saved"
+        );
+        assert!(app.conversation.transcript.pending_blocks.is_empty());
+
+        app.begin_agent_reply(PendingAgentReplyKind::ModelChange);
+        let notice = app.cycle_permission_mode(&op_tx).await;
+        assert!(matches!(
+            op_rx.try_recv(),
+            Ok(AgentOp::SetSessionSetting { name, .. }) if name == "mode"
+        ));
+        assert!(op_rx.try_recv().is_err(), "nothing saved while waiting");
+        assert_eq!(
+            app.settings.global_config.permission_mode().as_deref(),
+            Some(Mode::Auto.next().as_str())
+        );
+        assert!(notice
+            .as_deref()
+            .is_some_and(|notice| notice.ends_with("not saved while waiting for model change")));
+    }
+
+    /// `enter` in the sheet saves: the session switches, the config gets the
+    /// new default, and the agent is handed that config.
+    #[tokio::test]
+    async fn choosing_a_permission_mode_in_the_picker_writes_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         let mut panel =
-            ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Default));
-        let action = save_from(&mut app, &mut panel);
+            ActivePanel::settings(PermissionsSheet::new(capability_permission::Mode::Manual));
+        let action = choose_from(&mut app, &mut panel);
         assert!(matches!(
             action,
             PanelAction::SetPermissionMode {
-                mode: capability_permission::Mode::Auto,
-                save: true
+                mode: capability_permission::Mode::Auto
             }
         ));
         let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -652,7 +700,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn selecting_a_thinking_level_renders_like_the_typed_command() {
+    async fn selecting_a_thinking_level_saves_it_as_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         app.panel = ActivePanel::settings(EffortSheet::new(&["low", "high"], "low"));
@@ -667,40 +715,38 @@ mod tests {
             &pending_tx,
             PanelAction::SetEffort {
                 level: "high".to_string(),
-                save: false,
             },
         )
         .await;
 
         assert!(!app.panel.is_open());
-        // The session's effort goes to the agent; the config is untouched.
+        // The session's effort goes to the agent, and the provider's new
+        // default is saved.
         assert!(matches!(
             op_rx.try_recv(),
             Ok(AgentOp::SetSessionSetting { session_id, name, value, .. })
                 if session_id == "s-1" && name == "effort" && value == "high"
         ));
-        assert!(op_rx.try_recv().is_err(), "no config reload");
         assert_eq!(
             app.settings
                 .global_config
                 .effort(&agent::ProviderName::openai()),
-            agent::config::DEFAULT_EFFORT
+            "high"
         );
         assert!(matches!(
             app.conversation.transcript.pending_blocks.as_slice(),
-            [TurnBlock::System { text }] if text == "Effort is high for this session"
+            [TurnBlock::System { text }] if text == "Saved as default: effort high for openai"
         ));
     }
 
-    /// `ctrl+s` in the effort sheet is the explicit save: the session
-    /// switches, the provider's default is written, and the agent is handed
-    /// that config.
+    /// `enter` in the effort sheet saves: the session switches, the
+    /// provider's default is written, and the agent is handed that config.
     #[tokio::test]
-    async fn saving_a_thinking_level_from_the_picker_writes_the_default() {
+    async fn choosing_a_thinking_level_in_the_picker_writes_the_default() {
         let mut app = app();
         app.session_id = Some("s-1".to_string());
         let mut panel = ActivePanel::settings(EffortSheet::new(&["low", "high"], "low"));
-        let action = save_from(&mut app, &mut panel);
+        let action = choose_from(&mut app, &mut panel);
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (local_tx, _local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
@@ -746,7 +792,6 @@ mod tests {
             &pending_tx,
             PanelAction::SetEffort {
                 level: "max".to_string(),
-                save: true,
             },
         )
         .await;
