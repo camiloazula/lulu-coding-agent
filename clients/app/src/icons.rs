@@ -33,6 +33,10 @@ pub enum Glyph {
     Done,
     /// `✗` failed.
     Failed,
+    /// No TUI glyph: a thing that is broken now, not a step that ended (an
+    /// MCP server that failed). Not the cross: in a list a cross reads as
+    /// "remove".
+    Faulty,
     /// `⊘` waiting on you.
     Waiting,
     /// `⊘` stopped by you.
@@ -60,9 +64,10 @@ pub enum Glyph {
 
 impl Glyph {
     /// Every meaning, the three modes included.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Done,
         Self::Failed,
+        Self::Faulty,
         Self::Waiting,
         Self::StoppedByYou,
         Self::StoppedEarly,
@@ -94,6 +99,7 @@ impl Glyph {
         match self {
             Self::Done => IconName::CircleCheck,
             Self::Failed => IconName::CircleX,
+            Self::Faulty => IconName::CircleAlert,
             Self::Waiting => IconName::CircleQuestionMark,
             Self::StoppedByYou => IconName::CirclePause,
             Self::StoppedEarly => IconName::TriangleAlert,
@@ -115,7 +121,7 @@ impl Glyph {
     pub fn role(self) -> Role {
         match self {
             Self::Done => Role::Ok,
-            Self::Failed => Role::Err,
+            Self::Failed | Self::Faulty => Role::Err,
             Self::Waiting | Self::StoppedEarly => Role::Warn,
             Self::StoppedByYou
             | Self::Reasoning
@@ -477,6 +483,7 @@ mod tests {
         for (glyph, name, role) in [
             (Glyph::Done, IconName::CircleCheck, Role::Ok),
             (Glyph::Failed, IconName::CircleX, Role::Err),
+            (Glyph::Faulty, IconName::CircleAlert, Role::Err),
             (Glyph::Waiting, IconName::CircleQuestionMark, Role::Warn),
             (Glyph::StoppedByYou, IconName::CirclePause, Role::Hint),
             (Glyph::StoppedEarly, IconName::TriangleAlert, Role::Warn),

@@ -160,6 +160,7 @@ window, that each icon is 14 px wide and high.
 | `⠋` | a ring arc turning, `accent` | the live line; a running session in the rail, where it stands still because the rail has no text to light (a running session's row in the sidebar has no ring: the light crosses its title, §7) |
 | `⊙` | the same ring, `accent` | a step running |
 | `✗` | x in a circle, `err` | failed |
+| none | an exclamation mark in a circle, `err` | faulty: a thing that is broken now (an MCP server that failed), not a step that ended; not the cross, which in a list reads as remove |
 | `⊘` | a question mark in a circle, `warn` | waiting on you |
 | `⊘` | pause in a circle, `hint` | stopped by you |
 | `▲` | a triangle with a mark, `warn` | stopped early; a problem that is not a failure |
@@ -1209,9 +1210,17 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   is one switch there (its note, while it is off, says `Settings › Capabilities
   turns it on` where the TUI says `the Capabilities tab`); **Web search**
   chooses the provider and holds each one's settings (the key is masked and never read back). **MCP servers** is a
-  list (transport, trust and how each is doing; a server that failed says why
-  under its name in `err`, and again over its form) and the server's form, with
-  the TUI's fields, notices and delete question; an HTTP server's **Bearer
+  list (transport, trust and how each is doing; a server that failed has its
+  name in `err` and the faulty glyph (§5) after it in place of the word
+  `error`, and no error text: the list stays short) and the
+  server's form. Over the form's fields is a **Status** row: `Connected`,
+  `Not connected`, `Not loaded` or, for a server that failed, an `Error` pill
+  that shows what the server said, whole and in the mono face, when it is
+  pressed. Beside it is **Test**, which connects to that server alone and lists
+  its tools (`McpCapability::test_server`; what is loaded stays as it is). A
+  test that fails puts its error in the pill; one that passes says how many
+  tools it found, and has MCP read the servers again if the list said the
+  server failed. The form has the TUI's fields, notices and delete question; an HTTP server's **Bearer
   token** is a masked box (`••••••••` when set, kept as saved; typing after
   the mask or an empty box changes it) and **Bearer token from env** the name
   of a variable, which a Dock launch has no shell to set; a change is written and then

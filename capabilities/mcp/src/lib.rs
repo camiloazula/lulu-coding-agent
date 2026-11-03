@@ -19,8 +19,8 @@ mod summaries;
 mod tools;
 mod transport;
 
-pub use manager::McpServerStatus;
 use manager::{McpManager, McpState};
+pub use manager::{McpServerStatus, McpTestReport};
 use server_config::ServerConfig;
 pub use tools::register;
 

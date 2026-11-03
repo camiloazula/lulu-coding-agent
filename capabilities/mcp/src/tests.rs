@@ -683,6 +683,54 @@ async fn a_stdio_server_does_not_start_when_the_workspace_folder_is_gone() {
     );
 }
 
+/// A test connects on a connection of its own: it reports what the server
+/// lists and leaves the capability's state and kept connections as they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn testing_a_server_reports_its_tools_and_leaves_the_session_alone() {
+    let folder = scratch_folder("test-ok");
+    let capability = fixture_capability_in(&folder).await;
+    let before = capability.server_statuses();
+    let kept = capability.manager.connection_snapshot().len();
+
+    let report = capability
+        .test_server(&fixture_config(), "fixture")
+        .await
+        .unwrap();
+
+    assert_eq!(report.tools, 1);
+    assert_eq!(report.implementation.as_deref(), Some("lulu-test-mcp 1"));
+    assert_eq!(capability.server_statuses(), before);
+    assert_eq!(capability.manager.connection_snapshot().len(), kept);
+    capability.shutdown().await;
+}
+
+/// A server that cannot start fails its test with the error whole, and a
+/// server the config does not hold says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn testing_a_server_that_cannot_start_gives_the_error() {
+    let gone = std::env::temp_dir().join(format!("lulu-mcp-{}-test-gone", std::process::id()));
+    let capability = fixture_capability_in(&gone).await;
+
+    let error = capability
+        .test_server(&fixture_config(), "fixture")
+        .await
+        .unwrap_err();
+    assert!(
+        error.starts_with("the folder of this workspace is gone"),
+        "{error}"
+    );
+
+    let missing = capability
+        .test_server(&fixture_config(), "nope")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        missing,
+        "MCP server `nope` is not in the config, or MCP is turned off"
+    );
+    capability.shutdown().await;
+}
+
 #[test]
 fn stale_discovery_result_cannot_overwrite_newer_config() {
     let manager = McpManager::new();
