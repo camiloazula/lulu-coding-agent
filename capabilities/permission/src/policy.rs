@@ -82,8 +82,8 @@
 use capabilities_core::guard_paths::{self, judge_address};
 use capabilities_core::{
     fetches_url, mcp_addresses, mcp_commands, mcp_paths, shell_program, CapabilityContext,
-    ToolIdentity, CONTENT_ARG, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX, PATH_ARG,
-    REPLACEMENT_ARG, URL_ARG,
+    ToolIdentity, CONTENT_ARG, DESCRIBE_IMAGE, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX,
+    PATH_ARG, REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
@@ -444,6 +444,14 @@ pub(crate) fn judge(
         || tool_name == MCP_GET_PROMPT
     {
         return judge_mcp(ctx, tool_name, read_only, args);
+    }
+    // `describe_image` reads any path on the machine and sends the bytes to
+    // the model's provider: a key or a credential it names is the file
+    // guard's `read_secret`, which asks in `Auto` where the classifier would
+    // otherwise decide. A safe path is decided as the tool is (it is not
+    // read-only, so `Manual` asks).
+    if tool_name == DESCRIBE_IMAGE {
+        return judge_file(ctx, Access::Read, None, args);
     }
     match ToolIdentity::parse(tool_name)? {
         ToolIdentity::Read => return judge_file(ctx, Access::Read, None, args),

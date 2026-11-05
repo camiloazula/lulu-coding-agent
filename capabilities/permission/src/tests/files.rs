@@ -412,3 +412,77 @@ async fn a_search_rooted_at_a_key_asks_as_a_read_of_it_does() {
         assert_eq!(classifier.load(Ordering::SeqCst), 0, "{mode:?}");
     }
 }
+
+/// `describe_image` reads any path and sends its bytes to the model's
+/// provider: a key asks in `Manual` and `Auto` with `read_secret` and no
+/// classifier request, and runs in `Bypass`; a path with no finding is
+/// decided as the writable tool it is (`Manual` asks, `Auto` asks the
+/// classifier, `Bypass` runs); no path is `unreadable`.
+#[tokio::test]
+async fn describe_image_asks_for_a_key_as_a_read_of_it_does() {
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
+        let (provider, asked) = pathing(ApprovalDecision::Allow);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+        let describe = |args: Value| {
+            let ctx = &ctx;
+            async move {
+                PermissionCapability::default()
+                    .before_tool_interactive(ctx, "describe_image", false, &mut args.clone())
+                    .await
+            }
+        };
+
+        assert!(matches!(
+            describe(json!({ "path": "~/.ssh/id_rsa.png", "question": "?" })).await,
+            ToolGate::Allow
+        ));
+        {
+            let mut asked = asked.lock().unwrap();
+            if mode == Mode::Bypass {
+                assert!(asked.is_empty(), "Bypass never asks");
+            } else {
+                let [question] = asked.as_slice() else {
+                    panic!("one ask in {mode:?}: {asked:?}");
+                };
+                assert_eq!(rules(question), ["read_secret"], "{mode:?}");
+                assert_eq!(question.0, "describe_image");
+                asked.clear();
+            }
+        }
+        assert_eq!(
+            classifier.load(Ordering::SeqCst),
+            0,
+            "{mode:?}: the guard decided"
+        );
+
+        assert!(matches!(
+            describe(json!({ "path": "shot.png" })).await,
+            ToolGate::Allow
+        ));
+        let asked = asked.lock().unwrap();
+        match mode {
+            Mode::Manual => {
+                assert_eq!(asked.len(), 1, "a writable call asks");
+                assert!(rules(&asked[0]).is_empty(), "with no finding");
+            }
+            Mode::Auto => {
+                assert!(asked.is_empty());
+                assert_eq!(
+                    classifier.load(Ordering::SeqCst),
+                    1,
+                    "the classifier decides"
+                );
+            }
+            Mode::Bypass => assert!(asked.is_empty()),
+        }
+    }
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Auto);
+    assert!(matches!(
+        PermissionCapability::default()
+            .before_tool_interactive(&ctx, "describe_image", false, &mut json!({}))
+            .await,
+        ToolGate::Allow
+    ));
+    assert_eq!(rules(&asked.lock().unwrap()[0]), ["unreadable"]);
+}

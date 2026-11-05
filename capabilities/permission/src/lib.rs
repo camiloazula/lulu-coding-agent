@@ -46,6 +46,10 @@
 //!   the file guard as a `read` of that path is: inside a project the guard
 //!   finds nothing and it runs as before; with the home directory as a
 //!   workspace, a search rooted at a key asks.
+//! - a `describe_image` call, which reads any path on the machine and sends
+//!   the bytes to the model's provider, is judged by the file guard as a
+//!   `read` of its `path`: a key asks in `Manual` and `Auto` with the
+//!   finding; a safe path is decided as the writable tool it is.
 //! - a `read`, `write` or `edit` call is judged by the file guard before the
 //!   read-only shortcut: a `read` with no finding runs as before and one of a
 //!   key asks in `Manual` and `Auto`; a safe `write` or `edit` asks in

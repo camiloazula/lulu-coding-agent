@@ -87,7 +87,9 @@ impl VisionCapability {
     // filesystem oracle; and it now *uploads* the bytes it reads to the model
     // provider, which no other read tool does. Reading `~/.ssh/id_rsa.png` is
     // one prompt the user should see. (The agent is handed this tool; the
-    // gateway, not the agent, decides whether it runs.)
+    // gateway, not the agent, decides whether it runs: the permission
+    // capability judges `path` with the file guard, as a `read` of it, so a
+    // key or a credential asks in Auto too, by `capabilities_core::DESCRIBE_IMAGE`.)
     #[tool(
         name = "describe_image",
         verb = "Describe",
@@ -224,6 +226,25 @@ mod tests {
         let p = std::env::temp_dir().join(name);
         std::fs::write(&p, bytes).unwrap();
         p
+    }
+
+    /// The permission gate judges this tool's path with the file guard, by
+    /// the name and argument `capabilities-core` spells once.
+    #[test]
+    fn the_gate_reads_describe_image_by_its_name_and_path_argument() {
+        let tools = VisionCapability.tools();
+        let describe = tools
+            .iter()
+            .find(|t| t.def.name == capabilities_core::DESCRIBE_IMAGE)
+            .expect("describe_image is registered under the name the gate matches");
+        assert!(
+            describe.def.parameters["properties"]
+                .get(capabilities_core::PATH_ARG)
+                .is_some(),
+            "{}",
+            describe.def.parameters
+        );
+        assert!(!describe.read_only, "a safe path still asks in Manual");
     }
 
     fn write_png(name: &str) -> PathBuf {
