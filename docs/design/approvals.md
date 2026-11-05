@@ -577,6 +577,30 @@ judged by the same URL guard.
   thing in its own scheme, and a question on each would teach answering
   without reading). The tool metadata of milestone 10 will replace the key
   match when it can mark an argument as an address.
+- **An MCP tool's path and command arguments.** Read where the address
+  arguments are, by the same key match. A string under `path`, `file`,
+  `filename`, `dir` or `directory` (without regard to ASCII case) that carries
+  its own place, from the root (`/etc/hosts`), the home directory
+  (`~/.ssh/id_rsa`), a Windows drive (`C:\Users`) or a share
+  (`\\server\share`), is judged by the file guard against the workspace, as a
+  read where the tool is read-only and a write otherwise. A relative path
+  (`src/main.rs`, `../x`) is the server's to resolve against a folder lulu
+  does not know, on this machine or another, and is not read: a guess would
+  ask with a wrong reason. A string under `command`, `cmd` or `script` is
+  judged by the shell guard with the shell `bash` runs in, the best guess for
+  a server on this machine, and only for its findings: where the server runs
+  the line is its own, so its effect is not read. Every finding of the call,
+  address, path and command, is on one question; it asks in Manual and Auto,
+  and in Bypass a command's finding of a rule `bash` is denied for
+  (`rm -rf ~` sent to a shell server) is denied the same way, with the
+  reason. A call with no such argument, or with no finding, is decided as an
+  MCP tool is.
+- **A search's root.** `text_search`, `ast_search` and `repo_map` are
+  confined to the workspace by their tool, so inside a project the file guard
+  finds nothing in their `path` and they run as before, unasked. A workspace
+  that is the home directory makes `~/.ssh` a root a search can name: that
+  `path` is judged as a `read` of it is (`read_secret` asks in Manual and
+  Auto). A search with no `path` is rooted at the workspace and not judged.
 - **Exa's `find_similar`.** Its `url` argument is sent to Exa, which fetches
   it on its servers, so it is not a local fetch; what matters is a password
   inside it, which would leave the machine. It is judged like a fetch (the

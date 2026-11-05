@@ -294,6 +294,89 @@ pub fn mcp_addresses<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option
     Some(found)
 }
 
+/// The keys, compared as ASCII text without regard to case, whose string value
+/// in an MCP tool call's arguments is judged as a path by the file guard:
+/// `path`, `file`, `filename`, `dir` and `directory`. As with
+/// [`MCP_ADDRESS_KEYS`], the key is what tells until tool metadata can.
+pub const MCP_PATH_KEYS: [&str; 5] = ["path", "file", "filename", "dir", "directory"];
+
+/// The keys, compared as ASCII text without regard to case, whose string value
+/// in an MCP tool call's arguments is judged as a shell line by the shell
+/// guard: `command`, `cmd` and `script`.
+pub const MCP_COMMAND_KEYS: [&str; 3] = ["command", "cmd", "script"];
+
+/// The paths an MCP tool call carries, or `None` when `tool_name` is not one:
+/// the string arguments under a key of [`MCP_PATH_KEYS`], read where
+/// [`mcp_addresses`] reads, that carry their own place. That is a path from
+/// the root (`/etc/hosts`), from the home directory (`~/.ssh/id_rsa`) or, on
+/// Windows, from a drive (`C:\Users`) or a share (`\\server\share`). A
+/// relative path (`src/main.rs`, `../x`) is resolved by the server against a
+/// folder lulu does not know (a server of its own, or on another machine), so
+/// it names no place here and is not read: a guess would ask with a wrong
+/// reason.
+#[must_use]
+pub fn mcp_paths<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<Vec<&'a str>> {
+    let found = mcp_strings(tool_name, args, &MCP_PATH_KEYS)?
+        .into_iter()
+        .filter(|path| carries_its_place(path))
+        .collect();
+    Some(found)
+}
+
+/// The shell lines an MCP tool call carries, or `None` when `tool_name` is not
+/// one: the string arguments under a key of [`MCP_COMMAND_KEYS`], read where
+/// [`mcp_addresses`] reads, that hold anything but whitespace.
+#[must_use]
+pub fn mcp_commands<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<Vec<&'a str>> {
+    let found = mcp_strings(tool_name, args, &MCP_COMMAND_KEYS)?
+        .into_iter()
+        .filter(|command| !command.trim().is_empty())
+        .collect();
+    Some(found)
+}
+
+/// The top-level string arguments of an MCP tool call under a key of `keys`
+/// (compared as ASCII text without regard to case), or `None` when
+/// `tool_name` is not an MCP tool call. For a discovered tool
+/// (`mcp__server__tool`) the arguments are `args`; for `mcp_call_tool` and
+/// `mcp_get_prompt` the `arguments` object they carry.
+fn mcp_strings<'a>(
+    tool_name: &str,
+    args: &'a serde_json::Value,
+    keys: &[&str],
+) -> Option<Vec<&'a str>> {
+    let arguments = if tool_name == MCP_CALL_TOOL || tool_name == MCP_GET_PROMPT {
+        args.get("arguments")?
+    } else if tool_name.starts_with(MCP_TOOL_PREFIX) {
+        args
+    } else {
+        return None;
+    };
+    let found = arguments
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| keys.iter().any(|known| key.eq_ignore_ascii_case(known)))
+        .filter_map(|(_, value)| value.as_str())
+        .collect();
+    Some(found)
+}
+
+/// Whether `path` says where it is on its own: from the root, the home
+/// directory, a Windows drive or a share. Leading spaces are ignored, as a
+/// server is likely to ignore them too.
+fn carries_its_place(path: &str) -> bool {
+    let path = path.trim_start();
+    if path.starts_with(['/', '~', '\\']) {
+        return true;
+    }
+    let mut chars = path.chars();
+    matches!(
+        (chars.next(), chars.next(), chars.next()),
+        (Some(drive), Some(':'), Some('/' | '\\')) if drive.is_ascii_alphabetic()
+    )
+}
+
 /// Whether `value` starts with a scheme of [`MCP_ADDRESS_SCHEMES`] and a `:`, as
 /// a URL parser reads it: the leading and trailing control characters and
 /// spaces it strips, and the tabs and line breaks it drops anywhere, are ignored,
@@ -372,8 +455,8 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, tool_label,
-        ToolIdentity,
+        fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
+        mcp_paths, tool_label, ToolIdentity,
     };
 
     #[test]
@@ -381,6 +464,59 @@ mod tests {
         for tool in ToolIdentity::ALL {
             assert_eq!(ToolIdentity::parse(tool.as_str()), Some(*tool));
         }
+    }
+
+    /// An MCP call's path arguments are read under their keys, whatever the
+    /// key's case and wherever the call puts its arguments, and only a path
+    /// that carries its own place is kept: a relative one is the server's to
+    /// resolve. A tool that is not an MCP tool has none.
+    #[test]
+    fn an_mcp_calls_paths_are_the_ones_that_carry_their_place() {
+        use serde_json::json;
+        let args = json!({
+            "path": "/etc/hosts",
+            "FILE": "~/.ssh/id_rsa",
+            "dir": "src",
+            "Directory": "../x",
+            "filename": " C:\\Users\\me\\x",
+            "share": "\\\\server\\share",
+            "root": "/not-a-path-key",
+            "cmd": 7
+        });
+        // In the order the arguments map keeps its keys.
+        let mut found = mcp_paths("mcp__fs__read", &args).expect("an MCP call");
+        found.sort_unstable();
+        assert_eq!(found, [" C:\\Users\\me\\x", "/etc/hosts", "~/.ssh/id_rsa"]);
+        assert_eq!(
+            mcp_paths(
+                "mcp_call_tool",
+                &json!({ "arguments": { "path": "\\\\srv\\s" } })
+            ),
+            Some(vec!["\\\\srv\\s"])
+        );
+        assert_eq!(
+            mcp_paths("mcp__fs__read", &json!({ "path": "c:/x", "file": "c:x" })),
+            Some(vec!["c:/x"])
+        );
+        assert_eq!(mcp_paths("read", &args), None);
+        assert_eq!(mcp_paths("mcp_list_tools", &args), None);
+    }
+
+    /// An MCP call's command arguments are read under their keys, and one
+    /// that holds only whitespace is not a line.
+    #[test]
+    fn an_mcp_calls_commands_are_read_under_their_keys() {
+        use serde_json::json;
+        let args = json!({ "command": "rm -rf ~", "CMD": "  ", "script": "ls", "run": "x" });
+        assert_eq!(
+            mcp_commands("mcp__shell__run", &args),
+            Some(vec!["rm -rf ~", "ls"])
+        );
+        assert_eq!(
+            mcp_commands("mcp_get_prompt", &json!({ "arguments": { "cmd": "ls" } })),
+            Some(vec!["ls"])
+        );
+        assert_eq!(mcp_commands("bash", &args), None);
     }
 
     /// The canonical labels (design spec §9.6): one-word verbs, and the

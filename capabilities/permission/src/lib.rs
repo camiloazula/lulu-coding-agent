@@ -36,7 +36,16 @@
 //!   the URL guard before the read-only shortcut, and so is an MCP tool call's
 //!   `url`, `uri` or `href` string argument: an address with a finding asks in
 //!   `Manual` and `Auto`, with the findings on the question, and runs in
-//!   `Bypass`; one with none is decided as before.
+//!   `Bypass`; one with none is decided as before. An MCP tool call's `path`,
+//!   `file`, `filename`, `dir` or `directory` argument that carries its own
+//!   place (from the root, `~`, a drive or a share) is judged by the file
+//!   guard the same way, as a read where the tool is read-only and a write
+//!   otherwise, and its `command`, `cmd` or `script` argument by the shell
+//!   guard, with `Bypass` denying the rules it denies a `bash` line for.
+//! - a `text_search`, `ast_search` or `repo_map` rooted at a path is judged by
+//!   the file guard as a `read` of that path is: inside a project the guard
+//!   finds nothing and it runs as before; with the home directory as a
+//!   workspace, a search rooted at a key asks.
 //! - a `read`, `write` or `edit` call is judged by the file guard before the
 //!   read-only shortcut: a `read` with no finding runs as before and one of a
 //!   key asks in `Manual` and `Auto`; a safe `write` or `edit` asks in
@@ -184,7 +193,7 @@ impl Capability for PermissionCapability {
         match &ctx.call_decision {
             Some(Decision::Approve) => return ToolGate::Allow,
             Some(Decision::ApproveWith { .. }) => {
-                return self.judge_edited(ctx, tool_name, args).await;
+                return self.judge_edited(ctx, tool_name, read_only, args).await;
             }
             Some(Decision::Deny { reason }) => return ToolGate::Deny(reason.clone()),
             None => {}
@@ -194,7 +203,7 @@ impl Capability for PermissionCapability {
         // read-only call too, and asks (`policy`). A risky shell line is
         // never cleared by the classifier and in `Bypass` may be denied.
         let mode = self.mode(ctx);
-        let judged = policy::judge(ctx, mode, tool_name, args);
+        let judged = policy::judge(ctx, mode, tool_name, read_only, args);
         // Read-only tools run without confirmation, in any mode, where no
         // guard has a finding.
         if read_only && judged.is_none() {
@@ -252,11 +261,12 @@ impl PermissionCapability {
         &self,
         ctx: &CapabilityContext,
         tool_name: &str,
+        read_only: bool,
         args: &Value,
     ) -> ToolGate {
         let mode = self.mode(ctx);
-        let judged =
-            policy::judge(ctx, mode, tool_name, args).filter(|judged| !judged.risks().is_empty());
+        let judged = policy::judge(ctx, mode, tool_name, read_only, args)
+            .filter(|judged| !judged.risks().is_empty());
         let Some(judged) = judged else {
             return ToolGate::Allow;
         };
