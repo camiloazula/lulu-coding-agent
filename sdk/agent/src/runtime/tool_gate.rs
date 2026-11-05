@@ -37,6 +37,13 @@ where
             Some(mut context) => {
                 context.tool_call_id = std::sync::Arc::from(call_id);
                 context.call_decision = decision.cloned();
+                // What the tool declared a guard reads in its arguments.
+                context.call_guarded = self
+                    .tools
+                    .iter()
+                    .find(|t| t.def.name.as_str() == name)
+                    .map(|t| t.def.guarded.clone())
+                    .unwrap_or_default();
                 self.capabilities
                     .gate(&context, name, read_only, args)
                     .await

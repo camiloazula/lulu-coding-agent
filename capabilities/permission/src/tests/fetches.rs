@@ -72,7 +72,7 @@ fn context(
 
 async fn gate(ctx: &CapabilityContext, tool: &str, read_only: bool, args: Value) -> ToolGate {
     PermissionCapability::default()
-        .before_tool_interactive(ctx, tool, read_only, &mut args.clone())
+        .before_tool_interactive(&for_call(ctx, tool), tool, read_only, &mut args.clone())
         .await
 }
 
@@ -395,7 +395,8 @@ fn the_names_the_gate_matches_are_the_guards_and_the_tools() {
         capabilities_core::LOCAL_ADDRESS_RULE
     );
     assert!(capabilities_core::fetches_url("web_fetch"));
-    assert!(capabilities_core::fetches_url("browser_navigate"));
+    // Every other fetching tool declares its address instead.
+    assert!(!capabilities_core::fetches_url("browser_navigate"));
     assert!(!capabilities_core::fetches_url("browser_content"));
     assert!(!capabilities_core::fetches_url("web_search"));
 }

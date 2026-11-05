@@ -87,13 +87,14 @@ impl VisionCapability {
     // filesystem oracle; and it now *uploads* the bytes it reads to the model
     // provider, which no other read tool does. Reading `~/.ssh/id_rsa.png` is
     // one prompt the user should see. (The agent is handed this tool; the
-    // gateway, not the agent, decides whether it runs: the permission
-    // capability judges `path` with the file guard, as a `read` of it, so a
-    // key or a credential asks in Auto too, by `capabilities_core::DESCRIBE_IMAGE`.)
+    // gateway, not the agent, decides whether it runs: `guards(reads)` says
+    // the file guard judges `path` as a read, so a key or a credential asks
+    // in Auto too.)
     #[tool(
         name = "describe_image",
         verb = "Describe",
         target = model::ToolTarget::Path("path"),
+        guards(reads = "path"),
         description = "Look at an image file (png, jpg, jpeg, gif, webp) and answer a question about it, or describe it. Sends the image to the current model, so it works only when that model accepts image input. Use it to read a browser_screenshot, a diagram, or a pasted error screenshot.",
         deferred
     )]
@@ -228,19 +229,18 @@ mod tests {
         p
     }
 
-    /// The permission gate judges this tool's path with the file guard, by
-    /// the name and argument `capabilities-core` spells once.
+    /// The tool declares that the file guard reads its `path`, and the
+    /// argument is in its schema under that name.
     #[test]
-    fn the_gate_reads_describe_image_by_its_name_and_path_argument() {
+    fn describe_image_declares_its_path_for_the_file_guard() {
         let tools = VisionCapability.tools();
         let describe = tools
             .iter()
-            .find(|t| t.def.name == capabilities_core::DESCRIBE_IMAGE)
-            .expect("describe_image is registered under the name the gate matches");
+            .find(|t| t.def.name == "describe_image")
+            .expect("describe_image is registered");
+        assert_eq!(describe.def.guarded, [model::GuardedArg::path_read("path")]);
         assert!(
-            describe.def.parameters["properties"]
-                .get(capabilities_core::PATH_ARG)
-                .is_some(),
+            describe.def.parameters["properties"].get("path").is_some(),
             "{}",
             describe.def.parameters
         );

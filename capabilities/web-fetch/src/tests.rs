@@ -19,6 +19,7 @@ fn the_gate_reads_the_fetch_tool_by_its_url_argument() {
         Some(ToolIdentity::WebFetch)
     );
     assert!(capabilities_core::fetches_url(&fetch.def.name));
+    assert_eq!(fetch.def.guarded, [model::GuardedArg::address("url")]);
     assert!(fetch.read_only, "the guard runs before this shortcut");
     assert!(fetch.def.parameters["properties"]
         .get(capabilities_core::URL_ARG)

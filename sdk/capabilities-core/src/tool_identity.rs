@@ -195,8 +195,10 @@ impl ToolIdentity {
 
 /// The browser capability's `browser_navigate`. It has no [`ToolIdentity`]
 /// (the browser is not one of the tools the run loop reasons about), so its
-/// name is spelled here, once, for the gates that read the address it opens;
-/// the browser capability's own tests pin that it is the tool's name.
+/// name is spelled here, once, for the session rule a navigation to a local
+/// host keeps (`SessionRule`); the browser capability's own tests pin that
+/// it is the tool's name. What the gate reads in its call is what the tool
+/// declares (`model::ToolDef::guarded`), not this name.
 pub const BROWSER_NAVIGATE: &str = "browser_navigate";
 
 /// The argument that holds the path, in a `read`, `write` or `edit` call: the
@@ -212,42 +214,18 @@ pub const CONTENT_ARG: &str = "content";
 /// an `edit` call: what the secrets guard reads. Pinned like [`CONTENT_ARG`].
 pub const REPLACEMENT_ARG: &str = "new_str";
 
-/// Exa's `find_similar`. It has no [`ToolIdentity`] either (it is one search
-/// backend's tool), so its name is spelled here, once, for the gate that reads
-/// the address it sends; the Exa capability's own tests pin that it is the
-/// tool's name. The address is sent to Exa, which fetches it on its own
-/// servers: what matters about it is a password inside it, which would leave
-/// the machine.
-pub const FIND_SIMILAR: &str = "find_similar";
-
-/// The vision capability's `describe_image`. It has no [`ToolIdentity`]
-/// either, so its name is spelled here, once, for the gate that judges the
-/// path it reads: any path on the machine, whose bytes it sends to the
-/// model's provider. The vision capability's own tests pin that it is the
-/// tool's name, and that its path argument is [`PATH_ARG`].
-pub const DESCRIBE_IMAGE: &str = "describe_image";
-
-/// The browser capability's `browser_type`, which types [`TYPED_TEXT_ARG`]
-/// into a page's field: text that leaves the machine, so the secrets guard
-/// reads it before anything else decides. Spelled here once, like
-/// [`BROWSER_NAVIGATE`]; the browser capability's own tests pin both names.
-pub const BROWSER_TYPE: &str = "browser_type";
-
-/// The argument that holds the text a `browser_type` call types.
-pub const TYPED_TEXT_ARG: &str = "text";
-
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 
-/// Whether a call of `tool_name` fetches, or sends, the address in its
-/// [`URL_ARG`] argument: `web_fetch`, `browser_navigate` and Exa's
-/// `find_similar`. These are the calls the URL guard judges before anything
-/// else decides.
+/// Whether `tool_name` is the canonical `web_fetch`, whose [`URL_ARG`] the
+/// URL guard judges before anything else decides. Every other tool that
+/// fetches or sends an address declares it (`model::ToolDef::guarded`, the
+/// `#[tool]` macro's `guards(address = "url")`), and the gate reads the
+/// declaration; this stays for the one canonical tool, and for a call the
+/// gate reads by name alone.
 #[must_use]
 pub fn fetches_url(tool_name: &str) -> bool {
     ToolIdentity::parse(tool_name) == Some(ToolIdentity::WebFetch)
-        || tool_name == BROWSER_NAVIGATE
-        || tool_name == FIND_SIMILAR
 }
 
 /// The prefix of the name the MCP capability gives a tool it discovered:
@@ -697,13 +675,15 @@ mod tests {
         assert!(!ToolIdentity::Edit.is_gathering_call(&cat));
     }
 
-    /// The calls whose address the URL guard reads, by name.
+    /// The one call whose address the URL guard reads by name: the
+    /// canonical `web_fetch`. Every other fetching tool declares its address
+    /// (`ToolDef::guarded`) and is not matched here.
     #[test]
     fn the_calls_that_send_an_address_are_named_once() {
-        for name in ["web_fetch", "browser_navigate", "find_similar"] {
-            assert!(fetches_url(name), "{name}");
-        }
+        assert!(fetches_url("web_fetch"));
         for name in [
+            "browser_navigate",
+            "find_similar",
             "web_search",
             "browser_snapshot",
             "mcp_call_tool",

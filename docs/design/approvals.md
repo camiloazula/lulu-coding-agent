@@ -480,9 +480,11 @@ So the URL guard (the `url` module of the same crate; its own design is that
 repository's `docs/design/url.md`) reads the address in the call's `url`
 argument **before** the read-only shortcut, for these tools: `web_fetch`,
 `browser_navigate` and Exa's `find_similar` (below), and, by a key match, an MCP
-tool's address arguments (below). The tools are matched by name in one place,
-`capabilities_core::fetches_url` (`browser_navigate` and `find_similar` have no
-`ToolIdentity`), and the address is judged with the same `Paths` as the shell
+tool's address arguments (below). Each tool declares that the guard reads
+its `url` (`#[tool(guards(address = "url"))]`, see
+[Declared arguments](#declared-arguments)); `capabilities_core::fetches_url`
+stays for the canonical `web_fetch` alone, as the name match for a call the
+gate reads with no declaration. The address is judged with the same `Paths` as the shell
 guard (they place a `file:` URL), built in one place for every guard and
 every tool (`capabilities_core::guard_paths`). Its table is in `policy`,
 exhaustive over the URL guard's `Rule`:
@@ -627,9 +629,27 @@ judged by the same URL guard.
   that is the home directory makes `~/.ssh` a root a search can name: that
   `path` is judged as a `read` of it is (`read_secret` asks in Manual and
   Auto). A search with no `path` is rooted at the workspace and not judged.
+- **Declared arguments.** A tool that is not canonical says what a guard
+  reads in its call, in its own definition: `#[tool(guards(reads = "path",
+  writes = "path", address = "url", command = "command", text = "text"))]`
+  puts a `model::GuardedArg` for each on `ToolDef::guarded`, the run loop
+  puts the tool's list on the call's context
+  (`CapabilityContext::call_guarded`), and `policy::judge` reads the call by
+  it before any name: the file guard for a path the call reads or writes
+  (judged as `read`'s or `write`'s path is, on the disk too; the tool says
+  which, since a tool that is not read-only may still only read a path, as
+  `describe_image` does), the URL guard for an address, the shell
+  guard for a command (its findings) and the secrets guard for text that
+  leaves the machine. Every finding of the call is on one question
+  (`Judged::Args`, the same variant an MCP call's key-matched arguments
+  use); a declared path, address or command the call does not carry is
+  `unreadable`. The gate holds no list of tool names for this: a capability
+  declares, and its own tests pin the declaration. `browser_navigate`,
+  `web_fetch` and Exa's `find_similar` declare their `url`, `describe_image`
+  its `path`, `browser_type` its `text`.
 - **`describe_image`.** It reads any path on the machine, not only the
-  workspace, and sends the bytes to the model's provider, so its `path` is
-  judged by the file guard as a `read` of it: a key or a credential
+  workspace, and sends the bytes to the model's provider, so it declares its
+  `path` for the file guard, which judges it as a `read` of it: a key or a credential
   (`~/.ssh/id_rsa.png`) asks in Manual and Auto with `read_secret`, where the
   classifier would otherwise decide in Auto. A path with no finding is
   decided as the tool is: it is not read-only, so Manual asks, Auto consults

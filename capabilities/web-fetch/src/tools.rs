@@ -89,6 +89,7 @@ impl WebFetchCapability {
     #[tool(
         name = "web_fetch",
         canonical,
+        guards(address = "url"),
         description = "Fetch a URL and return its content as markdown (HTML), a fenced code block (JSON), or text (plain/markdown source). Use this to read articles, documentation, or any web page the user references. Output is capped at 50000 characters; a response over 8 MiB is an error.",
         read_only,
         external_content,

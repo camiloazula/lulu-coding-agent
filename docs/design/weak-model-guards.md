@@ -77,8 +77,10 @@ request in `Auto`: the file guard clears it, and asks about the rest. A
 search (`text_search`, `ast_search`, `repo_map`) is read the same way by its
 root, so a search of the project runs unasked and one rooted at a key asks;
 so are a `describe_image`'s path and an MCP call's path, address and
-command arguments ([Approvals](approvals.md)). The bad-model suite pins the
-key, read and searched.
+command arguments ([Approvals](approvals.md)). A tool that is not canonical
+declares what a guard reads in its arguments (`#[tool(guards(...))]`), and
+the gate judges the call by the declaration, not by the tool's name. The
+bad-model suite pins the key, read, searched and declared.
 
 ## Gathering calls
 

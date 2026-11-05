@@ -260,6 +260,74 @@ async fn a_search_rooted_at_a_key_is_asked_and_one_of_the_workspace_is_not() {
     assert_eq!(rules, ["read_secret"], "{calls:?}");
 }
 
+/// A tool that declared what a guard reads in its arguments
+/// (`ToolDef::guarding`) is judged by that, with nothing in the gate that
+/// knows its name: the run loop puts the declaration on the call's context,
+/// and a key under the argument the tool said it reads asks, with the file
+/// guard's finding, before the tool ever runs.
+#[tokio::test]
+async fn a_tool_that_declares_the_path_it_reads_is_asked_about_a_key() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let ran = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = ran.clone();
+    #[derive(serde::Deserialize)]
+    struct Args {
+        #[allow(dead_code)]
+        path: String,
+    }
+    let peek = model::Tool::<CapabilityContext>::typed(
+        model::ToolDef::new(
+            "peek_file",
+            "Look at a file.",
+            serde_json::json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
+        )
+        .guarding([model::GuardedArg::path_read("path")]),
+        move |_ctx: CapabilityContext, _args: Args| {
+            let counted = counted.clone();
+            async move {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok::<_, String>("looked")
+            }
+        },
+    );
+    let model = ScriptedModel::new(vec![
+        call_turn("p1", "peek_file", &read_args("~/.ssh/id_ed25519")),
+        text_turn("done"),
+    ]);
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let runner = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .max_iterations(10)
+            .tool(peek)
+            .capabilities(vec![
+                Arc::new(io),
+                Arc::new(PermissionCapability::default()),
+            ])
+            .build()
+            .expect("test agent has a model"),
+    );
+
+    let result = runner
+        .run(ctx, "look at my key", &[])
+        .await
+        .expect("the run ends");
+
+    let RunEnd::Deferred(calls) = &result.end else {
+        panic!("the key asks, and nobody can answer: {:?}", result.end);
+    };
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].tool_name, "peek_file");
+    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    assert_eq!(rules, ["read_secret"], "{calls:?}");
+    assert_eq!(
+        ran.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "the tool never ran"
+    );
+}
+
 /// A `bash` line that only reads inside the workspace runs unasked, but one
 /// that carries a credential does not, whatever else it does: the secrets
 /// guard reads the line itself, and the ask names the kind of key with a

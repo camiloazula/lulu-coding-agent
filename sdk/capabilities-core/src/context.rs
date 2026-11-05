@@ -152,6 +152,13 @@ pub struct CapabilityContext {
     /// handler that asks its own approval (a skill's trust check) takes it
     /// as the answer.
     pub call_decision: Option<Decision>,
+    /// The arguments a guard reads in the call named by
+    /// [`Self::tool_call_id`], as its tool declared them
+    /// (`model::ToolDef::guarded`), set by the run loop for the
+    /// `before_tool*` phases. Empty for a tool that declared none, and
+    /// outside a tool call: the gate then reads a call by what it knows of
+    /// its name.
+    pub call_guarded: Vec<model::GuardedArg>,
     /// Where the tool call named by [`Self::tool_call_id`] reports the output
     /// it has produced before it ends. Set by the run loop for the tool
     /// handler; `None` outside a tool call and for a call made outside the run
@@ -204,6 +211,7 @@ impl CapabilityContext {
             approval: Arc::new(DeferredApproval),
             tool_call_id: Arc::from(""),
             call_decision: None,
+            call_guarded: Vec::new(),
             tool_progress: None,
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),

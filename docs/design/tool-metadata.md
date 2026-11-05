@@ -21,6 +21,17 @@ enforces it.
 - `#[tool]` requires its argument type to be `ToolArgs` and the `Ok` type of
   its return to be `ToolResult`. A tool built by hand, such as
   `history_lookup`, makes the same compile-time check itself.
+- `#[tool]` takes `guards(reads = "path", writes = "path", address = "url",
+  command = "command", text = "text")`: the arguments a guard reads before a
+  call runs and what each holds (`model::GuardedArg`, on `ToolDef::guarded`,
+  never serialized): a path the call reads or writes, an address, a shell
+  line, text that leaves the machine. The run loop puts a tool's declaration on the call's context
+  (`CapabilityContext::call_guarded`), and the permission gate judges the
+  call by it, each argument with the matching guard, instead of by the
+  tool's name ([Approvals](approvals.md)). `web_fetch`, `browser_navigate`
+  and Exa's `find_similar` declare their `url`, `describe_image` its `path`,
+  `browser_type` its `text`; a capability's own tests pin its declaration.
+  An MCP server's tool declares nothing, so its arguments are read by key.
 
 ## Where the model-facing text lives
 

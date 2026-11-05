@@ -106,6 +106,7 @@ impl BrowserCapability {
         name = "browser_navigate",
         verb = "Browse",
         target = "{url}",
+        guards(address = "url"),
         description = "Open an http(s) URL in the controlled Chrome and return the page title, final URL, and a text preview. Drives a real browser (runs JS, follows redirects), unlike web_fetch. Requires Chrome to be installed.",
         deferred
     )]
@@ -221,6 +222,7 @@ impl BrowserCapability {
         name = "browser_type",
         verb = "Type",
         target = "into {selector}",
+        guards(text = "text"),
         description = "Focus the element matching a CSS selector and type text into it.",
         deferred
     )]

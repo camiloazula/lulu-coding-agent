@@ -32,6 +32,14 @@
 //!   workspace runs and any other asks; in `Auto` a safe line runs and a risky
 //!   one asks, with the findings on the question, and `Bypass` denies a line
 //!   with a finding of a few rules without asking.
+//! - a tool that declared what a guard reads in its arguments
+//!   (`model::ToolDef::guarded`, on the call's context as
+//!   `CapabilityContext::call_guarded`) is judged by that before its name
+//!   says anything: each argument with the guard for what it holds, a path
+//!   read or written, an address, a command or text that leaves the
+//!   machine, every finding on one question. `web_fetch`, `browser_navigate`
+//!   and Exa's `find_similar` declare their `url`, `describe_image` its
+//!   `path` (read), `browser_type` its `text`.
 //! - a `web_fetch`, `browser_navigate` or Exa `find_similar` call is judged by
 //!   the URL guard before the read-only shortcut, and so is an MCP tool call's
 //!   `url`, `uri` or `href` string argument: an address with a finding asks in
@@ -373,6 +381,23 @@ mod tests {
     fn ctx_with(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
         ctx.approval = approval;
+        ctx
+    }
+
+    /// `ctx` for a call of `tool`, with what the tools lulu ships declare a
+    /// guard reads in their arguments (`model::ToolDef::guarded`), as the
+    /// run loop puts it on the context from the tool's definition. A test
+    /// gates a call by its name with no tool registered, so the declaration
+    /// is spelled here; each capability's own tests pin that it declares it.
+    pub(crate) fn for_call(ctx: &CapabilityContext, tool: &str) -> CapabilityContext {
+        use model::GuardedArg;
+        let mut ctx = ctx.clone();
+        ctx.call_guarded = match tool {
+            "web_fetch" | "browser_navigate" | "find_similar" => vec![GuardedArg::address("url")],
+            "describe_image" => vec![GuardedArg::path_read("path")],
+            "browser_type" => vec![GuardedArg::text("text")],
+            _ => Vec::new(),
+        };
         ctx
     }
 
