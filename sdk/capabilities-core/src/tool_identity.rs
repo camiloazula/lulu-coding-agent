@@ -220,6 +220,13 @@ pub const REPLACEMENT_ARG: &str = "new_str";
 /// the machine.
 pub const FIND_SIMILAR: &str = "find_similar";
 
+/// The vision capability's `describe_image`. It has no [`ToolIdentity`]
+/// either, so its name is spelled here, once, for the gate that judges the
+/// path it reads: any path on the machine, whose bytes it sends to the
+/// model's provider. The vision capability's own tests pin that it is the
+/// tool's name, and that its path argument is [`PATH_ARG`].
+pub const DESCRIBE_IMAGE: &str = "describe_image";
+
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 

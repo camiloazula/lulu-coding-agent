@@ -601,6 +601,13 @@ judged by the same URL guard.
   that is the home directory makes `~/.ssh` a root a search can name: that
   `path` is judged as a `read` of it is (`read_secret` asks in Manual and
   Auto). A search with no `path` is rooted at the workspace and not judged.
+- **`describe_image`.** It reads any path on the machine, not only the
+  workspace, and sends the bytes to the model's provider, so its `path` is
+  judged by the file guard as a `read` of it: a key or a credential
+  (`~/.ssh/id_rsa.png`) asks in Manual and Auto with `read_secret`, where the
+  classifier would otherwise decide in Auto. A path with no finding is
+  decided as the tool is: it is not read-only, so Manual asks, Auto consults
+  the classifier and Bypass runs it. A call with no `path` is `unreadable`.
 - **Exa's `find_similar`.** Its `url` argument is sent to Exa, which fetches
   it on its servers, so it is not a local fetch; what matters is a password
   inside it, which would leave the machine. It is judged like a fetch (the
