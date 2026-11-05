@@ -23,6 +23,7 @@ model              = { path = "../model" }
 providers          = { path = "../providers" }
 config             = { path = "../config" }
 capabilities-core  = { path = "../capabilities-core" }
+milo-guards        = { workspace = true }
 redaction          = { path = "../redaction" }
 telemetry          = { path = "../telemetry" }
 async-trait        = { workspace = true }

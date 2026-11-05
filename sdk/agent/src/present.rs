@@ -499,6 +499,31 @@ pub fn risk_row(finding: &model::RiskFinding) -> String {
     row
 }
 
+/// How the shell guard read a command (§9.11, under `why am I asked?`): one
+/// row per line of the guard's own account, each program with what it was
+/// read as, its arguments and where each lands, and what it found. The
+/// command and the verdict are left out, since the card shows the command
+/// and one row per finding already. Read against `workspace` as the folder
+/// the line runs in, with the shell the session runs `bash` with. Empty when
+/// the guard has nothing to say (an empty line).
+#[must_use]
+pub fn reading_rows(command: &str, workspace: &std::path::Path) -> Vec<String> {
+    use milo_guards::shell::{explain, Shell};
+    let shell = Shell::for_program(&capabilities_core::shell_program()).unwrap_or(Shell::Posix);
+    let paths = capabilities_core::guard_paths::guard_paths_in(
+        workspace,
+        std::env::home_dir(),
+        &[workspace.to_path_buf()],
+        config::StorageDirs::lulu_home().root(),
+    );
+    explain(command, shell, &paths)
+        .to_string()
+        .lines()
+        .filter(|row| !(row.starts_with("line (") || row.starts_with("verdict: ")))
+        .map(str::to_string)
+        .collect()
+}
+
 /// A problem a turn ends in (§9.10), for its title and the commands that
 /// fix it. Each frontend adds the cause and its own way to redo the turn
 /// (the TUI's `enter`).

@@ -40,5 +40,7 @@ pub use provider::{BackendProtocol, BackendProtocolParseError, ModelRef, ModelRe
 pub use provider_name::{ProviderName, ProviderNameError, PROVIDER_NAME_MAX};
 pub use settings::ModelSettings;
 pub use stream::{StreamEvent, Usage};
-pub use tool::{coerce_loose_args, slim_schema, with_object_properties, Tool, ToolDef};
+pub use tool::{
+    coerce_loose_args, slim_schema, with_object_properties, GuardedArg, GuardedKind, Tool, ToolDef,
+};
 pub use tool_display::{humanize, LabelTarget, ToolDisplay, ToolLabel, ToolTarget};

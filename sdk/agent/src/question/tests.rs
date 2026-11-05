@@ -278,3 +278,38 @@ fn the_findings_are_rows_under_the_command() {
     let safe = prompt("bash", json!({"command": "ls"}), Path::new("/w"));
     assert!(safe.risk_rows().is_empty());
 }
+
+/// How the guard read a command is on the question for a frontend to open
+/// under `why am I asked?`: the guard's own account, one row per line, each
+/// program with its arguments and where each lands, and what it found; the
+/// command and the verdict, which the card shows already, are left out. A
+/// call that is not a command has none.
+#[test]
+fn how_the_guard_read_a_command_is_on_the_question() {
+    let risky = prompt(
+        "bash",
+        json!({"command": "rm -rf ~ && cat src/main.rs"}),
+        Path::new("/w"),
+    );
+    let rows = risky.reading_rows();
+    assert!(rows.iter().any(|row| row == "unit 1: rm"), "{rows:?}");
+    assert!(rows.iter().any(|row| row == "unit 2: cat"), "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("~ (as a path: your home directory)")),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("deletes your home directory")),
+        "{rows:?}"
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.starts_with("line (") || row.starts_with("verdict")),
+        "{rows:?}"
+    );
+    let read = prompt("read", json!({"path": "src/main.rs"}), Path::new("/w"));
+    assert!(read.reading_rows().is_empty());
+}

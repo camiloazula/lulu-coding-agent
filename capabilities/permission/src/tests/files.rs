@@ -424,10 +424,10 @@ async fn describe_image_asks_for_a_key_as_a_read_of_it_does() {
         let (provider, asked) = pathing(ApprovalDecision::Allow);
         let (ctx, _workspace, classifier) = context(provider, mode);
         let describe = |args: Value| {
-            let ctx = &ctx;
+            let ctx = for_call(&ctx, "describe_image");
             async move {
                 PermissionCapability::default()
-                    .before_tool_interactive(ctx, "describe_image", false, &mut args.clone())
+                    .before_tool_interactive(&ctx, "describe_image", false, &mut args.clone())
                     .await
             }
         };
@@ -480,7 +480,12 @@ async fn describe_image_asks_for_a_key_as_a_read_of_it_does() {
     let (ctx, _workspace, _) = context(provider, Mode::Auto);
     assert!(matches!(
         PermissionCapability::default()
-            .before_tool_interactive(&ctx, "describe_image", false, &mut json!({}))
+            .before_tool_interactive(
+                &for_call(&ctx, "describe_image"),
+                "describe_image",
+                false,
+                &mut json!({})
+            )
             .await,
         ToolGate::Allow
     ));

@@ -39,7 +39,12 @@
 //! approval prompt; `external_content` has the run loop mark its results as
 //! web text (evidence, never instructions); `deferred` withholds it from the
 //! advertised tool list until the `search_tools` meta-tool loads it (it stays
-//! registered either way). The attribute adds **no** tracing span of its own:
+//! registered either way). `guards(reads = "path", writes = "path", address =
+//! "url", command = "command", text = "text")` names the arguments a guard
+//! reads before a call runs and what each holds (`model::GuardedArg`: a
+//! path the call reads or writes, an address, a shell line, text that
+//! leaves the machine): the approval gate judges the call by that, not by
+//! the tool's name. The attribute adds **no** tracing span of its own:
 //! every non-doc attribute (notably `#[tracing::instrument]`) is preserved on the
 //! real method, so each tool keeps the exact span it declares.
 
@@ -48,6 +53,7 @@ mod derive;
 use proc_macro::TokenStream;
 use quote::{format_ident, quote, ToTokens};
 use syn::punctuated::Punctuated;
+use syn::MetaNameValue;
 use syn::{
     parse_macro_input, DeriveInput, Expr, ExprLit, FnArg, GenericArgument, ImplItemFn, Lit, Meta,
     Pat, PathArguments, ReturnType, Token, Type,
@@ -80,7 +86,7 @@ pub fn derive_tool_result(input: TokenStream) -> TokenStream {
 /// Attribute macro for capability tool methods. Requires
 /// `name = "..."`, `description = "..."` and either `verb = "..."` (with an
 /// optional `target`) or `canonical`; accepts optional `read_only` and
-/// `deferred` flags.
+/// `deferred` flags, and `guards(...)` for the arguments a guard reads.
 #[proc_macro_attribute]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method = parse_macro_input!(item as ImplItemFn);
@@ -94,6 +100,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut canonical = false;
     let mut verb: Option<String> = None;
     let mut target = None;
+    let mut guards: Vec<proc_macro2::TokenStream> = Vec::new();
     for meta in &args {
         match meta {
             Meta::Path(p) if p.is_ident("read_only") => read_only = true,
@@ -117,6 +124,41 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     |template| quote!(model::ToolTarget::Text(#template)),
                 ));
             }
+            Meta::List(list) if list.path.is_ident("guards") => {
+                let Ok(pairs) = list
+                    .parse_args_with(Punctuated::<MetaNameValue, Token![,]>::parse_terminated)
+                else {
+                    return compile_err(
+                        list,
+                        "#[tool] `guards` takes `kind = \"argument\"` pairs, the kind one of `reads`, `writes`, `address`, `command`, `text`",
+                    );
+                };
+                for pair in pairs {
+                    let Some(arg) = lit_str(&pair.value) else {
+                        return compile_err(
+                            &pair.value,
+                            "#[tool] a guarded argument is its name, a string literal",
+                        );
+                    };
+                    let kind = [
+                        ("reads", "path_read"),
+                        ("writes", "path_written"),
+                        ("address", "address"),
+                        ("command", "command"),
+                        ("text", "text"),
+                    ]
+                    .into_iter()
+                    .find(|(key, _)| pair.path.is_ident(key));
+                    let Some((_, kind)) = kind else {
+                        return compile_err(
+                            &pair.path,
+                            "#[tool] a guarded argument's kind is `reads`, `writes`, `address`, `command` or `text`",
+                        );
+                    };
+                    let kind = format_ident!("{kind}");
+                    guards.push(quote!(model::GuardedArg::#kind(#arg)));
+                }
+            }
             Meta::NameValue(nv) if nv.path.is_ident("name") => match lit_str(&nv.value) {
                 Some(s) => name = Some(s),
                 None => return compile_err(&nv.value, "#[tool] `name` must be a string literal"),
@@ -130,7 +172,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             other => {
                 return compile_err(
                     other,
-                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, `deferred`)",
+                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, `deferred`, `guards(...)`)",
                 )
             }
         }
@@ -243,6 +285,11 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     } else {
         quote!()
     };
+    let guards_call = if guards.is_empty() {
+        quote!()
+    } else {
+        quote!(.guarding([#(#guards),*]))
+    };
 
     quote! {
         #(#kept_attrs)*
@@ -258,7 +305,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     serde_json::to_value(schemars::schema_for!(#arg_ty))
                         .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
                 ),
-            )#deferred_call #display_call;
+            )#deferred_call #guards_call #display_call;
             #canonical_display
             model::Tool::typed(
                 def,

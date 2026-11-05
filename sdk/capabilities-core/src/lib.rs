@@ -73,10 +73,9 @@ pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
     fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-    mcp_paths, tool_label, ToolIdentity, BROWSER_NAVIGATE, CONTENT_ARG, DESCRIBE_IMAGE,
-    FIND_SIMILAR, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS,
-    MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG,
-    SHELL_INSPECTION_COMMANDS, URL_ARG,
+    mcp_paths, mcp_texts, tool_label, ToolIdentity, BROWSER_NAVIGATE, CONTENT_ARG,
+    MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT,
+    MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

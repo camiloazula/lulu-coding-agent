@@ -1333,7 +1333,11 @@ card, and how they differ from the first design:
   turn, and the card is the one place for the eye. The preview is the diff
   through the transcript's block (folded as it folds, `… N more lines` opens
   the rest), `$ command` with `in <dir>`, or one line. `why am I asked?`
-  opens the mode's reason as a sentence and says where to change the mode.
+  opens the mode's reason as a sentence and says where to change the mode,
+  and under it, for a command, how the shell guard read the line
+  (`Prompt::reading_rows`, in the command's face and `hint`): each program
+  with what it was read as, its arguments and where each lands, and what it
+  found.
   A question in another session is the sidebar's `waiting on you` marker and a
   notification (§13): the card is the front session's.
 - **Problem buttons are on the latest problem only**, while nothing runs: the

@@ -71,7 +71,7 @@ fn context(
 
 async fn gate(ctx: &CapabilityContext, tool: &str, read_only: bool, args: Value) -> ToolGate {
     PermissionCapability::default()
-        .before_tool_interactive(ctx, tool, read_only, &mut args.clone())
+        .before_tool_interactive(&for_call(ctx, tool), tool, read_only, &mut args.clone())
         .await
 }
 

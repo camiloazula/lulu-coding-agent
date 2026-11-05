@@ -34,6 +34,91 @@ pub struct ToolDef {
     /// never serialized, so it never reaches the model or a request's size.
     #[serde(skip)]
     pub display: Option<ToolDisplay>,
+    /// The arguments a guard reads before a call runs, as the tool declared
+    /// them ([`ToolDef::guarding`]): what each holds, so the approval gate
+    /// judges a call by what its tool said and not by its name. Never
+    /// serialized: it is the gate's, not the model's.
+    #[serde(skip)]
+    pub guarded: Vec<GuardedArg>,
+}
+
+/// What one argument of a tool holds, for the guard that reads it before
+/// the call runs. A tool declares it with [`ToolDef::guarding`] (the
+/// `#[tool]` macro's `guards(reads = "path", writes = "path", address =
+/// "url", command = "command", text = "text")`), and the approval gate reads
+/// the argument with the matching guard. What the gate does with a finding
+/// is its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardedKind {
+    /// A path on this machine the call reads: the file guard judges the
+    /// read. A tool that is not read-only can still only read a path
+    /// (`describe_image` sends the bytes on), so this is the tool's to say.
+    PathRead,
+    /// A path on this machine the call writes to: the file guard judges the
+    /// write.
+    PathWritten,
+    /// An address the call fetches or sends: the URL guard reads it.
+    Address,
+    /// A shell line the call runs: the shell guard reads it.
+    Command,
+    /// Text that leaves the machine (typed into a page, sent to a server):
+    /// the secrets guard reads it for a credential.
+    Text,
+}
+
+/// One argument a guard reads: its name in the call's arguments, and what
+/// it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardedArg {
+    pub arg: &'static str,
+    pub kind: GuardedKind,
+}
+
+impl GuardedArg {
+    /// The argument `arg` holds a path the call reads.
+    #[must_use]
+    pub const fn path_read(arg: &'static str) -> Self {
+        Self {
+            arg,
+            kind: GuardedKind::PathRead,
+        }
+    }
+
+    /// The argument `arg` holds a path the call writes to.
+    #[must_use]
+    pub const fn path_written(arg: &'static str) -> Self {
+        Self {
+            arg,
+            kind: GuardedKind::PathWritten,
+        }
+    }
+
+    /// The argument `arg` holds an address.
+    #[must_use]
+    pub const fn address(arg: &'static str) -> Self {
+        Self {
+            arg,
+            kind: GuardedKind::Address,
+        }
+    }
+
+    /// The argument `arg` holds a shell line.
+    #[must_use]
+    pub const fn command(arg: &'static str) -> Self {
+        Self {
+            arg,
+            kind: GuardedKind::Command,
+        }
+    }
+
+    /// The argument `arg` holds text that leaves the machine.
+    #[must_use]
+    pub const fn text(arg: &'static str) -> Self {
+        Self {
+            arg,
+            kind: GuardedKind::Text,
+        }
+    }
 }
 
 /// `skip_serializing_if` predicate: omit `deferred` from serialized `ToolDef`s
@@ -59,7 +144,17 @@ impl ToolDef {
             deferred: false,
             unlisted: false,
             display: None,
+            guarded: Vec::new(),
         }
+    }
+
+    /// Declare the arguments a guard reads before a call of this tool runs
+    /// ([`GuardedArg`]). Chainable on [`ToolDef::new`]; the `#[tool]` macro
+    /// emits it from `guards(...)`.
+    #[must_use]
+    pub fn guarding(mut self, args: impl IntoIterator<Item = GuardedArg>) -> Self {
+        self.guarded.extend(args);
+        self
     }
 
     /// Declare how a call of this tool reads to a person. Chainable on

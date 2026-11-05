@@ -125,7 +125,9 @@ rust-version = "1.99"
 # (a `bash` line), `url` (the address of a fetch), `file` (the path of a
 # `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
 # `edit` puts in a file, and in what `redaction` scrubs from a request).
-milo-guards = { git = "https://github.com/camiloazula/milo-guards", rev = "86a33e6d3eb4e4bbd97ee553b9953319b35e2b46", default-features = false, features = ["shell", "url", "file", "secrets"] }
+# The commit of milo-guards' v0.1.0 tag: `just deny` wants a `rev` (a tag can
+# move, a commit cannot), so the release is named here and pinned by its hash.
+milo-guards = { git = "https://github.com/camiloazula/milo-guards", rev = "ab954688e5f791f8225ee75c7379b4cf8a5f3d5a", default-features = false, features = ["shell", "url", "file", "secrets"] }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a

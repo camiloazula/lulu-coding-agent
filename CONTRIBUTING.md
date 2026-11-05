@@ -9,8 +9,9 @@ submit a change. How the code is organised, and the rules it follows, are in
 Requires [`just`](https://github.com/casey/just) and rustup; plain `just`
 lists the recipes. The guards,
 [milo-guards](https://github.com/camiloazula/milo-guards), are a public git
-dependency pinned to a commit in `Cargo.toml`; a bump of the pin is one
-line there and `cargo update -p milo-guards`.
+dependency pinned in `Cargo.toml` to the commit of a release tag (`just
+deny` wants a `rev`: a tag can move, a commit cannot); a bump of the pin is
+one line there and `cargo update -p milo-guards`.
 
 One Rust builds everything: `rust-toolchain.toml` pins it (rustup installs it,
 with clippy, rustfmt and `llvm-tools-preview`, the first time `cargo` runs

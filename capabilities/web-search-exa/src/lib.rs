@@ -287,6 +287,7 @@ impl WebSearchExaCapability {
 
     #[tool(
         name = "find_similar",
+        guards(address = "url"),
         verb = "Find",
         target = "pages like {url}",
         description = "Find web pages semantically similar to a given URL (Exa). Use this to discover competitors, related articles, or alternative sources when you already have one good page.",
@@ -359,16 +360,16 @@ mod tests {
     }
 
     /// The permission gate reads the address `find_similar` sends to Exa
-    /// through the URL guard (#629), by the name and argument
-    /// `capabilities-core` spells once.
+    /// through the URL guard (#629): the tool declares that the guard reads
+    /// its `url`.
     #[test]
-    fn the_gate_reads_find_similar_by_its_name_and_url_argument() {
+    fn find_similar_declares_its_url_for_the_url_guard() {
         let tools = WebSearchExaCapability::default().tools();
         let similar = tools
             .iter()
-            .find(|t| t.def.name == capabilities_core::FIND_SIMILAR)
-            .expect("find_similar is registered under the name the gate matches");
-        assert!(capabilities_core::fetches_url(&similar.def.name));
+            .find(|t| t.def.name == "find_similar")
+            .expect("find_similar is registered");
+        assert_eq!(similar.def.guarded, [model::GuardedArg::address("url")]);
         assert!(
             similar.read_only,
             "the guard runs before the read-only shortcut"

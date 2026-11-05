@@ -195,8 +195,10 @@ impl ToolIdentity {
 
 /// The browser capability's `browser_navigate`. It has no [`ToolIdentity`]
 /// (the browser is not one of the tools the run loop reasons about), so its
-/// name is spelled here, once, for the gates that read the address it opens;
-/// the browser capability's own tests pin that it is the tool's name.
+/// name is spelled here, once, for the session rule a navigation to a local
+/// host keeps (`SessionRule`); the browser capability's own tests pin that
+/// it is the tool's name. What the gate reads in its call is what the tool
+/// declares (`model::ToolDef::guarded`), not this name.
 pub const BROWSER_NAVIGATE: &str = "browser_navigate";
 
 /// The argument that holds the path, in a `read`, `write` or `edit` call: the
@@ -212,33 +214,18 @@ pub const CONTENT_ARG: &str = "content";
 /// an `edit` call: what the secrets guard reads. Pinned like [`CONTENT_ARG`].
 pub const REPLACEMENT_ARG: &str = "new_str";
 
-/// Exa's `find_similar`. It has no [`ToolIdentity`] either (it is one search
-/// backend's tool), so its name is spelled here, once, for the gate that reads
-/// the address it sends; the Exa capability's own tests pin that it is the
-/// tool's name. The address is sent to Exa, which fetches it on its own
-/// servers: what matters about it is a password inside it, which would leave
-/// the machine.
-pub const FIND_SIMILAR: &str = "find_similar";
-
-/// The vision capability's `describe_image`. It has no [`ToolIdentity`]
-/// either, so its name is spelled here, once, for the gate that judges the
-/// path it reads: any path on the machine, whose bytes it sends to the
-/// model's provider. The vision capability's own tests pin that it is the
-/// tool's name, and that its path argument is [`PATH_ARG`].
-pub const DESCRIBE_IMAGE: &str = "describe_image";
-
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 
-/// Whether a call of `tool_name` fetches, or sends, the address in its
-/// [`URL_ARG`] argument: `web_fetch`, `browser_navigate` and Exa's
-/// `find_similar`. These are the calls the URL guard judges before anything
-/// else decides.
+/// Whether `tool_name` is the canonical `web_fetch`, whose [`URL_ARG`] the
+/// URL guard judges before anything else decides. Every other tool that
+/// fetches or sends an address declares it (`model::ToolDef::guarded`, the
+/// `#[tool]` macro's `guards(address = "url")`), and the gate reads the
+/// declaration; this stays for the one canonical tool, and for a call the
+/// gate reads by name alone.
 #[must_use]
 pub fn fetches_url(tool_name: &str) -> bool {
     ToolIdentity::parse(tool_name) == Some(ToolIdentity::WebFetch)
-        || tool_name == BROWSER_NAVIGATE
-        || tool_name == FIND_SIMILAR
 }
 
 /// The prefix of the name the MCP capability gives a tool it discovered:
@@ -342,9 +329,18 @@ pub fn mcp_commands<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<
     Some(found)
 }
 
+/// Every top-level string argument of an MCP tool call, whatever its key, or
+/// `None` when `tool_name` is not one: the text the call sends to its server,
+/// which the secrets guard reads for a credential. Read where
+/// [`mcp_addresses`] reads.
+#[must_use]
+pub fn mcp_texts<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<Vec<&'a str>> {
+    mcp_strings(tool_name, args, &[])
+}
+
 /// The top-level string arguments of an MCP tool call under a key of `keys`
-/// (compared as ASCII text without regard to case), or `None` when
-/// `tool_name` is not an MCP tool call. For a discovered tool
+/// (compared as ASCII text without regard to case; every key when `keys` is
+/// empty), or `None` when `tool_name` is not an MCP tool call. For a discovered tool
 /// (`mcp__server__tool`) the arguments are `args`; for `mcp_call_tool` and
 /// `mcp_get_prompt` the `arguments` object they carry.
 fn mcp_strings<'a>(
@@ -363,7 +359,9 @@ fn mcp_strings<'a>(
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| keys.iter().any(|known| key.eq_ignore_ascii_case(known)))
+        .filter(|(key, _)| {
+            keys.is_empty() || keys.iter().any(|known| key.eq_ignore_ascii_case(known))
+        })
         .filter_map(|(_, value)| value.as_str())
         .collect();
     Some(found)
@@ -463,7 +461,7 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 mod tests {
     use super::{
         fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-        mcp_paths, tool_label, ToolIdentity,
+        mcp_paths, mcp_texts, tool_label, ToolIdentity,
     };
 
     #[test]
@@ -524,6 +522,22 @@ mod tests {
             Some(vec!["ls"])
         );
         assert_eq!(mcp_commands("bash", &args), None);
+    }
+
+    /// Every string argument of an MCP call is text sent to its server,
+    /// whatever its key; a value that is no string is not.
+    #[test]
+    fn an_mcp_calls_texts_are_every_string_argument() {
+        use serde_json::json;
+        let args = json!({ "query": "a", "path": "/b", "n": 3, "items": ["c"] });
+        let mut found = mcp_texts("mcp__notes__add", &args).expect("an MCP call");
+        found.sort_unstable();
+        assert_eq!(found, ["/b", "a"]);
+        assert_eq!(
+            mcp_texts("mcp_call_tool", &json!({ "arguments": { "body": "x" } })),
+            Some(vec!["x"])
+        );
+        assert_eq!(mcp_texts("read", &args), None);
     }
 
     /// The canonical labels (design spec §9.6): one-word verbs, and the
@@ -661,13 +675,15 @@ mod tests {
         assert!(!ToolIdentity::Edit.is_gathering_call(&cat));
     }
 
-    /// The calls whose address the URL guard reads, by name.
+    /// The one call whose address the URL guard reads by name: the
+    /// canonical `web_fetch`. Every other fetching tool declares its address
+    /// (`ToolDef::guarded`) and is not matched here.
     #[test]
     fn the_calls_that_send_an_address_are_named_once() {
-        for name in ["web_fetch", "browser_navigate", "find_similar"] {
-            assert!(fetches_url(name), "{name}");
-        }
+        assert!(fetches_url("web_fetch"));
         for name in [
+            "browser_navigate",
+            "find_similar",
             "web_search",
             "browser_snapshot",
             "mcp_call_tool",

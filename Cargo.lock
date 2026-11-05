@@ -170,6 +170,7 @@ dependencies = [
  "chrono",
  "config",
  "futures",
+ "milo-guards",
  "model",
  "opentelemetry",
  "providers",
@@ -604,9 +605,9 @@ dependencies = [
 
 [[package]]
 name = "async-executor"
-version = "1.14.0"
+version = "1.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c96bf972d85afc50bf5ab8fe2d54d1586b4e0b46c97c50a0c9e71e2f7bcd812a"
+checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
 dependencies = [
  "async-task",
  "concurrent-queue",
@@ -5877,7 +5878,7 @@ dependencies = [
 [[package]]
 name = "milo-guards"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 dependencies = [
  "milo-guards-core",
  "milo-guards-file",
@@ -5889,7 +5890,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-code"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 dependencies = [
  "tree-sitter",
  "tree-sitter-javascript 0.25.0",
@@ -5899,12 +5900,12 @@ dependencies = [
 [[package]]
 name = "milo-guards-core"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 
 [[package]]
 name = "milo-guards-file"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 dependencies = [
  "milo-guards-core",
 ]
@@ -5912,7 +5913,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-secrets"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 dependencies = [
  "milo-guards-core",
  "regex",
@@ -5921,7 +5922,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 dependencies = [
  "milo-guards-code",
  "milo-guards-core",
@@ -5934,7 +5935,7 @@ dependencies = [
 [[package]]
 name = "milo-guards-url"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=86a33e6d3eb4e4bbd97ee553b9953319b35e2b46#86a33e6d3eb4e4bbd97ee553b9953319b35e2b46"
+source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
 dependencies = [
  "milo-guards-core",
  "percent-encoding",
