@@ -116,18 +116,16 @@ repository = "https://github.com/camiloazula/lulu-coding-agent"
 rust-version = "1.99"
 
 [workspace.dependencies]
-# The guards, in their own (private) repository: what each one judges is
-# theirs, what lulu does with a finding is capability-permission's. Pinned to
-# a commit; a guard change reaches lulu by a pull request that bumps `rev`
-# (docs/design/architecture.md, "Dependencies and licences").
+# The guards, from crates.io, in their own repository: what each one judges is
+# theirs, what lulu does with a finding is capability-permission's. A guard
+# change reaches lulu by a release of the crate and a pull request here that
+# bumps the version (docs/design/architecture.md, "Dependencies and licences").
 #
 # The guards lulu reads are named, not left to the crate's defaults: `shell`
 # (a `bash` line), `url` (the address of a fetch), `file` (the path of a
 # `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
 # `edit` puts in a file, and in what `redaction` scrubs from a request).
-# The commit of milo-guards' v0.1.0 tag: `just deny` wants a `rev` (a tag can
-# move, a commit cannot), so the release is named here and pinned by its hash.
-milo-guards = { git = "https://github.com/camiloazula/milo-guards", rev = "ab954688e5f791f8225ee75c7379b4cf8a5f3d5a", default-features = false, features = ["shell", "url", "file", "secrets"] }
+milo-guards = { version = "0.1.0", default-features = false, features = ["shell", "url", "file", "secrets"] }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a
@@ -195,7 +193,7 @@ crossterm     = { version = "0.29" }
 # and would not resolve. Re-check when a gpui-component release asks for
 # tree-sitter ^0.27 (`cargo update -p gpui-kit` then `cargo tree -i tree-sitter`).
 # milo-guards' shell guard holds tree-sitter at 0.26 too (its workspace
-# manifest): moving it is a guard pull request first, then a `rev` bump here.
+# manifest): moving it is a guard release first, then a version bump here.
 gpui-kit      = { version = "=0.7.3", default-features = false, features = [
     "component", "assets", "tree-sitter",
     "tree-sitter-rust", "tree-sitter-bash", "tree-sitter-python", "tree-sitter-javascript",

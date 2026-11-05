@@ -353,9 +353,9 @@ in `policy`, exhaustive over the file guard's `Rule`
   workspace) is still judged as the home folder.
 - A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
   `write_sensitive`, `write_protected`, `network_share`, `unreadable`). The
-  shell's own `read_secret` (milo-guards#46) comes with a later bump of
-  the pin; its arm in `denies_in_bypass` is where that bump says what Bypass
-  does with it.
+  shell's own `read_secret` (milo-guards#46) comes with a later release of
+  the guards; its arm in `denies_in_bypass` is where that bump says what
+  Bypass does with it.
 
 ### Secrets in what a write puts in a file
 
