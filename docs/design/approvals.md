@@ -32,7 +32,12 @@ run waits.
   directory · ~`), with what to do instead where the guard knows a way out
   (`throws away uncommitted changes · instead, stash the changes first
   (\`git stash\`)`); a refusal the model reads (`Bypass`, an edit nobody
-  could be asked about) names the way out too. A risky line has no session rule: its question offers
+  could be asked about) names the way out too. How the guard read the line,
+  its own account (`shell::explain`, one row per line of it, the command and
+  the verdict left out), is on the SDK's question too
+  (`Prompt::reading_rows`), for a frontend with a `why am I asked?` to open
+  it under: the desktop app does, and the TUI and ACP, which have no such
+  affordance, show the findings only. A risky line has no session rule: its question offers
   allow once and deny only, however the line is shaped (`git push --force`
   has the shape of `git push`), and a rule kept for a safe line never covers
   a risky one. The table lives in one place, `capability-permission`'s

@@ -115,6 +115,9 @@ pub struct Prompt {
     /// one row under the command for each ([`present::risk_row`]).
     pub findings: Vec<RiskFinding>,
     pub preview: Preview,
+    /// How the shell guard read a command ([`present::reading_rows`]), for
+    /// a frontend that opens `why am I asked?`; empty for any other call.
+    reading: Vec<String>,
     /// The focused choice's index in [`Self::choices`].
     focus: usize,
 }
@@ -131,6 +134,10 @@ impl Prompt {
         workspace: &Path,
     ) -> Self {
         let preview = preview(&tool_name, &args, workspace);
+        let reading = match (&preview, args.get("command").and_then(Value::as_str)) {
+            (Preview::Command { .. }, Some(command)) => present::reading_rows(command, workspace),
+            _ => Vec::new(),
+        };
         Self {
             approval_id,
             label: capabilities_core::tool_label(&tool_name, &args),
@@ -140,8 +147,16 @@ impl Prompt {
             args,
             call_id: None,
             findings: Vec::new(),
+            reading,
             focus: 0,
         }
+    }
+
+    /// How the shell guard read the command, one row per line of its
+    /// account ([`present::reading_rows`]); empty for any other call.
+    #[must_use]
+    pub fn reading_rows(&self) -> &[String] {
+        &self.reading
     }
 
     /// The same approval, for the call `call_id`.

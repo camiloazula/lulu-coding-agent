@@ -123,6 +123,26 @@ pub(super) fn card(
                     .child(why_words(&reason)),
             )
         })
+        // How the guard read the command, under `why am I asked?`: its
+        // own account, one row per line, in the command's face.
+        .when(why && !prompt.reading_rows().is_empty(), |card| {
+            card.child(
+                v_flex()
+                    .id("question-reading")
+                    .test_support()
+                    .aria_label(prompt.reading_rows().join("\n"))
+                    .font_family(mono.clone())
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .text_color(t.hint)
+                    .children(
+                        prompt
+                            .reading_rows()
+                            .iter()
+                            .map(|row| div().whitespace_nowrap().child(row.clone())),
+                    ),
+            )
+        })
         .child(body(prompt, preview, whole, &t, mono, cx))
         .child(choices(prompt, &t, cx))
         .into_any_element()

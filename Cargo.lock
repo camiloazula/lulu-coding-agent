@@ -170,6 +170,7 @@ dependencies = [
  "chrono",
  "config",
  "futures",
+ "milo-guards",
  "model",
  "opentelemetry",
  "providers",
