@@ -480,14 +480,23 @@ pub fn allow_for_session(rule: &str) -> String {
 }
 
 /// One row of what made a command risky, under the command (§9.11), the
-/// same in every frontend: the reason and, where the finding is about an
-/// argument, that argument (`deletes your home directory · ~`).
+/// same in every frontend: the reason, where the finding is about an
+/// argument that argument, and where the guard knows a way out what to do
+/// instead (`deletes your home directory · ~`, `throws away uncommitted
+/// changes · instead, stash the changes first`).
 #[must_use]
 pub fn risk_row(finding: &model::RiskFinding) -> String {
-    match &finding.target {
-        Some(target) => format!("{}{FACT_SEPARATOR}{target}", finding.reason),
-        None => finding.reason.clone(),
+    let mut row = finding.reason.clone();
+    if let Some(target) = &finding.target {
+        row.push_str(FACT_SEPARATOR);
+        row.push_str(target);
     }
+    if let Some(instead) = &finding.instead {
+        row.push_str(FACT_SEPARATOR);
+        row.push_str("instead, ");
+        row.push_str(instead);
+    }
+    row
 }
 
 /// A problem a turn ends in (§9.10), for its title and the commands that

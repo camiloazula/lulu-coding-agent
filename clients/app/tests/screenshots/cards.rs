@@ -327,11 +327,13 @@ pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: 
             rule: "delete".to_string(),
             reason: "deletes your documents".to_string(),
             target: Some("~/Documents".to_string()),
+            instead: None,
         },
         agent::model::RiskFinding {
             rule: "stop_system".to_string(),
             reason: "shuts the computer down".to_string(),
             target: None,
+            instead: None,
         },
     ];
     let (handle, ws) = session_in(

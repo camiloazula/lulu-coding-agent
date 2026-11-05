@@ -157,6 +157,7 @@ mod tests {
             rule: rule.to_string(),
             reason: "fetches your own machine".to_string(),
             target: Some(target.to_string()),
+            instead: None,
         };
         let (provider, mut events, _pending) = provider();
         async fn rule_of(
@@ -216,6 +217,7 @@ mod tests {
             rule: "git_remote".to_string(),
             reason: "rewrites a branch on the remote".to_string(),
             target: Some("origin".to_string()),
+            instead: None,
         };
         let event = asked(
             serde_json::json!({"command": "git push --force"}),

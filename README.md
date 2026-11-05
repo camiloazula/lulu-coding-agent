@@ -400,12 +400,9 @@ binaries, installers or store listings. With Cargo (Rust 1.99 or newer):
 cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu
 ```
 
-While the guards' repository
-([milo-guards](https://github.com/camiloazula/milo-guards)) is
-private, the install needs read access to it and Cargo fetching with git's
-own credentials: `cargo install --git` does not read this repository's
-`.cargo/config.toml`, so set `CARGO_NET_GIT_FETCH_WITH_CLI=true` for the
-command.
+The guards ([milo-guards](https://github.com/camiloazula/milo-guards))
+are a git dependency, public, pinned to a commit in `Cargo.toml`; Cargo
+fetches them on its own.
 
 This puts one binary, `lulu`, in your path. `--locked` builds with
 the exact dependency versions in the committed `Cargo.lock`, the set the

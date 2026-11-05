@@ -307,14 +307,23 @@ const fn asks_in_text(rule: secrets::Rule) -> bool {
 }
 
 /// The refusal `Bypass` gives a call: `<reason> (<target>)` for each finding
-/// of a rule `denies` says it denies. `None` when none is.
+/// of a rule `denies` says it denies, with what to do instead where the
+/// guard says so, since the model reads the refusal and can act on it.
+/// `None` when none is.
 fn bypass_denial<R: Copy>(findings: &[Finding<R>], denies: fn(R) -> bool) -> Option<String> {
     let reasons: Vec<String> = findings
         .iter()
         .filter(|finding| denies(finding.rule))
-        .map(|finding| match &finding.target {
-            Some(target) => format!("{} ({target})", finding.reason),
-            None => finding.reason.clone(),
+        .map(|finding| {
+            let mut words = match &finding.target {
+                Some(target) => format!("{} ({target})", finding.reason),
+                None => finding.reason.clone(),
+            };
+            if let Some(instead) = &finding.instead {
+                words.push_str("; instead, ");
+                words.push_str(instead);
+            }
+            words
         })
         .collect();
     (!reasons.is_empty()).then(|| reasons.join("; "))
@@ -368,6 +377,7 @@ fn bounded(findings: Vec<RiskFinding>) -> Vec<RiskFinding> {
         rule: "more".to_string(),
         reason: format!("and {left_out} more findings"),
         target: None,
+        instead: None,
     });
     shown
 }
@@ -381,6 +391,7 @@ fn risks<R: RuleName>(findings: &[Finding<R>]) -> Vec<RiskFinding> {
             rule: finding.rule.name().to_string(),
             reason: finding.reason.clone(),
             target: finding.target.clone(),
+            instead: finding.instead.clone(),
         })
         .collect()
 }
@@ -422,6 +433,7 @@ pub(crate) fn judge(
                 rule: Rule::Unreadable,
                 reason: "the command could not be read".to_string(),
                 target: None,
+                instead: None,
             }],
             effect: Effect::Unknown,
         });
@@ -453,6 +465,7 @@ fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
             rule: url::Rule::Unreadable,
             reason: "the URL could not be read".to_string(),
             target: None,
+            instead: None,
         }],
     };
     (!findings.is_empty()).then_some(Judged::Url(findings))
@@ -513,6 +526,7 @@ fn judge_file(
             rule: file::Rule::Unreadable,
             reason: "the path could not be read".to_string(),
             target: None,
+            instead: None,
         }],
     };
     let secrets = match text_arg {
@@ -629,6 +643,7 @@ mod tests {
             rule,
             reason: reason.to_string(),
             target: target.map(str::to_string),
+            instead: None,
         }
     }
 
@@ -637,6 +652,7 @@ mod tests {
             rule,
             reason: "fetches your own machine".to_string(),
             target: Some("127.0.0.1".to_string()),
+            instead: None,
         }
     }
 
@@ -777,6 +793,7 @@ mod tests {
             rule,
             reason: "writes to a path outside the workspace".to_string(),
             target: Some("/etc/hosts".to_string()),
+            instead: None,
         }
     }
 
@@ -830,6 +847,7 @@ mod tests {
             rule,
             reason: "holds an AWS access key".to_string(),
             target: Some("AKIA… (20 chars)".to_string()),
+            instead: None,
         }
     }
 
@@ -976,6 +994,7 @@ mod tests {
             rule: rule.to_string(),
             reason: "holds a password".to_string(),
             target: target.map(str::to_string),
+            instead: None,
         }
     }
 
@@ -1091,6 +1110,60 @@ mod tests {
             stance(Mode::Bypass, Some(&line)),
             Stance::Deny("deletes your home directory (~); restarts the computer".to_string())
         );
+    }
+
+    /// A refusal names what to do instead where the guard says so: the model
+    /// reads the refusal, and a way out is what it can act on.
+    #[test]
+    fn a_bypass_denial_says_what_to_do_instead() {
+        let mut dropped = finding(Rule::DropData, "drops the database", Some("app"));
+        dropped.instead = Some("back it up first".to_string());
+        let line = shell(
+            vec![
+                dropped,
+                finding(Rule::Delete, "deletes your home directory", Some("~")),
+            ],
+            Effect::Changes,
+        );
+        assert_eq!(
+            stance(Mode::Bypass, Some(&line)),
+            Stance::Deny(
+                "drops the database (app); instead, back it up first; \
+                 deletes your home directory (~)"
+                    .to_string()
+            )
+        );
+    }
+
+    /// The guard's own `instead` travels on the question with the finding:
+    /// a `git reset --hard` says to stash first, and a line with no way out
+    /// says nothing.
+    #[test]
+    fn the_guards_way_out_travels_with_the_finding() {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+        let risks_of = |line: &str| {
+            judge(
+                &ctx,
+                Mode::Auto,
+                "bash",
+                &serde_json::json!({ "command": line }),
+            )
+            .expect("a shell line is judged")
+            .risks()
+        };
+        let [risk] = risks_of("git reset --hard").try_into().expect("one risk");
+        assert_eq!(risk.rule, "git_discard");
+        assert_eq!(
+            risk.instead.as_deref(),
+            Some("stash the changes first (`git stash`)")
+        );
+        let [risk] = risks_of("sudo cat src/main.rs")
+            .try_into()
+            .expect("one risk");
+        assert_eq!(risk.rule, "elevated");
+        assert_eq!(risk.instead, None);
     }
 
     /// The URL guard's wire names are what the question and the session rule

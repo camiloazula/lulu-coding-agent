@@ -55,6 +55,12 @@ pub struct RiskFinding {
     pub reason: String,
     /// The argument it is about, as written, where there is one (`~`).
     pub target: Option<String>,
+    /// What to do instead, in the same voice as `reason`, where the guard
+    /// knows a real way out (`stash the changes first` beside `throws away
+    /// uncommitted changes`); `None` where there is no safe general advice.
+    /// A frontend from before this field reads a finding without it.
+    #[serde(default)]
+    pub instead: Option<String>,
 }
 
 #[async_trait]
@@ -155,5 +161,25 @@ mod tests {
         );
         let back: Vec<CallDecision> = serde_json::from_value(json).expect("decisions parse");
         assert_eq!(back, decisions);
+    }
+
+    /// A finding from before `instead` was on the wire still reads, with no
+    /// way out; one with it round-trips.
+    #[test]
+    fn a_finding_reads_with_or_without_its_way_out() {
+        let old: RiskFinding = serde_json::from_value(serde_json::json!({
+            "rule": "delete", "reason": "deletes your home directory", "target": "~"
+        }))
+        .expect("a finding without instead parses");
+        assert_eq!(old.instead, None);
+        let new = RiskFinding {
+            rule: "git_discard".into(),
+            reason: "throws away uncommitted changes".into(),
+            target: None,
+            instead: Some("stash the changes first (`git stash`)".into()),
+        };
+        let json = serde_json::to_value(&new).expect("a finding serializes");
+        let back: RiskFinding = serde_json::from_value(json).expect("a finding parses");
+        assert_eq!(back, new);
     }
 }

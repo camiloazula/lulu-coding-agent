@@ -7,10 +7,10 @@ submit a change. How the code is organised, and the rules it follows, are in
 ## Building
 
 Requires [`just`](https://github.com/casey/just) and rustup; plain `just`
-lists the recipes. It also needs read access to the guards' private
-repository, [milo-guards](https://github.com/camiloazula/milo-guards),
-which Cargo fetches with the git command line and git's own credentials
-(`.cargo/config.toml`).
+lists the recipes. The guards,
+[milo-guards](https://github.com/camiloazula/milo-guards), are a public git
+dependency pinned to a commit in `Cargo.toml`; a bump of the pin is one
+line there and `cargo update -p milo-guards`.
 
 One Rust builds everything: `rust-toolchain.toml` pins it (rustup installs it,
 with clippy, rustfmt and `llvm-tools-preview`, the first time `cargo` runs

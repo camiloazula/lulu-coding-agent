@@ -29,7 +29,10 @@ run waits.
   per-mode table below. The findings travel as data
   (`model::RiskFinding`) on `ApprovalRequest` and the SDK's question, and every
   frontend shows one row per finding under the command (`deletes your home
-  directory · ~`). A risky line has no session rule: its question offers
+  directory · ~`), with what to do instead where the guard knows a way out
+  (`throws away uncommitted changes · instead, stash the changes first
+  (\`git stash\`)`); a refusal the model reads (`Bypass`, an edit nobody
+  could be asked about) names the way out too. A risky line has no session rule: its question offers
   allow once and deny only, however the line is shaped (`git push --force`
   has the shape of `git push`), and a rule kept for a safe line never covers
   a risky one. The table lives in one place, `capability-permission`'s
