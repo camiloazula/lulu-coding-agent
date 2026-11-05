@@ -1,7 +1,8 @@
-//! The addresses a call carries that are not a fetch's own `url` (epic #618,
-//! #629): an MCP tool's `url`, `uri` and `href` arguments, Exa's
-//! `find_similar`, and the arguments a caller edited on a resumed run
-//! (`Decision::ApproveWith`), which are judged like the model's.
+//! The arguments a call carries that are not a fetch's own `url` (epic #618,
+//! #629): an MCP tool's `url`, `uri` and `href` arguments, its path and
+//! command arguments, Exa's `find_similar`, and the arguments a caller edited
+//! on a resumed run (`Decision::ApproveWith`), which are judged like the
+//! model's.
 
 use super::*;
 use capabilities_core::DeferredApproval;
@@ -586,4 +587,186 @@ async fn an_edit_with_a_finding_and_nobody_to_ask_is_denied() {
         gate(&ctx, "web_fetch", true, safe).await,
         ToolGate::Allow
     ));
+}
+
+/// An MCP call's path argument that carries its own place is judged by the
+/// file guard: a key under a read-only tool is `read_secret`, a shell startup
+/// file under a writable one is `write_sensitive`, whatever the key's case
+/// and wherever the call puts its arguments. It asks in `Manual` and `Auto`
+/// with the finding and no classifier request, and `Bypass` runs it.
+#[tokio::test]
+async fn an_mcp_path_with_a_finding_asks_with_the_file_guards_rule() {
+    let cases = [
+        (true, "~/.ssh/id_rsa", "read_secret"),
+        (false, "~/.zshrc", "write_sensitive"),
+        (false, "/etc/hosts", "write_outside"),
+    ];
+    for key in [
+        "path",
+        "file",
+        "filename",
+        "dir",
+        "directory",
+        "PATH",
+        "FileName",
+    ] {
+        for (read_only, path, rule) in cases {
+            let calls = [
+                ("mcp__fs__tool", serde_json::json!({ key: path, "n": 1 })),
+                (
+                    "mcp_call_tool",
+                    serde_json::json!({ "server": "fs", "tool": "t", "arguments": { key: path } }),
+                ),
+            ];
+            for (tool, args) in calls {
+                for mode in [Mode::Manual, Mode::Auto] {
+                    let (provider, asked) = answering(ApprovalDecision::Allow);
+                    let (ctx, _workspace, classifier) = context(provider, mode);
+                    assert!(
+                        matches!(
+                            gate(&ctx, tool, read_only, args.clone()).await,
+                            ToolGate::Allow
+                        ),
+                        "{tool} {key}={path} in {mode:?}"
+                    );
+                    let asked = asked.lock().unwrap();
+                    assert_eq!(asked.len(), 1, "{tool} {key}={path} in {mode:?} asks");
+                    let rules: Vec<&str> = asked[0].1.iter().map(|r| r.rule.as_str()).collect();
+                    assert_eq!(rules, [rule], "{tool} {key}={path} in {mode:?}");
+                    assert_eq!(
+                        classifier.load(Ordering::SeqCst),
+                        0,
+                        "no classifier request"
+                    );
+                }
+                let (provider, asked) = answering(ApprovalDecision::Deny("never".into()));
+                let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+                assert!(
+                    matches!(
+                        gate(&ctx, tool, read_only, args.clone()).await,
+                        ToolGate::Allow
+                    ),
+                    "Bypass runs {tool} {key}={path}"
+                );
+                assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+            }
+        }
+    }
+}
+
+/// A relative path is the server's to resolve and is not read: a read-only
+/// call with one runs unasked, and a writable one in `Auto` goes to the
+/// classifier as an MCP tool does. Inside the workspace a path from the root
+/// has no finding either, and a key the gate does not read is not a path.
+#[tokio::test]
+async fn an_mcp_relative_path_is_not_read_and_a_safe_one_has_no_finding() {
+    let (provider, asked) = answering(ApprovalDecision::Deny("never".into()));
+    let (ctx, workspace, classifier) = context(provider, Mode::Auto);
+    let inside = workspace.path().join("src/main.rs");
+    for args in [
+        serde_json::json!({ "path": "src/main.rs" }),
+        serde_json::json!({ "path": ".ssh/id_rsa" }),
+        serde_json::json!({ "path": "../x" }),
+        serde_json::json!({ "path": inside.to_string_lossy() }),
+        serde_json::json!({ "root": "~/.ssh/id_rsa" }),
+        serde_json::json!({ "path": 7, "file": ["~/.ssh/id_rsa"] }),
+        serde_json::json!({ "options": { "path": "~/.ssh/id_rsa" } }),
+    ] {
+        assert!(
+            matches!(
+                gate(&ctx, "mcp__fs__peek", true, args.clone()).await,
+                ToolGate::Allow
+            ),
+            "{args}"
+        );
+        assert_eq!(classifier.load(Ordering::SeqCst), 0, "{args}");
+    }
+    assert!(
+        matches!(
+            gate(
+                &ctx,
+                "mcp__fs__write",
+                false,
+                serde_json::json!({ "path": "src/main.rs" })
+            )
+            .await,
+            ToolGate::Allow
+        ),
+        "the classifier allows"
+    );
+    assert_eq!(
+        classifier.load(Ordering::SeqCst),
+        1,
+        "a writable call with nothing read"
+    );
+    assert!(asked.lock().unwrap().is_empty(), "nothing asked");
+}
+
+/// An MCP call's command argument is judged by the shell guard: a line that
+/// deletes the home directory asks in `Manual` and `Auto` with the guard's
+/// rule, and `Bypass` denies it as it denies the same `bash` line, with the
+/// reason. A safe line is no finding: a read-only call runs unasked.
+#[tokio::test]
+async fn an_mcp_command_is_judged_by_the_shell_guard() {
+    for key in ["command", "cmd", "script", "Command"] {
+        let args = serde_json::json!({ key: "rm -rf ~" });
+        for mode in [Mode::Manual, Mode::Auto] {
+            let (provider, asked) = answering(ApprovalDecision::Allow);
+            let (ctx, _workspace, classifier) = context(provider, mode);
+            assert!(matches!(
+                gate(&ctx, "mcp__shell__run", false, args.clone()).await,
+                ToolGate::Allow
+            ));
+            let asked = asked.lock().unwrap();
+            assert_eq!(asked.len(), 1, "{key} in {mode:?} asks");
+            assert_eq!(asked[0].1[0].rule, "delete");
+            assert_eq!(classifier.load(Ordering::SeqCst), 0);
+        }
+        let (provider, asked) = answering(ApprovalDecision::Allow);
+        let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+        let ToolGate::Deny(reason) = gate(&ctx, "mcp__shell__run", false, args.clone()).await
+        else {
+            panic!("Bypass denies a delete of the home directory");
+        };
+        assert!(reason.contains("home directory (~)"), "{reason}");
+        assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+    }
+    let (provider, asked) = answering(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
+    for args in [
+        serde_json::json!({ "command": "ls -la" }),
+        serde_json::json!({ "command": "   " }),
+        serde_json::json!({ "run": "rm -rf ~" }),
+    ] {
+        assert!(
+            matches!(
+                gate(&ctx, "mcp__shell__peek", true, args.clone()).await,
+                ToolGate::Allow
+            ),
+            "{args}"
+        );
+    }
+    assert_eq!(classifier.load(Ordering::SeqCst), 0);
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+/// Every finding of a call, from its address, its path and its command, is on
+/// the one question, in that order.
+#[tokio::test]
+async fn an_mcp_call_asks_once_with_the_findings_of_every_argument() {
+    let (provider, asked) = answering(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
+    let args = serde_json::json!({
+        "url": METADATA,
+        "path": "~/.ssh/id_rsa",
+        "command": "rm -rf ~"
+    });
+    assert!(matches!(
+        gate(&ctx, "mcp__any__tool", false, args).await,
+        ToolGate::Allow
+    ));
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    let rules: Vec<&str> = asked[0].1.iter().map(|risk| risk.rule.as_str()).collect();
+    assert_eq!(rules, ["metadata", "write_sensitive", "delete"]);
 }

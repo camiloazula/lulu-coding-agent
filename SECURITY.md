@@ -55,8 +55,14 @@ subresources it loads (images, scripts, `fetch` and `XMLHttpRequest`) or a
 popup window, which no tool reads. An address is judged by its spelling, with no
 lookup, so a public name whose DNS points at a private address passes the
 guard (`web_fetch` still resolves and refuses it). An MCP tool's address is
-found by the key of its argument (`url`, `uri`, `href`) until tool metadata can
-say which argument is one, and `mcp_read_resource` is not read for one.
+found by the key of its argument (`url`, `uri`, `href`), its path by the keys
+`path`, `file`, `filename`, `dir` and `directory`, and its shell line by
+`command`, `cmd` and `script`, until tool metadata can say what an argument
+is; `mcp_read_resource` is not read for one. A path is judged only when it
+says where it is (from the root, `~`, a drive or a share): a relative path is
+resolved by the server against a folder lulu does not know, so it is not
+read. A shell line is judged for what it says, not for where the server runs
+it.
 
 What the default mode counts as a secret is a place under the home folder or
 the system, not a name: `cat .env`, `cat secrets/id_rsa` and `cat server.pem`

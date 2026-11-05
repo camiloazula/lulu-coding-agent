@@ -41,7 +41,13 @@ fn stance_in(mode: Mode, workspace: &Path, line: &str, cwd: Option<&Path>) -> St
         let started = capabilities_core::shell_cwd(&ctx, workspace);
         *started.lock().expect("the shell folder") = cwd.to_path_buf();
     }
-    let judged = judge(&ctx, mode, "bash", &serde_json::json!({ "command": line }));
+    let judged = judge(
+        &ctx,
+        mode,
+        "bash",
+        false,
+        &serde_json::json!({ "command": line }),
+    );
     stance(mode, judged.as_ref())
 }
 
@@ -908,6 +914,7 @@ fn the_disk_is_only_looked_at_in_default() {
         &ctx,
         mode,
         "bash",
+        false,
         &serde_json::json!({ "command": "cat link/hosts" }),
     ) {
         Some(crate::policy::Judged::Shell { effect, .. }) => effect,

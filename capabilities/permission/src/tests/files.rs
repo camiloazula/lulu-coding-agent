@@ -363,3 +363,52 @@ async fn a_file_a_tool_runs_asks_in_auto() {
     assert_eq!(asked.lock().unwrap().len(), files.len());
     assert_eq!(classifier.load(Ordering::SeqCst), 0, "never the classifier");
 }
+
+/// A search rooted at a path is judged as a `read` of it: inside the
+/// workspace, or with no root, the guard finds nothing and it runs unasked;
+/// rooted at a key (a workspace that is the home directory lets a search
+/// name one) it asks in `Manual` and `Auto` with `read_secret`, and runs in
+/// `Bypass`.
+#[tokio::test]
+async fn a_search_rooted_at_a_key_asks_as_a_read_of_it_does() {
+    async fn search(ctx: &CapabilityContext, tool: &str, args: Value) -> ToolGate {
+        PermissionCapability::default()
+            .before_tool_interactive(ctx, tool, true, &mut args.clone())
+            .await
+    }
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
+        let (provider, asked) = pathing(ApprovalDecision::Allow);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+        for (tool, args) in [
+            ("text_search", json!({ "pattern": "key", "path": "src" })),
+            ("text_search", json!({ "pattern": "key" })),
+            ("ast_search", json!({ "pattern": "fn $N", "path": "sdk" })),
+            ("repo_map", json!({})),
+            ("repo_map", json!({ "path": "crates" })),
+            ("detect_languages", json!({ "path": "~/.ssh" })),
+        ] {
+            assert!(
+                matches!(search(&ctx, tool, args.clone()).await, ToolGate::Allow),
+                "{tool} {args} in {mode:?}"
+            );
+        }
+        assert!(asked.lock().unwrap().is_empty(), "{mode:?}: no finding");
+
+        for tool in ["text_search", "ast_search", "repo_map"] {
+            let args = json!({ "pattern": "x", "path": "~/.ssh/id_ed25519" });
+            assert!(matches!(search(&ctx, tool, args).await, ToolGate::Allow));
+            let mut asked = asked.lock().unwrap();
+            if mode == Mode::Bypass {
+                assert!(asked.is_empty(), "Bypass never asks");
+            } else {
+                let [question] = asked.as_slice() else {
+                    panic!("one ask for {tool} in {mode:?}: {asked:?}");
+                };
+                assert_eq!(rules(question), ["read_secret"], "{tool} in {mode:?}");
+                assert_eq!(question.0, tool);
+                asked.clear();
+            }
+        }
+        assert_eq!(classifier.load(Ordering::SeqCst), 0, "{mode:?}");
+    }
+}

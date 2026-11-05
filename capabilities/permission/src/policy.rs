@@ -81,8 +81,9 @@
 
 use capabilities_core::guard_paths::{self, judge_address};
 use capabilities_core::{
-    fetches_url, mcp_addresses, shell_program, CapabilityContext, ToolIdentity, CONTENT_ARG,
-    PATH_ARG, REPLACEMENT_ARG, URL_ARG,
+    fetches_url, mcp_addresses, mcp_commands, mcp_paths, shell_program, CapabilityContext,
+    ToolIdentity, CONTENT_ARG, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX, PATH_ARG,
+    REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
@@ -122,6 +123,18 @@ pub(crate) enum Judged {
         file: Vec<Finding<file::Rule>>,
         secrets: Vec<Finding<secrets::Rule>>,
     },
+    /// An MCP tool call one of the guards found something in: what the URL
+    /// guard found in its address arguments, the file guard in its path
+    /// arguments and the shell guard in its command arguments. One variant
+    /// holds all three so that the question shows every finding of the call
+    /// together. A call with no argument of those kinds, or with no finding
+    /// in them, is not judged at all (`None`): it is decided as an MCP tool
+    /// is.
+    Mcp {
+        url: Vec<Finding<url::Rule>>,
+        file: Vec<Finding<file::Rule>>,
+        shell: Vec<Finding<Rule>>,
+    },
 }
 
 impl Judged {
@@ -133,6 +146,11 @@ impl Judged {
             Self::File { file, secrets } => risks(file)
                 .into_iter()
                 .chain(bounded(risks(secrets)))
+                .collect(),
+            Self::Mcp { url, file, shell } => risks(url)
+                .into_iter()
+                .chain(risks(file))
+                .chain(risks(shell))
                 .collect(),
         }
     }
@@ -167,6 +185,15 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         (Mode::Bypass, Some(Judged::File { file, secrets })) => {
             bypass_denial(file, denies_file_in_bypass)
                 .or_else(|| bypass_denial(secrets, denies_secret_in_bypass))
+                .map_or(Stance::Run, Stance::Deny)
+        }
+        // A line sent to an MCP server is denied for the rules a `bash` line
+        // is: the server is likely this machine's, and the cost of being
+        // wrong is the same.
+        (Mode::Bypass, Some(Judged::Mcp { url, file, shell })) => {
+            bypass_denial(url, denies_url_in_bypass)
+                .or_else(|| bypass_denial(file, denies_file_in_bypass))
+                .or_else(|| bypass_denial(shell, denies_in_bypass))
                 .map_or(Stance::Run, Stance::Deny)
         }
         (Mode::Bypass, None) => Stance::Run,
@@ -406,23 +433,36 @@ pub(crate) fn judge(
     ctx: &CapabilityContext,
     mode: Mode,
     tool_name: &str,
+    read_only: bool,
     args: &Value,
 ) -> Option<Judged> {
     if fetches_url(tool_name) {
         return judge_url(ctx, args);
     }
-    if let Some(addresses) = mcp_addresses(tool_name, args) {
-        return judge_mcp(ctx, &addresses);
+    if tool_name.starts_with(MCP_TOOL_PREFIX)
+        || tool_name == MCP_CALL_TOOL
+        || tool_name == MCP_GET_PROMPT
+    {
+        return judge_mcp(ctx, tool_name, read_only, args);
     }
     match ToolIdentity::parse(tool_name)? {
         ToolIdentity::Read => return judge_file(ctx, Access::Read, None, args),
         ToolIdentity::Write => return judge_file(ctx, Access::Write, Some(CONTENT_ARG), args),
         ToolIdentity::Edit => return judge_file(ctx, Access::Write, Some(REPLACEMENT_ARG), args),
         ToolIdentity::Bash => {}
-        ToolIdentity::TextSearch
-        | ToolIdentity::AstSearch
-        | ToolIdentity::RepoMap
-        | ToolIdentity::DetectLanguages
+        // A search is confined to the workspace by its tool, so inside a
+        // project the file guard finds nothing in its root and it runs as it
+        // did. A workspace that is the home directory makes `~/.ssh` a root
+        // a search can name: that read is judged as `read`'s is. No root is
+        // the workspace itself, and safe.
+        ToolIdentity::TextSearch | ToolIdentity::AstSearch | ToolIdentity::RepoMap => {
+            return args
+                .get(PATH_ARG)
+                .is_some()
+                .then(|| judge_file(ctx, Access::Read, None, args))
+                .flatten();
+        }
+        ToolIdentity::DetectLanguages
         | ToolIdentity::WebSearch
         | ToolIdentity::WebFetch
         | ToolIdentity::UseSkill => return None,
@@ -471,21 +511,53 @@ fn judge_url(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
     (!findings.is_empty()).then_some(Judged::Url(findings))
 }
 
-/// The URL guard's findings for the addresses an MCP tool call carries (its
-/// `url`, `uri` and `href` string arguments: `mcp_addresses`), one list for
-/// all of them. A call with none, or none with a finding, is not judged, and is
-/// decided as an MCP tool is: lulu has no metadata yet that says which
-/// argument of a discovered tool is an address, so the key is what tells.
-fn judge_mcp(ctx: &CapabilityContext, addresses: &[&str]) -> Option<Judged> {
-    if addresses.is_empty() {
+/// What the guards find in the arguments an MCP tool call carries, each by
+/// its key (lulu has no metadata yet that says what an argument of a
+/// discovered tool is, so the key is what tells): the URL guard's findings
+/// for its addresses (`mcp_addresses`), the file guard's for its paths
+/// (`mcp_paths`, read where the tool is read-only and written otherwise) and
+/// the shell guard's for its commands (`mcp_commands`, read with the shell
+/// `bash` runs in, the best guess for a server on this machine; only the
+/// findings, since where the server runs the line is its own). A call with
+/// no such argument, or none with a finding, is not judged, and is decided
+/// as an MCP tool is.
+fn judge_mcp(
+    ctx: &CapabilityContext,
+    tool_name: &str,
+    read_only: bool,
+    args: &Value,
+) -> Option<Judged> {
+    let addresses = mcp_addresses(tool_name, args).unwrap_or_default();
+    let paths_named = mcp_paths(tool_name, args).unwrap_or_default();
+    let commands = mcp_commands(tool_name, args).unwrap_or_default();
+    if addresses.is_empty() && paths_named.is_empty() && commands.is_empty() {
         return None;
     }
     let paths = guard_paths::guard_paths(ctx);
-    let findings: Vec<_> = addresses
+    let url: Vec<_> = addresses
         .iter()
         .flat_map(|address| judge_address(address, &paths))
         .collect();
-    (!findings.is_empty()).then_some(Judged::Url(findings))
+    let access = if read_only {
+        Access::Read
+    } else {
+        Access::Write
+    };
+    let tool_paths = guard_paths::tool_guard_paths(ctx);
+    let file: Vec<_> = paths_named
+        .iter()
+        .flat_map(|path| file::judge(access, path, &tool_paths).findings().to_vec())
+        .collect();
+    let shell_kind = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
+    let shell: Vec<_> = commands
+        .iter()
+        .flat_map(|command| classify(command, shell_kind, &paths).findings().to_vec())
+        .collect();
+    (!url.is_empty() || !file.is_empty() || !shell.is_empty()).then_some(Judged::Mcp {
+        url,
+        file,
+        shell,
+    })
 }
 
 /// What the guards find in a `read`, `write` or `edit`: the file guard's
@@ -704,7 +776,13 @@ mod tests {
             let started = capabilities_core::shell_cwd(&ctx, workspace.path());
             *started.lock().expect("the shell folder") = cwd.to_path_buf();
         }
-        let judged = judge(&ctx, mode, "bash", &serde_json::json!({ "command": line }));
+        let judged = judge(
+            &ctx,
+            mode,
+            "bash",
+            false,
+            &serde_json::json!({ "command": line }),
+        );
         stance(mode, judged.as_ref())
     }
 
@@ -769,6 +847,7 @@ mod tests {
             &ctx,
             Mode::Manual,
             "bash",
+            false,
             &serde_json::json!({ "command": "cat ~/.ssh/id_rsa" }),
         )
         .expect("a shell line is judged");
@@ -1148,6 +1227,7 @@ mod tests {
                 &ctx,
                 Mode::Auto,
                 "bash",
+                false,
                 &serde_json::json!({ "command": line }),
             )
             .expect("a shell line is judged")
