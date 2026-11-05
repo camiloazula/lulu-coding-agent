@@ -401,7 +401,7 @@ cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lu
 ```
 
 The guards ([milo-guards](https://github.com/camiloazula/milo-guards))
-are a git dependency, public, pinned to a commit in `Cargo.toml`; Cargo
+are a git dependency, public, pinned to a release tag in `Cargo.toml`; Cargo
 fetches them on its own.
 
 This puts one binary, `lulu`, in your path. `--locked` builds with
