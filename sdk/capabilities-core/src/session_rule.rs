@@ -656,6 +656,7 @@ mod tests {
             rule: rule.to_string(),
             reason: "fetches your own machine".to_string(),
             target: target.map(str::to_string),
+            instead: None,
         }
     }
 

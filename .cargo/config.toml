@@ -5,9 +5,3 @@
 # `just lint` runs the same check on the same packages, the desktop app
 # included, so the bar never drifts.
 lint = "clippy --workspace --all-targets --all-features --locked -- -D warnings"
-
-[net]
-# The guards' repository (milo-guards) is private: fetch git
-# dependencies with the git command line, so the credentials git already has
-# (its credential helper or SSH agent) reach it.
-git-fetch-with-cli = true

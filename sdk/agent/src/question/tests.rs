@@ -231,28 +231,43 @@ fn a_deny_settles_the_step_and_stops_the_turn_and_an_allow_does_neither() {
 }
 
 /// What made the gate judge a command risky is one row each, the same words
-/// in every frontend: the reason, then the argument it is about.
+/// in every frontend: the reason, then the argument it is about, then what
+/// to do instead where the guard knows a way out.
 #[test]
 fn the_findings_are_rows_under_the_command() {
-    let finding = |reason: &str, target: Option<&str>| RiskFinding {
+    let finding = |reason: &str, target: Option<&str>, instead: Option<&str>| RiskFinding {
         rule: "delete".to_string(),
         reason: reason.to_string(),
         target: target.map(str::to_string),
+        instead: instead.map(str::to_string),
     };
     let risky = prompt(
         "bash",
-        json!({"command": "rm -rf ~ && sudo reboot"}),
+        json!({"command": "rm -rf ~ && sudo reboot && git reset --hard"}),
         Path::new("/w"),
     )
     .with_findings(vec![
-        finding("deletes your home directory", Some("~")),
-        finding("restarts the computer", None),
+        finding("deletes your home directory", Some("~"), None),
+        finding("restarts the computer", None, None),
+        finding(
+            "throws away uncommitted changes",
+            None,
+            Some("stash the changes first (`git stash`)"),
+        ),
+        finding(
+            "deletes untracked files",
+            Some("."),
+            Some("list what would go first"),
+        ),
     ]);
     assert_eq!(
         risky.risk_rows(),
         [
             "deletes your home directory · ~".to_string(),
-            "restarts the computer".to_string()
+            "restarts the computer".to_string(),
+            "throws away uncommitted changes · instead, stash the changes first (`git stash`)"
+                .to_string(),
+            "deletes untracked files · . · instead, list what would go first".to_string(),
         ]
     );
     assert_eq!(

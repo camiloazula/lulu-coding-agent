@@ -1151,6 +1151,7 @@ fn scripted_agent(
                                         rule: "delete".to_string(),
                                         reason: "deletes your home directory".to_string(),
                                         target: Some("~".to_string()),
+                                        instead: None,
                                     }]
                                 } else {
                                     Vec::new()

@@ -201,7 +201,7 @@ async fn auto_runs_a_safe_line_without_asking() {
 }
 
 /// `bypass` never asks, but a line that deletes beyond the workspace is
-/// denied with its reason, and none of it runs.
+/// denied with its reason and the guard's way out, and none of it runs.
 #[tokio::test]
 async fn bypass_denies_a_run_that_deletes_beyond_the_workspace() {
     let session = Session::new(true);
@@ -216,7 +216,10 @@ async fn bypass_denies_a_run_that_deletes_beyond_the_workspace() {
     let Err(ShellError::Denied(reason)) = result else {
         panic!("denied, got {result:?}");
     };
-    assert!(reason.ends_with("(/lulu-no-such-folder/x)"), "{reason}");
+    assert!(
+        reason.contains("(/lulu-no-such-folder/x); instead, "),
+        "{reason}"
+    );
     assert!(!session.marker().exists(), "nothing ran");
     assert!(channel.asked().is_empty(), "bypass never asks");
 }

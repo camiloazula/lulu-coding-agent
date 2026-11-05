@@ -218,6 +218,7 @@ fn risks(findings: &[Finding<guard_url::Rule>]) -> Vec<RiskFinding> {
             rule: found.rule.name().to_string(),
             reason: found.reason.clone(),
             target: found.target.clone(),
+            instead: found.instead.clone(),
         })
         .collect()
 }

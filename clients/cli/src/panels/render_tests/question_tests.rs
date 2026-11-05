@@ -221,11 +221,13 @@ fn a_risky_command_shows_its_findings_and_offers_no_session_choice() {
             rule: "delete".to_string(),
             reason: "deletes your home directory".to_string(),
             target: Some("~".to_string()),
+            instead: None,
         },
         agent::model::RiskFinding {
             rule: "stop_system".to_string(),
             reason: "restarts the computer".to_string(),
             target: None,
+            instead: None,
         },
     ]);
     let text = draw_live_area(&mut asking(prompt), 80);

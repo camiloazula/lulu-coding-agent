@@ -311,7 +311,8 @@ titled as its `tool_call`, with the card's choices in its words
 this session` (`allow_session`, only when the call has a session rule) and
 `Deny, and tell Lulu why` (`reject`). A call the gate judged risky carries
 its findings as the request's content, one text line for each,
-`<reason> · <target>` (`present::risk_row`), and has no `allow_session`.
+`<reason> · <target> · instead, <way out>` (`present::risk_row`; the target
+and the way out where the finding has them), and has no `allow_session`.
 Anything but an allow, a cancelled
 request included, is a deny. A deny stops the turn, as the card's does:
 ACP sends the deny, then `AgentOp::Cancel` (`AgentOp::answer_approval`,
