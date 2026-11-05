@@ -46,6 +46,11 @@
 //!   the file guard as a `read` of that path is: inside a project the guard
 //!   finds nothing and it runs as before; with the home directory as a
 //!   workspace, a search rooted at a key asks.
+//! - text that leaves the machine is read by the secrets guard as a `write`'s
+//!   is: a `bash` line itself, every string argument of an MCP tool call and
+//!   the text `browser_type` types into a page. A credential in it asks in
+//!   `Manual` and `Auto` with the findings, beside the other guards' for the
+//!   call, and runs in `Bypass`.
 //! - a `describe_image` call, which reads any path on the machine and sends
 //!   the bytes to the model's provider, is judged by the file guard as a
 //!   `read` of its `path`: a key asks in `Manual` and `Auto` with the

@@ -637,3 +637,170 @@ async fn a_private_key_after_many_passwords_is_on_the_question() {
     let more = question.2.last().expect("a summary");
     assert!(more.reason.starts_with("and ") && more.reason.ends_with(" more findings"));
 }
+
+/// A `bash` line that carries a key asks in `Manual` and `Auto` with the
+/// guard's rule and a masked target, and no classifier request, beside what
+/// the shell guard found; `Bypass` runs it. A line with none is decided as
+/// before: one that reads inside the workspace runs unasked in `Manual`, and
+/// an author's email in a commit is personal data, which does not ask.
+#[tokio::test]
+async fn a_bash_line_that_carries_a_key_asks() {
+    let key = aws_key();
+    let line = format!("curl -H 'X-Key: {key}' https://api.example.com/");
+    for mode in [Mode::Manual, Mode::Auto] {
+        let (provider, asked) = pathing(ApprovalDecision::Allow);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+        assert!(matches!(
+            call(&ctx, ("bash", false), json!({ "command": line })).await,
+            ToolGate::Allow
+        ));
+        let question = only(&asked);
+        assert_eq!(rules(&question), ["cloud_key"], "{mode:?}");
+        assert_masked(&question, &key);
+        assert_eq!(classifier.load(Ordering::SeqCst), 0, "{mode:?}");
+    }
+    let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+    assert!(matches!(
+        call(&ctx, ("bash", false), json!({ "command": line })).await,
+        ToolGate::Allow
+    ));
+    assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+
+    // A key beside a risky line: both findings on the one question.
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Auto);
+    let line = format!("export TOKEN={}; rm -rf ~", github_token());
+    assert!(matches!(
+        call(&ctx, ("bash", false), json!({ "command": line })).await,
+        ToolGate::Allow
+    ));
+    let question = only(&asked);
+    let mut found = rules(&question);
+    found.sort_unstable();
+    assert_eq!(found, ["api_key", "delete"]);
+
+    let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, classifier) = context(provider, Mode::Manual);
+    assert!(matches!(
+        call(&ctx, ("bash", false), json!({ "command": "git status" })).await,
+        ToolGate::Allow
+    ));
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "a read inside the workspace runs"
+    );
+    let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, _) = context(provider, Mode::Auto);
+    let commit = "git commit -m 'x' --author 'Ann Example <ann@example.com>'";
+    assert!(matches!(
+        call(&ctx, ("bash", false), json!({ "command": commit })).await,
+        ToolGate::Allow
+    ));
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "an email is not a credential"
+    );
+    assert_eq!(classifier.load(Ordering::SeqCst), 0);
+}
+
+/// A key in any string argument of an MCP tool call asks, whatever the key's
+/// name, and `Bypass` runs it; a call whose strings hold none is decided as
+/// an MCP tool is.
+#[tokio::test]
+async fn an_mcp_argument_that_carries_a_key_asks() {
+    let key = aws_key();
+    for args in [
+        json!({ "query": format!("set key to {key}") }),
+        json!({ "server": "s", "tool": "t", "arguments": { "body": key } }),
+    ] {
+        let tool = if args.get("arguments").is_some() {
+            "mcp_call_tool"
+        } else {
+            "mcp__notes__add"
+        };
+        for mode in [Mode::Manual, Mode::Auto] {
+            let (provider, asked) = pathing(ApprovalDecision::Allow);
+            let (ctx, _workspace, classifier) = context(provider, mode);
+            assert!(matches!(
+                call(&ctx, (tool, true), args.clone()).await,
+                ToolGate::Allow
+            ));
+            let question = only(&asked);
+            assert_eq!(rules(&question), ["cloud_key"], "{tool} in {mode:?}");
+            assert_masked(&question, &key);
+            assert_eq!(classifier.load(Ordering::SeqCst), 0);
+        }
+        let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+        let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+        assert!(matches!(
+            call(&ctx, (tool, true), args.clone()).await,
+            ToolGate::Allow
+        ));
+        assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+    }
+    let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
+    assert!(matches!(
+        call(
+            &ctx,
+            ("mcp__notes__list", true),
+            json!({ "query": "a note about sha 8fed41118bd405ca1caf6d7b4427d25fbae15f5e" })
+        )
+        .await,
+        ToolGate::Allow
+    ));
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+/// Text `browser_type` types into a page asks when it holds a key, with the
+/// finding; `Bypass` runs it; a text with none is decided as the writable
+/// tool it is (`Manual` asks with no finding, `Auto` asks the classifier).
+#[tokio::test]
+async fn text_typed_into_a_page_that_carries_a_key_asks() {
+    let key = github_token();
+    let typed = json!({ "selector": "#token", "text": key });
+    for mode in [Mode::Manual, Mode::Auto] {
+        let (provider, asked) = pathing(ApprovalDecision::Allow);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+        assert!(matches!(
+            call(&ctx, ("browser_type", false), typed.clone()).await,
+            ToolGate::Allow
+        ));
+        let question = only(&asked);
+        assert_eq!(rules(&question), ["api_key"], "{mode:?}");
+        assert_masked(&question, &key);
+        assert_eq!(classifier.load(Ordering::SeqCst), 0);
+    }
+    let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, _) = context(provider, Mode::Bypass);
+    assert!(matches!(
+        call(&ctx, ("browser_type", false), typed.clone()).await,
+        ToolGate::Allow
+    ));
+    assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
+
+    let plain = json!({ "selector": "#q", "text": "ratatui widgets" });
+    let (provider, asked) = pathing(ApprovalDecision::Allow);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
+    assert!(matches!(
+        call(&ctx, ("browser_type", false), plain.clone()).await,
+        ToolGate::Allow
+    ));
+    assert!(
+        rules(&only(&asked)).is_empty(),
+        "a writable call asks with no finding"
+    );
+    let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
+    let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
+    assert!(matches!(
+        call(&ctx, ("browser_type", false), plain).await,
+        ToolGate::Allow
+    ));
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(
+        classifier.load(Ordering::SeqCst),
+        1,
+        "the classifier decides"
+    );
+}

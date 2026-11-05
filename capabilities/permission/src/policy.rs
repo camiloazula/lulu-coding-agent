@@ -81,9 +81,9 @@
 
 use capabilities_core::guard_paths::{self, judge_address};
 use capabilities_core::{
-    fetches_url, mcp_addresses, mcp_commands, mcp_paths, shell_program, CapabilityContext,
-    ToolIdentity, CONTENT_ARG, DESCRIBE_IMAGE, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX,
-    PATH_ARG, REPLACEMENT_ARG, URL_ARG,
+    fetches_url, mcp_addresses, mcp_commands, mcp_paths, mcp_texts, shell_program,
+    CapabilityContext, ToolIdentity, BROWSER_TYPE, CONTENT_ARG, DESCRIBE_IMAGE, MCP_CALL_TOOL,
+    MCP_GET_PROMPT, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, TYPED_TEXT_ARG, URL_ARG,
 };
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
@@ -103,10 +103,14 @@ mod reach;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Judged {
     /// A `bash` call: every finding of the shell guard (none: the line is
-    /// safe) and what the line does to the machine.
+    /// safe), what the line does to the machine, and the credentials the
+    /// secrets guard found written into the line itself (a token pasted
+    /// after `Authorization:`, a key in an `export`), which leave the machine
+    /// with it. The line is safe only when both lists are empty.
     Shell {
         findings: Vec<Finding<Rule>>,
         effect: Effect,
+        secrets: Vec<Finding<secrets::Rule>>,
     },
     /// A fetch the URL guard found something in. An address with no finding
     /// is not judged at all (`None`): its call is decided as any call of its
@@ -134,23 +138,42 @@ pub(crate) enum Judged {
         url: Vec<Finding<url::Rule>>,
         file: Vec<Finding<file::Rule>>,
         shell: Vec<Finding<Rule>>,
+        /// The credentials the secrets guard found in any string argument of
+        /// the call: text sent to the server.
+        secrets: Vec<Finding<secrets::Rule>>,
     },
+    /// A `browser_type` call: the credentials the secrets guard found in the
+    /// text it types into a page, which leaves the machine with the next
+    /// form submit. A text with none is not judged at all (`None`).
+    Typed(Vec<Finding<secrets::Rule>>),
 }
 
 impl Judged {
     /// The findings as the question shows them.
     pub(crate) fn risks(&self) -> Vec<RiskFinding> {
         match self {
-            Self::Shell { findings, .. } => risks(findings),
+            Self::Shell {
+                findings, secrets, ..
+            } => risks(findings)
+                .into_iter()
+                .chain(bounded(risks(secrets)))
+                .collect(),
             Self::Url(findings) => risks(findings),
+            Self::Typed(secrets) => bounded(risks(secrets)),
             Self::File { file, secrets } => risks(file)
                 .into_iter()
                 .chain(bounded(risks(secrets)))
                 .collect(),
-            Self::Mcp { url, file, shell } => risks(url)
+            Self::Mcp {
+                url,
+                file,
+                shell,
+                secrets,
+            } => risks(url)
                 .into_iter()
                 .chain(risks(file))
                 .chain(risks(shell))
+                .chain(bounded(risks(secrets)))
                 .collect(),
         }
     }
@@ -190,13 +213,18 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         // A line sent to an MCP server is denied for the rules a `bash` line
         // is: the server is likely this machine's, and the cost of being
         // wrong is the same.
-        (Mode::Bypass, Some(Judged::Mcp { url, file, shell })) => {
-            bypass_denial(url, denies_url_in_bypass)
-                .or_else(|| bypass_denial(file, denies_file_in_bypass))
-                .or_else(|| bypass_denial(shell, denies_in_bypass))
-                .map_or(Stance::Run, Stance::Deny)
-        }
-        (Mode::Bypass, None) => Stance::Run,
+        (
+            Mode::Bypass,
+            Some(Judged::Mcp {
+                url, file, shell, ..
+            }),
+        ) => bypass_denial(url, denies_url_in_bypass)
+            .or_else(|| bypass_denial(file, denies_file_in_bypass))
+            .or_else(|| bypass_denial(shell, denies_in_bypass))
+            .map_or(Stance::Run, Stance::Deny),
+        // Typing a credential into a page is what `Bypass` promised not to
+        // interrupt, as writing one into a file is.
+        (Mode::Bypass, Some(Judged::Typed(_)) | None) => Stance::Run,
         // A safe line that only reads, and reads only what is the project's,
         // changes nothing and shows nothing the project does not hold: it
         // runs. Everything else asks, a line that reads beyond the workspace,
@@ -207,10 +235,16 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
             Some(Judged::Shell {
                 findings,
                 effect: Effect::ReadsOnly(Reach::Workspace),
+                secrets,
             }),
-        ) if findings.is_empty() => Stance::Run,
+        ) if findings.is_empty() && secrets.is_empty() => Stance::Run,
         (Mode::Manual, _) => Stance::Ask,
-        (Mode::Auto, Some(Judged::Shell { findings, .. })) if findings.is_empty() => Stance::Run,
+        (
+            Mode::Auto,
+            Some(Judged::Shell {
+                findings, secrets, ..
+            }),
+        ) if findings.is_empty() && secrets.is_empty() => Stance::Run,
         // A safe write or edit is the guard's to clear, with no classifier
         // request; a risky one, like a risky line, asks.
         (Mode::Auto, Some(Judged::File { file, secrets }))
@@ -453,6 +487,12 @@ pub(crate) fn judge(
     if tool_name == DESCRIBE_IMAGE {
         return judge_file(ctx, Access::Read, None, args);
     }
+    // Text typed into a page leaves the machine with the next submit: a
+    // credential in it asks, as one written to a file does.
+    if tool_name == BROWSER_TYPE {
+        let secrets = secrets_in(args, TYPED_TEXT_ARG);
+        return (!secrets.is_empty()).then_some(Judged::Typed(secrets));
+    }
     match ToolIdentity::parse(tool_name)? {
         ToolIdentity::Read => return judge_file(ctx, Access::Read, None, args),
         ToolIdentity::Write => return judge_file(ctx, Access::Write, Some(CONTENT_ARG), args),
@@ -484,6 +524,7 @@ pub(crate) fn judge(
                 instead: None,
             }],
             effect: Effect::Unknown,
+            secrets: Vec::new(),
         });
     };
     let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
@@ -502,7 +543,14 @@ pub(crate) fn judge(
     {
         effect = Effect::ReadsOnly(Reach::Beyond);
     }
-    Some(Judged::Shell { findings, effect })
+    // A credential written into the line itself leaves the machine with it:
+    // the secrets guard reads the line as it reads a `write`'s text.
+    let secrets = secrets_found(command);
+    Some(Judged::Shell {
+        findings,
+        effect,
+        secrets,
+    })
 }
 
 /// The URL guard's findings for a fetch of the address in `args`.
@@ -538,7 +586,8 @@ fn judge_mcp(
     let addresses = mcp_addresses(tool_name, args).unwrap_or_default();
     let paths_named = mcp_paths(tool_name, args).unwrap_or_default();
     let commands = mcp_commands(tool_name, args).unwrap_or_default();
-    if addresses.is_empty() && paths_named.is_empty() && commands.is_empty() {
+    let texts = mcp_texts(tool_name, args).unwrap_or_default();
+    if addresses.is_empty() && paths_named.is_empty() && commands.is_empty() && texts.is_empty() {
         return None;
     }
     let paths = guard_paths::guard_paths(ctx);
@@ -561,11 +610,22 @@ fn judge_mcp(
         .iter()
         .flat_map(|command| classify(command, shell_kind, &paths).findings().to_vec())
         .collect();
-    (!url.is_empty() || !file.is_empty() || !shell.is_empty()).then_some(Judged::Mcp {
-        url,
-        file,
-        shell,
-    })
+    // Every other string sent to the server is read for a credential; an
+    // address the URL guard read is its finding (`credentials`), not a
+    // second one for the same password.
+    let secrets: Vec<_> = texts
+        .iter()
+        .filter(|text| !addresses.contains(text))
+        .flat_map(|text| secrets_found(text))
+        .collect();
+    (!url.is_empty() || !file.is_empty() || !shell.is_empty() || !secrets.is_empty()).then_some(
+        Judged::Mcp {
+            url,
+            file,
+            shell,
+            secrets,
+        },
+    )
 }
 
 /// What the guards find in a `read`, `write` or `edit`: the file guard's
@@ -688,9 +748,15 @@ fn is_env_file(path: &str) -> bool {
 /// target, never the secret. An argument that is no string is no text to put in
 /// a file: the io tool refuses the call.
 fn secrets_in(args: &Value, arg: &str) -> Vec<Finding<secrets::Rule>> {
-    let Some(text) = args.get(arg).and_then(Value::as_str) else {
-        return Vec::new();
-    };
+    args.get(arg)
+        .and_then(Value::as_str)
+        .map(secrets_found)
+        .unwrap_or_default()
+}
+
+/// The findings of the secrets guard in `text` that ask (`asks_in_text`): the
+/// credentials, not the personal data.
+fn secrets_found(text: &str) -> Vec<Finding<secrets::Rule>> {
     secrets::find(text)
         .findings()
         .iter()
@@ -737,7 +803,11 @@ mod tests {
     }
 
     fn shell(findings: Vec<Finding<Rule>>, effect: Effect) -> Judged {
-        Judged::Shell { findings, effect }
+        Judged::Shell {
+            findings,
+            effect,
+            secrets: Vec::new(),
+        }
     }
 
     #[test]
@@ -772,6 +842,22 @@ mod tests {
         assert_eq!(stance(Mode::Auto, None), Stance::Classify);
         assert_eq!(stance(Mode::Bypass, Some(&risky)), Stance::Run);
         assert_eq!(stance(Mode::Bypass, None), Stance::Run);
+
+        // A key written into a line that only reads inside the workspace: the
+        // line is not safe, so Manual and Auto ask, and Bypass runs.
+        let mut keyed = shell(Vec::new(), Effect::ReadsOnly(Reach::Workspace));
+        let Judged::Shell { secrets, .. } = &mut keyed else {
+            unreachable!()
+        };
+        secrets.push(secret_finding(secrets::Rule::CloudKey));
+        assert_eq!(stance(Mode::Manual, Some(&keyed)), Stance::Ask);
+        assert_eq!(stance(Mode::Auto, Some(&keyed)), Stance::Ask);
+        assert_eq!(stance(Mode::Bypass, Some(&keyed)), Stance::Run);
+        let typed = Judged::Typed(vec![secret_finding(secrets::Rule::ApiKey)]);
+        assert_eq!(stance(Mode::Manual, Some(&typed)), Stance::Ask);
+        assert_eq!(stance(Mode::Auto, Some(&typed)), Stance::Ask);
+        assert_eq!(stance(Mode::Bypass, Some(&typed)), Stance::Run);
+        assert_eq!(typed.risks()[0].rule, "api_key");
     }
 
     /// The stance the guard's real answer gives `line` in `mode`, run from

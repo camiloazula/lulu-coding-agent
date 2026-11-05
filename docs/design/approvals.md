@@ -173,6 +173,16 @@ run waits.
   | Auto | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
   | Bypass | runs | runs: no secrets rule is denied in Bypass |
 
+- The same reading applies to text that leaves the machine another way: a
+  `bash` line itself (a token pasted after `Authorization:`, a key in an
+  `export`), every string argument of an MCP tool call (sent to its server)
+  and the text `browser_type` types into a page (sent with the next submit).
+  A credential in any of them asks in Manual and Auto with the findings and
+  no classifier request, beside whatever the other guards found in the same
+  call, and runs in Bypass; a line or a text with none is decided as before
+  (a `bash` line that only reads inside the workspace still runs unasked).
+  See [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file).
+
 - The line is read with the grammar of the program the io capability runs it
   with (`capabilities_core::shell_program`, `$SHELL` else `/bin/sh`), from the
   folder its shell is in now (`capabilities_core::shell_cwd`, moved by each
@@ -371,6 +381,17 @@ and is not read), before anything else decides:
   variant with two lists keeps the per-guard tables exhaustive over each rule
   enum and makes "safe" one test: both lists empty. A risky call has no session
   rule, as before.
+- **Text that leaves the machine is read the same way.** A credential the
+  model carries into a `bash` line (`curl -H "Authorization: Bearer …"`,
+  `export AWS_SECRET_ACCESS_KEY=…`), into any string argument of an MCP tool
+  call, or into the text `browser_type` types into a page asks under the same
+  table, with the findings beside the shell, URL and file guards' for the
+  call (`Judged::Shell` and `Judged::Mcp` carry a `secrets` list; a typed
+  text with a credential is `Judged::Typed`). The shell guard's own
+  `send_secret` knows the key *files* a line reads and sends; this is the
+  literal token in the line, which no file names. A `bash` line is safe only
+  when the shell guard and the secrets guard both find nothing, so a line
+  that reads inside the workspace and holds a key asks in Manual too.
 - **Personal data does not ask.** The guard also finds a card number, an id
   number, an email, a phone number and a public address. These are what an
   ordinary source file holds (an author's address in a manifest, a documented

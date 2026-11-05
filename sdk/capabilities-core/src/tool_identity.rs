@@ -227,6 +227,15 @@ pub const FIND_SIMILAR: &str = "find_similar";
 /// tool's name, and that its path argument is [`PATH_ARG`].
 pub const DESCRIBE_IMAGE: &str = "describe_image";
 
+/// The browser capability's `browser_type`, which types [`TYPED_TEXT_ARG`]
+/// into a page's field: text that leaves the machine, so the secrets guard
+/// reads it before anything else decides. Spelled here once, like
+/// [`BROWSER_NAVIGATE`]; the browser capability's own tests pin both names.
+pub const BROWSER_TYPE: &str = "browser_type";
+
+/// The argument that holds the text a `browser_type` call types.
+pub const TYPED_TEXT_ARG: &str = "text";
+
 /// The argument that holds the address, in a call that fetches one.
 pub const URL_ARG: &str = "url";
 
@@ -342,9 +351,18 @@ pub fn mcp_commands<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<
     Some(found)
 }
 
+/// Every top-level string argument of an MCP tool call, whatever its key, or
+/// `None` when `tool_name` is not one: the text the call sends to its server,
+/// which the secrets guard reads for a credential. Read where
+/// [`mcp_addresses`] reads.
+#[must_use]
+pub fn mcp_texts<'a>(tool_name: &str, args: &'a serde_json::Value) -> Option<Vec<&'a str>> {
+    mcp_strings(tool_name, args, &[])
+}
+
 /// The top-level string arguments of an MCP tool call under a key of `keys`
-/// (compared as ASCII text without regard to case), or `None` when
-/// `tool_name` is not an MCP tool call. For a discovered tool
+/// (compared as ASCII text without regard to case; every key when `keys` is
+/// empty), or `None` when `tool_name` is not an MCP tool call. For a discovered tool
 /// (`mcp__server__tool`) the arguments are `args`; for `mcp_call_tool` and
 /// `mcp_get_prompt` the `arguments` object they carry.
 fn mcp_strings<'a>(
@@ -363,7 +381,9 @@ fn mcp_strings<'a>(
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| keys.iter().any(|known| key.eq_ignore_ascii_case(known)))
+        .filter(|(key, _)| {
+            keys.is_empty() || keys.iter().any(|known| key.eq_ignore_ascii_case(known))
+        })
         .filter_map(|(_, value)| value.as_str())
         .collect();
     Some(found)
@@ -463,7 +483,7 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 mod tests {
     use super::{
         fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-        mcp_paths, tool_label, ToolIdentity,
+        mcp_paths, mcp_texts, tool_label, ToolIdentity,
     };
 
     #[test]
@@ -524,6 +544,22 @@ mod tests {
             Some(vec!["ls"])
         );
         assert_eq!(mcp_commands("bash", &args), None);
+    }
+
+    /// Every string argument of an MCP call is text sent to its server,
+    /// whatever its key; a value that is no string is not.
+    #[test]
+    fn an_mcp_calls_texts_are_every_string_argument() {
+        use serde_json::json;
+        let args = json!({ "query": "a", "path": "/b", "n": 3, "items": ["c"] });
+        let mut found = mcp_texts("mcp__notes__add", &args).expect("an MCP call");
+        found.sort_unstable();
+        assert_eq!(found, ["/b", "a"]);
+        assert_eq!(
+            mcp_texts("mcp_call_tool", &json!({ "arguments": { "body": "x" } })),
+            Some(vec!["x"])
+        );
+        assert_eq!(mcp_texts("read", &args), None);
     }
 
     /// The canonical labels (design spec §9.6): one-word verbs, and the

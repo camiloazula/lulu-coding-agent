@@ -602,3 +602,21 @@ async fn live_every_navigation_the_page_makes_is_judged() {
     open("/ok").await.expect("the next navigation works");
     capability.shutdown().await;
 }
+
+/// The permission gate reads the text `browser_type` types for a credential,
+/// by the name and argument `capabilities-core` spells once.
+#[test]
+fn the_gate_reads_the_type_tool_by_its_name_and_text_argument() {
+    let tools = BrowserCapability::default().tools();
+    let typed = tools
+        .iter()
+        .find(|t| t.def.name == capabilities_core::BROWSER_TYPE)
+        .expect("browser_type is registered under the name the gate matches");
+    assert!(
+        typed.def.parameters["properties"]
+            .get(capabilities_core::TYPED_TEXT_ARG)
+            .is_some(),
+        "{}",
+        typed.def.parameters
+    );
+}
