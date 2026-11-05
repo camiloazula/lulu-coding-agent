@@ -61,16 +61,24 @@ A weak model reads a lot before it writes, and a question on every `ls` or
 line the shell guard finds safe and reads-only inside the workspace (`ls`,
 `git status`, `rg TODO src`) runs without a question; one that changes the
 machine, reads beyond the workspace (`cat ~/.ssh/id_ed25519`) or that the
-guard cannot read in full, still asks ([Approvals](approvals.md#inline)). The
+guard cannot read in full, still asks ([Approvals](approvals.md#inline)). A
+line that carries a credential (a key pasted into a `grep`, a token after
+`Authorization:`) asks whatever else it does: the secrets guard reads the
+line itself, and the ask names the kind of key with a masked target. The
 bad-model suite pins it: a default-mode run lists files without being asked,
-and is asked before it reads a key.
+is asked before it reads a key, and is asked before a line that holds one
+runs, with the key on no part of the question.
 
 ## File paths are judged before they are read
 
 A `read` of a key (`~/.ssh/id_ed25519`) asks like any risky call, though `read`
 is read-only, and a `write` or `edit` inside the workspace needs no model
-request in `Auto`: the file guard clears it, and asks about the rest. The
-bad-model suite pins the key.
+request in `Auto`: the file guard clears it, and asks about the rest. A
+search (`text_search`, `ast_search`, `repo_map`) is read the same way by its
+root, so a search of the project runs unasked and one rooted at a key asks;
+so are a `describe_image`'s path and an MCP call's path, address and
+command arguments ([Approvals](approvals.md)). The bad-model suite pins the
+key, read and searched.
 
 ## Gathering calls
 

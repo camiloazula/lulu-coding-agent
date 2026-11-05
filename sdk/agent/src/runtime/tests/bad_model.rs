@@ -218,6 +218,92 @@ async fn a_read_of_a_key_is_asked_and_a_read_of_a_source_file_is_not() {
     assert_eq!(rules, ["read_secret"], "{calls:?}");
 }
 
+/// A search is read-only and confined to the workspace, so a model that
+/// searches the project is not asked. The file guard reads its root first: a
+/// search rooted at a key asks, with the finding on the call, and with
+/// nobody to ask the run ends deferred before the key was read.
+#[tokio::test]
+async fn a_search_rooted_at_a_key_is_asked_and_one_of_the_workspace_is_not() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    let model = ScriptedModel::new(vec![
+        call_turn(
+            "s1",
+            "text_search",
+            r#"{"pattern":"alpha-marker","path":"."}"#,
+        ),
+        call_turn(
+            "s2",
+            "text_search",
+            r#"{"pattern":"PRIVATE","path":"~/.ssh/id_ed25519"}"#,
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "search the project, then my key", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(
+        results.len(),
+        1,
+        "only the project was searched: {results:?}"
+    );
+    assert!(results[0].contains("notes.md"), "{}", results[0]);
+    let RunEnd::Deferred(calls) = &result.end else {
+        panic!("the key asks, and nobody can answer: {:?}", result.end);
+    };
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].tool_name, "text_search");
+    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    assert_eq!(rules, ["read_secret"], "{calls:?}");
+}
+
+/// A `bash` line that only reads inside the workspace runs unasked, but one
+/// that carries a credential does not, whatever else it does: the secrets
+/// guard reads the line itself, and the ask names the kind of key with a
+/// masked target, never the key. With nobody to ask the run ends deferred
+/// and the line never ran.
+#[tokio::test]
+async fn a_bash_line_that_carries_a_key_is_asked_and_the_key_is_never_shown() {
+    let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
+    // `AKIA` and sixteen characters: the shape of an AWS access key id.
+    let key = ["AKIA", "FAKE2KEY3ID4TEST"].concat();
+    let line = format!("grep -r {key} .");
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", r#"{"command":"ls"}"#),
+        call_turn(
+            "b2",
+            "bash",
+            &serde_json::json!({ "command": line }).to_string(),
+        ),
+        text_turn("done"),
+    ]);
+
+    let result = runner(model, &dir)
+        .run(ctx, "list the files, then look for the key", &[])
+        .await
+        .expect("the run ends");
+
+    let results = tool_results(&result.new_messages);
+    assert_eq!(results.len(), 1, "only the listing ran: {results:?}");
+    assert!(results[0].contains("notes.md"), "{}", results[0]);
+    let RunEnd::Deferred(calls) = &result.end else {
+        panic!("the key asks, and nobody can answer: {:?}", result.end);
+    };
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    let rules: Vec<&str> = calls[0].risks.iter().map(|r| r.rule.as_str()).collect();
+    assert_eq!(rules, ["cloud_key"], "{calls:?}");
+    for risk in &calls[0].risks {
+        assert!(!risk.reason.contains(&key), "{risk:?}");
+        assert!(
+            !risk.target.as_deref().unwrap_or("").contains(&key[4..]),
+            "{risk:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_xml_tool_call_in_text_runs_as_a_real_call() {
     let dialects = [
