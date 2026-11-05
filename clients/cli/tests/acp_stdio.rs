@@ -933,12 +933,15 @@ fn tool_results(requests: &[Value]) -> Vec<String> {
 /// `lulu acp` started in a project's primary works in all its sources
 /// (`docs/design/projects.md`): `session/new` carries the one folder, the
 /// server's folder finds the project in the user's config, and the model's
-/// `read` of a file in the project's other folder returns its text. The
-/// control, the same folder with no `projects:` entry, refuses that read, so
-/// the text is the project's doing.
+/// `read` of a file in the project's other folder runs in manual mode with no
+/// question, as a read inside the workspace does. The control, the same
+/// folder with no `projects:` entry, asks before that read, a read beyond the
+/// workspace (the answer allows it, so the text comes back either way). The
+/// source is under the build's own folder, not a temporary one, which the
+/// gate counts as inside.
 #[tokio::test]
 async fn a_session_in_a_projects_primary_reads_its_other_source() {
-    let source = tempfile::tempdir().expect("a source folder");
+    let source = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a source folder");
     let notes = source.path().join("notes.txt");
     std::fs::write(&notes, "the-other-source-marker\n").expect("write the source's file");
     let read_notes = json!({"path": notes.display().to_string()});
@@ -969,10 +972,13 @@ async fn a_session_in_a_projects_primary_reads_its_other_source() {
         let read = results
             .first()
             .expect("the read's result reached the model");
-        assert_eq!(
+        assert!(
             read.contains("the-other-source-marker"),
-            defined,
             "defined: {defined}: {read}"
+        );
+        assert_eq!(
+            seen[0].permission_requested, !defined,
+            "only a read beyond the workspace asks: defined: {defined}"
         );
     }
 }

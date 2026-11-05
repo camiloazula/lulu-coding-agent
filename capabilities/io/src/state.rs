@@ -173,21 +173,25 @@ impl Inner {
     /// Apply the workspace-relative resolution rule: absolute paths
     /// stay absolute, relative paths join against `workspace[0]`.
     /// Lexical `..` / `.` normalization in both cases.
+    /// `~` and `~/…` are the home folder, as the permission gate reads them
+    /// (`workspace_fs::tool_path`).
     pub(crate) fn resolve(&self, path: &Path) -> PathBuf {
-        let abs = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            self.workspace[0].join(path)
-        };
-        capabilities_core::workspace_fs::normalize_absolute(&abs)
+        capabilities_core::workspace_fs::tool_path(
+            &self.workspace[0],
+            capabilities_core::guard_paths::tool_home().as_deref(),
+            path,
+        )
     }
 
     /// Read a file (at most `max_bytes`; larger files come back as
-    /// [`ReadOutput::TooLarge`] without being read) or list a directory.
+    /// [`ReadOutput::TooLarge`] without being read) or list a directory. The
+    /// path may be outside the workspace: the permission gate decided the call
+    /// before it ran, as it decides a `bash` line that reads the same file.
     pub(crate) async fn read(&self, path: &Path, max_bytes: u64) -> SandboxResult<ReadOutput> {
         let p = self.resolve(path);
-        let resolved = capabilities_core::workspace_fs::resolve_existing(&self.workspace, Some(&p))
-            .map_err(|error| {
+        let resolved =
+            capabilities_core::workspace_fs::resolve_existing_anywhere(&self.workspace, Some(&p))
+                .map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     SandboxError::NotFound
                 } else {
@@ -267,10 +271,12 @@ impl Inner {
         capabilities_core::workspace_fs::workspace_root_for(&roots, &canonical).is_ok()
     }
 
+    /// Write `content` to `path`, creating the folders that are missing. The
+    /// path may be outside the workspace, as for [`Self::read`].
     pub(crate) async fn write(&self, path: &Path, content: &[u8]) -> SandboxResult<()> {
         let p = self.resolve(path);
         let resolved =
-            capabilities_core::workspace_fs::resolve_workspace_candidate(&self.workspace, &p)?;
+            capabilities_core::workspace_fs::resolve_candidate_anywhere(&self.workspace, &p)?;
         let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
             SandboxError::Io(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -294,8 +300,9 @@ impl Inner {
     /// revert of a file the session created is its one caller.
     pub(crate) async fn remove(&self, path: &Path) -> SandboxResult<()> {
         let p = self.resolve(path);
-        let resolved = capabilities_core::workspace_fs::resolve_existing(&self.workspace, Some(&p))
-            .map_err(|error| {
+        let resolved =
+            capabilities_core::workspace_fs::resolve_existing_anywhere(&self.workspace, Some(&p))
+                .map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     SandboxError::NotFound
                 } else {

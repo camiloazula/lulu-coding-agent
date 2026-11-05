@@ -27,17 +27,20 @@
 //! falls to the ask. `Manual` promises to ask before anything that changes
 //! the machine or reads beyond the workspace.
 //!
-//! The file guard reads the path a `read`, `write` or `edit` call names,
-//! before the read-only shortcut. A `read` with no finding is not judged at
-//! all (`None`): it is read-only and runs as it always did. A `write` or an
-//! `edit` is always judged, because a safe one is a different row from a
-//! risky one:
+//! The file guard reads the path a `read`, `write` or `edit` call names (and
+//! the root a search names), before the read-only shortcut. The io tools
+//! touch the place the gate judged and refuse nothing on their own, so this
+//! table is the whole decision on where a file call may reach. A `read` with
+//! no finding is not judged at all (`None`) and runs as it always did, bar one
+//! that `Manual` finds lands beyond the workspace on the disk
+//! ([`Judged::ReadBeyond`], lulu's own `read_outside`). A `write` or an `edit`
+//! is always judged, because a safe one is a different row from a risky one:
 //!
-//! | Mode | `read` | `write` or `edit` with no finding | With a finding |
-//! |---|---|---|---|
-//! | `Manual` | runs; asks only with a finding | asks, a session rule may cover it | asks with the findings; allow once or deny only |
-//! | `Auto` | runs; asks only with a finding | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
-//! | `Bypass` | runs | runs | runs ([`denies_file_in_bypass`] denies nothing) |
+//! | Mode | `read` | `read` beyond the workspace | `write` or `edit` with no finding | With a finding |
+//! |---|---|---|---|---|
+//! | `Manual` | runs; asks only with a finding | asks; a rule for the folder may cover it | asks, a session rule may cover it | asks with the findings; allow once or deny only, bar `write_outside` alone (a rule for the folder) |
+//! | `Auto` | runs; asks only with a finding | runs | runs, no question and no classifier request | asks with the findings; the classifier is not consulted |
+//! | `Bypass` | runs | runs | runs | runs ([`denies_file_in_bypass`] denies nothing) |
 //!
 //! The secrets guard reads the text a `write` puts in a file (its `content`) and
 //! the text an `edit` puts in (its `new_str`), and its findings join the file
@@ -83,7 +86,7 @@ use capabilities_core::guard_paths::{self, judge_address};
 use capabilities_core::{
     fetches_url, mcp_addresses, mcp_commands, mcp_paths, mcp_texts, shell_program,
     CapabilityContext, ToolIdentity, CONTENT_ARG, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX,
-    PATH_ARG, REPLACEMENT_ARG, URL_ARG,
+    PATH_ARG, READ_OUTSIDE_RULE, REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
@@ -93,7 +96,7 @@ use milo_guards::url;
 use milo_guards::{Finding, Paths, RuleName};
 use model::{GuardedKind, RiskFinding};
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::Mode;
 
@@ -127,6 +130,14 @@ pub(crate) enum Judged {
         file: Vec<Finding<file::Rule>>,
         secrets: Vec<Finding<secrets::Rule>>,
     },
+    /// A `read` or a search the file guard found nothing in, whose path lands
+    /// beyond the workspace on the disk (under no workspace folder, the Lulu
+    /// home or a temporary folder): the place, absolute, as the tool will
+    /// touch it. Only `Manual` looks, as it looks at a shell line's reach, so
+    /// only `Manual` asks; the question carries lulu's own `read_outside`
+    /// finding ([`READ_OUTSIDE_RULE`]), which a session rule for the folder
+    /// may cover.
+    ReadBeyond(String),
     /// A call judged by its arguments, each with the guard for what it
     /// holds: what the URL guard found in its addresses, the file guard in
     /// its paths, the shell guard in its commands and the secrets guard in
@@ -161,6 +172,12 @@ impl Judged {
                 .into_iter()
                 .chain(bounded(risks(secrets)))
                 .collect(),
+            Self::ReadBeyond(place) => vec![RiskFinding {
+                rule: READ_OUTSIDE_RULE.to_string(),
+                reason: READS_BEYOND.to_string(),
+                target: Some(place.clone()),
+                instead: None,
+            }],
             Self::Args {
                 url,
                 file,
@@ -219,7 +236,7 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
             .or_else(|| bypass_denial(file, denies_file_in_bypass))
             .or_else(|| bypass_denial(shell, denies_in_bypass))
             .map_or(Stance::Run, Stance::Deny),
-        (Mode::Bypass, None) => Stance::Run,
+        (Mode::Bypass, Some(Judged::ReadBeyond(_)) | None) => Stance::Run,
         // A safe line that only reads, and reads only what is the project's,
         // changes nothing and shows nothing the project does not hold: it
         // runs. Everything else asks, a line that reads beyond the workspace,
@@ -247,6 +264,9 @@ pub(crate) fn stance(mode: Mode, judged: Option<&Judged>) -> Stance {
         {
             Stance::Run
         }
+        // A read beyond the workspace runs in `Auto`, as `cat /etc/hosts`
+        // does; only `Manual` asks about it (`judge` judges it only there).
+        (Mode::Auto, Some(Judged::ReadBeyond(_))) => Stance::Run,
         (Mode::Auto, Some(_)) => Stance::Ask,
         (Mode::Auto, None) => Stance::Classify,
     }
@@ -480,26 +500,29 @@ pub(crate) fn judge(
         return judge_mcp(ctx, tool_name, read_only, args);
     }
     match ToolIdentity::parse(tool_name)? {
-        ToolIdentity::Read => return judge_file(ctx, Access::Read, None, args),
-        ToolIdentity::Write => return judge_file(ctx, Access::Write, Some(CONTENT_ARG), args),
-        ToolIdentity::Edit => return judge_file(ctx, Access::Write, Some(REPLACEMENT_ARG), args),
+        ToolIdentity::Read => return judge_file(ctx, mode, Access::Read, None, args),
+        ToolIdentity::Write => {
+            return judge_file(ctx, mode, Access::Write, Some(CONTENT_ARG), args)
+        }
+        ToolIdentity::Edit => {
+            return judge_file(ctx, mode, Access::Write, Some(REPLACEMENT_ARG), args)
+        }
         ToolIdentity::Bash => {}
-        // A search is confined to the workspace by its tool, so inside a
-        // project the file guard finds nothing in its root and it runs as it
-        // did. A workspace that is the home directory makes `~/.ssh` a root
-        // a search can name: that read is judged as `read`'s is. No root is
-        // the workspace itself, and safe.
-        ToolIdentity::TextSearch | ToolIdentity::AstSearch | ToolIdentity::RepoMap => {
+        // A search's root is judged as `read`'s path is: under a key it asks
+        // in Manual and Auto, beyond the workspace it asks in Manual, and the
+        // tool then searches where the gate let it. No root is the workspace
+        // itself, and safe.
+        ToolIdentity::TextSearch
+        | ToolIdentity::AstSearch
+        | ToolIdentity::RepoMap
+        | ToolIdentity::DetectLanguages => {
             return args
                 .get(PATH_ARG)
                 .is_some()
-                .then(|| judge_file(ctx, Access::Read, None, args))
+                .then(|| judge_file(ctx, mode, Access::Read, None, args))
                 .flatten();
         }
-        ToolIdentity::DetectLanguages
-        | ToolIdentity::WebSearch
-        | ToolIdentity::WebFetch
-        | ToolIdentity::UseSkill => return None,
+        ToolIdentity::WebSearch | ToolIdentity::WebFetch | ToolIdentity::UseSkill => return None,
     }
     let Some(command) = args.get("command").and_then(Value::as_str) else {
         return Some(Judged::Shell {
@@ -620,8 +643,15 @@ fn judge_mcp(
 /// for that text. The io tools resolve a relative path against the first
 /// workspace folder, whatever folder the shell is in, so that is the folder it
 /// is judged from. A call with no path to read is `unreadable`, never safe.
+///
+/// The io tools touch the place the gate judged and refuse nothing on their
+/// own, so this is the one decision on where a file call may reach. In
+/// `Manual` a read the guard found nothing in is looked at on the disk too,
+/// as a shell line's reads are (`reach`): one that lands beyond the workspace
+/// is [`Judged::ReadBeyond`] and asks, as `cat /etc/hosts` does.
 fn judge_file(
     ctx: &CapabilityContext,
+    mode: Mode,
     access: Access,
     text_arg: Option<&str>,
     args: &Value,
@@ -635,9 +665,33 @@ fn judge_file(
         }
         _ => Vec::new(),
     };
-    // A read with nothing found is read-only and runs as it did; a write
-    // is always judged, since a safe one is not a risky one.
-    (access == Access::Write || !file.is_empty()).then_some(Judged::File { file, secrets })
+    // A write is always judged, since a safe one is not a risky one.
+    if access == Access::Write || !file.is_empty() {
+        return Some(Judged::File { file, secrets });
+    }
+    // A read with nothing found runs as it did, bar one beyond the workspace
+    // in `Manual`.
+    let place = tool_place(&paths, path?);
+    (mode == Mode::Manual
+        && !reach::place_stays_inside(&place, &paths, StorageDirs::lulu_home().root()))
+    .then(|| Judged::ReadBeyond(place.display().to_string()))
+}
+
+/// What a `read_outside` finding says: a read the file guard found nothing in
+/// that lands beyond the workspace, which `Manual` asks about.
+const READS_BEYOND: &str = "reads beyond the workspace";
+
+/// Where a file tool's `path` lands on the disk: placed as the io tools place
+/// it (`workspace_fs::tool_path`: `~` the home folder, relative from the first
+/// workspace folder), with the links of its deepest existing part followed.
+fn tool_place(paths: &Paths, path: &str) -> PathBuf {
+    let written = written_place(paths, path);
+    guard_paths::resolve_deepest(&written).unwrap_or(written)
+}
+
+/// `path` placed as the io tools place it, as written: no link followed.
+fn written_place(paths: &Paths, path: &str) -> PathBuf {
+    capabilities_core::workspace_fs::tool_path(&paths.cwd, Some(&paths.home), Path::new(path))
 }
 
 /// The file guard's findings for `path` (`None`: no path to read, which is
@@ -646,6 +700,14 @@ fn judge_file(
 /// of a path: `docs/config` with `docs` a link to `.git` is safe by its
 /// spelling and writes into the repository's history. So the path is judged
 /// as the disk resolves it too, and a finding on either spelling counts.
+///
+/// A `write_outside` finding names the place the tool will write, absolute
+/// and with its links followed, rather than the path as spelled, and says
+/// what that place is as the disk resolves it: the question shows where the
+/// file lands, and a session rule for that folder (`SessionRule::for_asked`)
+/// is keyed by both, so a link inside an allowed folder that leads elsewhere
+/// is a different folder, and one that leads into a system folder gets no
+/// rule.
 fn file_findings(
     access: Access,
     path: Option<&str>,
@@ -663,12 +725,24 @@ fn file_findings(
         );
     };
     let mut findings = file::judge(access, path, paths).findings().to_vec();
-    let spelled_on_disk = resolved_on_disk(&paths.cwd, path);
+    let spelled_on_disk = resolved_on_disk(paths, path);
     if let Some(resolved) = &spelled_on_disk {
         for found in file::judge(access, resolved, paths).findings() {
-            if !findings.iter().any(|known| known.rule == found.rule) {
-                findings.push(found.clone());
+            match findings.iter_mut().find(|known| known.rule == found.rule) {
+                // Where the write lands is what the disk says: a plain folder
+                // whose link leads into a system one is a write there.
+                Some(known) if found.rule == file::Rule::WriteOutside => {
+                    known.reason.clone_from(&found.reason);
+                }
+                Some(_) => {}
+                None => findings.push(found.clone()),
             }
+        }
+    }
+    let place = tool_place(paths, path);
+    for finding in &mut findings {
+        if finding.rule == file::Rule::WriteOutside {
+            finding.target = Some(place.display().to_string());
         }
     }
     (findings, spelled_on_disk)
@@ -818,17 +892,13 @@ fn secrets_found(text: &str) -> Vec<Finding<secrets::Rule>> {
         .collect()
 }
 
-/// `path` as the disk resolves it: relative to `root` (the folder the io tools
-/// start from), `.` and `..` applied, and the deepest part that exists with
-/// its symlinks followed, the rest appended as written. `None` when that is
-/// the path as written already, or it cannot be spelled as text.
-fn resolved_on_disk(root: &Path, path: &str) -> Option<String> {
-    let given = Path::new(path);
-    let written = capabilities_core::workspace_fs::normalize_absolute(&if given.is_absolute() {
-        given.to_path_buf()
-    } else {
-        root.join(given)
-    });
+/// `path` as the disk resolves it: placed as the io tools place it
+/// ([`written_place`]: relative to the folder they start from, `~` the home
+/// folder, `.` and `..` applied), and the deepest part that exists with its
+/// symlinks followed, the rest appended as written. `None` when that is the
+/// path as written already, or it cannot be spelled as text.
+fn resolved_on_disk(paths: &Paths, path: &str) -> Option<String> {
+    let written = written_place(paths, path);
     let resolved = guard_paths::resolve_deepest(&written)?;
     (resolved != written).then(|| resolved.to_str().map(str::to_string))?
 }
@@ -1073,6 +1143,69 @@ mod tests {
                 "unreadable"
             ]
         );
+        assert_eq!(
+            file::Rule::WriteOutside.name(),
+            capabilities_core::WRITE_OUTSIDE_RULE,
+            "the session rule for a folder keys on this name"
+        );
+        assert!(
+            file::Rule::ALL
+                .iter()
+                .all(|rule| rule.name() != READ_OUTSIDE_RULE),
+            "lulu's own finding is no guard's rule"
+        );
+        let paths = Paths::new("/work/app", "/home/me", ["/work/app"]);
+        let plain = file::judge(Access::Write, "/data/reports/q3.md", &paths);
+        assert_eq!(
+            plain.findings()[0].reason,
+            capabilities_core::OUTSIDE_WRITE_REASON,
+            "a folder rule for a write keys on these words"
+        );
+    }
+
+    /// A read beyond the workspace asks in `Manual` only, with lulu's own
+    /// finding naming the place; `Auto` and `Bypass` run it.
+    #[test]
+    fn a_read_beyond_the_workspace_asks_in_manual_only() {
+        let beyond = Judged::ReadBeyond("/srv/app/today.log".to_string());
+        assert_eq!(stance(Mode::Manual, Some(&beyond)), Stance::Ask);
+        assert_eq!(stance(Mode::Auto, Some(&beyond)), Stance::Run);
+        assert_eq!(stance(Mode::Bypass, Some(&beyond)), Stance::Run);
+        let [risk] = beyond.risks().try_into().expect("one risk");
+        assert_eq!(risk.rule, READ_OUTSIDE_RULE);
+        assert_eq!(risk.reason, "reads beyond the workspace");
+        assert_eq!(risk.target.as_deref(), Some("/srv/app/today.log"));
+    }
+
+    /// Only `Manual` looks at where a read lands: a read the guard found
+    /// nothing in is judged there when it lands beyond the workspace (the
+    /// place as the io tools touch it, `~` the home folder), and not at all
+    /// inside it, in a temporary folder, or in another mode.
+    #[test]
+    fn judge_places_a_read_only_in_manual() {
+        let workspace = tempfile::tempdir().expect("a workspace");
+        let mut ctx = CapabilityContext::detached();
+        ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+        let read = |mode: Mode, path: &str| {
+            judge(
+                &ctx,
+                mode,
+                "read",
+                true,
+                &serde_json::json!({ "path": path }),
+            )
+        };
+        let home = guard_paths::tool_home().expect("a home folder");
+        let beyond = home.join("lulu-no-such-folder").join("notes.md");
+        let spelled = "~/lulu-no-such-folder/notes.md";
+        assert_eq!(
+            read(Mode::Manual, spelled),
+            Some(Judged::ReadBeyond(beyond.display().to_string()))
+        );
+        assert_eq!(read(Mode::Auto, spelled), None);
+        assert_eq!(read(Mode::Bypass, spelled), None);
+        assert_eq!(read(Mode::Manual, "src/main.rs"), None);
+        assert_eq!(read(Mode::Manual, "/tmp/scratch.json"), None);
     }
 
     fn secret_finding(rule: secrets::Rule) -> Finding<secrets::Rule> {

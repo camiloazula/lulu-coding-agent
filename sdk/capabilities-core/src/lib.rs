@@ -65,7 +65,10 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
-pub use session_rule::{pinned_local_host, SessionRule, LOCAL_ADDRESS_RULE};
+pub use session_rule::{
+    pinned_local_host, SessionRule, LOCAL_ADDRESS_RULE, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE,
+    WRITE_OUTSIDE_RULE,
+};
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};

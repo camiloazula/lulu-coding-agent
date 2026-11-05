@@ -343,14 +343,24 @@ mod tests {
     }
 
     #[test]
-    fn text_search_outside_workspace_returns_error() {
-        let out =
-            run_text_search_in(&workspace_dirs(), ts_args("root", false, Some("/etc"))).to_json();
-        assert!(
-            out.contains("error"),
-            "expected confinement error; out={out}"
+    fn text_search_beyond_the_workspace_searches_there() {
+        // Where a search may reach is the gate's to decide, before it runs.
+        let beside = tempfile::tempdir().unwrap();
+        std::fs::write(beside.path().join("notes.txt"), "a beside_marker line\n").unwrap();
+        let root = beside.path().to_str().unwrap();
+        let out = run_text_search_in(
+            &workspace_dirs(),
+            ts_args("beside_marker", false, Some(root)),
         );
-        assert!(out.contains("outside the workspace"), "out={out}");
+        assert_eq!(out.code, capabilities_core::ToolCode::Ok);
+        assert_eq!(out.data.expect("hits").count, 1);
+        let gone = beside.path().join("gone");
+        let out = run_text_search_in(
+            &workspace_dirs(),
+            ts_args("x", false, Some(gone.to_str().unwrap())),
+        )
+        .to_json();
+        assert!(out.contains("does not exist"), "out={out}");
     }
 
     #[test]

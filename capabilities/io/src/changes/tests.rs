@@ -238,7 +238,7 @@ fn kinds_and_line_counts_compare_a_file_with_its_base() {
 }
 
 #[test]
-fn what_is_on_disk_is_read_inside_the_workspace_without_following_a_symlink() {
+fn what_is_on_disk_is_read_without_following_a_symlink() {
     let dir = tempfile::tempdir().unwrap();
     let roots = vec![dir.path().to_path_buf()];
     std::fs::write(dir.path().join("f.txt"), "x").unwrap();
@@ -251,12 +251,14 @@ fn what_is_on_disk_is_read_inside_the_workspace_without_following_a_symlink() {
         Content::Absent
     );
     assert_eq!(Content::read_now(&roots, dir.path()), Content::Unavailable);
-    // A path outside the workspace is not read, whatever the record says.
+    // A path outside the workspace is read: only a write the gate allowed
+    // tracks one, and a saved line naming one is dropped on load
+    // (`a_saved_copy_that_cannot_be_used_is_skipped_line_by_line`).
     let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join("secret"), "s").unwrap();
+    std::fs::write(outside.path().join("notes"), "s").unwrap();
     assert_eq!(
-        Content::read_now(&roots, &outside.path().join("secret")),
-        Content::Unavailable
+        Content::read_now(&roots, &outside.path().join("notes")),
+        bytes("s")
     );
     #[cfg(unix)]
     {

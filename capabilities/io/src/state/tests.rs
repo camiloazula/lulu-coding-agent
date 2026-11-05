@@ -54,40 +54,56 @@ async fn write_then_read_round_trip() {
     }
 }
 
-// Reads are confined to the workspace, exactly like the search tools: an
-// existing file outside the workspace is refused, not returned. This is
-// what lets `read` auto-allow (never prompt) without becoming an
-// exfiltration hole.
+// Where a read may reach is the permission gate's to decide, before the call
+// runs (a key asks in Manual and Auto, a read beyond the workspace asks in
+// Manual): the tool reads a file outside the workspace as one inside it.
 #[tokio::test]
-async fn read_is_confined_to_workspace() {
+async fn read_reaches_outside_the_workspace() {
     let (root, _g) = temp_workspace();
     let (outside, _g2) = temp_workspace();
-    let secret = outside.join("secret.txt");
-    std::fs::write(&secret, b"top secret").unwrap();
+    let notes = outside.join("notes.txt");
+    std::fs::write(&notes, b"beside the project").unwrap();
     let inner = inner_at(root);
-    inner
-        .read(&secret, MAX_FILE_BYTES)
-        .await
-        .expect_err("read outside the workspace must be denied");
+    match inner.read(&notes, MAX_FILE_BYTES).await.unwrap() {
+        ReadOutput::File(bytes) => assert_eq!(bytes, b"beside the project"),
+        other => panic!("expected file, got {other:?}"),
+    }
 }
 
-// M12: a symlinked path component pointing outside the workspace must not
-// let the atomic rename publish bytes outside the sandbox.
+// `~` is the home folder, as the gate reads it: the tool and the gate place
+// `~/notes.md` in the same folder, never in a folder named `~` in the project.
+#[test]
+fn a_tilde_is_the_home_folder() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root.clone());
+    let home = capabilities_core::guard_paths::tool_home().expect("a home folder");
+    assert_eq!(
+        inner.resolve(Path::new("~/notes.md")),
+        home.join("notes.md")
+    );
+    assert_eq!(inner.resolve(Path::new("~")), home);
+    // Another user's `~` is a name, as written.
+    assert_eq!(
+        inner.resolve(Path::new("~them/notes.md")),
+        root.join("~them/notes.md")
+    );
+}
+
+// A folder that is a link out of the workspace is followed: the write lands
+// where the disk puts it, which is the place the gate judged on the disk
+// (`policy::resolved_on_disk`) before the call ran.
 #[cfg(unix)]
 #[tokio::test]
-async fn write_rejects_symlinked_dir_escape() {
+async fn a_write_through_a_linked_folder_lands_where_it_leads() {
     let (root, _g) = temp_workspace();
     let (outside, _g2) = temp_workspace();
-    // `<root>/escape` -> `<outside>` (a real directory outside the sandbox).
-    std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
     let inner = inner_at(root);
-    let err = inner
-        .write(Path::new("escape/pwned.txt"), b"x")
+    inner
+        .write(Path::new("linked/notes.txt"), b"x")
         .await
-        .expect_err("write through a symlinked dir escape must be denied");
-    assert!(matches!(err, SandboxError::Io(_)));
-    // Nothing was written into the out-of-workspace directory.
-    assert!(!outside.join("pwned.txt").exists());
+        .unwrap();
+    assert_eq!(std::fs::read(outside.join("notes.txt")).unwrap(), b"x");
 }
 
 // M12: a target file that is itself a symlink out of the workspace is

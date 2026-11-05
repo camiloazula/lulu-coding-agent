@@ -847,3 +847,29 @@ badge and its notifications are written against the Metal path.
   io capability's roots are fixed per session (`capabilities/io/src/state.rs`).
   *From:* #616. *Done when:* a running agent can be handed new roots between
   turns, or the decision to keep them fixed is recorded in projects.md.
+
+## Left by file tools beyond the workspace (2026-11-05)
+
+What the gate now decides for the file tools beyond the workspace is in
+[approvals.md](design/approvals.md#beyond-the-workspace).
+
+- **A parent folder's `.lulu` is not protected**: the file tools now write
+  where the gate lets them, so a `.lulu/config.yaml` in a parent folder,
+  which `find_project_config` can pick up, is an ordinary write beyond the
+  workspace, and an allow for the session covers its folder. *Done when:*
+  `guard_paths` names a parent `.lulu` that `find_project_config` would read
+  as protected, and a write there asks as `write_protected`.
+- **A folder rule cannot be widened from the question**: allowing a write
+  in `/data/reports/2026` covers that folder only, and a write in
+  `/data/reports` asks again. *Done when:* the question offers the folder
+  above as well, or the decision to key by the file's folder alone is
+  recorded in approvals.md.
+- **The browser's screenshot path stays under the workspace**: it is not a
+  declared written path (`guards(writes = "path")`), so the gate does not
+  judge it and the tool keeps `resolve_workspace_candidate`. *Done when:* the
+  tool declares its path and resolves it as `write` does.
+- **A write beyond the workspace is in the working set for the session
+  only**: the record on disk drops a line naming a path outside the
+  workspace on load, so a resumed session no longer lists or reverts it.
+  *Done when:* the record keeps such a path as trusted when the session's
+  own write put it there, or the decision is recorded in sessions.md.

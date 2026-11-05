@@ -117,14 +117,27 @@ pub fn guard_paths_in(
 }
 
 /// `path` with the symlinks of its deepest existing part followed and the rest
-/// appended as written. `None` when no part of it exists.
+/// appended as written. `None` when no part of it exists. A path that exists
+/// whole comes back as the file system names it, with no `/` added after it.
 #[must_use]
 pub fn resolve_deepest(path: &Path) -> Option<PathBuf> {
     path.ancestors().find_map(|ancestor| {
         let canonical = std::fs::canonicalize(ancestor).ok()?;
         let rest = path.strip_prefix(ancestor).ok()?;
-        Some(canonical.join(rest))
+        Some(if rest.as_os_str().is_empty() {
+            canonical
+        } else {
+            canonical.join(rest)
+        })
     })
+}
+
+/// The home folder a file tool's `~` stands for, as the file system names it:
+/// the one the guards read `~` as, so the gate and the io tools place
+/// `~/notes.md` in the same folder. `None` with no home to name.
+#[must_use]
+pub fn tool_home() -> Option<PathBuf> {
+    std::env::home_dir().map(|home| canonical(&home))
 }
 
 /// `path` as the file system names it, or as given when it cannot say.
