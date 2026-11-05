@@ -5878,7 +5878,8 @@ dependencies = [
 [[package]]
 name = "milo-guards"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5bbab5df6fc9b81394b7fa3b7cc2a1f7d9dfc7224fc8ce2be1f68a7bdeb5c068"
 dependencies = [
  "milo-guards-core",
  "milo-guards-file",
@@ -5890,7 +5891,8 @@ dependencies = [
 [[package]]
 name = "milo-guards-code"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f37e9d06a8e8b2a4db23bdb0e91d31fd8ffcfdfce715ffc0e5e6ef269fef9a7"
 dependencies = [
  "tree-sitter",
  "tree-sitter-javascript 0.25.0",
@@ -5900,12 +5902,14 @@ dependencies = [
 [[package]]
 name = "milo-guards-core"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebfa6fed8650da77b85ab0f4e651776ce732ec94a82388d874a9b43ba9261281"
 
 [[package]]
 name = "milo-guards-file"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35d0365e27a37d85b6d5a10bef19356a2df15b2eb610668b42f2f4339efb25cf"
 dependencies = [
  "milo-guards-core",
 ]
@@ -5913,7 +5917,8 @@ dependencies = [
 [[package]]
 name = "milo-guards-secrets"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "478e635a8862a1fe5f56c94c6ff8c8f55aa5bb6435ce05fe0fbd62848b382f79"
 dependencies = [
  "milo-guards-core",
  "regex",
@@ -5922,7 +5927,8 @@ dependencies = [
 [[package]]
 name = "milo-guards-shell"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a29fc348b493e873906e57dc1b630311f49c9b99a71bb4620fbcbb0d55cd75d0"
 dependencies = [
  "milo-guards-code",
  "milo-guards-core",
@@ -5935,7 +5941,8 @@ dependencies = [
 [[package]]
 name = "milo-guards-url"
 version = "0.1.0"
-source = "git+https://github.com/camiloazula/milo-guards?rev=ab954688e5f791f8225ee75c7379b4cf8a5f3d5a#ab954688e5f791f8225ee75c7379b4cf8a5f3d5a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98479637d897419631c4bb565684baa25de0b1013e410cd970cd95b3479d7a55"
 dependencies = [
  "milo-guards-core",
  "percent-encoding",

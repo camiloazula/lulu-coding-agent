@@ -275,8 +275,8 @@ async fn a_tool_that_declares_the_path_it_reads_is_asked_about_a_key() {
         #[allow(dead_code)]
         path: String,
     }
-    let peek = model::Tool::<CapabilityContext>::typed(
-        model::ToolDef::new(
+    let peek = Tool::<CapabilityContext>::typed(
+        ToolDef::new(
             "peek_file",
             "Look at a file.",
             serde_json::json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
