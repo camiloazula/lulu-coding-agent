@@ -17,7 +17,9 @@ type Rules = RwLock<HashSet<SessionRule>>;
 
 /// Whether one of the session's rules covers `tool_name(args)`, which the
 /// gate found `risks` in (none for a call it found nothing in): a risky call
-/// is covered only by the rule `SessionRule::for_asked` gives it.
+/// is covered only by the rule `SessionRule::for_asked` gives it, or for a
+/// file call beyond the workspace by a rule kept for a folder above it
+/// (`SessionRule::covers`).
 pub(crate) fn allows(
     ctx: &CapabilityContext,
     tool_name: &str,
@@ -33,7 +35,8 @@ pub(crate) fn allows(
             rules
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
-                .contains(&rule)
+                .iter()
+                .any(|kept| kept.covers(&rule))
         })
 }
 

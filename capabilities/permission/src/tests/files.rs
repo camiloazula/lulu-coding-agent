@@ -7,6 +7,7 @@
 use super::*;
 use capabilities_core::DeferredApproval;
 use serde_json::json;
+use std::path::PathBuf;
 
 /// What each tool is: `read` is read-only, `write` and `edit` are not.
 pub(super) const READ: (&str, bool) = ("read", true);
@@ -385,7 +386,7 @@ async fn a_search_rooted_at_a_key_asks_as_a_read_of_it_does() {
             ("ast_search", json!({ "pattern": "fn $N", "path": "sdk" })),
             ("repo_map", json!({})),
             ("repo_map", json!({ "path": "crates" })),
-            ("detect_languages", json!({ "path": "~/.ssh" })),
+            ("detect_languages", json!({ "path": "src" })),
         ] {
             assert!(
                 matches!(search(&ctx, tool, args.clone()).await, ToolGate::Allow),
@@ -394,7 +395,7 @@ async fn a_search_rooted_at_a_key_asks_as_a_read_of_it_does() {
         }
         assert!(asked.lock().unwrap().is_empty(), "{mode:?}: no finding");
 
-        for tool in ["text_search", "ast_search", "repo_map"] {
+        for tool in ["text_search", "ast_search", "repo_map", "detect_languages"] {
             let args = json!({ "pattern": "x", "path": "~/.ssh/id_ed25519" });
             assert!(matches!(search(&ctx, tool, args).await, ToolGate::Allow));
             let mut asked = asked.lock().unwrap();
@@ -490,4 +491,110 @@ async fn describe_image_asks_for_a_key_as_a_read_of_it_does() {
         ToolGate::Allow
     ));
     assert_eq!(rules(&asked.lock().unwrap()[0]), ["unreadable"]);
+}
+
+/// A `read` or a search of a place beyond the workspace (under no workspace
+/// folder, the Lulu home or a temporary folder) asks in `Manual`, with lulu's
+/// `read_outside` finding naming the place on the disk, as `cat` of it does;
+/// `Auto` and `Bypass` run it, and a temporary file runs in every mode.
+#[tokio::test]
+async fn manual_asks_before_a_read_beyond_the_workspace() {
+    let (_root, _app, beside, _other) = folders_outside_temp();
+    std::fs::write(beside.join("notes.txt"), "beside").expect("a file beside");
+    let notes = beside.join("notes.txt").display().to_string();
+    for mode in [Mode::Manual, Mode::Auto, Mode::Bypass] {
+        let (provider, asked) = pathing(ApprovalDecision::Allow);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+        assert!(matches!(touch(&ctx, READ, &notes).await, ToolGate::Allow));
+        assert!(matches!(
+            touch(&ctx, READ, "/tmp/scratch.json").await,
+            ToolGate::Allow
+        ));
+        let search = PermissionCapability::default()
+            .before_tool_interactive(
+                &ctx,
+                "text_search",
+                true,
+                &mut json!({ "pattern": "x", "path": beside.display().to_string() }),
+            )
+            .await;
+        assert!(matches!(search, ToolGate::Allow));
+        let asked = asked.lock().unwrap();
+        if mode == Mode::Manual {
+            let [read, search] = asked.as_slice() else {
+                panic!("the read and the search are asked: {asked:?}");
+            };
+            assert_eq!(rules(read), ["read_outside"]);
+            assert_eq!(read.2[0].reason, "reads beyond the workspace");
+            assert_eq!(read.2[0].target.as_deref(), Some(notes.as_str()));
+            assert_eq!(rules(search), ["read_outside"]);
+        } else {
+            assert!(asked.is_empty(), "{mode:?} runs it: {asked:?}");
+        }
+        assert_eq!(classifier.load(Ordering::SeqCst), 0, "{mode:?}");
+    }
+}
+
+/// An allow for the session of a read beyond the workspace keeps a rule for
+/// the file's folder: a later read or search at or below it runs, one beside
+/// it is asked.
+#[tokio::test]
+async fn a_read_beyond_the_workspace_is_allowed_for_its_folder() {
+    let (_root, _app, beside, _other) = folders_outside_temp();
+    let logs = beside.join("logs");
+    std::fs::create_dir_all(logs.join("old")).expect("a logs folder");
+    let (provider, asked) = pathing(ApprovalDecision::AllowForSession);
+    let (ctx, _workspace, _) = context(provider, Mode::Manual);
+    let at = |path: PathBuf| path.display().to_string();
+
+    touch(&ctx, READ, &at(logs.join("today.log"))).await;
+    touch(&ctx, READ, &at(logs.join("yesterday.log"))).await;
+    touch(&ctx, READ, &at(logs.join("old/a.log"))).await;
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        1,
+        "the folder's rule covers them"
+    );
+
+    touch(&ctx, READ, &at(beside.join("other.log"))).await;
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        2,
+        "a folder beside it is asked"
+    );
+}
+
+/// A write beyond the workspace asks in `Manual` and `Auto` with
+/// `write_outside`, whose target is the place the tool writes; an allow for
+/// the session keeps a rule for the file's folder that covers later writes
+/// and edits at or below it, and nothing beside it.
+#[tokio::test]
+async fn a_write_beyond_the_workspace_is_allowed_for_its_folder() {
+    let (_root, _app, beside, _other) = folders_outside_temp();
+    let reports = beside.join("reports");
+    let at = |path: PathBuf| path.display().to_string();
+    for mode in [Mode::Manual, Mode::Auto] {
+        let (provider, asked) = pathing(ApprovalDecision::AllowForSession);
+        let (ctx, _workspace, classifier) = context(provider, mode);
+
+        touch(&ctx, WRITE, &at(reports.join("q3.md"))).await;
+        {
+            let asked = asked.lock().unwrap();
+            let [question] = asked.as_slice() else {
+                panic!("one ask in {mode:?}: {asked:?}");
+            };
+            assert_eq!(rules(question), ["write_outside"], "{mode:?}");
+            assert_eq!(
+                question.2[0].target.as_deref(),
+                Some(at(reports.join("q3.md")).as_str())
+            );
+        }
+        touch(&ctx, WRITE, &at(reports.join("q4.md"))).await;
+        touch(&ctx, EDIT, &at(reports.join("2026/q1.md"))).await;
+        assert_eq!(asked.lock().unwrap().len(), 1, "{mode:?}: covered");
+
+        touch(&ctx, WRITE, &at(beside.join("notes.md"))).await;
+        assert_eq!(asked.lock().unwrap().len(), 2, "{mode:?}: beside it");
+        assert_eq!(classifier.load(Ordering::SeqCst), 0, "{mode:?}");
+    }
 }

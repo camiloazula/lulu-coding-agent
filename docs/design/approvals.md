@@ -19,6 +19,10 @@ run waits.
   - For a `browser_navigate` that asks because its address is local, the rule
     is the tool and the host the URL guard read, when the host is an address
     or `localhost` (`fetches of localhost`); see [Fetches](#fetches).
+  - For a file call whose only finding is that it reaches beyond the
+    workspace, the rule is the kind of call and the folder (`writes under
+    /data/reports`, `reads under /srv/app`), covering that folder at any
+    depth; see [Beyond the workspace](#beyond-the-workspace).
   - The skills' trust prompt keeps its own rule: the skill, kept by `skills`.
   - A frontend's revert (`revert`, see [Sessions](sessions.md)) has none:
     each puts back a different file, so every one is asked and the question
@@ -162,11 +166,11 @@ run waits.
   read-only shortcut (see [Files](#files)), with the findings and its own
   per-mode table:
 
-  | Mode | `read` | `write` or `edit` with no finding | With a finding |
-  |---|---|---|---|
-  | Manual | runs; asks only with a finding | asks; a session rule may cover it | asks, with the findings; allow once or deny only |
-  | Auto | runs; asks only with a finding | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted |
-  | Bypass | runs | runs | runs: no file rule is denied in Bypass |
+  | Mode | `read` inside the workspace | `read` beyond it | `write` or `edit` with no finding | With a finding |
+  |---|---|---|---|---|
+  | Manual | runs; asks only with a finding | asks (`read_outside`); a rule for the folder may cover it | asks; a session rule may cover it | asks, with the findings; allow once or deny only, bar `write_outside` alone, which a rule for the folder may cover |
+  | Auto | runs; asks only with a finding | the same as inside | runs, with no question and no classifier request | asks, with the findings; the classifier is not consulted; `write_outside` alone as in Manual |
+  | Bypass | runs | runs | runs | runs: no file rule is denied in Bypass |
 
 - The text a `write` or `edit` puts in a file is read by the secrets guard
   (see [Secrets in what a write puts in a file](#secrets-in-what-a-write-puts-in-a-file)),
@@ -313,9 +317,11 @@ argument (`capabilities_core::PATH_ARG`) **before** the read-only shortcut:
 in `policy`, exhaustive over the file guard's `Rule`
 (`denies_file_in_bypass` denies none):
 
-- A `read` with no finding is not judged at all and runs as it always did, in
-  every mode. A `read` of a key or a credential (`read_secret`) asks in Manual
-  and Auto, with the finding on the question, and runs in Bypass.
+- A `read` with no finding runs as it always did, in every mode, unless in
+  Manual it lands beyond the workspace (see
+  [Beyond the workspace](#beyond-the-workspace)). A `read` of a key or a
+  credential (`read_secret`) asks in Manual and Auto, with the finding on the
+  question, and runs in Bypass.
 - A `write` or `edit` is always judged. With no finding it asks in Manual (a
   session rule for the tool may cover it) and runs in Auto with no classifier
   request: a model call for every edit inside the project is gone, and the
@@ -327,8 +333,9 @@ in `policy`, exhaustive over the file guard's `Rule`
   (`.github/workflows/ci.yml`), an editor's tasks (`.vscode/tasks.json`),
   git hooks, `.cargo/config.toml` and the settings of other agents. A write
   there could run code the next time a tool opens the folder, so Auto asks;
-  reading one is quiet. A risky call has no session rule, and a rule kept for a safe write
-  never covers a risky one.
+  reading one is quiet. A risky call has no session rule, bar a write beyond
+  the workspace whose only finding is `write_outside` (a rule for its folder),
+  and a rule kept for a safe write never covers a risky one.
 - A call with no path to read (none, or one that is not text) is `unreadable`
   and asks, never safe. A path with a variable (`$HOME/x`) is `unreadable`
   too, as the guard reads it.
@@ -336,26 +343,68 @@ in `policy`, exhaustive over the file guard's `Rule`
   runs a safe shell line and a safe file write and asks about a risky one.
 - The path is judged from the first workspace folder, where the io tools
   resolve a relative path, and not from the folder the shell is in now, which
-  is where a shell line's paths start. The guard judges the spelling and
-  never touches the disk, and the io tools then check the disk themselves
-  (`workspace_fs::resolve_existing` for a read, `resolve_workspace_candidate`
-  for a write): they refuse a path outside the workspace and a symlink as the
-  last part of the path, but accept a symlinked folder inside the workspace
-  when what it resolves to is inside it too. So `docs/config` with `docs`
-  linked to `.git` is safe by its spelling and is a write into the
-  repository's history. The gate therefore judges the path twice, as written
-  and as the disk resolves it (the deepest part that exists with its links
-  followed, the rest appended: `policy::resolved_on_disk`; lulu may touch the
-  disk, the guard may not), and a finding on either counts. The cost is a
-  question the tool would have refused anyway (`write /etc/hosts`: the guard
-  asks, and an allowed call fails with `outside the workspace`), and a `~` the
-  tool does not expand (`write ~/.zshrc` would write a folder named `~` in the
-  workspace) is still judged as the home folder.
+  is where a shell line's paths start. Both place it with
+  `workspace_fs::tool_path` (`~` and `~/…` are the home folder, as the guard
+  reads them), so `write ~/.zshrc` is judged and written as the home folder's
+  `.zshrc`. The guard judges the spelling and never touches the disk; the io
+  tools then follow the disk (`workspace_fs::resolve_existing_anywhere` for a
+  read, `resolve_candidate_anywhere` for a write): they refuse a symlink as
+  the last part of the path and nothing else, and a folder reached through a
+  link is where the link leads. So `docs/config` with `docs` linked to `.git`
+  is safe by its spelling and is a write into the repository's history. The
+  gate therefore judges the path twice, as written and as the disk resolves it
+  (the deepest part that exists with its links followed, the rest appended:
+  `policy::resolved_on_disk`; lulu may touch the disk, the guard may not), and
+  a finding on either counts.
 - A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
-  `write_sensitive`, `write_protected`, `network_share`, `unreadable`). The
+  `write_sensitive`, `write_protected`, `network_share`, `unreadable`), bar
+  lulu's own `read_outside` below. The
   shell's own `read_secret` (milo-guards#46) comes with a later release of
   the guards; its arm in `denies_in_bypass` is where that bump says what
   Bypass does with it.
+
+#### Beyond the workspace
+
+Where a file call may reach is the gate's to decide, never the tool's
+(decided 2026-11-05). The io tools used to refuse every path outside the
+workspace after the gate had judged it, so a call the gate allowed, in Bypass
+or after an explicit allow, still failed with `outside the workspace`, and
+the model learnt to write `/tmp/x.json` through `bash` instead, where the
+working set never saw it. Now the tools touch the place the gate judged, and
+the gate's per-mode table is the whole decision, parallel to the shell's:
+
+- **A write or an edit beyond the workspace** is the guard's `write_outside`.
+  It asks in Manual and Auto and runs in Bypass, as before; the tool now
+  writes it. The finding's target is the place the tool writes, absolute and
+  with its links followed (`/private/tmp/…` for `/tmp/…` on macOS), and its
+  reason is what that place is as the disk resolves it, so a plain folder
+  linked into `/etc` is a write to a system folder. A temporary file is no
+  finding: Auto writes it unasked.
+- **A read beyond the workspace** has no guard finding (an agent reads
+  widely). Manual looks at it on the disk, as it looks at a shell line's reads
+  (`policy::reach`, the same places: the workspace folders, the Lulu home and
+  the temporary folders, links followed), and one that lands beyond asks with
+  lulu's own finding, `read_outside` (`reads beyond the workspace · /etc/hosts`;
+  `capabilities_core::READ_OUTSIDE_RULE`). Auto and Bypass run it, as they run
+  `cat /etc/hosts`. A search's root (`text_search`, `ast_search`, `repo_map`,
+  `detect_languages`) is judged as a `read` of it.
+- **Allow for the session** of a call whose only finding is `write_outside`
+  or `read_outside` keeps a rule for the folder (`SessionRule::for_asked`):
+  the file's folder, or the folder a search walks. It covers the same kind of
+  call (a write or an edit; a read or a search) at that folder or below
+  (`SessionRule::covers`), keyed by the place as the disk names it, so a link
+  inside the folder that leads elsewhere is another folder. No rule is offered
+  for the home folder or one holding it, the root of a disk, a folder at its
+  top (`/etc`, `/data`), or for a write whose place the guard calls anything
+  but a path outside the workspace (`capabilities_core::OUTSIDE_WRITE_REASON`:
+  a system folder, the workspace's own parent); those are allowed once.
+- **What stays confined.** What lulu reads on its own, with nobody asked,
+  keeps `resolve_existing`: the change record's saved lines (a line naming a
+  path outside the workspace is dropped on load, so a write beyond it is in the
+  working set for the session in memory only), `@` expansion, the file picker,
+  spill freshness, the workspace context and the app's file links. The
+  browser's screenshot path is not a declared path a guard reads, so it stays
+  under the workspace too.
 
 ### Secrets in what a write puts in a file
 
@@ -467,7 +516,9 @@ Known limits of lulu's own files:
 - **Parent folders.** A `.lulu/config.yaml` in a parent folder, which
   `find_project_config` can pick up, is outside the workspace and is not named
   as lulu's settings. Writing to it asks in Manual and Auto as any write
-  beyond the workspace does, and runs in Bypass.
+  beyond the workspace does, runs in Bypass, and since the file tools write
+  where the gate lets them, an allow for the session of a write in that
+  `.lulu` covers the folder (follow-up in [docs/backlog.md](../backlog.md)).
 
 ### Fetches
 
@@ -623,12 +674,13 @@ judged by the same URL guard.
   (`rm -rf ~` sent to a shell server) is denied the same way, with the
   reason. A call with no such argument, or with no finding, is decided as an
   MCP tool is.
-- **A search's root.** `text_search`, `ast_search` and `repo_map` are
-  confined to the workspace by their tool, so inside a project the file guard
-  finds nothing in their `path` and they run as before, unasked. A workspace
-  that is the home directory makes `~/.ssh` a root a search can name: that
-  `path` is judged as a `read` of it is (`read_secret` asks in Manual and
-  Auto). A search with no `path` is rooted at the workspace and not judged.
+- **A search's root.** `text_search`, `ast_search`, `repo_map` and
+  `detect_languages` search where the gate lets them, so their `path` is
+  judged as a `read` of it is: inside a project the file guard finds nothing
+  and they run as before, unasked; under a key (`~/.ssh`) `read_secret` asks
+  in Manual and Auto; beyond the workspace `read_outside` asks in Manual
+  ([Beyond the workspace](#beyond-the-workspace)). A search with no `path` is
+  rooted at the workspace and not judged.
 - **Declared arguments.** A tool that is not canonical says what a guard
   reads in its call, in its own definition: `#[tool(guards(reads = "path",
   writes = "path", address = "url", command = "command", text = "text"))]`

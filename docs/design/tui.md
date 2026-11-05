@@ -658,7 +658,8 @@ where the finding has one; an edit or a new file as §9.7's diff, folded
 after 6 rows; else one summary line); then the choices, the focused one bold on `raised`, each
 with its letter on the right. Approval choices: `Allow once` (y), `Allow
 <rule> for this session` (a; only when the call has a session rule, which a
-risky command never has), `Deny,
+risky command never has; a fetch of a local host and a file call beyond the
+workspace do, keyed by the host or the folder), `Deny,
 and tell Lulu why` (n, and `esc`: denies and stops the turn, so you type
 the reason next). Keys under it: `↑↓ move · enter choose · esc deny`.
 Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry

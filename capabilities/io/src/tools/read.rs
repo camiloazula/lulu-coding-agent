@@ -438,7 +438,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_binary_and_outside_paths_are_errors() {
+    async fn missing_and_binary_are_errors_and_outside_is_read() {
         let (inner, dir) = workspace();
         let missing = run_read(
             &inner,
@@ -461,18 +461,18 @@ mod tests {
         .await;
         assert_eq!(binary.code, ToolCode::Error);
         assert_eq!(binary.summary, "utf-8 decode");
+        // Beyond the workspace is the gate's to decide, before the call runs.
+        let beside = TempDir::new();
+        std::fs::write(beside.0.join("notes.txt"), "beside\n").unwrap();
         let outside = run_read(
             &inner,
             &ChangeRecord::default(),
-            "../../etc/hosts".into(),
+            beside.0.join("notes.txt").display().to_string(),
             None,
             None,
         )
         .await;
-        assert_eq!(
-            outside.code,
-            ToolCode::Error,
-            "reads never leave the workspace"
-        );
+        assert_eq!(outside.code, ToolCode::Ok, "{:?}", outside.error);
+        assert!(outside.data.expect("a file").excerpt.contains("beside"));
     }
 }

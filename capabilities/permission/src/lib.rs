@@ -610,9 +610,12 @@ mod tests {
     #[tokio::test]
     async fn read_only_tool_never_asks() {
         let calls = Arc::new(AtomicUsize::new(0));
-        let ctx = ctx_with(Arc::new(CountingApproval {
+        let mut ctx = ctx_with(Arc::new(CountingApproval {
             calls: calls.clone(),
         }));
+        // Inside the workspace: a read beyond it asks in `Manual`.
+        let workspace = tempfile::tempdir().expect("a workspace");
+        ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
         in_mode(&ctx, Mode::Manual);
         let gate = PermissionCapability::default()
             .before_tool_interactive(

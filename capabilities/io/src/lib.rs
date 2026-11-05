@@ -511,17 +511,17 @@ mod two_folder_tests {
         assert_eq!(std::fs::read(a.path().join("main.rs")).unwrap(), b"in a");
         assert!(!b.path().join("main.rs").exists(), "relative is under a");
 
-        let secret = outside.path().join("secret.txt");
-        std::fs::write(&secret, b"no").unwrap();
-        inner
-            .read(&secret, MAX_FILE_BYTES)
-            .await
-            .expect_err("a path under neither folder is read");
-        inner
-            .write(&outside.path().join("new.txt"), b"x")
-            .await
-            .expect_err("a path under neither folder is written");
-        assert!(!outside.path().join("new.txt").exists());
+        // A path under neither folder is the permission gate's to decide,
+        // before the call runs: the tool reads and writes it as it is.
+        let notes = outside.path().join("notes.txt");
+        std::fs::write(&notes, b"beside").unwrap();
+        assert_eq!(
+            file(inner.read(&notes, MAX_FILE_BYTES).await.unwrap()),
+            b"beside"
+        );
+        let new = outside.path().join("new").join("file.json");
+        inner.write(&new, b"{}").await.unwrap();
+        assert_eq!(std::fs::read(&new).unwrap(), b"{}");
 
         let ctx = CapabilityContext::detached();
         let pwd = |out: BashOutput| PathBuf::from(out.stdout.trim());
@@ -548,12 +548,7 @@ mod two_folder_tests {
         // Beside the first folder, not inside it, so the first grants nothing
         // under it.
         let missing = elsewhere.path().join("gone");
-        let io = LocalIo::with_workspace(vec![a.path().to_path_buf(), missing.clone()]).unwrap();
-        io.inner
-            .write(&missing.join("x.txt"), b"x")
-            .await
-            .expect_err("the missing folder grants nothing");
-        assert!(!missing.exists());
+        let io = LocalIo::with_workspace(vec![a.path().to_path_buf(), missing]).unwrap();
         io.inner.write(Path::new("x.txt"), b"x").await.unwrap();
         assert_eq!(
             file(

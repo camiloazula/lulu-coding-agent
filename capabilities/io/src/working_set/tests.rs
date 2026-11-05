@@ -447,13 +447,16 @@ async fn the_status_row_counts_writes_in_every_folder() {
 async fn a_write_that_fails_leaves_nothing_in_the_record() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::new());
+    // A folder where the file would go: the write cannot replace it.
+    std::fs::create_dir(session.file("folder")).unwrap();
     session
         .call(
             &ctx,
             "write",
-            serde_json::json!({"path": "../outside.txt", "content": "x\n"}),
+            serde_json::json!({"path": "folder", "content": "x\n"}),
         )
         .await;
+    assert!(session.file("folder").is_dir(), "the write failed");
     session
         .call(
             &ctx,

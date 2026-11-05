@@ -92,12 +92,14 @@ impl Content {
         }
     }
 
-    /// What `path` holds now. The path is confined to the workspace `roots`
-    /// and read without following a symlink.
+    /// What `path` holds now, read without following a symlink. The path may
+    /// be outside the workspace `roots`: a tracked path is one the session's
+    /// own tools wrote, which the permission gate allowed, and a saved line
+    /// naming a path outside them is dropped on load (`Store::sound`).
     pub(crate) fn read_now(roots: &[PathBuf], path: &Path) -> Self {
         use std::io::Read as _;
 
-        let resolved = match workspace_fs::resolve_existing(roots, Some(path)) {
+        let resolved = match workspace_fs::resolve_existing_anywhere(roots, Some(path)) {
             Ok(resolved) => resolved.path,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Absent,
             Err(_) => return Self::Unavailable,

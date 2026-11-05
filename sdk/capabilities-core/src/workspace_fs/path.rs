@@ -75,12 +75,60 @@ pub fn workspace_root_for(roots: &[PathBuf], path: &Path) -> std::io::Result<Pat
         })
 }
 
+/// The place a file tool touches for the path it was given: `~` alone or
+/// `~/…` is under `home` (when there is one; `~user` is left as written), a
+/// relative path starts at `primary`, and `.` and `..` are folded. The io
+/// tools open this place and the permission gate judges it, so the two never
+/// disagree on where a call lands.
+#[must_use]
+pub fn tool_path(primary: &Path, home: Option<&Path>, spelled: &Path) -> PathBuf {
+    let expanded = match (home, spelled.strip_prefix("~")) {
+        (Some(home), Ok(rest)) => home.join(rest),
+        _ => spelled.to_path_buf(),
+    };
+    if expanded.is_absolute() {
+        normalize_absolute(&expanded)
+    } else {
+        normalize_absolute(&primary.join(expanded))
+    }
+}
+
+/// How far a resolver lets a path go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bound {
+    /// Below one of the roots, as the disk resolves it.
+    Workspace,
+    /// Anywhere: the caller already decided the path may be touched.
+    Anywhere,
+}
+
 /// Resolve an existing absolute or primary-root-relative path and verify its
 /// canonical target remains below one configured root. This is the canonical
-/// read/search path gate for workspace tools.
+/// read/search path gate for what lulu reads on its own (the change record,
+/// `@` expansion, the file picker), where no user was asked.
 pub fn resolve_existing(
     roots: &[PathBuf],
     path: Option<&Path>,
+) -> std::io::Result<ResolvedWorkspacePath> {
+    existing(roots, path, Bound::Workspace)
+}
+
+/// [`resolve_existing`] for a tool call the permission gate has decided: the
+/// path may be outside every root. A path inside the workspace resolves as
+/// [`resolve_existing`] resolves it; one outside, or one that leads out
+/// through a link, comes back as the disk names it, with its folder as the
+/// root. A symlink as the last part of the path is refused either way.
+pub fn resolve_existing_anywhere(
+    roots: &[PathBuf],
+    path: Option<&Path>,
+) -> std::io::Result<ResolvedWorkspacePath> {
+    existing(roots, path, Bound::Anywhere)
+}
+
+fn existing(
+    roots: &[PathBuf],
+    path: Option<&Path>,
+    bound: Bound,
 ) -> std::io::Result<ResolvedWorkspacePath> {
     let root_pairs = canonical_roots(roots)?;
     let primary = root_pairs[0].0.clone();
@@ -89,10 +137,10 @@ pub fn resolve_existing(
         Some(path) if path.is_absolute() => absolute(path)?,
         Some(path) => normalize_absolute(&primary.join(path)),
     };
-    if !root_pairs
+    let lexically_inside = root_pairs
         .iter()
-        .any(|(root, _)| candidate.starts_with(root))
-    {
+        .any(|(root, _)| candidate.starts_with(root));
+    if !lexically_inside && bound == Bound::Workspace {
         return Err(permission_denied(format!(
             "path `{}` is outside the workspace",
             candidate.display()
@@ -106,20 +154,27 @@ pub fn resolve_existing(
         )));
     }
     let canonical = candidate.canonicalize()?;
-    let Some((root, _)) = root_pairs
+    let root = root_pairs
         .into_iter()
         .filter(|(_, canonical_root)| canonical.starts_with(canonical_root))
         .max_by_key(|(_, canonical_root)| canonical_root.components().count())
-    else {
-        return Err(permission_denied(format!(
+        .map(|(root, _)| root);
+    match (root, bound) {
+        (Some(root), _) if lexically_inside => Ok(ResolvedWorkspacePath {
+            root,
+            path: candidate,
+        }),
+        (_, Bound::Anywhere) => Ok(ResolvedWorkspacePath {
+            root: canonical
+                .parent()
+                .map_or_else(|| canonical.clone(), Path::to_path_buf),
+            path: canonical,
+        }),
+        (_, Bound::Workspace) => Err(permission_denied(format!(
             "path `{}` resolves outside the workspace",
             candidate.display()
-        )));
-    };
-    Ok(ResolvedWorkspacePath {
-        root,
-        path: candidate,
-    })
+        ))),
+    }
 }
 
 /// Resolve a path that may not exist yet. The deepest existing ancestor is
@@ -127,6 +182,30 @@ pub fn resolve_existing(
 pub fn resolve_workspace_candidate(
     roots: &[PathBuf],
     path: &Path,
+) -> std::io::Result<ResolvedWorkspacePath> {
+    candidate(roots, path, Bound::Workspace)
+}
+
+/// [`resolve_workspace_candidate`] for a tool call the permission gate has
+/// decided: the path may be outside every root. A path inside the workspace
+/// resolves as [`resolve_workspace_candidate`] resolves it. One outside, or
+/// one that leads out through a link, comes back as the disk names its
+/// deepest existing folder, the rest appended as written, with that folder
+/// as the root, so the caller creates what is missing below a real folder
+/// without following a link. A symlink as the last part of the path is
+/// refused either way; a link to a folder above it is followed (`/tmp` is
+/// one on macOS).
+pub fn resolve_candidate_anywhere(
+    roots: &[PathBuf],
+    path: &Path,
+) -> std::io::Result<ResolvedWorkspacePath> {
+    candidate(roots, path, Bound::Anywhere)
+}
+
+fn candidate(
+    roots: &[PathBuf],
+    path: &Path,
+    bound: Bound,
 ) -> std::io::Result<ResolvedWorkspacePath> {
     let root_pairs = canonical_roots(roots)?;
     let primary = root_pairs[0].0.clone();
@@ -137,17 +216,9 @@ pub fn resolve_workspace_candidate(
     };
 
     let mut anchor = candidate.as_path();
-    loop {
+    let anchor_is_link = loop {
         match std::fs::symlink_metadata(anchor) {
-            Ok(metadata) => {
-                if metadata.file_type().is_symlink() {
-                    return Err(permission_denied(format!(
-                        "workspace path contains a symlink: {}",
-                        anchor.display()
-                    )));
-                }
-                break;
-            }
+            Ok(metadata) => break metadata.file_type().is_symlink(),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 anchor = anchor.parent().ok_or_else(|| {
                     std::io::Error::new(
@@ -158,20 +229,55 @@ pub fn resolve_workspace_candidate(
             }
             Err(error) => return Err(error),
         }
+    };
+    if anchor_is_link && (bound == Bound::Workspace || anchor == candidate) {
+        return Err(permission_denied(format!(
+            "workspace path contains a symlink: {}",
+            anchor.display()
+        )));
     }
     let canonical_anchor = anchor.canonicalize()?;
-    let Some((root, _)) = root_pairs
+    let root = root_pairs
         .into_iter()
         .filter(|(_, canonical_root)| canonical_anchor.starts_with(canonical_root))
         .max_by_key(|(_, canonical_root)| canonical_root.components().count())
-    else {
-        return Err(permission_denied(format!(
+        .map(|(root, _)| root);
+    let lexically_inside = root
+        .as_ref()
+        .is_some_and(|root| candidate.starts_with(root));
+    match (root, bound) {
+        (Some(root), Bound::Workspace) => Ok(ResolvedWorkspacePath {
+            root,
+            path: candidate,
+        }),
+        (Some(root), Bound::Anywhere) if lexically_inside && !anchor_is_link => {
+            Ok(ResolvedWorkspacePath {
+                root,
+                path: candidate,
+            })
+        }
+        (_, Bound::Anywhere) => {
+            let rest = candidate.strip_prefix(anchor).map_err(|_| {
+                permission_denied(format!(
+                    "path `{}` could not be placed",
+                    candidate.display()
+                ))
+            })?;
+            let root = if rest.as_os_str().is_empty() {
+                canonical_anchor
+                    .parent()
+                    .map_or_else(|| canonical_anchor.clone(), Path::to_path_buf)
+            } else {
+                canonical_anchor.clone()
+            };
+            Ok(ResolvedWorkspacePath {
+                path: canonical_anchor.join(rest),
+                root,
+            })
+        }
+        (_, Bound::Workspace) => Err(permission_denied(format!(
             "path `{}` resolves outside the workspace",
             candidate.display()
-        )));
-    };
-    Ok(ResolvedWorkspacePath {
-        root,
-        path: candidate,
-    })
+        ))),
+    }
 }

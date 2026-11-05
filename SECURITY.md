@@ -19,8 +19,8 @@ the model endpoint you configure. A report is in scope when a file in the
 workspace, a web page, an MCP server, a skill, or the model's own output
 can make the program do something the user did not ask for: run a command
 the permission gate did not show in the mode the user chose, read or write
-outside the workspace with a file tool such as `read`, `write` or `edit`,
-reach an address the fetch gate blocks, leak a key or a token, write
+a file with a tool such as `read`, `write` or `edit` that the gate did not
+let through in that mode, reach an address the fetch gate blocks, leak a key or a token, write
 escape sequences to the terminal, or hang or exhaust the machine on
 crafted input. The README section "What to know before pointing it at a
 workspace" lists what is by design.
@@ -36,9 +36,24 @@ command is shown before it runs (one that changes the machine, one that reads
 beyond the workspace such as `cat /etc/passwd` or `cat ~/.ssh/id_ed25519`, one
 the guard cannot read in full). Auto mode runs a command or a file write the
 guards find safe and asks about a risky one, and uses a classifier only for a
-tool no guard reads, falling back to asking you; bypass runs it. So a command you approved, or one your mode let run, that reads or
-writes outside the workspace is by design and not a vulnerability. A way
-past the gate, or past the file tools' confinement, is.
+tool no guard reads, falling back to asking you; bypass runs it.
+
+The file tools reach as far as the shell does, and the same gate decides
+where. They place a path as the gate judges it (relative to the workspace,
+`~` the home folder) and refuse only a symlink as its last part. In the
+default mode a write or an edit is always shown, and a `read` or a search is
+shown when it lands beyond the workspace on the disk (`read /etc/hosts`),
+as `cat /etc/hosts` is. Auto mode asks about a write beyond the workspace
+and a read of a key (`read ~/.ssh/id_ed25519`), and runs any other read, as
+it runs `cat /etc/hosts`; bypass runs them all. An allow for the session of
+a read or a write beyond the workspace covers that file's folder as the disk
+names it, and is not offered for the home folder, a folder holding it, a
+folder at the top of a disk, or, for a write, a system folder.
+
+So a command or a file call you approved, or one your mode let run, that
+reads or writes outside the workspace is by design and not a vulnerability.
+A way past the gate is, and so is a file tool touching a place other than
+the one the gate judged.
 
 One limit of the default and auto modes is known: a repository's own
 configuration can make git run a program. `core.fsmonitor` does it on `git

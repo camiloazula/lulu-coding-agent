@@ -8,10 +8,14 @@
 //! word is of a kind that cannot carry a command, a script or a path, so a
 //! rule never covers more than the calls that look exactly like it.
 //!
-//! A call the gate found risky has no rule, with one exception: a
-//! `browser_navigate` whose only finding is a local address (a dev server on
-//! `localhost`) is covered by a rule keyed by the tool and the host, when the
-//! host is an address or `localhost` ([`SessionRule::for_asked`]).
+//! A call the gate found risky has no rule, with two exceptions
+//! ([`SessionRule::for_asked`]): a `browser_navigate` whose only finding is a
+//! local address (a dev server on `localhost`) is covered by a rule keyed by
+//! the tool and the host, when the host is an address or `localhost`; and a
+//! file call whose only finding is that it reaches beyond the workspace is
+//! covered by a rule keyed by the kind of call and the folder.
+
+use std::path::{Component, Path, PathBuf};
 
 use model::RiskFinding;
 use serde_json::Value;
@@ -19,9 +23,26 @@ use serde_json::Value;
 use crate::{ToolIdentity, BROWSER_NAVIGATE};
 
 /// The wire name of the URL guard's `local_address` rule
-/// (`RiskFinding::rule`): the one finding a session rule can cover. The
+/// (`RiskFinding::rule`): a finding a session rule can cover. The
 /// permission capability pins that it is the guard's own name.
 pub const LOCAL_ADDRESS_RULE: &str = "local_address";
+
+/// The wire name of the file guard's `write_outside` rule: a write or an edit
+/// beyond the workspace, a finding a session rule for the folder can cover.
+/// The permission capability pins that it is the guard's own name.
+pub const WRITE_OUTSIDE_RULE: &str = "write_outside";
+
+/// The file guard's reason for a write to a place that is only beyond the
+/// workspace: not a system or top-level folder, the root of a disk, the home
+/// folder or one holding it, or the workspace's own folder. Only such a write
+/// is covered by a rule for its folder. The permission capability pins that
+/// it is the guard's own words.
+pub const OUTSIDE_WRITE_REASON: &str = "writes to a path outside the workspace";
+
+/// The wire name of lulu's own finding for a read beyond the workspace that
+/// the file guard found nothing in, which `Manual` asks about: the gate's,
+/// not a guard's, and a finding a session rule for the folder can cover.
+pub const READ_OUTSIDE_RULE: &str = "read_outside";
 
 /// Programs that never get a rule: runners, which run a command, script or
 /// shell given as their arguments (`sudo`, `xargs`, `find -exec`, `npx`),
@@ -172,11 +193,16 @@ const RUNNER_SUBCOMMANDS: &[&str] = &[
 
 /// A call the user allowed for the rest of a session: a tool, and for `bash`
 /// the program it runs (`cargo test`), for a fetch of a local address the
-/// host. Kept in memory for its session only, never saved.
+/// host, for a file call beyond the workspace the folder. Kept in memory for
+/// its session only, never saved.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionRule {
     tool: String,
     program: Option<String>,
+    /// For a rule kept for a file call beyond the workspace, the folder it
+    /// covers, at any depth below. `tool` is then the kind of call (`read`
+    /// or `write`), not one tool's name.
+    folder: Option<PathBuf>,
 }
 
 impl SessionRule {
@@ -208,37 +234,46 @@ impl SessionRule {
                 skill.to_string()
             }
             Some(ToolIdentity::Bash) => program(args.get("command")?.as_str()?)?,
-            _ => {
-                return Some(Self {
-                    tool: tool_name.to_string(),
-                    program: None,
-                })
-            }
+            _ => return Some(Self::of(tool_name, None)),
         };
-        Some(Self {
-            tool: tool_name.to_string(),
-            program: Some(program),
-        })
+        Some(Self::of(tool_name, Some(program)))
     }
 
     /// The rule an allow for the session keeps when the gate asked about
     /// `tool_name(args)` with `risks`, or `None` when none can cover it.
     ///
     /// With no risks it is [`Self::for_call`]. A call the gate found risky is
-    /// allowed once, with one exception: a `browser_navigate` whose only
-    /// finding is `local_address` (the user runs a dev server on
-    /// `localhost:3000` and the agent must open it every turn) is covered by
-    /// a rule keyed by the tool and the host the URL guard read, so
-    /// `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one host. It
-    /// covers any port on that host and nothing else. A spelling the guard
-    /// cannot read in one way (`http://2130706433:3000/`) carries a second
-    /// finding, `unreadable`, and so has no rule.
+    /// allowed once, with two exceptions.
+    ///
+    /// A `browser_navigate` whose only finding is `local_address` (the user
+    /// runs a dev server on `localhost:3000` and the agent must open it every
+    /// turn) is covered by a rule keyed by the tool and the host the URL guard
+    /// read, so `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one
+    /// host. It covers any port on that host and nothing else. A spelling the
+    /// guard cannot read in one way (`http://2130706433:3000/`) carries a
+    /// second finding, `unreadable`, and so has no rule.
     ///
     /// The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
     /// `localhost` or a name under it. Any other name gets no rule, because
     /// a name can resolve elsewhere: `169.254.169.254.nip.io` is a
-    /// `local_address` to the guard and the metadata service on the wire. A
-    /// finding of any other rule, a second finding, another tool (`web_fetch`
+    /// `local_address` to the guard and the metadata service on the wire.
+    ///
+    /// A file call whose only finding is a write to a place that is only
+    /// beyond the workspace ([`WRITE_OUTSIDE_RULE`] with the guard's
+    /// [`OUTSIDE_WRITE_REASON`], a `write` or an `edit`; a system folder
+    /// has other words) or a read beyond it
+    /// ([`READ_OUTSIDE_RULE`], a `read` or a search) is covered by a rule
+    /// keyed by the kind of call and the folder: the file's folder, or the
+    /// folder a search names (`writes under /data/reports`). The finding's
+    /// target is the place the tool touches, absolute and with its links
+    /// followed, as the gate gives it, so a link inside the folder that
+    /// leads elsewhere is another folder. It covers that folder at any depth
+    /// ([`Self::covers`]), the writes or the reads, and nothing else. A folder
+    /// that is the home folder or holds it, the root of a disk, or a folder at
+    /// its top (`/etc`, `/usr`, `C:\Windows`) gets no rule: allowing it would
+    /// allow nearly everything there.
+    ///
+    /// A finding of any other rule, a second finding, another tool (`web_fetch`
     /// refuses a local address itself, so a rule could never help it) and a
     /// rule kept for a call with no risks never cover a risky call.
     #[must_use]
@@ -246,22 +281,95 @@ impl SessionRule {
         if risks.is_empty() {
             return Self::for_call(tool_name, args);
         }
+        if let Some(rule) = for_folder(tool_name, risks, crate::guard_paths::tool_home()) {
+            return Some(rule);
+        }
         if tool_name != BROWSER_NAVIGATE {
             return None;
         }
         let host = pinned_local_host(risks)?;
-        Some(Self {
-            tool: tool_name.to_string(),
-            program: Some(format!("fetches of {host}")),
-        })
+        Some(Self::of(tool_name, Some(format!("fetches of {host}"))))
     }
 
-    /// What the rule covers, in words: the program, the fetches of a host, or
-    /// the tool's name.
+    /// Whether this rule, kept for the session, covers a call whose own rule
+    /// is `call`: the same rule, or for a folder the same kind of call at or
+    /// below the folder.
+    #[must_use]
+    pub fn covers(&self, call: &Self) -> bool {
+        match (&self.folder, &call.folder) {
+            (Some(kept), Some(asked)) => self.tool == call.tool && asked.starts_with(kept),
+            _ => self == call,
+        }
+    }
+
+    /// What the rule covers, in words: the program, the fetches of a host, the
+    /// reads or writes under a folder, or the tool's name.
     #[must_use]
     pub fn words(&self) -> &str {
         self.program.as_deref().unwrap_or(&self.tool)
     }
+
+    fn of(tool_name: &str, program: Option<String>) -> Self {
+        Self {
+            tool: tool_name.to_string(),
+            program,
+            folder: None,
+        }
+    }
+}
+
+/// The rule for a file call beyond the workspace, when its one finding is
+/// `write_outside` for a `write` or an `edit`, or `read_outside` for a `read`
+/// or a search, and the folder is neither `home`, a folder holding it, nor
+/// the root of a disk or a folder at its top (see [`SessionRule::for_asked`]).
+fn for_folder(
+    tool_name: &str,
+    risks: &[RiskFinding],
+    home: Option<PathBuf>,
+) -> Option<SessionRule> {
+    let [finding] = risks else {
+        return None;
+    };
+    let identity = ToolIdentity::parse(tool_name)?;
+    let (kind, verb) = match (identity, finding.rule.as_str()) {
+        // A system or top-level folder, the home folder and the like are a
+        // write beyond the workspace too, with their own words: no rule.
+        (ToolIdentity::Write | ToolIdentity::Edit, WRITE_OUTSIDE_RULE)
+            if finding.reason == OUTSIDE_WRITE_REASON =>
+        {
+            ("write", "writes")
+        }
+        (
+            ToolIdentity::Read
+            | ToolIdentity::TextSearch
+            | ToolIdentity::AstSearch
+            | ToolIdentity::RepoMap
+            | ToolIdentity::DetectLanguages,
+            READ_OUTSIDE_RULE,
+        ) => ("read", "reads"),
+        _ => return None,
+    };
+    let place = Path::new(finding.target.as_deref()?);
+    if !place.is_absolute() {
+        return None;
+    }
+    // A search names the folder it walks; a file's folder holds it.
+    let folder = match identity {
+        ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit => place.parent()?,
+        _ => place,
+    };
+    let depth = folder
+        .components()
+        .filter(|part| matches!(part, Component::Normal(_)))
+        .count();
+    if depth < 2 || home.is_some_and(|home| home.starts_with(folder)) {
+        return None;
+    }
+    Some(SessionRule {
+        tool: kind.to_string(),
+        program: Some(format!("{verb} under {}", folder.display())),
+        folder: Some(folder.to_path_buf()),
+    })
 }
 
 /// The host a call's findings pin, when the one finding is `local_address` and
@@ -361,9 +469,13 @@ fn is_plain_flag(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{SessionRule, LOCAL_ADDRESS_RULE};
+    use super::{
+        for_folder, SessionRule, LOCAL_ADDRESS_RULE, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE,
+        WRITE_OUTSIDE_RULE,
+    };
     use model::RiskFinding;
     use serde_json::json;
+    use std::path::PathBuf;
 
     fn bash(command: &str) -> Option<SessionRule> {
         SessionRule::for_call("bash", &json!({ "command": command }))
@@ -808,5 +920,111 @@ mod tests {
         assert_ne!(trust(json!({"skill": "deploy"})), Some(review));
         assert_eq!(trust(json!({})), None, "no skill");
         assert_eq!(trust(json!({"skill": ""})), None, "an empty name");
+    }
+
+    fn beyond(rule: &str, place: &str) -> Vec<RiskFinding> {
+        let reason = if rule == WRITE_OUTSIDE_RULE {
+            OUTSIDE_WRITE_REASON
+        } else {
+            "reads beyond the workspace"
+        };
+        vec![RiskFinding {
+            rule: rule.to_string(),
+            reason: reason.to_string(),
+            target: Some(place.to_string()),
+            instead: None,
+        }]
+    }
+
+    /// The rule for a file call beyond the workspace, with `/home/me` the
+    /// home folder.
+    fn folder(tool: &str, rule: &str, place: &str) -> Option<SessionRule> {
+        for_folder(tool, &beyond(rule, place), Some(PathBuf::from("/home/me")))
+    }
+
+    /// A write beyond the workspace is covered by the file's folder, at any
+    /// depth below it, and an `edit` there by the same rule; a sibling
+    /// folder, a folder above it and a read are not.
+    #[test]
+    fn a_write_beyond_the_workspace_has_a_rule_of_its_folder() {
+        let kept = folder("write", WRITE_OUTSIDE_RULE, "/data/reports/q3.md").expect("a rule");
+        assert_eq!(kept.words(), "writes under /data/reports");
+        let covers = |tool: &str, rule: &str, place: &str| {
+            folder(tool, rule, place).is_some_and(|call| kept.covers(&call))
+        };
+        assert!(covers("write", WRITE_OUTSIDE_RULE, "/data/reports/q4.md"));
+        assert!(covers(
+            "edit",
+            WRITE_OUTSIDE_RULE,
+            "/data/reports/2026/q1.md"
+        ));
+        assert!(!covers(
+            "write",
+            WRITE_OUTSIDE_RULE,
+            "/data/reportsold/a.md"
+        ));
+        assert!(!covers("write", WRITE_OUTSIDE_RULE, "/data/a.md"));
+        assert!(!covers("read", READ_OUTSIDE_RULE, "/data/reports/q3.md"));
+    }
+
+    /// A read beyond the workspace is covered by the file's folder, a search
+    /// by the folder it walks, and either covers the other below it.
+    #[test]
+    fn a_read_beyond_the_workspace_has_a_rule_of_its_folder() {
+        let read = folder("read", READ_OUTSIDE_RULE, "/srv/app/logs/today.log").expect("a rule");
+        assert_eq!(read.words(), "reads under /srv/app/logs");
+        let search = folder("text_search", READ_OUTSIDE_RULE, "/srv/app").expect("a rule");
+        assert_eq!(search.words(), "reads under /srv/app");
+        assert!(search.covers(&read));
+        assert!(!read.covers(&search), "a folder above is not covered");
+        assert!(folder("write", READ_OUTSIDE_RULE, "/srv/app/x").is_none());
+        assert!(folder("bash", READ_OUTSIDE_RULE, "/srv/app/x").is_none());
+    }
+
+    /// No rule for a folder that would allow nearly everything: the home
+    /// folder and what holds it, the root and a folder at the top of a disk.
+    /// None either for a place that is not absolute, a second finding or
+    /// another rule.
+    #[test]
+    fn a_broad_folder_or_another_finding_has_no_rule() {
+        for place in ["/home/me/notes.md", "/home/x.md", "/x.md", "/etc/hosts"] {
+            assert_eq!(folder("write", WRITE_OUTSIDE_RULE, place), None, "{place}");
+        }
+        assert!(folder("write", WRITE_OUTSIDE_RULE, "/home/me/notes/a.md").is_some());
+        assert_eq!(folder("write", WRITE_OUTSIDE_RULE, "../notes/a.md"), None);
+        assert_eq!(folder("write", "write_sensitive", "/data/x/.envrc"), None);
+        // A system folder is a write beyond the workspace in its own words.
+        let mut system = beyond(WRITE_OUTSIDE_RULE, "/private/etc/hosts");
+        system[0].reason = "writes to a system folder".to_string();
+        assert_eq!(for_folder("write", &system, None), None);
+        let mut two = beyond(WRITE_OUTSIDE_RULE, "/data/x/a.md");
+        two.extend(beyond("write_sensitive", "/data/x/a.md"));
+        assert_eq!(for_folder("write", &two, None), None);
+    }
+
+    /// `for_asked` gives the folder rule for a lone finding beyond the
+    /// workspace, so the prompt offers it and the gate keeps it.
+    #[test]
+    fn for_asked_offers_the_folder_rule() {
+        let risks = beyond(WRITE_OUTSIDE_RULE, "/data/reports/q3.md");
+        let rule =
+            SessionRule::for_asked("write", &json!({ "path": "/data/reports/q3.md" }), &risks)
+                .expect("a rule");
+        assert_eq!(rule.words(), "writes under /data/reports");
+    }
+
+    /// A rule with no folder covers only the calls whose rule is the same.
+    #[test]
+    fn a_rule_with_no_folder_covers_only_itself() {
+        let test = bash("cargo test").expect("a rule");
+        assert!(test.covers(&bash("cargo test --lib").expect("a rule")));
+        assert!(!test.covers(&bash("cargo build").expect("a rule")));
+        let write = SessionRule::for_call("write", &json!({ "path": "a.rs" })).expect("a rule");
+        let outside = folder("write", WRITE_OUTSIDE_RULE, "/data/reports/q3.md").expect("a rule");
+        assert!(
+            !write.covers(&outside),
+            "a safe write's rule never covers a risky one"
+        );
+        assert!(!outside.covers(&write));
     }
 }

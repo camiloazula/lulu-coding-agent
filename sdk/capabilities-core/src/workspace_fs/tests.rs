@@ -394,3 +394,90 @@ fn locked_jsonl_files_and_lock_are_owner_only_including_after_prune() {
     }
     assert_eq!(mode_of(&path), 0o600, "pruned journal must stay owner-only");
 }
+
+/// `tool_path` places a path as the io tools touch it and the gate judges it:
+/// `~` is the home folder, a relative path starts at the first root, and `.`
+/// and `..` are folded. Another user's `~` is a name.
+#[test]
+fn tool_path_places_a_path_as_the_tools_do() {
+    let (primary, home) = (Path::new("/work/app"), Path::new("/home/me"));
+    let place = |spelled: &str| tool_path(primary, Some(home), Path::new(spelled));
+    assert_eq!(place("src/main.rs"), Path::new("/work/app/src/main.rs"));
+    assert_eq!(place("../lib/x.rs"), Path::new("/work/lib/x.rs"));
+    assert_eq!(place("/tmp/./a/../b.json"), Path::new("/tmp/b.json"));
+    assert_eq!(place("~"), home);
+    assert_eq!(place("~/notes.md"), Path::new("/home/me/notes.md"));
+    assert_eq!(place("~them/x"), Path::new("/work/app/~them/x"));
+    assert_eq!(
+        tool_path(primary, None, Path::new("~/x")),
+        Path::new("/work/app/~/x"),
+        "with no home, `~` is a name"
+    );
+}
+
+/// The anywhere resolvers place a path outside every root where the disk
+/// puts it, with its folder as the root, and still refuse a symlink as the
+/// last part; the workspace resolvers still refuse it.
+#[cfg(unix)]
+#[test]
+fn the_anywhere_resolvers_reach_outside_and_refuse_a_last_link() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let real = outside.path().canonicalize().unwrap();
+    std::fs::write(outside.path().join("notes.txt"), "beside").unwrap();
+    let roots = [workspace.path().to_path_buf()];
+    let notes = outside.path().join("notes.txt");
+
+    let found = resolve_existing_anywhere(&roots, Some(&notes)).unwrap();
+    assert_eq!(found.path, real.join("notes.txt"));
+    assert_eq!(found.root, real);
+    assert!(resolve_existing(&roots, Some(&notes)).is_err());
+
+    // A file to make two folders below an existing one: the existing one is
+    // the root, the rest is created below it.
+    let deep = outside.path().join("a/b/new.json");
+    let placed = resolve_candidate_anywhere(&roots, &deep).unwrap();
+    assert_eq!(placed.root, real);
+    assert_eq!(placed.path, real.join("a/b/new.json"));
+    assert!(resolve_workspace_candidate(&roots, &deep).is_err());
+    // An existing file's root is its folder.
+    let existing = resolve_candidate_anywhere(&roots, &notes).unwrap();
+    assert_eq!(
+        (existing.root, existing.path),
+        (real.clone(), real.join("notes.txt"))
+    );
+
+    // Through a linked folder in the workspace: where the link leads.
+    symlink(outside.path(), workspace.path().join("linked")).unwrap();
+    let through = resolve_candidate_anywhere(&roots, Path::new("linked/x.txt")).unwrap();
+    assert_eq!(through.path, real.join("x.txt"));
+    assert!(resolve_workspace_candidate(&roots, Path::new("linked/x.txt")).is_err());
+
+    // A link as the last part is refused, read or write, inside or out.
+    symlink(&notes, workspace.path().join("link.txt")).unwrap();
+    symlink(&notes, outside.path().join("link.txt")).unwrap();
+    for link in [
+        workspace.path().join("link.txt"),
+        outside.path().join("link.txt"),
+    ] {
+        assert!(
+            resolve_existing_anywhere(&roots, Some(&link)).is_err(),
+            "{link:?}"
+        );
+        assert!(
+            resolve_candidate_anywhere(&roots, &link).is_err(),
+            "{link:?}"
+        );
+    }
+
+    // Inside the workspace they resolve as the workspace resolvers do.
+    std::fs::write(workspace.path().join("main.rs"), "").unwrap();
+    assert_eq!(
+        resolve_existing_anywhere(&roots, Some(Path::new("main.rs"))).unwrap(),
+        resolve_existing(&roots, Some(Path::new("main.rs"))).unwrap()
+    );
+    assert_eq!(
+        resolve_candidate_anywhere(&roots, Path::new("src/new.rs")).unwrap(),
+        resolve_workspace_candidate(&roots, Path::new("src/new.rs")).unwrap()
+    );
+}

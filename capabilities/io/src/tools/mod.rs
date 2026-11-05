@@ -7,18 +7,15 @@
 //! model's JSON tool-call schema to [`crate::state::Inner`]'s methods, applying
 //! model-facing formatting (line numbers, truncation, error summarization).
 //! The code-intel tools (`repo_map`/`ast_search`/`text_search`) receive the
-//! active backend's explicit workspace roots; the shared confinement helpers
-//! they depend on live here.
+//! active backend's explicit workspace roots; the path helper they share
+//! lives here.
 //!
-//! Permission convention (deliberately trivial): a tool's `read_only` marking
-//! is the whole spec. Read-only tools (`read` and the code-intel tools) run
-//! without confirmation in any mode; writable tools (`write`/`edit`/`bash`) are
-//! confirmed in Default (bar a `bash` line that only reads inside the
-//! workspace, which the permission capability's shell guard lets run) and
-//! allowed in Bypass. Workspace confinement is a
-//! separate impl guard: the un-prompted read-only tools must not read outside
-//! the workspace — `read` enforces it via `Inner::ensure_within_workspace`, the
-//! search tools via [`resolve_path`].
+//! Where a call may reach is the permission gate's to decide, never the
+//! tool's: the gate judges each path, in each mode, before the call runs (a
+//! `read` of a key or a write beyond the workspace asks in Manual and Auto,
+//! a read beyond the workspace asks in Manual), and the tool then touches the
+//! place the gate judged. Both place a path with `workspace_fs::tool_path`,
+//! and the tool resolves it without following a symlink as its last part.
 
 pub(crate) mod ast_search;
 pub(crate) mod bash;
@@ -32,17 +29,12 @@ pub(crate) mod write;
 
 use std::path::{Path, PathBuf};
 
-/// Resolve the tool's path arg against the workspace root and confine the
-/// result to that root. An absolute path is taken as-is, a relative path
-/// joins to the workspace root; either way the lexically-normalized result
-/// must stay under the workspace. A path that escapes — via `..` or an
-/// absolute path pointing elsewhere — is rejected.
-///
-/// These tools (`text_search`/`ast_search`/`repo_map`) are `read_only`, so
-/// they run without confirmation in any mode. Without this confinement the
-/// model could read arbitrary files (`/etc/passwd`, `~/.ssh/id_rsa`) by
-/// passing them as the path arg with no prompt — so confinement is what
-/// makes running them un-prompted safe.
+/// Resolve the tool's path arg: `~` is the home folder, a relative path
+/// starts at the first workspace root, and an absolute one is taken as it is
+/// (`workspace_fs::tool_path`). The path must exist and its last part must
+/// not be a symlink; it may be outside the workspace, where the permission
+/// gate decided the call before it ran (`text_search` of `~/other-repo` asks
+/// in Manual and runs in Auto, as `rg TODO ~/other-repo` does).
 pub(crate) fn resolve_path_in(
     workspace: &[PathBuf],
     path_arg: Option<&str>,
@@ -54,7 +46,14 @@ pub(crate) fn resolve_path_in(
     } else {
         workspace
     };
-    capabilities_core::workspace_fs::resolve_existing(roots, path_arg.map(Path::new))
+    let placed = path_arg.map(|path| {
+        capabilities_core::workspace_fs::tool_path(
+            &roots[0],
+            capabilities_core::guard_paths::tool_home().as_deref(),
+            Path::new(path),
+        )
+    });
+    capabilities_core::workspace_fs::resolve_existing_anywhere(roots, placed.as_deref())
         .map(|resolved| resolved.path)
         .map_err(|error| {
             let path = path_arg.unwrap_or(".");
@@ -79,15 +78,25 @@ mod tests {
             .to_path_buf()]
     }
 
+    /// Where a search may reach is the gate's to decide: the tool resolves a
+    /// path outside the workspace as one inside it, and refuses only what is
+    /// not there.
     #[test]
-    fn resolve_path_confines_to_workspace() {
-        // An absolute path outside the workspace is rejected.
+    fn resolve_path_reaches_beyond_the_workspace() {
         let roots = workspace_dirs();
-        assert!(resolve_path_in(&roots, Some("/tmp")).is_err());
-        assert!(resolve_path_in(&roots, Some("/etc/passwd")).is_err());
-        // `..` traversal that escapes the workspace prefix is rejected.
-        assert!(resolve_path_in(&roots, Some("../../../../../../../../etc")).is_err());
-        // No path arg → the workspace root, always allowed.
+        let outside = tempfile::tempdir().unwrap();
+        let canonical = outside.path().canonicalize().unwrap();
+        let given = outside.path().to_str().unwrap();
+        assert_eq!(resolve_path_in(&roots, Some(given)).unwrap(), canonical);
+        // `..` that leaves the workspace lands where it leads.
+        let up = "../".repeat(roots[0].components().count());
+        let climbed = format!("{up}{}", given.trim_start_matches('/'));
+        assert_eq!(resolve_path_in(&roots, Some(&climbed)).unwrap(), canonical);
+        // What is not there is still refused, inside or out.
+        let gone = outside.path().join("gone");
+        let error = resolve_path_in(&roots, gone.to_str()).unwrap_err();
+        assert!(error.contains("does not exist"), "{error}");
+        // No path arg → the workspace root.
         assert!(resolve_path_in(&roots, None).is_ok());
     }
 
@@ -107,13 +116,13 @@ mod tests {
         );
     }
 
-    // Regression: an in-workspace symlink pointing outside must NOT let the
-    // auto-allowed search tools read out-of-workspace content. The lexical
-    // `starts_with` check passes such a symlink; `confine_existing` resolves
-    // it and rejects, matching `read`'s confinement.
+    // A symlink as the last part of the path is refused, inside the workspace
+    // or leading out of it, as `read` refuses it. A folder reached through a
+    // link resolves to where the disk puts it: that is the place the gate
+    // judged, on the disk, before the call ran.
     #[cfg(unix)]
     #[test]
-    fn confine_existing_rejects_symlink_escape() {
+    fn a_symlink_as_the_last_part_is_refused() {
         use tempfile::tempdir;
         let ws = tempdir().unwrap();
         let outside = tempdir().unwrap();
@@ -128,6 +137,10 @@ mod tests {
         let roots = [ws.path().to_path_buf()];
         assert!(resolve_path_in(&roots, Some("link.txt")).is_err());
         assert!(resolve_path_in(&roots, Some("escape")).is_err());
+        assert_eq!(
+            resolve_path_in(&roots, Some("escape/secret.txt")).unwrap(),
+            outside.path().canonicalize().unwrap().join("secret.txt"),
+        );
         // A genuine in-workspace file is allowed.
         std::fs::write(ws.path().join("real.rs"), b"fn x() {}").unwrap();
         assert!(resolve_path_in(&roots, Some("real.rs")).is_ok());

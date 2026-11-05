@@ -46,6 +46,16 @@ pub(super) fn stays_inside(command: &str, shell: Shell, paths: &Paths, lulu_home
         .all(|read| read_stays_inside(read, &inside, &mut looked_at))
 }
 
+/// Whether `place`, a file tool's path as it will touch it (absolute, no `.`
+/// or `..`), is inside the workspace on the disk: under a workspace folder,
+/// the Lulu home or a temporary folder, its links followed. The places that
+/// count are the ones a shell line's reads are held to, so `read /etc/hosts`
+/// and `cat /etc/hosts` are the same read. What the disk cannot confirm is
+/// beyond.
+pub(super) fn place_stays_inside(place: &Path, paths: &Paths, lulu_home: &Path) -> bool {
+    resolve(place).is_some_and(|resolved| Inside::new(paths, lulu_home).holds(&resolved))
+}
+
 fn read_stays_inside(read: &ReadPath, inside: &Inside, looked_at: &mut usize) -> bool {
     let Some(place) = resolve(&read.path) else {
         return false;

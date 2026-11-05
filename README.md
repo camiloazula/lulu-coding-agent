@@ -494,12 +494,15 @@ names you give). `--service` is refused (exit 2) unless it starts with
 - **It edits files and runs commands.** The mode starts at `auto`: the shell
   and file guards let a safe command or edit run and ask about a risky one,
   and a separate model screens what no guard reads, asking whenever it cannot
-  tell. In `manual` mode every write and every command that changes the
-  machine or reads beyond the workspace (`cat /etc/passwd`,
-  `cat ~/.ssh/id_ed25519`) is shown before it runs, and a command that only
-  reads inside the workspace (`ls`, `git status`) runs without a question;
-  `bypass` never asks. Choose the mode for the workspace you are in: the one
-  you pick is kept for new sessions.
+  tell. In `manual` mode every write, every file read beyond the workspace
+  (`read /etc/hosts`) and every command that changes the machine or reads
+  beyond the workspace (`cat /etc/passwd`, `cat ~/.ssh/id_ed25519`) is shown
+  before it runs, and a command or a read that stays inside the workspace
+  (`ls`, `git status`) runs without a question; `bypass` never asks. The file
+  tools reach wherever the mode lets them, as the shell does: in `auto` a
+  write beyond the workspace asks, and allowing it for the session allows
+  that folder. Choose the mode for the workspace you are in: the one you pick
+  is kept for new sessions.
 - **What leaves the machine.** Requests go to the model endpoint you
   configured, search queries to the backend you enabled, fetched URLs to
   their hosts, and MCP calls to the servers you added. Nothing else does.
