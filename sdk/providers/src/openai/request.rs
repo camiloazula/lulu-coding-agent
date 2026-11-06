@@ -1,23 +1,22 @@
 use model::{Message, ModelSettings, Part, Role, StreamEvent, ToolChoice};
 use serde_json::{json, Value};
 
-/// How a prior `Part::Thinking` is replayed into an `OpenAI`-shaped history.
-/// The wire format has no thinking part, so it is either sent as text or not
-/// at all.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ThinkingReplay {
-    /// Wrap in `<thinking>` tags so echoed reasoning can be split back out of
-    /// streamed text (the `OpenAI` provider while reasoning is active).
-    Tagged,
-    /// Send the reasoning as ordinary text.
-    PlainText,
-}
-
 /// Encode lulu messages as `OpenAI` chat-completions message objects. Tool
 /// results become `role: tool` messages, text and images become content
 /// parts (flattened to a string when text-only), tool calls ride on the
 /// assistant message.
-pub(crate) fn encode_messages(msgs: &[Message], replay: ThinkingReplay) -> Vec<Value> {
+///
+/// A step's `Part::Thinking` is never sent. The wire format has no thinking
+/// part, so replaying it meant text the model never writes, and each step of
+/// a turn re-sent every earlier chain of thought: stale once its call had a
+/// result, and 8 to 15% of a turn's last request on the reasoning models
+/// benched, with no pass lost by leaving it out (`docs/design/engines.md`,
+/// "Thinking is not replayed"). Dropping all of it, the newest step's too,
+/// sends every assistant message the same way from its first request on, so
+/// the server's prompt cache keeps its prefix. A step that was only thinking
+/// is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps its signed
+/// blocks (the API requires them).
+pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
     for msg in msgs {
         let role = match msg.role {
@@ -35,7 +34,7 @@ pub(crate) fn encode_messages(msgs: &[Message], replay: ThinkingReplay) -> Vec<V
         let other_parts: Vec<&Part> = msg
             .parts
             .iter()
-            .filter(|p| !matches!(p, Part::ToolResult { .. }))
+            .filter(|p| !matches!(p, Part::ToolResult { .. } | Part::Thinking { .. }))
             .collect();
 
         // Tool result parts become separate "tool" role messages
@@ -46,6 +45,12 @@ pub(crate) fn encode_messages(msgs: &[Message], replay: ThinkingReplay) -> Vec<V
         }
 
         if other_parts.is_empty() {
+            // A step that was only thinking (a reply cut off at the length
+            // limit mid-reasoning) still takes its turn, or the nudge after it
+            // makes two user messages in a row, which some templates reject.
+            if msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. })) {
+                out.push(json!({ "role": role, "content": model::NO_OUTPUT }));
+            }
             continue;
         }
 
@@ -57,15 +62,6 @@ pub(crate) fn encode_messages(msgs: &[Message], replay: ThinkingReplay) -> Vec<V
                 Part::Text { content } => {
                     content_parts.push(json!({ "type": "text", "text": content }));
                 }
-                Part::Thinking { content, .. } => match replay {
-                    ThinkingReplay::Tagged => content_parts.push(json!({
-                        "type": "text",
-                        "text": format!("<thinking>{content}</thinking>"),
-                    })),
-                    ThinkingReplay::PlainText => {
-                        content_parts.push(json!({ "type": "text", "text": content }));
-                    }
-                },
                 Part::ToolCall { id, name, args } => {
                     tool_calls.push(json!({
                         "id": id,
@@ -79,7 +75,7 @@ pub(crate) fn encode_messages(msgs: &[Message], replay: ThinkingReplay) -> Vec<V
                         "image_url": { "url": format!("data:{media_type};base64,{data}") }
                     }));
                 }
-                Part::ToolResult { .. } => {} // handled above
+                Part::ToolResult { .. } | Part::Thinking { .. } => {} // filtered above
             }
         }
 

@@ -4,11 +4,10 @@
 
 /// Streaming splitter for inline `<thinking>…</thinking>` markers.
 ///
-/// Models served by OpenAI-compatible endpoints sometimes echo back
-/// the wrapper format we use to round-trip prior thinking parts (see
-/// the `Part::Thinking` arm in `build_messages`). The literal tag
-/// bytes leak into the rendered text unless we recognize them inline
-/// and re-route the inner content to `ThinkingDelta`.
+/// Models served by OpenAI-compatible endpoints sometimes reason inline,
+/// between literal tags, instead of in a separate reasoning field. The tag
+/// bytes leak into the rendered text unless we recognize them inline and
+/// re-route the inner content to `ThinkingDelta`.
 ///
 /// Handles tags split across chunk boundaries by retaining a tail of
 /// at most `tag.len()-1` bytes that could still be the start of a
@@ -22,9 +21,10 @@ pub(crate) struct ThinkingSplit {
 
 impl ThinkingSplit {
     /// Reasoning-delimiter tag pairs models emit inline as raw text.
-    /// `<thinking>` is the wrapper `build_messages` round-trips prior
-    /// `Part::Thinking` as; `<think>` and `<reasoning>` are the common
-    /// variants weak local reasoning models produce. Without recognizing
+    /// `<thinking>` is the wrapper lulu once replayed prior
+    /// `Part::Thinking` as, which a model may still write; `<think>` and
+    /// `<reasoning>` are the common variants weak local reasoning models
+    /// produce. Without recognizing
     /// them, the inner reasoning leaks into the rendered answer instead of
     /// the thinking block.
     const PAIRS: &'static [(&'static str, &'static str)] = &[

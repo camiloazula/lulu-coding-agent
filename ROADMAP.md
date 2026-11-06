@@ -95,7 +95,9 @@ ticket 8.
    `context_window` 24576, 4 runs a side, passes as often with the replay
    off as on, recorded in `docs/design/engines.md`; if it does not, the
    setting `thinking_replay: all | last | none` keeps `all` the default and
-   the measurement says why.
+   the measurement says why. *Built as `none`:* no step's thinking is sent,
+   the newest's included, which saved the most and kept the prompt cache
+   (`docs/design/engines.md`, "Thinking is not replayed").
 5. **Poison-aware shedding and a retry guard.** (#676) (a) A `read` result of a
    path the turn later wrote or edited is stubbed at once:
    `[superseded: a.rs changed after this read (step N); read it again before

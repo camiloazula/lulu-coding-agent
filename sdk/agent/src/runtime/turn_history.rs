@@ -162,7 +162,7 @@ pub(super) fn backfill_placeholder(history: &mut TurnHistory) {
     if let Some(last) = history.last_mut() {
         if last.parts.is_empty() {
             last.parts.push(Part::Text {
-                content: "(no output)".into(),
+                content: model::NO_OUTPUT.into(),
             });
         }
     }
