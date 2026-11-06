@@ -6,7 +6,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::changes::{ChangeRecord, Content, Seen};
-use crate::format::sha256_hex;
 use crate::response::{capture_for_diff, ToolResponse, WriteData};
 use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES};
 
@@ -43,7 +42,6 @@ pub(crate) async fn run_write(
         .await;
     let line_count = content.lines().count();
     let bytes = content.len();
-    let sha256 = sha256_hex(content.as_bytes());
     let verb = if existed { "UPDATED" } else { "CREATED" };
     // A rewrite that keeps well under half of a file's lines is usually a
     // model that meant `edit` and passed a fragment. Say so in the summary,
@@ -72,7 +70,6 @@ pub(crate) async fn run_write(
     let summary = format!("{verb} {path} ({line_count} lines, {bytes} bytes{shrink_note})");
     let data = WriteData {
         path,
-        sha256,
         bytes,
         line_count,
         created: !existed,
@@ -80,13 +77,11 @@ pub(crate) async fn run_write(
         after: after_capture,
         truncated,
     };
-    // The write itself is complete either way; `truncated` means only the
-    // captured copies of the file were capped for the diff.
-    if truncated {
-        ToolResponse::truncated(summary, data)
-    } else {
-        ToolResponse::ok(summary, data)
-    }
+    // The write is complete either way. `truncated` says only that the copies
+    // kept for the frontend's diff were capped, and the model never sees them
+    // (`display_only`), so the envelope is `ok`: a `truncated` would send it
+    // to read a file whose write is whole.
+    ToolResponse::ok(summary, data)
 }
 
 #[cfg(test)]
@@ -97,7 +92,7 @@ mod tests {
     use crate::response::MAX_CAPTURE_CHARS;
 
     #[tokio::test]
-    async fn a_write_whose_capture_is_cut_is_truncated_and_the_write_stands() {
+    async fn a_write_whose_capture_is_cut_is_ok_for_the_model_and_the_write_stands() {
         let dir = tempfile::tempdir().unwrap();
         let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
         let big = "y".repeat(MAX_CAPTURE_CHARS + 10);
@@ -108,7 +103,7 @@ mod tests {
             big.clone(),
         )
         .await;
-        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        assert_eq!(out.code, ToolCode::Ok, "{}", out.summary);
         let data = out.data.expect("a capped write keeps its data");
         assert!(data.truncated);
         assert_eq!(data.bytes, big.len());

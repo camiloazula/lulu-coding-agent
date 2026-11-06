@@ -40,6 +40,13 @@ pub struct ToolDef {
     /// serialized: it is the gate's, not the model's.
     #[serde(skip)]
     pub guarded: Vec<GuardedArg>,
+    /// The keys of a result's `data` that only a frontend shows and the model
+    /// never reads ([`ToolDef::display_only`]): a file's content before and
+    /// after an edit, for the diff. The run loop sends the frontends the whole
+    /// result, then puts the result without these keys in the model's
+    /// history. Never serialized: it is the frontends', not the model's.
+    #[serde(skip)]
+    pub display_only: Vec<&'static str>,
 }
 
 /// What one argument of a tool holds, for the guard that reads it before
@@ -145,6 +152,7 @@ impl ToolDef {
             unlisted: false,
             display: None,
             guarded: Vec::new(),
+            display_only: Vec::new(),
         }
     }
 
@@ -154,6 +162,16 @@ impl ToolDef {
     #[must_use]
     pub fn guarding(mut self, args: impl IntoIterator<Item = GuardedArg>) -> Self {
         self.guarded.extend(args);
+        self
+    }
+
+    /// Declare the keys of this tool's result `data` that only a frontend
+    /// shows (a file before and after an edit, for its diff): the model's copy
+    /// of the result goes without them. Chainable on [`ToolDef::new`]; the
+    /// `#[tool]` macro emits it from `display_only(...)`.
+    #[must_use]
+    pub fn display_only(mut self, keys: impl IntoIterator<Item = &'static str>) -> Self {
+        self.display_only.extend(keys);
         self
     }
 

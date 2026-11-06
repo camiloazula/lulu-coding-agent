@@ -33,8 +33,8 @@ fn trim(s: &str, max: usize) -> String {
 /// The disposition of a tool call, with one meaning for every tool.
 ///
 /// `Truncated` is the rule for a call that worked but whose payload was capped
-/// (a hit limit, an output or excerpt clamp, a capture cap, a directory
-/// listing cut short): `data` is then only part of the result. A call that
+/// (a hit limit, an output or excerpt clamp, a directory listing cut
+/// short): `data` is then only part of the result. A call that
 /// failed is `Error` even when it still carries partial `data`, so `Error`
 /// wins over `Truncated`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -44,9 +44,7 @@ fn trim(s: &str, max: usize) -> String {
                    `truncated`: it ran and succeeded, but its payload was capped, so `data` is \
                    only part of the result; the flags in `data` say what was cut, and the next \
                    call should narrow its arguments to get the rest. `error`: it did not \
-                   succeed; `error` says why, and `data` may hold partial output. For `write` \
-                   and `edit` only the copy of the file in `data` is cut; the change itself is \
-                   complete, so do not repeat the call."
+                   succeed; `error` says why, and `data` may hold partial output."
 )]
 pub enum ToolCode {
     Ok,
@@ -175,9 +173,58 @@ pub fn is_error_result(result: &str) -> bool {
     matches!(code, Some("error" | "denied")) || value.get("error").is_some_and(|e| !e.is_null())
 }
 
+/// `result` as the model reads it: the envelope without the `data` keys the
+/// tool declared only a frontend shows (`ToolDef::display_only`): a file
+/// before and after an edit, which the frontends draw as a diff and the model
+/// would only read twice. `None` when nothing was removed (a result that is
+/// not a JSON object envelope, has no `data` object, or holds none of `keys`),
+/// so the caller keeps the body it had. Pretty-printed, as every envelope is
+/// ([`ToolResponse::to_json`]).
+#[must_use]
+pub fn without_display_only(result: &str, keys: &[&str]) -> Option<String> {
+    if keys.is_empty() {
+        return None;
+    }
+    let mut value: serde_json::Value = serde_json::from_str(result).ok()?;
+    let data = value.get_mut("data")?.as_object_mut()?;
+    let mut removed = false;
+    for key in keys {
+        removed |= data.remove(*key).is_some();
+    }
+    removed.then(|| serde_json::to_string_pretty(&value).unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_error_result;
+    use super::{is_error_result, without_display_only};
+
+    /// The declared keys go from `data` and nothing else moves; a result
+    /// with none of them, with no `data`, or that is not an envelope is left
+    /// as it was.
+    #[test]
+    fn display_only_keys_are_removed_from_data_alone() {
+        let result = r#"{"code":"ok","summary":"EDITED a.rs","data":{"path":"a.rs","before":"x","after":"y","bytes":1}}"#;
+        let stripped = without_display_only(result, &["before", "after"]).expect("removed");
+        let value: serde_json::Value = serde_json::from_str(&stripped).unwrap();
+        assert_eq!(value["code"], "ok");
+        assert_eq!(value["summary"], "EDITED a.rs");
+        assert_eq!(value["data"]["path"], "a.rs");
+        assert_eq!(value["data"]["bytes"], 1);
+        assert!(value["data"].get("before").is_none());
+        assert!(value["data"].get("after").is_none());
+        assert!(stripped.contains('\n'), "pretty, like every envelope");
+
+        assert_eq!(without_display_only(result, &[]), None);
+        assert_eq!(
+            without_display_only(r#"{"code":"ok","data":{"path":"a.rs"}}"#, &["before"]),
+            None
+        );
+        assert_eq!(
+            without_display_only(r#"{"code":"error","error":"no"}"#, &["before"]),
+            None
+        );
+        assert_eq!(without_display_only("plain text", &["before"]), None);
+    }
 
     #[test]
     fn classifies_both_error_envelope_shapes() {

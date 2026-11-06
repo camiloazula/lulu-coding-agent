@@ -381,6 +381,7 @@ impl LocalIo {
     #[tool(
         name = "write",
         canonical,
+        display_only(before, after, truncated),
         description = "Create a file, or replace an existing file entirely, with `content`. Not for \
                        changing part of a file: use `edit` for that."
     )]
@@ -397,6 +398,7 @@ impl LocalIo {
     #[tool(
         name = "edit",
         canonical,
+        display_only(before, after, truncated),
         description = "Change part of a file: replace `old_str` with `new_str`. Copy old_str from the \
                        lines `read` returned; it must occur once in the file (whitespace and line \
                        breaks need not match exactly)."
@@ -649,6 +651,24 @@ mod cap_metadata_tests {
         }
         assert!(args("write").contains(&capabilities_core::CONTENT_ARG.to_string()));
         assert!(args("edit").contains(&capabilities_core::REPLACEMENT_ARG.to_string()));
+    }
+
+    /// A file's content before and after a write or an edit is for the
+    /// frontend's diff: the model's copy of the result goes without it, and
+    /// without the flag that says the copies were capped.
+    #[test]
+    fn write_and_edit_declare_their_diff_copies_display_only() {
+        let io = LocalIo::new();
+        for tool in [io.write_tool(), io.edit_tool()] {
+            assert_eq!(
+                tool.def.display_only,
+                ["before", "after", "truncated"],
+                "{}",
+                tool.def.name
+            );
+        }
+        assert!(io.read_tool().def.display_only.is_empty());
+        assert!(io.bash_tool().def.display_only.is_empty());
     }
 
     /// Every sandbox tool must carry a non-empty description: a tool whose

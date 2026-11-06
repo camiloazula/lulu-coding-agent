@@ -70,12 +70,6 @@ pub(crate) struct ReadData {
     )]
     pub bytes: usize,
     #[field(
-        description = "SHA-256 of the FULL file content (hex), not the excerpt. Keep it: a later \
-                       `write` or `edit` of this file is checked against it, so the model can \
-                       show it read the current content. Empty for a directory listing."
-    )]
-    pub sha256: String,
-    #[field(
         description = "The numbered lines returned: the requested range of a file, or a \
                        directory's entries. When `code` is `truncated` the excerpt is partial: a \
                        large file's head and tail with the middle elided, a range clamped to its \
@@ -96,8 +90,6 @@ pub(crate) struct ReadData {
 pub(crate) struct WriteData {
     #[field(description = "The path that was written.")]
     pub path: String,
-    #[field(description = "SHA-256 of the written content (hex).")]
-    pub sha256: String,
     #[field(description = "Size of the written content in bytes.")]
     pub bytes: usize,
     #[field(description = "Number of lines in the written content.")]
@@ -105,25 +97,23 @@ pub(crate) struct WriteData {
     #[field(description = "True when the file did not exist before this write.")]
     pub created: bool,
     #[field(
-        description = "The file's content before this write, for showing what changed. Absent \
-                       when `created` is true, since there was no file. Only a copy: the write \
-                       happened either way."
+        description = "The file's content before this write, for the frontend's diff; absent \
+                       when `created` is true, since there was no file. Shown to the person, \
+                       never sent to the model (`display_only`)."
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
     #[field(
-        description = "The content now on disk, for showing what changed. Empty only when the \
-                       written content itself is empty. When `truncated` is true it is only the \
-                       first part of the file, so do not read it as the whole file: `read` the \
-                       path for the full content."
+        description = "The content now on disk, for the frontend's diff; only the first part of \
+                       a file over the capture cap (`truncated`). Shown to the person, never \
+                       sent to the model (`display_only`)."
     )]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub after: String,
     #[field(
-        description = "`true` when `before` or `after` was cut at the capture limit. The write \
-                       still succeeded and `sha256`, `bytes` and `line_count` describe the whole \
-                       file; the envelope's `code` is `truncated` in this case. Do not retry the \
-                       write because of it."
+        description = "`true` when `before` or `after` was cut at the capture cap; the write \
+                       itself is complete, and the envelope's `code` is `ok`. Shown to the \
+                       person, never sent to the model (`display_only`)."
     )]
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
@@ -133,8 +123,6 @@ pub(crate) struct WriteData {
 pub(crate) struct EditData {
     #[field(description = "The path that was edited.")]
     pub path: String,
-    #[field(description = "SHA-256 of the file after the edit (hex).")]
-    pub sha256: String,
     #[field(description = "Size of the file after the edit, in bytes.")]
     pub bytes: usize,
     #[field(description = "Number of lines in `old_str`, the text that was replaced.")]
@@ -142,23 +130,22 @@ pub(crate) struct EditData {
     #[field(description = "Number of lines in `new_str`, the text that took its place.")]
     pub new_lines: usize,
     #[field(
-        description = "The file's content before the edit, for showing what changed. The model \
-                       rarely needs it; the edit has already happened."
+        description = "The file's content before the edit, for the frontend's diff. Shown to the \
+                       person, never sent to the model (`display_only`)."
     )]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub before: String,
     #[field(
-        description = "The file's content after the edit, for showing what changed. When \
-                       `truncated` is true it is only the first part of the file: `read` the path \
-                       for the full content."
+        description = "The file's content after the edit, for the frontend's diff; only the \
+                       first part of a file over the capture cap (`truncated`). Shown to the \
+                       person, never sent to the model (`display_only`)."
     )]
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub after: String,
     #[field(
-        description = "`true` when `before` or `after` was cut at the capture limit. The edit \
-                       still succeeded and `sha256` and `bytes` describe the whole file; the \
-                       envelope's `code` is `truncated` in this case. Do not retry the edit \
-                       because of it."
+        description = "`true` when `before` or `after` was cut at the capture cap; the edit \
+                       itself is complete, and the envelope's `code` is `ok`. Shown to the \
+                       person, never sent to the model (`display_only`)."
     )]
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,

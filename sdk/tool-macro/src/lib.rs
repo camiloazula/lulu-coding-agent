@@ -86,7 +86,8 @@ pub fn derive_tool_result(input: TokenStream) -> TokenStream {
 /// Attribute macro for capability tool methods. Requires
 /// `name = "..."`, `description = "..."` and either `verb = "..."` (with an
 /// optional `target`) or `canonical`; accepts optional `read_only` and
-/// `deferred` flags, and `guards(...)` for the arguments a guard reads.
+/// `deferred` flags, `guards(...)` for the arguments a guard reads, and
+/// `display_only(...)` for the result `data` fields only a frontend shows.
 #[proc_macro_attribute]
 pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let method = parse_macro_input!(item as ImplItemFn);
@@ -101,6 +102,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut verb: Option<String> = None;
     let mut target = None;
     let mut guards: Vec<proc_macro2::TokenStream> = Vec::new();
+    let mut display_only: Vec<String> = Vec::new();
     for meta in &args {
         match meta {
             Meta::Path(p) if p.is_ident("read_only") => read_only = true,
@@ -159,6 +161,17 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     guards.push(quote!(model::GuardedArg::#kind(#arg)));
                 }
             }
+            Meta::List(list) if list.path.is_ident("display_only") => {
+                let Ok(keys) =
+                    list.parse_args_with(Punctuated::<syn::Ident, Token![,]>::parse_terminated)
+                else {
+                    return compile_err(
+                        list,
+                        "#[tool] `display_only` takes the names of result `data` fields, like `display_only(before, after)`",
+                    );
+                };
+                display_only.extend(keys.iter().map(ToString::to_string));
+            }
             Meta::NameValue(nv) if nv.path.is_ident("name") => match lit_str(&nv.value) {
                 Some(s) => name = Some(s),
                 None => return compile_err(&nv.value, "#[tool] `name` must be a string literal"),
@@ -172,7 +185,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             other => {
                 return compile_err(
                     other,
-                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, `deferred`, `guards(...)`)",
+                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, `deferred`, `guards(...)`, `display_only(...)`)",
                 )
             }
         }
@@ -290,6 +303,11 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     } else {
         quote!(.guarding([#(#guards),*]))
     };
+    let display_only_call = if display_only.is_empty() {
+        quote!()
+    } else {
+        quote!(.display_only([#(#display_only),*]))
+    };
 
     quote! {
         #(#kept_attrs)*
@@ -305,7 +323,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     serde_json::to_value(schemars::schema_for!(#arg_ty))
                         .unwrap_or_else(|_| serde_json::json!({ "type": "object" })),
                 ),
-            )#deferred_call #guards_call #display_call;
+            )#deferred_call #guards_call #display_only_call #display_call;
             #canonical_display
             model::Tool::typed(
                 def,
