@@ -6,6 +6,9 @@
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use crate::response::ToolResponse;
 use crate::search::{default_languages, search_all, short_name, Language, Query, SearchOptions};
 
@@ -31,6 +34,23 @@ pub struct RepoMapFile {
     pub file: String,
     #[field(description = "The public symbols in this file.")]
     pub symbols: Vec<RepoMapSymbol>,
+}
+
+/// One directory's share of a map too large to list file by file.
+#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
+#[schemars(
+    description = "One directory's share of a map too large to list file by file: where its\n\
+                   symbols are and how many, so the next call can narrow to it."
+)]
+pub struct RepoMapDirectory {
+    #[field(
+        description = "The directory, relative to the scanned root (`.` for files at the root itself)."
+    )]
+    pub directory: String,
+    #[field(description = "Number of files with symbols under it.")]
+    pub file_count: usize,
+    #[field(description = "Number of symbols under it.")]
+    pub symbol_count: usize,
 }
 
 /// Typed diagnostic for a `repo_map` that found zero symbols. A code repo with
@@ -69,8 +89,18 @@ pub struct RepoMapData {
     pub file_count: usize,
     #[field(description = "Number of symbols across all files.")]
     pub symbol_count: usize,
-    #[field(description = "The symbols, grouped by file.")]
+    #[field(description = "The symbols, grouped by file. Empty when `directories` is present.")]
     pub files: Vec<RepoMapFile>,
+    #[field(
+        description = "Present when the file-by-file map would overflow the result budget and reach\n\
+                       the model cut to a head it cannot page: one row per directory (two levels\n\
+                       under the scanned root, one when that is still too many) with its file and\n\
+                       symbol counts, and `files` is left empty; `file_count` and `symbol_count`\n\
+                       stay the totals. Call `repo_map` again with `path` set to one of these\n\
+                       directories to list its symbols."
+    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub directories: Option<Vec<RepoMapDirectory>>,
     #[field(description = "Present only when `symbol_count == 0` — the structured caveat.")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_reason: Option<RepoMapZeroReason>,
@@ -130,6 +160,73 @@ fn language_patterns(lang: Language) -> &'static [(&'static str, &'static str)] 
     }
 }
 
+/// The budget a `repo_map` payload must fit to reach the model whole: the
+/// spill threshold, past which a result is offloaded and the model is shown
+/// its head and tail only. For a map that head is a few files out of hundreds,
+/// in no useful order, and the spill cannot be paged to the one crate wanted.
+const MAP_BUDGET_CHARS: usize = capabilities_core::spill::OFFLOAD_THRESHOLD;
+
+/// Keep the file-by-file map when it fits the budget; otherwise fold it into
+/// one row per directory, two levels deep, or one level when two is still too
+/// many rows. The digest fits whole, and the next call narrows with `path`.
+/// A digest of a single row is no map, so the files are kept in that case.
+fn fit_to_budget(files: Vec<RepoMapFile>) -> (Vec<RepoMapFile>, Option<Vec<RepoMapDirectory>>) {
+    if rendered_chars(&files) <= MAP_BUDGET_CHARS {
+        return (files, None);
+    }
+    let two_deep = directory_digest(&files, 2);
+    let digest = if rendered_chars(&two_deep) <= MAP_BUDGET_CHARS {
+        two_deep
+    } else {
+        directory_digest(&files, 1)
+    };
+    // One row offers nothing to narrow to: everything is already under the
+    // one directory asked for. Keep the files; the spill shows their head.
+    if digest.len() < 2 {
+        return (files, None);
+    }
+    (Vec::new(), Some(digest))
+}
+
+/// How many characters a payload takes the way the framework renders it
+/// (pretty-printed), which is what the spill threshold is compared against.
+fn rendered_chars<T: Serialize>(value: &T) -> usize {
+    serde_json::to_string_pretty(value).map_or(usize::MAX, |rendered| rendered.chars().count())
+}
+
+/// Fold files into their directories, keeping at most `depth` path components
+/// of each file's parent; a file at the root itself counts under `.`.
+fn directory_digest(files: &[RepoMapFile], depth: usize) -> Vec<RepoMapDirectory> {
+    let mut rows: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for file in files {
+        let parent: Vec<String> = Path::new(&file.file)
+            .parent()
+            .map(|parent| {
+                parent
+                    .components()
+                    .take(depth)
+                    .map(|component| component.as_os_str().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let key = if parent.is_empty() {
+            ".".to_string()
+        } else {
+            parent.join("/")
+        };
+        let row = rows.entry(key).or_default();
+        row.0 += 1;
+        row.1 += file.symbols.len();
+    }
+    rows.into_iter()
+        .map(|(directory, (file_count, symbol_count))| RepoMapDirectory {
+            directory,
+            file_count,
+            symbol_count,
+        })
+        .collect()
+}
+
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -157,8 +254,7 @@ pub fn run_repo_map(
     };
 
     // file → its public symbols (accumulated directly as the payload type)
-    let mut by_file: std::collections::BTreeMap<String, Vec<RepoMapSymbol>> =
-        std::collections::BTreeMap::new();
+    let mut by_file: BTreeMap<String, Vec<RepoMapSymbol>> = BTreeMap::new();
 
     // Compile every pattern for all requested languages up front
     let mut all_queries: Vec<Query> = Vec::new();
@@ -217,6 +313,8 @@ pub fn run_repo_map(
         .collect();
 
     let total_symbols: usize = files.iter().map(|f| f.symbols.len()).sum();
+    let file_count = files.len();
+    let (files, directories) = fit_to_budget(files);
     // Self-diagnostic for the recurring "empty repo_map" report: a code repo
     // with zero symbols is suspicious, so surface the resolved root and whether
     // the caller supplied authoritative roots as a typed caveat.
@@ -225,19 +323,25 @@ pub fn run_repo_map(
         workspace_roots_supplied: !workspace.is_empty(),
     });
 
-    let summary = if capped {
+    let digest_note = directories.as_ref().map_or_else(String::new, |digest| {
         format!(
-            "{total_symbols} symbol(s) across {} file(s); a pattern stopped at limit_per_pattern ({limit}), so more symbols may exist",
-            files.len()
+            " in {} directories; too large to list by file, call again with `path` set to one directory",
+            digest.len()
         )
+    });
+    let capped_note = if capped {
+        format!("; a pattern stopped at limit_per_pattern ({limit}), so more symbols may exist")
     } else {
-        format!("{total_symbols} symbol(s) across {} file(s)", files.len())
+        String::new()
     };
+    let summary =
+        format!("{total_symbols} symbol(s) across {file_count} file(s){digest_note}{capped_note}");
     let data = RepoMapData {
         root: root.to_string_lossy().into_owned(),
-        file_count: files.len(),
+        file_count,
         symbol_count: total_symbols,
         files,
+        directories,
         zero_result_reason,
     };
     // The framework pretty-prints this envelope (via `Tool::typed`). Pretty
@@ -415,6 +519,119 @@ mod tests {
             serde_json::json!(3),
             "{whole}"
         );
+    }
+
+    /// Write `files` under `root`, each holding `fns` public functions, so a
+    /// fixture can be sized against the map budget.
+    fn write_rust_files(root: &Path, files: &[&str], fns: usize) {
+        for file in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let body = (0..fns)
+                .map(|i| format!("pub fn symbol_{i}() {{}}\n"))
+                .collect::<Vec<_>>()
+                .concat();
+            std::fs::write(path, body).unwrap();
+        }
+    }
+
+    fn map_of(root: &Path, path: Option<&str>) -> RepoMapData {
+        let out = run_repo_map(&[root.to_path_buf()], path, None, None).to_json();
+        let env: ToolResponse<RepoMapData> = serde_json::from_str(&out).unwrap();
+        env.data.expect("a map carries data")
+    }
+
+    /// A map that fits the budget lists its files, with no digest.
+    #[test]
+    fn a_map_within_the_budget_keeps_its_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_rust_files(tmp.path(), &["a/x/one.rs", "b/two.rs"], 3);
+        let data = map_of(tmp.path(), None);
+        assert!(rendered_chars(&data.files) <= MAP_BUDGET_CHARS);
+        assert_eq!(data.files.len(), 2);
+        assert_eq!(data.symbol_count, 6);
+        assert!(data.directories.is_none(), "{data:?}");
+    }
+
+    /// A map that would overflow the budget comes back as one row per
+    /// directory, two levels deep, with the totals kept and `files` empty; a
+    /// call narrowed to one of those directories lists its files again.
+    #[test]
+    fn a_map_over_the_budget_folds_into_directories() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_rust_files(
+            tmp.path(),
+            &[
+                "a/x/one.rs",
+                "a/x/two.rs",
+                "a/y/three.rs",
+                "b/z/four.rs",
+                "top.rs",
+            ],
+            12,
+        );
+        let out = run_repo_map(&[tmp.path().to_path_buf()], None, None, None);
+        assert_eq!(
+            out.code,
+            capabilities_core::ToolCode::Ok,
+            "{}",
+            out.to_json()
+        );
+        assert!(
+            out.summary.contains("too large to list by file"),
+            "{}",
+            out.summary
+        );
+        let data = out.data.expect("data");
+        assert!(data.files.is_empty(), "{data:?}");
+        assert_eq!(data.file_count, 5);
+        assert_eq!(data.symbol_count, 60);
+        let digest = data.directories.expect("a digest");
+        assert!(rendered_chars(&digest) <= MAP_BUDGET_CHARS);
+        let rows: Vec<(&str, usize, usize)> = digest
+            .iter()
+            .map(|row| (row.directory.as_str(), row.file_count, row.symbol_count))
+            .collect();
+        assert_eq!(
+            rows,
+            [(".", 1, 12), ("a/x", 2, 24), ("a/y", 1, 12), ("b/z", 1, 12)]
+        );
+
+        let narrowed = map_of(tmp.path(), Some("a/x"));
+        assert!(narrowed.directories.is_none(), "{narrowed:?}");
+        assert_eq!(narrowed.files.len(), 2);
+        assert_eq!(narrowed.symbol_count, 24);
+    }
+
+    /// Everything under one directory folds to a single row, which gives the
+    /// model nothing to narrow to: the files are kept and spill as before.
+    #[test]
+    fn a_single_row_digest_keeps_the_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_rust_files(tmp.path(), &["only/one.rs", "only/two.rs"], 30);
+        let data = map_of(tmp.path(), None);
+        assert!(rendered_chars(&data.files) > MAP_BUDGET_CHARS);
+        assert!(data.directories.is_none(), "{data:?}");
+        assert_eq!(data.files.len(), 2);
+        assert_eq!(data.symbol_count, 60);
+    }
+
+    /// When even the two-level digest overflows, one level is used.
+    #[test]
+    fn a_digest_too_wide_at_two_levels_folds_to_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files: Vec<String> = (0..10)
+            .flat_map(|d| (0..6).map(move |s| format!("d{d}/s{s}/f.rs")))
+            .collect();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        write_rust_files(tmp.path(), &refs, 1);
+        let data = map_of(tmp.path(), None);
+        let digest = data.directories.expect("a digest");
+        assert!(rendered_chars(&digest) <= MAP_BUDGET_CHARS);
+        assert_eq!(digest.len(), 10, "{digest:?}");
+        assert!(digest
+            .iter()
+            .all(|row| row.file_count == 6 && row.symbol_count == 6));
     }
 
     #[test]
