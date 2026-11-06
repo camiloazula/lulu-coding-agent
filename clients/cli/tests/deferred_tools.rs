@@ -87,10 +87,8 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
 
     let advertised: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
 
-    // The core (incl. the always-on meta-tool and the everyday code-intel tools)
-    // is advertised with full schemas. repo_map + detect_languages are always-on
-    // because a weak model rarely calls search_tools to discover deferred tools,
-    // and they're the tools it needs to understand/identify a repo.
+    // The core (incl. the always-on meta-tool and repo_map, which opens most
+    // sessions) is advertised with full schemas.
     for core in [
         "read",
         "write",
@@ -99,7 +97,6 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
         "text_search",
         "search_tools",
         "repo_map",
-        "detect_languages",
     ] {
         assert!(
             advertised.contains(&core),
@@ -110,12 +107,15 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     // The deferred tail is HIDDEN from the request (its schema is not sent) but
     // NAMED in the discovery note (so the model knows it exists and can load it).
     // ast_search stays deferred: heaviest schema + a specialist a weak model
-    // misuses (text_search covers the common need).
+    // misuses (text_search covers the common need). detect_languages is deferred
+    // too: nothing to guess in its arguments, and the workspace context already
+    // carries the languages, so its schema only bought a reflex opening call.
     for hidden in [
         "web_fetch",
         "web_search",
         "instant_answer",
         "ast_search",
+        "detect_languages",
         "describe_image",
     ] {
         assert!(
