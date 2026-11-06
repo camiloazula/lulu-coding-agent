@@ -6,6 +6,7 @@ use capabilities_core::budget::RequestCount;
 use capabilities_core::history;
 use model::{ToolChoice, Usage};
 
+use super::poison::EditStreaks;
 use super::work_ledger::WorkLedger;
 use super::GATHERING_BUDGET;
 
@@ -84,6 +85,8 @@ pub(super) struct RunState {
     /// repeat guard (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
     pub(super) refused_streak: u32,
     pub(super) work_ledger: WorkLedger,
+    /// The retry guard: failed edits per path since its last read.
+    pub(super) edit_streaks: EditStreaks,
     /// Sizes this run's requests: the session's counter, or a run-local one
     /// for a run with no session (see [`super::Runner::request_count_for`]).
     pub(super) request_count: Arc<RequestCount>,
@@ -123,6 +126,7 @@ impl RunState {
             convergence_nudged: false,
             refused_streak: 0,
             work_ledger: WorkLedger::default(),
+            edit_streaks: EditStreaks::default(),
             request_count: Arc::default(),
             prompt_cut_named: false,
         }

@@ -482,13 +482,14 @@ async fn a_timed_out_command_is_redirected_when_retried_through_a_pipe_at_the_sa
         ),
         text_turn("done"),
     ]);
+    let requests = model.requests.clone();
 
     let result = runner(model, &dir)
         .run(ctx, "run the slow build", &[])
         .await
         .expect("the run ends");
 
-    let results = tool_results(&result.new_messages);
+    let results = results_as_sent(&requests.lock().unwrap());
     assert_eq!(results.len(), 3, "{results:?}");
     assert!(
         results[0].contains("command timed out after 1s and was killed"),
@@ -531,13 +532,14 @@ async fn a_command_that_completes_between_two_timeouts_is_not_redirected() {
         ),
         text_turn("done"),
     ]);
+    let requests = model.requests.clone();
 
-    let result = runner(model, &dir)
+    runner(model, &dir)
         .run(ctx, "run the slow build twice", &[])
         .await
         .expect("the run ends");
 
-    let results = tool_results(&result.new_messages);
+    let results = results_as_sent(&requests.lock().unwrap());
     assert_eq!(results.len(), 3, "{results:?}");
     assert!(results[0].contains("timed out after 1s"), "{}", results[0]);
     assert!(results[1].contains("ok"), "{}", results[1]);
@@ -565,13 +567,14 @@ async fn an_edit_between_two_timeouts_does_not_lift_the_redirect() {
         ),
         text_turn("done"),
     ]);
+    let requests = model.requests.clone();
 
-    let result = runner(model, &dir)
+    runner(model, &dir)
         .run(ctx, "fix it and run the slow build", &[])
         .await
         .expect("the run ends");
 
-    let results = tool_results(&result.new_messages);
+    let results = results_as_sent(&requests.lock().unwrap());
     assert_eq!(results.len(), 3, "{results:?}");
     assert!(results[0].contains("timed out after 1s"), "{}", results[0]);
     assert!(results[1].contains("fix.txt"), "{}", results[1]);
@@ -589,13 +592,14 @@ async fn a_timeout_at_the_maximum_is_not_refused_and_gets_the_background_advice(
         call_turn("b2", "bash", &bash_args("sleep 1000 | tail -n 20", 600)),
         text_turn("gave up"),
     ]);
+    let requests = model.requests.clone();
 
-    let result = runner(model, &dir)
+    runner(model, &dir)
         .run(ctx, "wait for the job", &[])
         .await
         .expect("the run ends");
 
-    let results = tool_results(&result.new_messages);
+    let results = results_as_sent(&requests.lock().unwrap());
     assert_eq!(results.len(), 2, "{results:?}");
     for body in &results {
         assert!(body.contains("timed out after 600s"), "{body}");
@@ -1444,6 +1448,7 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
 
 mod alias_gates;
 mod guide_guard;
+mod poisoned_results;
 mod recovery;
 mod stable_prefix;
 mod url_guard;

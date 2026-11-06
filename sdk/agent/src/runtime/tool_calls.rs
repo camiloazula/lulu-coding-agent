@@ -6,9 +6,10 @@ use tracing::Instrument;
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 
-use capabilities_core::history;
+use capabilities_core::{history, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
+use super::poison::EditStreaks;
 use super::run_state::{Gathering, RunState};
 use super::tool_dispatch::{error_result, Dispatch};
 use super::turn_history::TurnHistory;
@@ -116,6 +117,7 @@ where
         result_seen: &mut HashMap<u64, (String, u32)>,
         work_ledger: &mut WorkLedger,
         gathering: &mut Gathering,
+        edit_streaks: &mut EditStreaks,
         run_id: &str,
         decisions: &HashMap<String, Decision>,
     ) -> ToolBatch {
@@ -205,11 +207,16 @@ where
             // Decided here, while `args` is still whole (dispatch takes it
             // `&mut` and may edit it), and applied after the dispatch below.
             let gathers = is_gathering_call(name, &args);
+            let identity = ToolIdentity::parse(name);
+            // The read the retry guard asks for runs whatever the guards
+            // below would say of it: the same read as before, a body like
+            // the last, a spent budget. Its lines are what the model lacks.
+            let awaited = edit_streaks.awaits_read(identity, &args);
 
             // Gathering budget: past it, no more reading until a write.
             // Not a refusal for the streak below: the model is not stuck on
             // one call, it has simply run out of room to gather.
-            if gathers && gathering.budget_spent() && !gate_is_waiting(call_counts) {
+            if gathers && !awaited && gathering.budget_spent() && !gate_is_waiting(call_counts) {
                 let err_result = error_result(format!(
                     "gathering budget spent: {GATHERING_BUDGET} read/search calls have \
                      run since the last change, and no more will run. Answer now with \
@@ -228,10 +235,27 @@ where
                 continue;
             }
 
+            // The retry guard: an edit of a path whose last edits failed,
+            // with no read of it since, is refused before it runs. Like a
+            // repeat, a refusal the model only re-sends ends the turn.
+            if let Some(refusal) = edit_streaks.refusal(identity, &args) {
+                refused += 1;
+                self.emit_synthetic_error(
+                    tx,
+                    &mut tool_results,
+                    id,
+                    name,
+                    args.clone(),
+                    error_result(refusal),
+                )
+                .await;
+                continue;
+            }
+
             let denied_mark = format!("{DENIED_MARK}{call_sig}");
             let seen = call_counts.entry(call_sig.clone()).or_insert(0);
             *seen += 1;
-            if *seen >= REPEATED_TOOL_CALL_LIMIT {
+            if *seen >= REPEATED_TOOL_CALL_LIMIT && !awaited {
                 refused += 1;
                 let err_result = error_result(format!(
                     "repeated tool call: this identical `{name}` call has already \
@@ -286,6 +310,7 @@ where
                 .await
             {
                 Dispatch::Settled { body, hash, denied } => {
+                    edit_streaks.record(identity, &args, &body, denied);
                     if denied {
                         call_counts.insert(denied_mark, 0);
                     } else {
@@ -336,7 +361,7 @@ where
             // patterns, so deduping it would turn a real "absence" fact into
             // a false "you already have this". Small results are cheap to
             // re-inject anyway, so the guard only applies above the floor.
-            let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES {
+            let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
                 let entry = result_seen
                     .entry(result_hash)
                     .or_insert_with(|| (name.to_string(), 0));
@@ -423,6 +448,10 @@ where
                 })
                 .collect();
             history.push(Message::new(Role::User, parts));
+            // At once, not when the window fills: a read this batch's change
+            // superseded, and a failure the model has now answered, mislead
+            // on the very next request.
+            history.settle_results(&|name: &str| ToolIdentity::parse(self.resolve_tool_name(name)));
         }
 
         if !batch.deferred.is_empty() {

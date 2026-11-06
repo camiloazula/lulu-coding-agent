@@ -346,6 +346,27 @@ impl Model for ScriptedModel {
     }
 }
 
+/// Every tool result of a run, in order, as the model was first sent it: the
+/// body in the first request that carries it. The turn's saved messages hold
+/// the model's later view of them (a read superseded by an edit, a failure
+/// cut once answered), so a test of what a tool returned reads this.
+fn results_as_sent(requests: &[CompletionRequest]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut results = Vec::new();
+    for part in requests
+        .iter()
+        .flat_map(|r| &r.messages)
+        .flat_map(|m| &m.parts)
+    {
+        if let Part::ToolResult { call_id, content } = part {
+            if seen.insert(call_id.clone()) {
+                results.push(content.to_string());
+            }
+        }
+    }
+    results
+}
+
 fn call_turn(id: &str, name: &str, args: &str) -> Vec<StreamEvent> {
     vec![
         StreamEvent::ToolCallStart {
