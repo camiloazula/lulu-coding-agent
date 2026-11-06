@@ -154,6 +154,7 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
         call_turn("e1", "edit", &edit_args.to_string()),
         text_turn("Test c fails; noisy.txt is edited."),
     ]);
+    let requests = model.requests.clone();
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
     let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(model))
@@ -179,7 +180,7 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
         result.end,
         RunEnd::Output("Test c fails; noisy.txt is edited.".into())
     );
-    let results = tool_results(&result.new_messages);
+    let results = results_as_sent(&requests.lock().unwrap());
     assert_eq!(results.len(), 3, "{results:#?}");
 
     // `read` output reaches the model exactly as the file holds it.

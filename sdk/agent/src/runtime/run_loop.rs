@@ -542,6 +542,7 @@ where
                     &mut state.result_seen,
                     &mut state.work_ledger,
                     &mut state.gathering,
+                    &mut state.edit_streaks,
                     &state.run_id,
                     &std::collections::HashMap::new(),
                 )

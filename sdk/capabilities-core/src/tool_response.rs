@@ -172,6 +172,39 @@ pub fn is_error_result(result: &str) -> bool {
     matches!(code, Some("error" | "denied")) || value.get("error").is_some_and(|e| !e.is_null())
 }
 
+/// A failed call's `result` cut to its `code` and `summary`: what failed and
+/// in one line why, without the detail (`error`, partial `data`) the model
+/// read once already. A bare `{"error": "…"}` envelope, which has no
+/// summary, keeps the first line of its error as one, trimmed like every
+/// summary. `None` for a result that is not a failure, or not a JSON object;
+/// a cut result cuts to itself.
+#[must_use]
+pub fn error_essentials(result: &str) -> Option<String> {
+    if !is_error_result(result) {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(result).ok()?;
+    let object = value.as_object()?;
+    let code = object
+        .get("code")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("error");
+    let summary = object
+        .get("summary")
+        .and_then(serde_json::Value::as_str)
+        .filter(|summary| !summary.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            object
+                .get("error")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|error| error.lines().next())
+                .map(|line| trim(line.trim(), 200))
+        })
+        .unwrap_or_default();
+    Some(serde_json::json!({ "code": code, "summary": summary }).to_string())
+}
+
 /// `result` as the model reads it: a JSON body compact, on one line, without
 /// the `data` keys the tool declared only a frontend shows
 /// (`ToolDef::display_only`: a file before and after an edit, which the
@@ -209,7 +242,30 @@ pub fn spill_body(result: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_error_result, model_body, spill_body};
+    use super::{error_essentials, is_error_result, model_body, spill_body};
+
+    /// A failure cuts to its code and summary, a bare error to its first line,
+    /// a cut result to itself; a success or plain text is not cut.
+    #[test]
+    fn a_failure_cuts_to_its_code_and_summary() {
+        let failed = r#"{"code":"error","summary":"pattern not found","error":"old_str not found in a.rs; nearest lines: 3: fn a()","data":{"n":1}}"#;
+        let cut = error_essentials(failed).expect("a failure");
+        assert_eq!(cut, r#"{"code":"error","summary":"pattern not found"}"#);
+        assert_eq!(error_essentials(&cut).as_deref(), Some(cut.as_str()));
+
+        let bare =
+            error_essentials("{\"error\":\"repeated tool call: stop.\\nmore\"}").expect("bare");
+        assert_eq!(
+            bare,
+            r#"{"code":"error","summary":"repeated tool call: stop."}"#
+        );
+
+        assert_eq!(
+            error_essentials(r#"{"code":"ok","summary":"3 hits"}"#),
+            None
+        );
+        assert_eq!(error_essentials("plain text"), None);
+    }
 
     /// The declared keys go from `data` and nothing else moves, on one
     /// line; a result with none of them or no `data` is only made compact,

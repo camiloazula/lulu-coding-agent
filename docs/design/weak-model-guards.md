@@ -82,6 +82,61 @@ declares what a guard reads in its arguments (`#[tool(guards(...))]`), and
 the gate judges the call by the declaration, not by the tool's name. The
 bad-model suite pins the key, read, searched and declared.
 
+## Results a later step made wrong
+
+A weak model reads what is in front of it, so a result that has stopped
+being true misleads it more than a missing one would. Four guards in the
+run loop (`sdk/agent/src/runtime/poison.rs`) take such results out of the
+request or stop the loop they feed. Each keys on the tool's identity and the
+path its call names (`./src/../a.rs` is `a.rs`), never on a frontend, and
+the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
+
+- **A read of a changed file is superseded at once.** When a `write` or
+  `edit` of a path lands, every earlier `read` result of that path in the
+  turn becomes `[superseded: a.rs changed after this read (step N); read it
+  again before quoting or editing it]`, N being the step of the turn that
+  changed it. Only the body changes, so every call keeps its result. Without
+  it the model copies its next `old_str` from lines that are gone, and the
+  edit fails on text it can see. A read made after the change is the file
+  as it is and stays whole. The conversation carried from earlier turns is
+  left as it was saved.
+- **A failure is read whole once.** A failed result older than the newest
+  tool results is cut to its `code` and `summary`
+  (`capabilities_core::error_essentials`; a bare `{"error": …}` keeps the
+  first line of its error as the summary). The model has answered the
+  detail already; on every later request it only repeats a dead end (the
+  third slightly-varied failing edit carried three hints). A failure that
+  carries `data` is not cut: that is the output of something that ran (a
+  command that exited non-zero, with its compiler or test output), which the
+  model fixes from over several steps; it is not only why the call failed.
+- **Shedding takes what misleads first.** When a request is over its
+  budget, every failure without output (the newest included) is cut and
+  every superseded read stubbed, in the carried conversation too, before any
+  body the model can still use; then the oldest bodies go as before, a
+  failure with output among them. Neither a superseded
+  read nor a cut failure is ever stubbed over: the stub would say less, and
+  a cut failure is smaller than one. Before, the shedder took the oldest
+  result whatever it was: a fresh `read` of the file about to be edited went
+  before a failure's long hint.
+- **The retry guard.** After two `edit` or `write` calls of one path failed
+  in a row with no `read` of it between (`FAILED_EDIT_LIMIT`), the next one
+  is refused without running, like a repeated call, with `read a.rs before
+  editing it again: your last two edits of it failed`. A model that keeps
+  missing its `old_str` is editing from lines it no longer has, and only a
+  read gives them back. A `read` of the path lifts the refusal, whatever it
+  found (a missing file is news too); a change that lands resets the count;
+  a call the person denied is no failure of the model's. The read it asks
+  for runs even where the repeat, redundant-result or gathering-budget
+  guards would refuse it: they reason that the file has not changed, and
+  its lines are what the model has lost. A refusal the model only re-sends
+  counts toward the refused-call streak and ends the turn like a repeat
+  loop.
+
+The turn's saved messages hold this view of the results, as they hold shed
+stubs: what the model was sent, not what a frontend drew (it had every
+result whole as `RunEvent::ToolEnd`). A test of what a tool returned reads
+the requests (`results_as_sent`).
+
 ## Gathering calls
 
 A gathering call (`ToolIdentity::is_gathering_call`, including `bash`
