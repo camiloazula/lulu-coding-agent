@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,6 +117,7 @@ async fn spill_block_lists_newest_existing_entries_first() {
         &[ws.to_path_buf()],
         &layout(SESSION),
         recall_entries(200_000),
+        &BTreeSet::new(),
     )
     .await
     .unwrap();
@@ -153,15 +155,15 @@ async fn spill_block_scales_entry_count_with_window() {
 
     let roots = [ws.to_path_buf()];
     let layout = layout(SESSION);
-    let small = spill_block(&roots, &layout, recall_entries(4096))
+    let small = spill_block(&roots, &layout, recall_entries(4096), &BTreeSet::new())
         .await
         .unwrap();
     assert_eq!(small.lines().count() - 1, 3);
-    let big = spill_block(&roots, &layout, recall_entries(500_000))
+    let big = spill_block(&roots, &layout, recall_entries(500_000), &BTreeSet::new())
         .await
         .unwrap();
     assert_eq!(big.lines().count() - 1, 10);
-    let unknown = spill_block(&roots, &layout, recall_entries(0))
+    let unknown = spill_block(&roots, &layout, recall_entries(0), &BTreeSet::new())
         .await
         .unwrap();
     assert_eq!(unknown.lines().count() - 1, 10);
@@ -200,20 +202,26 @@ async fn before_request_lists_as_many_spills_as_the_plan_says() {
 async fn spill_block_absent_when_no_manifest_or_no_files() {
     let dir = tempfile::TempDir::new().unwrap();
     let roots = [dir.path().to_path_buf()];
-    assert!(
-        spill_block(&roots, &layout(SESSION), recall_entries(100_000))
-            .await
-            .is_none()
-    );
+    assert!(spill_block(
+        &roots,
+        &layout(SESSION),
+        recall_entries(100_000),
+        &BTreeSet::new()
+    )
+    .await
+    .is_none());
     write_manifest(
         dir.path(),
         &[manifest_entry("gone", &spill_path("gone"), "x")],
     );
-    assert!(
-        spill_block(&roots, &layout(SESSION), recall_entries(100_000))
-            .await
-            .is_none()
-    );
+    assert!(spill_block(
+        &roots,
+        &layout(SESSION),
+        recall_entries(100_000),
+        &BTreeSet::new()
+    )
+    .await
+    .is_none());
 }
 
 #[tokio::test]
@@ -252,21 +260,23 @@ async fn spill_block_labels_freshness_and_hides_integrity_failures() {
     std::fs::write(ws.join(&path), content).unwrap();
 
     let layout = layout(SESSION);
-    let block = spill_block(&roots, &layout, recall_entries(100_000))
+    let block = spill_block(&roots, &layout, recall_entries(100_000), &BTreeSet::new())
         .await
         .unwrap();
     assert!(block.contains("; fresh)"), "{block}");
 
     std::fs::write(ws.join("src/lib.rs"), "fn changed() {}").unwrap();
-    let block = spill_block(&roots, &layout, recall_entries(100_000))
+    let block = spill_block(&roots, &layout, recall_entries(100_000), &BTreeSet::new())
         .await
         .unwrap();
     assert!(block.contains("stale: workspace inputs changed"), "{block}");
 
     std::fs::write(ws.join(&path), "tampered").unwrap();
-    assert!(spill_block(&roots, &layout, recall_entries(100_000))
-        .await
-        .is_none());
+    assert!(
+        spill_block(&roots, &layout, recall_entries(100_000), &BTreeSet::new())
+            .await
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -287,6 +297,141 @@ async fn before_request_recalls_task_state_for_the_active_session_only() {
     assert_eq!(other[0].text_content(), "question");
     let detached = run_before_request(&cap, &CapabilityContext::detached()).await;
     assert_eq!(detached[0].text_content(), "question");
+}
+
+/// [`run_before_request`] over `messages`, for a request of run `run_id`.
+async fn before_request_of(
+    cap: &MemoryCapability,
+    workspace: &Path,
+    run_id: &str,
+    mut messages: Vec<Message>,
+) -> String {
+    let mut ctx = session_ctx(cap, workspace, SESSION);
+    ctx.run_id = Arc::from(run_id);
+    let mut system_suffix = String::new();
+    let mut tool_defs = Vec::new();
+    let mut edit = RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut system_suffix,
+        tool_defs: &mut tool_defs,
+    };
+    cap.before_request(&ctx, &mut edit).await;
+    messages.iter().map(Message::text_content).collect()
+}
+
+/// A request of the run that asked the question does not repeat it: it is the
+/// message right above. With nothing else observed there is no task-state
+/// block at all; once the run has read a file the block has that and not the
+/// request. A request of a later run (one resuming deferred calls) keeps it.
+#[tokio::test]
+async fn task_state_leaves_out_the_request_of_this_run() {
+    let home = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    let mut asked = HistoryEvent::new(SESSION, "run-1", 0, HistoryKind::UserRequest);
+    asked.summary = Some("fix the parser".into());
+    history::append_event_nofollow(workspace.path(), &layout(SESSION), &asked).unwrap();
+
+    let first = before_request_of(&cap, workspace.path(), "run-1", vec![Message::user("q")]).await;
+    assert_eq!(first, "q", "the first request carries no recall at all");
+
+    let read = history::tool_event_from_result(
+        SESSION,
+        "run-1",
+        1,
+        "read",
+        &serde_json::json!({"path": "src/parser.rs"}),
+        r#"{"summary":"FILE src/parser.rs","data":{"path":"src/parser.rs"}}"#,
+    );
+    history::append_event_nofollow(workspace.path(), &layout(SESSION), &read).unwrap();
+    let second = before_request_of(&cap, workspace.path(), "run-1", vec![Message::user("q")]).await;
+    assert!(second.contains("# Current task state"), "{second}");
+    assert!(
+        second.contains("Inspected files: src/parser.rs"),
+        "{second}"
+    );
+    assert!(!second.contains("Latest user request"), "{second}");
+
+    let later = before_request_of(&cap, workspace.path(), "run-2", vec![Message::user("q")]).await;
+    assert!(
+        later.contains("- Latest user request: fix the parser"),
+        "another run's request is not in the message above: {later}"
+    );
+}
+
+/// A spill whose offload marker is in a tool result of the request is not
+/// listed: the model has its path. One whose marker is gone from the request
+/// (shed to a stub, compacted away) is, which is what recall is for.
+#[tokio::test]
+async fn spills_shown_in_the_request_are_left_out() {
+    let home = tempfile::TempDir::new().unwrap();
+    let workspace = tempfile::TempDir::new().unwrap();
+    let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
+    write_manifest(
+        workspace.path(),
+        &[
+            manifest_entry("old", &spill_path("old"), "x"),
+            manifest_entry("new", &spill_path("new"), "x"),
+        ],
+    );
+    for name in ["old", "new"] {
+        std::fs::write(workspace.path().join(spill_path(name)), "x").unwrap();
+    }
+    let result = |body: String| {
+        Message::new(
+            model::Role::User,
+            vec![model::Part::ToolResult {
+                call_id: "c1".into(),
+                content: body.into(),
+            }],
+        )
+    };
+    let marked = format!(
+        "head\n\n{}\n\ntail",
+        spill::offload_marker(5000, &spill_path("new"))
+    );
+
+    let shown = before_request_of(
+        &cap,
+        workspace.path(),
+        "run-1",
+        vec![Message::user("q"), result(marked)],
+    )
+    .await;
+    assert!(shown.contains("# Spilled outputs"), "{shown}");
+    assert!(shown.contains(&spill_path("old")), "{shown}");
+    assert!(
+        !shown.contains(&spill_path("new")),
+        "the marker above already names it: {shown}"
+    );
+
+    let shed = before_request_of(
+        &cap,
+        workspace.path(),
+        "run-1",
+        vec![
+            Message::user("q"),
+            result("[earlier tool output elided]".into()),
+        ],
+    )
+    .await;
+    assert!(shed.contains(&spill_path("new")), "{shed}");
+    assert!(shed.contains(&spill_path("old")), "{shed}");
+
+    // With every spill's marker in the request, there is no block.
+    let both = format!(
+        "{}\n{}",
+        spill::offload_marker(1, &spill_path("old")),
+        spill::offload_marker(1, &spill_path("new"))
+    );
+    let none = before_request_of(
+        &cap,
+        workspace.path(),
+        "run-1",
+        vec![Message::user("q"), result(both)],
+    )
+    .await;
+    assert!(!none.contains("# Spilled outputs"), "{none}");
 }
 
 #[tokio::test]

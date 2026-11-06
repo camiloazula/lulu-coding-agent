@@ -224,7 +224,8 @@ impl Capability for MemoryCapability {
         let entries =
             capabilities_core::budget::WindowPlan::compute(&ctx.limits, &ctx.engine_profile)
                 .recall_entries;
-        if let Some(block) = recall_block(&workspace_dirs, &layout, entries).await {
+        let shown = crate::recall::Shown::of(&ctx.run_id, edit.messages);
+        if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
             edit.append_tail_context(&block);
         }
     }
