@@ -211,3 +211,70 @@ async fn the_thinking_watch_and_the_text_watch_read_apart() {
         "the text was not cut"
     );
 }
+
+/// Pasted output in a thought (a build's warning, once per call site) is a
+/// log, not a loop: its lines differ in a path or a number, so no block of
+/// them comes round, and the reasoning around it is read on to the answer.
+#[tokio::test]
+async fn a_thought_that_pastes_a_build_s_warnings_is_read_as_it_comes() {
+    let mut turn = vec![StreamEvent::ThinkingDelta("The build said:\n".to_string())];
+    turn.extend((1..=3).map(|n| {
+        StreamEvent::ThinkingDelta(format!(
+            "warning: unused variable `tail` in sdk/agent/src/runtime/stream.rs:{}, at the call site\n",
+            n * 40
+        ))
+    }));
+    turn.push(StreamEvent::ThinkingDelta(
+        "So the variable is unused in three places; I will remove it and run the build again.\n"
+            .to_string(),
+    ));
+    turn.extend(text_turn("alpha-marker"));
+    let run = run_on(off_switch_profile(), vec![turn]).await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 1, "no second request");
+    assert!(repeats(&run).is_empty(), "{:?}", repeats(&run));
+    assert_eq!(streamed_thinking(&run), 5, "read to the end");
+}
+
+/// The rule is the text watch's, so one line of sixty characters said three
+/// times running is a loop in a thought as it is in an answer: the thought
+/// is stopped and the step asked again without reasoning, where the same
+/// line in an answer is cut back to its first copy. Pinned so that a change
+/// to the rule for one stream is a decision about both.
+#[tokio::test]
+async fn one_long_line_said_three_times_is_a_loop_in_a_thought_as_in_an_answer() {
+    let line =
+        "warning: unused variable `tail` in sdk/agent/src/runtime/stream.rs, at the call site\n";
+    let mut thought: Vec<StreamEvent> = (0..3)
+        .map(|_| StreamEvent::ThinkingDelta(line.to_string()))
+        .collect();
+    thought.extend(text_turn("never read"));
+    let run = run_on(
+        off_switch_profile(),
+        vec![thought, text_turn("alpha-marker")],
+    )
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2);
+    assert_eq!(repeats(&run).len(), 1);
+
+    let mut answer = vec![StreamEvent::TextDelta(
+        "Here is the answer.\n\n".to_string(),
+    )];
+    answer.extend((0..3).map(|_| StreamEvent::TextDelta(line.to_string())));
+    answer.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::EndTurn),
+    });
+    let run = run_on(off_switch_profile(), vec![answer]).await;
+    let RunEnd::Output(text) = &run.result.end else {
+        panic!("the reply is the answer: {:?}", run.result.end);
+    };
+    assert_eq!(text.matches("warning:").count(), 1, "{text}");
+    assert!(
+        run.events
+            .iter()
+            .any(|event| matches!(event, RunEvent::RepeatCut { .. })),
+        "the same line is cut from an answer"
+    );
+}

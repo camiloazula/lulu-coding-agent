@@ -15,14 +15,23 @@ An unfinished reply gets one retry:
 - An announced action with no call: a nudge, and a call is required.
 - A reply cut off: "continue".
 - A stream that broke mid-call: the call is re-sent.
-- A thought past its limit, or one that says a block a third time: the stream
-  is dropped and the step asked again without reasoning
-  ([engines.md](engines.md), "The client-side thinking cut-off").
-- A reply that says a block a third time: the stream is dropped and the reply
-  ends where the loop began ([engines.md](engines.md), "Stopping a repeating
-  reply").
 
 Then the turn ends `RunEnd::Incomplete`.
+
+## Stopped streams
+
+Two stops are not retries of an unfinished reply and never end the turn
+incomplete on their own:
+
+- A thought past its limit, or one that says a block a third time, back to
+  back: the stream is dropped, nothing of it is kept, and the step is asked
+  again without reasoning, which has no limit and no watch, so the stop
+  cannot recur within the step; a later step that thinks again may be stopped
+  again, each stop spending one iteration ([engines.md](engines.md), "The
+  client-side thinking cut-off").
+- A reply that says a block a third time: the stream is dropped and the reply
+  is kept up to where the loop began, as a finished answer
+  ([engines.md](engines.md), "Stopping a repeating reply").
 
 Any next message resumes an unfinished turn (incomplete, errored, cancelled):
 the model sees a journal note and the question instead of it, and must call a

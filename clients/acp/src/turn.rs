@@ -705,8 +705,9 @@ impl AcpState {
                             .await?;
                     }
                 }
-                // The model thought past its limit: the TUI's notice, after
-                // the text held back so far. Text of the reply the run keeps
+                // The model thought past its limit, or its thinking began to
+                // repeat itself: the TUI's notice, after the text held back so
+                // far. Text of the reply the run keeps
                 // (continued after the length limit) is still held, and a gate
                 // may yet reject the whole reply: the notice waits behind it,
                 // and the retry's text follows it (maybe mid-word): set apart
@@ -1044,8 +1045,6 @@ impl AcpState {
 /// the editor starts the agent, so it is where to restart it.
 const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
-/// What ACP keeps beside the transcript for one turn: what the editor has
-/// been told that the transcript does not know.
 /// The notice words of a stream the run stopped while the model was
 /// thinking (past its limit, or repeating itself), the TUI's; `None` for any
 /// other event.
@@ -1059,6 +1058,8 @@ fn thinking_stop_notice(event: &AgentEvent) -> Option<String> {
     }
 }
 
+/// What ACP keeps beside the transcript for one turn: what the editor has
+/// been told that the transcript does not know.
 struct Wire {
     turn: Transcript,
     /// Reasoning blocks sent as they streamed, which are dropped when they

@@ -894,8 +894,11 @@ three sentences again and again for the whole default allowance, 8,192 tokens
 at about 50 tokens a second, nearly three minutes, before the engine's cap
 closed the think block; the limit was the loop's only end. Now a block of the
 thinking coming round a third time, back to back (the rule of the text's
-watch, unchanged; its fence and tool-call exemptions hold, and a thought
-quoting itself once is read on), drops the stream there, and the recovery is
+watch, unchanged: its fence and tool-call exemptions hold, a thought quoting
+itself once is read on, pasted lines that differ in a path or a number are
+not a block coming round, and one line of sixty characters said three times
+running is a loop in a thought as it is in an answer; a change to the rule is
+a decision about both streams), drops the stream there, and the recovery is
 the thinking cut-off's: the half-reply is thrown away, the next request of the
 step carries `Reasoning::Off` and the same tool choice, text streamed first is
 marked a draft, and the re-ask, with no limit, has no watch, so the stop

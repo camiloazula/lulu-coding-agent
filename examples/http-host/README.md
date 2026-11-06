@@ -65,8 +65,8 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
   is trying again. It also comes with `capability` = `lulu` when the stream
-  broke during a tool call or was stopped while thinking (`thinking_cut`
-  follows) and the request is being sent again; then `draft_bytes` says the
+  broke during a tool call or was stopped while thinking (`thinking_cut` or
+  `thinking_repeat` follows) and the request is being sent again; then `draft_bytes` says the
   draft is only the last that many UTF-8 bytes of the text sent (the one stream's),
   and what came before it is an earlier part of the reply, which is kept (a later
   `finish_rejected` without `draft_bytes` takes it back with the rest). `context`
