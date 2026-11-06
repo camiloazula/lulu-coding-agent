@@ -1,5 +1,27 @@
 # Roadmap: context rot
 
+**Finished 2026-11-06.** Milestone 19 and epic #680 are closed. Every ticket
+below merged after `just verify` on its exact merge into main:
+
+| Ticket | Issue | PR |
+|---|---|---|
+| 1. Display-only result fields | #672 | #671 |
+| 2. `read` numbers lines as `N:` | #673 | #681 |
+| 3. Bulk results as text lines, in compact JSON | #674 | #685 |
+| 4. Thinking is not replayed | #675 | #690 |
+| 5. Poison-aware shedding and a retry guard | #676 | #683 |
+| 6. The tail says nothing the request already says | #677 | #687 |
+| 7. Static trims | #678 | #684 |
+| 8. The request size is a test | #679 | #682 |
+| 9. An attention budget under the window | #688 | measured, nothing to change |
+| 10. Line numbers only where they are used | #689 | measured, every line stays numbered |
+
+Tickets 9 and 10 were the "Left for later" items below; their benches are in
+`docs/design/engines.md` ("A window under the model's limit", "Every line
+numbered"). What the milestone left behind is in `docs/backlog.md`, "Left by
+the context-rot roadmap".
+
+
 A model does not answer better with more context; past a point it answers
 worse, and a small local model reaches that point early. This roadmap takes
 out of every request what the model has no use for, and what misleads it:
@@ -131,11 +153,7 @@ ticket 8.
 
 ## Left for later
 
-- **An attention budget under the window.** A local model degrades well
-  before a 128k window is full; lulu sheds at 80% of the window and compacts
-  at 90%. Whether a lower, per-engine ceiling helps is a measurement, not a
-  constant (`WindowPlan`, issue #209): `just promptbench` at a window of 32k
-  against the same model at 128k, on a task that reads widely.
-- **Line numbers only where they are used.** After ticket 2, whether a model
-  needs every line numbered, or a number every ten lines plus the range in
-  the header, is a bench (`edit` success rate), not a guess.
+Both items here became tickets 9 and 10 and were measured (see the table at
+the top). Neither asked for a change: on Nemotron 3.5 Lightning a 32k window
+passed the `wide` task as often as a 128k one, and numbering only every
+tenth line cost exact `file:line` citations (2 of 4 `cite` runs wrong).
