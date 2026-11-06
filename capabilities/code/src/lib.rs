@@ -134,7 +134,7 @@ impl CodeCapability {
     #[tool(
         name = "repo_map",
         canonical,
-        description = "Structural overview of the workspace: public symbols (functions, classes, methods, types) grouped by file. Use this to find where symbols are defined and explore codebase architecture. Optionally narrow to a path or specific languages.",
+        description = "Structural overview of the workspace: public symbols (functions, classes, methods, types) grouped by file. Use this to find where symbols are defined and explore codebase architecture. Optionally narrow to a path or specific languages. On a large workspace a map of the root comes back as one row per directory with counts; call again with `path` set to one directory to list its symbols.",
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]

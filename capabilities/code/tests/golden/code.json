@@ -346,13 +346,20 @@
         "RepoMapData": {
           "description": "Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map\nand its free-prose `note`; the zero-symbol caveat is now the structured\n`RepoMapZeroReason`.",
           "properties": {
+            "directories": {
+              "description": "Present when the file-by-file map would overflow the result budget and reach\nthe model cut to a head it cannot page: one row per directory (two levels\nunder the scanned root, one when that is still too many) with its file and\nsymbol counts, and `files` is left empty; `file_count` and `symbol_count`\nstay the totals. Call `repo_map` again with `path` set to one of these\ndirectories to list its symbols.",
+              "items": {
+                "$ref": "#/$defs/RepoMapDirectory"
+              },
+              "type": "array"
+            },
             "file_count": {
               "description": "Number of files that were scanned.",
               "minimum": 0,
               "type": "integer"
             },
             "files": {
-              "description": "The symbols, grouped by file.",
+              "description": "The symbols, grouped by file. Empty when `directories` is present.",
               "items": {
                 "$ref": "#/$defs/RepoMapFile"
               },
@@ -384,6 +391,31 @@
             "file_count",
             "symbol_count",
             "files"
+          ],
+          "type": "object"
+        },
+        "RepoMapDirectory": {
+          "description": "One directory's share of a map too large to list file by file: where its\nsymbols are and how many, so the next call can narrow to it.",
+          "properties": {
+            "directory": {
+              "description": "The directory, relative to the scanned root (`.` for files at the root itself).",
+              "type": "string"
+            },
+            "file_count": {
+              "description": "Number of files with symbols under it.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "symbol_count": {
+              "description": "Number of symbols under it.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "directory",
+            "file_count",
+            "symbol_count"
           ],
           "type": "object"
         },
