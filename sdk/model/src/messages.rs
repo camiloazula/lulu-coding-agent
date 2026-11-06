@@ -31,8 +31,7 @@ pub enum Part {
         ///
         /// Provider replay differs: Anthropic can replay only signed thinking
         /// blocks and drops unsigned ones before sending; `OpenAI` has no native
-        /// thinking part, so replayed thinking is ordinary prompt-side text and
-        /// is billed like any other text.
+        /// thinking part, and its encoder sends none of a turn's thinking.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         signature: String,
     },

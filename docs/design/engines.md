@@ -1302,6 +1302,57 @@ sits at its floor on this model: it would show a prompt that makes `edit`
 worse, hardly one that makes it better. The example is not adopted.
 
 
+### Thinking is not replayed (#675, 2026-11-06)
+
+On the `OpenAI` transport every earlier step's `Part::Thinking` used to be
+re-sent as `<thinking>…</thinking>` text while reasoning was on (plain text
+while it was off), so a long turn of a reasoning model carried every stale
+chain of thought, in a tag the model never writes. Measured with the prompt
+bench (`just promptbench`, all four tasks, `context_window` 24,576, 4 runs a
+task, so 16 runs an arm) on oMLX 0.7.3, with reasoning on as lulu sets it for
+these models (`capped`), and three arms behind a switch the bench set:
+
+- **all**: every step's thinking replayed (the behaviour before);
+- **last**: only the newest assistant message keeps its thinking (the ticket's
+  proposal);
+- **none**: no step's thinking is sent, the newest's included.
+
+| model | replay | passed | requests a run | last request prompt tokens | cached share | failed edits a run | wall s a run |
+|---|---|---|---|---|---|---|---|
+| Nemotron 3.5 Lightning | all | 16/16 | 10.6 | 7,974 | 68% | 2.4 | 59 |
+| Nemotron 3.5 Lightning | last | 16/16 | 10.2 | 7,580 | 62% | 2.5 | 72 |
+| Nemotron 3.5 Lightning | none | 16/16 | 10.1 | 7,353 | 66% | 2.2 | 44 |
+| Qwen3.8 Distill | all | 13/16 | 8.8 | 6,971 | 66% | 2.4 | 35 |
+| Qwen3.8 Distill | last | 14/16 | 9.6 | 6,588 | 63% | 2.5 | 32 |
+| Qwen3.8 Distill | none | 14/16 | 8.1 | 5,903 | 66% | 2.6 | 23 |
+
+"Last request prompt tokens" is the mean, over an arm's runs, of the input
+tokens the server reported for a run's final request: what the turn had
+grown to. Leaving the thinking out passed as often as replaying it on both
+models (Nemotron passed every run in all three arms; Qwen's misses are three
+"re-issued the same refused tool call" stops under **all**, one under
+**last**, and one `edit` that changed a file it should not have under
+**last** and two under **none**). It cut the final request by 8% on Nemotron
+and 15% on Qwen. **last** costs the server's prompt cache: the message that
+loses its thinking on the next step is the one the cache had just stored, so
+its prefix breaks every step (68% to 62% on Nemotron, 66% to 63% on Qwen).
+**none** sends every assistant message the same way from its first request
+on and keeps the share where **all** had it. So **none** is the only
+behaviour, with no setting: `request::encode_messages` sends no
+`Part::Thinking`. The Anthropic transport keeps its signed blocks, as its API
+requires; the durable history already kept no thinking.
+
+Wall time is the weakest column. The server was shared: an editor session
+used Ornith 1.5 on it, and another worktree's gate was building, during
+Nemotron's **all** and **last** rounds (two runs that the server's memory
+guard aborted were run again, one Nemotron **all** and one Qwen **none**;
+they are not counted as failures). Nemotron's **none** rounds ran afterwards,
+on a quieter machine, so its 44 s is not comparable to the other two arms.
+Nemotron's **all** and **last** ran interleaved, run by run, and Qwen's three
+arms did too, in an order that rotated each round, so within those the arms
+met the same conditions.
+
+
 ## Fixtures
 
 `sdk/providers/tests/fixtures/engines/<engine>/` holds each engine's answers
