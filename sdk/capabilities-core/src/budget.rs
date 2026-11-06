@@ -117,9 +117,45 @@ pub const SHED_STUB: &str =
 /// vary by spill path.
 const SHED_STUB_PREFIX: &str = "[earlier tool output elided";
 
-/// True when `content` is already a shed stub (either variant).
+/// Every superseded-read stub starts with this ([`superseded_stub`]).
+const SUPERSEDED_PREFIX: &str = "[superseded: ";
+
+/// The stub for a `read` of `path` that a later step (`step`) changed: the
+/// lines it holds are no longer the file's, and a weak model copies an
+/// edit's `old_str` from them. It says what to do instead.
+#[must_use]
+pub fn superseded_stub(path: &str, step: u32) -> String {
+    format!(
+        "{SUPERSEDED_PREFIX}{path} changed after this read (step {step}); read it again \
+         before quoting or editing it]"
+    )
+}
+
+/// True when `content` is a superseded-read stub ([`superseded_stub`]).
+#[must_use]
+pub fn is_superseded_stub(content: &str) -> bool {
+    content.starts_with(SUPERSEDED_PREFIX)
+}
+
+/// True when `content` is a stub: shed (either variant) or superseded.
+#[must_use]
+pub fn is_stub(content: &str) -> bool {
+    content.starts_with(SHED_STUB_PREFIX) || is_superseded_stub(content)
+}
+
+/// The most a cut failure can take (`{"code":…,"summary":…}`, the summary
+/// trimmed to 200 bytes and escaped), so a large body is never parsed to
+/// learn it is not one.
+const CUT_ERROR_MAX_BYTES: usize = 512;
+
+/// True when `content` is already as small as shedding would make it: a shed
+/// stub (either variant), a superseded read, or a failure cut to its code
+/// and summary ([`crate::error_essentials`]), which is smaller than a stub
+/// and still says why the call failed.
 fn is_shed_stub(content: &str) -> bool {
-    content.starts_with(SHED_STUB_PREFIX)
+    is_stub(content)
+        || (content.len() <= CUT_ERROR_MAX_BYTES
+            && crate::error_essentials(content).is_some_and(|cut| cut == content))
 }
 
 /// The stub for `content`: when the body carries an offload marker, keep the
@@ -491,9 +527,12 @@ impl ToolResultShedTarget<'_> {
 /// Replace the body of every tool result EXCEPT the most recent `keep_recent`
 /// with [`SHED_STUB`]. Parts are mutated in place, never removed, so each
 /// `tool_use` keeps its paired `tool_result` and the provider sees a valid
-/// transcript. Returns `true` if anything was newly shed — `false` once the
-/// older results are all already stubs (the caller uses this to know whether
-/// retrying could help or the overflow is irreducible).
+/// transcript. A body already as small as shedding makes it (a stub, a
+/// superseded read, a failure cut to its code and summary) is left as it is:
+/// a stub over it would say less, and a cut failure is smaller than one.
+/// Returns `true` if anything was newly shed — `false` once the older results
+/// are all already stubs (the caller uses this to know whether retrying could
+/// help or the overflow is irreducible).
 pub fn shed_stale_tool_results(mut target: ToolResultShedTarget<'_>, keep_recent: usize) -> bool {
     let history = target.messages();
     let positions: Vec<(usize, usize)> = history
@@ -824,6 +863,36 @@ mod tests {
         assert_eq!(plan.max_tokens_for(24_576, false), 8_192);
         assert_eq!(plan.max_tokens_for(30_000, false), 2_768);
         assert_eq!(plan.max_tokens_for(plan.hard_input, false), 1_024);
+    }
+
+    /// What is already as small as shedding makes it (a superseded read, a
+    /// cut failure, a stub) is never stubbed over; a whole body is.
+    #[test]
+    fn a_superseded_read_or_a_cut_failure_is_not_stubbed_over() {
+        let superseded = superseded_stub("a.rs", 2);
+        let cut = r#"{"code":"error","summary":"pattern not found"}"#;
+        let mut h = vec![
+            tool_result("a", &"x".repeat(5000)),
+            tool_result("b", &superseded),
+            tool_result("c", cut),
+            tool_result("d", "recent"),
+        ];
+        assert!(shed_stale_tool_results(
+            ToolResultShedTarget::TurnTail(&mut h),
+            1
+        ));
+        let bodies: Vec<String> = h
+            .iter()
+            .map(|m| match &m.parts[0] {
+                Part::ToolResult { content, .. } => content.to_string(),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(bodies, [SHED_STUB, superseded.as_str(), cut, "recent"]);
+        assert!(!shed_stale_tool_results(
+            ToolResultShedTarget::TurnTail(&mut h),
+            1
+        ));
     }
 
     #[test]

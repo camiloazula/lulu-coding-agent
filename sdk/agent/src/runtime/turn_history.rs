@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use model::{Message, Part, Role};
 
+use super::poison::{self, Resolve};
 use super::request::{request_messages, shed_for_send};
 
 /// Run-loop history with an immutable caller-supplied prefix and a mutable
@@ -125,6 +126,21 @@ impl TurnHistory {
     /// own messages stay as they are.
     pub(super) fn replace_carried(&mut self, prefix: Vec<Message>) {
         self.prefix = Arc::from(prefix);
+    }
+
+    /// After a batch of results is appended: every earlier `read` of a path
+    /// the turn has since changed is superseded, and every failure older
+    /// than the newest results is cut to its code and summary
+    /// (`poison`). The carried conversation is left as it was saved.
+    pub(super) fn settle_results(&mut self, resolve: Resolve<'_>) {
+        poison::supersede_reads(&mut self.tail, resolve);
+        poison::cut_failures(&mut self.tail, true);
+    }
+
+    /// The first thing shedding takes from the turn's messages
+    /// ([`poison::shed_poisoned`]); `false` when there was nothing to take.
+    pub(super) fn shed_tail_poisoned(&mut self, resolve: Resolve<'_>) -> bool {
+        poison::shed_poisoned(&mut self.tail, resolve)
     }
 
     pub(super) fn shed_tail_tool_results(&mut self, keep_recent: usize) -> bool {

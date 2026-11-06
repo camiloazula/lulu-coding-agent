@@ -111,6 +111,9 @@ where
         // preserved) once the request estimate crosses the budget, so the
         // turn can't blow the window mid-run. `keep` shrinks each pass so
         // an already-oversized history is driven down rather than looping.
+        // What misleads goes first (failures, superseded reads: `poison`),
+        // then the oldest bodies.
+        let resolve = |name: &str| ToolIdentity::parse(self.resolve_tool_name(name));
         {
             let mut keep = PROACTIVE_KEEP_RECENT;
             while {
@@ -120,8 +123,13 @@ where
                     &messages,
                     tool_defs_tokens,
                 )) > window_plan.proactive
-            } && history.shed_tail_tool_results(keep)
-            {
+            } {
+                if history.shed_tail_poisoned(&resolve) {
+                    continue;
+                }
+                if !history.shed_tail_tool_results(keep) {
+                    break;
+                }
                 keep = keep.saturating_sub(1);
             }
 
@@ -310,16 +318,23 @@ where
             .await;
         }
         let needed = {
+            // The working copy holds the carried conversation too, whose
+            // failures and superseded reads go first here as well.
             let mut keep = PROACTIVE_KEEP_RECENT;
             while counted(post_hook_request_tokens(&req_messages, &req_tools))
                 > window_plan.soft_input
-                && capabilities_core::budget::shed_stale_tool_results(
+            {
+                if super::poison::shed_poisoned(&mut req_messages, &resolve) {
+                    continue;
+                }
+                if !capabilities_core::budget::shed_stale_tool_results(
                     capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(
                         &mut req_messages,
                     ),
                     keep,
-                )
-            {
+                ) {
+                    break;
+                }
                 keep = keep.saturating_sub(1);
             }
             let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));

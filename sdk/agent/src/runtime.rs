@@ -35,6 +35,7 @@ mod in_turn_compaction;
 mod incomplete;
 mod iteration;
 mod lifecycle;
+mod poison;
 mod progress_scrub;
 mod repetition;
 mod request;
@@ -259,6 +260,12 @@ pub const DEFAULT_MAX_ITERATIONS: u32 = 100;
 /// needless re-run is wasted minutes on a slow local model — refuse it on the
 /// second attempt rather than letting it repeat.
 pub const REPEATED_TOOL_CALL_LIMIT: u32 = 2;
+
+/// How many `edit` or `write` calls of one path may fail in a row, with no
+/// `read` of it between, before the next is refused until the model reads
+/// the file again (`poison::EditStreaks`). Two: a third try from the same
+/// stale lines fails the same way, and a read gives the lines back.
+pub const FAILED_EDIT_LIMIT: u32 = 2;
 
 /// How many consecutive iterations may consist solely of tool calls the
 /// repeat guard refused before the run stops with

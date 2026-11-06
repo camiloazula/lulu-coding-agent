@@ -81,13 +81,14 @@ async fn an_aliased_read_grounds_a_plain_edit() {
             call_turn("e1", "edit", &edit_args("notes.md")),
             text_turn("changed"),
         ]);
+        let requests = model.requests.clone();
 
-        let result = runner(model, &dir)
+        runner(model, &dir)
             .run(ctx, "change alpha to beta in notes.md", &[])
             .await
             .expect("the run ends");
 
-        let results = tool_results(&result.new_messages);
+        let results = results_as_sent(&requests.lock().unwrap());
         assert!(results[0].contains("alpha-marker"), "{alias}: {results:?}");
         assert_eq!(contents(&dir, "notes.md"), "beta-marker\n", "{alias}");
     }
