@@ -110,6 +110,16 @@ pub(crate) struct TextSearchData {
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell_command_hint: Option<String>,
+    #[field(
+        description = "Present only when `count == 0`, `regex` is false and `pattern` carries regex\n\
+                       syntax (`|` alternation, `.*`, `\\b`, a leading `^` or a trailing `$`): those\n\
+                       characters were looked for literally, so the zero says nothing about the\n\
+                       terms between them. Resend with `regex` true, writing alternation as a bare\n\
+                       `a|b` (the regex syntax is Rust's, where grep's `\\|` is a literal pipe), or\n\
+                       search one plain term at a time."
+    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub literal_pattern_hint: Option<String>,
 }
 
 /// A redirect hint when `pattern`'s first token is a shell command, else `None`.
@@ -124,6 +134,32 @@ fn shell_command_hint(pattern: &str) -> Option<String> {
         "this pattern looks like a shell command, but text_search searches file CONTENTS, not \
          the shell. To list a directory's files, call the `read` tool with a directory path; \
          to find text, pass only the search term."
+            .to_string()
+    })
+}
+
+/// A hint when a literal search found nothing and `pattern` carries syntax that
+/// only means something as a regular expression: `grep`'s `\|` alternation, `|`,
+/// a `.*`/`.+` wildcard, a `\b`/`\w`/`\d`/`\s` class, a leading `^` or a trailing
+/// `$`. Matched literally those characters can only hit text that contains
+/// them, so the zero is a syntax mix-up (a model typing `grep` into a tool whose
+/// pattern is literal by default), not absence. Only a zero earns the hint: a
+/// literal that did match (`||`, `|x|`) was what the caller meant.
+fn literal_pattern_hint(pattern: &str) -> Option<String> {
+    // `|` covers grep's `\|` too.
+    let has_regex_syntax = pattern.contains('|')
+        || pattern.contains(".*")
+        || pattern.contains(".+")
+        || ["\\b", "\\w", "\\d", "\\s"]
+            .iter()
+            .any(|class| pattern.contains(class))
+        || pattern.starts_with('^')
+        || pattern.ends_with('$');
+    has_regex_syntax.then(|| {
+        "the pattern was matched as literal text, so `|`, `.*`, `\\b`, `^` and `$` in it were \
+         looked for as those exact characters. For alternation, wildcards or anchors set `regex` \
+         true and write alternation as a bare `a|b` (Rust regex syntax: grep's `\\|` is a literal \
+         pipe there too); or search one plain term at a time."
             .to_string()
     })
 }
@@ -178,7 +214,17 @@ pub(crate) fn run_text_search_in(
         // A path arg means we searched a sub-path, not the workspace root —
         // one of the kinds of narrowing the zero-hit scope warns about.
         Ok(outcome) => {
-            format_text_search_hits(&outcome, &root, &opts, args.path_arg.is_some(), hint)
+            let mut out =
+                format_text_search_hits(&outcome, &root, &opts, args.path_arg.is_some(), hint);
+            // A literal search that found nothing while the pattern reads as a
+            // regex: say so, beside the scope, so the next call fixes the syntax
+            // instead of concluding the text is absent.
+            if let Some(data) = out.data.as_mut() {
+                if data.count == 0 && !opts.regex {
+                    data.literal_pattern_hint = literal_pattern_hint(args.pattern);
+                }
+            }
+            out
         }
         Err(e) => ToolResponse::error("text_search failed", format!("text_search failed: {e}")),
     }
@@ -236,6 +282,7 @@ fn format_text_search_hits(
         files_scanned: outcome.files_scanned,
         zero_result_scope,
         shell_command_hint,
+        literal_pattern_hint: None,
     };
     if truncated {
         ToolResponse::truncated(summary, data)
@@ -401,6 +448,60 @@ mod tests {
         // A real content-search term is not flagged.
         assert!(shell_command_hint("fn run_text_search").is_none());
         assert!(shell_command_hint("TextSearchData").is_none());
+    }
+
+    /// A `grep`-shaped pattern (`a\|b`, `a|b`, `.*`, anchors) that a literal
+    /// search cannot match is flagged; a plain term, and a term with a legit
+    /// literal `(`, are not.
+    #[test]
+    fn grep_syntax_in_a_literal_pattern_gets_a_hint() {
+        assert!(literal_pattern_hint("shell guard\\|Shell\\|classify").is_some());
+        assert!(literal_pattern_hint("classify|shell").is_some());
+        assert!(literal_pattern_hint("fn .*_hint").is_some());
+        assert!(literal_pattern_hint("^use crate").is_some());
+        assert!(literal_pattern_hint("Verdict$").is_some());
+        assert!(literal_pattern_hint("\\bclassify\\b").is_some());
+        assert!(literal_pattern_hint("fn run_text_search").is_none());
+        assert!(literal_pattern_hint("run_text_search_in(").is_none());
+        assert!(literal_pattern_hint("a.b").is_none());
+    }
+
+    /// The hint rides on a zero-hit literal search only: a regex search with
+    /// the same pattern, or a literal search that did match, carries none.
+    #[test]
+    fn literal_pattern_hint_only_on_a_zero_hit_literal_search() {
+        let ws = workspace_dirs();
+        let scope = Some("capabilities/io/src/tools");
+        // `\|` searched literally: nothing in this tree contains it.
+        let zero = run_text_search_in(&ws, ts_args("zero_hit_scope\\|context_lines", false, scope));
+        let data = zero.data.expect("payload");
+        assert_eq!(data.count, 0);
+        assert!(
+            data.literal_pattern_hint.is_some(),
+            "zero-hit literal with `\\|` must hint"
+        );
+        assert!(
+            data.zero_result_scope.is_some(),
+            "the scope still travels beside the hint"
+        );
+        // As a regex with a bare `|` it finds both names and carries no hint.
+        let found = run_text_search_in(&ws, ts_args("zero_hit_scope|context_lines", true, scope));
+        let data = found.data.expect("payload");
+        assert!(data.count > 0, "regex alternation must match");
+        assert!(data.literal_pattern_hint.is_none());
+        // A literal `|` that does match (Rust's `||`) is what the caller meant.
+        let legit = run_text_search_in(&ws, ts_args("||", false, scope));
+        let data = legit.data.expect("payload");
+        assert!(data.count > 0);
+        assert!(data.literal_pattern_hint.is_none());
+        // A plain term that misses gets the scope but no syntax hint. The
+        // needle is assembled at run time so this test file never contains it.
+        let needle = format!("no_such_{}", "symbol_qzx");
+        let plain = run_text_search_in(&ws, ts_args(&needle, false, scope));
+        let data = plain.data.expect("payload");
+        assert_eq!(data.count, 0);
+        assert!(data.literal_pattern_hint.is_none());
+        assert!(data.zero_result_scope.is_some());
     }
 
     #[test]

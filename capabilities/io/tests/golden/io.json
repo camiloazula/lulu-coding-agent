@@ -398,6 +398,10 @@
               },
               "type": "array"
             },
+            "literal_pattern_hint": {
+              "description": "Present only when `count == 0`, `regex` is false and `pattern` carries regex\nsyntax (`|` alternation, `.*`, `\\b`, a leading `^` or a trailing `$`): those\ncharacters were looked for literally, so the zero says nothing about the\nterms between them. Resend with `regex` true, writing alternation as a bare\n`a|b` (the regex syntax is Rust's, where grep's `\\|` is a literal pipe), or\nsearch one plain term at a time.",
+              "type": "string"
+            },
             "shell_command_hint": {
               "description": "Set when `pattern` looks like a shell command (e.g. `ls -R`, `find .`) —\na weak model reaching for the shell and mis-using content-search. The\nhint redirects it to the right tool. The search still runs regardless.",
               "type": "string"
