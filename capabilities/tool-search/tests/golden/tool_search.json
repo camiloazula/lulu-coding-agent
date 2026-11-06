@@ -4,7 +4,7 @@
       "properties": {
         "query": {
           "default": "",
-          "description": "What you want to do, in a few words (e.g. \"fetch a web page\", \"search\nthe web\", \"describe an image\"). A tool loads when its name or description\ncontains a word of 3+ letters from the query.",
+          "description": "What you need to do, in a few words (e.g. \"fetch a web page\").",
           "type": "string"
         }
       },

@@ -28,6 +28,15 @@ pub struct ToolDef {
     /// serialized to the model. Set via [`ToolDef::unlisted`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub unlisted: bool,
+    /// What the `tool-search` discovery note says of this (deferred) tool and
+    /// the other hidden tools of its capability that share the line: one line
+    /// names them all (`browser_navigate, browser_click: control Chrome`)
+    /// instead of one line each. `None` gives the tool a line of its own, with
+    /// its description's first sentence. Advertisement metadata like
+    /// [`ToolDef::deferred`], never serialized to the model; a capability
+    /// sets it on its tools in `Capability::tools`.
+    #[serde(skip)]
+    pub group: Option<&'static str>,
     /// How a person sees a call of this tool (a verb and its target), set
     /// with [`ToolDef::with_display`]; `None` for a tool that declared none
     /// ([`ToolDef::label`] then makes its name readable). Display only: it is
@@ -150,6 +159,7 @@ impl ToolDef {
             parameters,
             deferred: false,
             unlisted: false,
+            group: None,
             display: None,
             guarded: Vec::new(),
             display_only: Vec::new(),

@@ -45,12 +45,12 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The system message's bytes, with the workspace path as [`WORKSPACE`].
-const SYSTEM_BYTES: usize = 4_729;
+const SYSTEM_BYTES: usize = 4_127;
 /// The tool-search note's bytes, inside the system message: the hidden tools
 /// by name.
-const NOTE_BYTES: usize = 1_350;
+const NOTE_BYTES: usize = 748;
 /// The `tools` array's bytes, as compact JSON: the advertised schemas.
-const TOOLS_BYTES: usize = 5_563;
+const TOOLS_BYTES: usize = 4_580;
 /// How far a part may move from its constant, either way, before this fails.
 const MARGIN_PERCENT: usize = 1;
 
@@ -59,7 +59,7 @@ const WORKSPACE: &str = "/workspace";
 /// Where the workspace block starts in the system message.
 const WORKSPACE_HEADING: &str = "# Workspace context";
 /// Where the tool-search note starts (`capabilities/tool-search`).
-const NOTE_START: &str = "Additional tools are available";
+const NOTE_START: &str = "More tools, not loaded yet";
 /// Longest the one-shot run may take before it counts as hung.
 const DEADLINE: Duration = Duration::from_mins(1);
 
@@ -232,7 +232,11 @@ fn the_parts_add_up_to_the_system_message() {
         "{:?}",
         floor.workspace
     );
-    assert!(floor.note.starts_with("\n\nAdditional"), "{:?}", floor.note);
+    assert!(
+        floor.note.starts_with(&format!("\n\n{NOTE_START}")),
+        "{:?}",
+        floor.note
+    );
     assert_eq!(floor.note_lines(), 1);
 }
 

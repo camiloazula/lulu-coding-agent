@@ -40,11 +40,13 @@ fn search_matches_by_word_and_empty_loads_all() {
             name: "web_fetch".into(),
             description: "Fetch a URL and return content".into(),
             listed: true,
+            group: None,
         },
         CatalogEntry {
             name: "describe_image".into(),
             description: "Analyze an image".into(),
             listed: true,
+            group: None,
         },
     ];
     let hits = search_catalog(&cat, "fetch a web page");
@@ -84,6 +86,7 @@ fn discovery_note_lists_hidden_or_none() {
         name: "web_fetch".into(),
         description: "Fetch a URL and return its content.".into(),
         listed: true,
+        group: None,
     }])
     .expect("hidden tools produce a note");
     assert!(note.contains("search_tools"));
@@ -374,4 +377,31 @@ async fn an_unlisted_tool_is_not_in_the_note_but_stays_loadable() {
     assert_eq!(loaded.len(), 1);
     let (names, _) = request(&cap, &ctx2, &only_unlisted).await;
     assert_eq!(names, ["read", "mcp_list_servers"]);
+}
+
+#[test]
+fn discovery_note_names_a_group_on_one_line() {
+    let entry = |name: &str, group: Option<&'static str>| CatalogEntry {
+        name: name.into(),
+        description: format!("Do {name}. More words."),
+        listed: true,
+        group,
+    };
+    let note = discovery_note(&[
+        entry("browser_navigate", Some("control Chrome")),
+        entry("web_fetch", None),
+        entry("browser_click", Some("control Chrome")),
+        entry("ast_search", Some("search code")),
+    ])
+    .expect("hidden tools produce a note");
+    let lines: Vec<&str> = note.lines().filter(|l| l.starts_with("- ")).collect();
+    assert_eq!(
+        lines,
+        [
+            "- browser_navigate, browser_click: control Chrome",
+            "- web_fetch: Do web_fetch",
+            "- ast_search: search code",
+        ],
+        "{note}"
+    );
 }

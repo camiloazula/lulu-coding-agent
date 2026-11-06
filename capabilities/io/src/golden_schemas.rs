@@ -46,21 +46,22 @@ fn golden_schemas_match_the_tools() {
     check_golden(&path, &generated()).unwrap();
 }
 
-/// The timeout's text and bounds come from the constants the clamp uses, so
-/// they cannot drift apart: the description names the same default and cap,
-/// and the schema's `default` and `maximum` are the constants themselves.
+/// The timeout's bounds come from the constants the clamp uses, so they
+/// cannot drift apart: the schema's `default`, `minimum` and `maximum` are the
+/// constants themselves. They are said there once: the description, sent on
+/// every request, does not repeat them.
 #[test]
-fn the_timeout_text_follows_the_constants() {
+fn the_timeout_bounds_are_the_constants_said_once() {
     let schema = model_schema::<BashArgs>();
     let timeout: &Value = &schema["properties"]["timeout"];
     assert_eq!(timeout["default"], json!(DEFAULT_BASH_TIMEOUT_SECS));
     assert_eq!(timeout["maximum"], json!(MAX_BASH_TIMEOUT_SECS));
     assert_eq!(timeout["minimum"], json!(MIN_BASH_TIMEOUT_SECS));
     let description = timeout["description"].as_str().unwrap();
-    assert!(
-        description.contains(&format!(
-            "Defaults to {DEFAULT_BASH_TIMEOUT_SECS}; capped at {MAX_BASH_TIMEOUT_SECS}."
-        )),
-        "{description}"
-    );
+    for bound in [DEFAULT_BASH_TIMEOUT_SECS, MAX_BASH_TIMEOUT_SECS] {
+        assert!(
+            !description.contains(&bound.to_string()),
+            "the schema states {bound}; the description repeats it: {description}"
+        );
+    }
 }

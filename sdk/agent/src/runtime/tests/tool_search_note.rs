@@ -70,7 +70,7 @@ async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchan
     let (before, after) = (system_of(&sent[0]), system_of(&sent[1]));
 
     let note = before
-        .find("Additional tools are available")
+        .find("More tools, not loaded yet")
         .expect("the note comes after the rest");
     let head = before[..note].trim_end();
     assert!(
@@ -85,7 +85,7 @@ async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchan
     // before it changes.
     assert!(advertised(&sent[1]).contains(&"web_fetch"), "now loaded");
     assert!(after.starts_with(head), "the system start moved: {after}");
-    assert!(!after.contains("Additional tools are available"), "{after}");
+    assert!(!after.contains("More tools, not loaded yet"), "{after}");
     assert!(
         before.ends_with("[after]") && after.ends_with("[after]"),
         "{after}"

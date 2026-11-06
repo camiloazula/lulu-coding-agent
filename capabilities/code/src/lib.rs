@@ -72,11 +72,16 @@ impl Capability for CodeCapability {
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![
-            self.repo_map_tool(),
-            self.ast_search_tool(),
-            self.detect_languages_tool(),
-        ]
+        // `repo_map` is advertised; one line of the tool-search note names the
+        // two deferred tools.
+        let mut deferred = [self.ast_search_tool(), self.detect_languages_tool()];
+        for tool in &mut deferred {
+            tool.def.group =
+                Some("search code by its syntax tree, and list the workspace's languages");
+        }
+        let mut tools = vec![self.repo_map_tool()];
+        tools.extend(deferred);
+        tools
     }
 }
 
@@ -141,7 +146,7 @@ impl CodeCapability {
     #[tool(
         name = "repo_map",
         canonical,
-        description = "Structural overview of the workspace: public symbols (functions, classes, methods, types) grouped by file. Use this to find where symbols are defined and explore codebase architecture. Optionally narrow to a path or specific languages. On a large workspace a map of the root comes back as one row per directory with counts; call again with `path` set to one directory to list its symbols.",
+        description = "Structural overview of the workspace: public symbols (functions, classes, methods, types) grouped by file. Optionally narrow to a path or specific languages. On a large workspace a map of the root comes back as one row per directory with counts; call again with `path` set to one directory to list its symbols.",
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]

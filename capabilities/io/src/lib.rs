@@ -315,7 +315,7 @@ struct BashArgs {
     )]
     command: String,
     #[field(
-        description = "Seconds before the command is killed with SIGKILL, its output discarded. Defaults to 30; capped at 600. Set higher for builds, test suites and installs.",
+        description = "Seconds before the command is killed with SIGKILL, its output discarded. Set higher for builds, test suites and installs.",
         min = tools::bash::MIN_BASH_TIMEOUT_SECS,
         max = tools::bash::MAX_BASH_TIMEOUT_SECS,
         default = tools::bash::DEFAULT_BASH_TIMEOUT_SECS
@@ -420,8 +420,7 @@ impl LocalIo {
         name = "bash",
         canonical,
         description = "Run a command in the workspace, such as a build, test, or script (for example \
-                       `cargo test`). Returns the exit code, the output (clamped to its head and tail \
-                       when long), and the key error lines. Not for reading or searching: use `read` \
+                       `cargo test`). Not for reading or searching: use `read` \
                        for a file or directory, `text_search` to find text, and `repo_map` for an \
                        overview. They return complete results; shell output does not."
     )]
