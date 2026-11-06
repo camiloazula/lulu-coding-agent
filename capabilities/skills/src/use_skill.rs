@@ -79,7 +79,11 @@ impl SkillsCapability {
         name = "use_skill",
         canonical,
         description = "Load a skill — a reusable procedural guide. Pass the skill name from the Skills list; optionally pass `file` to fetch a support file the skill references.",
-        read_only
+        read_only,
+        // Deferred: the skills index in the prompt already lists every name
+        // this tool takes, so a call by name needs no schema; the tool-search
+        // note still names the tool every request.
+        deferred
     )]
     #[tracing::instrument(
         name = "tool.use_skill",

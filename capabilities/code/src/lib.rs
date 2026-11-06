@@ -10,12 +10,19 @@
 //!
 //! All three tools are `read_only` (no mutation → no approval prompt) and use
 //! the active I/O backend injected through `CapabilityResources`.
-//! `repo_map` and `detect_languages` are ALWAYS-ON: a
-//! weak model rarely calls `search_tools`, so deferring the everyday
-//! understand-the-repo tools would make them invisible exactly when needed. Only
-//! `ast_search` stays `deferred` — it has the heaviest schema and is a
-//! specialist a weak model misuses (and `text_search` covers the common need),
-//! so it's loaded on demand by stronger models that do reach for `search_tools`.
+//!
+//! Only `repo_map` is advertised with its schema every request: it opens most
+//! sessions, and its map now folds to one row per directory when it would not
+//! fit the result budget. `detect_languages` and `ast_search` are `deferred`.
+//! A deferred tool is not invisible: the tool-search note names it with a
+//! one-liner every request, and a call by name loads it; what it costs is the
+//! schema, until first use. `detect_languages` takes nothing a model has to
+//! guess, and the workspace context already puts the repo's languages in every
+//! request, so advertised it only earned a reflex call at the start of a turn
+//! (ten of ten calls on record were step one) and a language percentage in
+//! the answer. `ast_search` has the heaviest schema and is a specialist a weak
+//! model misuses (`text_search` covers the common need), so it is loaded on
+//! demand by stronger models that do reach for `search_tools`.
 
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -153,7 +160,8 @@ impl CodeCapability {
         name = "detect_languages",
         canonical,
         description = "Identify the programming languages and package or build ecosystems across the workspace. Use this to understand the project's tech stack and build tools.",
-        read_only
+        read_only,
+        deferred
     )]
     #[tracing::instrument(name = "tool.detect_languages", skip_all)]
     async fn detect_languages(
@@ -220,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn code_tools_are_read_only_with_only_ast_search_deferred() {
+    fn code_tools_are_read_only_with_only_repo_map_advertised() {
         let tools = CodeCapability::default().tools();
         let names: Vec<&str> = tools.iter().map(|t| t.def.name.as_str()).collect();
         assert_eq!(names, ["repo_map", "ast_search", "detect_languages"]);
@@ -229,10 +237,11 @@ mod tests {
             tools.iter().all(|t| t.read_only),
             "code tools are read_only"
         );
-        // repo_map + detect_languages are ALWAYS-ON (a weak model won't discover
-        // them via search_tools); only the heavy, specialist ast_search defers.
+        // Only repo_map carries its schema every request; detect_languages
+        // (nothing to guess, languages already in the workspace context) and
+        // the specialist ast_search are named in the note and loaded on call.
         for t in &tools {
-            let expect_deferred = t.def.name == "ast_search";
+            let expect_deferred = t.def.name != "repo_map";
             assert_eq!(
                 t.def.deferred, expect_deferred,
                 "{} deferred should be {expect_deferred}",
