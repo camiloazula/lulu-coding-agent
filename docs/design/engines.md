@@ -885,6 +885,29 @@ thoughts and notices in the order they came and a rejection takes back the text
 of every piece; the TUI looks past a live thought (or a repeat-cut notice) to
 the printed text before it; one-shot never prints held text a rejection takes.
 
+**A thought that repeats itself is stopped before its limit.** The same
+limit arms a `RepeatWatch` (below, "Stopping a repeating reply") on the
+thinking deltas: its own watch, reading none of the text, as the text's reads
+none of the thinking. On 2026-11-06 (`Ornith-1.5-35B-A3B-MLX-4bit` on oMLX,
+asked which search engine it had used) the model's thinking said the same
+three sentences again and again for the whole default allowance, 8,192 tokens
+at about 50 tokens a second, nearly three minutes, before the engine's cap
+closed the think block; the limit was the loop's only end. Now a block of the
+thinking coming round a third time, back to back (the rule of the text's
+watch, unchanged; its fence and tool-call exemptions hold, and a thought
+quoting itself once is read on), drops the stream there, and the recovery is
+the thinking cut-off's: the half-reply is thrown away, the next request of the
+step carries `Reasoning::Off` and the same tool choice, text streamed first is
+marked a draft, and the re-ask, with no limit, has no watch, so the stop
+cannot go round. It is named apart (`ThinkingRepeat`,
+`present::thinking_repeat`: *The model's thinking began to repeat itself after
+1.2k tokens, about 300 of them the loop; asked again without thinking*), a
+notice in the TUI, an agent message in ACP, a line on stderr in one-shot.
+Where no limit is armed (reasoning off, or an engine without an off switch,
+whose re-ask would be the stopped request again) the thinking is not watched
+either. The watch is off once a tool call has begun in the stream, as the
+text's is.
+
 The cut stream never reaches its `Done`. Its thinking and any text streamed
 before the cut are counted in the turn's usage as output at the prose rate when
 the engine reported less (call arguments are not). Its input is the stream's own when

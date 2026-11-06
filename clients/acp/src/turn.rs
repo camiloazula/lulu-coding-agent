@@ -711,10 +711,10 @@ impl AcpState {
                 // may yet reject the whole reply: the notice waits behind it,
                 // and the retry's text follows it (maybe mid-word): set apart
                 // by blank lines.
-                AgentEvent::ThinkingCut { thought, limit } => {
+                AgentEvent::ThinkingCut { .. } | AgentEvent::ThinkingRepeat { .. } => {
                     let holds = wire.turn.holds_text();
                     if holds {
-                        wire.set_apart.push(present::thinking_cut(*thought, *limit));
+                        wire.set_apart.extend(thinking_stop_notice(&event));
                     }
                     wire.turn.apply_at(&event, arrived);
                     if !holds {
@@ -1046,6 +1046,19 @@ const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
 /// What ACP keeps beside the transcript for one turn: what the editor has
 /// been told that the transcript does not know.
+/// The notice words of a stream the run stopped while the model was
+/// thinking (past its limit, or repeating itself), the TUI's; `None` for any
+/// other event.
+fn thinking_stop_notice(event: &AgentEvent) -> Option<String> {
+    match event {
+        AgentEvent::ThinkingCut { thought, limit } => Some(present::thinking_cut(*thought, *limit)),
+        AgentEvent::ThinkingRepeat { thought, looped } => {
+            Some(present::thinking_repeat(*thought, *looped))
+        }
+        _ => None,
+    }
+}
+
 struct Wire {
     turn: Transcript,
     /// Reasoning blocks sent as they streamed, which are dropped when they
@@ -1358,6 +1371,7 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // So is a silent cut, a thinking cut-off and a repeating reply.
         | AgentEvent::PromptCut { .. }
         | AgentEvent::ThinkingCut { .. }
+        | AgentEvent::ThinkingRepeat { .. }
         | AgentEvent::RepeatCut { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }

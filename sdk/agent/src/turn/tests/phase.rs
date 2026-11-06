@@ -109,6 +109,10 @@ fn a_request_sent_again_is_read_again() {
             thought: 2,
             limit: 1,
         },
+        AgentEvent::ThinkingRepeat {
+            thought: 2,
+            looped: 1,
+        },
         AgentEvent::Compacted {
             before: 4,
             after: 2,

@@ -1192,6 +1192,7 @@ async fn run_one_shot_to(
                 | agent::AgentEvent::Compacted { in_turn: true, .. }
                 | agent::AgentEvent::PromptCut { .. }
                 | agent::AgentEvent::ThinkingCut { .. }
+                | agent::AgentEvent::ThinkingRepeat { .. }
                 | agent::AgentEvent::RepeatCut { .. }),
             ) => {
                 turn.apply(event);
@@ -2391,6 +2392,47 @@ mod cli_tests {
         assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
     }
 
+    /// A thought stopped for repeating itself is named on stderr with the
+    /// shared words, never in the answer on stdout.
+    #[tokio::test]
+    async fn one_shot_names_a_repeating_thought_on_stderr() {
+        let (op_tx, mut op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(8);
+        for event in [
+            AgentEvent::ThinkingRepeat {
+                thought: 1_200,
+                looped: 300,
+            },
+            AgentEvent::TextDelta {
+                data: "answer".to_string(),
+            },
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "hello".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("a stopped thought is a notice, not a failure");
+        assert_eq!(String::from_utf8(out).unwrap(), "answer\n");
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "→ The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking\n"
+        );
+        assert!(matches!(op_rx.recv().await, Some(AgentOp::Chat { .. })));
+    }
+
     /// A repeating reply that was stopped is named on stderr with the shared
     /// words, never in the answer on stdout.
     #[tokio::test]
@@ -2602,6 +2644,10 @@ mod cli_tests {
                 thought: 2_500,
                 limit: 2_000,
             },
+            AgentEvent::ThinkingRepeat {
+                thought: 1_200,
+                looped: 300,
+            },
             AgentEvent::RepeatCut {
                 dropped: 600,
                 bytes: 2_400,
@@ -2675,6 +2721,7 @@ mod cli_tests {
                 AgentEvent::Compacting => "Compacting",
                 AgentEvent::PromptCut { .. } => "PromptCut",
                 AgentEvent::ThinkingCut { .. } => "ThinkingCut",
+                AgentEvent::ThinkingRepeat { .. } => "ThinkingRepeat",
                 AgentEvent::RepeatCut { .. } => "RepeatCut",
                 AgentEvent::ContextUsage { .. } => "ContextUsage",
                 AgentEvent::SlashCommandsUpdated { .. } => "SlashCommandsUpdated",
@@ -2689,7 +2736,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 24, "one of each variant");
+        assert_eq!(names.len(), 25, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

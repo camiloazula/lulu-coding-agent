@@ -204,6 +204,14 @@ pub enum RunEvent<O> {
         thought: usize,
         limit: usize,
     },
+    /// The model's thinking began to repeat itself (a block coming round a
+    /// third time) after `thought` tokens, `looped` of them the loop: the
+    /// stream was stopped, nothing of the half-reply is kept, and the run
+    /// asks again without reasoning. Sent once per stop.
+    ThinkingRepeat {
+        thought: usize,
+        looped: usize,
+    },
     /// The reply started repeating itself (a block of prose coming round a
     /// third time): the stream was stopped and the reply is whole as it stood
     /// where the loop began. `dropped` is the loop's size in tokens,

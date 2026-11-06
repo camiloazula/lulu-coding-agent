@@ -77,7 +77,11 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   (`thought`, `limit`, `notice`): the model thought `thought` tokens, past
   the limit `limit`; the stream was stopped and the request is asked again
   without reasoning. Text before it was already marked by `finish_rejected`;
-  `notice` is the line to show the user. `repeat_cut` (`dropped`, `bytes`,
+  `notice` is the line to show the user. `thinking_repeat` (`thought`,
+  `looped`, `notice`): the model's thinking began to repeat itself after
+  `thought` tokens, `looped` of them the loop; the stream was stopped and the
+  request is asked again without reasoning, as after `thinking_cut`.
+  `repeat_cut` (`dropped`, `bytes`,
   `notice`): the reply began to repeat itself and the stream was stopped; the
   text frames already sent include the loop, the saved reply ends where it
   began, the last `bytes` of the text sent are the loop and `dropped` is its

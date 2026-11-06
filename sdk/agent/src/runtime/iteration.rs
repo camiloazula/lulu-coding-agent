@@ -113,7 +113,7 @@ where
         // The model answered the request: what it carried of a revert has been
         // told. A stream that failed, was cancelled or was cut to ask again
         // leaves the note for the next request.
-        if stream.result.is_ok() && stream.thinking_cut.is_none() && stream.repeat_cut.is_none() {
+        if stream.result.is_ok() && !stream.stopped() {
             if let Some(ctx) =
                 self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id)
             {
@@ -174,33 +174,54 @@ fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Opt
     .filter(|limit| *limit > 0)
 }
 
+/// Why the run stopped a stream while the model was thinking: both are
+/// recovered the same way ([`Runner::cut_thinking`]) and named apart.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ThinkingStop {
+    /// The thinking passed the request's limit after `thought` tokens.
+    PastLimit { thought: usize, limit: usize },
+    /// The thinking began to repeat itself after `thought` tokens, `looped`
+    /// of them the block coming round.
+    Repeated { thought: usize, looped: usize },
+}
+
 impl<D, O> Runner<D, O>
 where
     D: Clone + Send + Sync + 'static,
     O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
 {
-    /// A stream was stopped for thinking past its `limit` after `thought`
-    /// tokens: the next request of this step asks again without reasoning, for
-    /// the same kind of reply. The text it streamed first (`drafted`) is
-    /// marked a draft, as a broken stream's is; a call it had begun never ran.
-    /// The cut is named once, with the limit that was applied.
+    /// A stream was stopped while the model was thinking (`stop` says why):
+    /// the next request of this step asks again without reasoning, for the
+    /// same kind of reply. The text it streamed first (`drafted`) is marked a
+    /// draft, as a broken stream's is; a call it had begun never ran. The
+    /// stop is named once, with the limit that was applied or the size of
+    /// the loop.
     pub(super) async fn cut_thinking(
         &self,
         state: &mut RunState,
         step: u32,
-        (thought, limit): (usize, usize),
+        stop: ThinkingStop,
         drafted: &str,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) {
         state.answer_without_reasoning = true;
         state.next_tool_choice = state.last_tool_choice;
-        tracing::warn!(
-            run_id = %state.run_id,
-            step,
-            thought,
-            limit,
-            "the model thought past its limit; asking again without reasoning"
-        );
+        match stop {
+            ThinkingStop::PastLimit { thought, limit } => tracing::warn!(
+                run_id = %state.run_id,
+                step,
+                thought,
+                limit,
+                "the model thought past its limit; asking again without reasoning"
+            ),
+            ThinkingStop::Repeated { thought, looped } => tracing::warn!(
+                run_id = %state.run_id,
+                step,
+                thought,
+                looped,
+                "the model's thinking repeated itself; asking again without reasoning"
+            ),
+        }
         if !drafted.trim().is_empty() {
             let _ = tx
                 .send(RunEvent::FinishRejected {
@@ -212,7 +233,13 @@ where
                 })
                 .await;
         }
-        let _ = tx.send(RunEvent::ThinkingCut { thought, limit }).await;
+        let event = match stop {
+            ThinkingStop::PastLimit { thought, limit } => RunEvent::ThinkingCut { thought, limit },
+            ThinkingStop::Repeated { thought, looped } => {
+                RunEvent::ThinkingRepeat { thought, looped }
+            }
+        };
+        let _ = tx.send(event).await;
     }
 
     /// Compact the saved conversation inside the turn, once a turn (see

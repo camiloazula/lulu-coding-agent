@@ -154,6 +154,11 @@ async fn forward_agent_events(
             RunEvent::ThinkingCut { thought, limit } => {
                 let _ = tx.send(AgentEvent::ThinkingCut { thought, limit }).await;
             }
+            RunEvent::ThinkingRepeat { thought, looped } => {
+                let _ = tx
+                    .send(AgentEvent::ThinkingRepeat { thought, looped })
+                    .await;
+            }
             // The run counts the loop in the bytes of the raw stream; the
             // frontends hold the filtered text, so the count is translated.
             RunEvent::RepeatCut { dropped, bytes } => {

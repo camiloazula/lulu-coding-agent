@@ -15,6 +15,12 @@ An unfinished reply gets one retry:
 - An announced action with no call: a nudge, and a call is required.
 - A reply cut off: "continue".
 - A stream that broke mid-call: the call is re-sent.
+- A thought past its limit, or one that says a block a third time: the stream
+  is dropped and the step asked again without reasoning
+  ([engines.md](engines.md), "The client-side thinking cut-off").
+- A reply that says a block a third time: the stream is dropped and the reply
+  ends where the loop began ([engines.md](engines.md), "Stopping a repeating
+  reply").
 
 Then the turn ends `RunEnd::Incomplete`.
 

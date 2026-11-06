@@ -61,6 +61,26 @@ fn a_silent_cut_is_a_notice() {
     );
 }
 
+/// A thought stopped for repeating itself is a notice (§9.9) in the turn,
+/// like a thinking cut-off.
+#[test]
+fn a_repeating_thought_is_a_notice() {
+    let mut app = turn();
+    app.apply(&AgentEvent::ThinkingRepeat {
+        thought: 1_200,
+        looped: 300,
+    });
+    assert!(
+        matches!(
+            app.pending_blocks.as_slice(),
+            [Block::System { text }] if text
+                == "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking"
+        ),
+        "{:?}",
+        app.pending_blocks
+    );
+}
+
 /// A thinking cut-off is a notice (§9.9) in the turn, like a silent cut.
 #[test]
 fn a_thinking_cut_off_is_a_notice() {
