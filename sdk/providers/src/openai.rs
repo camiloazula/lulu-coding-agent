@@ -287,13 +287,8 @@ impl OpenAIModel {
         self
     }
 
-    fn build_messages(&self, msgs: &[Message], thinking_active: bool) -> Vec<Value> {
-        let replay = if thinking_active {
-            request::ThinkingReplay::Tagged
-        } else {
-            request::ThinkingReplay::PlainText
-        };
-        request::encode_messages(msgs, replay)
+    fn build_messages(&self, msgs: &[Message]) -> Vec<Value> {
+        request::encode_messages(msgs)
     }
 
     fn build_tools(&self, tools: &[ToolDef]) -> Vec<Value> {

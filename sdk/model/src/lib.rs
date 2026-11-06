@@ -35,7 +35,7 @@ pub use inference::{
     BoxStream, CompletionRequest, CompletionResponse, Model, Reasoning, StopReason, ToolChoice,
 };
 pub use limits::{Limit, LimitSource, ModelLimits};
-pub use messages::{Message, Part, Role};
+pub use messages::{Message, Part, Role, NO_OUTPUT};
 pub use provider::{BackendProtocol, BackendProtocolParseError, ModelRef, ModelRefParseError};
 pub use provider_name::{ProviderName, ProviderNameError, PROVIDER_NAME_MAX};
 pub use settings::ModelSettings;

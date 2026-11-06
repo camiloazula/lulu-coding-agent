@@ -135,20 +135,20 @@ async fn off_capped_and_no_instruction_write_no_effort_field() {
     }
 }
 
-/// Past thinking is replayed as `<thinking>` tags only while the request asks
-/// the model to reason; under `Off` (and no instruction) it is plain text,
-/// as it was under the old `None`.
+/// Past thinking is never replayed on the `OpenAI` transport, whatever the
+/// request asks of the model (#675): neither as `<thinking>` tags nor as text.
 #[tokio::test]
-async fn past_thinking_is_replayed_only_while_reasoning_is_on() {
-    let tagged = |body: &Value| body["messages"].to_string().contains("<thinking>");
-    for (reasoning, expect_tagged) in [
-        (None, false),
-        (Some(Reasoning::Off), false),
-        (Some(Reasoning::Effort("low".into())), true),
-        (Some(Reasoning::capped(64)), true),
+async fn past_thinking_is_never_replayed() {
+    for reasoning in [
+        None,
+        Some(Reasoning::Off),
+        Some(Reasoning::Effort("low".into())),
+        Some(Reasoning::capped(64)),
     ] {
         let body = openai_body_of(history_with_thinking(), reasoning.clone()).await;
-        assert_eq!(tagged(&body), expect_tagged, "{reasoning:?}: {body}");
+        let messages = body["messages"].to_string();
+        assert!(!messages.contains("hmm"), "{reasoning:?}: {body}");
+        assert!(messages.contains("hello"), "{reasoning:?}: {body}");
     }
 }
 

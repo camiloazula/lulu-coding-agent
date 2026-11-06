@@ -84,10 +84,9 @@ impl model::Model for OpenAIModel {
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         // The prompt as it would be sent: messages and tools; the engine's
         // count endpoint applies its own template (`engine::count_request_tokens`).
-        let thinking_active = req.reasoning.as_ref().is_some_and(model::Reasoning::is_on);
         let mut body = json!({
             "model": self.model_name,
-            "messages": self.build_messages(&req.messages, thinking_active),
+            "messages": self.build_messages(&req.messages),
         });
         let tools = self.build_tools(&req.tools);
         if !tools.is_empty() {
@@ -114,7 +113,7 @@ impl model::Model for OpenAIModel {
         let base_url = self.base_url.clone();
         let api_key = self.api_key.clone();
         let thinking_active = req.reasoning.as_ref().is_some_and(model::Reasoning::is_on);
-        let messages = self.build_messages(&req.messages, thinking_active);
+        let messages = self.build_messages(&req.messages);
         let tools = self.build_tools(&req.tools);
         let settings = self.settings.clone();
         let extra_body = self.extra_body.clone();
