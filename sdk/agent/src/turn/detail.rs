@@ -199,8 +199,13 @@ fn settled_change(name: &str, status: ToolStatus, result: Option<&str>) -> Optio
     present::file_change(ToolIdentity::parse(name)?, result?)
 }
 
+/// The `data` fields a tool fills with text to read as it is: `bash`'s
+/// output, `read`'s excerpt, a search's hit lines, `repo_map`'s rows.
+const TEXT_FIELDS: [&str; 5] = ["output", "excerpt", "hits", "map", "directories"];
+
 /// What a step returned, each piece in its tone: its summary, then its output
-/// (a command's, a read's excerpt, or the result's data), or its error.
+/// (a command's, a read's excerpt, a search's hits, a map, or the result's
+/// data), or its error.
 fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<Piece> {
     let Some(raw) = result.filter(|_| status != ToolStatus::Running) else {
         return vec![Piece::new("No output yet", Tone::Hint)];
@@ -222,12 +227,22 @@ fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<Piece> 
         ToolIdentity::parse(name),
         Some(ToolIdentity::Edit | ToolIdentity::Write)
     );
+    // A result whose data is text (a command's output, a read's excerpt, a
+    // search's hit lines, a map's rows) shows that text, the first of them
+    // that is not empty; any other data shows as JSON.
     let output = data.and_then(|data| {
-        ["output", "excerpt"]
+        let texts: Vec<&str> = TEXT_FIELDS
             .into_iter()
-            .find_map(|key| data.get(key).and_then(Value::as_str))
-            .map(str::to_string)
-            .or_else(|| (!writes).then(|| serde_json::to_string_pretty(data).unwrap_or_default()))
+            .filter_map(|key| data.get(key).and_then(Value::as_str))
+            .collect();
+        if texts.is_empty() {
+            (!writes).then(|| serde_json::to_string_pretty(data).unwrap_or_default())
+        } else {
+            texts
+                .into_iter()
+                .find(|text| !text.trim().is_empty())
+                .map(str::to_string)
+        }
     });
     let mut out = Vec::new();
     // The user's own `!cmd` keeps what it printed as its summary.

@@ -136,5 +136,5 @@ async fn a_hidden_tool_called_directly_runs_and_is_advertised_afterwards() {
         })
         .collect();
     assert_eq!(results.len(), 1, "{results:?}");
-    assert!(results[0].contains(r#""code": "ok""#), "{results:?}");
+    assert!(results[0].contains(r#""code":"ok""#), "{results:?}");
 }

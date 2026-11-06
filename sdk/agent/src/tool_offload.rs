@@ -4,7 +4,8 @@
 //!
 //! When a tool returns more than [`OFFLOAD_THRESHOLD`] chars, we:
 //!
-//! 1. Write the full output verbatim into the session's tool cache (the
+//! 1. Write the full output into the session's tool cache, a JSON body
+//!    pretty-printed so `read` can page it by line (the
 //!    [`SessionLayout`] the memory capability hands out; with the file backend
 //!    `{workspace}/.lulu/sessions/{session_id}/tool-cache/{run}-{call}.txt`).
 //! 2. Replace the in-context body with a head + marker + tail so the
@@ -164,6 +165,10 @@ async fn offload_if_large_to_for_run_with_basis(
         warn!("no session layout for this run; offloading skipped");
         return result;
     };
+    // The model's body is compact JSON, one line; the file keeps it pretty,
+    // so `read` can page it by line range, and the view the model gets is
+    // the file's own head and tail (what the manifest records as seen).
+    let result = capabilities_core::spill_body(&result);
     let cache_dir = match workspace_fs::ensure_dir_nofollow_async(
         workspace,
         &layout.tool_cache,

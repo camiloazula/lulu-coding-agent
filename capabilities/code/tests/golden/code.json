@@ -42,11 +42,8 @@
               "type": "integer"
             },
             "hits": {
-              "description": "The matches, up to the limit.",
-              "items": {
-                "$ref": "#/$defs/AstSearchHit"
-              },
-              "type": "array"
+              "description": "The matches, up to the limit, one a line: `file:line: code`, or `file:line-end: code` for a match over several lines, its code on one line with runs of whitespace as one space and cut at 256 characters; `[test]` follows the line when the match sits in test code, as in `file:line [test]: code`.",
+              "type": "string"
             },
             "language": {
               "description": "The language searched and the resolved root — echoed so a zero-hit\nresult carries the inputs that actually decided it.",
@@ -79,48 +76,6 @@
             "files_scanned",
             "language",
             "scanned_root"
-          ],
-          "type": "object"
-        },
-        "AstSearchHit": {
-          "description": "A single structural match `ast_search` returned.",
-          "properties": {
-            "captures": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "description": "The text bound to each `$NAME` capture in the pattern.",
-              "type": "object"
-            },
-            "end_line": {
-              "description": "The line where the match ends.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "file": {
-              "description": "The file containing the match.",
-              "type": "string"
-            },
-            "in_test": {
-              "description": "Set only when the hit sits in test context; omitted otherwise, matching\nthe lean context-key convention.",
-              "type": "boolean"
-            },
-            "line": {
-              "description": "The line where the match starts.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "text": {
-              "description": "The matched code.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "file",
-            "line",
-            "end_line",
-            "text",
-            "captures"
           ],
           "type": "object"
         },
@@ -347,23 +302,17 @@
           "description": "Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map\nand its free-prose `note`; the zero-symbol caveat is now the structured\n`RepoMapZeroReason`.",
           "properties": {
             "directories": {
-              "description": "Present when the file-by-file map would overflow the result budget and reach\nthe model cut to a head it cannot page: one row per directory (two levels\nunder the scanned root, one when that is still too many) with its file and\nsymbol counts, and `files` is left empty; `file_count` and `symbol_count`\nstay the totals. Call `repo_map` again with `path` set to one of these\ndirectories to list its symbols.",
-              "items": {
-                "$ref": "#/$defs/RepoMapDirectory"
-              },
-              "type": "array"
+              "description": "Present when the file-by-file map is larger than the result budget: one row per directory, `directory: N files, M symbols` (two levels under the scanned root, one when that is still too many), and `map` is empty; `file_count` and `symbol_count` stay the totals. Call `repo_map` again with `path` set to one of these directories to list its symbols.",
+              "type": "string"
             },
             "file_count": {
               "description": "Number of files that were scanned.",
               "minimum": 0,
               "type": "integer"
             },
-            "files": {
-              "description": "The symbols, grouped by file. Empty when `directories` is present.",
-              "items": {
-                "$ref": "#/$defs/RepoMapFile"
-              },
-              "type": "array"
+            "map": {
+              "description": "The public symbols, one row per file: `file: name:line, name:line, …`, in line order, paths relative to the scanned root. Empty when `directories` is present.",
+              "type": "string"
             },
             "root": {
               "description": "The directory scanned, after path resolution.",
@@ -390,82 +339,7 @@
             "root",
             "file_count",
             "symbol_count",
-            "files"
-          ],
-          "type": "object"
-        },
-        "RepoMapDirectory": {
-          "description": "One directory's share of a map too large to list file by file: where its\nsymbols are and how many, so the next call can narrow to it.",
-          "properties": {
-            "directory": {
-              "description": "The directory, relative to the scanned root (`.` for files at the root itself).",
-              "type": "string"
-            },
-            "file_count": {
-              "description": "Number of files with symbols under it.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "symbol_count": {
-              "description": "Number of symbols under it.",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "directory",
-            "file_count",
-            "symbol_count"
-          ],
-          "type": "object"
-        },
-        "RepoMapFile": {
-          "description": "One file's worth of symbols.",
-          "properties": {
-            "file": {
-              "description": "The file containing these symbols.",
-              "type": "string"
-            },
-            "symbols": {
-              "description": "The public symbols in this file.",
-              "items": {
-                "$ref": "#/$defs/RepoMapSymbol"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "file",
-            "symbols"
-          ],
-          "type": "object"
-        },
-        "RepoMapSymbol": {
-          "description": "A single public symbol `repo_map` surfaced, with where it lives.",
-          "properties": {
-            "kind": {
-              "description": "What kind of symbol this is, for example a function, struct or class.",
-              "type": "string"
-            },
-            "language": {
-              "description": "The language of the symbol's file.",
-              "type": "string"
-            },
-            "line": {
-              "description": "The line where the symbol is declared.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "name": {
-              "description": "The symbol's name.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "name",
-            "line",
-            "language"
+            "map"
           ],
           "type": "object"
         },

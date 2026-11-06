@@ -136,25 +136,28 @@ pub fn changed(paths: &[PathBuf]) -> Option<Starter> {
 
 /// A starter that asks what calls a symbol of the repository's map: the first
 /// function of the file with the most symbols, which is where the code is.
+/// The map names no kinds (`file: name:line, …`), so a function is a name
+/// that starts with a lowercase letter, as Rust, Python, JavaScript and C
+/// write theirs; a file with none gives its first symbol.
 #[must_use]
 pub fn symbol(map: &Value) -> Option<Starter> {
-    let files = find_files(map)?;
-    let richest = files
-        .iter()
-        .max_by_key(|file| file["symbols"].as_array().map_or(0, Vec::len))?;
-    let symbols = richest["symbols"].as_array()?;
-    let named = |symbol: &&Value| symbol["name"].as_str().is_some_and(|name| !name.is_empty());
-    let function = |symbol: &&Value| {
-        symbol["kind"].as_str().is_some_and(|kind| {
-            kind.contains("fn") || kind.contains("func") || kind.contains("method")
+    let rows = find_map(map)?;
+    let richest = rows
+        .lines()
+        .filter_map(|row| row.split_once(": "))
+        .map(|(_, symbols)| {
+            symbols
+                .split(", ")
+                .filter_map(|symbol| symbol.rsplit_once(':').map(|(name, _)| name))
+                .filter(|name| !name.is_empty())
+                .collect::<Vec<_>>()
         })
-    };
-    let chosen = symbols
+        .max_by_key(Vec::len)?;
+    let name = richest
         .iter()
-        .filter(named)
-        .find(function)
-        .or_else(|| symbols.iter().find(named))?;
-    let name = chosen["name"].as_str()?.to_string();
+        .find(|name| name.starts_with(|c: char| c.is_ascii_lowercase()))
+        .or_else(|| richest.first())?
+        .to_string();
     Some(Starter {
         before: "Find what calls ".to_string(),
         prompt: format!("Find what calls `{name}`."),
@@ -163,14 +166,14 @@ pub fn symbol(map: &Value) -> Option<Starter> {
     })
 }
 
-/// The `files` array of a repository map, wherever the tool envelope put it.
-fn find_files(value: &Value) -> Option<&Vec<Value>> {
+/// The `map` rows of a repository map, wherever the tool envelope put them.
+fn find_map(value: &Value) -> Option<&str> {
     match value {
-        Value::Object(map) => {
-            if let Some(Value::Array(files)) = map.get("files") {
-                return Some(files);
+        Value::Object(object) => {
+            if let Some(Value::String(rows)) = object.get("map") {
+                return Some(rows);
             }
-            map.values().find_map(find_files)
+            object.values().find_map(find_map)
         }
         _ => None,
     }
@@ -308,18 +311,15 @@ clippy-app flags=\"\":
 
     #[test]
     fn the_symbol_is_a_function_of_the_file_with_the_most_symbols() {
-        let map = serde_json::json!({"ok": true, "data": {"files": [
-            {"file": "a.rs", "symbols": [{"kind": "struct", "name": "Small", "line": 1, "language": "rust"}]},
-            {"file": "b.rs", "symbols": [
-                {"kind": "struct", "name": "Plan", "line": 3, "language": "rust"},
-                {"kind": "function", "name": "proactive_threshold", "line": 9, "language": "rust"},
-                {"kind": "function", "name": "other", "line": 20, "language": "rust"},
-            ]},
-        ]}});
+        let map = serde_json::json!({"ok": true, "data": {
+            "map": "a.rs: Small:1\nb.rs: Plan:3, proactive_threshold:9, other:20"
+        }});
         let starter = symbol(&map).unwrap();
         assert_eq!(starter.code.as_deref(), Some("proactive_threshold"));
         assert_eq!(starter.text(), "Find what calls proactive_threshold");
-        assert_eq!(symbol(&serde_json::json!({"data": {"files": []}})), None);
+        assert_eq!(symbol(&serde_json::json!({"data": {"map": ""}})), None);
+        let types = serde_json::json!({"data": {"map": "c.rs: Plan:3, Kind:9"}});
+        assert_eq!(symbol(&types).unwrap().code.as_deref(), Some("Plan"));
         assert_eq!(symbol(&serde_json::json!({"error": "no"})), None);
     }
 }

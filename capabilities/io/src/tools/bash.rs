@@ -1,14 +1,14 @@
 //! The `bash` tool implementation. Runs a shell command and returns the exit
 //! code, the output (a test run's passing tests folded into counts, then
-//! clamped head-and-tail when long), and the key error lines for the model. The schema and wiring live with the `#[tool] bash` method in
-//! `lib.rs`.
+//! clamped head-and-tail when long). The schema and wiring live with the
+//! `#[tool] bash` method in `lib.rs`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use capabilities_core::{is_shell_inspection_command, CapabilityContext};
 
-use crate::format::{clamp_chars_with_hint, extract_key_lines, MAX_EXCERPT_CHARS};
+use crate::format::{clamp_chars_with_hint, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
 use crate::state::{Inner, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
@@ -108,12 +108,11 @@ const TIMED_OUT_COMMAND_CHARS: usize = 120;
 const STDERR_MARKER: &str = "[stderr]";
 
 /// The model-facing result of a command that ran: the exit code, the output
-/// (test runs folded, then clamped), the key error lines, and the hint. A
+/// (test runs folded, then clamped), and the hint. A
 /// clamped output is `truncated` when the command succeeded; a command that
 /// exited non-zero is an `error` that still carries its output.
 pub(crate) fn shape_result(command: &str, exit_code: i32, raw: &str) -> ToolResponse<BashData> {
     let combined = fold_tests(command, exit_code, raw).unwrap_or_else(|| raw.to_string());
-    let key_lines = extract_key_lines(&combined, 10);
     let (clamped, truncated) = clamp_output(&combined);
     let summary = match first_meaningful_line(&combined) {
         Some(line) => format!(
@@ -127,7 +126,6 @@ pub(crate) fn shape_result(command: &str, exit_code: i32, raw: &str) -> ToolResp
         output: clamped,
         truncated,
         total_bytes: combined.len(),
-        key_lines,
         inspection_hint: inspection_hint(command),
     };
     if exit_code != 0 {

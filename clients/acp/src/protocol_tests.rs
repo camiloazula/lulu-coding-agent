@@ -99,7 +99,6 @@ fn clamped_bash_step() -> (&'static str, serde_json::Value, serde_json::Value) {
                 "output": "Compiling lulu\n…[9000 chars omitted]…\nFinished",
                 "truncated": true,
                 "total_bytes": 90000,
-                "key_lines": [],
             },
         }),
     )

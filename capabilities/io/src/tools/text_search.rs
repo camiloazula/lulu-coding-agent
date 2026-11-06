@@ -12,37 +12,6 @@ use crate::response::ToolResponse;
 use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
-#[schemars(description = "One context line (a `before`/`after` line surrounding a match).")]
-pub(crate) struct TextSearchContextLine {
-    #[field(description = "The line number of this context line.")]
-    pub line: usize,
-    #[field(description = "The text of this context line.")]
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
-#[schemars(description = "A single matching line `text_search` returned.")]
-pub(crate) struct TextSearchHitOut {
-    #[field(description = "The file containing the match.")]
-    pub file: String,
-    #[field(description = "The line number of the match.")]
-    pub line: usize,
-    #[field(description = "The text of the matching line.")]
-    pub text: String,
-    #[field(description = "Surrounding context, present only when context lines were requested.")]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub before: Vec<TextSearchContextLine>,
-    #[field(
-        description = "Context lines after the match, present only when context lines were requested."
-    )]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub after: Vec<TextSearchContextLine>,
-    #[field(description = "Set only when the hit sits in test context; omitted otherwise.")]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub in_test: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 #[schemars(
     description = "The scope a `text_search` actually ran under — the inputs that decided a\n\
                    zero-hit outcome. Replaces the free-prose `note`: a zero from this engine\n\
@@ -77,10 +46,13 @@ pub(crate) struct TextSearchScope {
 )]
 pub(crate) struct TextSearchData {
     #[field(
-        description = "The matching lines, up to the hit limit. Each hit is one line; read the \
-                       file at that line with `read` when a hit needs its surroundings."
+        description = "The matching lines, up to the hit limit, one a line: `file:line: text`, \
+                       the text without its indentation; `file:line [test]: text` when the line \
+                       sits in test code. With `context`, the lines around a match read \
+                       `file-line- text`, indentation kept, and groups are parted by `--`. Read \
+                       the file at that line with `read` when a hit needs more."
     )]
-    pub hits: Vec<TextSearchHitOut>,
+    pub hits: String,
     #[field(
         description = "Number of hits in `hits`. Treat it as the total only when `truncated` is \
                        false."
@@ -248,24 +220,38 @@ fn format_text_search_hits(
     // once across all its hits (rule 3 of the shared test-context check).
     let mut cfg_test_cache: std::collections::HashMap<String, Option<usize>> =
         std::collections::HashMap::new();
-    let out_hits: Vec<TextSearchHitOut> = hits
+    let with_context = hits
         .iter()
-        .map(|h| TextSearchHitOut {
-            file: h.file.clone(),
-            line: h.line,
-            text: h.text.clone(),
-            before: context_lines(&h.before),
-            after: context_lines(&h.after),
-            // Inline the test/production fact so the model needn't infer it.
-            in_test: crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache),
-        })
-        .collect();
+        .any(|h| !h.before.is_empty() || !h.after.is_empty());
+    let mut lines: Vec<String> = Vec::new();
+    for h in hits {
+        if with_context && !lines.is_empty() {
+            lines.push("--".to_string());
+        }
+        let context = |c: &crate::search::ContextLine| format!("{}-{}- {}", h.file, c.line, c.text);
+        lines.extend(h.before.iter().map(context));
+        // Inline the test/production fact so the model needn't infer it.
+        let marker = if crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache) {
+            " [test]"
+        } else {
+            ""
+        };
+        // A hit on its own needs no indentation; around context it shows
+        // where the match sits.
+        let text = if with_context {
+            h.text.as_str()
+        } else {
+            h.text.trim_start()
+        };
+        lines.push(format!("{}:{}{marker}: {text}", h.file, h.line));
+        lines.extend(h.after.iter().map(context));
+    }
 
     let zero_result_scope = hits
         .is_empty()
         .then(|| zero_hit_scope(root, opts, sub_path));
 
-    let count = out_hits.len();
+    let count = hits.len();
     let truncated = opts.limit.is_some_and(|limit| count >= limit);
     let summary = if truncated {
         format!(
@@ -276,7 +262,7 @@ fn format_text_search_hits(
         format!("{count} hit(s) across {} file(s)", outcome.files_scanned)
     };
     let data = TextSearchData {
-        hits: out_hits,
+        hits: lines.join("\n"),
         count,
         truncated,
         files_scanned: outcome.files_scanned,
@@ -304,16 +290,6 @@ fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> Text
         narrowed,
         gitignore_respected: true,
     }
-}
-
-fn context_lines(lines: &[crate::search::ContextLine]) -> Vec<TextSearchContextLine> {
-    lines
-        .iter()
-        .map(|c| TextSearchContextLine {
-            line: c.line,
-            text: c.text.clone(),
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -365,8 +341,8 @@ mod tests {
         assert!(data.count <= MAX_HITS, "{} hits", data.count);
         assert!(data
             .hits
-            .iter()
-            .all(|h| h.before.len() <= MAX_CONTEXT_LINES && h.after.len() <= MAX_CONTEXT_LINES));
+            .split("\n--\n")
+            .all(|group| group.lines().count() <= 2 * MAX_CONTEXT_LINES + 1));
     }
 
     /// A search that stops at its limit says so, so a checker never takes the
@@ -555,8 +531,8 @@ mod tests {
     #[test]
     fn hits_are_annotated_with_in_test() {
         // Two hits over this crate's own `src/format.rs` (which has a
-        // `#[cfg(test)]` module): one inside the test module → in_test:true,
-        // one in the production region (line 1) → no in_test key. The search
+        // `#[cfg(test)]` module): one inside the test module is marked
+        // `[test]`, one in the production region (line 1) is not. The search
         // root is the crate manifest dir, so the relative hit path resolves to
         // the real file on disk for rule 3.
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -580,7 +556,7 @@ mod tests {
                 crate::search::TextSearchHit {
                     file: rel.to_string(),
                     line: 1,
-                    text: "module doc comment".to_string(),
+                    text: "    module doc comment".to_string(),
                     before: Vec::new(),
                     after: Vec::new(),
                 },
@@ -591,22 +567,63 @@ mod tests {
             format_text_search_hits(&outcome, root, &TextSearchOptions::default(), false, None)
                 .to_json();
         let parsed: Value = serde_json::from_str(&out).unwrap();
-        let hits = parsed["data"]["hits"].as_array().unwrap();
         assert_eq!(
-            hits[0]["in_test"],
-            json!(true),
-            "test-module hit; out={out}"
+            parsed["data"]["hits"],
+            json!(format!(
+                "src/format.rs:{} [test]: in a test module\nsrc/format.rs:1: module doc comment",
+                cfg + 1
+            )),
+            "only the test-module hit is marked; out={out}"
         );
-        assert!(
-            hits[1].get("in_test").is_none(),
-            "production hit must omit in_test; out={out}"
+    }
+
+    /// With context, the lines around a match read `file-line- text` and
+    /// each match's group is parted from the next by `--`, as `grep -C` does.
+    #[test]
+    fn context_lines_surround_their_match() {
+        let context = |line: usize, text: &str| crate::search::ContextLine {
+            line,
+            text: text.to_string(),
+        };
+        let outcome = TextSearchOutcome {
+            hits: vec![
+                crate::search::TextSearchHit {
+                    file: "a.rs".to_string(),
+                    line: 2,
+                    text: "let x = 1;".to_string(),
+                    before: vec![context(1, "fn f() {")],
+                    after: vec![context(3, "}")],
+                },
+                crate::search::TextSearchHit {
+                    file: "b.rs".to_string(),
+                    line: 9,
+                    text: "x".to_string(),
+                    before: Vec::new(),
+                    after: Vec::new(),
+                },
+            ],
+            files_scanned: 2,
+        };
+        let data = format_text_search_hits(
+            &outcome,
+            Path::new("/ws"),
+            &TextSearchOptions::default(),
+            false,
+            None,
+        )
+        .data
+        .expect("data");
+        assert_eq!(
+            data.hits,
+            "a.rs-1- fn f() {\na.rs:2: let x = 1;\na.rs-3- }\n--\nb.rs:9: x"
         );
+        assert_eq!(data.count, 2);
     }
 
     #[test]
     fn tests_path_segment_hit_is_in_test() {
         // Rule 1 short-circuits on a `tests/` path segment without any read, so
-        // a non-existent file still gets in_test:true.
+        // a non-existent file is still marked `[test]`.
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let outcome = TextSearchOutcome {
             hits: vec![crate::search::TextSearchHit {
@@ -623,8 +640,8 @@ mod tests {
                 .to_json();
         let parsed: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(
-            parsed["data"]["hits"][0]["in_test"],
-            json!(true),
+            parsed["data"]["hits"],
+            json!("tests/integration.rs:1 [test]: fn it_works() {}"),
             "out={out}"
         );
     }

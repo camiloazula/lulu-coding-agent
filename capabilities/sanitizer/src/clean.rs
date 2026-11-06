@@ -261,14 +261,14 @@ mod tests {
         let envelope = serde_json::json!({
             "code": "ok",
             "summary": "exit=0: \x1b[32mok\x1b[0m",
-            "data": {"exit": 0, "output": "a\r b\nx\nx\nx", "key_lines": ["\x1b[1mE\x1b[0m"]},
+            "data": {"exit": 0, "output": "a\r b\nx\nx\nx", "lines": ["\x1b[1mE\x1b[0m"]},
         });
         let mut result = envelope.to_string();
         let cleaned = clean_result(&mut result);
         let value: Value = serde_json::from_str(&result).expect("still JSON");
         assert_eq!(value["summary"], "exit=0: ok");
         assert_eq!(value["data"]["output"], " b\nx … (repeated 3 times)");
-        assert_eq!(value["data"]["key_lines"][0], "E");
+        assert_eq!(value["data"]["lines"][0], "E");
         assert_eq!(value["data"]["exit"], 0);
         assert_eq!(
             cleaned,

@@ -63,8 +63,7 @@ async fn before_finish_bounces_unverified_success() {
         OutputVerdict::Retry(_)
     ));
     // a failing test recorded → re-injects the diagnostic
-    let mut r =
-        r#"{"code":"ok","data":{"exit":1,"key_lines":["FAILED: 1 test"],"output":""}}"#.to_string();
+    let mut r = r#"{"code":"ok","data":{"exit":1,"output":"FAILED: 1 test"}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut r)
         .await;
     match cap.before_finish(&ctx, "All tests pass now.").await {
@@ -77,8 +76,8 @@ async fn before_finish_bounces_unverified_success() {
 async fn before_finish_bounces_command_not_found_verify() {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r = r#"{"code":"ok","data":{"exit":127,"key_lines":["zsh: command not found: just"]}}"#
-        .to_string();
+    let mut r =
+        r#"{"code":"ok","data":{"exit":127,"output":"zsh: command not found: just"}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "just verify"}), &mut r)
         .await;
     // bounces even though the answer makes NO success claim at all — that's
@@ -93,8 +92,8 @@ async fn before_finish_bounces_command_not_found_verify() {
 async fn before_finish_accepts_after_real_verify_replaces_failed_dispatch() {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    let mut r = r#"{"code":"ok","data":{"exit":127,"key_lines":["zsh: command not found: just"]}}"#
-        .to_string();
+    let mut r =
+        r#"{"code":"ok","data":{"exit":127,"output":"zsh: command not found: just"}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "just verify"}), &mut r)
         .await;
     assert!(matches!(
@@ -103,7 +102,7 @@ async fn before_finish_accepts_after_real_verify_replaces_failed_dispatch() {
     ));
     // a fresh, successful verify-like command replaces last_verify, clearing
     // the block.
-    let mut r2 = r#"{"code":"ok","data":{"exit":0,"key_lines":[]}}"#.to_string();
+    let mut r2 = r#"{"code":"ok","data":{"exit":0,"output":""}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut r2)
         .await;
     assert!(matches!(

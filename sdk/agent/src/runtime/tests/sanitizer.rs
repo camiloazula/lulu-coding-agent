@@ -49,7 +49,7 @@ fn coloured_secret_run() -> Tool<CapabilityContext> {
             Ok::<String, String>(
                 serde_json::json!({
                     "code": "ok",
-                    "data": {"exit": 0, "key_lines": [], "output": output}
+                    "data": {"exit": 0, "output": output}
                 })
                 .to_string(),
             )

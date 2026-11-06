@@ -37,7 +37,7 @@ enforces it.
   (`ToolDef::display_only`, never serialized). The run loop sends the
   frontends the whole result (`RunEvent::ToolEnd`), then puts the result
   without those keys in the model's history
-  (`capabilities_core::without_display_only`); the journal line and the
+  (`capabilities_core::model_body`, [below](#what-the-model-reads)); the journal line and the
   result's provenance are taken from the whole result, and the spill
   threshold and the redundant-result guard see what the model sees. `write`
   and `edit` declare `before`, `after` and `truncated`, the copies of the
@@ -46,6 +46,56 @@ enforces it.
   tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
   2026-11-06). The bad-model suite pins it
   (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`).
+
+## What the model reads
+
+A tool returns its envelope pretty-printed (`ToolResponse::to_json`), and the
+run loop hands that to the frontends. The model reads it compact, on one line
+(`capabilities_core::model_body`, which also drops the display-only keys): the
+indentation and line breaks of a pretty envelope are tokens with nothing in
+them. A result over the spill threshold is written to its spill file pretty
+(`capabilities_core::spill_body`), so `read` can page it by line, and the
+model's view is that file's head and tail. The threshold is measured on the
+compact body.
+
+`read` and `repo_map` are never spilled
+(`ToolIdentity::bounds_its_own_result`): each bounds its own result to
+`MAX_EXCERPT_CHARS`, the most a `read` shows at once, and a spill would show
+the model a head and a tail it cannot page to the part it wanted.
+
+A result made of many alike items carries them as text lines in one string
+field, not as an array of objects, whose keys and quotes the model reads once
+per item:
+
+| Tool | Field | One line |
+| --- | --- | --- |
+| `repo_map` | `map` | `file: name:line, name:line, …`, one row per file |
+| `repo_map` | `directories` | `directory: N files, M symbols`, when the map is folded |
+| `text_search` | `hits` | `file:line: text`, unindented; with `context`, `file-line- text` around it, indented, and `--` between groups |
+| `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
+
+A hit in test code reads `file:line [test]: text`. The counts and flags beside
+the lines (`count`, `truncated`, `file_count`, `symbol_count`) stay fields, so
+a check such as grounding's R10 reads them as numbers. For Rust, `repo_map`
+lists no `impl` blocks and no `pub const`s: an `impl $T` capture named the
+trait of a trait impl, a row that read as a definition the file does not
+hold, and constants were a third of the map's tokens for names a question
+rarely starts from (`text_search` finds one). A TypeScript or JavaScript
+`export const` stays, since that is how those languages export a function.
+
+Measured on Nemotron 3.5 Lightning's tokenizer through oMLX's
+`count_tokens` (2026-11-06), what the model reads:
+
+| Result | Before: pretty JSON, items as objects | After: compact JSON, items as lines |
+| --- | --- | --- |
+| `repo_map` of `sdk/agent/src` | folded to 23 directories: 808 (the 820-symbol file list it folded, `impl` rows and constants in it, 31,836) | the whole map, 435 symbols in 88 files: 3,575 |
+| `text_search`, 60 hits | 3,315 | 1,985 |
+| `ast_search`, 60 hits | 7,171 | 3,903 |
+| `bash`, a failed build of 65 lines | 1,514 | 1,460 |
+| `read`, 267 lines | 4,109 | 4,078 |
+
+Most of the saving is the item lines: the same 60 hits as objects cost 2,530
+compact.
 
 ## Where the model-facing text lives
 
@@ -96,7 +146,7 @@ Tools that can cap their payload, and what they return when they do:
 | `bash` | output clamped to a head and a tail | `truncated` (exit 0); `error` with its `data` (non-zero exit) |
 | `read` | large file's head and tail; unranged file over the read cap (no content); a range over the excerpt budget; a directory over 200 entries | `truncated` |
 | `text_search`, `ast_search` | hit limit reached | `truncated` |
-| `repo_map` | a pattern reached `limit_per_pattern` | `truncated` |
+| `repo_map` | a pattern reached `limit_per_pattern`; a map too large to list even by directory, cut at a row | `truncated` |
 | `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
 | `history_lookup` | more journal matches than it lists | `truncated` |
@@ -110,9 +160,9 @@ its code).
 
 Each result field's description says what the model should do with it, above
 all for the interpretive fields: `truncated` says the rest was not seen and how
-to get it, `total_bytes` says how to measure the omitted part, `key_lines` says
-to start from them on a failure, and `inspection_hint` names the structured tool
-to use next time. The envelope's `summary` is orientation only; facts come from
+to get it, `total_bytes` says how to measure the omitted part, and
+`inspection_hint` names the structured tool to use next time. `bash` carries
+no separate list of its error lines, which would repeat lines of `output`. The envelope's `summary` is orientation only; facts come from
 `data`.
 
 ## Exemptions

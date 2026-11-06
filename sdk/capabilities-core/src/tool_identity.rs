@@ -121,6 +121,16 @@ impl ToolIdentity {
         }
     }
 
+    /// Whether the tool bounds its own result to what the model can use
+    /// whole, so the run loop never spills it to a file: `read` clamps its
+    /// excerpt and pages by line range, and `repo_map` folds into one row per
+    /// directory past its budget. A spill of either would show the model a
+    /// head and a tail it cannot page to the part it wanted.
+    #[must_use]
+    pub const fn bounds_its_own_result(self) -> bool {
+        matches!(self, Self::Read | Self::RepoMap)
+    }
+
     #[must_use]
     pub const fn is_gathering(self) -> bool {
         matches!(

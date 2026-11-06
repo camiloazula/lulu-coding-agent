@@ -2512,7 +2512,7 @@ mod cli_tests {
         event_tx
             .send(AgentEvent::ToolEnd {
                 call_id: "call_0".to_string(),
-                result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000,"key_lines":[]}}"#
+                result: r#"{"code":"truncated","summary":"exit=0: 1","data":{"exit":0,"output":"1\n…[9000 chars omitted]…\n6000","truncated":true,"total_bytes":25000}}"#
                     .to_string(),
             })
             .await

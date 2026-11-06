@@ -96,16 +96,15 @@ where
             .await;
 
         // The frontends have the whole result (the event above); the model
-        // gets it without the `data` keys the tool declared only they show
-        // (`ToolDef::display_only`): a file before and after an edit. The
-        // journal line and the provenance above hold the whole result; the
-        // spill and the redundant-result guard below see what the model sees.
-        let result =
-            capabilities_core::without_display_only(&result, &self.display_only_keys(name))
-                .unwrap_or(result);
+        // gets it compact, without the `data` keys the tool declared only
+        // they show (`ToolDef::display_only`): a file before and after an
+        // edit. The journal line and the provenance above hold the whole
+        // result; the spill threshold and the redundant-result guard below
+        // see what the model sees, and a spill file keeps the pretty form.
+        let result = capabilities_core::model_body(&result, &self.display_only_keys(name));
 
         let result_hash = normalized_hash(&result);
-        let body = if ToolIdentity::parse(name) == Some(ToolIdentity::Read) {
+        let body = if ToolIdentity::parse(name).is_some_and(ToolIdentity::bounds_its_own_result) {
             result
         } else {
             let threshold =

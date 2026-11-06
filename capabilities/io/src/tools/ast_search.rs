@@ -12,28 +12,6 @@ use tool_macro::ToolResult;
 use crate::response::ToolResponse;
 use crate::search::{search, Query, SearchOptions, SearchOutcome};
 
-/// A single structural match `ast_search` returned.
-#[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
-#[schemars(description = "A single structural match `ast_search` returned.")]
-pub struct AstSearchHit {
-    #[field(description = "The file containing the match.")]
-    pub file: String,
-    #[field(description = "The line where the match starts.")]
-    pub line: usize,
-    #[field(description = "The line where the match ends.")]
-    pub end_line: usize,
-    #[field(description = "The matched code.")]
-    pub text: String,
-    #[field(description = "The text bound to each `$NAME` capture in the pattern.")]
-    pub captures: HashMap<String, String>,
-    #[field(
-        description = "Set only when the hit sits in test context; omitted otherwise, matching\n\
-                       the lean context-key convention."
-    )]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub in_test: bool,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(
@@ -64,8 +42,14 @@ pub enum AstZeroReason {
                    inputs (language, resolved root) the model needs to act on it."
 )]
 pub struct AstSearchData {
-    #[field(description = "The matches, up to the limit.")]
-    pub hits: Vec<AstSearchHit>,
+    #[field(
+        description = "The matches, up to the limit, one a line: `file:line: code`, or \
+                       `file:line-end: code` for a match over several lines, its code on one line \
+                       with runs of whitespace as one space and cut at 256 characters; `[test]` \
+                       follows the line when the match sits in test code, as in \
+                       `file:line [test]: code`."
+    )]
+    pub hits: String,
     #[field(description = "Number of hits in `hits`.")]
     pub count: usize,
     #[field(
@@ -144,17 +128,24 @@ fn format_hits_json(
     // Cache the first-`#[cfg(test)]` line per file so a file is read at most
     // once across all its hits (rule 3 of the shared test-context check).
     let mut cfg_test_cache: HashMap<String, Option<usize>> = HashMap::new();
-    let hits: Vec<AstSearchHit> = outcome
+    let hits: Vec<String> = outcome
         .hits
         .iter()
-        .map(|h| AstSearchHit {
-            file: h.file.clone(),
-            line: h.line,
-            end_line: h.end_line,
-            text: h.text.clone(),
-            captures: h.captures.clone(),
+        .map(|h| {
+            let lines = if h.end_line > h.line {
+                format!("{}-{}", h.line, h.end_line)
+            } else {
+                h.line.to_string()
+            };
             // Inline the test/production fact so the model needn't infer it.
-            in_test: crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache),
+            let marker =
+                if crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache) {
+                    " [test]"
+                } else {
+                    ""
+                };
+            let code = h.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{}:{lines}{marker}: {code}", h.file)
         })
         .collect();
 
@@ -181,7 +172,7 @@ fn format_hits_json(
         format!("{count} hit(s) across {} file(s)", outcome.files_scanned)
     };
     let data = AstSearchData {
-        hits,
+        hits: hits.join("\n"),
         count,
         truncated,
         files_scanned: outcome.files_scanned,
@@ -322,9 +313,9 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
     #[test]
     fn hits_are_annotated_with_in_test() {
         // Two hits over this crate's own `src/format.rs` (which has a
-        // `#[cfg(test)]` module): one inside the test module → in_test:true, one
-        // in the production region (line 1) → no in_test key. Plus a `tests/`
-        // path hit, which is test context by rule 1 without any read.
+        // `#[cfg(test)]` module): one inside the test module is marked
+        // `[test]`, one in the production region (lines 1-3, on one line) is
+        // not. Plus a `tests/` path hit, test context by rule 1 without a read.
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let rel = "src/format.rs";
         let text = std::fs::read_to_string(root.join(rel)).unwrap();
@@ -341,27 +332,25 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             text: "fn x() {}".to_string(),
             captures: HashMap::new(),
         };
+        let mut multi_line = hit(rel, 1);
+        multi_line.end_line = 3;
+        multi_line.text = "fn x() {\n    body();\n}".to_string();
         let outcome = SearchOutcome {
-            hits: vec![hit(rel, cfg + 1), hit(rel, 1), hit("tests/it.rs", 1)],
+            hits: vec![hit(rel, cfg + 1), multi_line, hit("tests/it.rs", 1)],
             files_scanned: 2,
         };
-        let out = format_hits_json(&outcome, root, "rust", DEFAULT_HITS).to_json();
-        let parsed: Value = serde_json::from_str(&out).unwrap();
-        let hits = parsed["data"]["hits"].as_array().unwrap();
+        let data = format_hits_json(&outcome, root, "rust", DEFAULT_HITS)
+            .data
+            .expect("data");
         assert_eq!(
-            hits[0]["in_test"],
-            json!(true),
-            "test-module hit; out={out}"
+            data.hits,
+            format!(
+                "src/format.rs:{} [test]: fn x() {{}}\nsrc/format.rs:1-3: fn x() {{ body(); }}\n\
+                 tests/it.rs:1 [test]: fn x() {{}}",
+                cfg + 1
+            )
         );
-        assert!(
-            hits[1].get("in_test").is_none(),
-            "production hit must omit in_test; out={out}"
-        );
-        assert_eq!(
-            hits[2]["in_test"],
-            json!(true),
-            "tests/ path hit; out={out}"
-        );
+        assert_eq!(data.count, 3);
     }
 
     #[test]

@@ -420,8 +420,8 @@ impl LocalIo {
         name = "bash",
         canonical,
         description = "Run a command in the workspace, such as a build, test, or script (for example \
-                       `cargo test`). Returns the exit code, the output (clamped to its head and tail \
-                       when long), and the key error lines. Not for reading or searching: use `read` \
+                       `cargo test`). Returns the exit code and the output, clamped to its head and tail \
+                       when long. Not for reading or searching: use `read` \
                        for a file or directory, `text_search` to find text, and `repo_map` for an \
                        overview. They return complete results; shell output does not."
     )]
