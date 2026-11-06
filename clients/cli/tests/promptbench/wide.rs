@@ -13,8 +13,12 @@
 //! the check runs a test of its own against it, which the fixture never
 //! shows, and leaves the region files as they were written.
 //!
-//! It runs only when `PROMPTBENCH_TASKS` names it, so the default table is
-//! unchanged.
+//! The `cite` task asks, on the same fixture, for the exact line a region's
+//! depot constant is on, as `path:line`: what a change to how `read` numbers
+//! its lines must not break, since the model cites what it read (#689).
+//!
+//! Both run only when `PROMPTBENCH_TASKS` names them, so the default table
+//! is unchanged.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -197,18 +201,59 @@ fn check_wide(root: &Path, _answer: &str) -> Result<(), String> {
     cargo(root, &["test", "--quiet", "--test", "known_region_check"])
 }
 
+/// The region the `cite` task asks about (its file is `r05.rs`).
+const CITED: usize = 4;
+
+/// The 1-based line region `index`'s depot constant is on, read from the
+/// file as it is written.
+fn depot_line(index: usize) -> usize {
+    let (word, _, second) = REGIONS[index];
+    let name = format!("const {}_{second}:", word.to_uppercase());
+    region_file(index)
+        .lines()
+        .position(|line| line.starts_with(&name))
+        .expect("the depot constant")
+        + 1
+}
+
+fn check_cite(root: &Path, answer: &str) -> Result<(), String> {
+    for index in 0..REGIONS.len() {
+        let path = region_path(index);
+        if read(root, &path)? != region_file(index) {
+            return Err(format!("{path} was changed"));
+        }
+    }
+    let wanted = format!("r{:02}.rs:{}", CITED + 1, depot_line(CITED));
+    if answer.contains(&wanted) {
+        Ok(())
+    } else {
+        Err(format!("the answer does not cite {wanted}"))
+    }
+}
+
 /// The tasks that run only when named.
 pub(crate) fn tasks() -> Vec<Task> {
-    vec![Task {
-        name: "wide",
-        prompt: "Each file in src/regions/ defines a region, and its `code()` function returns \
+    vec![
+        Task {
+            name: "cite",
+            prompt: "On which line of src/regions/r05.rs is the constant that holds the region's \
+                     depot number defined? Answer with the path and the line number, written as \
+                     src/regions/r05.rs:N.",
+            check: check_cite,
+            extra: write_regions,
+        },
+        Task {
+            name: "wide",
+            prompt:
+                "Each file in src/regions/ defines a region, and its `code()` function returns \
                  the region's code. Add `pub fn known_region(code: &str) -> bool` to \
                  src/regions.rs that returns true for exactly those fourteen codes, written out \
                  as string literals: do not call the regions' `code()` functions. Do not change \
                  the files in src/regions/.",
-        check: check_wide,
-        extra: write_regions,
-    }]
+            check: check_wide,
+            extra: write_regions,
+        },
+    ]
 }
 
 #[cfg(test)]
@@ -281,6 +326,21 @@ mod tests {
             cargo(root.path(), &["test", "--quiet", "--test", "codes"]),
             Ok(())
         );
+    }
+
+    /// The cited line is one a `read` numbered only every tenth line would
+    /// not number, so the task tells the two numberings apart; the answer
+    /// must name it exactly.
+    #[test]
+    fn the_cite_answer_must_name_the_exact_line() {
+        let line = depot_line(CITED);
+        assert!(!line.is_multiple_of(10), "a line every numbering numbers");
+        let root = fresh();
+        let right = format!("It is defined at src/regions/r05.rs:{line}.");
+        assert_eq!(check_cite(root.path(), &right), Ok(()));
+        let near = format!("src/regions/r05.rs:{}", line - 2);
+        assert!(check_cite(root.path(), &near).is_err());
+        assert!(check_cite(root.path(), "in r05.rs").is_err());
     }
 
     #[test]

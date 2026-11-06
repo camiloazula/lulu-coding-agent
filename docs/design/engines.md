@@ -1355,6 +1355,63 @@ arms did too, in an order that rotated each round, so within those the arms
 met the same conditions.
 
 
+### A window under the model's limit (#688, 2026-11-06)
+
+A local model is said to answer worse well before its window is full, and
+lulu sheds old tool output at 80% of the prompt ceiling and compacts at 90%
+(`WindowPlan`). Whether a lower ceiling helps was measured, not assumed, with
+the prompt bench's `wide` task (`PROMPTBENCH_TASKS=wide`,
+`clients/cli/tests/promptbench/wide.rs`): fourteen region files of 237 lines,
+each holding two constants that its `code()` joins, and a `known_region` to
+write that names the fourteen codes; a test the fixture never shows judges
+it. Reading the regions whole costs some 35k tokens, so the prompt passes the
+shed thresholds of a 32k window and none of a 128k one. Nemotron 3.5 Lightning
+30B-A3B 4-bit on oMLX, `context_window` 32,768 against 131,072, 4 runs a side,
+the order of the two alternating by round:
+
+| `context_window` | passed | largest prompt | requests a run | wall s a run |
+|---|---|---|---|---|
+| 32,768 | 2/4 | 20,292–23,486 | 16–28 | 100–152 |
+| 131,072 | 2/4 | 26,708–46,248 | 9–24 | 126–248 |
+
+At 32,768 the prompt rose to about 22k tokens, the shed cut it back to about
+12k, and the model went on reading. The misses are the model's own: a
+`known_region` without one code (TD-214, and BF-079 twice, once at each
+window). One run at 131,072 ended on an oMLX stream error ("an unrecoverable
+tool call") after 9 requests, a failure of the engine's call parsing, not of
+the window. So a ceiling under the window neither helped nor hurt here: the
+pass rate is the same, and the smaller window is quicker only because a shed
+prompt costs less prefill. The plan stays as it is (D9: a number differs per
+engine only where a measurement asks for it). Four runs a side shows no
+difference, not no effect; a larger task, or one that needs facts from the
+start of a long turn, could still show one.
+
+### Every line numbered (#689, 2026-11-06)
+
+`read` numbers every line `N: text` (#673). Whether a number every tenth line
+(and on the first line of a range) does as well was measured with a build
+whose `read` did that, never committed, against main's, alternating run by
+run on Nemotron 3.5 Lightning 30B-A3B 4-bit, `context_window` 24,576, 4 runs
+a side. A 267-line file (`sdk/agent/src/runtime/request.rs`) reads as 3,319
+tokens numbered every line and 2,417 every tenth line (the raw file is 2,315).
+
+| numbered | `edit` | `fix` | `rename` | failed `edit` calls in `rename` | `cite` |
+|---|---|---|---|---|---|
+| every line | 4/4 | 4/4 | 4/4 | 30 | 4/4 |
+| every tenth line | 4/4 | 4/4 | 3/4 | 23 | 2/4 |
+
+The one `rename` miss was an oMLX stream error ("an unrecoverable tool
+call"), not the model's. Editing does as well either way: the failed `edit`
+calls differ by less than the runs differ among themselves (3 to 8 a run).
+Citing does not. The `cite` task (`PROMPTBENCH_TASKS=cite`, on the `wide`
+fixture) asks for the line of a constant that sits two lines past a numbered
+one; with every tenth line numbered the model named the wrong line in 2 of
+4 runs, with every line numbered in none. A claim about code rests on its
+`file:line` (grounding's rule in the Report step), so `read` keeps numbering
+every line, and the 900 tokens a read of that size would save are not taken.
+`cite` stays in the bench as the guard of any later change to the numbering.
+
+
 ## Fixtures
 
 `sdk/providers/tests/fixtures/engines/<engine>/` holds each engine's answers
