@@ -558,6 +558,9 @@ impl Transcript {
             AgentEvent::ThinkingCut { thought, limit } => {
                 self.notice(present::thinking_cut(*thought, *limit));
             }
+            AgentEvent::ThinkingRepeat { thought, looped } => {
+                self.notice(present::thinking_repeat(*thought, *looped));
+            }
             // The reply began repeating itself and was stopped. What streamed
             // of the loop is taken off (the notice says it was dropped, as a
             // rejected draft's row stands for its text); the saved reply ends

@@ -1033,6 +1033,44 @@ async fn a_model_that_repeats_a_paragraph_is_stopped_and_its_answer_keeps_it_onc
     assert_eq!(requests.lock().unwrap().len(), 1, "no continuation request");
 }
 
+/// A model whose thinking says the same block again and again is stopped on
+/// the third copy, long before its allowance, and asked again without
+/// reasoning; the real call it then makes runs on the real tools, and its
+/// answer is the turn's.
+#[tokio::test]
+async fn a_model_whose_thinking_repeats_is_stopped_and_its_next_try_runs_the_real_call() {
+    let block = "Actually, the context tells me a lot. Let me look at what I actually did first.\n\
+        Let me check the spilled outputs and my actual tool calls before I answer this.\n";
+    let looping: Vec<StreamEvent> = (0..400)
+        .map(|_| StreamEvent::ThinkingDelta(block.to_string()))
+        .collect();
+    let model = ScriptedModel::new(vec![
+        looping,
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .with_context_window(8_192)
+    .with_engine_profile(off_switch_profile());
+    let (result, requests) = run_reasoning_on(model).await;
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0]
+        .reasoning
+        .as_ref()
+        .is_some_and(model::Reasoning::is_on));
+    assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
+    // Stopped by the watch, not the limit: three copies of the block are
+    // well under the 512-token allowance of this window.
+    assert!(
+        result.usage.output_tokens < 512,
+        "{:?}: the thought ran to its limit",
+        result.usage
+    );
+}
+
 /// A model that thinks without end (#206) is stopped at its allowance and
 /// asked again without reasoning; the real call it then makes runs on the
 /// real tools, and its answer is the turn's.

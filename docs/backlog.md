@@ -387,6 +387,14 @@ Decided against; listed so they are not proposed again.
 
 ## Left by stopping a repeating reply (#207)
 
+- **The thinking is watched too, since 2026-11-06.** The watch reads the
+  thinking deltas with a second instance (`engines.md`, "A thought that
+  repeats itself is stopped before its limit"), armed with the thinking limit
+  and recovered as a thinking cut-off. The blind spot below holds for it as
+  for the text: a loop with differing lines between the copies is not read.
+  Not watched on purpose: thinking on an engine without an off switch (the
+  re-ask would be the same request), and thinking with no limit (reasoning
+  off, or a zero allowance).
 - **The one real looping reply is a blind spot (#321).** The watch reads a loop
   on one unbroken line, on short lines, inside a fenced block and across a
   length-limit continuation; those shapes are pinned by fixtures written by

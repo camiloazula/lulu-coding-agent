@@ -398,6 +398,10 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             thought: 2_500,
             limit: 2_000,
         },
+        RunEvent::ThinkingRepeat {
+            thought: 1_200,
+            looped: 300,
+        },
         RunEvent::RepeatCut {
             dropped: 600,
             bytes: 2_400,
@@ -423,6 +427,9 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             AgentEvent::ThinkingCut { thought, limit } => {
                 format!("thought {thought}/{limit}")
             }
+            AgentEvent::ThinkingRepeat { thought, looped } => {
+                format!("looped {looped}/{thought}")
+            }
             AgentEvent::RepeatCut { dropped, bytes } => format!("repeat {dropped}/{bytes}"),
             other => panic!("unexpected event: {other:?}"),
         });
@@ -433,6 +440,7 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             "gauge 1200/32768",
             "cut 4000/9100",
             "thought 2500/2000",
+            "looped 300/1200",
             // No text had reached the frontends, so none of it is the loop.
             "repeat 600/0",
             "gauge 9100/32768"

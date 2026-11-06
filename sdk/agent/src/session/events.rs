@@ -139,6 +139,15 @@ pub enum AgentEvent {
         thought: usize,
         limit: usize,
     },
+    /// The model's thinking began to repeat itself and the run stopped the
+    /// stream after `thought` tokens of it, `looped` of them the loop:
+    /// nothing of the half-reply is kept, and the run asks again without
+    /// reasoning. Every frontend shows [`crate::present::thinking_repeat`]
+    /// as a notice.
+    ThinkingRepeat {
+        thought: usize,
+        looped: usize,
+    },
     /// The reply started repeating itself and the run stopped the stream:
     /// the saved reply ends where the loop began, and the last `bytes` of the
     /// text streamed (`dropped` tokens, estimated) are the loop. A frontend

@@ -566,5 +566,6 @@ mod streamed_tool_output;
 mod strict_server;
 mod structured_output;
 mod thinking_cutoff;
+mod thinking_repeat;
 mod tool_progress;
 mod tool_search_note;

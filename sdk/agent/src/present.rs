@@ -904,6 +904,20 @@ pub fn thinking_cut(thought: usize, limit: usize) -> String {
     )
 }
 
+/// A repeating thought's notice words (§9.9): `The model's thinking began to
+/// repeat itself after 1.2k tokens, about 300 of them the loop; asked again
+/// without thinking`. The run stopped the stream and dropped the half-reply,
+/// as for a thought past its limit, so the person learns why the thinking
+/// ended there and that the answer is a fresh one.
+#[must_use]
+pub fn thinking_repeat(thought: usize, looped: usize) -> String {
+    format!(
+        "The model's thinking began to repeat itself after {} tokens, about {} of them the loop; asked again without thinking",
+        tokens(thought as u64),
+        tokens(looped as u64)
+    )
+}
+
 /// Cut `bytes` off the end of `text`, back to a character boundary: the tail a
 /// frontend still holds of a reply the run stopped for repeating itself. More
 /// than the text holds empties it.

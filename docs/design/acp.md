@@ -261,7 +261,10 @@ tokens and dropped the rest; old tool output was shed to fit`, after the
 answer text held back so far. A thinking cut-off (`ThinkingCut`) is relayed
 the same way, and waits behind held text, blank lines around it, when the
 reply goes on after it: `→ The model thought for 2.5k tokens, past its 2k limit;
-asked again without thinking`. A reply stopped for repeating itself
+asked again without thinking`; a thought stopped for repeating itself
+(`ThinkingRepeat`) the same way: `→ The model's thinking began to repeat itself
+after 1.2k tokens, about 300 of them the loop; asked again without thinking`.
+A reply stopped for repeating itself
 (`RepeatCut`) is relayed the same way: `→ The reply began to repeat itself; it
 was stopped and about 600 tokens of the loop dropped`. The held text is cut
 back to where the loop began, and the notice waits behind it, so a gate that
