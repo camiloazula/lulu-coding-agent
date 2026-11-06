@@ -193,6 +193,39 @@ fn mentions(request: &CompletionRequest, needle: &str) -> bool {
         .any(|message| message.text_content().contains(needle))
 }
 
+/// The tail says nothing the request already says (#677): the first request
+/// of a fresh turn carries no task-state block (the question is the message
+/// right above it, and nothing else is observed yet), and the next carries
+/// what the turn read, not the question again.
+#[tokio::test]
+async fn a_fresh_turn_does_not_repeat_its_question_in_the_tail() {
+    let session = Session::new(
+        ScriptedModel::new(vec![
+            call_turn("r1", "read", &read_args("notes.md")),
+            text_turn("notes.md says alpha-marker."),
+        ]),
+        "20261106-fresh-turn-tail",
+    );
+    let ended = session.turn(QUESTION, false).await.expect("it settles");
+    assert_eq!(ended.output(), "notes.md says alpha-marker.");
+
+    let requests = session.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        !mentions(&requests[0], "# Current task state"),
+        "the first request repeats the question: {:?}",
+        requests[0].messages.last().map(Message::text_content)
+    );
+    assert_eq!(last_message(&requests[0]), QUESTION);
+    let second = &requests[1];
+    assert!(mentions(second, "# Current task state"), "{second:?}");
+    assert!(
+        mentions(second, "- Inspected files: notes.md"),
+        "{second:?}"
+    );
+    assert!(!mentions(second, "Latest user request"), "{second:?}");
+}
+
 /// Two stalls: the nudge, then the turn ends incomplete.
 fn stall_twice() -> Vec<Vec<StreamEvent>> {
     vec![
@@ -247,6 +280,11 @@ async fn the_next_message_resumes_a_stalled_turn_whatever_its_words() {
         assert!(
             message.ends_with(&format!("The user now says:\n\n{words}")),
             "{message}"
+        );
+        // The note restates the question, so the tail does not.
+        assert!(
+            !mentions(opening, "Latest user request"),
+            "{words}: the question is said twice"
         );
         // The stalled turn is out of sight: neither its narration, nor its
         // marker, nor the question as a message of its own.

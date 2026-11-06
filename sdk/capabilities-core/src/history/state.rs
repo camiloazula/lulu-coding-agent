@@ -9,6 +9,9 @@ pub(super) const MAX_RENDERED_ITEMS: usize = 8;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TaskState {
     pub latest_user_request: Option<String>,
+    /// The run that journaled [`Self::latest_user_request`]: a request of that
+    /// run carries the message itself ([`Self::for_run`]).
+    pub latest_user_request_run: Option<String>,
     pub inspected_files: Vec<String>,
     pub modified_files: Vec<String>,
     pub passed_commands: Vec<String>,
@@ -16,6 +19,22 @@ pub struct TaskState {
     pub artifacts: Vec<String>,
     pub recent_errors: Vec<String>,
     pub cancelled_effects: Vec<String>,
+}
+
+impl TaskState {
+    /// The state as the tail of a request of run `run_id`: without the latest
+    /// user request when that run journaled it, since the request carries the
+    /// message itself (a turn that resumes an unfinished one restates the
+    /// question in its note). A request of a later run, such as the one that
+    /// resumes deferred calls, keeps it.
+    #[must_use]
+    pub fn for_run(mut self, run_id: &str) -> Self {
+        if !run_id.is_empty() && self.latest_user_request_run.as_deref() == Some(run_id) {
+            self.latest_user_request = None;
+            self.latest_user_request_run = None;
+        }
+        self
+    }
 }
 
 #[must_use]
@@ -37,6 +56,7 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
             HistoryKind::UserRequest | HistoryKind::TurnRecovered => {
                 if let Some(summary) = &event.summary {
                     state.latest_user_request = Some(summary.clone());
+                    state.latest_user_request_run = Some(event.run_id.clone());
                 }
             }
             HistoryKind::ToolCompleted => {
@@ -118,9 +138,6 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
 
 #[must_use]
 pub fn render_task_state(state: &TaskState) -> Option<String> {
-    if state == &TaskState::default() {
-        return None;
-    }
     let mut lines = vec!["# Current task state (observed, not summarized)".to_string()];
     if let Some(request) = &state.latest_user_request {
         lines.push(format!("- Latest user request: {request}"));
@@ -136,7 +153,8 @@ pub fn render_task_state(state: &TaskState) -> Option<String> {
     );
     push_items(&mut lines, "Recoverable artifacts", &state.artifacts);
     push_items(&mut lines, "Recent tool errors", &state.recent_errors);
-    Some(lines.join("\n"))
+    // Nothing observed: the heading alone says nothing.
+    (lines.len() > 1).then(|| lines.join("\n"))
 }
 
 /// What a journal lookup found: the text the model reads, and whether the
