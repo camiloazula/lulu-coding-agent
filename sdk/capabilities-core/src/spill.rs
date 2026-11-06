@@ -124,10 +124,17 @@ pub fn offload_marker(omitted: usize, display_path: &str) -> String {
 /// malformed) — callers treat that as "not spilled".
 #[must_use]
 pub fn parse_offload_marker(body: &str) -> Option<&str> {
-    let start = body.find(MARKER_MID)? + MARKER_MID.len();
-    let rest = &body[start..];
-    let path = &rest[..rest.find(MARKER_END)?];
-    (!path.is_empty() && !path.contains('\n')).then_some(path)
+    offload_marker_paths(body).next()
+}
+
+/// Every spill path an [`offload_marker`] in `body` names, in order: what a
+/// request already shows the model of its spills.
+pub fn offload_marker_paths(body: &str) -> impl Iterator<Item = &str> {
+    body.match_indices(MARKER_MID).filter_map(move |(at, _)| {
+        let rest = &body[at + MARKER_MID.len()..];
+        let path = &rest[..rest.find(MARKER_END)?];
+        (!path.is_empty() && !path.contains('\n')).then_some(path)
+    })
 }
 
 /// One spilled file, as recorded in the manifest. `head_chars`/`tail_chars`
@@ -428,6 +435,22 @@ mod tests {
         // Embedded in surrounding head/tail text, still parses.
         let body = format!("head bytes\n\n{m}\n\ntail bytes");
         assert_eq!(parse_offload_marker(&body), Some(path));
+    }
+
+    #[test]
+    fn every_marker_of_a_body_is_found() {
+        let a = offload_marker(5, ".lulu/sessions/s/tool-cache/a.txt");
+        let b = offload_marker(9, ".lulu/sessions/s/tool-cache/b.txt");
+        let torn = "[… 5 chars truncated. Full output: \n.x. Use the `read` tool on that path to view the omitted region.]";
+        let body = format!("{a}\n{torn}\nmiddle\n{b}");
+        assert_eq!(
+            offload_marker_paths(&body).collect::<Vec<_>>(),
+            [
+                ".lulu/sessions/s/tool-cache/a.txt",
+                ".lulu/sessions/s/tool-cache/b.txt"
+            ]
+        );
+        assert_eq!(offload_marker_paths("no marker").count(), 0);
     }
 
     #[test]
