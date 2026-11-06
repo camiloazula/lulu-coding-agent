@@ -53,7 +53,7 @@ async fn test_acl_only_blocks_after_a_failing_test() {
         ToolGate::Proceed
     ));
     // now a test fails this turn → editing the test file is blocked
-    let mut bash = r#"{"code":"ok","data":{"exit":1,"key_lines":["FAILED"]}}"#.to_string();
+    let mut bash = r#"{"code":"ok","data":{"exit":1,"output":"FAILED"}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "cargo test"}), &mut bash)
         .await;
     assert!(matches!(

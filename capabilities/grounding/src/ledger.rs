@@ -14,7 +14,7 @@ pub(super) struct Observation {
     pub(super) ok: bool,
     /// Process exit code, for `bash` only.
     pub(super) exit: Option<i32>,
-    /// Captured diagnostic (key error lines / stdout tail), for `bash` only —
+    /// Captured diagnostic (the end of the output), for `bash` only —
     /// what R6 re-injects verbatim.
     pub(super) diagnostic: Option<String>,
     /// Hit count, for `text_search`/`ast_search` only — what R10 checks a

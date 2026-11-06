@@ -2194,7 +2194,8 @@ Where the pane differs from the first design, and why:
 - **Steps** is `agent::turn::detail`, moved out of the TUI so both read one
   rule: which steps exist (a folded run of reads is each of its reads), what
   a step opens (an edit's whole diff, a command in full then what it
-  returned, a read's excerpt, a thought, a rejected draft), `step N of M`,
+  returned, a read's excerpt, a search's hit lines or a map's rows, a
+  thought, a rejected draft), `step N of M`,
   `←→`, search (case-insensitive, `enter` for the next, `N of M` at the right
   of the field) and copy (`y` copies the content as plain text and says so on
   the lower rule). The content is drawn as lines in `text`, `muted` or `hint`

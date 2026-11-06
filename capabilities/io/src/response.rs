@@ -39,13 +39,6 @@ pub(crate) struct BashData {
     )]
     pub total_bytes: usize,
     #[field(
-        description = "Up to 10 lines the output scan flagged as errors or failures (error, FAIL, \
-                       panic, stack-frame and Traceback lines), in pattern order. When the command \
-                       failed, start from these; they are a guide to the failure, not the whole \
-                       output, so read `output` for the context around them."
-    )]
-    pub key_lines: Vec<String>,
-    #[field(
         description = "Present only when the command just reads files or lists directories \
                        (`cat`, `grep`, `ls`, …). Use the structured tool it names next time, which \
                        returns the complete numbered result; this result is still valid, and the \

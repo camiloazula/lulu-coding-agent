@@ -152,8 +152,8 @@ fn a_run_shows_its_whole_command_and_output() {
     );
 }
 
-/// A read shows the excerpt it returned, a search its data; a step with no
-/// result yet says so.
+/// A read shows the excerpt it returned, a search its hit lines and a map its
+/// rows, as text; other data shows as JSON; a step with no result says so.
 #[test]
 fn a_read_shows_its_excerpt_and_other_tools_their_data() {
     let read = tool(
@@ -184,6 +184,40 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         texts(&content(&search)),
         ["{", "  \"count\": 1", "}"],
         "the data, pretty"
+    );
+    let hits = tool(
+        "text_search",
+        json!({ "pattern": "fn" }),
+        ToolStatus::Done,
+        json!({
+            "code": "ok",
+            "summary": "2 hit(s) across 2 file(s)",
+            "data": { "hits": "a.rs:1: fn a\nb.rs:2: fn b", "count": 2, "truncated": false },
+        }),
+    );
+    assert_eq!(
+        texts(&content(&hits)),
+        [
+            "2 hit(s) across 2 file(s)",
+            "",
+            "a.rs:1: fn a",
+            "b.rs:2: fn b"
+        ],
+        "the hit lines, as text"
+    );
+    let folded = tool(
+        "repo_map",
+        json!({}),
+        ToolStatus::Done,
+        json!({
+            "code": "ok",
+            "data": { "map": "", "directories": "a: 1 files, 2 symbols\nb: 3 files, 4 symbols" },
+        }),
+    );
+    assert_eq!(
+        texts(&content(&folded)),
+        ["a: 1 files, 2 symbols", "b: 3 files, 4 symbols"],
+        "an empty map gives way to its directory rows"
     );
     let plain = tool("mcp_x", Value::Null, ToolStatus::Done, Value::Null);
     assert_eq!(

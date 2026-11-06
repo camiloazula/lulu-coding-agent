@@ -31,13 +31,6 @@
               "description": "Present only when the command just reads files or lists directories (`cat`, `grep`, `ls`, …). Use the structured tool it names next time, which returns the complete numbered result; this result is still valid, and the command still ran.",
               "type": "string"
             },
-            "key_lines": {
-              "description": "Up to 10 lines the output scan flagged as errors or failures (error, FAIL, panic, stack-frame and Traceback lines), in pattern order. When the command failed, start from these; they are a guide to the failure, not the whole output, so read `output` for the context around them.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
             "output": {
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
@@ -56,8 +49,7 @@
             "exit",
             "output",
             "truncated",
-            "total_bytes",
-            "key_lines"
+            "total_bytes"
           ],
           "type": "object"
         },
@@ -349,25 +341,6 @@
     },
     "result": {
       "$defs": {
-        "TextSearchContextLine": {
-          "description": "One context line (a `before`/`after` line surrounding a match).",
-          "properties": {
-            "line": {
-              "description": "The line number of this context line.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "text": {
-              "description": "The text of this context line.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "line",
-            "text"
-          ],
-          "type": "object"
-        },
         "TextSearchData": {
           "description": "Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;\nthe zero-hit caveat is the structured [`TextSearchScope`].",
           "properties": {
@@ -382,11 +355,8 @@
               "type": "integer"
             },
             "hits": {
-              "description": "The matching lines, up to the hit limit. Each hit is one line; read the file at that line with `read` when a hit needs its surroundings.",
-              "items": {
-                "$ref": "#/$defs/TextSearchHitOut"
-              },
-              "type": "array"
+              "description": "The matching lines, up to the hit limit, one a line: `file:line: text`, the text without its indentation; `file:line [test]: text` when the line sits in test code. With `context`, the lines around a match read `file-line- text`, indentation kept, and groups are parted by `--`. Read the file at that line with `read` when a hit needs more.",
+              "type": "string"
             },
             "literal_pattern_hint": {
               "description": "Present only when `count == 0`, `regex` is false and `pattern` carries regex\nsyntax (`|` alternation, `.*`, `\\b`, a leading `^` or a trailing `$`): those\ncharacters were looked for literally, so the zero says nothing about the\nterms between them. Resend with `regex` true, writing alternation as a bare\n`a|b` (the regex syntax is Rust's, where grep's `\\|` is a literal pipe), or\nsearch one plain term at a time.",
@@ -417,48 +387,6 @@
             "count",
             "truncated",
             "files_scanned"
-          ],
-          "type": "object"
-        },
-        "TextSearchHitOut": {
-          "description": "A single matching line `text_search` returned.",
-          "properties": {
-            "after": {
-              "description": "Context lines after the match, present only when context lines were requested.",
-              "items": {
-                "$ref": "#/$defs/TextSearchContextLine"
-              },
-              "type": "array"
-            },
-            "before": {
-              "description": "Surrounding context, present only when context lines were requested.",
-              "items": {
-                "$ref": "#/$defs/TextSearchContextLine"
-              },
-              "type": "array"
-            },
-            "file": {
-              "description": "The file containing the match.",
-              "type": "string"
-            },
-            "in_test": {
-              "description": "Set only when the hit sits in test context; omitted otherwise.",
-              "type": "boolean"
-            },
-            "line": {
-              "description": "The line number of the match.",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "text": {
-              "description": "The text of the matching line.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "file",
-            "line",
-            "text"
           ],
           "type": "object"
         },

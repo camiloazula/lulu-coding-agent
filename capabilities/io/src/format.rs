@@ -1,15 +1,14 @@
 //! Model-facing formatting: line numbers, head/tail truncation,
-//! SHA-256 hashing, and key-error-line extraction. These are concerns of
+//! SHA-256 hashing and test-context detection. These are concerns of
 //! "how the model sees the result" — not of the OS execution itself —
 //! so they live in the capability layer rather than in the trait or
 //! `LocalIo` impl. Any sandbox backend's tool wrappers can reuse
 //! these helpers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use regex::Regex;
 use sha2::{Digest, Sha256};
 
 pub(crate) const MAX_FILE_PREVIEW_LINES: usize = 250;
@@ -66,58 +65,6 @@ pub(crate) fn clamp_chars_with_hint(s: &str, narrow_hint: &str) -> String {
         "{head}\n…[{omitted} chars omitted — region is very large or a single long line; \
          {narrow_hint}]…\n{tail}"
     )
-}
-
-static KEY_PATTERNS: std::sync::OnceLock<Vec<Regex>> = std::sync::OnceLock::new();
-static FALSE_POS_PATTERNS: std::sync::OnceLock<Vec<Regex>> = std::sync::OnceLock::new();
-
-#[allow(clippy::unwrap_used, reason = "regexes are constant literals")]
-fn key_patterns() -> &'static Vec<Regex> {
-    KEY_PATTERNS.get_or_init(|| {
-        vec![
-            Regex::new(r"(?m)^\s*(?:ERROR|FAIL|FAILED|FATAL|PANIC)\b[: ].*$").unwrap(),
-            Regex::new(r"(?m)^\s*(?:error|fail|failed|fatal)[:\s].*$").unwrap(),
-            Regex::new(r"(?m)^.+:\d+:\d+:?\s+error\b.*$").unwrap(),
-            Regex::new(r"(?m)^.+\(\d+,\d+\):\s+error\b.*$").unwrap(),
-            Regex::new(r"(?m)^\s+at .+\(.+\)$").unwrap(),
-            Regex::new(r"(?m)^Traceback \(.+\):$").unwrap(),
-            Regex::new(r"(?m)^\s*[A-Z][a-zA-Z]*Error\b:.*$").unwrap(),
-            Regex::new(r"(?m)^---\s*FAIL\b.*$").unwrap(),
-        ]
-    })
-}
-
-#[allow(clippy::unwrap_used, reason = "regexes are constant literals")]
-fn false_pos_patterns() -> &'static Vec<Regex> {
-    FALSE_POS_PATTERNS.get_or_init(|| {
-        vec![
-            Regex::new(r"(?i)\bno errors?\b").unwrap(),
-            Regex::new(r"(?i)\b(?:errors?|failures?|warnings?)\s*:\s*0\b").unwrap(),
-            Regex::new(r"(?i)\b0\s+(?:errors?|failures?|warnings?)\b").unwrap(),
-        ]
-    })
-}
-
-pub(crate) fn extract_key_lines(text: &str, limit: usize) -> Vec<String> {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out = Vec::new();
-    for pattern in key_patterns() {
-        for m in pattern.find_iter(text) {
-            let line = m.as_str().trim().to_string();
-            if line.is_empty() || seen.contains(&line) {
-                continue;
-            }
-            if false_pos_patterns().iter().any(|p| p.is_match(&line)) {
-                continue;
-            }
-            seen.insert(line.clone());
-            out.push(line);
-            if out.len() >= limit {
-                return out;
-            }
-        }
-    }
-    out
 }
 
 /// Does this file name match a test-file naming convention? Covers the Rust

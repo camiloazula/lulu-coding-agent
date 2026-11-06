@@ -68,7 +68,7 @@ fn bash_result(output: &str) -> String {
     json!({
         "code": "ok",
         "summary": "exit=0",
-        "data": {"exit": 0, "output": output, "truncated": false, "key_lines": []},
+        "data": {"exit": 0, "output": output, "truncated": false},
     })
     .to_string()
 }

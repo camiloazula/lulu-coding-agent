@@ -118,14 +118,26 @@ fn envelope_ok_reads_the_code() {
 #[test]
 fn parse_bash_extracts_exit_and_diagnostic() {
     let (exit, diag) = parse_bash(
-        r#"{"code":"ok","data":{"exit":1,"key_lines":["error[E0382]: borrow","note: x"],"output":"..."}}"#,
+        r#"{"code":"error","data":{"exit":1,"output":"Compiling a\nerror[E0382]: borrow\nnote: x"}}"#,
     );
     assert_eq!(exit, Some(1));
-    assert_eq!(diag.as_deref(), Some("error[E0382]: borrow\nnote: x"));
-    // falls back to output when key_lines is empty
-    let (_, diag2) =
-        parse_bash(r#"{"code":"ok","data":{"exit":0,"key_lines":[],"output":"all good"}}"#);
-    assert_eq!(diag2.as_deref(), Some("all good"));
+    assert_eq!(
+        diag.as_deref(),
+        Some("Compiling a\nerror[E0382]: borrow\nnote: x")
+    );
+    // A long output keeps its end, where the failure and the summary are.
+    let long = format!("{}test result: FAILED", "Compiling a\n".repeat(400));
+    let result = serde_json::json!({"code": "error", "data": {"exit": 101, "output": long}});
+    let (_, diag) = parse_bash(&result.to_string());
+    let diag = diag.expect("a diagnostic");
+    assert!(
+        diag.starts_with('…') && diag.ends_with("test result: FAILED"),
+        "{diag}"
+    );
+    assert!(diag.len() <= MAX_DIAGNOSTIC_LEN + '…'.len_utf8());
+    // No output, no diagnostic.
+    let (_, none) = parse_bash(r#"{"code":"ok","data":{"exit":0,"output":""}}"#);
+    assert_eq!(none, None);
 }
 
 /// Build a `Ledger` the same way `after_tool` does — through `record`, the

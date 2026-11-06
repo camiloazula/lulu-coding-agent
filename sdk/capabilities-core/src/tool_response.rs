@@ -137,13 +137,12 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
         }
     }
 
-    /// Serialize to the wire JSON the runtime/model consume. Pretty-printed
-    /// (multi-line) on purpose: a large result (e.g. a `text_search`/`repo_map`
-    /// hit list) is offloaded to a spill file the model re-reads via the
-    /// line-based `read` tool — single-line JSON reports as "1 line" and can't
-    /// be paged, so newlines let the model slice it by line range. Infallible
-    /// in practice (the payload is `Serialize`); falls back to an empty string
-    /// rather than panicking.
+    /// Serialize to the JSON a tool hands the run loop. Pretty-printed
+    /// (multi-line), the form a spill file keeps: a large result is offloaded
+    /// to a file the model pages with the line-based `read` tool, and
+    /// single-line JSON reads as "1 line". The model's own copy is compact
+    /// ([`model_body`]). Infallible in practice (the payload is `Serialize`);
+    /// falls back to an empty string rather than panicking.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
@@ -206,30 +205,44 @@ pub fn error_essentials(result: &str) -> Option<String> {
     Some(serde_json::json!({ "code": code, "summary": summary }).to_string())
 }
 
-/// `result` as the model reads it: the envelope without the `data` keys the
-/// tool declared only a frontend shows (`ToolDef::display_only`): a file
-/// before and after an edit, which the frontends draw as a diff and the model
-/// would only read twice. `None` when nothing was removed (a result that is
-/// not a JSON object envelope, has no `data` object, or holds none of `keys`),
-/// so the caller keeps the body it had. Pretty-printed, as every envelope is
-/// ([`ToolResponse::to_json`]).
+/// `result` as the model reads it: a JSON body compact, on one line, without
+/// the `data` keys the tool declared only a frontend shows
+/// (`ToolDef::display_only`: a file before and after an edit, which the
+/// frontends draw as a diff and the model would only read twice). A pretty
+/// envelope's indentation and line breaks are tokens the model reads for
+/// nothing: 60 search hits as objects cost 3,315 tokens pretty and 2,530
+/// compact on Nemotron 3.5 Lightning's tokenizer. A body that is not JSON is
+/// returned as it is.
 #[must_use]
-pub fn without_display_only(result: &str, keys: &[&str]) -> Option<String> {
-    if keys.is_empty() {
-        return None;
+pub fn model_body(result: &str, display_only: &[&str]) -> String {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(result) else {
+        return result.to_string();
+    };
+    if let Some(data) = value
+        .get_mut("data")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for key in display_only {
+            data.remove(*key);
+        }
     }
-    let mut value: serde_json::Value = serde_json::from_str(result).ok()?;
-    let data = value.get_mut("data")?.as_object_mut()?;
-    let mut removed = false;
-    for key in keys {
-        removed |= data.remove(*key).is_some();
-    }
-    removed.then(|| serde_json::to_string_pretty(&value).unwrap_or_default())
+    serde_json::to_string(&value).unwrap_or_else(|_| result.to_string())
+}
+
+/// `result` as a spill file keeps it: a JSON body pretty-printed, so the
+/// model can page it by line range with `read` (compact JSON is one line);
+/// any other body as it is.
+#[must_use]
+pub fn spill_body(result: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(result)
+        .ok()
+        .and_then(|value| serde_json::to_string_pretty(&value).ok())
+        .unwrap_or_else(|| result.to_string())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{error_essentials, is_error_result, without_display_only};
+    use super::{error_essentials, is_error_result, model_body, spill_body};
 
     /// A failure cuts to its code and summary, a bare error to its first line,
     /// a cut result to itself; a success or plain text is not cut.
@@ -254,32 +267,36 @@ mod tests {
         assert_eq!(error_essentials("plain text"), None);
     }
 
-    /// The declared keys go from `data` and nothing else moves; a result
-    /// with none of them, with no `data`, or that is not an envelope is left
-    /// as it was.
+    /// The declared keys go from `data` and nothing else moves, on one
+    /// line; a result with none of them or no `data` is only made compact,
+    /// and a body that is not JSON is left as it was.
     #[test]
-    fn display_only_keys_are_removed_from_data_alone() {
-        let result = r#"{"code":"ok","summary":"EDITED a.rs","data":{"path":"a.rs","before":"x","after":"y","bytes":1}}"#;
-        let stripped = without_display_only(result, &["before", "after"]).expect("removed");
-        let value: serde_json::Value = serde_json::from_str(&stripped).unwrap();
-        assert_eq!(value["code"], "ok");
-        assert_eq!(value["summary"], "EDITED a.rs");
-        assert_eq!(value["data"]["path"], "a.rs");
-        assert_eq!(value["data"]["bytes"], 1);
-        assert!(value["data"].get("before").is_none());
-        assert!(value["data"].get("after").is_none());
-        assert!(stripped.contains('\n'), "pretty, like every envelope");
+    fn the_model_body_is_compact_and_without_display_only_keys() {
+        let result = "{\n  \"code\": \"ok\",\n  \"summary\": \"EDITED a.rs\",\n  \"data\": {\"path\": \"a.rs\", \"before\": \"x\", \"after\": \"y\", \"bytes\": 1}\n}";
+        assert_eq!(
+            model_body(result, &["before", "after"]),
+            r#"{"code":"ok","summary":"EDITED a.rs","data":{"path":"a.rs","bytes":1}}"#,
+            "keys keep their order and the line is one"
+        );
+        assert_eq!(
+            model_body(result, &[]),
+            r#"{"code":"ok","summary":"EDITED a.rs","data":{"path":"a.rs","before":"x","after":"y","bytes":1}}"#
+        );
+        assert_eq!(
+            model_body("{\"code\": \"error\", \"error\": \"no\"}", &["before"]),
+            r#"{"code":"error","error":"no"}"#
+        );
+        assert_eq!(model_body("plain text", &["before"]), "plain text");
+    }
 
-        assert_eq!(without_display_only(result, &[]), None);
+    /// A spill keeps JSON pretty, one key a line, and any other text as it is.
+    #[test]
+    fn a_spill_body_is_pretty_json_or_the_text_itself() {
         assert_eq!(
-            without_display_only(r#"{"code":"ok","data":{"path":"a.rs"}}"#, &["before"]),
-            None
+            spill_body(r#"{"code":"ok","data":{"n":1}}"#),
+            "{\n  \"code\": \"ok\",\n  \"data\": {\n    \"n\": 1\n  }\n}"
         );
-        assert_eq!(
-            without_display_only(r#"{"code":"error","error":"no"}"#, &["before"]),
-            None
-        );
-        assert_eq!(without_display_only("plain text", &["before"]), None);
+        assert_eq!(spill_body("line 1\nline 2"), "line 1\nline 2");
     }
 
     #[test]

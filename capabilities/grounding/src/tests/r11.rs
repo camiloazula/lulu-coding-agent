@@ -541,7 +541,7 @@ fn shell_view(command: &str, output: &str) -> ledger::ShellView {
         "code": "ok",
         "summary": "exit=0",
         "data": {"exit": 0, "output": output, "truncated": false,
-                 "total_bytes": output.len(), "key_lines": []},
+                 "total_bytes": output.len()},
     })
     .to_string();
     ledger::ShellView {

@@ -103,6 +103,20 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         texts(&body(&search, 80)),
         ["  {", "    \"count\": 1", "  }"]
     );
+    let hits = tool(
+        "text_search",
+        serde_json::json!({ "pattern": "fn" }),
+        ToolStatus::Done,
+        serde_json::json!({
+            "code": "ok",
+            "summary": "2 hit(s)",
+            "data": { "hits": "a.rs:1: fn a\nb.rs:2: fn b", "count": 2 },
+        }),
+    );
+    assert_eq!(
+        texts(&body(&hits, 80)),
+        ["  2 hit(s)", "", "  a.rs:1: fn a", "  b.rs:2: fn b"]
+    );
     let running = TurnBlock::ToolCall {
         label: crate::registration::label_of("bash", &serde_json::json!({ "command": "sleep 9" })),
         call_id: "c".to_string(),

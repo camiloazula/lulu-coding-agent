@@ -23,7 +23,7 @@ fn failing_test_run() -> Tool<CapabilityContext> {
             Ok::<String, String>(
                 serde_json::json!({
                     "code": "ok",
-                    "data": {"exit": 101, "key_lines": [line], "output": line}
+                    "data": {"exit": 101, "output": line}
                 })
                 .to_string(),
             )

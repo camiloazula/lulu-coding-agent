@@ -2,7 +2,7 @@ use capabilities_core::{ToolCode, ToolResponse};
 use serde_json::Value;
 
 use super::ledger::SearchHits;
-use super::{truncate, MAX_DIAGNOSTIC_LEN};
+use super::MAX_DIAGNOSTIC_LEN;
 
 /// Whether a tool-result envelope reports success. Two failure shapes exist: the
 /// tool's own `{"code":"error",...}` and the agent-level `{"error":...}` (a gate
@@ -25,8 +25,8 @@ pub(super) fn envelope_ok(result: &str) -> bool {
 }
 
 /// Pull `(exit, diagnostic)` from a `bash` result envelope's `data` payload
-/// (`{exit, key_lines, output, …}`). The diagnostic prefers the key error
-/// lines and falls back to the command's output.
+/// (`{exit, output, …}`). The diagnostic is the end of the output, where a
+/// build or a test run prints its failure and its summary.
 pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
     let Some(envelope) = parse_tool_response(result) else {
         return (None, None);
@@ -36,25 +36,25 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
         .and_then(|d| d.get("exit"))
         .and_then(Value::as_i64)
         .map(|n| n as i32);
-    let key_lines: Vec<String> = data
-        .and_then(|d| d.get("key_lines"))
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let diagnostic = if key_lines.is_empty() {
-        data.and_then(|d| d.get("output"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(|s| truncate(s, MAX_DIAGNOSTIC_LEN))
-    } else {
-        Some(truncate(&key_lines.join("\n"), MAX_DIAGNOSTIC_LEN))
-    };
+    let diagnostic = data
+        .and_then(|d| d.get("output"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| tail(s, MAX_DIAGNOSTIC_LEN));
     (exit, diagnostic)
+}
+
+/// The last `max` bytes of `s` or fewer, cut at a char boundary, marked when
+/// something was cut.
+fn tail(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut start = s.len() - max;
+    while !s.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("…{}", &s[start..])
 }
 
 /// Pull the hit count from a `text_search`/`ast_search` result envelope's

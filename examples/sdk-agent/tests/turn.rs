@@ -212,7 +212,7 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
     );
     assert_eq!(
         stdout.trim(),
-        "The tally is {\n  \"total\": 5.0\n}.",
+        "The tally is {\"total\":5.0}.",
         "stderr: {stderr}"
     );
 
@@ -226,7 +226,7 @@ async fn the_example_runs_a_turn_through_its_own_tool() {
     // The tool kept its total from one call to the next.
     assert_eq!(
         tool_results(&requests[2]),
-        ["{\n  \"total\": 2.0\n}", "{\n  \"total\": 5.0\n}"]
+        [r#"{"total":2.0}"#, r#"{"total":5.0}"#]
     );
     // The prompt as asked, and the workspace context a default capability adds
     // to the system message, where it stays the same from request to request.
@@ -281,7 +281,7 @@ async fn a_named_provider_runs_the_same_turn() {
     );
     assert_eq!(
         stdout.trim(),
-        "The tally is {\n  \"total\": 5.0\n}.",
+        "The tally is {\"total\":5.0}.",
         "stderr: {stderr}"
     );
     assert_eq!(fake.requests().len(), 3);
