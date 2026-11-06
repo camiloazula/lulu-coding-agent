@@ -95,6 +95,15 @@ where
             })
             .await;
 
+        // The frontends have the whole result (the event above); the model
+        // gets it without the `data` keys the tool declared only they show
+        // (`ToolDef::display_only`): a file before and after an edit. The
+        // journal line and the provenance above hold the whole result; the
+        // spill and the redundant-result guard below see what the model sees.
+        let result =
+            capabilities_core::without_display_only(&result, &self.display_only_keys(name))
+                .unwrap_or(result);
+
         let result_hash = normalized_hash(&result);
         let body = if ToolIdentity::parse(name) == Some(ToolIdentity::Read) {
             result
@@ -134,6 +143,15 @@ where
             .find(|tool| tool.def.name.as_str() == name)
             .is_some_and(|tool| tool.external_content)
             || ToolIdentity::parse(name).is_some_and(ToolIdentity::carries_external_content)
+    }
+
+    /// The keys of `name`'s result `data` that only a frontend shows
+    /// ([`model::ToolDef::display_only`]); none for a tool not registered.
+    fn display_only_keys(&self, name: &str) -> Vec<&'static str> {
+        self.tools
+            .iter()
+            .find(|tool| tool.def.name.as_str() == name)
+            .map_or_else(Vec::new, |tool| tool.def.display_only.clone())
     }
 
     /// Whether the `read` call `name(args)` pages a spill that the session's

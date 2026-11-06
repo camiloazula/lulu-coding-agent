@@ -62,7 +62,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -130,11 +130,11 @@
         "EditData": {
           "properties": {
             "after": {
-              "description": "The file's content after the edit, for showing what changed. When `truncated` is true it is only the first part of the file: `read` the path for the full content.",
+              "description": "The file's content after the edit, for the frontend's diff; only the first part of a file over the capture cap (`truncated`). Shown to the person, never sent to the model (`display_only`).",
               "type": "string"
             },
             "before": {
-              "description": "The file's content before the edit, for showing what changed. The model rarely needs it; the edit has already happened.",
+              "description": "The file's content before the edit, for the frontend's diff. Shown to the person, never sent to the model (`display_only`).",
               "type": "string"
             },
             "bytes": {
@@ -156,18 +156,13 @@
               "description": "The path that was edited.",
               "type": "string"
             },
-            "sha256": {
-              "description": "SHA-256 of the file after the edit (hex).",
-              "type": "string"
-            },
             "truncated": {
-              "description": "`true` when `before` or `after` was cut at the capture limit. The edit still succeeded and `sha256` and `bytes` describe the whole file; the envelope's `code` is `truncated` in this case. Do not retry the edit because of it.",
+              "description": "`true` when `before` or `after` was cut at the capture cap; the edit itself is complete, and the envelope's `code` is `ok`. Shown to the person, never sent to the model (`display_only`).",
               "type": "boolean"
             }
           },
           "required": [
             "path",
-            "sha256",
             "bytes",
             "old_lines",
             "new_lines"
@@ -175,7 +170,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -273,24 +268,19 @@
             "path": {
               "description": "The path that was read.",
               "type": "string"
-            },
-            "sha256": {
-              "description": "SHA-256 of the FULL file content (hex), not the excerpt. Keep it: a later `write` or `edit` of this file is checked against it, so the model can show it read the current content. Empty for a directory listing.",
-              "type": "string"
             }
           },
           "required": [
             "path",
             "lines",
             "bytes",
-            "sha256",
             "excerpt",
             "excerpt_range"
           ],
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -512,7 +502,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -573,7 +563,7 @@
     "result": {
       "$defs": {
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output. For `write` and `edit` only the copy of the file in `data` is cut; the change itself is complete, so do not repeat the call.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -584,11 +574,11 @@
         "WriteData": {
           "properties": {
             "after": {
-              "description": "The content now on disk, for showing what changed. Empty only when the written content itself is empty. When `truncated` is true it is only the first part of the file, so do not read it as the whole file: `read` the path for the full content.",
+              "description": "The content now on disk, for the frontend's diff; only the first part of a file over the capture cap (`truncated`). Shown to the person, never sent to the model (`display_only`).",
               "type": "string"
             },
             "before": {
-              "description": "The file's content before this write, for showing what changed. Absent when `created` is true, since there was no file. Only a copy: the write happened either way.",
+              "description": "The file's content before this write, for the frontend's diff; absent when `created` is true, since there was no file. Shown to the person, never sent to the model (`display_only`).",
               "type": "string"
             },
             "bytes": {
@@ -609,18 +599,13 @@
               "description": "The path that was written.",
               "type": "string"
             },
-            "sha256": {
-              "description": "SHA-256 of the written content (hex).",
-              "type": "string"
-            },
             "truncated": {
-              "description": "`true` when `before` or `after` was cut at the capture limit. The write still succeeded and `sha256`, `bytes` and `line_count` describe the whole file; the envelope's `code` is `truncated` in this case. Do not retry the write because of it.",
+              "description": "`true` when `before` or `after` was cut at the capture cap; the write itself is complete, and the envelope's `code` is `ok`. Shown to the person, never sent to the model (`display_only`).",
               "type": "boolean"
             }
           },
           "required": [
             "path",
-            "sha256",
             "bytes",
             "line_count",
             "created"

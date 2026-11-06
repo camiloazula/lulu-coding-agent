@@ -1843,3 +1843,58 @@ async fn paging_a_spilled_web_result_keeps_the_notice() {
         "{results:#?}"
     );
 }
+
+/// An edit's result reaches a frontend with the file before and after (the
+/// diff it draws), and the model without them: two copies of the file would
+/// cost the model more than reading it did, for nothing it can use.
+#[tokio::test]
+async fn an_edits_diff_copies_reach_the_frontend_and_not_the_model() {
+    let mut body = String::new();
+    for n in 1..=40 {
+        writeln!(body, "line {n}").expect("a string takes every line");
+    }
+    let (dir, ctx) = workspace(&[("a.txt", body.as_str())]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let edit = serde_json::json!({
+        "path": "a.txt",
+        "old_str": "line 7\n",
+        "new_str": "line seven\n",
+    })
+    .to_string();
+    let turns = vec![
+        call_turn("r1", "read", &read_args("a.txt")),
+        call_turn("e1", "edit", &edit),
+        text_turn("done"),
+    ];
+    let agent = runner(ScriptedModel::new(turns), &dir);
+
+    let (mut rx, handle) = agent.run_stream(ctx, "rename line 7", vec![]);
+    let mut shown = None;
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::ToolEnd { call_id, result } = event {
+            if call_id == "e1" {
+                shown = Some(result);
+            }
+        }
+    }
+    let messages = handle.await.expect("joins").expect("the run ends");
+
+    let shown = shown.expect("the frontend is sent the edit's result");
+    assert!(
+        shown.contains("\"before\"") && shown.contains("\"after\"") && shown.contains("line 6"),
+        "the frontend draws the diff from the copies: {shown}"
+    );
+    let results = tool_results(&messages);
+    let model = &results[1];
+    assert!(model.contains("EDITED a.txt"), "{model}");
+    assert!(
+        !model.contains("\"before\"") && !model.contains("\"after\"") && !model.contains("line 6"),
+        "the model gets the result without the copies: {model}"
+    );
+    assert!(
+        std::fs::read_to_string(dir.path().join("a.txt"))
+            .unwrap()
+            .contains("line seven"),
+        "the edit landed"
+    );
+}

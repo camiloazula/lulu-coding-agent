@@ -77,7 +77,8 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
   folder list of its own. [Projects](docs/design/projects.md)
 - **The system prompt states each fact once**, and a request keeps its start.
   [System prompt](docs/design/system-prompt.md)
-- **Every tool describes its arguments and result with derived metadata.**
+- **Every tool describes its arguments and result with derived metadata**,
+  and names the result fields only a frontend shows.
   [Tool metadata](docs/design/tool-metadata.md)
 
 ### Safety

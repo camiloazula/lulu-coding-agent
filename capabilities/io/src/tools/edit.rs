@@ -6,7 +6,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::changes::{ChangeRecord, Content, Seen};
-use crate::format::sha256_hex;
 use crate::response::{capture_for_diff, EditData, ToolResponse};
 use crate::state::{err_summary, plan_edit, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
 
@@ -75,7 +74,6 @@ pub(crate) async fn run_edit(
 
     let old_lines = old_str.lines().count().max(1);
     let new_lines = new_str.lines().count().max(1);
-    let sha256 = sha256_hex(&bytes_after);
 
     let (before_capture, before_truncated) = capture_for_diff(&before_str);
     let (after_capture, after_truncated) = capture_for_diff(&after_str);
@@ -85,7 +83,6 @@ pub(crate) async fn run_edit(
         format!("EDITED {path}: replaced {old_lines}-line block with {new_lines}-line block");
     let data = EditData {
         path,
-        sha256,
         bytes: bytes_after.len(),
         old_lines,
         new_lines,
@@ -93,13 +90,11 @@ pub(crate) async fn run_edit(
         after: after_capture,
         truncated,
     };
-    // The edit itself is complete either way; `truncated` means only the
-    // captured copies of the file were capped for the diff.
-    if truncated {
-        ToolResponse::truncated(summary, data)
-    } else {
-        ToolResponse::ok(summary, data)
-    }
+    // The edit is complete either way. `truncated` says only that the copies
+    // kept for the frontend's diff were capped, and the model never sees them
+    // (`display_only`), so the envelope is `ok`: a `truncated` would send it
+    // to read a file whose edit is whole.
+    ToolResponse::ok(summary, data)
 }
 
 /// Lines of the file that contain the first non-blank line of `old_str`,
@@ -152,7 +147,7 @@ mod capture_tests {
     use crate::response::MAX_CAPTURE_CHARS;
 
     #[tokio::test]
-    async fn an_edit_of_a_file_over_the_capture_cap_is_truncated_and_lands() {
+    async fn an_edit_of_a_file_over_the_capture_cap_is_ok_for_the_model_and_lands() {
         let dir = tempfile::tempdir().unwrap();
         let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
         let big = format!("{}\nMARK\n", "y".repeat(MAX_CAPTURE_CHARS + 10));
@@ -165,7 +160,7 @@ mod capture_tests {
             "DONE".into(),
         )
         .await;
-        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        assert_eq!(out.code, ToolCode::Ok, "{}", out.summary);
         assert!(out.data.expect("data").truncated);
         let on_disk = std::fs::read_to_string(dir.path().join("big.txt")).unwrap();
         assert!(on_disk.ends_with("DONE\n"), "the edit still lands");

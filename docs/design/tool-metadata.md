@@ -32,6 +32,20 @@ enforces it.
   and Exa's `find_similar` declare their `url`, `describe_image` its `path`,
   `browser_type` its `text`; a capability's own tests pin its declaration.
   An MCP server's tool declares nothing, so its arguments are read by key.
+- `#[tool]` takes `display_only(before, after)`: the keys of the result's
+  `data` that a frontend shows and the model has no use for
+  (`ToolDef::display_only`, never serialized). The run loop sends the
+  frontends the whole result (`RunEvent::ToolEnd`), then puts the result
+  without those keys in the model's history
+  (`capabilities_core::without_display_only`); the journal line and the
+  result's provenance are taken from the whole result, and the spill
+  threshold and the redundant-result guard see what the model sees. `write`
+  and `edit` declare `before`, `after` and `truncated`, the copies of the
+  file their diff is drawn from, so the model never reads a file twice
+  because it changed it: an edit of a 10 KB file cost the model about 5,500
+  tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
+  2026-11-06). The bad-model suite pins it
+  (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`).
 
 ## Where the model-facing text lives
 
@@ -62,14 +76,14 @@ The envelope's `code` (`ToolCode`) means one thing for every tool:
 - `ok`: the call ran and `data` is the whole result.
 - `truncated`: the call ran and succeeded, but its payload was capped, so
   `data` is only part of the result. Every capped payload is `truncated`: a
-  hit limit reached, an output or excerpt clamp, a capture cap, a listing cut
-  short, a body cut at its load-time size limit.
+  hit limit reached, an output or excerpt clamp, a listing cut short, a body
+  cut at its load-time size limit. A cap on what only a frontend is shown (the
+  copies a diff is drawn from) is not one: the model's `data` is whole.
 - `error`: the call did not succeed. It wins over `truncated`: a failed call
   that still carries partial `data` (a command that exited non-zero) is `error`.
 
 A flag in `data` may repeat the code where a consumer or the model reads it
-(`truncated` on `bash`, `text_search`, `ast_search`, `write`, `edit`,
-`web_fetch`). The flag and the code must agree; a test pins the code of a
+(`truncated` on `bash`, `text_search`, `ast_search`, `web_fetch`). The flag and the code must agree; a test pins the code of a
 clamped result for each tool that can clamp. A frontend (TUI, ACP, one-shot)
 shows `truncated` as it shows `ok`: a success, with the `data` it carries.
 
@@ -83,7 +97,7 @@ Tools that can cap their payload, and what they return when they do:
 | `read` | large file's head and tail; unranged file over the read cap (no content); a range over the excerpt budget; a directory over 200 entries | `truncated` |
 | `text_search`, `ast_search` | hit limit reached | `truncated` |
 | `repo_map` | a pattern reached `limit_per_pattern` | `truncated` |
-| `write`, `edit` | before/after capture over `MAX_CAPTURE_CHARS` (the write itself is complete) | `truncated` |
+| `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
 | `history_lookup` | more journal matches than it lists | `truncated` |
 | `web_fetch`, `browser`, `vision` | content, page text or reply capped | `truncated` |

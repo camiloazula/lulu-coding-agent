@@ -82,7 +82,7 @@ pub use tool_identity::{
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
-pub use tool_response::{is_error_result, ToolCode, ToolResponse};
+pub use tool_response::{is_error_result, without_display_only, ToolCode, ToolResponse};
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;
 pub use working_set::{

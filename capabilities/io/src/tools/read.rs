@@ -48,8 +48,6 @@ pub(crate) async fn run_read(
                 path,
                 lines: 0,
                 bytes: size as usize,
-                // Nothing was read, so there is no content to hash.
-                sha256: String::new(),
                 excerpt: String::new(),
                 excerpt_range: (0, 0),
             },
@@ -62,8 +60,6 @@ pub(crate) async fn run_read(
                 path: path.clone(),
                 lines: total,
                 bytes: excerpt.len(),
-                // A directory listing has no file content to hash.
-                sha256: String::new(),
                 excerpt,
                 excerpt_range: (1, total.min(DIR_LISTING_CAP)),
             };
@@ -91,9 +87,6 @@ fn format_file(
     end_line: Option<i64>,
 ) -> ToolResponse<ReadData> {
     let size = bytes.len();
-    // Hash the full file content once, before `bytes` is sliced/decoded below,
-    // so every branch can report a stable identity for what was read.
-    let sha256 = crate::format::sha256_hex(&bytes);
     let text = match String::from_utf8(bytes) {
         Ok(t) => t,
         Err(e) => return ToolResponse::error("utf-8 decode", e.to_string()),
@@ -125,7 +118,6 @@ fn format_file(
                 path,
                 lines: total,
                 bytes: size,
-                sha256,
                 excerpt,
                 excerpt_range: (1, total),
             },
@@ -158,7 +150,6 @@ fn format_file(
         path,
         lines: total,
         bytes: size,
-        sha256,
         excerpt: body,
         excerpt_range: (s, e),
     };
@@ -227,11 +218,6 @@ mod tests {
         assert_eq!(data.lines, 3);
         assert_eq!(data.excerpt_range, (1, 3));
         assert_eq!(data.excerpt, "   1: alpha\n   2: beta\n   3: gamma");
-        assert_eq!(
-            data.sha256.len(),
-            64,
-            "the full content's hash, for later edits"
-        );
     }
 
     #[tokio::test]
@@ -339,7 +325,7 @@ mod tests {
         );
         let data = out.data.unwrap();
         assert_eq!(data.bytes, over);
-        assert!(data.sha256.is_empty() && data.excerpt.is_empty());
+        assert!(data.excerpt.is_empty());
         let at_cap = "x".repeat(MAX_UNRANGED_READ_BYTES as usize - 1) + "\n";
         std::fs::write(dir.0.join("at_cap.txt"), &at_cap).unwrap();
         let out = run_read(
@@ -433,7 +419,6 @@ mod tests {
         assert_eq!(out.code, ToolCode::Ok);
         assert_eq!(out.summary, "DIR sub (2 entries)");
         let data = out.data.unwrap();
-        assert!(data.sha256.is_empty());
         assert!(data.excerpt.contains("one.rs") && data.excerpt.contains("two.rs"));
     }
 
