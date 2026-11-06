@@ -220,15 +220,10 @@ mod chunk_usage_tests {
 
     /// No step's thinking is sent, the newest's included: an earlier chain of
     /// thought is stale once its call has a result, and a long turn of a
-    /// reasoning model would otherwise carry every one of them (#675). A step
-    /// that was thinking and nothing else is left out, not sent empty.
+    /// reasoning model would otherwise carry every one of them (#675).
     #[test]
     fn no_assistant_message_sends_its_thinking() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let thinking = |content: &str| Part::Thinking {
-            content: content.into(),
-            signature: String::new(),
-        };
         let call = |id: &str| Part::ToolCall {
             id: id.into(),
             name: "read".into(),
@@ -242,7 +237,6 @@ mod chunk_usage_tests {
             Message::user("fix a.rs"),
             Message::new(Role::Assistant, vec![thinking("first"), call("1")]),
             Message::new(Role::User, vec![result("1")]),
-            Message::new(Role::Assistant, vec![thinking("second only")]),
             Message::new(
                 Role::Assistant,
                 vec![
@@ -258,19 +252,49 @@ mod chunk_usage_tests {
 
         let out = model.build_messages(&msgs);
         let sent = serde_json::to_string(&out).expect("json");
-        for stale in ["first", "second only", "newest", "<thinking>"] {
+        for stale in ["first", "newest", "<thinking>"] {
             assert!(!sent.contains(stale), "{stale}: {sent}");
         }
         let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
         assert_eq!(
             roles,
             ["user", "assistant", "tool", "assistant", "tool"],
-            "the thinking-only step is left out: {sent}"
+            "{sent}"
         );
         assert!(out[1].get("content").is_none(), "{sent}");
         assert_eq!(out[1]["tool_calls"][0]["id"], "1");
         assert_eq!(out[3]["content"], "reading it");
         assert_eq!(out[3]["tool_calls"][0]["id"], "2");
+    }
+
+    /// A reply cut off at the length limit while it was still reasoning is a
+    /// step of thinking only, and the run loop answers it with a nudge. Its
+    /// thinking is not sent, but the step is, as `(no output)`: dropping it
+    /// would put two user messages in a row, which templates that demand
+    /// alternating roles reject.
+    #[test]
+    fn a_step_that_was_only_thinking_still_takes_its_turn() {
+        let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
+        let msgs = vec![
+            Message::user("fix a.rs"),
+            Message::new(Role::Assistant, vec![thinking("cut off mid-thought")]),
+            Message::user("answer now"),
+        ];
+
+        for out in [model.build_messages(&msgs), request::encode_messages(&msgs)] {
+            let sent = serde_json::to_string(&out).expect("json");
+            let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+            assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
+            assert_eq!(out[1]["content"], model::NO_OUTPUT, "{sent}");
+            assert!(!sent.contains("cut off mid-thought"), "{sent}");
+        }
+    }
+
+    fn thinking(content: &str) -> Part {
+        Part::Thinking {
+            content: content.into(),
+            signature: String::new(),
+        }
     }
 
     /// `Model::provider()` is the seam the reasoning-effort fix hangs on: the

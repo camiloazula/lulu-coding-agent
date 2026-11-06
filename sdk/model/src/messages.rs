@@ -2,6 +2,12 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+/// The text an assistant step that said nothing is sent as: the run loop
+/// backfills an empty step with it, and the `OpenAI` encoder sends a step that
+/// was only thinking (which it never replays) as it. Either way the roles of a
+/// request keep alternating, which some chat templates require.
+pub const NO_OUTPUT: &str = "(no output)";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {

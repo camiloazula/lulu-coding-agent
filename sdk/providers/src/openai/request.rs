@@ -13,8 +13,9 @@ use serde_json::{json, Value};
 /// benched, with no pass lost by leaving it out (`docs/design/engines.md`,
 /// "Thinking is not replayed"). Dropping all of it, the newest step's too,
 /// sends every assistant message the same way from its first request on, so
-/// the server's prompt cache keeps its prefix. The Anthropic transport keeps
-/// its signed blocks (the API requires them).
+/// the server's prompt cache keeps its prefix. A step that was only thinking
+/// is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps its signed
+/// blocks (the API requires them).
 pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
     for msg in msgs {
@@ -44,6 +45,12 @@ pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
         }
 
         if other_parts.is_empty() {
+            // A step that was only thinking (a reply cut off at the length
+            // limit mid-reasoning) still takes its turn, or the nudge after it
+            // makes two user messages in a row, which some templates reject.
+            if msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. })) {
+                out.push(json!({ "role": role, "content": model::NO_OUTPUT }));
+            }
             continue;
         }
 

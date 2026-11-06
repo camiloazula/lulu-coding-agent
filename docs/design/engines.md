@@ -1339,7 +1339,9 @@ its prefix breaks every step (68% to 62% on Nemotron, 66% to 63% on Qwen).
 **none** sends every assistant message the same way from its first request
 on and keeps the share where **all** had it. So **none** is the only
 behaviour, with no setting: `request::encode_messages` sends no
-`Part::Thinking`. The Anthropic transport keeps its signed blocks, as its API
+`Part::Thinking`, and a step that was only thinking (a reply cut off at the
+length limit mid-reasoning) goes as `(no output)` (`model::NO_OUTPUT`), so the
+roles still alternate. The Anthropic transport keeps its signed blocks, as its API
 requires; the durable history already kept no thinking.
 
 Wall time is the weakest column. The server was shared: an editor session
