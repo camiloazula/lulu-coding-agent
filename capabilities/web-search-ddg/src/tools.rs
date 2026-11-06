@@ -64,7 +64,12 @@ impl Capability for WebSearchDdgCapability {
         // `configure` runs after this, so the configured default is not known
         // yet: `before_request` publishes it on every request.
         advertise_result_range(&mut search.def, MAX_RESULTS, Some(DEFAULT_RESULTS));
-        vec![search, self.instant_answer_tool()]
+        let mut tools = vec![search, self.instant_answer_tool()];
+        // One line of the tool-search note names both.
+        for tool in &mut tools {
+            tool.def.group = Some("search the web with DuckDuckGo");
+        }
+        tools
     }
 
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {

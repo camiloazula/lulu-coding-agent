@@ -71,6 +71,9 @@ struct CatalogEntry {
     /// Whether the discovery note names the tool; an unlisted one stays
     /// searchable and loadable (see [`ToolDef::unlisted`]).
     listed: bool,
+    /// The note line it shares with its capability's other hidden tools
+    /// ([`ToolDef::group`]); `None` for a line of its own.
+    group: Option<&'static str>,
 }
 
 // ── Capability ────────────────────────────────────────────────────────────
@@ -117,6 +120,7 @@ impl Capability for ToolSearchCapability {
                 name: t.name.clone(),
                 description: t.description.clone(),
                 listed: !t.unlisted,
+                group: t.group,
             })
             .collect();
 
@@ -174,11 +178,7 @@ impl Capability for ToolSearchCapability {
 /// Arguments for `search_tools`.
 #[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 struct SearchToolsArgs {
-    #[field(
-        description = "What you want to do, in a few words (e.g. \"fetch a web page\", \"search\n\
-                       the web\", \"describe an image\"). A tool loads when its name or description\n\
-                       contains a word of 3+ letters from the query."
-    )]
+    #[field(description = "What you need to do, in a few words (e.g. \"fetch a web page\").")]
     #[serde(default)]
     query: String,
 }
@@ -206,7 +206,7 @@ impl ToolSearchCapability {
         name = "search_tools",
         verb = "Load",
         target = "tools[: {query}]",
-        description = "Load additional tools that aren't currently available. Pass a short query describing what you need to do (e.g. \"fetch a web page\"); matching tools are loaded and become callable on your next step. Leave the query empty to load every available tool.",
+        description = "Load tools that are not loaded yet: the ones whose name or description has a word of the query. Leave it empty to load them all.",
         read_only
     )]
     #[tracing::instrument(name = "tool.search_tools", skip_all, fields(tool.query = %args.query))]
@@ -302,22 +302,38 @@ fn short_desc(desc: &str) -> String {
 }
 
 /// The system-prompt note listing hidden tools by name + one-liner, or `None`
-/// when nothing is hidden.
+/// when nothing is hidden. Tools of one group ([`ToolDef::group`]) share one
+/// line, `- a, b, c: what they do`, where the first of them would stand; every
+/// other tool has a line of its own, `- name: its first sentence`.
 fn discovery_note(hidden: &[CatalogEntry]) -> Option<String> {
     let hidden: Vec<&CatalogEntry> = hidden.iter().filter(|e| e.listed).collect();
     if hidden.is_empty() {
         return None;
     }
-    let mut s = String::from(
-        "Additional tools are available but not loaded — only their names are shown here, to save \
-         space. Call one by name and it loads on first use, or call `search_tools` with a short \
-         query to load several at once:\n",
-    );
+    // Each line: the names on it, and what it says of them.
+    let mut lines: Vec<(Vec<&str>, String)> = Vec::new();
+    let mut group_line: Vec<(&'static str, usize)> = Vec::new();
     for e in hidden {
+        let Some(group) = e.group else {
+            lines.push((vec![e.name.as_str()], short_desc(&e.description)));
+            continue;
+        };
+        if let Some(&(_, at)) = group_line.iter().find(|(name, _)| *name == group) {
+            lines[at].0.push(e.name.as_str());
+        } else {
+            group_line.push((group, lines.len()));
+            lines.push((vec![e.name.as_str()], group.to_string()));
+        }
+    }
+    let mut s = String::from(
+        "More tools, not loaded yet: call one by name and it loads, or load several with \
+         `search_tools`:\n",
+    );
+    for (names, says) in lines {
         s.push_str("- ");
-        s.push_str(&e.name);
-        s.push_str(" — ");
-        s.push_str(&short_desc(&e.description));
+        s.push_str(&names.join(", "));
+        s.push_str(": ");
+        s.push_str(&says);
         s.push('\n');
     }
     Some(s)

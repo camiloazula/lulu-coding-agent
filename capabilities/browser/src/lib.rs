@@ -819,14 +819,19 @@ impl Capability for BrowserCapability {
         self.stop_resources().await;
     }
 
+    /// One line of the tool-search note names all five.
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![
+        let mut tools = vec![
             self.browser_navigate_tool(),
             self.browser_snapshot_tool(),
             self.browser_click_tool(),
             self.browser_type_tool(),
             self.browser_screenshot_tool(),
-        ]
+        ];
+        for tool in &mut tools {
+            tool.def.group = Some("control Chrome");
+        }
+        tools
     }
 
     fn default_config(&self) -> serde_json::Map<String, serde_json::Value> {
