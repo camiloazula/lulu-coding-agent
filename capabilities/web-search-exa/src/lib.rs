@@ -205,6 +205,8 @@ impl Capability for WebSearchExaCapability {
         // yet: `before_request` publishes it on every request.
         for tool in &mut tools {
             advertise_result_range(&mut tool.def, MAX_RESULTS, Some(DEFAULT_RESULTS));
+            // One line of the tool-search note names both.
+            tool.def.group = Some("search the web with Exa");
         }
         tools
     }

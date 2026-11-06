@@ -77,6 +77,7 @@ impl Phase {
             // thought cut off, a compaction inside the turn.
             AgentEvent::DraftRejected { .. }
             | AgentEvent::ThinkingCut { .. }
+            | AgentEvent::ThinkingRepeat { .. }
             | AgentEvent::Compacted { .. } => Self::Reading,
             AgentEvent::Compacting => Self::Compacting,
             // A reply is over: what the run does next has no event yet.

@@ -3,7 +3,7 @@
     "arguments": {
       "properties": {
         "query": {
-          "description": "Narrow query over this session's execution journal. Use exact forms like\n`last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or\n`search literal text`.",
+          "description": "Narrow query over this session's execution journal. Use exact forms like `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or `search literal text`.",
           "type": "string"
         }
       },

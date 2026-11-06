@@ -101,6 +101,15 @@ pub enum Frame {
         limit: usize,
         notice: String,
     },
+    /// The model's thinking began to repeat itself after `thought` tokens,
+    /// `looped` of them the loop: the stream was stopped, nothing of the
+    /// half-reply is kept, and the run asks again without reasoning.
+    /// `notice` is the line to show the user.
+    ThinkingRepeat {
+        thought: usize,
+        looped: usize,
+        notice: String,
+    },
     /// The reply started repeating itself: the stream was stopped and the
     /// reply ends where the loop began; the last `bytes` of the text frames
     /// sent are the loop (`dropped` tokens, estimated). `notice` is the line
@@ -205,6 +214,11 @@ impl Frame {
                 thought,
                 limit,
                 notice: agent::present::thinking_cut(thought, limit),
+            }),
+            RunEvent::ThinkingRepeat { thought, looped } => Some(Self::ThinkingRepeat {
+                thought,
+                looped,
+                notice: agent::present::thinking_repeat(thought, looped),
             }),
             RunEvent::RepeatCut { dropped, bytes } => Some(Self::RepeatCut {
                 dropped,

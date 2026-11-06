@@ -7,7 +7,7 @@ use model::{CallDecision, Message, Part};
 
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::IterationOutcome;
+use super::iteration::{IterationOutcome, ThinkingStop};
 use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
@@ -226,6 +226,7 @@ where
                 last_stop,
                 usage_delta: _usage_delta,
                 thinking_cut,
+                thinking_repeat,
                 repeat_cut,
             } = stream;
 
@@ -234,8 +235,19 @@ where
             // stays as it was and no tool call is left half-made) and ask
             // again without reasoning. The text it streamed first is marked a
             // draft, as a broken stream's is; a call it had begun never ran.
-            if let Some(cut) = thinking_cut {
-                self.cut_thinking(&mut state, iteration_n, cut, &text_buf, &tx)
+            if let Some((thought, limit)) = thinking_cut {
+                let stop = ThinkingStop::PastLimit { thought, limit };
+                self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
+                    .await;
+                continue;
+            }
+
+            // The model's thinking began to repeat itself and the stream was
+            // stopped: the same recovery as a thought past its limit, which
+            // is where the loop would otherwise have ended.
+            if let Some((thought, looped)) = thinking_repeat {
+                let stop = ThinkingStop::Repeated { thought, looped };
+                self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
                     .await;
                 continue;
             }

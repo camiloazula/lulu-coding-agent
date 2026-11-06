@@ -163,7 +163,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         json!({
             "code": "ok",
             "summary": "Read 2 lines",
-            "data": { "path": "src/lib.rs", "lines": 2, "excerpt": "   1: a\n   2: b" },
+            "data": { "path": "src/lib.rs", "lines": 2, "excerpt": "1: a\n2: b" },
         }),
     );
     assert_eq!(
@@ -171,7 +171,7 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         [
             ("Read 2 lines".to_string(), Tone::Muted),
             (String::new(), Tone::Text),
-            ("   1: a\n   2: b".to_string(), Tone::Text),
+            ("1: a\n2: b".to_string(), Tone::Text),
         ]
     );
     let search = tool(

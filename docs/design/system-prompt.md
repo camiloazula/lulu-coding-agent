@@ -24,6 +24,13 @@ Same-all-turn text goes in the system prompt (`append_system_context`). What
 changes goes at the end (`append_tail_context`). Engines cache the start of a
 request, so a block that moves is evaluated again on every request.
 
+That start, the static floor (the system prompt, the workspace block, the
+tool-search note and the advertised tool schemas), is paid on every request of
+every turn. `clients/cli/tests/request_size.rs` pins its size in bytes, taken
+from the first request the real binary sends, within 1% either way; a change
+that moves it updates the constants there, and `just request-size` prints its
+tokens on a live engine for the pull request.
+
 ## A note for one request
 
 What the model must know once, because something happened outside its turn,

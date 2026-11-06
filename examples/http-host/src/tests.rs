@@ -621,6 +621,20 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
             "notice": "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
         })
     );
+    let frame = Frame::progress(agent::RunEvent::ThinkingRepeat {
+        thought: 1_200,
+        looped: 300,
+    })
+    .expect("a client learns the thinking was stopped for repeating itself");
+    assert_eq!(
+        serde_json::to_value(frame).expect("frames serialize"),
+        json!({
+            "type": "thinking_repeat",
+            "thought": 1200,
+            "looped": 300,
+            "notice": "The model's thinking began to repeat itself after 1.2k tokens, about 300 of them the loop; asked again without thinking"
+        })
+    );
     let frame = Frame::progress(agent::RunEvent::RepeatCut {
         dropped: 600,
         bytes: 2_400,

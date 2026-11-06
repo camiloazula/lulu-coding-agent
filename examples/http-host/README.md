@@ -65,8 +65,8 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   `tool_end`, `usage`, and `finish_rejected` (`capability`, `reason`): the
   text streamed since the last tool call was a rejected draft, and the model
   is trying again. It also comes with `capability` = `lulu` when the stream
-  broke during a tool call or was stopped while thinking (`thinking_cut`
-  follows) and the request is being sent again; then `draft_bytes` says the
+  broke during a tool call or was stopped while thinking (`thinking_cut` or
+  `thinking_repeat` follows) and the request is being sent again; then `draft_bytes` says the
   draft is only the last that many UTF-8 bytes of the text sent (the one stream's),
   and what came before it is an earlier part of the reply, which is kept (a later
   `finish_rejected` without `draft_bytes` takes it back with the rest). `context`
@@ -77,7 +77,11 @@ The response is `text/event-stream`, one JSON object per `data:` line.
   (`thought`, `limit`, `notice`): the model thought `thought` tokens, past
   the limit `limit`; the stream was stopped and the request is asked again
   without reasoning. Text before it was already marked by `finish_rejected`;
-  `notice` is the line to show the user. `repeat_cut` (`dropped`, `bytes`,
+  `notice` is the line to show the user. `thinking_repeat` (`thought`,
+  `looped`, `notice`): the model's thinking began to repeat itself after
+  `thought` tokens, `looped` of them the loop; the stream was stopped and the
+  request is asked again without reasoning, as after `thinking_cut`.
+  `repeat_cut` (`dropped`, `bytes`,
   `notice`): the reply began to repeat itself and the stream was stopped; the
   text frames already sent include the loop, the saved reply ends where it
   began, the last `bytes` of the text sent are the loop and `dropped` is its

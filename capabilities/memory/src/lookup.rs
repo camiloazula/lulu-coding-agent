@@ -18,8 +18,8 @@ fn assert_model_metadata<A: capabilities_core::ToolArgs, R: capabilities_core::T
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct HistoryLookupArgs {
     #[field(
-        description = "Narrow query over this session's execution journal. Use exact forms like\n\
-                       `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or\n\
+        description = "Narrow query over this session's execution journal. Use exact forms like \
+                       `last_failed_command`, `last_successful_test`, `file sdk/foo.rs`, or \
                        `search literal text`."
     )]
     query: String,
@@ -59,10 +59,13 @@ pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityCon
     assert_model_metadata::<HistoryLookupArgs, ToolResponse<HistoryLookupData>>();
     let def = ToolDef::new(
         "history_lookup",
-        "Look up exact prior session facts from lulu's execution journal: failed commands, files touched, or literal event text. This is for recovery, not broad semantic search.",
+        "Look up exact facts in this session's journal: failed commands, files touched, event text. This is for recovery, not broad semantic search.",
         model_schema::<HistoryLookupArgs>(),
     )
-    .with_display(ToolDisplay::new("Recall", ToolTarget::Text("{query}")));
+    .with_display(ToolDisplay::new("Recall", ToolTarget::Text("{query}")))
+    // Recall already puts the task state in every request; the tool-search
+    // note names this one, and a call by name loads it.
+    .deferred();
     Tool::typed(
         def,
         move |ctx: CapabilityContext, args: HistoryLookupArgs| {

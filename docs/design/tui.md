@@ -550,7 +550,10 @@ effort high for openai`. A server that read far less of a request than was sent
 and dropped the rest; old tool output was shed to fit`. A model that thinks
 past its limit is stopped (`ThinkingCut`, `present::thinking_cut`): `→ The
 model thought for 2.5k tokens, past its 2k limit; asked again without
-thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
+thinking`. A thought that begins to repeat itself is stopped the same way
+(`ThinkingRepeat`, `present::thinking_repeat`): `→ The model's thinking began
+to repeat itself after 1.2k tokens, about 300 of them the loop; asked again
+without thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 `present::repeat_cut`): `→ The reply began to repeat itself; it was stopped
 and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice

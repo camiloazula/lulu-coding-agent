@@ -196,7 +196,8 @@ else in it. Beside it the memory capability already owns, in
 
 Memory's recall puts the session's task state and its spills back in front of
 the model before every request after a resume, and `history_lookup` queries the
-journal. So the steps of a past turn are not gone and the model can find them;
+journal (a deferred tool: the tool-search note names it, and its first call
+loads it). So the steps of a past turn are not gone and the model can find them;
 the decision is only about what a frontend **draws** of a saved turn, and
 `present::SAVED_KEEPS` says "shows", never that a session keeps no more.
 

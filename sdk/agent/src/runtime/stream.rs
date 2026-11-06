@@ -43,6 +43,13 @@ pub(super) struct StreamOutcome {
     /// recorded: the run asks again without reasoning. `None` for a stream
     /// that ended on its own.
     pub(super) thinking_cut: Option<(usize, usize)>,
+    /// The thinking tokens streamed and the tokens of them that were the
+    /// loop, when the stream was stopped because its thinking began to
+    /// repeat itself (the `RepeatWatch` on the thinking, armed with the
+    /// thinking limit). As a thinking cut, the reply is unfinished and is not
+    /// to be recorded: the run asks again without reasoning. `None` for a
+    /// stream whose thinking did not loop.
+    pub(super) thinking_repeat: Option<(usize, usize)>,
     /// The tokens (at the prose rate) and the bytes of the reply that were
     /// dropped when the stream was stopped for repeating itself (see
     /// `RepeatWatch`). The reply is whole as it stands: `text_buf` ends where the loop began and
@@ -54,17 +61,22 @@ pub(super) struct StreamOutcome {
 }
 
 impl StreamOutcome {
-    /// Whether the run stopped this stream (a thinking cut or a repeat cut)
-    /// before any frame reported the request's size. Such a stream never
-    /// reached its `Done`, and a Chat Completions stream reports usage only
+    /// Whether the run stopped this stream (a thinking cut, a repeating
+    /// thought or a repeat cut) before any frame reported the request's
+    /// size. Such a stream never reached its `Done`, and a Chat Completions
+    /// stream reports usage only
     /// there, so the turn's usage has none of its input: the caller adds the
     /// estimate of what was sent. A Messages stream reports the input at
     /// `message_start`, before any cut, so its `usage_delta` already holds it
     /// and this is false (the input is never counted twice).
     pub(super) fn cut_without_input(&self) -> bool {
-        (self.thinking_cut.is_some() || self.repeat_cut.is_some())
-            && !self.saw_done
-            && self.usage_delta.input_tokens == 0
+        self.stopped() && !self.saw_done && self.usage_delta.input_tokens == 0
+    }
+
+    /// Whether the run stopped this stream itself, for any of its three
+    /// reasons, rather than reading it to its end.
+    pub(super) fn stopped(&self) -> bool {
+        self.thinking_cut.is_some() || self.thinking_repeat.is_some() || self.repeat_cut.is_some()
     }
 }
 
@@ -96,7 +108,14 @@ where
     /// dropped on the spot and the outcome says so
     /// ([`StreamOutcome::thinking_cut`]). Whatever the half-reply held (its
     /// text, a tool call it had begun) is the caller's to discard; nothing
-    /// here records anything.
+    /// here records anything. The same limit arms a `RepeatWatch` on the
+    /// thinking: a thought that says a block a third time, back to back, is
+    /// a loop the limit would otherwise be the only end of (the 2026-11-06
+    /// session spent its whole allowance on three sentences coming round),
+    /// so the stream is dropped there instead
+    /// ([`StreamOutcome::thinking_repeat`]), with the same recovery. With no
+    /// limit (reasoning off, or an engine whose re-ask would be the same
+    /// request) the thinking is read as it comes.
     pub(super) async fn consume_stream(
         &self,
         req: CompletionRequest,
@@ -141,6 +160,10 @@ where
         let mut thinking_cut: Option<(usize, usize)> = None;
         let mut repeat = super::repetition::RepeatWatch::after(prior);
         let mut repeat_cut: Option<(usize, usize)> = None;
+        // The thinking is a stream of its own: its watch starts empty and
+        // reads none of the text, as the text's reads none of the thinking.
+        let mut repeat_think = think_limit.map(|_| super::repetition::RepeatWatch::default());
+        let mut thinking_repeat: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
 
         let result: Result<(), AgentError> = async {
@@ -184,6 +207,16 @@ where
                         if let Some(limit) = think_limit.filter(|limit| thought > *limit) {
                             thinking_cut = Some((thought, limit));
                             break;
+                        }
+                        if tc_starts.is_empty() {
+                            if let Some(keep) =
+                                repeat_think.as_mut().and_then(|watch| watch.feed(&d))
+                            {
+                                let looped = (thought_bytes - keep.min(thought_bytes))
+                                    / model::estimate::PROSE_BYTES_PER_TOKEN;
+                                thinking_repeat = Some((thought, looped));
+                                break;
+                            }
                         }
                     }
                     StreamEvent::SignatureDelta(d) => {
@@ -246,7 +279,9 @@ where
         // when it reported it before the cut, as a Messages `message_start`
         // does; a Chat Completions stream reports usage at the end, so the
         // caller adds the estimate: [`StreamOutcome::cut_without_input`].)
-        if (thinking_cut.is_some() || repeat_cut.is_some()) && !saw_done {
+        if (thinking_cut.is_some() || thinking_repeat.is_some() || repeat_cut.is_some())
+            && !saw_done
+        {
             let spent = (thought_bytes + streamed_text) / model::estimate::PROSE_BYTES_PER_TOKEN;
             let spent = u32::try_from(spent).unwrap_or(u32::MAX);
             usage_delta.output_tokens = usage_delta.output_tokens.max(spent);
@@ -269,6 +304,7 @@ where
             last_stop,
             usage_delta,
             thinking_cut,
+            thinking_repeat,
             repeat_cut,
         }
     }
