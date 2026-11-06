@@ -162,6 +162,14 @@ dogfood runs="1":
 promptbench:
     cargo test -p lulu --locked --test promptbench -- --ignored --nocapture
 
+# Count the static floor of a request (system prompt, workspace block,
+# tool-search note, tool schemas) on a live engine's count_tokens endpoint and
+# print the table ROADMAP.md shows. Manual: it needs an engine. MODEL=openai:id,
+# PROMPTBENCH_BASE_URL (clients/cli/tests/request_size.rs; the byte sizes it
+# pins run in every `just verify`).
+request-size:
+    cargo test -p lulu --locked --test request_size -- --ignored --nocapture request_size_on_a_live_engine
+
 # Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
 # scripted headless session — see clients/cli/src/tui/screenshots/mod.rs.
 # The tests are `#[ignore]`d, so a plain `just test` never writes to docs/.
