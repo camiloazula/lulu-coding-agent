@@ -1,4 +1,5 @@
-//! The fixture workspace the bench runs in, and the four tasks run on it.
+//! The fixture workspace the bench runs in, and the four tasks run on it
+//! (and, only when named, the tasks of `wide`).
 //!
 //! The fixture is a tiny Rust crate with a deliberate bug (`parse_line` does
 //! not trim) and a project guide (`CLAUDE.md` pointing at `CONVENTIONS.md`),
@@ -13,7 +14,7 @@ use std::process::Command;
 const CARGO_TOML: &str =
     "[package]\nname = \"inventory\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 
-const LIB_RS: &str = "//! Totals the stock lines of a warehouse export.\n\npub mod config;\npub mod parse;\npub mod report;\n";
+pub(crate) const LIB_RS: &str = "//! Totals the stock lines of a warehouse export.\n\npub mod config;\npub mod parse;\npub mod report;\n";
 
 const CONFIG_RS: &str = "\
 use std::time::Duration;
@@ -117,7 +118,13 @@ pub(crate) struct Task {
     /// `Ok` when the workspace (and the answer, for a question) is right;
     /// otherwise what is wrong.
     pub(crate) check: fn(&Path, &str) -> Result<(), String>,
+    /// What the task adds to the fixture before the run ([`no_extra`] for the
+    /// four that run on the fixture as it is).
+    pub(crate) extra: fn(&Path),
 }
+
+/// The fixture as it is: nothing added.
+pub(crate) fn no_extra(_root: &Path) {}
 
 pub(crate) fn tasks() -> Vec<Task> {
     vec![
@@ -125,28 +132,32 @@ pub(crate) fn tasks() -> Vec<Task> {
             name: "edit",
             prompt: "Change the default timeout in src/config.rs from 30 seconds to 60.",
             check: check_edit,
+            extra: no_extra,
         },
         Task {
             name: "fix",
             prompt: "The test parses_a_line_with_spaces fails. Fix the code so it passes. \
                      Do not change the tests.",
             check: check_fix,
+            extra: no_extra,
         },
         Task {
             name: "rename",
             prompt: "Rename the function parse_line to parse_record everywhere in this project.",
             check: check_rename,
+            extra: no_extra,
         },
         Task {
             name: "question",
             prompt: "Where is the number of retries for a failed request set? \
                      Name the file and the constant.",
             check: check_question,
+            extra: no_extra,
         },
     ]
 }
 
-fn read(root: &Path, path: &str) -> Result<String, String> {
+pub(crate) fn read(root: &Path, path: &str) -> Result<String, String> {
     std::fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))
 }
 
@@ -166,7 +177,7 @@ fn others_unchanged(root: &Path, changed: &[&str]) -> Result<(), String> {
 /// Run `cargo <args>` in the fixture, with the host's cargo and no network.
 /// The coverage and build-wrapper variables of the run that started the bench
 /// are dropped: the fixture is built plainly.
-fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
+pub(crate) fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut command = Command::new("cargo");
     command.args(args).arg("--offline").current_dir(root);
     for name in [

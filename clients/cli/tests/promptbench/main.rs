@@ -24,7 +24,8 @@
 //! server restarted before each.
 //!
 //! `PROMPTBENCH_RUNS` (default 3) repeats each task; `PROMPTBENCH_TASKS` is a
-//! comma-separated subset (`edit,fix,rename,question`); `MODEL=openai:<id>` and
+//! comma-separated subset (`edit,fix,rename,question`), and the only way to
+//! run a task that is not in the default table (`wide`, `wide.rs`); `MODEL=openai:<id>` and
 //! `PROMPTBENCH_BASE_URL` pick the server (default the oMLX at
 //! `http://localhost:8000/v1` with Nemotron 3.5 Lightning); `PROMPTBENCH_WINDOW`
 //! sets `context_window` (default 24576); `PROMPTBENCH_INSTRUCTIONS=path` runs
@@ -40,6 +41,7 @@ mod fixture;
 mod journal;
 mod log;
 mod report;
+mod wide;
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -174,6 +176,7 @@ impl Sandbox {
 /// Run one task once, in a fresh workspace and home.
 fn run_once(task: &Task, settings: &Settings) -> RunResult {
     let sandbox = Sandbox::new(settings);
+    (task.extra)(&sandbox.root);
     let (root, home) = (&sandbox.root, &sandbox.home);
 
     let stdout = home.path().join("stdout.txt");
@@ -238,15 +241,16 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
     }
 }
 
-/// The tasks to run: all, or the `PROMPTBENCH_TASKS` subset.
+/// The tasks to run: the default four, or the `PROMPTBENCH_TASKS` subset,
+/// which may also name a task outside the default table (`wide`).
 fn selected_tasks() -> Vec<Task> {
-    let all = fixture::tasks();
     let Ok(wanted) = std::env::var("PROMPTBENCH_TASKS") else {
-        return all;
+        return fixture::tasks();
     };
     let wanted: Vec<&str> = wanted.split(',').map(str::trim).collect();
-    let chosen: Vec<Task> = all
+    let chosen: Vec<Task> = fixture::tasks()
         .into_iter()
+        .chain(wide::tasks())
         .filter(|task| wanted.contains(&task.name))
         .collect();
     assert!(
