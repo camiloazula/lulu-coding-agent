@@ -26,7 +26,7 @@ fn read_excerpt_evidence_keeps_display_and_exact_source_lines() {
     let result = serde_json::json!({
             "code": "truncated",
             "data": {
-                "excerpt": "--- first 2 lines ---\n   1: alpha\n   2: beta: value\n--- (9 lines elided) ---\n  12: omega"
+                "excerpt": "--- first 2 lines ---\n1: alpha\n2: beta: value\n--- (9 lines elided) ---\n12: omega"
             }
         })
         .to_string();

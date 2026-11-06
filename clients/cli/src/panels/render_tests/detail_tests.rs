@@ -57,7 +57,7 @@ fn read(path: &str) -> TurnBlock {
     step(
         "read",
         serde_json::json!({ "path": path }),
-        serde_json::json!({ "code": "ok", "data": { "lines": 3, "excerpt": "   1: a" } }),
+        serde_json::json!({ "code": "ok", "data": { "lines": 3, "excerpt": "1: a" } }),
         9,
     )
 }
