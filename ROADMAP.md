@@ -57,11 +57,11 @@ What else a turn carries that the model cannot use well:
 
 ## Tickets
 
-Milestone 19. Each ticket is one PR; a change to what the model is sent
+Milestone 19, epic #680. Each ticket is one PR; a change to what the model is sent
 updates the golden schemas (`UPDATE_GOLDEN=1`) and the measurement of
 ticket 8.
 
-1. **A result's display-only fields never reach the model.** `write` and
+1. **A result's display-only fields never reach the model.** (#672) `write` and
    `edit` return the file before and after for the frontends' diff; the model
    gets the envelope without them. `#[tool(display_only(before, after,
    truncated))]` declares the keys (`ToolDef::display_only`); the run loop
@@ -72,12 +72,12 @@ ticket 8.
    it, and its description told the model to keep it. *Done when:* the
    bad-model suite shows the edit's `before`/`after` in the frontend's event
    and not in the model's result; an edit costs the model under 100 tokens.
-2. **`read` numbers lines as `N:`.** The `{:4}: ` padding costs a token a
+2. **`read` numbers lines as `N:`.** (#673) The `{:4}: ` padding costs a token a
    space. `edit`'s description and the io prompt say `N:`; the frontends
    render the excerpt as text, so nothing else changes. *Done when:* the
    267-line read measures ~3,300 tokens as a plain excerpt (today 3,685 for
    the numbered text alone), and the detail tests use the new form.
-3. **Bulk results as text lines, not nested JSON.** `repo_map` renders its
+3. **Bulk results as text lines, not nested JSON.** (#674) `repo_map` renders its
    map as `file: name:line, …` rows in one string field; `text_search` and
    `ast_search` render hits as `file:line: text` lines; every envelope the
    model reads is compact JSON, and the pretty form is written to the spill
@@ -86,7 +86,7 @@ ticket 8.
    lines of `output`). *Done when:* the repo map of `sdk/agent/src` reaches
    the model whole (today it folds to directories at 4,000 pretty chars),
    under 4,000 tokens; 60 hits cost under 2,000.
-4. **Thinking is not replayed across the steps of a turn.** On the OpenAI
+4. **Thinking is not replayed across the steps of a turn.** (#675) On the OpenAI
    transport, only the newest assistant message keeps its `Thinking` part
    in the request working copy; older steps' thinking is dropped before
    encoding (the durable history already keeps none). The Anthropic
@@ -96,7 +96,7 @@ ticket 8.
    off as on, recorded in `docs/design/engines.md`; if it does not, the
    setting `thinking_replay: all | last | none` keeps `all` the default and
    the measurement says why.
-5. **Poison-aware shedding and a retry guard.** (a) A `read` result of a
+5. **Poison-aware shedding and a retry guard.** (#676) (a) A `read` result of a
    path the turn later wrote or edited is stubbed at once:
    `[superseded: a.rs changed after this read (step N); read it again before
    quoting or editing it]`. (b) When shedding is needed, error results and
@@ -107,19 +107,19 @@ ticket 8.
    again: your last two edits of it failed`), the same way a repeated call
    is; a `read` of the path lifts it. *Done when:* the bad-model suite pins
    each of the four, and `weak-model-guards.md` records them.
-6. **The tail says nothing the request already says.** The task-state block
+6. **The tail says nothing the request already says.** (#677) The task-state block
    omits `Latest user request` when the request is this run's (it stays after
    a resume); the spill block omits a spill whose marker is still in a result
    of the request; the work ledger is unchanged. *Done when:* the first
    request of a turn has no `# Current task state` block, and a test in the
    memory capability pins both omissions.
-7. **Static trims.** `history_lookup` is `deferred` (recall already surfaces
+7. **Static trims.** (#678) `history_lookup` is `deferred` (recall already surfaces
    the task state; the note still names it); the tool-search note groups a
    capability's tools on one line (`browser_navigate, browser_snapshot, …:
    control Chrome`); `repo_map`'s and `bash`'s descriptions lose their second
    sentence; `search_tools`'s field description loses its line breaks.
    *Done when:* the static floor is under 2,600 tokens on Nemotron.
-8. **The request size is a test.** `clients/cli/tests/request_size.rs`
+8. **The request size is a test.** (#679) `clients/cli/tests/request_size.rs`
    assembles the default request against the loopback fake, as this
    measurement did, and pins the static floor in bytes (system prompt, tool
    schemas, note) with a margin, so a change that grows it shows in review;
