@@ -70,7 +70,7 @@ pub(crate) struct ReadData {
     )]
     pub bytes: usize,
     #[field(
-        description = "The numbered lines returned: the requested range of a file, or a \
+        description = "The lines returned, each as `N: text`: the requested range of a file, or a \
                        directory's entries. When `code` is `truncated` the excerpt is partial: a \
                        large file's head and tail with the middle elided, a range clamped to its \
                        size budget, or a directory cut at its listing cap. Ask for the omitted \

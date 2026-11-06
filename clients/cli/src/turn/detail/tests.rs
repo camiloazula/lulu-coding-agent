@@ -86,12 +86,12 @@ fn a_read_shows_its_excerpt_and_other_tools_their_data() {
         serde_json::json!({
             "code": "ok",
             "summary": "Read 2 lines",
-            "data": { "path": "src/lib.rs", "lines": 2, "excerpt": "   1: a\n   2: b" },
+            "data": { "path": "src/lib.rs", "lines": 2, "excerpt": "1: a\n2: b" },
         }),
     );
     assert_eq!(
         texts(&body(&read, 80)),
-        ["  Read 2 lines", "", "     1: a", "     2: b"]
+        ["  Read 2 lines", "", "  1: a", "  2: b"]
     );
     let search = tool(
         "text_search",

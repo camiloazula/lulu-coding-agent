@@ -99,13 +99,13 @@ fn format_file(
         let head_str: String = head
             .iter()
             .enumerate()
-            .map(|(i, l)| format!("{:4}: {l}", i + 1))
+            .map(|(i, l)| format!("{}: {l}", i + 1))
             .collect::<Vec<_>>()
             .join("\n");
         let tail_str: String = tail
             .iter()
             .enumerate()
-            .map(|(i, l)| format!("{:4}: {l}", total - LARGE_FILE_TAIL + i + 1))
+            .map(|(i, l)| format!("{}: {l}", total - LARGE_FILE_TAIL + i + 1))
             .collect::<Vec<_>>()
             .join("\n");
         let elided = total - LARGE_FILE_HEAD - LARGE_FILE_TAIL;
@@ -134,7 +134,7 @@ fn format_file(
     let numbered = sliced
         .iter()
         .enumerate()
-        .map(|(i, l)| format!("{:4}: {l}", s + i))
+        .map(|(i, l)| format!("{}: {l}", s + i))
         .collect::<Vec<_>>()
         .join("\n");
     // A range whose text is over the excerpt budget is clamped, so the call
@@ -217,7 +217,7 @@ mod tests {
         let data = out.data.unwrap();
         assert_eq!(data.lines, 3);
         assert_eq!(data.excerpt_range, (1, 3));
-        assert_eq!(data.excerpt, "   1: alpha\n   2: beta\n   3: gamma");
+        assert_eq!(data.excerpt, "1: alpha\n2: beta\n3: gamma");
     }
 
     #[tokio::test]
@@ -234,7 +234,7 @@ mod tests {
         .await;
         let data = out.data.unwrap();
         assert_eq!(data.excerpt_range, (3, 4));
-        assert_eq!(data.excerpt, "   3: line 3\n   4: line 4");
+        assert_eq!(data.excerpt, "3: line 3\n4: line 4");
         // Past the end, below one, and inverted all clamp to something sane.
         let past = run_read(
             &inner,

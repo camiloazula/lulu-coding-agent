@@ -357,8 +357,8 @@ impl LocalIo {
     #[tool(
         name = "read",
         canonical,
-        description = "Read a file. Returns its lines, each prefixed with its line number; a range can be \
-                       requested with start_line and end_line. For a directory, lists its entries.",
+        description = "Read a file. Returns its lines as `N: text`; a range can be requested \
+                       with start_line and end_line. For a directory, lists its entries.",
         read_only
     )]
     #[tracing::instrument(name = "tool.read", skip_all, fields(tool.path = %args.path))]
