@@ -149,6 +149,33 @@ async fn a_recognised_stop_reason_raises_no_warning() {
     );
 }
 
+/// oMLX's answer to a tool call the model wrote and it could not parse,
+/// recorded live: the call's text is kept back and only an error with
+/// `incomplete_tool_call` arrives. The run reads it as a stream that broke
+/// during a tool call, which it sends again once, never as a turn-ending
+/// provider error.
+#[tokio::test]
+async fn an_omlx_broken_tool_call_is_a_truncated_stream() {
+    let body = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/engines/omlx/error-broken-call-stream-openai.sse"),
+    )
+    .expect("the recorded stream");
+    let base_url = crate::http::serve_sse_once(body).await;
+    let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
+    let events: Vec<_> = model.stream(request()).collect().await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            Err(model::ModelError::Stream {
+                kind: model::StreamErrorKind::Truncated,
+                ..
+            })
+        )),
+        "{events:?}"
+    );
+}
+
 /// oMLX's memory guard aborting a request mid-prefill, recorded as it
 /// streams on this path (HTTP 200, then the error inside the stream): the
 /// run sees a server out of memory, so it learns a limit, never a plain stream end.

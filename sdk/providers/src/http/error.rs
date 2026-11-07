@@ -75,11 +75,29 @@ pub(crate) fn classify_sse_error_event(value: &Value) -> ModelError {
             window: crate::engine::generic::overflow_window(&raw),
         };
     }
+    if is_broken_call(value) {
+        return ModelError::stream(
+            StreamErrorKind::Truncated,
+            provider_error_message(value),
+            true,
+        );
+    }
     ModelError::stream(
         StreamErrorKind::Provider,
         provider_error_message(value),
         is_transient_overload(&raw),
     )
+}
+
+/// Whether an in-stream error says the model's tool call did not parse
+/// ([`crate::engine::generic::BROKEN_CALL_CODES`]), on either protocol's
+/// error object.
+fn is_broken_call(value: &Value) -> bool {
+    value
+        .get("error")
+        .and_then(|error| error.get("code"))
+        .and_then(Value::as_str)
+        .is_some_and(|code| crate::engine::generic::BROKEN_CALL_CODES.contains(&code))
 }
 
 /// A JSON body is judged field by field (its code, its type, each message), so

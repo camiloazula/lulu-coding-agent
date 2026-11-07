@@ -310,8 +310,9 @@ where
             }
 
             // The stream broke in the middle of a tool call, so the call's
-            // arguments never arrived whole. Send the same request once more;
-            // broken again, the turn ends incomplete instead of in an error.
+            // arguments never arrived whole, or the server said the model's
+            // call did not parse and kept it back. Send the same request once
+            // more; broken again, the turn ends incomplete instead of in an error.
             // The broken reply is never recorded: its call has no result.
             if is_truncated(&stream_result) {
                 let calling = tc_order

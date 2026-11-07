@@ -14,7 +14,9 @@ An unfinished reply gets one retry:
 
 - An announced action with no call: a nudge, and a call is required.
 - A reply cut off: "continue".
-- A stream that broke mid-call: the call is re-sent.
+- A stream that broke mid-call, or a server's word that the model's call
+  did not parse (oMLX's `incomplete_tool_call`, `invalid_tool_call`): the
+  request is re-sent.
 
 Then the turn ends `RunEnd::Incomplete`.
 
