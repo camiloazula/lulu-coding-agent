@@ -140,7 +140,7 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                         changes_pill(files, added, removed, &t, cx).into_any_element()
                     },
                 ))
-                // The window's three doors, then the pane's toggle at the very
+                // The window's two doors, then the pane's toggle at the very
                 // edge, since it toggles what is to its right.
                 .child(corner(&t))
                 .children(front.map(|_| {
@@ -155,11 +155,11 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
         )
 }
 
-/// The window's doors in its corner (§7): Open workspace, Settings and Help,
-/// the buttons of the panel toggles, `hint` with a tooltip that names what it
-/// does; a press asks for what the key, the menu bar and the palette ask for. They
-/// are drawn in every state the strip is, so a hidden sidebar or the rail
-/// loses none of them.
+/// The window's doors in its corner (§7): Settings and Help, the buttons of
+/// the panel toggles, `hint` with a tooltip that names what it does; a press
+/// asks for what the key, the menu bar and the palette ask for. They are
+/// drawn in every state the strip is. Open workspace is the sidebar's, beside
+/// the list it adds to (its search row, and the rail).
 fn corner(t: &Tokens) -> impl IntoElement {
     let help = corner_button(
         "help-button",
@@ -177,13 +177,6 @@ fn corner(t: &Tokens) -> impl IntoElement {
         .items_center()
         .flex_none()
         .child(panel_toggle(
-            "open-workspace-button",
-            Chrome::OpenWorkspace,
-            OPEN_WORKSPACE,
-            Act::OpenWorkspace,
-            t,
-        ))
-        .child(panel_toggle(
             "settings-button",
             Chrome::Settings,
             SETTINGS,
@@ -195,7 +188,6 @@ fn corner(t: &Tokens) -> impl IntoElement {
 
 /// The corner buttons' names: their accessibility labels and the words of
 /// their tooltips.
-const OPEN_WORKSPACE: &str = "Open workspace";
 const SETTINGS: &str = "Settings";
 const HELP: &str = "Help";
 

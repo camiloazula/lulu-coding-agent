@@ -373,18 +373,17 @@ by default.
   reading as the sidebar's header; at the right, before the pane's toggle, the
   **changes** the session's tools made, `2 files +14 −3` (the io record the
   Changes tab lists, `+` in `ok` and `−` in `err`, hidden when nothing changed;
-  a click opens the pane on Changes), then the window's **corner**: Open
-  workspace… (a folder with a plus), Settings (a gear) and Help (a badge with
+  a click opens the pane on Changes), then the window's **corner**: Settings (a gear) and Help (a badge with
   a question mark), 4 px apart, and last, 8 px on at the very edge, the pane's toggle,
   since it toggles what is to its right. The corner's buttons are the panel
-  toggles' (`sidebar::panel_toggle`): 24 px, `hint`, `raised` under the
+  toggles' (`sidebar::panel_toggle`): 28 px with a 16 px icon, `hint`, `raised` under the
   pointer, no word, an accessibility label and a tooltip that says what it does
-  (`Open workspace`, `Settings`, `Help`, never its key); a press asks for what
+  (`Settings`, `Help`, never its key); a press asks for what
   the key, the menu bar and the palette ask for. They are drawn in every
   state the strip is, the sidebar shown, hidden or a rail, and they replace
   the sidebar's foot, which cost every window about 130 px of its list
   (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
-  The pane's toggle is 24 px, `hint`, `raised`
+  The pane's toggle is 28 px with a 16 px icon, `hint`, `raised`
   under the pointer, with a tooltip that says what it does (`Show review pane`,
   `Hide review pane` while it is open). With the sidebar hidden
   (`⌘B`) the strip starts after the window controls with the sidebar's toggle
@@ -412,8 +411,11 @@ by default.
   or the rail taking its place ends a drag. A drag under 200 px stops there and never hides the sidebar: `⌘B`
   and the toggle do. The rail does not drag. Then a search field over every
   session's title and transcript, with the **view menu**'s button (a sliders
-  icon, 28 px, `hint`, `accent` while the column is not the workspaces') at its
-  right (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
+  icon, 28 px with a 16 px icon, `hint`, `accent` while the column is not
+  the workspaces') at its right, and after it **Open workspace** (a folder with
+  a plus, the corner buttons' 28 px, tooltip `Open workspace`): it adds a
+  workspace to this list, so it sits with the list, not in the window's
+  corner (the memory capability's search, `SessionMemory::search_transcripts`: no capability named history exists; the palette's Sessions group reads the same);
   then **NEEDS YOU**, then **PINNED**, then each open workspace as a group, a folder icon, its name and branch
   and a new-session button, its sessions under it (or, in the By time view
   below, every workspace's sessions under the day groups). A workspace is a
@@ -872,7 +874,7 @@ by default.
     header, the TUI's welcome and the request's block name the same branch.
   - **Under 1180 px: the rail.** The sidebar is 72 px of state icons: the
     window controls, a search that opens the palette (its Sessions group
-    searches; the rail has no field), Needs you's rows first (their state icons, a
+    searches; the rail has no field) and Open workspace under it, Needs you's rows first (their state icons, a
     short rule under them), then each workspace as its initial, under it one
     icon per session in its state's token (a dot where it has none), the
     current one `raised` with the `accent` bar (the open sessions only: the
@@ -921,8 +923,9 @@ by default.
   apply.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
   tabs, Steps and Changes (§14), the counts beside them; a close button;
-  under the Steps tab, between the tabs and the step, a toolbar of 32 px
-  icon buttons with 18 px icons, in this order: the search field, always there and drawn as the
+  under the Steps tab, between the tabs and the step, a toolbar of 28 px
+  icon buttons with 16 px icons (every top-level button of the window is
+  that size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
   sessions' search is (a search icon and `Search in this step` in a
   bordered box; its place among the matches at its end once it holds words;
   `/` puts the keyboard in it, `esc` clears it), Copy this step, Previous step and Next step (`Back to steps` over an
@@ -1680,8 +1683,9 @@ every setting is the SDK's and reachable from the TUI, and the words are the
 same. What only a window can do is the list above: several sessions at once
 with their notifications, the review pane's Changes with Revert and Commit,
 links, hover and drag and drop. No toolbar, no icons where a glyph has a meaning, no badges in the
-transcript; the window's corner holds its two panel toggles and its three doors
-(Open workspace, Settings, Help) as icons with tooltips, and nothing
+transcript; the window's corner holds its two panel toggles and its two doors
+(Settings, Help) as icons with tooltips (Open workspace is the sidebar's,
+beside the list it adds to), and nothing
 else is ever added to it (no "what's new", no `…` menu); no hover-only controls, no modal dialogs beyond the platform's
 own (a file chooser, the commit message).
 

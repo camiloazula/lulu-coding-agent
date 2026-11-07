@@ -632,13 +632,14 @@ fn a_narrow_window_is_filled_by_the_sheet(mut cx: HeadlessAppContext) {
     .unwrap();
 }
 
-/// The window's corner holds Open workspace, Settings and Help (§7), named
-/// for a screen reader as the menu bar names them, with the sidebar shown and
-/// hidden: Settings and Help open their sheets, and the sidebar has no foot
-/// of its own.
+/// The window's corner holds Settings and Help (§7), named for a screen
+/// reader as the menu bar names them, with the sidebar shown and hidden:
+/// Settings and Help open their sheets, and the sidebar has no foot of its
+/// own. Open workspace is the sidebar's, on its search row, beside the list
+/// it adds to.
 fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
-    for id in ["open-workspace-button", "settings-button", "help-button"] {
+    for id in ["settings-button", "help-button"] {
         assert!(rig.has(&mut cx, id), "{id} in the corner");
     }
     assert!(
@@ -650,8 +651,17 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     };
     assert_eq!(
         label(&mut cx, "open-workspace-button"),
-        Act::OpenWorkspace.name()
+        Act::OpenWorkspace.name(),
+        "Open workspace on the sidebar's search row"
     );
+    let corner_has_it = cx
+        .update_window(rig.handle.into(), |_, window, _| {
+            let corner = window.find("corner").bounds();
+            let button = window.find("open-workspace-button").bounds();
+            corner.intersects(&button)
+        })
+        .unwrap();
+    assert!(!corner_has_it, "Open workspace is not in the corner");
     assert_eq!(label(&mut cx, "settings-button"), "Settings");
     assert_eq!(label(&mut cx, "help-button"), "Help");
 
@@ -669,9 +679,10 @@ fn the_corner_opens_settings_and_help(mut cx: HeadlessAppContext) {
     rig.press(&mut cx, "escape");
     assert!(!rig.up(&mut cx));
 
-    // With the sidebar hidden the strip still ends in the three.
+    // With the sidebar hidden the strip still ends in the two; Open
+    // workspace is in the menu bar, the palette and `⌘O`.
     rig.press(&mut cx, "cmd-b");
-    for id in ["open-workspace-button", "settings-button", "help-button"] {
+    for id in ["settings-button", "help-button"] {
         assert!(rig.has(&mut cx, id), "{id} with the sidebar hidden");
     }
 }
