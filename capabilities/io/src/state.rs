@@ -386,9 +386,12 @@ impl Inner {
 
         // With the sandbox on, the child is the launcher (`crate::sandbox`):
         // it applies the plan, then becomes `$SHELL -c …`, so everything
-        // below (the pipes, the group, the timeout) is the shell's as before.
+        // below (the pipes, the timeout) is the shell's as before. Windows has
+        // no sandbox and runs the shell itself, whatever the settings say.
         let settings = self.sandbox();
-        let mut cmd = if settings.enabled {
+        let sandboxed = settings.enabled && crate::sandbox::PLATFORM_HAS_SANDBOX;
+        let mut nonce = None;
+        let mut cmd = if sandboxed {
             if let Some(reason) = crate::sandbox::blocked() {
                 return Err(SandboxError::SandboxUnavailable(reason));
             }
@@ -397,13 +400,18 @@ impl Inner {
                     "this program has no sandbox launcher".to_string(),
                 ));
             };
+            let input = crate::sandbox::PlanInput::current(&self.workspace, &settings);
             let plan = crate::sandbox::Plan::new(
                 shell.clone(),
                 vec!["-c".to_string(), wrapped.clone()],
-                &crate::sandbox::PlanInput::current(&self.workspace, &settings),
+                &input,
             );
+            if let Some(reason) = plan.refusal(input.home.as_deref(), &launcher) {
+                return Err(SandboxError::SandboxUnavailable(reason));
+            }
             let mut cmd = tokio::process::Command::new(launcher);
             crate::sandbox::launch(&mut cmd, &plan).map_err(SandboxError::SandboxUnavailable)?;
+            nonce = Some(plan.nonce);
             cmd
         } else {
             let mut cmd = tokio::process::Command::new(&shell);
@@ -424,7 +432,11 @@ impl Inner {
         self.scrub_secrets(&mut cmd);
         // Put the shell in its own process group so a timeout can signal the
         // entire tree — backgrounded children included — not just the shell.
-        own_process_group(&mut cmd);
+        // The launcher makes its own (`setsid`, which a group leader may not
+        // call), whose group is its pid all the same.
+        if !sandboxed {
+            own_process_group(&mut cmd);
+        }
 
         let mut child = cmd.spawn().map_err(SandboxError::Io)?;
         let process_group_id = process_group_id(&child);
@@ -496,8 +508,8 @@ impl Inner {
         let stdout_raw = String::from_utf8_lossy(&stdout_bytes).into_owned();
         let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
         let exit_code = status.code().unwrap_or(-1);
-        if settings.enabled {
-            if let Some(reason) = crate::sandbox::launcher_failure(exit_code, &stderr) {
+        if let Some(nonce) = &nonce {
+            if let Some(reason) = crate::sandbox::launcher_failure(exit_code, &stderr, nonce) {
                 return Err(SandboxError::SandboxUnavailable(reason));
             }
         }

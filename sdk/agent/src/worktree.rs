@@ -312,6 +312,10 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         // A read that refreshes the index (`git status`) does not take the
         // repository's lock, so it never makes the person's own git wait.
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // lulu runs git on its own (the app's git state, every 20 s); a
+        // repository's `core.fsmonitor` is a program, and lulu runs none of
+        // a repository's programs (docs/design/sandbox.md).
+        .args(["-c", "core.fsmonitor=false"])
         .args(args);
     command
 }

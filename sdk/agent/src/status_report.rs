@@ -535,6 +535,7 @@ fn default_endpoint(protocol: BackendProtocol) -> String {
 fn git_status(dir: &Path) -> Option<(String, bool)> {
     let branch = std::process::Command::new("git")
         .current_dir(dir)
+        .args(["-c", "core.fsmonitor=false"])
         .args(["branch", "--show-current"])
         .output()
         .ok()
@@ -546,6 +547,7 @@ fn git_status(dir: &Path) -> Option<(String, bool)> {
     };
     let clean = std::process::Command::new("git")
         .current_dir(dir)
+        .args(["-c", "core.fsmonitor=false"])
         .args(["status", "--porcelain"])
         .output()
         .ok()

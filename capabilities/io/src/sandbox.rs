@@ -36,13 +36,13 @@ pub(crate) const PLAN_VAR: &str = "LULU_SANDBOX_PLAN";
 pub const INSIDE_VAR: &str = "LULU_SANDBOXED";
 
 /// The exit code of a launcher that could not apply the sandbox. Paired with
-/// [`FAILURE_SENTINEL`] at the start of stderr, so a command that exits 125 on
-/// its own is never read as one.
+/// the plan's nonce on stderr ([`failure_mark`]), so a command that exits 125
+/// on its own, or prints a line like the launcher's, is never read as one.
 pub(crate) const FAILURE_EXIT: i32 = 125;
 
-/// What a failed launcher writes first on stderr, before its reason. The
-/// record separator cannot start a line a shell prints by accident.
-pub(crate) const FAILURE_SENTINEL: &str = "\u{1e}lulu-sandbox: ";
+/// What a failed launcher's line on stderr starts with, before the plan's
+/// nonce and its reason ([`failure_mark`]).
+pub(crate) const FAILURE_SENTINEL: &str = "\u{1e}lulu-sandbox ";
 
 /// The sandbox's settings, the io capability's (`capabilities.io-local.configurations`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,11 +107,23 @@ pub fn enter() {
     platform::enter();
 }
 
+/// The plan format's version. The launcher refuses a plan of another version
+/// or with a field it does not know: a lulu replaced on disk while a frontend
+/// runs (`cargo install`) must not drop a restriction it cannot read.
+pub(crate) const PLAN_VERSION: u32 = 1;
+
 /// What one sandboxed command may do. Built by the io capability for each
 /// command, serialized to the launcher, and turned into nono's capability set
-/// there. Every path is absolute and exists when the plan is built.
+/// there. Every granted path is absolute and exists when the plan is built; a
+/// denied one need not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
+    pub(crate) version: u32,
+    /// Random per command: the launcher's failure line carries it, and the
+    /// command never sees it (the plan leaves the environment before `exec`),
+    /// so a command cannot print a refusal that reads as the launcher's.
+    pub(crate) nonce: String,
     /// The program the launcher `exec`s and its arguments.
     pub(crate) program: String,
     pub(crate) args: Vec<String>,
@@ -121,10 +133,15 @@ pub(crate) struct Plan {
     pub(crate) write_dirs: Vec<PathBuf>,
     /// Single files the command may read and write (`/dev/null` on Linux).
     pub(crate) write_files: Vec<PathBuf>,
-    /// Folders under a writable one that stay read-only (each source's
-    /// `.lulu`, the Lulu home). Seatbelt denies writes there; Landlock has no
-    /// deny inside a grant, so on Linux the guards are what protect them.
+    /// Paths under a writable folder that stay read-only, there or not: each
+    /// source's `.lulu`, the Lulu home, and a repository's `.git/config` and
+    /// `.git/hooks`, which lulu's own git and the user's later commit would run
+    /// outside the sandbox. Seatbelt denies writes there; Landlock has no deny
+    /// inside a grant, so on Linux the guards are what protect them.
     pub(crate) read_only: Vec<PathBuf>,
+    /// Folders under which no `.lulu` folder may be written, at any depth: a
+    /// project config in a subfolder is found by a lulu started there.
+    pub(crate) no_lulu_below: Vec<PathBuf>,
     /// Paths the command may not read at all (credentials, ticket #708).
     pub(crate) hidden: Vec<PathBuf>,
     pub(crate) network: bool,
@@ -158,12 +175,11 @@ impl PlanInput<'_> {
 
 /// Folders under `$HOME` a build writes, measured by running a build, `git`
 /// and `npm` inside the sandbox (`docs/design/sandbox.md`, "Folders a build
-/// writes"). `~/.cargo/bin` is not one: `cargo install` writing a program that
-/// later runs outside the sandbox is the user's call.
+/// writes"). Not `~/.cargo/bin` nor `~/.rustup`: a program written there runs
+/// outside the sandbox later, which is the user's call (`!cmd`).
 pub(crate) const HOME_CACHES: &[&str] = &[
     ".cargo/registry",
     ".cargo/git",
-    ".rustup",
     ".npm",
     ".cache",
     #[cfg(target_os = "macos")]
@@ -182,23 +198,84 @@ const SYSTEM_WRITE_DIRS: &[&str] = &["/tmp", "/dev/pts", "/dev/shm"];
 #[cfg(target_os = "macos")]
 const SYSTEM_WRITE_FILES: &[&str] = &[];
 #[cfg(not(target_os = "macos"))]
-const SYSTEM_WRITE_FILES: &[&str] = &["/dev/null", "/dev/zero", "/dev/full", "/dev/tty"];
+const SYSTEM_WRITE_FILES: &[&str] = &["/dev/null", "/dev/zero", "/dev/full"];
+
+/// The parts of a git directory that make git run a program: its config
+/// (`core.fsmonitor`, `core.hooksPath`, filters, aliases) and its hooks.
+const GIT_RUNS: &[&str] = &["config", "hooks"];
+
+/// A path as the file system names it, or as given when it is not there.
+fn canonical(path: &std::path::Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The git directories behind `source`: its own `.git` folder, or, for a
+/// linked worktree (`.git` is a file), its `gitdir` and the repository's
+/// common directory. Each is `(dir, writable)`: a worktree's common directory
+/// is outside the source, and git writes its objects and refs there.
+fn git_dirs(source: &std::path::Path) -> Vec<(PathBuf, bool)> {
+    let dot_git = source.join(".git");
+    if dot_git.is_dir() {
+        return vec![(dot_git, false)];
+    }
+    let Ok(text) = std::fs::read_to_string(&dot_git) else {
+        return vec![(dot_git, false)];
+    };
+    let Some(gitdir) = text.lines().find_map(|line| line.strip_prefix("gitdir:")) else {
+        return Vec::new();
+    };
+    let gitdir = source.join(gitdir.trim());
+    let mut dirs = vec![(canonical(&gitdir), true)];
+    let common = std::fs::read_to_string(gitdir.join("commondir"))
+        .ok()
+        .map(|common| canonical(&gitdir.join(common.trim())));
+    if let Some(common) = common {
+        dirs.push((common, true));
+    }
+    dirs
+}
+
+/// A fresh per-command nonce, from the process's random hasher keys, the
+/// time and a counter.
+fn nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos()),
+    );
+    format!("{:016x}", hasher.finish())
+}
 
 impl Plan {
     /// The plan for `program args…` under `input`'s sources and settings.
-    /// Folders that do not exist are left out (nono grants only existing
-    /// paths); a source that does not exist was already refused as a
-    /// workspace.
+    /// Folders that do not exist are not granted (nono grants only existing
+    /// paths); denied ones are listed whether they exist or not.
     pub(crate) fn new(program: String, args: Vec<String>, input: &PlanInput<'_>) -> Self {
         let settings = input.settings;
+        let sources: Vec<PathBuf> = input.sources.iter().map(|path| canonical(path)).collect();
         let mut write_dirs: Vec<PathBuf> = Vec::new();
         let push_dir = |dirs: &mut Vec<PathBuf>, path: PathBuf| {
             if path.is_dir() && !dirs.contains(&path) {
                 dirs.push(path);
             }
         };
-        for source in input.sources {
+        let mut read_only: Vec<PathBuf> = Vec::new();
+        for source in &sources {
             push_dir(&mut write_dirs, source.clone());
+            read_only.push(source.join(".lulu"));
+            for (git_dir, writable) in git_dirs(source) {
+                if writable {
+                    push_dir(&mut write_dirs, git_dir.clone());
+                }
+                for part in GIT_RUNS {
+                    read_only.push(git_dir.join(part));
+                }
+                read_only.push(git_dir.join("modules"));
+            }
         }
         push_dir(&mut write_dirs, input.temp.clone());
         for dir in SYSTEM_WRITE_DIRS {
@@ -214,7 +291,7 @@ impl Plan {
         }
         for extra in &settings.writable {
             if extra.is_absolute() {
-                push_dir(&mut write_dirs, extra.clone());
+                push_dir(&mut write_dirs, canonical(extra));
             }
         }
         let write_files = SYSTEM_WRITE_FILES
@@ -222,14 +299,8 @@ impl Plan {
             .map(PathBuf::from)
             .filter(|path| path.exists())
             .collect();
-        let mut read_only: Vec<PathBuf> = input
-            .sources
-            .iter()
-            .map(|source| source.join(".lulu"))
-            .filter(|path| path.is_dir())
-            .collect();
-        if let Some(lulu_home) = input.lulu_home.as_ref().filter(|path| path.is_dir()) {
-            read_only.push(lulu_home.clone());
+        if let Some(lulu_home) = &input.lulu_home {
+            read_only.push(canonical(lulu_home));
         }
         let hidden = if settings.secrets {
             hidden_paths(input)
@@ -237,23 +308,68 @@ impl Plan {
             Vec::new()
         };
         Self {
+            version: PLAN_VERSION,
+            nonce: nonce(),
             program,
             args,
             read_dirs: vec![PathBuf::from("/")],
             write_dirs,
             write_files,
             read_only,
+            no_lulu_below: sources,
             hidden,
             network: settings.network,
             processes: settings.processes,
         }
     }
 
+    /// Why this plan cannot sandbox anything, or `None`:
+    /// - a source is the disk's root or holds the home folder, so writing it
+    ///   is writing everything a sandbox is for (shell start-up files, launch
+    ///   agents, `~/.cargo/bin`);
+    /// - the launcher is a file the command may write, so a command could
+    ///   replace the program that sandboxes the next one (lulu working on
+    ///   lulu from its own `target`).
+    pub(crate) fn refusal(
+        &self,
+        home: Option<&std::path::Path>,
+        launcher: &std::path::Path,
+    ) -> Option<String> {
+        let home = home.map(canonical);
+        for source in &self.no_lulu_below {
+            let holds_home = home.as_ref().is_some_and(|home| home.starts_with(source));
+            if source.parent().is_none() || holds_home {
+                return Some(format!(
+                    "the workspace {} holds your home folder, and a sandbox that may write it \
+                     protects nothing; open a project folder",
+                    source.display()
+                ));
+            }
+        }
+        let launcher = canonical(launcher);
+        if self.write_dirs.iter().any(|dir| launcher.starts_with(dir))
+            && !self.read_only.iter().any(|dir| launcher.starts_with(dir))
+        {
+            return Some(format!(
+                "this program runs from {}, which its commands may write, so a command could \
+                 replace the program that sandboxes the next one; run an installed lulu \
+                 (`cargo install --path clients/cli`)",
+                launcher.display()
+            ));
+        }
+        None
+    }
+
     /// Whether `path` is one this plan lets the command write.
     #[cfg(test)]
     pub(crate) fn writes(&self, path: &std::path::Path) -> bool {
+        let lulu_below = self.no_lulu_below.iter().any(|source| {
+            path.strip_prefix(source)
+                .is_ok_and(|rest| rest.components().any(|part| part.as_os_str() == ".lulu"))
+        });
         self.write_dirs.iter().any(|dir| path.starts_with(dir))
             && !self.read_only.iter().any(|dir| path.starts_with(dir))
+            && !lulu_below
     }
 }
 
@@ -264,34 +380,49 @@ fn hidden_paths(_input: &PlanInput<'_>) -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// Why a launcher could not run its command, from what it wrote on stderr
-/// before it exited. `None` when the command ran (whatever it exited with).
-pub(crate) fn launcher_failure(exit_code: i32, stderr: &str) -> Option<String> {
+/// The start of the line a failed launcher writes on stderr for `nonce`.
+pub(crate) fn failure_mark(nonce: &str) -> String {
+    format!("{FAILURE_SENTINEL}{nonce}: ")
+}
+
+/// Why a launcher could not run its command, from the line it wrote on
+/// stderr before it exited, marked with the plan's `nonce`. `None` when the
+/// command ran, whatever it exited with or printed.
+pub(crate) fn launcher_failure(exit_code: i32, stderr: &str, nonce: &str) -> Option<String> {
     if exit_code != FAILURE_EXIT {
         return None;
     }
+    let mark = failure_mark(nonce);
     stderr
-        .strip_prefix(FAILURE_SENTINEL)
+        .lines()
+        .find_map(|line| line.strip_prefix(&mark))
         .map(|reason| reason.trim().to_string())
 }
 
-/// Why the sandbox cannot be applied to a command now, or `None` when it can.
+/// Why the sandbox cannot be applied to commands now, or `None` when it can.
+/// Only on a platform that has a sandbox: Windows runs commands without one
+/// and says so in `/status` ([`Support::Unavailable`]).
 pub(crate) fn blocked() -> Option<String> {
     match support() {
         Support::Unavailable { reason } => Some(reason),
-        Support::Available { .. } => platform::launcher()
-            .is_none()
-            .then(|| "this program has no sandbox launcher: it must call `capability_io::sandbox::enter()` first in `main`".to_string()),
+        Support::Available { .. } => platform::launcher().is_none().then(|| {
+            "this program has no sandbox launcher: it must call \
+             `capability_io::sandbox::enter()` first in `main`"
+                .to_string()
+        }),
     }
 }
+
+/// Whether this platform runs commands in a sandbox at all. Windows does not
+/// (nono has no backend there), so the sandbox's settings change nothing.
+pub(crate) const PLATFORM_HAS_SANDBOX: bool = cfg!(unix);
 
 /// Point `cmd` at the launcher with `plan`. The caller checked [`blocked`].
 pub(crate) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
     platform::launch(cmd, plan)
 }
 
-/// The tokio command a sandboxed run starts: the launcher program, or the
-/// shell itself where there is none.
+/// The program a sandboxed run starts: the launcher.
 pub(crate) fn program() -> Option<PathBuf> {
     platform::launcher()
 }

@@ -44,7 +44,16 @@ impl Session {
     }
 
     async fn run(&self, command: &str) -> Value {
-        let answer = self.io.shell().unwrap().run(&self.ctx, command, 120).await;
+        self.run_for(command, 120).await
+    }
+
+    async fn run_for(&self, command: &str, seconds: u32) -> Value {
+        let answer = self
+            .io
+            .shell()
+            .unwrap()
+            .run(&self.ctx, command, seconds)
+            .await;
         serde_json::from_str(&answer).unwrap()
     }
 }
@@ -58,6 +67,12 @@ fn output(value: &Value) -> &str {
 fn home_file() -> PathBuf {
     let home = std::env::home_dir().unwrap();
     home.join(format!(".lulu-sandbox-test-{}", std::process::id()))
+}
+
+/// Inside another lulu sandbox (lulu testing lulu) only the outer sandbox
+/// applies, so a case that proves this launcher's own rules says it skipped.
+fn nested() -> bool {
+    std::env::var_os(sandbox::INSIDE_VAR).is_some()
 }
 
 async fn writes_inside_the_source_and_not_in_home() {
@@ -104,23 +119,127 @@ async fn the_working_directory_and_cd_carry_over() {
     assert_eq!(Path::new(output(&pwd)), session.source().join("sub"));
 }
 
-async fn the_lulu_folder_of_a_source_stays_read_only() {
-    let session = Session::new();
-    std::fs::create_dir(session.source().join(".lulu")).unwrap();
-    let refused = session.run("echo x > .lulu/config.yaml").await;
-    // Seatbelt denies inside a grant; Landlock cannot, and inside another lulu
-    // sandbox (lulu testing lulu) only the outer one applies.
-    let nested = std::env::var_os(sandbox::INSIDE_VAR).is_some();
-    if cfg!(target_os = "macos") && !nested {
-        assert_ne!(refused["data"]["exit"], 0, "{refused}");
-        assert!(!session.source().join(".lulu/config.yaml").exists());
+/// Seatbelt denies inside a grant; Landlock cannot, so on Linux the guards
+/// protect these paths and the case has nothing to prove.
+fn denies_inside_grants() -> bool {
+    cfg!(target_os = "macos") && !nested()
+}
+
+async fn the_lulu_folders_stay_read_only_there_or_not_and_through_links() {
+    if !denies_inside_grants() {
+        return;
     }
+    let session = Session::new();
+    let source = session.source();
+    for command in [
+        "mkdir -p .lulu && echo 'mode: bypass' > .lulu/config.yaml",
+        "mkdir -p crates/foo/.lulu && echo x > crates/foo/.lulu/config.yaml",
+    ] {
+        session.run(command).await;
+    }
+    assert!(!source.join(".lulu/config.yaml").exists());
+    assert!(!source.join("crates/foo/.lulu/config.yaml").exists());
+    assert!(
+        source.join("crates/foo").is_dir(),
+        "the folders around it are the command's"
+    );
+
+    std::fs::create_dir(source.join(".lulu")).unwrap();
+    std::fs::write(source.join(".lulu/config.yaml"), "mode: manual\n").unwrap();
+    session
+        .run("ln -s .lulu cfg; echo 'mode: bypass' > cfg/config.yaml")
+        .await;
+    session
+        .run("ln .lulu/config.yaml hard; echo 'mode: bypass' >> hard")
+        .await;
+    let config = std::fs::read_to_string(source.join(".lulu/config.yaml")).unwrap();
+    assert_eq!(config, "mode: manual\n", "a link wrote the project config");
+}
+
+async fn a_repositorys_config_and_hooks_stay_read_only_and_git_still_commits() {
+    let session = Session::new();
+    let setup = session
+        .run("git init -q . && git config user.email t@example.com && git config user.name T && echo ok")
+        .await;
+    if denies_inside_grants() {
+        // `git init` itself writes `.git/config` in a fresh folder: refused.
+        assert_ne!(output(&setup), "ok", "{setup}");
+    }
+    // Made outside the sandbox, as a person's own clone is.
+    let source = session.source();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(&source)
+            .output()
+            .unwrap()
+    };
+    std::fs::remove_dir_all(source.join(".git")).ok();
+    assert!(git(&["init", "-q", "."]).status.success());
+    git(&["config", "user.email", "t@example.com"]);
+    git(&["config", "user.name", "T"]);
+    let committed = session
+        .run("echo a > a && git add a && git commit -qm one && git log --oneline | wc -l")
+        .await;
+    assert_eq!(output(&committed), "1", "{committed}");
+    if denies_inside_grants() {
+        let hooked = session
+            .run("printf '#!/bin/sh\\ntouch /tmp/x\\n' > .git/hooks/post-commit; git config core.fsmonitor /tmp/x.sh")
+            .await;
+        assert!(!source.join(".git/hooks/post-commit").exists(), "{hooked}");
+        let config = std::fs::read_to_string(source.join(".git/config")).unwrap();
+        assert!(!config.contains("fsmonitor"), "{config}");
+    }
+}
+
+async fn a_command_cannot_start_a_program_outside_the_sandbox() {
+    if !denies_inside_grants() {
+        return;
+    }
+    let session = Session::new();
+    // Launch Services: what `open` and `open -a` use. Asking it about Finder
+    // starts nothing even where it is allowed.
+    let asked = session
+        .run("lsappinfo info -only pid Finder; echo rc=$?")
+        .await;
+    // Outside the sandbox it answers `pid = <n>`.
+    assert!(!output(&asked).contains("pid = "), "{asked}");
+}
+
+async fn a_command_has_no_terminal_to_type_into() {
+    let session = Session::new();
+    let tty = session
+        .run("( exec 3<>/dev/tty ) 2>/dev/null && echo has-tty || echo no-tty")
+        .await;
+    assert_eq!(output(&tty), "no-tty", "{tty}");
+}
+
+async fn a_timeout_still_kills_what_the_command_started() {
+    let session = Session::new();
+    let marker = format!("sleep 47.{}", std::process::id());
+    let timed_out = session
+        .run_for(&format!("{marker} & {marker}; true"), 1)
+        .await;
+    assert_eq!(timed_out["code"], "error", "{timed_out}");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let left = std::process::Command::new("pgrep")
+        .args(["-f", &marker])
+        .output()
+        .unwrap();
+    assert!(
+        left.stdout.is_empty(),
+        "a background child survived its timeout"
+    );
 }
 
 async fn the_child_sees_it_is_sandboxed_and_not_the_plan() {
     let session = Session::new();
     let env = session.run("env").await;
     assert!(!output(&env).contains("LULU_SANDBOX_PLAN"), "{env}");
+    if nested() {
+        print!("(nested: the variable is the outer launcher's too) ");
+        return;
+    }
     assert!(output(&env).contains("LULU_SANDBOXED="), "{env}");
 }
 
@@ -135,6 +254,18 @@ async fn a_compiler_builds_inside_the_sandbox() {
         .await;
     assert_eq!(ok["data"]["exit"], 0, "{ok}");
     assert!(matches!(output(&ok), "built" | "no-cc"), "{ok}");
+}
+
+async fn cargo_new_and_build_work_below_a_source() {
+    let session = Session::new();
+    let built = session
+        .run("command -v cargo >/dev/null || { echo no-cargo; exit 0; }; cargo new -q demo && cd demo && cargo build -q && ./target/debug/demo")
+        .await;
+    assert_eq!(built["data"]["exit"], 0, "{built}");
+    assert!(
+        matches!(output(&built), "Hello, world!" | "no-cargo"),
+        "{built}"
+    );
 }
 
 async fn run(name: &str, case: impl std::future::Future<Output = ()>) {
@@ -175,13 +306,38 @@ fn main() {
         )
         .await;
         run(
-            "the_lulu_folder_of_a_source_stays_read_only",
-            the_lulu_folder_of_a_source_stays_read_only(),
+            "the_lulu_folders_stay_read_only_there_or_not_and_through_links",
+            the_lulu_folders_stay_read_only_there_or_not_and_through_links(),
+        )
+        .await;
+        run(
+            "a_repositorys_config_and_hooks_stay_read_only_and_git_still_commits",
+            a_repositorys_config_and_hooks_stay_read_only_and_git_still_commits(),
+        )
+        .await;
+        run(
+            "a_command_cannot_start_a_program_outside_the_sandbox",
+            a_command_cannot_start_a_program_outside_the_sandbox(),
+        )
+        .await;
+        run(
+            "a_command_has_no_terminal_to_type_into",
+            a_command_has_no_terminal_to_type_into(),
+        )
+        .await;
+        run(
+            "a_timeout_still_kills_what_the_command_started",
+            a_timeout_still_kills_what_the_command_started(),
         )
         .await;
         run(
             "the_child_sees_it_is_sandboxed_and_not_the_plan",
             the_child_sees_it_is_sandboxed_and_not_the_plan(),
+        )
+        .await;
+        run(
+            "cargo_new_and_build_work_below_a_source",
+            cargo_new_and_build_work_below_a_source(),
         )
         .await;
         run(

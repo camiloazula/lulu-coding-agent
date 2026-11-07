@@ -14,6 +14,9 @@ use std::process::{Command, Output};
 /// A plan as the io capability writes it: `source` writable, `/` readable.
 fn plan(source: &Path, command: &str) -> String {
     serde_json::json!({
+        "version": 1,
+        "nonce": "launcher-test",
+        "no_lulu_below": [source],
         "program": "/bin/sh",
         "args": ["-c", command],
         "read_dirs": ["/"],
@@ -59,13 +62,30 @@ fn lulu_runs_a_planned_command_under_the_sandbox() {
 }
 
 #[test]
+fn a_plan_of_another_version_runs_nothing() {
+    let source = tempfile::tempdir().expect("a temp source");
+    let source = source.path().canonicalize().expect("canonical");
+    let mut newer: serde_json::Value =
+        serde_json::from_str(&plan(&source, "echo ran")).expect("json");
+    newer["version"] = serde_json::json!(2);
+    let refused = launch(&newer.to_string(), &source);
+    assert_eq!(refused.status.code(), Some(125), "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("launcher-test: the launcher reads plans of version 1"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_plan_lulu_cannot_read_runs_nothing_and_says_why() {
     let cwd = tempfile::tempdir().expect("a temp folder");
     let failed = launch("{not a plan", cwd.path());
     assert_eq!(failed.status.code(), Some(125), "{failed:?}");
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(
-        stderr.starts_with("\u{1e}lulu-sandbox: the launcher could not read its plan"),
+        stderr.starts_with("\u{1e}lulu-sandbox : the launcher could not read its plan"),
         "{stderr}"
     );
     assert!(failed.stdout.is_empty(), "nothing of lulu ran: {failed:?}");

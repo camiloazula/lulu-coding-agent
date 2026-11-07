@@ -2,12 +2,12 @@
 
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use nono::{AccessMode, CapabilitySet, ProcessInfoMode, Sandbox, SignalMode};
 
-use super::{Plan, Support, FAILURE_EXIT, FAILURE_SENTINEL, INSIDE_VAR, PLAN_VAR};
+use super::{failure_mark, Plan, Support, FAILURE_EXIT, INSIDE_VAR, PLAN_VAR, PLAN_VERSION};
 
 /// This program, once [`enter`] recorded it as the launcher.
 static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
@@ -62,22 +62,48 @@ pub(super) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(
 }
 
 /// Launcher mode: apply `plan` and become its program. Returns only on a
-/// failure, with the exit code; the reason is on stderr after the sentinel.
+/// failure, with the exit code; the reason is on stderr after the plan's
+/// nonce (none when the plan could not be read, so nothing reads as the
+/// launcher's then but the exit code and the parent's own check).
 fn run_launcher(plan: &str) -> i32 {
-    let reason = match serde_json::from_str::<Plan>(plan) {
-        Err(error) => format!("the launcher could not read its plan ({error})"),
-        Ok(plan) => apply_and_exec(&plan),
+    let (nonce, reason) = match serde_json::from_str::<Plan>(plan) {
+        Err(error) => (
+            String::new(),
+            format!("the launcher could not read its plan ({error})"),
+        ),
+        Ok(plan) if plan.version != PLAN_VERSION => (
+            plan.nonce.clone(),
+            format!(
+                "the launcher reads plans of version {PLAN_VERSION}, not {}: lulu was \
+                 replaced while it ran; restart it",
+                plan.version
+            ),
+        ),
+        Ok(plan) => (plan.nonce.clone(), apply_and_exec(&plan)),
     };
-    let _ = writeln!(std::io::stderr(), "{FAILURE_SENTINEL}{reason}");
+    let _ = writeln!(std::io::stderr(), "{}{reason}", failure_mark(&nonce));
     FAILURE_EXIT
 }
 
 /// Apply `plan`, then `exec` its program. Returns why it could not: on
 /// success `exec` replaces this process and nothing returns.
 fn apply_and_exec(plan: &Plan) -> String {
-    let applied = capability_set(plan).and_then(|caps| quietly(|| apply(&caps)));
-    if let Err(error) = applied {
-        if !nested_refusal(&error, std::env::var_os(INSIDE_VAR).is_some()) {
+    // A session of its own, so the command has no controlling terminal: it
+    // cannot open `/dev/tty` and type into lulu's own (TIOCSTI). The new
+    // session's group is this pid, so a kill of the group still reaches all
+    // it starts. The io capability does not make the child a group leader
+    // first, which `setsid` would refuse.
+    if let Err(error) = nix::unistd::setsid() {
+        return format!("the launcher could not leave the terminal's session ({error})");
+    }
+    let caps = match capability_set(plan) {
+        Ok(caps) => caps,
+        Err(error) => return error,
+    };
+    if let Err(error) = quietly(|| apply(&caps)) {
+        if !(nested_refusal(&error, std::env::var_os(INSIDE_VAR).is_some())
+            && already_confined(plan))
+        {
             return error;
         }
     }
@@ -118,12 +144,45 @@ fn quietly<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// Whether a refused sandbox is macOS refusing to nest one in a lulu sandbox
-/// this launcher already runs in: the command then runs under that one, which
-/// the outer lulu applied and nothing inside can lift. Any other refusal, or a
-/// refusal outside a lulu sandbox, stays a refusal (the command does not run).
+/// this launcher already runs in: `apply`'s own refusal (not a path nono could
+/// not read), inside a command a lulu launcher started (`LULU_SANDBOXED`).
 pub(super) fn nested_refusal(error: &str, inside_lulu_sandbox: bool) -> bool {
-    inside_lulu_sandbox && cfg!(target_os = "macos") && error.contains("Operation not permitted")
+    inside_lulu_sandbox
+        && cfg!(target_os = "macos")
+        && error.starts_with("Sandbox initialization failed")
+        && error.contains("Operation not permitted")
 }
+
+/// Whether this process is in a sandbox already, proven by a write it must
+/// not be able to make: a new file in the home folder, which no lulu plan
+/// grants (a workspace that holds the home is refused). Were it made, the
+/// probe is removed and the command does not run.
+fn already_confined(plan: &Plan) -> bool {
+    let Some(home) = std::env::home_dir() else {
+        return false;
+    };
+    let probe = home.join(format!(".lulu-sandbox-probe-{}", plan.nonce));
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            false
+        }
+        Err(error) => error.kind() == std::io::ErrorKind::PermissionDenied,
+    }
+}
+
+/// The Mach services that start a program outside the sandbox on the user's
+/// behalf: Launch Services (`open`, `open -a`) and Apple Events (`osascript`
+/// telling Terminal to run a script).
+#[cfg(target_os = "macos")]
+const LAUNCHING_SERVICES: &[&str] = &[
+    "com.apple.coreservices.launchservicesd",
+    "com.apple.coreservices.appleevents",
+];
 
 /// nono's capability set for `plan`.
 pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
@@ -156,9 +215,14 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     {
         // Seatbelt: the last matching rule wins, and nono writes these after
         // its grants, so a deny here takes a path back out of a grant above.
-        for dir in &plan.read_only {
+        for path in &plan.read_only {
             caps = caps
-                .platform_rule(seatbelt_deny("file-write*", dir)?)
+                .platform_rule(seatbelt_deny("file-write*", path)?)
+                .map_err(fail)?;
+        }
+        for source in &plan.no_lulu_below {
+            caps = caps
+                .platform_rule(seatbelt_deny_lulu_below(source)?)
                 .map_err(fail)?;
         }
         for path in &plan.hidden {
@@ -166,30 +230,71 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
                 .platform_rule(seatbelt_deny("file-read* file-write*", path)?)
                 .map_err(fail)?;
         }
+        for service in LAUNCHING_SERVICES {
+            caps = caps
+                .platform_rule(format!("(deny mach-lookup (global-name \"{service}\"))"))
+                .map_err(fail)?;
+        }
     }
     Ok(caps)
 }
 
-/// `(deny <operations> (subpath "<path>"))`, for the path as given and as the
-/// file system resolves it (`/tmp` is `/private/tmp` on macOS).
+/// A path as Seatbelt's string syntax quotes it.
 #[cfg(target_os = "macos")]
-fn seatbelt_deny(operations: &str, path: &std::path::Path) -> Result<String, String> {
-    let mut filters = Vec::new();
-    for spelling in [Some(path.to_path_buf()), path.canonicalize().ok()]
-        .into_iter()
-        .flatten()
-    {
-        let text = spelling
-            .to_str()
-            .ok_or_else(|| format!("{} is not UTF-8", spelling.display()))?;
-        if text.chars().any(char::is_control) {
-            return Err(format!("{text:?} holds a control character"));
-        }
-        let quoted = text.replace('\\', "\\\\").replace('"', "\\\"");
-        let filter = format!("(subpath \"{quoted}\")");
-        if !filters.contains(&filter) {
-            filters.push(filter);
-        }
+fn quoted(path: &Path) -> Result<String, String> {
+    let text = path
+        .to_str()
+        .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+    if text.chars().any(char::is_control) {
+        return Err(format!("{text:?} holds a control character"));
     }
+    Ok(text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The spellings of `path` a rule names: as given and as the file system
+/// resolves it (`/tmp` is `/private/tmp` on macOS), or, for a path not there
+/// yet, its parent resolved.
+#[cfg(target_os = "macos")]
+fn spellings(path: &Path) -> Vec<PathBuf> {
+    let resolved = path.canonicalize().ok().or_else(|| {
+        let parent = path.parent()?.canonicalize().ok()?;
+        Some(parent.join(path.file_name()?))
+    });
+    let mut all = vec![path.to_path_buf()];
+    if let Some(resolved) = resolved.filter(|resolved| resolved != path) {
+        all.push(resolved);
+    }
+    all
+}
+
+/// `(deny <operations> (subpath "<path>") …)` for each spelling of `path`.
+#[cfg(target_os = "macos")]
+fn seatbelt_deny(operations: &str, path: &Path) -> Result<String, String> {
+    let filters = spellings(path)
+        .iter()
+        .map(|spelling| quoted(spelling).map(|text| format!("(subpath \"{text}\")")))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("(deny {operations} {})", filters.join(" ")))
+}
+
+/// `(deny file-write* (regex …))` of every `.lulu` at any depth under
+/// `source`, and every path below one.
+#[cfg(target_os = "macos")]
+fn seatbelt_deny_lulu_below(source: &Path) -> Result<String, String> {
+    let filters = spellings(source)
+        .iter()
+        .map(|spelling| {
+            quoted(spelling).map(|text| {
+                let escaped: String = text
+                    .chars()
+                    .flat_map(|ch| {
+                        let special = ".^$*+?()[]{}|/".contains(ch);
+                        special.then_some('\\').into_iter().chain([ch])
+                    })
+                    .collect();
+                format!("(regex #\"^{escaped}(/.*)?/\\.lulu(/|$)\")")
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("(deny file-write* {})", filters.join(" ")))
 }
