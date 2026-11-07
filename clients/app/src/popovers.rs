@@ -146,9 +146,9 @@ fn provider_id(provider: &ProviderName) -> String {
 }
 
 /// A provider's group heading: its name, and where it lives when it has an
-/// address (`OPENAI · 127.0.0.1:8080`).
+/// address (`openai · 127.0.0.1:8080`).
 fn group_title(provider: &ProviderName, cfg: &Config) -> String {
-    let name = provider.as_str().to_uppercase();
+    let name = provider.as_str().to_string();
     match cfg.provider_base_url(provider).as_deref().map(host_of) {
         Some(host) if !host.is_empty() => format!("{name} · {host}"),
         _ => name,
@@ -306,8 +306,11 @@ mod tests {
             .iter()
             .filter_map(|row| row.group.clone())
             .collect();
-        assert_eq!(groups[0], "OLLAMA");
-        assert!(groups[2].starts_with("OPENAI"), "{groups:?}");
+        assert_eq!(
+            groups[0], "ollama",
+            "the provider as configured, not in capitals"
+        );
+        assert!(groups[2].starts_with("openai"), "{groups:?}");
         let current = sheet.focused().unwrap();
         assert_eq!(current.id, "model:openai:nemotron");
         assert_eq!(current.value, "in use");

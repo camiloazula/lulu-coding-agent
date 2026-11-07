@@ -210,11 +210,7 @@ impl SettingsSheet {
                         .slot(Slot::Meta)
                         .strong()
                         .text_color(t.hint)
-                        .child(marked(
-                            &hit.section.name().to_uppercase(),
-                            &hit.section_hits,
-                            t,
-                        ))
+                        .child(marked(hit.section.name(), &hit.section_hits, t))
                         .into_any_element(),
                 );
             }

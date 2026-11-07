@@ -1,7 +1,7 @@
 //! The sidebar (`app.md` §7): 260 px of `sunk`, or as wide as its right edge
 //! was dragged (200 to 420 px, [`edge`]), running to the window's top edge,
 //! the window controls in its top row with the sidebar's toggle at its right,
-//! a search over every session's title and transcript, then NEEDS YOU
+//! a search over every session's title and transcript, then Needs you
 //! (what waits on you, across every workspace, drawn only when something
 //! does), then each open workspace as a group (a folder, its name, its branch
 //! and a new-session button) with its sessions in one list by last activity,
@@ -406,14 +406,14 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
     out
 }
 
-/// The heading of the Needs you section: `NEEDS YOU` in `hint`, as every
+/// The heading of the Needs you section: `Needs you` in `hint`, as every
 /// heading, and how many rows it mirrors in an `accent_soft` pill.
 fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("needs-you")
         .test_support()
         .flex_none()
-        .aria_label("NEEDS YOU")
+        .aria_label("Needs you")
         .aria_value(SharedString::from(count.to_string()))
         .gap(px(8.))
         .items_center()
@@ -426,7 +426,7 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
                 .slot(Slot::Meta)
                 .strong()
                 .text_color(t.hint)
-                .child("NEEDS YOU"),
+                .child("Needs you"),
         )
         .child(count_pill(count, t))
 }
@@ -485,7 +485,7 @@ fn pinned_heading(
         .id("pinned")
         .test_support()
         .flex_none()
-        .aria_label("PINNED")
+        .aria_label("Pinned")
         .aria_value(if collapsed { "collapsed" } else { "open" })
         .cursor_pointer()
         .rounded(px(4.))
@@ -536,7 +536,7 @@ fn pinned_heading(
                 .slot(Slot::Meta)
                 .strong()
                 .text_color(t.hint)
-                .child("PINNED"),
+                .child("Pinned"),
         )
         // The heading is a workspace header's height: 24 px, the `+`'s.
         .child(
@@ -653,6 +653,11 @@ fn header(
     let handle = shell.row_handle(&key).cloned();
     let menu_here = shell.menu_is_for_group(at);
     let collapsed = group.collapsed;
+    // The workspace the session in front belongs to: its folder in `accent`,
+    // its name in `text` (§7).
+    let front = shell
+        .front_group()
+        .is_some_and(|in_front| in_front.key == group.key);
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
@@ -749,7 +754,7 @@ fn header(
                     } else {
                         Chrome::FolderOpen
                     }
-                    .painted(t.muted),
+                    .painted(if front { t.accent } else { t.muted }),
                 ),
         )
         .child(
@@ -759,8 +764,8 @@ fn header(
                 .truncate()
                 .slot(Slot::Meta)
                 .strong()
-                .text_color(t.muted)
-                .child(name.to_uppercase()),
+                .text_color(if front { t.text } else { t.muted })
+                .child(name),
         )
         .children(group.branch.clone().filter(|_| !shown).map(|branch| {
             div()

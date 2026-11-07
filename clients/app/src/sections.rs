@@ -16,7 +16,7 @@ pub enum Group {
 impl Group {
     pub const ALL: [Self; 4] = [Self::Model, Self::Agent, Self::Integrations, Self::App];
 
-    /// The group's heading (drawn in capitals).
+    /// The group's heading.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {

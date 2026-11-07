@@ -47,10 +47,10 @@ impl Group {
     #[must_use]
     pub const fn heading(self) -> &'static str {
         match self {
-            Self::Commands => "COMMANDS",
-            Self::Settings => "SETTINGS",
-            Self::Skills => "SKILLS",
-            Self::Sessions => "SESSIONS",
+            Self::Commands => "Commands",
+            Self::Settings => "Settings",
+            Self::Skills => "Skills",
+            Self::Sessions => "Sessions",
         }
     }
 }

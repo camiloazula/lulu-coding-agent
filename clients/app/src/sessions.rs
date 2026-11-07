@@ -38,10 +38,10 @@ impl Age {
     #[must_use]
     pub const fn heading(self) -> &'static str {
         match self {
-            Self::Today => "TODAY",
-            Self::Yesterday => "YESTERDAY",
-            Self::Week => "LAST 7 DAYS",
-            Self::Older => "OLDER",
+            Self::Today => "Today",
+            Self::Yesterday => "Yesterday",
+            Self::Week => "Last 7 days",
+            Self::Older => "Older",
         }
     }
 
@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(Age::of(then, now, Zone::Utc), Age::Yesterday);
         assert_eq!(
             Age::ALL.map(Age::heading),
-            ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"]
+            ["Today", "Yesterday", "Last 7 days", "Older"]
         );
     }
 

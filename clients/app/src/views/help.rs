@@ -140,7 +140,7 @@ impl HelpSheet {
     }
 }
 
-/// A group's heading: small caps in `hint`.
+/// A group's heading: `Meta`, medium, in `hint`.
 fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     div()
         .pt(px(10.))
@@ -148,7 +148,7 @@ fn heading(text: &str, t: &Tokens) -> impl IntoElement {
         .slot(Slot::Meta)
         .strong()
         .text_color(t.hint)
-        .child(text.to_uppercase())
+        .child(text.to_string())
 }
 
 /// One row: the key first (blank when it has none), the name, the

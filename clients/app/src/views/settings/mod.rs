@@ -751,7 +751,7 @@ impl SettingsSheet {
                             .slot(Slot::Meta)
                             .strong()
                             .text_color(t.hint)
-                            .child(group.name().to_uppercase()),
+                            .child(group.name()),
                     )
                     .children(group.sections().map(|section| {
                         let here = section == current;

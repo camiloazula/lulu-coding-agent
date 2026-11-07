@@ -217,7 +217,7 @@ pub fn title(text: impl Into<SharedString>) -> impl IntoElement {
     div().slot(Slot::Heading).strong().child(text.into())
 }
 
-/// A group's heading inside a page: small capitals in `hint`.
+/// A group's heading inside a page: `Meta`, medium, in `hint`.
 pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
     reach(div().id(id.clone()), &id, Part::Heading, text, t)
@@ -225,7 +225,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
         .slot(Slot::Meta)
         .strong()
         .text_color(t.hint)
-        .child(text.to_uppercase())
+        .child(text.to_string())
 }
 
 /// A line of small words: a note under a field, a status, a footer.
