@@ -199,7 +199,19 @@ fn search_field(
         )
         .children(shell.time_shown().then(|| new_button(shell, window, t, cx)))
         .child(view_button(shell, window, t, cx))
+        // Open workspace adds a workspace to this list, so it is the list's,
+        // not the window corner's.
+        .child(panel_toggle(
+            "open-workspace-button",
+            Chrome::OpenWorkspace,
+            OPEN_WORKSPACE,
+            Act::OpenWorkspace,
+            t,
+        ))
 }
+
+/// Open workspace's name: its accessibility label and its tooltip.
+const OPEN_WORKSPACE: &str = "Open workspace";
 
 /// The `+` at the search row in the By time view, where no workspace header
 /// has one: a session in the workspace of the one in front (`⌘N`). A stop of
@@ -262,7 +274,7 @@ fn new_button(
         .tooltip(|window, cx| {
             gpui_kit::component::tooltip::Tooltip::new("New session").build(window, cx)
         })
-        .child(Chrome::NewSession.icon())
+        .child(Chrome::NewSession.button_icon())
         .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
             shell.run(Act::NewSession, window, cx);
         }))
@@ -336,7 +348,7 @@ fn view_button(
             .absolute()
             .size_full(),
         )
-        .child(Chrome::View.icon())
+        .child(Chrome::View.button_icon())
         .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
             shell.open_view_menu(None, window, cx);
         }))
@@ -1828,7 +1840,7 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
             .text_color(muted)
             .hover(move |button| button.bg(raised).text_color(text))
             .aria_label(label)
-            .child(chrome.icon())
+            .child(chrome.button_icon())
             .on_click(cx.listener(move |_, _, window, cx| {
                 window.dispatch_action(Box::new(Do(act)), cx);
             }))
@@ -1844,12 +1856,24 @@ fn rail(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement 
         .border_r_1()
         .border_color(t.line)
         .child(TitleBar::new().bg(t.sunk).border_b_0())
-        .child(div().mt(px(4.)).mb(px(6.)).child(tool(
-            "rail-search",
-            "Search sessions",
-            Chrome::Search,
-            Act::SearchSessions,
-        )))
+        .child(
+            v_flex()
+                .mt(px(4.))
+                .mb(px(6.))
+                .gap(px(4.))
+                .child(tool(
+                    "rail-search",
+                    "Search sessions",
+                    Chrome::Search,
+                    Act::SearchSessions,
+                ))
+                .child(tool(
+                    "rail-open-workspace",
+                    OPEN_WORKSPACE,
+                    Chrome::OpenWorkspace,
+                    Act::OpenWorkspace,
+                )),
+        )
         .child(
             v_flex()
                 .id("sessions")
@@ -2032,6 +2056,12 @@ pub(super) fn panel_toggle(
     )
 }
 
+/// A corner button and the icon in it: the size of every top-level button
+/// of the window (the review pane's toolbar too), a step over the 14 px of
+/// the icons beside text, and inside the 34 px strip.
+const CORNER: f32 = 28.;
+const CORNER_ICON: f32 = 16.;
+
 /// The button of [`panel_toggle`] with a press of its own: the sheet's close
 /// `×` is one.
 pub(super) fn corner_button(
@@ -2050,8 +2080,8 @@ pub(super) fn corner_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(24.))
-        .rounded(px(4.))
+        .size(px(CORNER))
+        .rounded(px(5.))
         .cursor_pointer()
         .text_color(t.hint)
         .hover(move |button| button.bg(raised).text_color(text))
@@ -2062,7 +2092,10 @@ pub(super) fn corner_button(
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
-        .child(icon)
+        .child(gpui_kit::component::Sizable::with_size(
+            icon,
+            px(CORNER_ICON),
+        ))
         .on_click(on_click)
 }
 

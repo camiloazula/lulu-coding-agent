@@ -55,6 +55,7 @@ gpui_kit::assets::icon_assets!(
         ScrollText,
         CircleChevronLeft,
         CircleChevronRight,
+        GitCommitHorizontal,
     ]
 );
 
@@ -136,6 +137,7 @@ mod tests {
             "icons/badge-question-mark.svg",
             "icons/circle-chevron-left.svg",
             "icons/circle-chevron-right.svg",
+            "icons/git-commit-horizontal.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");

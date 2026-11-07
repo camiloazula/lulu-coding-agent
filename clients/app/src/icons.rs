@@ -26,6 +26,11 @@ use crate::theme::{Colour, Role, Tokens};
 /// which is 11.4 px at the theme's 13 px rem, so the size is set in pixels.
 pub const SIZE: f32 = 14.;
 
+/// The icon of a top-level button of the window (the corner's, the sidebar's
+/// search row and rail, the review pane's toolbars): 16 px in a 28 px button,
+/// a step over the icons beside text.
+pub const BUTTON_SIZE: f32 = 16.;
+
 /// What a status icon means: one meaning each, the TUI's (`tui.md` §5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
@@ -231,11 +236,13 @@ pub enum Chrome {
     NextStep,
     /// Put a changed file back.
     Revert,
+    /// Commit the changed files.
+    Commit,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -270,6 +277,7 @@ impl Chrome {
         Self::PreviousStep,
         Self::NextStep,
         Self::Revert,
+        Self::Commit,
     ];
 
     /// The shape of this control's icon.
@@ -308,6 +316,7 @@ impl Chrome {
             Self::PreviousStep => IconName::CircleChevronLeft,
             Self::NextStep => IconName::CircleChevronRight,
             Self::Revert => IconName::Undo2,
+            Self::Commit => IconName::GitCommitHorizontal,
         }
     }
 
@@ -315,6 +324,12 @@ impl Chrome {
     #[must_use]
     pub fn icon(self) -> Icon {
         Icon::new(self.shape()).with_size(px(SIZE))
+    }
+
+    /// The icon of a top-level button, [`BUTTON_SIZE`].
+    #[must_use]
+    pub fn button_icon(self) -> Icon {
+        Icon::new(self.shape()).with_size(px(BUTTON_SIZE))
     }
 
     /// The icon, 14 px, painted in `paint`.
