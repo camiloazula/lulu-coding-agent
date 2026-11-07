@@ -10,7 +10,7 @@ use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
+    StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
 };
 
 use agent::commands::Builtin;
