@@ -154,6 +154,17 @@ stubs: what the model was sent, not what a frontend drew (it had every
 result whole as `RunEvent::ToolEnd`). A test of what a tool returned reads
 the requests (`results_as_sent`).
 
+## Sandbox refusals say what is allowed
+
+A command the OS sandbox refused fails with the shell's `Operation not
+permitted`, which a small model reads as a flaky command: it retries the
+same line, or reaches for `sudo`. The `bash` result of such a refusal carries
+a `sandbox` field with what the sandbox allows and that a write elsewhere
+needs the user's approval, the same words each time, so the model is told
+once per call and never more loudly ([sandbox.md](sandbox.md), "A refusal is
+readable"). The guards still deny a `sudo` write in Bypass and ask in the
+other modes.
+
 ## Gathering calls
 
 A gathering call (`ToolIdentity::is_gathering_call`, including `bash`

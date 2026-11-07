@@ -144,6 +144,59 @@ outside the sandbox (`cargo install`, a toolchain), which is the user's call
 (`!cmd`). A toolchain `rust-toolchain.toml` asks for and you do not have is
 installed with `!rustup toolchain install`.
 
+## Credentials
+
+With `sandbox_secrets` on (the default), a command may not read the user's
+keys and logins, and does not see the variables that hold them. The guards
+still ask before a line that names a secret file (`ReadSecret`): the sandbox
+is the second lock, for what a script reads without saying so.
+
+| Hidden under `$HOME` | What |
+|---|---|
+| `.ssh` | keys; `known_hosts`, `known_hosts2` and `config` stay readable, so `git push` over SSH works through the agent (`SSH_AUTH_SOCK`) |
+| `.gnupg`, `.password-store`, `.local/share/keyrings`, `Library/Keychains` (macOS) | signing keys and password stores |
+| `.aws`, `.azure`, `.config/gcloud`, `.gcloud`, `.kube`, `.vault-token`, `.terraform.d/credentials.tfrc.json` | cloud logins |
+| `.docker/config.json`, `.git-credentials`, `.netrc`, `.config/gh`, `.config/hub`, `.config/op`, `.config/rclone`, `.s3cfg`, `.pgpass` | registry, git, GitHub, 1Password, storage and database logins |
+| `.cargo/credentials.toml`, `.cargo/credentials`, `.pypirc`, `.gem/credentials` | package registry tokens |
+| `.claude/.credentials.json`, `.codex/auth.json` | other coding agents' logins |
+| the Lulu home | lulu's own config (search keys), sessions and logs |
+
+Not `~/.docker` as a whole (Docker's socket lives there) and not `~/.npmrc`,
+which holds settings every `npm install` reads: a token kept there stays
+readable. A tool whose login is hidden (`aws`, `kubectl`, `gh`) fails inside
+the sandbox; run it with `!` or turn credential hiding off for it.
+
+Each hidden path is hidden as named and where a link sends it
+(`~/.ssh -> /data/keys` hides `/data/keys`), under `$HOME` and under the
+account's own home from the user database, which differ when a tool sets
+`HOME` elsewhere. A readable `ssh` file must be a plain file: a
+`known_hosts` that is a link to a key is not read.
+
+**Variables.** Every command already runs without `config::SECRET_ENV_VARS`
+and each provider's `api_key_env`. With credential hiding on, a command also
+runs without `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, the AWS secrets,
+`AZURE_CLIENT_SECRET`, `HUGGINGFACE_API_TOKEN`, `HF_TOKEN`, `NPM_TOKEN`,
+`CARGO_REGISTRY_TOKEN`, `VAULT_TOKEN`, `OP_SERVICE_ACCOUNT_TOKEN`,
+`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, every `*_API_KEY` and
+`*_API_TOKEN` and Terraform's `TF_TOKEN_*` (`sandbox::is_secret_variable`).
+A build that needs one (`GOOGLE_MAPS_API_KEY`) runs with credential hiding
+off; a token kept in a shell start-up file is not hidden.
+
+**How.** On macOS a Seatbelt deny of each hidden path comes after the read of
+`/`, and an allow of each readable file after that (the last matching rule
+wins). Landlock grants and never denies, so on Linux the reads are the disk
+listed without the hidden paths (`sandbox::reads_without`): every folder and
+file beside them, the folders that hold one split into their entries, a link
+listed as what it lands on (`/bin -> usr/bin`). A folder made beside a hidden
+path while the command runs is not readable to it, the split folders
+themselves cannot be listed (`ls /`, `ls ~` fail), and a home with more than
+1,000 entries beside its credentials is refused with a reason (turn
+credential hiding off there). A writable folder that holds a hidden path (a
+dotfiles repository as the workspace, `sandbox_writable: ~/.config`) is
+refused on Linux, since Landlock's write includes read. **Not covered:** the
+same home reached through another mount (a bind mount, `/run/host/home` in
+toolbox, a snapshot tree) is read as any other folder.
+
 ## Settings
 
 Each switch nono's sandbox has is a setting of the io capability, saved in the
@@ -225,6 +278,59 @@ form it does not know answers its usage. On Windows every form answers
 `The sandbox is unavailable on Windows: commands run without it.` and writes
 nothing. `sandbox_writable` is a path list, set in Settings or the config.
 
+## An approval widens the sandbox
+
+When the user allows a `bash` call the guard asked about because it writes
+or removes a path beyond the workspace, that one run may write the path
+(`capabilities_core::sandbox::grant`, taken by the io capability for the call
+with that id). Otherwise the approval would mean nothing: the kernel would
+refuse what the user just allowed.
+
+- **What is granted:** the targets of the findings that name a path written
+  or removed (`overwrite`, `delete`, `permissions`), read as the shell reads
+  them (`~` is the home folder, a quoted `'~/x'` is not, a relative path
+  starts at the shell's folder): the path where it is there; for one that is
+  not there yet, that path alone on macOS (a Seatbelt rule names it) and its
+  folder on Linux (Landlock grants only what is there). Any approval is a
+  write: approving a delete or a `chmod` lets the run rewrite the file too.
+- **Never through a link a user could have made:** a target with any link
+  on its way not owned by root widens nothing (`~/.cache/x -> ~/.zshrc`, or a
+  link an earlier approved run left at the approved path), so the path the
+  user approved is the path written. The system's own links (`/tmp`, `/var`,
+  `/etc` on macOS) are root's; a user's own dotfile links fail safe: the
+  approval runs without the grant. On macOS a new file is granted as a regular
+  file only, so the run cannot make a link there either.
+- **Never:** the disk's root, the home folder or a folder that holds it, the
+  launcher, or a path the plan keeps read-only or hidden (the `.lulu` folders, the Lulu home,
+  a repository's config and hooks, the credentials). The run says so on its
+  last line: `[sandbox] the sandbox kept <path> read-only, approval or not`.
+- **For that run alone.** The grant is kept for the call's id and its exact
+  line, and every `bash` run takes the session's grants first thing, before
+  any refusal, so none waits for a later call that reuses an id. The next
+  call asks again. A call the user denied, a call the gate let run
+  without asking (it named nothing beyond the workspace) and every tool but
+  `bash` grant nothing. A deferred call approved later (`Decision::Approve`)
+  is judged again for its findings and granted the same way.
+
+Codex runs an approved command outside its sandbox altogether; granting the
+named paths is tighter.
+
+## A refusal is readable
+
+A command the sandbox refused fails with the shell's `Operation not
+permitted` and nothing else, which a weak local model reads as a flaky
+command and retries, or escalates. So when a sandboxed command exits non-zero
+with a permission refusal in its last 20 lines (`Operation not permitted`,
+`Permission denied`, `Read-only file system`, `EPERM`, `EACCES`; not `ssh`'s
+`Permission denied (publickey)`, which is the server's), or, with the network
+off, a name that did not resolve, its result
+carries one more field, `sandbox`: what the sandbox lets a command do, in the
+same words every time (`sandbox::allowed_words`), and that a write elsewhere
+needs the user's approval, naming the path. A command that ran outside the
+sandbox, or that failed for another reason, has no such field. It is a
+structural guard ([weak-model-guards.md](weak-model-guards.md)), not a
+prompt rule.
+
 ## When it cannot be applied
 
 **Fail-safe, never fail-open** (GUIDELINES). With the sandbox on, a command it
@@ -277,7 +383,13 @@ than it is:
 
 `nono` is a Unix-only dependency of `capability-io`
 (`[target.'cfg(unix)'.dependencies]`): its library does not compile for
-Windows. The module's Windows stand-ins keep the same signatures.
+Windows. The module's Windows stand-ins keep the same signatures, and
+`--cfg lulu_no_sandbox` builds them on a Mac or Linux: `just no-sandbox`, in
+the gate, compiles that path and runs the tests of `capabilities-core`,
+`capability-io` and `agent` on it (commands run without a sandbox, `/sandbox`
+answers that it is unavailable). A real Windows target is not built here: a
+`cargo check` for it stops in tree-sitter's C build scripts, which need
+Windows' headers.
 
 ## Left for later
 

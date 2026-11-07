@@ -190,6 +190,15 @@ reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
 
+## A `bash` call the sandbox refused
+
+A command the OS sandbox refused a permission (it exited non-zero with
+`Operation not permitted`, `Permission denied` or the like in its last lines)
+has a `sandbox` field in its `data`: what the sandbox lets a command do, and
+that a write elsewhere needs the user's approval. Only then; the field is
+absent from every other result ([sandbox.md](sandbox.md), "A refusal is
+readable").
+
 ## A `bash` call the sandbox cannot run
 
 With the sandbox on, a command it cannot be applied to is not run, and the

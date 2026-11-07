@@ -4,23 +4,32 @@
 //! defaults and what `/status` and the command say
 //! (`docs/design/sandbox.md`).
 
+// The no-sandbox path is for the gate's tests (`just no-sandbox`, a debug
+// build), never a program someone installs.
+#[cfg(all(lulu_no_sandbox, not(debug_assertions)))]
+compile_error!(
+    "`--cfg lulu_no_sandbox` builds lulu without its OS sandbox: it is for `just no-sandbox`, \
+     never a release build"
+);
+
 use std::path::PathBuf;
 
 /// Whether this platform runs commands in a sandbox at all. Windows does not
 /// (nono has no backend there), so the sandbox's settings change nothing and
-/// are not listed.
-pub const PLATFORM_HAS_SANDBOX: bool = cfg!(unix);
+/// are not listed. `--cfg lulu_no_sandbox` builds this platform's path on a
+/// Mac or Linux, so the gate compiles and tests it (`just no-sandbox`).
+pub const PLATFORM_HAS_SANDBOX: bool = cfg!(all(unix, not(lulu_no_sandbox)));
 
 /// The kernel mechanism this platform's sandbox uses, for the words of a
 /// frontend that does not ask the kernel (`/sandbox`).
 #[must_use]
 pub const fn mechanism() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Seatbelt"
-    } else if cfg!(unix) {
-        "Landlock"
-    } else {
+    if !PLATFORM_HAS_SANDBOX {
         "none"
+    } else if cfg!(target_os = "macos") {
+        "Seatbelt"
+    } else {
+        "Landlock"
     }
 }
 
@@ -82,7 +91,7 @@ pub const WRITABLE: &str = "sandbox_writable";
 
 /// The sandbox's settings as Settings › Capabilities lists them under io.
 /// Empty on Windows, which has no sandbox.
-#[cfg(unix)]
+#[cfg(all(unix, not(lulu_no_sandbox)))]
 pub const SETTINGS: &[crate::CapabilitySetting] = &[
     crate::CapabilitySetting::boolean(SANDBOX, "Sandbox", true),
     crate::CapabilitySetting::boolean(NETWORK, "Network", true),
@@ -90,7 +99,7 @@ pub const SETTINGS: &[crate::CapabilitySetting] = &[
     crate::CapabilitySetting::boolean(PROCESSES, "Signal other processes", true),
     crate::CapabilitySetting::text(WRITABLE, "Also writable", "", false),
 ];
-#[cfg(not(unix))]
+#[cfg(any(not(unix), lulu_no_sandbox))]
 pub const SETTINGS: &[crate::CapabilitySetting] = &[];
 
 impl Settings {
@@ -292,6 +301,87 @@ pub fn kernel() -> (Support, bool) {
         .unwrap_or_else(|| (platform_support(), true))
 }
 
+/// The rules of the shell guard whose finding's target is a path the line
+/// writes or removes: what an approval of that line lets the sandbox grant.
+pub const GRANTING_RULES: &[&str] = &["overwrite", "delete", "permissions"];
+
+/// Paths an approval granted to one `bash` call, by call id, kept with the
+/// session (`SessionState`) until the io capability takes them for that
+/// call's plan (`docs/design/sandbox.md`, "An approval widens the sandbox").
+#[derive(Default)]
+pub struct Grants(std::sync::Mutex<std::collections::HashMap<String, (String, Vec<PathBuf>)>>);
+
+const GRANTS_OWNER: &str = "sandbox";
+const GRANTS_KEY: &str = "grants";
+
+/// The paths `risks` name that an approval lets the call write, as the
+/// command's shell reads them: `~` is the home folder and a relative path
+/// starts at `cwd`. Only the targets of [`GRANTING_RULES`].
+#[must_use]
+pub fn approved_paths(
+    risks: &[model::RiskFinding],
+    cwd: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> Vec<PathBuf> {
+    risks
+        .iter()
+        .filter(|risk| GRANTING_RULES.contains(&risk.rule.as_str()))
+        .filter_map(|risk| risk.target.as_deref())
+        .filter_map(|target| {
+            // A quoted `'~/x'` is the shell's literal `~`, not the home.
+            let quoted = target.starts_with('\'') || target.starts_with('"');
+            let target = target.trim_matches(|c| c == '\'' || c == '"');
+            if target.is_empty() {
+                return None;
+            }
+            let path = match (target.strip_prefix("~/"), home) {
+                (Some(rest), Some(home)) if !quoted => home.join(rest),
+                _ if target == "~" && !quoted => home.map(PathBuf::from)?,
+                _ => cwd.join(target),
+            };
+            path.is_absolute().then_some(path)
+        })
+        .collect()
+}
+
+/// Record that the user allowed call `call_id`, the line `command`, which
+/// writes `paths`.
+pub fn grant(ctx: &crate::CapabilityContext, call_id: &str, command: &str, paths: Vec<PathBuf>) {
+    if paths.is_empty() || call_id.is_empty() {
+        return;
+    }
+    let grants = ctx
+        .session_state
+        .get_or_insert_with(GRANTS_OWNER, GRANTS_KEY, Grants::default);
+    grants
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(call_id.to_string(), (command.to_string(), paths));
+}
+
+/// The paths granted to the call running in `ctx` for the line `command`,
+/// taken: a grant is for one run, and every grant the session holds goes with
+/// it, so none waits for a later call that reuses an id (a local server's
+/// ids repeat) or a sandbox turned back on. A grant for another line is none.
+#[must_use]
+pub fn take_grants(ctx: &crate::CapabilityContext, command: &str) -> Vec<PathBuf> {
+    ctx.session_state
+        .get::<Grants>(GRANTS_OWNER, GRANTS_KEY)
+        .and_then(|grants| {
+            let mut all = grants
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mine = all.remove(ctx.tool_call_id.as_ref());
+            all.clear();
+            mine
+        })
+        .filter(|(granted_for, _)| granted_for == command)
+        .map(|(_, paths)| paths)
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,5 +467,69 @@ mod tests {
         assert!(isolated
             .status_words(&landlock, false)
             .contains("signals any process (this kernel cannot keep them in the sandbox)"));
+    }
+}
+
+#[cfg(test)]
+mod grant_tests {
+    use super::*;
+
+    fn risk(rule: &str, target: Option<&str>) -> model::RiskFinding {
+        model::RiskFinding {
+            rule: rule.to_string(),
+            reason: "writes beyond the workspace".to_string(),
+            target: target.map(str::to_string),
+            instead: None,
+        }
+    }
+
+    #[test]
+    fn only_a_write_or_a_delete_names_a_path_to_grant() {
+        let home = PathBuf::from("/home/me");
+        let cwd = PathBuf::from("/work/project");
+        let paths = approved_paths(
+            &[
+                risk("overwrite", Some("~/out/report.txt")),
+                risk("delete", Some("'../build'")),
+                risk("read_secret", Some("~/.ssh/id_rsa")),
+                risk("elevated", None),
+                risk("overwrite", Some("~")),
+                risk("overwrite", Some("'~/quoted'")),
+            ],
+            &cwd,
+            Some(&home),
+        );
+        assert_eq!(
+            paths,
+            vec![
+                home.join("out/report.txt"),
+                cwd.join("../build"),
+                home.clone(),
+                cwd.join("~/quoted")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_grant_is_for_its_call_and_its_line_once() {
+        let mut ctx = crate::CapabilityContext::detached();
+        grant(&ctx, "call-1", "cp a /tmp/a", vec![PathBuf::from("/tmp/a")]);
+        ctx.tool_call_id = std::sync::Arc::from("call-1");
+        assert!(take_grants(&ctx, "cp b /tmp/a").is_empty(), "another line");
+        grant(&ctx, "call-1", "cp a /tmp/a", vec![PathBuf::from("/tmp/a")]);
+        assert_eq!(
+            take_grants(&ctx, "cp a /tmp/a"),
+            vec![PathBuf::from("/tmp/a")]
+        );
+        assert!(take_grants(&ctx, "cp a /tmp/a").is_empty(), "taken once");
+        // Any other call's grant goes with the first take: none waits.
+        grant(&ctx, "call-2", "x", vec![PathBuf::from("/tmp/b")]);
+        ctx.tool_call_id = std::sync::Arc::from("call-3");
+        assert!(take_grants(&ctx, "y").is_empty());
+        ctx.tool_call_id = std::sync::Arc::from("call-2");
+        assert!(
+            take_grants(&ctx, "x").is_empty(),
+            "cleared by the other take"
+        );
     }
 }

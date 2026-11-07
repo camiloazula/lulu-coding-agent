@@ -667,7 +667,10 @@ badge and its notifications are written against the Metal path.
   the two targets was tried from the Mac and stops before the app's own code:
   the C build scripts (`aws-lc-sys`, `freetype-sys`, the tree-sitter grammars)
   need a cross C toolchain, and on Windows `gpui-pre`'s `build.rs` needs
-  `llvm-rc`. *From:* epic #449, #451 (PR #468), #458 (PR #477). *Where:*
+  `llvm-rc`. The OS sandbox's Windows path alone is built and tested here
+  (`just no-sandbox`, `--cfg lulu_no_sandbox`; epic #704); on a Linux machine
+  the Landlock path still has to be run (`capabilities/io/tests/sandbox.rs`),
+  and on Windows, once nono has a backend, #712. *From:* epic #449, #451 (PR #468), #458 (PR #477). *Where:*
   `clients/app`, `deny.toml`'s `[graph]`, `THIRD-PARTY-NOTICES-lulu-app.md`
   (the union of the four audited platforms). *Left, on the machines:*
   - **Linux:** `just clippy-app` and `just test-app` on

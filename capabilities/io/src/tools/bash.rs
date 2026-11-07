@@ -73,7 +73,7 @@ pub(crate) async fn run_bash(
     } else {
         format!("{}\n{STDERR_MARKER}\n{}", output.stdout, output.stderr)
     };
-    shape_result(&command, output.exit_code, &raw)
+    shape_result(&command, output.exit_code, &raw, output.sandbox.as_deref())
 }
 
 /// The result of a command the timeout killed: its output is gone, so the
@@ -125,7 +125,12 @@ const STDERR_MARKER: &str = "[stderr]";
 /// (test runs folded, then clamped), and the hint. A
 /// clamped output is `truncated` when the command succeeded; a command that
 /// exited non-zero is an `error` that still carries its output.
-pub(crate) fn shape_result(command: &str, exit_code: i32, raw: &str) -> ToolResponse<BashData> {
+pub(crate) fn shape_result(
+    command: &str,
+    exit_code: i32,
+    raw: &str,
+    sandbox: Option<&str>,
+) -> ToolResponse<BashData> {
     let combined = fold_tests(command, exit_code, raw).unwrap_or_else(|| raw.to_string());
     let (clamped, truncated) = clamp_output(&combined);
     let summary = match first_meaningful_line(&combined) {
@@ -141,6 +146,15 @@ pub(crate) fn shape_result(command: &str, exit_code: i32, raw: &str) -> ToolResp
         truncated,
         total_bytes: combined.len(),
         inspection_hint: inspection_hint(command),
+        // A refusal the model would retry as it is: the same field, the same
+        // words, each time (a structural guard, not a prompt rule).
+        sandbox: sandbox
+            .filter(|words| {
+                // The words say whether the network was on.
+                let network = !words.contains("may not use the network");
+                exit_code != 0 && crate::sandbox::refused_by_sandbox(raw, network)
+            })
+            .map(str::to_string),
     };
     if exit_code != 0 {
         ToolResponse::error_with_data(
@@ -238,7 +252,7 @@ mod tests {
         // One meaning of `truncated` (see `ToolCode`): a call that worked but
         // whose output was capped. The flag in `data` agrees with the code.
         let big = "row of output\n".repeat(3_000);
-        let out = shape_result("seq 1 6000", 0, &big);
+        let out = shape_result("seq 1 6000", 0, &big, None);
         assert_eq!(out.code, ToolCode::Truncated);
         let data = out.data.expect("a clamped result carries its data");
         assert!(data.truncated);
@@ -247,7 +261,7 @@ mod tests {
 
     #[test]
     fn a_whole_successful_command_is_ok() {
-        let out = shape_result("echo hi", 0, "hi\n");
+        let out = shape_result("echo hi", 0, "hi\n", None);
         assert_eq!(out.code, ToolCode::Ok);
         assert!(!out.data.expect("data").truncated);
     }
@@ -257,7 +271,7 @@ mod tests {
         // A non-zero exit is a failed call: `error` wins over `truncated`, and
         // the partial output still comes back.
         let big = "row of output\n".repeat(3_000);
-        let out = shape_result("cat big.log", 1, &big);
+        let out = shape_result("cat big.log", 1, &big, None);
         assert_eq!(out.code, ToolCode::Error);
         let data = out.data.expect("a failure that ran keeps its data");
         assert!(data.truncated);
@@ -269,14 +283,14 @@ mod tests {
         // With no stdout the raw text starts at the marker; the summary names
         // the error, not `[stderr]`.
         let raw = "\n[stderr]\n\nerror[E0425]: cannot find value `x`\n  --> src/lib.rs:3:5\n";
-        let out = shape_result("cargo build", 1, raw);
+        let out = shape_result("cargo build", 1, raw, None);
         assert_eq!(out.summary, "exit=1: error[E0425]: cannot find value `x`");
         assert_eq!(out.code, ToolCode::Error);
     }
 
     #[test]
     fn a_marker_only_output_gives_a_bare_exit_summary() {
-        let out = shape_result("true", 0, "\n[stderr]\n");
+        let out = shape_result("true", 0, "\n[stderr]\n", None);
         assert_eq!(out.summary, "exit=0");
     }
 
@@ -501,5 +515,25 @@ test result: FAILED. 2 passed; 1 failed
         let (folded, events) = logged(|| fold_tests("cat notes.txt", 0, run));
         assert!(folded.is_none());
         assert!(events.is_empty(), "{events:?}");
+    }
+
+    /// A sandboxed command that failed on a permission says what the sandbox
+    /// allows, in one field, the same each time; a success, another failure,
+    /// or a refusal outside the sandbox does not.
+    #[test]
+    fn a_sandbox_refusal_carries_what_the_sandbox_allows() {
+        let words = "this command ran in the OS sandbox: …";
+        let refused = "\n[stderr]\ntouch: /Users/me/x: Operation not permitted\n";
+        let value = |out: &ToolResponse<BashData>| serde_json::to_value(out).unwrap();
+        let out = shape_result("touch ~/x", 1, refused, Some(words));
+        assert_eq!(value(&out)["data"]["sandbox"], words);
+        let again = shape_result("touch ~/x", 1, refused, Some(words));
+        assert_eq!(value(&again)["data"]["sandbox"], words, "the same words");
+        let fine = shape_result("true", 0, "", Some(words));
+        assert!(value(&fine)["data"].get("sandbox").is_none());
+        let other = shape_result("false", 1, "no such file\n", Some(words));
+        assert!(value(&other)["data"].get("sandbox").is_none());
+        let outside = shape_result("touch /x", 1, refused, None);
+        assert!(value(&outside)["data"].get("sandbox").is_none());
     }
 }

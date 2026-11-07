@@ -119,7 +119,7 @@ pub fn state(cfg: &Config) -> String {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]
     fn each_form_names_the_key_it_saves() {
         assert_eq!(parse(""), Ask::Open);
@@ -152,7 +152,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]
     fn a_saved_switch_says_it_applies_to_every_session() {
         let Ask::Set { said, .. } = parse("network off") else {
@@ -164,7 +164,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(lulu_no_sandbox)))]
     #[test]
     fn a_change_is_what_the_io_capability_reads() {
         let mut cfg = Config::default();
@@ -176,7 +176,7 @@ mod tests {
         assert!(state(&cfg).starts_with("Sandbox: off."), "{}", state(&cfg));
     }
 
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), lulu_no_sandbox))]
     #[test]
     fn every_form_says_the_sandbox_is_unavailable_on_windows() {
         for arg in ["", "off", "network off", "nonsense"] {

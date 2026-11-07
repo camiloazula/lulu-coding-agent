@@ -11,12 +11,20 @@ _default:
 # check pass, and one instrumented build of every test, which runs them and
 # measures coverage.
 # Every check: format, clippy, tests with coverage, dependencies, notices.
-verify: format-check lint coverage deny notices-check
+verify: format-check lint coverage no-sandbox deny notices-check
 
 # The `cargo lint` alias in .cargo/config.toml runs the same.
 # Clippy on the whole workspace, warnings denied.
 lint:
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+# The platform without an OS sandbox (Windows), its code compiled and its
+# tests run on this machine: `--cfg lulu_no_sandbox` builds that path, in a
+# target folder of its own so the main build's cache stays. A Windows target
+# itself is not built here: the C code in tree-sitter needs Windows' headers
+# (CONTRIBUTING.md, "What is built and tested where").
+no-sandbox:
+    RUSTFLAGS="--cfg lulu_no_sandbox -D warnings" cargo test --locked --target-dir target/no-sandbox -p capabilities-core -p capability-io -p agent --lib
 
 # Fail if anything isn't rustfmt-clean.
 format-check:

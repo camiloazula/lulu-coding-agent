@@ -612,7 +612,7 @@ fn a_project_naming_path_leaves_it_in_the_childs_environment() {
 /// A program that never called `capability_io::sandbox::enter()` (this
 /// libtest binary) has no launcher: with the sandbox on, a command is refused
 /// and does not run, rather than running bare.
-#[cfg(unix)]
+#[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn without_a_launcher_a_command_is_refused_not_run_bare() {
     let dir = tempfile::tempdir().unwrap();
