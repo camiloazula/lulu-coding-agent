@@ -12,10 +12,11 @@ use gpui_kit::{
 use crate::icons::Chrome;
 use crate::theme::Tokens;
 
-/// A toolbar button, and the icon in it: larger than the 14 px of the
-/// window's other icons, as the pane's main controls.
-const TOOL: f32 = 32.;
-const TOOL_ICON: f32 = 18.;
+/// A toolbar button, and the icon in it: the size of every top-level button
+/// of the window (the corner's too, `sidebar::corner_button`), a step over
+/// the 14 px of the icons beside text, and as tall as the search field.
+const TOOL: f32 = 28.;
+const TOOL_ICON: f32 = 16.;
 
 /// How a button reads: the primary one is `accent`, the dangerous one
 /// colours its words `err`.
@@ -91,19 +92,21 @@ pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl I
         .children(controls)
 }
 
-/// A 32 px icon button of the toolbar, its words in its tooltip and its
+/// A 28 px icon button of the toolbar, its words in its tooltip and its
 /// accessible label. `on` draws it held (the search field is open); a
 /// disabled one is `hint` and answers no click.
 pub(super) fn tool(
     id: &'static str,
     chrome: Chrome,
-    label: &'static str,
+    label: impl Into<SharedString>,
     enabled: bool,
     on: bool,
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::AnyElement {
     let (raised, muted, text, hint) = (t.raised, t.muted, t.text, t.hint);
+    let label: SharedString = label.into();
+    let tip = label.clone();
     div()
         .id(id)
         .test_support()
@@ -118,7 +121,7 @@ pub(super) fn tool(
         .text_color(if enabled { muted } else { hint })
         .when(on, |button| button.bg(raised).text_color(text))
         .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .when(enabled, |button| {
             button

@@ -619,6 +619,12 @@ pub(crate) fn the_rail(mut cx: HeadlessAppContext) {
     click(&mut cx, rig.handle, "rail-search");
     assert!(has(&mut cx, rig.handle, "palette-overlay"));
     press(&mut cx, rig.handle, "escape");
+
+    // Open workspace stays with the list in the rail too, under its search.
+    assert!(
+        has(&mut cx, rig.handle, "rail-open-workspace"),
+        "the rail keeps Open workspace"
+    );
 }
 
 /// A workspace that has no `hold_clock_still`: its tick runs.

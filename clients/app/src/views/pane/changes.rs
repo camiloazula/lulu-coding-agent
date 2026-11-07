@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 
 use super::actions::Queued;
-use super::widgets::{button, Look};
+use super::widgets::{button, tool, Look};
 use super::{Asking, Compared};
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
@@ -188,26 +188,31 @@ pub(super) fn toolbar_buttons(
     } else {
         format!("Commit {count} file{}…", if count == 1 { "" } else { "s" })
     };
+    // Icon buttons, as the Steps toolbar's; the words are their tooltips and
+    // accessible labels. A button whose action is queued for the end of the
+    // turn is drawn held.
+    let revert_held = queued.is_some_and(Queued::is_revert);
+    let commit_held = queued.is_some_and(|queued| !queued.is_revert());
     vec![
         field,
-        button(
+        tool(
             "revert-all",
+            Chrome::Revert,
             revert_label,
-            Look::Plain,
             !busy,
+            revert_held,
             t,
             cx.listener(|ws, _, _, cx| ws.ask_revert_all(cx)),
-        )
-        .into_any_element(),
-        button(
+        ),
+        tool(
             "commit",
+            Chrome::Commit,
             commit_label,
-            Look::Primary,
             !busy,
+            commit_held,
             t,
             cx.listener(|ws, _, window, cx| ws.open_commit(window, cx)),
-        )
-        .into_any_element(),
+        ),
     ]
 }
 
