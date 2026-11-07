@@ -1059,9 +1059,12 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 
 ### 9.13 Palette
 
-A sheet without a title (`panels/palette.rs`), opened by `ctrl+k` with its
-own filter row, or by `/` at the start of the input, where it keeps the
-input's keyboard and shows Commands then Skills. Groups: Commands, Settings
+A sheet (`panels/palette.rs`) opened by `ctrl+k` without a title and with
+its own filter row, or by `/` at the start of the input, where it keeps the
+input's keyboard and shows Commands then Skills, titled after the group it
+lists first (`Commands`, or `Skills` when only skills match) like any
+sheet's title, with no scope words and no heading of its own for that
+group. Groups: Commands, Settings
 (every settings row as `Tab › Row` with its value; the model in use's
 settings and each provider's details stand for the live model list),
 Skills, Recent sessions (five). Fuzzy match within each group (starts

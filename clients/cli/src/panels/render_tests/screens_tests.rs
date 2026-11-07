@@ -356,7 +356,7 @@ impl Screen {
                 // The palette has the moves: the input's border is `line`.
                 ("╭", Fg(Rule)),
                 ("/mo", Fg(Text)),
-                ("Commands", Fg(Hint)),
+                ("Commands", Bold(Text)),
                 ("›", Fg(Accent)),
                 ("/mode", Bg(Raised)),
                 ("esc", Bold(Text)),

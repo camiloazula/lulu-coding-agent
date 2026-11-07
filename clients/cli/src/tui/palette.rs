@@ -3,6 +3,7 @@
 //! sheet under the input. The input keeps the keyboard, so the sheet's hint
 //! row is the input's keymap (`↑↓ move · enter run · tab complete …`), and
 //! the focused row is `cmd_focus`'s: `palette_idx` moves from an exact name.
+//! Its title is the group it lists first, in the title row's style.
 
 use ratatui::layout::Rect;
 
@@ -14,12 +15,23 @@ use crate::slash::{command_query, palette};
 /// The palette as it shows now, or `None` while it is closed.
 fn commands_sheet(app: &App) -> Option<Sheet> {
     let query = command_query(app)?;
-    let (rows, first) = matching_focused(&command_entries(&palette(app), true), query);
+    let (mut rows, first) = matching_focused(&command_entries(&palette(app), true), query);
     let focus = rows
         .get(moved_focus(first, app.composer.palette_idx, rows.len()))
         .map(|row| row.id.clone())?;
-    let mut sheet = Sheet::new("", Scope::ReadOnly, rows)
-        .untitled()
+    // Titled after the group it lists first (`Commands`, or `Skills` when
+    // only skills match), as every other sheet is titled; that group's rows
+    // then sit under the title without a heading of their own.
+    let title = rows
+        .first()
+        .and_then(|row| row.group.clone())
+        .unwrap_or_default();
+    for row in &mut rows {
+        if row.group.as_deref() == Some(title.as_str()) {
+            row.group = None;
+        }
+    }
+    let mut sheet = Sheet::new(&title, Scope::Unnamed, rows)
         .without_filter()
         .read_only();
     sheet.set_focus(&focus);
