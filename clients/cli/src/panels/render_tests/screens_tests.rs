@@ -263,7 +263,7 @@ impl Screen {
                 ("Ask Lulu anything", Fg(Hint)),
                 ("╭", Fg(Hint)),
                 ("ctrl+k", Bold(Text)),
-                ("● manual", Fg(ModeManual)),
+                ("● Manual", Fg(ModeManual)),
                 ("▰", Fg(Rule)),
             ],
             Screen::Working => &[
@@ -471,7 +471,7 @@ impl Screen {
                 ("──", Fg(Hint)),
                 ("30", Bg(DiffDelWord)),
                 ("↑↓", Bold(Text)),
-                ("● manual", Fg(ModeManual)),
+                ("● Manual", Fg(ModeManual)),
             ],
             Screen::States => &[
                 ("↻", Fg(Hint)),
@@ -480,8 +480,8 @@ impl Screen {
                 ("⊘ Stopped by you", Fg(Hint)),
                 ("→ Saved as default", Fg(Muted)),
                 ("Delete session 3fa2c1?", Bold(Warn)),
-                ("▲ bypass", Fg(ModeBypass)),
-                ("bypass  ·", Fg(ModeBypass)),
+                ("▲ Bypass", Fg(ModeBypass)),
+                ("Bypass  ·", Fg(ModeBypass)),
             ],
             Screen::Narrow => &[
                 ("▌", Fg(Accent)),
@@ -489,7 +489,7 @@ impl Screen {
                 ("−    ", Bg(DiffDel)),
                 ("⊙ Run", Fg(Accent)),
                 ("Running", Bold(Accent)),
-                ("● manual", Fg(ModeManual)),
+                ("● Manual", Fg(ModeManual)),
             ],
             Screen::ProviderEngineUnset => &[
                 ("╭", Fg(Rule)),
@@ -1373,7 +1373,7 @@ fn every_screen_ends_with_the_status_line() {
             .find(|row| !row.is_empty())
             .unwrap_or_default();
         assert!(
-            ["● manual", "◆ auto", "▲ bypass"]
+            ["● Manual", "◆ Auto", "▲ Bypass"]
                 .iter()
                 .any(|mode| last.starts_with(&format!("  {mode}  ·  "))),
             "{}: {last}",

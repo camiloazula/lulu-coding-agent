@@ -42,13 +42,11 @@ fn same_directory(saved: &str, wanted: &Path) -> bool {
     }
 }
 
-/// Human `(name, description)` for a lulu permission mode.
+/// Human `(name, description)` for a lulu permission mode: the name every
+/// frontend shows (`Mode::title`), so the editor's picker says what the TUI
+/// and the app say.
 pub(super) fn mode_label(mode: Mode) -> (&'static str, &'static str) {
-    match mode {
-        Mode::Manual => ("Ask", Mode::Manual.blurb()),
-        Mode::Auto => ("Auto", Mode::Auto.blurb()),
-        Mode::Bypass => ("Full access", Mode::Bypass.blurb()),
-    }
+    (mode.title(), mode.blurb())
 }
 
 /// lulu's permission modes as an ACP `SessionModeState` — an editor without

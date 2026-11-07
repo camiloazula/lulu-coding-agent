@@ -1841,7 +1841,7 @@ mod tests {
         assert_eq!(
             bundle.status_rows(&bundle.session_context("s")),
             vec![
-                StatusRow::new("reasoning", "effort: high"),
+                StatusRow::new("reasoning", "Effort: high"),
                 StatusRow::new("profile", "agents")
             ]
         );

@@ -181,7 +181,7 @@ fn every_group_is_listed_in_order() {
     );
     let labels = labels(&rows);
     for label in [
-        "Permissions › bypass",
+        "Permissions › Bypass",
         "Effort › medium",
         "Profile › claude",
         "Model › Temperature",

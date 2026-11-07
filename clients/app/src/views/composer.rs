@@ -745,9 +745,7 @@ impl Workspace {
         self.drop_files(cx);
         let sheet = match which {
             Which::Mode => popovers::mode(self.facts.mode()),
-            Which::Profile => {
-                popovers::profile(Profile::parse(self.facts.profile()).unwrap_or_default())
-            }
+            Which::Profile => popovers::profile(self.facts.profile()),
             Which::Effort => popovers::effort(&self.facts),
             Which::Model => popovers::model(self.facts.config(), self.facts.model_ref(), &[]),
             Which::Status => popovers::status_loading(),

@@ -199,7 +199,7 @@ impl App {
 
     /// The reasoning the session runs at, in the words every frontend shows
     /// (`agent::reasoning_shown`, the app's tray reads the same):
-    /// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where
+    /// `Thinking: on · Effort: low`, `Thinking: off`, or `Effort: low` where
     /// the engine has no switch; empty for a provider with no effort levels.
     pub(crate) fn reasoning_words(&self) -> String {
         let model = self.settings.model.as_ref();
@@ -303,7 +303,7 @@ mod tests {
     }
 
     /// A provider with no effort levels (its protocol cannot be resolved)
-    /// shows no `effort: low` it does not run at: the words are empty, as are
+    /// shows no `Effort: low` it does not run at: the words are empty, as are
     /// the status line's reasoning label and the welcome's reasoning.
     #[test]
     fn a_provider_with_no_effort_levels_shows_no_effort() {
@@ -324,11 +324,11 @@ mod tests {
         // A resolvable provider still shows its default, and no model keeps
         // saying `not set`.
         let mut known = switch_app();
-        assert_eq!(known.reasoning_words(), "thinking: on · effort: low");
+        assert_eq!(known.reasoning_words(), "Thinking: on · Effort: low");
         known.settings.model = None;
-        assert_eq!(known.reasoning_words(), "effort: not set");
+        assert_eq!(known.reasoning_words(), "Effort: not set");
         app.settings.model = None;
-        assert_eq!(app.reasoning_words(), "effort: not set");
+        assert_eq!(app.reasoning_words(), "Effort: not set");
     }
 
     /// A session boundary puts thinking back to the configured default, as it
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(app.thinking_state().as_deref(), Some("off"));
         app.reset_session_settings();
         assert_eq!(app.thinking_state().as_deref(), Some("on"));
-        assert_eq!(app.reasoning_words(), "thinking: on · effort: low");
+        assert_eq!(app.reasoning_words(), "Thinking: on · Effort: low");
     }
 
     /// A renamed provider keeps the session's thinking switch, and none is

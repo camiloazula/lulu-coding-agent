@@ -21,4 +21,4 @@
 │ ❯  Ask Lulu anything                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
   / commands  ·  @ files  ·  ! shell  ·  ? keys  ·  ctrl+o expand  ·  esc stop
-  ● manual  ·  nemotron-3.5-lightning  ·  effort: low          ▰▰▰▰▰▰▰▰▰▰  42%
+  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low          ▰▰▰▰▰▰▰▰▰▰  42%

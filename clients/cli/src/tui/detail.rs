@@ -7,7 +7,7 @@
 //!        …
 //!   ──────────────────────────────────────────────────────────────────────
 //!   ↑↓ scroll  ·  ←→ previous or next step  ·  / search  ·  y copy  ·  esc …
-//! ● manual  ·  nemotron-3.5-lightning  ·  effort low            ▰▰▰  28%
+//! ● Manual  ·  nemotron-3.5-lightning  ·  effort low            ▰▰▰  28%
 //! ```
 //!
 //! The title row is the step's row with its place among the steps on the

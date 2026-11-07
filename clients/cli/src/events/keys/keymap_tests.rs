@@ -1103,7 +1103,7 @@ fn the_palette_opens_a_setting_completes_a_command_and_closes() {
     let focused = app.panel.sheet().and_then(|sheet| sheet.focused()).cloned();
     assert_eq!(
         focused.map(|row| row.label),
-        Some("Permissions › bypass".to_string())
+        Some("Permissions › Bypass".to_string())
     );
     assert!(matches!(press(&mut app, KeyCode::Enter), KeyAction::None));
     assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Permissions));

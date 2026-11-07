@@ -172,9 +172,8 @@ fn the_detail_view_matches_the_detail_mockup() {
         assert_eq!(rows[..rows.len() - 1], expected[..], "{mode:?}");
         assert_eq!(rows[0].chars().count(), usize::from(WIDTH) - 2, "{mode:?}");
         assert!(
-            rows[rows.len() - 1].starts_with(
-                "  ● manual  ·  nemotron-3.5-lightning  ·  effort: low  ·  profile agents"
-            ),
+            rows[rows.len() - 1]
+                .starts_with("  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Agents"),
             "{mode:?}: the status line: {rows:#?}"
         );
         assert_eq!(cursor, None, "{mode:?}");
@@ -282,7 +281,7 @@ fn a_narrow_screen_keeps_the_counter_and_the_way_out() {
         rows[14].ends_with("esc back to the conversation"),
         "{rows:#?}"
     );
-    assert!(rows[15].starts_with("  ● manual"), "{rows:#?}");
+    assert!(rows[15].starts_with("  ● Manual"), "{rows:#?}");
 }
 
 /// The title row is the step's own row (§9.15), so it reads as the step

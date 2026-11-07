@@ -120,7 +120,7 @@ fn each_mode_has_its_glyph_and_token() {
                     assert_eq!(glyph.token(), token);
                     let [icon, word] = Glyph::mode_spans(mode);
                     assert_eq!(icon.content, symbol);
-                    assert_eq!(word.content, format!(" {}", mode.as_str()));
+                    assert_eq!(word.content, format!(" {}", mode.title()));
                     for span in [icon, word] {
                         assert_eq!(span.style.fg, Some(theme.get(token)), "{mode:?}");
                     }

@@ -633,7 +633,7 @@ mod tests {
         let values = SettingValues {
             model: "nemotron-3.5-lightning".to_string(),
             mode: "manual".to_string(),
-            reasoning: "effort: low".to_string(),
+            reasoning: "Effort: low".to_string(),
             profile: "default".to_string(),
         };
         let sessions = [

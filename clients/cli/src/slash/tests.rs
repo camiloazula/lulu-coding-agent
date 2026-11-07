@@ -1902,7 +1902,7 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
     let mut app = thinking_app(Some(agent::model::Engine::LlamaCpp));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    assert_eq!(app.reasoning_words(), "thinking: on · effort: low");
+    assert_eq!(app.reasoning_words(), "Thinking: on · Effort: low");
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/thinking OFF").await;
     assert!(matches!(
@@ -1919,7 +1919,7 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         "the effort is not asked to change"
     );
     app.session_setting_changed("s-1", "thinking", "off");
-    assert_eq!(app.reasoning_words(), "thinking: off");
+    assert_eq!(app.reasoning_words(), "Thinking: off");
     assert_eq!(app.effort_level(), "low", "the level is kept");
     assert_eq!(
         system_rows(&app),
@@ -1938,7 +1938,7 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         Ok(AgentOp::RefreshConfig { .. })
     ));
     app.session_setting_changed("s-1", "effort", "high");
-    assert_eq!(app.reasoning_words(), "thinking: off");
+    assert_eq!(app.reasoning_words(), "Thinking: off");
     assert_eq!(
         system_rows(&app).last().map(String::as_str),
         Some("Saved as default: effort high for openai; it applies when thinking is on")
@@ -1953,7 +1953,7 @@ async fn thinking_turns_off_and_on_apart_from_the_effort() {
         Ok(AgentOp::RefreshConfig { .. })
     ));
     app.session_setting_changed("s-1", "thinking", "on");
-    assert_eq!(app.reasoning_words(), "thinking: on · effort: high");
+    assert_eq!(app.reasoning_words(), "Thinking: on · Effort: high");
 
     // A word that is neither state is refused before anything is sent.
     handle_slash(&mut app, &op_tx, &pending_tx, "/thinking maybe").await;
@@ -2002,7 +2002,7 @@ async fn thinking_reports_that_an_engine_has_no_switch() {
         system_rows(&app),
         vec![agent::present::THINKING_UNSUPPORTED.to_string(); 3]
     );
-    assert_eq!(app.reasoning_words(), "effort: low");
+    assert_eq!(app.reasoning_words(), "Effort: low");
     assert_eq!(
         app.settings.config.thinking(&agent::ProviderName::openai()),
         agent::config::DEFAULT_THINKING,
@@ -2024,7 +2024,7 @@ async fn an_engine_that_ignores_effort_has_none_to_set(engine: agent::model::Eng
     let mut app = thinking_app(Some(engine));
     let (op_tx, mut op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    assert_eq!(app.reasoning_words(), "thinking: on", "{engine}");
+    assert_eq!(app.reasoning_words(), "Thinking: on", "{engine}");
     assert_eq!(
         app.settings_context().effort_unavailable,
         Some(agent::EffortUnavailable::Unsupported)
@@ -2114,7 +2114,7 @@ async fn the_effort_levels_are_the_models_published_ones() {
     // `high` kept from another model: shown as the level the request sends.
     app.session_setting_changed("s-1", "effort", "high");
     assert_eq!(app.effort_level(), "medium");
-    assert!(app.reasoning_words().contains("effort: medium"));
+    assert!(app.reasoning_words().contains("Effort: medium"));
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort xhigh").await;
     assert!(matches!(
@@ -2159,7 +2159,7 @@ async fn an_undeclared_engine_offers_no_effort_until_the_person_declares_levels(
         context.effort_unavailable,
         Some(agent::EffortUnavailable::Unknown)
     );
-    assert_eq!(app.reasoning_words(), "thinking: on");
+    assert_eq!(app.reasoning_words(), "Thinking: on");
 
     handle_slash(&mut app, &op_tx, &pending_tx, "/effort high").await;
     assert!(op_rx.try_recv().is_err(), "nothing is sent");

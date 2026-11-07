@@ -92,7 +92,7 @@ fn assert_whole(live: &Live, width: u16, height: u16, what: &str) {
     assert!(rows.len() <= usize::from(height), "{what}: {rows:#?}");
     let status = rows.last().map(String::as_str).unwrap_or_default();
     assert!(
-        status.starts_with("  ● manual") && status.ends_with(METER),
+        status.starts_with("  ● Manual") && status.ends_with(METER),
         "{what}: {rows:#?}"
     );
     assert_eq!(
