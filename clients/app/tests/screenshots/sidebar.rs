@@ -4140,6 +4140,61 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// the fold of each day group on its own, `⌘1…9` counting the rows as drawn,
 /// and the rail, which has no view to show.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+/// By time puts every workspace's rows in one list, and the list is a
+/// scrolling column: when it is taller than the window, a row keeps the
+/// height of §4 (`space::ROW`) instead of shrinking to fit (`flex_none`), so
+/// the two views have the same rhythm.
+pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppContext) {
+    use lulu_app::directory::View;
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("c-t0"), None)]
+    });
+    let handle = rig.handle;
+    // Eight sessions in each of the four age groups: six shown and a fold
+    // under each, more than a 900 px window holds.
+    let mut rows = Vec::new();
+    for (age, when) in [
+        ("t", "1m ago"),
+        ("y", "yesterday"),
+        ("w", "3d ago"),
+        ("o", "20d ago"),
+    ] {
+        for n in 0..8 {
+            rows.push((format!("c-{age}{n}"), format!("Session {age} {n}"), when));
+        }
+    }
+    let list: Vec<(&str, &str, &str)> = rows
+        .iter()
+        .map(|(id, title, when)| (id.as_str(), title.as_str(), *when))
+        .collect();
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.set_saved(&lulu, saved(&list), Some("main".to_string()));
+            shell.run(lulu_app::keymap::Act::View(View::Time), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).view()), View::Time);
+    let list = bounds_of(&mut cx, handle, "sessions");
+    let last = bounds_of(&mut cx, handle, ("session", 23_usize));
+    assert!(
+        last.bottom() > list.bottom(),
+        "the list overflows the window: last row ends at {}, the list at {}",
+        last.bottom(),
+        list.bottom()
+    );
+    for number in [0_usize, 5, 6, 12, 18, 23] {
+        let row = bounds_of(&mut cx, handle, ("session", number));
+        assert!(
+            (row.size.height.as_f32() - lulu_app::theme::space::ROW).abs() < 0.5,
+            "row {number} is {} tall in a crowded list",
+            row.size.height
+        );
+    }
+}
+
 pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     use lulu_app::directory::View;
     let rig = time_rig(&mut cx);
