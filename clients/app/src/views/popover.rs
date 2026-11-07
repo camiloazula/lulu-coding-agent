@@ -131,6 +131,13 @@ pub(super) fn render(
 ) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
+    if let Some(facts) = menu_fact(open.which) {
+        // The first of its facts the tray drew.
+        let drawn = ws.composer.fact_bounds.borrow();
+        let fact = facts.iter().find(|id| drawn.contains_key(*id)).copied();
+        drop(drawn);
+        return Some(menu(ws, open, fact, window, &t, cx));
+    }
     let sheet = &open.sheet;
     let panel = shell("popover", WIDTH, &t)
         .test_support()
@@ -419,4 +426,213 @@ pub(super) fn answer_of(sheet: &mut Sheet, event: &KeyDownEvent) -> Answer {
             Answer::None
         }
     }
+}
+
+/// The tray facts a fixed-choice popover hangs from, drawn as a menu, the
+/// first the tray draws: its own, else the one beside it (the tray shows no
+/// reasoning for a model with none, and drops the profile when narrow). The
+/// mode, the effort and the profile have a few rows that never change, so
+/// they need no title, filter, detail line or keys row. The model list is
+/// open-ended and keeps the popover.
+fn menu_fact(which: super::composer::Which) -> Option<&'static [&'static str]> {
+    use super::composer::Which;
+    match which {
+        Which::Mode => Some(&["fact-mode"]),
+        Which::Effort => Some(&["fact-reasoning", "fact-model"]),
+        Which::Profile => Some(&["fact-profile", "fact-mode"]),
+        Which::Model | Which::Status | Which::Clear => None,
+    }
+}
+
+/// The menu's width, and how far above its fact it opens.
+const MENU_WIDTH: f32 = 220.;
+const MENU_GAP: f32 = 6.;
+
+/// A fixed-choice popover as a menu over its tray fact (`app.md` §9.12): a
+/// `surface` sheet with a `line` border, its rows each an icon where the
+/// choice has one, its name and a tick on the one in use; a group's name
+/// over its rows and a rule between groups; a locked row in `hint` with its
+/// reason in a tooltip. It has the keyboard (`↑↓`, `⏎`, `esc`, the
+/// popover's keys); a press outside closes it.
+fn menu(
+    ws: &Workspace,
+    open: &Open,
+    fact: Option<&'static str>,
+    window: &Window,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let t = *t;
+    let sheet = &open.sheet;
+    let focused = sheet.focused().map(|row| row.id.clone());
+    let which = open.which;
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut group: Option<&str> = None;
+    let rows = sheet.visible();
+    for row in &rows {
+        if row.group.as_deref() != group {
+            if group.is_some() {
+                children.push(
+                    div()
+                        .h(px(1.))
+                        .mx(px(4.))
+                        .my(px(4.))
+                        .bg(t.line)
+                        .into_any_element(),
+                );
+            }
+            group = row.group.as_deref();
+            // A group of one row that says what its heading says (`Thinking`
+            // over `thinking`) needs no heading.
+            let alone = rows
+                .iter()
+                .filter(|other| other.group.as_deref() == group)
+                .count()
+                == 1;
+            let repeats = group.is_some_and(|heading| heading.eq_ignore_ascii_case(&row.label));
+            if let Some(heading) = group.filter(|_| !(alone && repeats)) {
+                children.push(
+                    div()
+                        .px(px(10.))
+                        .pt(px(4.))
+                        .pb(px(2.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.hint)
+                        .child(heading.to_string())
+                        .into_any_element(),
+                );
+            }
+        }
+        let is_focus = focused.as_deref() == Some(row.id.as_str());
+        children.push(menu_item(which, row, is_focus, &t, cx));
+    }
+    if children.is_empty() {
+        children.push(
+            div()
+                .px(px(10.))
+                .py(px(8.))
+                .text_color(t.muted)
+                .child(sheet.empty.clone())
+                .into_any_element(),
+        );
+    }
+    let sheet_el = v_flex()
+        .id("popover")
+        .test_support()
+        .key_context("Popover")
+        .track_focus(&open.focus)
+        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
+            ws.popover_key(event, window, cx);
+        }))
+        .w(px(MENU_WIDTH))
+        .p(px(4.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .shadow(vec![BoxShadow {
+            color: t.shadow,
+            offset: point(px(0.), px(10.)),
+            blur_radius: px(30.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .occlude()
+        .text_size(px(13.))
+        .child(
+            v_flex()
+                .id("popover-list")
+                .test_support()
+                .gap(px(1.))
+                .children(children),
+        )
+        // A press outside closes it; when that press is on its own fact, the
+        // fact's click does not open it again.
+        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, window, cx| {
+            let on_fact = ws
+                .composer
+                .fact_bounds
+                .borrow()
+                .get(fact.unwrap_or_default())
+                .is_some_and(|bounds| bounds.contains(&event.position));
+            ws.composer.shut_by_press = on_fact.then_some(which);
+            ws.close_popover(window, cx);
+        }));
+    // Over its fact, its left edge on the fact's; with none drawn, over the
+    // tray's left.
+    let at = fact
+        .and_then(|fact| ws.composer.fact_bounds.borrow().get(fact).copied())
+        .map_or_else(
+            || point(px(MARGIN), window.viewport_size().height - px(MARGIN + 40.)),
+            |bounds| point(bounds.left(), bounds.top() - px(MENU_GAP)),
+        );
+    deferred(
+        anchored()
+            .position(at)
+            .anchor(gpui_kit::Anchor::BottomLeft)
+            .child(sheet_el),
+    )
+    .with_priority(1)
+    .into_any_element()
+}
+
+/// One row of the menu: the choice's icon where it has one, its name, and a
+/// tick on the one in use; `raised` under the pointer or the keyboard. A
+/// locked row is `hint` and answers nothing; what a row means is its tooltip.
+fn menu_item(
+    which: super::composer::Which,
+    row: &Row,
+    focused: bool,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let t = *t;
+    let id = row.id.clone();
+    let actionable = row.actionable();
+    let chosen = matches!(
+        row.kind,
+        Kind::Choice { chosen: true } | Kind::Toggle { on: true }
+    );
+    let locked = matches!(row.kind, Kind::Locked);
+    let icon = match which {
+        super::composer::Which::Mode => capability_permission::Mode::parse(&row.id)
+            .map(|mode| crate::icons::Glyph::Mode(mode).icon(&t)),
+        _ => None,
+    };
+    let tip: SharedString = if locked && row.describe.is_empty() {
+        "locked".into()
+    } else {
+        row.describe.clone().into()
+    };
+    h_flex()
+        .id(SharedString::from(format!("popover-row-{}", row.id)))
+        .test_support()
+        .aria_label(SharedString::from(row.label.clone()))
+        .aria_expanded(chosen)
+        .h(px(30.))
+        .px(px(10.))
+        .gap(px(10.))
+        .items_center()
+        .rounded(px(5.))
+        .text_color(if locked { t.hint } else { t.text })
+        .when(focused, |el| el.bg(t.raised))
+        .when(!tip.is_empty(), |el| {
+            el.tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            })
+        })
+        .when(actionable, |el| {
+            el.cursor_pointer()
+                .hover(move |style| style.bg(t.raised))
+                .on_click(
+                    cx.listener(move |ws, _, window, cx| ws.click_popover_row(&id, window, cx)),
+                )
+        })
+        .children(icon)
+        .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
+        .when(chosen, |el| {
+            el.child(crate::icons::Chrome::Checked.painted(t.text))
+        })
+        .into_any_element()
 }

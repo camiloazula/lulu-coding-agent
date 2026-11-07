@@ -68,6 +68,11 @@ const EDITOR_PAD: (f32, f32) = (10., 8.);
 /// The most rows the text grows to (§9.1).
 const MAX_ROWS: usize = 8;
 
+/// Where each tray fact was last drawn, by its id.
+pub(super) type FactBounds = std::rc::Rc<
+    std::cell::RefCell<std::collections::HashMap<&'static str, gpui_kit::Bounds<gpui_kit::Pixels>>>,
+>;
+
 /// The facts of the tray that open a popover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -98,6 +103,12 @@ pub(super) struct Composer {
     decorations: TextDecorationCollection,
     held: Held,
     pub(super) open: Option<Open>,
+    /// Where each tray fact was drawn, by its id: a fixed-choice popover
+    /// (mode, effort, profile) hangs from its fact as a menu.
+    pub(super) fact_bounds: FactBounds,
+    /// The fact a press outside the menu landed on as it closed the menu:
+    /// that press's click does not open the menu again at once.
+    pub(super) shut_by_press: Option<Which>,
     /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
     /// with the workspace's files it lists from, and what the window keeps
     /// of the dialog while it is open.
@@ -158,6 +169,8 @@ impl Composer {
             decorations,
             held: Held::default(),
             open: None,
+            fact_bounds: FactBounds::default(),
+            shut_by_press: None,
             files: agent::file_picker::Picker::default(),
             files_view: None,
             before: String::new(),

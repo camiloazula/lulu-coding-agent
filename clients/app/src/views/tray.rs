@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use agent::commands::Builtin;
 
-use super::composer::Which;
+use super::composer::{FactBounds, Which};
 use super::Workspace;
 use crate::icons::{self, Glyph};
 use crate::keymap::Act;
@@ -136,9 +136,10 @@ fn facts_row(
         }
     };
     let reasoning = facts.reasoning();
+    let bounds = ws.composer.fact_bounds.clone();
 
     let mut items: Vec<AnyElement> = vec![
-        fact("fact-mode", Which::Mode, open, t, cx)
+        fact("fact-mode", Which::Mode, open, &bounds, t, cx)
             .text_color(mode_colour)
             .gap(px(5.))
             .tooltip(|window, cx| {
@@ -147,15 +148,22 @@ fn facts_row(
             .child(mode_glyph.icon(t))
             .child(mode.as_str())
             .into_any_element(),
-        fact("fact-model", Which::Model, open, t, cx)
+        fact("fact-model", Which::Model, open, &bounds, t, cx)
             .text_color(t.text)
             .font_family(mono(cx))
             .child(model)
             .into_any_element(),
     ];
+    // A fact the tray does not draw now has no place for a menu to hang from.
+    if reasoning.is_empty() {
+        bounds.borrow_mut().remove("fact-reasoning");
+    }
+    if centre < COMPACT {
+        bounds.borrow_mut().remove("fact-profile");
+    }
     if !reasoning.is_empty() {
         items.push(
-            fact("fact-reasoning", Which::Effort, open, t, cx)
+            fact("fact-reasoning", Which::Effort, open, &bounds, t, cx)
                 .text_color(t.muted)
                 .child(reasoning)
                 .into_any_element(),
@@ -163,7 +171,7 @@ fn facts_row(
     }
     if centre >= COMPACT {
         items.push(
-            fact("fact-profile", Which::Profile, open, t, cx)
+            fact("fact-profile", Which::Profile, open, &bounds, t, cx)
                 .text_color(t.muted)
                 .child(SharedString::from(facts.profile().to_string()))
                 .into_any_element(),
@@ -181,19 +189,23 @@ fn facts_row(
 }
 
 /// One fact as a button: `raised` while its popover is open or the pointer
-/// is over it.
+/// is over it. Where it is drawn is kept in `bounds`, for a menu to hang
+/// from it. A press that closed its own menu does not open it again.
 fn fact(
     id: &'static str,
     which: Which,
     open: Option<Which>,
+    bounds: &FactBounds,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
     let pressed = open == Some(which);
     let raised = t.raised;
+    let bounds = bounds.clone();
     h_flex()
         .id(id)
         .test_support()
+        .relative()
         .flex_none()
         .px(px(6.))
         .py(px(3.))
@@ -201,5 +213,20 @@ fn fact(
         .cursor_pointer()
         .hover(move |style| style.bg(raised))
         .when(pressed, |el| el.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, window, cx| ws.open_popover(which, window, cx)))
+        .on_click(cx.listener(move |ws, _, window, cx| {
+            if ws.composer.shut_by_press.take() == Some(which) {
+                return;
+            }
+            ws.open_popover(which, window, cx);
+        }))
+        .child(
+            gpui_kit::canvas(
+                move |drawn, _, _| {
+                    bounds.borrow_mut().insert(id, drawn);
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
 }

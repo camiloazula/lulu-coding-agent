@@ -272,10 +272,9 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
     save(&mut cx, handle, out, name);
 }
 
-/// The Effort popover board: `/effort` run, a popover of
-/// a fixed set, so no filter row (§9.12): the title row with `⌘S`, the two
-/// groups with their locked rows, the note on the detail line, and the list's
-/// own 8 px of top padding where the filter row would have given its room.
+/// The Effort board: `/effort` run. A fixed set of choices is a menu over its
+/// tray fact (§9.12): the two groups with their locked rows, a tick on the
+/// one in use, no title, filter, detail line or keys row.
 pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
     // A cloud model: the sheet shows its two groups, both locked here (no
     // independent switch, no levels read).
@@ -290,12 +289,26 @@ pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool,
             ws.open_popover(lulu_app::views::Which::Effort, window, cx);
         });
         window.render_frame(cx);
-        for part in ["popover", "popover-list", "popover-foot"] {
+        for part in ["popover", "popover-list"] {
             assert!(window.try_find(part).is_some(), "{part} is drawn");
         }
+        for part in [
+            "popover-filter",
+            "popover-foot",
+            "popover-title",
+            "popover-scrim",
+        ] {
+            assert!(window.try_find(part).is_none(), "a menu has no {part}");
+        }
+        // It hangs over its fact; this model shows no reasoning in the tray,
+        // so over the model beside it.
+        assert!(window.try_find("fact-reasoning").is_none());
+        let menu = window.find("popover").bounds();
+        let fact = window.find("fact-model").bounds();
+        assert!(menu.bottom() <= fact.top(), "above the fact");
         assert!(
-            window.try_find("popover-filter").is_none(),
-            "a fixed set has no filter row"
+            (menu.left() - fact.left()).abs() < px(1.),
+            "on its left edge"
         );
     })
     .unwrap();
@@ -355,7 +368,26 @@ fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     .unwrap();
     cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Manual));
 
-    // The mode fact opens its popover, `escape` closes it.
+    // The mode fact opens its menu: a press on a row chooses, a press on the
+    // fact again closes it without opening it anew, and `escape` closes it.
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fact-mode", cx);
+        window.render_frame(cx);
+        window.click(gpui_kit::SharedString::from("popover-row-auto"), cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none(), "choosing closes it");
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.mode(), Mode::Auto));
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fact-mode", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_some());
+        window.click("fact-mode", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none(), "its fact closes it");
+    })
+    .unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.click("fact-mode", cx);
         window.render_frame(cx);
