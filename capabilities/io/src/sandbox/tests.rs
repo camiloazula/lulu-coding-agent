@@ -45,7 +45,6 @@ fn plan(dirs: &Dirs, settings: &Settings) -> Plan {
             home: Some(dirs.home.clone()),
             lulu_home: Some(dirs.lulu_home.clone()),
             temp: dirs.temp.clone(),
-            target_dir: None,
         },
     )
 }
@@ -137,7 +136,6 @@ fn a_workspace_that_holds_the_home_folder_is_refused() {
             home: Some(dirs.home.clone()),
             lulu_home: None,
             temp: dirs.temp.clone(),
-            target_dir: None,
         },
     );
     let refusal = plan.refusal(Some(&dirs.home), &launcher).unwrap();
@@ -152,7 +150,6 @@ fn a_workspace_that_holds_the_home_folder_is_refused() {
             home: None,
             lulu_home: None,
             temp: dirs.temp,
-            target_dir: None,
         },
     );
     assert!(plan.refusal(None, &launcher).is_some());

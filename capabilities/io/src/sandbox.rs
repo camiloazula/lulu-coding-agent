@@ -155,12 +155,14 @@ pub(crate) struct PlanInput<'a> {
     pub(crate) home: Option<PathBuf>,
     pub(crate) lulu_home: Option<PathBuf>,
     pub(crate) temp: PathBuf,
-    pub(crate) target_dir: Option<PathBuf>,
 }
 
 impl PlanInput<'_> {
-    /// The input for this process: `$HOME`, the Lulu home, the temp dir and
-    /// `$CARGO_TARGET_DIR` as the environment names them.
+    /// The input for this process: `$HOME`, the Lulu home and the temp dir as
+    /// the environment names them. Not `$CARGO_TARGET_DIR`: a variable is not
+    /// the user's choice of what a command may write (the program under test
+    /// can live there), so a target folder outside the workspace goes in
+    /// `sandbox_writable`.
     pub(crate) fn current<'a>(sources: &'a [PathBuf], settings: &'a Settings) -> PlanInput<'a> {
         PlanInput {
             sources,
@@ -168,7 +170,6 @@ impl PlanInput<'_> {
             home: std::env::home_dir(),
             lulu_home: Some(config::StorageDirs::lulu_home().root().to_path_buf()),
             temp: std::env::temp_dir(),
-            target_dir: std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from),
         }
     }
 }
@@ -285,9 +286,6 @@ impl Plan {
             for cache in HOME_CACHES {
                 push_dir(&mut write_dirs, home.join(cache));
             }
-        }
-        if let Some(target) = &input.target_dir {
-            push_dir(&mut write_dirs, target.clone());
         }
         for extra in &settings.writable {
             if extra.is_absolute() {

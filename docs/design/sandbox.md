@@ -97,8 +97,7 @@ there and the launcher reports every refusal itself.
 | | the temp folder (`std::env::temp_dir()`), `/tmp`, `/private/tmp` | every build and test writes there |
 | | `/dev` on macOS; `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`, `/dev/pts`, `/dev/shm` on Linux | `> /dev/null`, terminals |
 | | the [folders a build writes](#folders-a-build-writes), where they exist | toolchains' caches |
-| | `$CARGO_TARGET_DIR`, when it is set | a target folder outside the checkout |
-| | each folder in `sandbox_writable` ([Settings](#settings)) | the user's own additions |
+| | each folder in `sandbox_writable` ([Settings](#settings)) | the user's own additions: a target folder outside the checkout (`$CARGO_TARGET_DIR` is not granted on its own: the program under test can live there) |
 | | a worktree source's git directory and its repository's common one (`.git/worktrees/<n>`, `objects`, `refs`) | `git add` and `git commit` in a worktree session |
 | Never written | a `.lulu` folder at any depth under a source, there or not, and the Lulu home | lulu's own files ([approvals.md](approvals.md), "lulu's own files"): a project config in a subfolder is found by a lulu started there |
 | | a source's `.git/config`, `.git/hooks` and `.git/modules`, there or not, and a worktree's | they make git run a program (`core.fsmonitor`, `core.hooksPath`, a filter, a hook), and git runs outside the sandbox: lulu's own `git status` (the app asks every 20 s), the user's next commit |

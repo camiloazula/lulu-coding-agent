@@ -259,7 +259,7 @@ async fn a_compiler_builds_inside_the_sandbox() {
 async fn cargo_new_and_build_work_below_a_source() {
     let session = Session::new();
     let built = session
-        .run("command -v cargo >/dev/null || { echo no-cargo; exit 0; }; cargo new -q demo && cd demo && cargo build -q && ./target/debug/demo")
+        .run("command -v cargo >/dev/null || { echo no-cargo; exit 0; }; unset CARGO_TARGET_DIR; cargo new -q demo && cd demo && cargo build -q && ./target/debug/demo")
         .await;
     assert_eq!(built["data"]["exit"], 0, "{built}");
     assert!(
