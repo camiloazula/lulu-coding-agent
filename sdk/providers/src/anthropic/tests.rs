@@ -412,6 +412,47 @@ fn user_with_images_survives_the_anthropic_encoder() {
     assert_eq!(content[0]["type"], "image");
 }
 
+/// A reply cut off at the length limit while a local engine was still
+/// reasoning is a step of unsigned thinking only, and the run loop answers it
+/// with a nudge. The thinking is not sent (the API takes only signed blocks
+/// back), but the step is, as `(no output)`: dropping it would put two user
+/// messages in a row, which templates that demand alternating roles reject.
+/// A signed block still goes back as it came.
+#[test]
+fn a_step_that_was_only_unsigned_thinking_still_takes_its_turn() {
+    let model = AnthropicProvider::with_base_url("http://127.0.0.1:9", "k").model("m");
+    let thinking = |signature: &str| {
+        Message::new(
+            Role::Assistant,
+            vec![Part::Thinking {
+                content: "cut off mid-thought".into(),
+                signature: signature.into(),
+            }],
+        )
+    };
+    let msgs = vec![
+        Message::user("fix a.rs"),
+        thinking(""),
+        Message::user("answer now"),
+    ];
+
+    let (_, out) = model.build_messages(&msgs);
+    let sent = serde_json::to_string(&out).expect("json");
+    let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
+    assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
+    assert_eq!(
+        out[1]["content"],
+        json!([{ "type": "text", "text": model::NO_OUTPUT }]),
+        "{sent}"
+    );
+    assert!(!sent.contains("cut off mid-thought"), "{sent}");
+
+    let (_, out) = model.build_messages(&[Message::user("fix a.rs"), thinking("sig")]);
+    assert_eq!(out[1]["content"][0]["type"], "thinking");
+    assert_eq!(out[1]["content"][0]["signature"], "sig");
+    assert_eq!(out[1]["content"].as_array().map(Vec::len), Some(1));
+}
+
 mod learning_tests {
     use super::*;
     use model::Model;

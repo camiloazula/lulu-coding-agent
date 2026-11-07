@@ -65,6 +65,12 @@ The message format is `Prompt too long: {n} tokens exceeds max context window of
 ```
   `InsufficientMemoryError` is also a 507, with the message `Cannot load {model}: projected memory … would exceed the {binding} memory ceiling …` (`engine_pool.py` lines 2379-2389). A memory-pressure unload is also a 507: `Request aborted before scheduling because process memory pressure requested this model to unload. Retry with a shorter context or after memory pressure drops.` (lines 1569-1576).
 
+(c) **A tool call that did not parse**: after HTTP 200, inside the stream, on both protocols (`server.py` `_tool_call_failure`, line 6380 in 0.7.3). oMLX parses the model's call itself; when the call is cut off (`incomplete_tool_call`) or malformed (`invalid_tool_call`) it keeps the call's text back and sends only the error, so nothing reaches lulu that it could repair. Live, 2026-11-07 (`error-broken-call-stream-openai.sse`, `error-broken-call-stream-anthropic.sse`):
+```text
+data: {"error": {"message": "Model output contains an unrecoverable tool call. Previously delivered tool calls must not be executed again on retry.", "type": "server_error", "param": null, "code": "incomplete_tool_call"}}
+```
+On `/v1/messages` it is `event: error` with `"type": "api_error"` and the same `code`. oMLX logs only `Tool call generation failed: code=…`, never the text. lulu reads either code as a stream that broke during a tool call (`BROKEN_CALL_CODES`), so the run loop sends the request again once and a second failure ends the turn incomplete, not in an error. No call from the broken reply runs, which is what the message asks. Seen twice in the context-rot benches on Nemotron 3.5 Lightning, early in a turn, where it had ended the run.
+
 ## Request quirks
 - `max_completion_tokens` is accepted as an alias of `max_tokens` on Chat Completions (`api/openai_models.py` lines 337-340). Anthropic `max_tokens` is **required** (`api/anthropic_models.py` `MessagesRequest`, line 189).
 - `stream_options.include_usage` is honoured (`server.py` lines 5969-5990).

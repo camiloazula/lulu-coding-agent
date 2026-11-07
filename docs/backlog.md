@@ -309,24 +309,6 @@ Decided against; listed so they are not proposed again.
   models run through an `openai-compatible` provider with a `base_url`.
 - Any release: no tags, no crates.io, no public packages.
 
-## Left by the context-rot roadmap (milestone 19)
-
-- **An unsigned thinking-only step on the Anthropic transport.** Since #690
-  the OpenAI transport sends a step whose only part is thinking as
-  `(no output)`, so roles still alternate. The Anthropic encoder drops
-  unsigned thinking blocks, so such a step may leave an empty assistant
-  message there; it predates #690 and was not checked. *Where:*
-  `sdk/providers/src/anthropic`. *Done when:* a wire test sends user,
-  thinking-only unsigned assistant, user and gets three valid messages.
-- **oMLX ends some tool-call streams with "an unrecoverable tool call".**
-  Two of the milestone's bench runs on Nemotron 3.5 Lightning ended on
-  `model: stream error: Model output contains an unrecoverable tool call`
-  (a `wide` run at 131,072, a `rename` run), early in the turn, whatever the
-  arm. It is the engine's parse of the model's call, not lulu's. *Done
-  when:* the raw stream of one is recorded (`lulu.raw`) and either the
-  OpenAI decoder recovers the call or `docs/design/engines/omlx.md` says why
-  it cannot.
-
 ## Left by the vLLM live check (#223)
 
 - **An effort level the model's template does not list is a 400.** The chat

@@ -71,6 +71,14 @@ pub(crate) const NATIVE_PROBES: [&str; 5] = [
     "info",
 ];
 
+/// Error codes a server sends inside a stream when the model's tool call did
+/// not parse: oMLX's, cut off (`incomplete_tool_call`) or malformed
+/// (`invalid_tool_call`), over both of its protocols
+/// (`docs/design/engines/omlx.md`, "Error bodies"). The server keeps the
+/// call's text back, so nothing reaches lulu to repair; the stream is read
+/// as one that broke during a tool call, which the run loop sends again once.
+pub(crate) const BROKEN_CALL_CODES: [&str; 2] = ["incomplete_tool_call", "invalid_tool_call"];
+
 /// Error codes that mean the request is over the window (`OpenAI`'s, and the
 /// one some compatible servers use for an oversized string).
 pub(crate) const OVERFLOW_CODES: [&str; 2] = ["context_length_exceeded", "string_above_max_length"];

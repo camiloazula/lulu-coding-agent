@@ -123,6 +123,21 @@ fn sse_error_event_classifies_provider_errors() {
         }
         other => panic!("expected retryable Stream error, got {other:?}"),
     }
+
+    for code in ["incomplete_tool_call", "invalid_tool_call"] {
+        let broken = serde_json::json!({
+            "error": { "message": "Model output contains an unrecoverable tool call.", "code": code }
+        });
+        match classify_sse_error_event(&broken) {
+            ModelError::Stream {
+                kind, retryable, ..
+            } => {
+                assert_eq!(kind, StreamErrorKind::Truncated, "{code}");
+                assert!(retryable, "{code}");
+            }
+            other => panic!("{code}: expected a truncated Stream error, got {other:?}"),
+        }
+    }
 }
 
 #[test]

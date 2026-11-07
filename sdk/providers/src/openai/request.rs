@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 /// sends every assistant message the same way from its first request on, so
 /// the server's prompt cache keeps its prefix. A step that was only thinking
 /// is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps its signed
-/// blocks (the API requires them).
+/// blocks (the API requires them) and sends a step of unsigned thinking only
+/// the same way.
 pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
     for msg in msgs {

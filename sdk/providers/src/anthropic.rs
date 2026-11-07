@@ -186,7 +186,19 @@ impl AnthropicModel {
                     } else {
                         "assistant"
                     };
-                    let content = self.parts_to_anthropic_content(&msg.parts);
+                    let mut content = self.parts_to_anthropic_content(&msg.parts);
+                    // A step that was only unsigned thinking (a local engine's
+                    // reply cut off mid-reasoning) encodes to nothing, since
+                    // the API takes only signed blocks back. It still takes
+                    // its turn, as on the `OpenAI` transport, or the nudge
+                    // after it makes two user messages in a row, which chat
+                    // templates that demand alternating roles reject.
+                    if content.is_empty()
+                        && msg.role == Role::Assistant
+                        && msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. }))
+                    {
+                        content.push(json!({ "type": "text", "text": model::NO_OUTPUT }));
+                    }
                     if !content.is_empty() {
                         out.push(json!({ "role": role_str, "content": content }));
                     }

@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.3 (Homebrew)
+from: POST http://127.0.0.1:8000/v1/chat/completions (HTTP 200), stream, thinking off (chat_template_kwargs.enable_thinking false), one `read` tool, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit asked to open a call and stop without closing it, on 2026-11-07. Three tries, the same stream each time: oMLX withholds the call text and sends only the error, code incomplete_tool_call (server.py `_tool_call_failure`, line 6380).

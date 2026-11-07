@@ -1,0 +1,3 @@
+provenance: live (curl)
+version: oMLX 0.7.3 (Homebrew)
+from: POST http://127.0.0.1:8000/v1/messages (HTTP 200), stream, thinking disabled, one `read` tool, model NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit asked to open a call and stop without closing it, on 2026-11-07. The second of three tries; the others wrote the call as plain text and as a call with empty input. The error event carries the same code as on Chat Completions.
