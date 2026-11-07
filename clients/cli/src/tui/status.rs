@@ -73,7 +73,7 @@ fn context_percentage(app: &App) -> String {
 }
 
 /// The reasoning the status line shows, in the words every frontend uses:
-/// `thinking: on · effort: low`, `thinking: off`, or `effort: low` where the
+/// `Thinking: on · Effort: low`, `Thinking: off`, or `Effort: low` where the
 /// engine has no independent switch; empty for a provider with no effort
 /// levels.
 pub(crate) fn status_reasoning_label(app: &App) -> String {
@@ -186,7 +186,7 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
         tail.push(status_reasoning_label(app));
     }
     if tier == WidthTier::Full {
-        tail.push(format!("profile {}", app.profile().as_str()));
+        tail.push(app.profile().title().to_string());
     }
 
     let (model, model_style) = match &app.settings.model {
@@ -209,7 +209,7 @@ fn facts_line(app: &App, tier: WidthTier, budget: usize) -> Line<'static> {
     let mut fixed = width_of(&tail);
     // The model's short name outlasts the words beside it: where even that
     // would not fit, the reasoning (the longest fact) is cut instead, so a
-    // switch engine's `thinking: on · effort: low` never pushes the model
+    // switch engine's `Thinking: on · Effort: low` never pushes the model
     // out of the compact tier.
     if let (Some(selected), Some(reasoning)) = (&app.settings.model, tail.first_mut()) {
         let floor = crate::ui_text::display_width(short_model_name(&selected.id))
@@ -258,7 +258,7 @@ mod tests {
     }
 
     /// A provider with no effort levels (its protocol cannot be resolved)
-    /// shows no `effort: low`: the label is empty and the facts line leaves
+    /// shows no `Effort: low`: the label is empty and the facts line leaves
     /// the segment out, with no doubled separator.
     #[test]
     fn a_provider_without_effort_levels_shows_no_effort() {
@@ -287,14 +287,14 @@ mod tests {
         // The profile is the fact cut last, not the empty reasoning slot: a
         // line over its budget keeps it.
         let line = text(&facts_line(&app, WidthTier::Full, 40));
-        assert!(line.contains("profile"), "{line}");
+        assert!(line.contains("Agents"), "{line}");
     }
 
     #[test]
     fn status_model_label_names_the_unset_state() {
         let app = test_app(None);
         assert_eq!(status_model_label(&app), "not set");
-        assert_eq!(status_reasoning_label(&app), "effort: not set");
+        assert_eq!(status_reasoning_label(&app), "Effort: not set");
         let app = test_app(Some("openai:gpt".parse().unwrap()));
         assert_eq!(status_model_label(&app), "gpt");
     }
@@ -460,18 +460,18 @@ mod tests {
     #[test]
     fn status_permission_label_reads_live_capability_state() {
         let mut app = test_app(None);
-        assert_eq!(shown_mode(&app), "auto");
+        assert_eq!(shown_mode(&app), "Auto");
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "mode", "bypass");
-        assert_eq!(shown_mode(&app), "bypass");
+        assert_eq!(shown_mode(&app), "Bypass");
         app.session_setting_changed("s-2", "mode", "auto");
         assert_eq!(
             shown_mode(&app),
-            "bypass",
+            "Bypass",
             "another session's change is not shown"
         );
         app.reset_session_settings();
-        assert_eq!(shown_mode(&app), "auto");
+        assert_eq!(shown_mode(&app), "Auto");
     }
 
     /// The effort shown is the current session's for the selected provider,
@@ -490,23 +490,23 @@ mod tests {
         );
         assert_eq!(
             status_reasoning_label(&app),
-            "effort: medium",
+            "Effort: medium",
             "the default"
         );
         app.session_id = Some("s-1".to_string());
         app.session_setting_changed("s-1", "effort", "high");
-        assert_eq!(status_reasoning_label(&app), "effort: high");
+        assert_eq!(status_reasoning_label(&app), "Effort: high");
         app.session_setting_changed("s-2", "effort", "none");
-        assert_eq!(status_reasoning_label(&app), "effort: high", "not ours");
+        assert_eq!(status_reasoning_label(&app), "Effort: high", "not ours");
         app.settings.model = Some("anthropic:claude-test".parse().unwrap());
         assert_eq!(
             status_reasoning_label(&app),
-            format!("effort: {}", agent::config::DEFAULT_EFFORT),
+            format!("Effort: {}", agent::config::DEFAULT_EFFORT),
             "another provider keeps its own level"
         );
         app.reset_session_settings();
         app.settings.model = Some("openai:gpt-test".parse().unwrap());
-        assert_eq!(status_reasoning_label(&app), "effort: medium");
+        assert_eq!(status_reasoning_label(&app), "Effort: medium");
     }
 
     /// An app on an llama.cpp provider (an independent thinking switch recorded).
@@ -532,7 +532,7 @@ mod tests {
     }
 
     /// On an engine with a thinking switch the reasoning words are longer
-    /// (`thinking: on · effort: low`): the model keeps at least as many cells as
+    /// (`Thinking: on · Effort: low`): the model keeps at least as many cells as
     /// its short name has, at every tier, the words are cut before it, and the
     /// full line keeps all.
     #[test]
@@ -541,12 +541,12 @@ mod tests {
         let left = |app: &App, width| text(&status_content(app, width, None).0);
         assert_eq!(
             left(&app, 120),
-            "  ◆ auto  ·  nemotron-3.5-lightning  ·  thinking: on · effort: low  ·  profile agents"
+            "  ◆ Auto  ·  nemotron-3.5-lightning  ·  Thinking: on · Effort: low  ·  Agents"
         );
         for width in [60, 70, 99] {
             let line = left(&app, width);
             assert!(line.contains("nemotro"), "{width}: {line}");
-            assert!(line.contains("thinking:"), "{width}: {line}");
+            assert!(line.contains("Thinking:"), "{width}: {line}");
             assert!(
                 crate::ui_text::display_width(&line) <= width,
                 "{width}: {line}"
@@ -557,7 +557,7 @@ mod tests {
         app.session_setting_changed("s-1", "thinking", "off");
         assert_eq!(
             left(&app, 120),
-            "  ◆ auto  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents"
+            "  ◆ Auto  ·  nemotron-3.5-lightning  ·  Thinking: off  ·  Agents"
         );
         // The longest level cannot push the model out either.
         app.session_setting_changed("s-1", "thinking", "on");
@@ -575,13 +575,13 @@ mod tests {
         let left = |width| text(&status_content(&app, width, None).0);
         assert_eq!(
             left(100),
-            format!("  ◆ auto  ·  gpt-5-codex  ·  {effort}  ·  profile agents")
+            format!("  ◆ Auto  ·  gpt-5-codex  ·  {effort}  ·  Agents")
         );
-        assert_eq!(left(99), format!("  ◆ auto  ·  gpt-5-codex  ·  {effort}"));
+        assert_eq!(left(99), format!("  ◆ Auto  ·  gpt-5-codex  ·  {effort}"));
         // The words are longer than `effort low` was: short of room the
         // model's name gives way first.
-        assert_eq!(left(60), format!("  ◆ auto  ·  gpt-5-codex  ·  {effort}"));
-        assert_eq!(left(59), "  ◆ auto  ·  gpt");
+        assert_eq!(left(60), format!("  ◆ Auto  ·  gpt-5-codex  ·  {effort}"));
+        assert_eq!(left(59), "  ◆ Auto  ·  gpt");
         for width in [120, 80, 50] {
             assert_eq!(
                 text(&status_content(&app, width, None).1),
@@ -592,7 +592,7 @@ mod tests {
     }
 
     /// Each mode is its own glyph and its word, both in its own token:
-    /// `● manual` in `mode_manual`, `◆ auto` in `mode_auto`, `▲ bypass`
+    /// `● Manual` in `mode_manual`, `◆ Auto` in `mode_auto`, `▲ Bypass`
     /// in `mode_bypass`, in every width tier.
     #[test]
     fn the_mode_glyph_and_word_take_the_modes_token() {
@@ -608,7 +608,13 @@ mod tests {
                 let (left, _) = status_content(&app, width, None);
                 assert_eq!(left.spans[1].content, glyph, "{mode} at {width}");
                 assert_eq!(left.spans[1].style.fg, Some(token), "{mode} at {width}");
-                assert_eq!(left.spans[2].content, format!(" {mode}"));
+                assert_eq!(
+                    left.spans[2].content,
+                    format!(
+                        " {}",
+                        capability_permission::Mode::parse(mode).unwrap().title()
+                    )
+                );
                 assert_eq!(left.spans[2].style.fg, Some(token), "{mode} at {width}");
             }
         }
@@ -625,7 +631,7 @@ mod tests {
             let left_text = text(&left);
             let right_text = text(&right);
             assert!(
-                left_text.contains("auto"),
+                left_text.contains("Auto"),
                 "mode remains visible at {width}"
             );
             assert!(

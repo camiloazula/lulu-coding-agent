@@ -5366,7 +5366,7 @@ async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
         text.contains("Saved as default: effort low for openai; it applies when thinking is on"),
         "{text}"
     );
-    assert!(text.contains("| Reasoning | thinking: off |"), "{text}");
+    assert!(text.contains("| Reasoning | Thinking: off |"), "{text}");
 }
 
 /// Where the engine has no switch recorded there is no `thinking` option, a
@@ -5407,7 +5407,7 @@ async fn thinking_is_refused_where_the_engine_has_no_switch() {
         text.matches(agent::present::THINKING_UNSUPPORTED).count() >= 2,
         "{text}"
     );
-    assert!(text.contains("| Reasoning | effort: low |"), "{text}");
+    assert!(text.contains("| Reasoning | Effort: low |"), "{text}");
 }
 
 /// A provider with no effort levels (its protocol cannot be resolved) has no
@@ -5441,7 +5441,7 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
         "the table is shown: {text}"
     );
     assert!(!text.contains("| Reasoning |"), "{text}");
-    assert!(!text.contains("effort: low"), "{text}");
+    assert!(!text.contains("Effort: low"), "{text}");
 }
 
 /// An engine that config does not name is detected in the background. When

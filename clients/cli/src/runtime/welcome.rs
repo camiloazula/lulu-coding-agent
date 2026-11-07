@@ -7,8 +7,8 @@
 //! ##........  ##......##  ##........  ##......##    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 //! ##........  ##......##  ##........  ##......##
 //! ..........  ..........  ..........  ..........    Model   openai · nemotron-3.5-lightning
-//! ##........  ##......##  ##........  ##......##    Mode    ● manual  Asks before anything that changes the …
-//! ##........  ##......##  ##........  ##......##    Reason  effort: low
+//! ##........  ##......##  ##........  ##......##    Mode    ● Manual  Asks before anything that changes the …
+//! ##........  ##......##  ##........  ##......##    Reason  Effort: low
 //! ##########  ##########  ##########  ##########    Guide   CLAUDE.md → GUIDELINES.md
 //! ```
 //!
@@ -250,7 +250,7 @@ impl Welcome {
             languages: vec!["Rust".to_string()],
             model: Some("openai · nemotron-3.5-lightning".to_string()),
             mode: Mode::Manual,
-            reasoning: "effort: low".to_string(),
+            reasoning: "Effort: low".to_string(),
             guide: vec!["CLAUDE.md".to_string()],
         }
     }
@@ -384,7 +384,7 @@ impl Welcome {
         setting("Model", self.model.clone())
     }
 
-    /// `Mode    ● manual  Asks before anything …`: the mode as the status line
+    /// `Mode    ● Manual  Asks before anything …`: the mode as the status line
     /// shows it (§9.3), then what it does.
     fn mode(&self) -> Vec<Span<'static>> {
         let hint = Style::default().fg(theme().hint);

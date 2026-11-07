@@ -133,7 +133,7 @@ impl AcpState {
             // protocol is unresolved, so there is nothing to pick.
             let choices = agent::effort_levels_for(&cfg, reference)
                 .into_iter()
-                .map(|level| SessionConfigSelectOption::new(level, level))
+                .map(|level| SessionConfigSelectOption::new(level, agent::text::label(level)))
                 .collect::<Vec<_>>();
             // Thinking comes first, where the engine has an independent
             // switch. Effort stays listed while thinking is off: the options
@@ -147,8 +147,8 @@ impl AcpState {
                         "Thinking",
                         state,
                         vec![
-                            SessionConfigSelectOption::new("on", "on"),
-                            SessionConfigSelectOption::new("off", "off"),
+                            SessionConfigSelectOption::new("on", "On"),
+                            SessionConfigSelectOption::new("off", "Off"),
                         ],
                     )
                     .description(

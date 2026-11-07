@@ -69,9 +69,9 @@ fn expected(width: u16) -> Vec<String> {
             at(52, "Model   openai · nemotron-3.5-lightning"),
             at(
                 52,
-                "Mode    ● manual  Asks before anything that changes the machine o…",
+                "Mode    ● Manual  Asks before anything that changes the machine o…",
             ),
-            at(52, "Reason  effort: low"),
+            at(52, "Reason  Effort: low"),
             at(52, "Guide   CLAUDE.md"),
             String::new(),
         ],
@@ -80,8 +80,8 @@ fn expected(width: u16) -> Vec<String> {
             at(33, "lulu  0.1.0  ·  coding agent for local LLMs"),
             at(33, "…/lulu-coding-agent  ·  main  ·  Rust"),
             at(33, "Model   openai · nemotron-3.5-lightning"),
-            at(33, "Mode    ● manual  Asks before anything that …"),
-            at(33, "Reason  effort: low"),
+            at(33, "Mode    ● Manual  Asks before anything that …"),
+            at(33, "Reason  Effort: low"),
             String::new(),
         ],
         _ => vec![
@@ -92,7 +92,7 @@ fn expected(width: u16) -> Vec<String> {
             "  ╰────────╯".to_string(),
             String::new(),
             "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    ● manual  Asks before anything that c…".to_string(),
+            "  Mode    ● Manual  Asks before anything that c…".to_string(),
             String::new(),
         ],
     }
@@ -243,7 +243,7 @@ fn the_mode_row_shows_the_modes_glyph_in_its_token() {
             };
             for width in [120, 80, 50] {
                 let buffer = drawn(&welcome, width, theme);
-                let label = format!("Mode    {glyph} {}  ", mode.as_str());
+                let label = format!("Mode    {glyph} {}  ", mode.title());
                 let (y, row) = (0..)
                     .zip(every_row(&buffer))
                     .find(|(_, row)| row.contains("Mode    "))

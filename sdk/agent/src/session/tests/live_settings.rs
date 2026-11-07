@@ -713,15 +713,15 @@ async fn status_shows_the_sessions_own_effort() {
     // words every frontend uses.
     assert_eq!(
         status_reasoning(&op_tx, "session-a").await,
-        "thinking: on · effort: high"
+        "Thinking: on · Effort: high"
     );
     assert_eq!(
         status_reasoning(&op_tx, "session-b").await,
-        "thinking: on · effort: low"
+        "Thinking: on · Effort: low"
     );
     assert_eq!(
         status_reasoning(&op_tx, "").await,
-        "thinking: on · effort: low"
+        "Thinking: on · Effort: low"
     );
     assert_eq!(
         set_setting(&op_tx, "session-a", "thinking", "off").await,
@@ -729,7 +729,7 @@ async fn status_shows_the_sessions_own_effort() {
     );
     assert_eq!(
         status_reasoning(&op_tx, "session-a").await,
-        "thinking: off",
+        "Thinking: off",
         "the effort is kept but has none to show"
     );
 
@@ -752,10 +752,10 @@ async fn status_shows_the_sessions_own_effort() {
     };
     assert!(slash_status("session-a")
         .await
-        .contains("| reasoning | thinking: off |"));
+        .contains("| reasoning | Thinking: off |"));
     assert!(slash_status("session-b")
         .await
-        .contains("| reasoning | thinking: on · effort: low |"));
+        .contains("| reasoning | Thinking: on · Effort: low |"));
     stop(task).await;
 }
 

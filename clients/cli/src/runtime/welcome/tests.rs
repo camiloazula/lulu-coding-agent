@@ -38,8 +38,8 @@ fn the_block_names_lulu_the_workspace_and_the_settings_beside_the_logo() {
             format!("{at}~/Development/lulu-coding-agent  ·  main  ·  Rust"),
             String::new(),
             format!("{at}Model   openai · nemotron-3.5-lightning"),
-            format!("{at}Mode    ● manual  Asks before anything that changes the machine o…"),
-            format!("{at}Reason  effort: low"),
+            format!("{at}Mode    ● Manual  Asks before anything that changes the machine o…"),
+            format!("{at}Reason  Effort: low"),
             format!("{at}Guide   CLAUDE.md"),
             String::new(),
         ]
@@ -60,8 +60,8 @@ fn a_compact_terminal_has_the_small_logo_and_no_guide() {
             format!("{at}lulu  0.1.0  ·  coding agent for local LLMs"),
             format!("{at}…/lulu-coding-agent  ·  main  ·  Rust"),
             format!("{at}Model   openai · nemotron-3.5-lightning"),
-            format!("{at}Mode    ● manual  Asks before anything that …"),
-            format!("{at}Reason  effort: low"),
+            format!("{at}Mode    ● Manual  Asks before anything that …"),
+            format!("{at}Reason  Effort: low"),
             String::new(),
         ]
     );
@@ -83,7 +83,7 @@ fn a_minimal_terminal_has_the_prompt_mark() {
             "  ╰────────╯".to_string(),
             String::new(),
             "  Model   openai · nemotron-3.5-lightning".to_string(),
-            "  Mode    ● manual  Asks before anything that c…".to_string(),
+            "  Mode    ● Manual  Asks before anything that c…".to_string(),
             String::new(),
         ]
     );
@@ -156,7 +156,7 @@ fn without_a_model_a_guide_or_facts_it_says_so() {
 }
 
 /// A provider with no effort levels has no reasoning words: the Reason row
-/// says `not set`, as for any unknown fact, never `effort: low`.
+/// says `not set`, as for any unknown fact, never `Effort: low`.
 #[test]
 fn a_provider_without_effort_levels_has_no_reasoning_row_value() {
     let bare = Welcome {

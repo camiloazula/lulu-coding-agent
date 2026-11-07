@@ -399,11 +399,11 @@ typing from 82).
 
 ### 9.3 Status line
 
-`● mode  ·  model  ·  reasoning  ·  profile name` on the left (the model
+`● Mode  ·  model  ·  reasoning  ·  Profile` on the left (the model
 without its provider), the meter `▰▰▰▰▰▰▰▰▰▰  42%` on the right: 10 cells,
-the used share in accent, the rest in `line`. The reasoning is the words every frontend uses (`present::reasoning`): `thinking: on · effort: low`, `thinking: off` (the effort is kept, with none to show), or `effort: low` where the engine has no independent thinking switch; a provider with no effort levels (its protocol cannot be resolved) shows no effort it does not run at, so the status line leaves the reasoning out and the welcome's Reason row says `not set`. The mode is its icon and its
-word, both in the mode's own token: `● manual` in `mode_manual`, `◆ auto`
-in `mode_auto`, `▲ bypass` in `mode_bypass`; every width tier keeps them,
+the used share in accent, the rest in `line`. Every label on it starts with a capital, as the app's tray and an ACP editor's pickers show it: the mode's and the profile's titles (`Agents`), and the reasoning words. The reasoning is the words every frontend uses (`present::reasoning`): `Thinking: on · Effort: low`, `Thinking: off` (the effort is kept, with none to show), or `Effort: low` where the engine has no independent thinking switch; a provider with no effort levels (its protocol cannot be resolved) shows no effort it does not run at, so the status line leaves the reasoning out and the welcome's Reason row says `not set`. The mode is its icon and its
+word (`Mode::title`), both in the mode's own token: `● Manual` in `mode_manual`, `◆ Auto`
+in `mode_auto`, `▲ Bypass` in `mode_bypass`; every width tier keeps them,
 and under `NO_COLOR` the shapes still tell the modes apart. The welcome's
 Mode row shows the mode the same way. The meter and its figure
 turn `warn` at `WindowPlan`'s proactive threshold: 80% of the window, or of an
@@ -1124,8 +1124,8 @@ recent sessions (they are in `/resume` and `ctrl+k`).
 ██          ██      ██  ██          ██      ██    ~/Development/lulu-coding-agent  ·  main  ·  Rust
 ██          ██      ██  ██          ██      ██
                                                   Model   openai · nemotron-3.5-lightning
-██          ██      ██  ██          ██      ██    Mode    ● manual  Asks before anything that changes the …
-██          ██      ██  ██          ██      ██    Reason  effort: low
+██          ██      ██  ██          ██      ██    Mode    ● Manual  Asks before anything that changes the …
+██          ██      ██  ██          ██      ██    Reason  Effort: low
 ██████████  ██████████  ██████████  ██████████    Guide   CLAUDE.md
 ```
 

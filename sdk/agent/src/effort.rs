@@ -290,8 +290,8 @@ pub(crate) fn forget_session_reasoning(states: &crate::SessionStates, gone: &[Pr
 }
 
 /// The reasoning a session runs at for `model`, in the words every
-/// frontend shows (`present::reasoning`): `thinking: on · effort: low`,
-/// `thinking: off`, or `effort: low` where the engine has no independent
+/// frontend shows (`present::reasoning`): `Thinking: on · Effort: low`,
+/// `Thinking: off`, or `Effort: low` where the engine has no independent
 /// switch; empty for a provider with neither. `chosen_effort` and
 /// `chosen_thinking` are what the session itself chose for the model's
 /// provider, if anything; otherwise the configured defaults apply. The effort
@@ -346,7 +346,7 @@ mod tests {
         let cfg = Config::default();
         assert_eq!(
             reasoning_shown(&cfg, None, Some("high"), Some("on")),
-            "effort: not set"
+            "Effort: not set"
         );
     }
 

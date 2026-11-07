@@ -28,7 +28,7 @@
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter use  ·  esc close                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● manual  ·  nemotron-3.5-lightning  ·  thinking: off  ·  profile agents                             ▰▰▰▰▰▰▰▰▰▰  47%
+  ● Manual  ·  nemotron-3.5-lightning  ·  Thinking: off  ·  Agents                                     ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

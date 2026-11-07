@@ -672,9 +672,9 @@ fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
             })
             .unwrap_or_else(|| panic!("{mode}: {rows:?}"))
     };
-    assert!(row("auto").starts_with("  › ● auto"), "{rows:?}");
-    assert!(row("manual").starts_with("    ○ manual"), "{rows:?}");
-    assert!(row("bypass").starts_with("    ○ bypass"), "{rows:?}");
+    assert!(row("Auto").starts_with("  › ● Auto"), "{rows:?}");
+    assert!(row("Manual").starts_with("    ○ Manual"), "{rows:?}");
+    assert!(row("Bypass").starts_with("    ○ Bypass"), "{rows:?}");
     let text = rows.join("\n");
     assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
 }
@@ -922,13 +922,13 @@ fn the_status_line_draws_each_width_tier() {
     for (width, facts) in [
         (
             120,
-            format!("  ● manual  ·  nemotron-3.5-lightning  ·  {effort}  ·  profile agents"),
+            format!("  ● Manual  ·  nemotron-3.5-lightning  ·  {effort}  ·  Agents"),
         ),
         (
             80,
-            format!("  ● manual  ·  nemotron-3.5-lightning  ·  {effort}"),
+            format!("  ● Manual  ·  nemotron-3.5-lightning  ·  {effort}"),
         ),
-        (50, "  ● manual  ·  nemotron".to_string()),
+        (50, "  ● Manual  ·  nemotron".to_string()),
     ] {
         let status = last_row(&live_area_buffer(&mut app, width));
         let gap = usize::from(width) - 2 - facts.chars().count() - meter.chars().count();
@@ -991,7 +991,7 @@ fn the_status_line_stays_under_a_sheet_palette_picker_or_question() {
             assert!(text.contains(shows), "{what} at {width}: {text}");
             let status = last_row(&buffer);
             assert!(
-                status.starts_with("  ● manual  ·  nemotron") && status.ends_with("42%"),
+                status.starts_with("  ● Manual  ·  nemotron") && status.ends_with("42%"),
                 "{what} at {width}: {text}"
             );
             if what == "sheet" {
@@ -1018,7 +1018,7 @@ fn a_short_terminal_keeps_the_status_line_under_a_sheet() {
     ));
     let rows = draw_sized(80, 6, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        rows.last().is_some_and(|row| row.starts_with("  ● manual")),
+        rows.last().is_some_and(|row| row.starts_with("  ● Manual")),
         "{rows:#?}"
     );
     assert!(rows.iter().any(|row| row.starts_with("│ ❯")), "{rows:#?}");
@@ -1037,7 +1037,7 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
     let height = live_area_height(&mut app, 80) - 1;
     let rows = draw_sized(80, height, |frame, _| crate::tui::render(&mut app, frame));
     assert!(
-        rows.last().is_some_and(|row| row.starts_with("  ● manual")),
+        rows.last().is_some_and(|row| row.starts_with("  ● Manual")),
         "{rows:#?}"
     );
     assert!(
@@ -1051,7 +1051,7 @@ fn a_short_terminal_drops_the_hint_row_before_the_input_or_status_line() {
 }
 
 /// The status line's mode is its glyph and its word, every cell of both in
-/// the mode's own token (`● manual`, `◆ auto`, `▲ bypass`), at 120, 80 and
+/// the mode's own token (`● Manual`, `◆ Auto`, `▲ Bypass`), at 120, 80 and
 /// 50 columns; the meter turns `warn` at 80%: in dark and light.
 #[test]
 fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
@@ -1063,9 +1063,9 @@ fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
             let mut app = status_app();
             app.session_id = Some("s-1".to_string());
             for (mode, glyph, token) in [
-                ("manual", "●", theme.mode_manual),
-                ("auto", "◆", theme.mode_auto),
-                ("bypass", "▲", theme.mode_bypass),
+                ("Manual", "●", theme.mode_manual),
+                ("Auto", "◆", theme.mode_auto),
+                ("Bypass", "▲", theme.mode_bypass),
             ] {
                 app.session_setting_changed("s-1", "mode", mode);
                 for width in [120, 80, 50] {
@@ -1140,7 +1140,7 @@ fn the_live_line_shows_time_tokens_and_the_stop_key() {
             .style()
             .add_modifier
             .contains(ratatui::style::Modifier::BOLD));
-        assert!(last_row(&buffer).starts_with("  ● manual"));
+        assert!(last_row(&buffer).starts_with("  ● Manual"));
     }
 }
 

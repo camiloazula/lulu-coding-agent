@@ -146,7 +146,7 @@ fn facts_row(
                 gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
             })
             .child(mode_glyph.icon(t))
-            .child(mode.as_str())
+            .child(mode.title())
             .into_any_element(),
         fact("fact-model", Which::Model, open, &bounds, t, cx)
             .text_color(t.text)
@@ -173,7 +173,7 @@ fn facts_row(
         items.push(
             fact("fact-profile", Which::Profile, open, &bounds, t, cx)
                 .text_color(t.muted)
-                .child(SharedString::from(facts.profile().to_string()))
+                .child(facts.profile().title())
                 .into_any_element(),
         );
     }

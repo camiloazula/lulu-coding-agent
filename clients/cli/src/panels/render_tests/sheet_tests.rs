@@ -800,7 +800,7 @@ fn an_open_sheet_holds_the_cursor_in_its_filter() {
         text[top - 1].starts_with('╰'),
         "the input box above: {text:#?}"
     );
-    assert!(last_row(&buffer).starts_with("  ● manual"), "{text:#?}");
+    assert!(last_row(&buffer).starts_with("  ● Manual"), "{text:#?}");
 }
 
 /// A secret's field shows one `•` per character, the cursor after them; a

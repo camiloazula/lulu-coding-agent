@@ -1062,20 +1062,20 @@ impl Setting {
 }
 
 /// The reasoning a session runs at, in the words every frontend shows (D10 of
-/// epic #218): `thinking: on · effort: low`, `thinking: off` (the effort is
+/// epic #218): `Thinking: on · Effort: low`, `Thinking: off` (the effort is
 /// kept, but without thinking there is none to show), or just
-/// `effort: low` on an engine with no independent thinking switch, where there
+/// `Effort: low` on an engine with no independent thinking switch, where there
 /// is no `thinking` to show; empty with neither. `thinking` is `Some` only
 /// for an engine that has the switch.
 #[must_use]
 pub fn reasoning(thinking: Option<&str>, effort: Option<&str>) -> String {
     match (thinking, effort) {
-        (Some("off"), _) => "thinking: off".to_string(),
+        (Some("off"), _) => "Thinking: off".to_string(),
         (Some(state), Some(level)) => {
-            format!("thinking: {state}{FACT_SEPARATOR}effort: {level}")
+            format!("Thinking: {state}{FACT_SEPARATOR}Effort: {level}")
         }
-        (Some(state), None) => format!("thinking: {state}"),
-        (None, Some(level)) => format!("effort: {level}"),
+        (Some(state), None) => format!("Thinking: {state}"),
+        (None, Some(level)) => format!("Effort: {level}"),
         (None, None) => String::new(),
     }
 }

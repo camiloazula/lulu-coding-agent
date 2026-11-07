@@ -30,7 +30,7 @@ pub fn mode(current: Mode) -> Sheet {
     let rows = Mode::ALL
         .iter()
         .map(|mode| {
-            Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
+            Row::choice(mode.as_str(), mode.title(), *mode == current).describe(mode.blurb())
         })
         .collect();
     Sheet::new("Mode", Scope::Saved, Filter::None, rows)
@@ -41,7 +41,7 @@ pub fn profile(current: Profile) -> Sheet {
     let rows = Profile::ALL
         .iter()
         .map(|profile| {
-            Row::choice(profile.as_str(), profile.as_str(), *profile == current)
+            Row::choice(profile.as_str(), profile.title(), *profile == current)
                 .describe(profile.description())
                 .detail(&choices::profile_reads(*profile))
         })
