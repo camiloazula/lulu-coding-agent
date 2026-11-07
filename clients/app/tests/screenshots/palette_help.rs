@@ -518,7 +518,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     })
     .unwrap();
 
-    // The tray's `⌘K Commands` is a control.
+    // The tray's `Commands` is a control.
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("fact-commands", cx);
     })

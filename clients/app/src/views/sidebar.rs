@@ -48,14 +48,13 @@ use gpui_kit::{
 
 use agent::worktree::Status;
 
-use super::keycap::keycap;
 use super::shell::{
     archived_key, mirror_key, Hit, Mirror, Shell, BACK, NEW_BUTTON, PINNED_HEADER, VIEW_MENU,
 };
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::glint;
 use crate::icons::{self, Chrome, Glyph};
-use crate::keymap::{self, Act, Do};
+use crate::keymap::{Act, Do};
 use crate::sessions::Age;
 use crate::theme::{mono, tokens, Tokens};
 
@@ -196,14 +195,6 @@ fn search_field(
                             .bordered(false)
                             .aria_label("Search sessions"),
                     ),
-                )
-                // Its key gives way to the `+` the By time view puts beside it,
-                // so the placeholder keeps its room.
-                .children(
-                    (shell.search.query.is_empty() && !shell.time_shown())
-                        .then(|| keymap::for_act(Act::SearchSessions))
-                        .flatten()
-                        .map(|binding| keycap(binding.label(), t, false)),
                 ),
         )
         .children(shell.time_shown().then(|| new_button(shell, window, t, cx)))
@@ -988,7 +979,6 @@ fn back_row(
         })
         .child(Chrome::Back.icon())
         .child(div().flex_1().child("Back to sessions"))
-        .child(keycap("esc", t, false))
         .on_click(cx.listener(|shell, _, _, cx| shell.leave_archived(cx)))
 }
 
@@ -2022,8 +2012,8 @@ pub(super) fn edge(width: f32, cx: &mut Context<Shell>) -> impl IntoElement {
 }
 
 /// A 24 px toggle of a panel in the window's corner: a `hint` icon, `raised`
-/// under the pointer, a tooltip that names the key; a press asks for what
-/// the key asks for.
+/// under the pointer, a tooltip that says what it does (never its key); a
+/// press asks for what the key asks for.
 pub(super) fn panel_toggle(
     id: &'static str,
     chrome: Chrome,
@@ -2035,7 +2025,7 @@ pub(super) fn panel_toggle(
         id,
         chrome.icon(),
         label,
-        keymap::tip(label, act),
+        label.to_string(),
         t,
         move |_, window, cx| {
             window.dispatch_action(Box::new(Do(act)), cx);

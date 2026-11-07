@@ -1880,18 +1880,31 @@ fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
         .text_size(gpui_kit::px(13.))
         .text_color(t.muted)
         .child("No workspace is open")
-        .child(
+        .child({
+            use gpui_kit::StatefulInteractiveElement as _;
+            let (raised, text) = (t.raised, t.text);
             gpui_kit::component::h_flex()
+                .id("no-workspace-open")
+                .test_support()
+                .aria_label(Act::OpenWorkspace.name())
                 .gap(gpui_kit::px(6.))
                 .items_center()
-                .text_size(gpui_kit::px(12.))
-                .text_color(t.hint)
+                .h(gpui_kit::px(30.))
+                .px(gpui_kit::px(12.))
+                .rounded(gpui_kit::px(6.))
+                .border_1()
+                .border_color(t.line)
+                .bg(t.surface)
+                .cursor_pointer()
+                .hover(move |button| button.bg(raised))
+                .text_size(gpui_kit::px(13.))
+                .text_color(text)
+                .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())
-                .children(
-                    keymap::for_act(Act::OpenWorkspace)
-                        .map(|binding| super::keycap::keycap(binding.label(), t, false)),
-                ),
-        )
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(Do(Act::OpenWorkspace)), cx);
+                })
+        })
 }
 
 impl Render for Shell {

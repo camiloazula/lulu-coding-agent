@@ -387,7 +387,7 @@ pub(super) fn render(
         "sheet-close",
         Chrome::ClosePane.icon(),
         "Close",
-        keymap::tip("Close", Act::CloseTop),
+        "Close".to_string(),
         &t,
         move |_, window, cx| {
             shell_entity.update(cx, |shell, cx| shell.close_sheet(window, cx));

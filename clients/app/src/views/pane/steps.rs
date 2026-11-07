@@ -16,7 +16,6 @@ use agent::present;
 use agent::turn::detail::{self, Content, Tone};
 use agent::turn::diff::Extent;
 use agent::turn::{Block, ToolStatus};
-use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -141,7 +140,7 @@ pub(super) fn tab(
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&pane.scroll)
-            .font_family(mono.clone())
+            .font_family(mono)
             .text_size(px(12.5))
             .line_height(px(ROW))
             .bg(t.bg)
@@ -153,38 +152,9 @@ pub(super) fn tab(
             .child(content),
     );
 
-    let lower: Option<AnyElement> = if let Some(find) = pane.find.as_ref() {
-        let place = find.search.place(found.len());
-        Some(
-            h_flex()
-                .id("pane-find")
-                .test_support()
-                .flex_none()
-                .items_center()
-                .gap(px(8.))
-                .px(px(16.))
-                .py(px(6.))
-                .border_t_1()
-                .border_color(t.line)
-                .font_family(mono)
-                .text_size(px(12.5))
-                .on_action(cx.listener(|ws, _: &Escape, window, cx| ws.close_find(window, cx)))
-                .child(div().font_weight(FontWeight::BOLD).child("/"))
-                .child(
-                    div()
-                        .flex_1()
-                        .child(Input::new(&find.input).appearance(false).bordered(false)),
-                )
-                .child(
-                    div()
-                        .id("pane-place")
-                        .test_support()
-                        .text_color(t.hint)
-                        .child(place),
-                )
-                .into_any_element(),
-        )
-    } else {
+    // The search field is the toolbar's, over the step; under the step only a
+    // notice (`Copied the content`).
+    let lower: Option<AnyElement> = {
         pane.notice.as_ref().map(|(words, failed)| {
             let glyph = if *failed {
                 Glyph::Failed

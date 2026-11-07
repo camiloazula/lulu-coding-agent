@@ -1,5 +1,6 @@
 //! The review pane (`app.md` §7, §14): 480 px on the right, `sunk`, two tabs
-//! with their counts, a close button and a footer row of keys. Under 1280 px
+//! with their counts, a close button, and under the Steps tab a toolbar of
+//! buttons (previous, next, search, copy). Under 1280 px
 //! it replaces the transcript. It opens with `⇧⌘O`, with `/expand`, or with a
 //! click on a row of the transcript or on the turn footer's `N files changed`.
 //!
@@ -27,7 +28,7 @@ use std::rc::Rc;
 use agent::turn::detail::{self, Row, Search};
 use agent::turn::Block;
 use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{Escape, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -40,7 +41,6 @@ use gpui_kit::{
 use super::transcript::{icon_button, DiffBlock};
 use super::Workspace;
 use crate::icons::Chrome;
-use crate::keymap::{self, Act};
 use crate::pictures::Picture;
 use crate::review::ChangeRow;
 use crate::theme::{tokens, Tokens};
@@ -99,20 +99,37 @@ struct Drawn {
     diff: Option<Rc<DiffBlock>>,
 }
 
-/// The search field on the Steps tab's lower rule.
+/// The field on the Changes tab's toolbar that narrows its list of files.
+struct Filter {
+    input: Entity<InputState>,
+    /// The words typed, as typed.
+    query: String,
+    _events: Subscription,
+}
+
+/// The search field on the Steps tab's toolbar.
 struct Find {
     input: Entity<InputState>,
     search: Search,
     _events: Subscription,
 }
 
-/// The chosen file of the Changes tab, compared with its base.
+/// A file of the Changes tab, compared with its base.
 pub(super) struct Compared {
     pub change: agent::present::FileChange,
     /// What a revert would discard that the session did not write.
     pub outside: agent::capabilities_core::Outside,
     /// The diff, drawn for the theme in force.
     drawn: RefCell<Option<(bool, Rc<DiffBlock>)>>,
+}
+
+/// The revert the Changes tab asks about before it does it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Asking {
+    /// Put this file back.
+    File(String),
+    /// Put every file of the list back.
+    All,
 }
 
 /// The pane's state.
@@ -125,12 +142,20 @@ pub struct Pane {
     /// A line to bring into view at the next frame (a search match).
     reveal: Option<usize>,
     find: Option<Find>,
+    /// The Changes tab's filter of its files.
+    filter: Option<Filter>,
     /// What the last key did, when it says so (a copy). `true` for a failure.
     notice: Option<(String, bool)>,
     drawn: Option<Drawn>,
     rows: Vec<ChangeRow>,
+    /// The file the keys and the `…` menu act on.
     chosen: Option<String>,
-    compared: Option<Compared>,
+    /// The files whose diff is open under their row, any number at once.
+    expanded: std::collections::HashSet<String>,
+    /// Each file's diff as last read, by path.
+    diffs: std::collections::HashMap<String, Compared>,
+    /// The file whose `…` menu is open, and where (window coordinates).
+    menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
     /// The session whose record this pane follows: it asked to hear of each
     /// change to it (`AgentOp::WatchChanges`) and read its list once.
     followed: Option<String>,
@@ -139,8 +164,8 @@ pub struct Pane {
     /// over it.
     reads: u32,
     heard: Vec<agent::capabilities_core::ChangeEvent>,
-    /// The file whose revert is being asked.
-    asking: Option<String>,
+    /// The revert being asked: of one file, or of every file.
+    asking: Option<Asking>,
     /// The commit dialog, while it is open.
     commit: Option<commit::Commit>,
     /// A revert or a commit is with the agent.
@@ -169,11 +194,14 @@ impl Pane {
             scroll: ScrollHandle::new(),
             reveal: None,
             find: None,
+            filter: None,
             notice: None,
             drawn: None,
             rows: Vec::new(),
             chosen: None,
-            compared: None,
+            expanded: std::collections::HashSet::new(),
+            diffs: std::collections::HashMap::new(),
+            menu: None,
             followed: None,
             reads: 0,
             heard: Vec::new(),
@@ -204,7 +232,14 @@ impl Pane {
 
     /// Something in the pane takes `esc` before the pane itself does.
     fn has_layer(&self) -> bool {
-        self.commit.is_some() || self.asking.is_some() || self.find.is_some() || self.open
+        self.commit.is_some()
+            || self.asking.is_some()
+            || self.menu.is_some()
+            || self
+                .find
+                .as_ref()
+                .is_some_and(|find| find.search.query.chars().next().is_some())
+            || self.open
     }
 
     /// Forget everything about the conversation that was cleared.
@@ -215,7 +250,9 @@ impl Pane {
         self.find = None;
         self.rows.clear();
         self.chosen = None;
-        self.compared = None;
+        self.expanded.clear();
+        self.diffs.clear();
+        self.menu = None;
         self.followed = None;
         self.heard.clear();
         self.asking = None;
@@ -350,6 +387,7 @@ impl Workspace {
         self.pane.leave_picture();
         self.pane.find = None;
         self.pane.asking = None;
+        self.pane.menu = None;
         self.pane.commit = None;
         cx.notify();
     }
@@ -357,7 +395,10 @@ impl Workspace {
     /// Take away the pane's commit dialog or question, as `esc` does, and
     /// leave the keyboard where it is: the window's sheet opens over them.
     pub(in crate::views) fn close_pane_dialog_keeping_focus(&mut self, cx: &mut Context<Self>) {
-        if self.pane.commit.take().is_some() || self.pane.asking.take().is_some() {
+        if self.pane.commit.take().is_some()
+            || self.pane.asking.take().is_some()
+            || self.pane.menu.take().is_some()
+        {
             cx.notify();
         }
     }
@@ -402,10 +443,19 @@ impl Workspace {
     /// `esc` and `⌘W`: the innermost thing the pane has open closes first.
     pub(super) fn close_pane_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = &mut self.pane;
-        if pane.commit.take().is_some() || pane.asking.take().is_some() {
+        if pane.menu.take().is_some()
+            || pane.commit.take().is_some()
+            || pane.asking.take().is_some()
+        {
             window.focus(&self.pane.focus, cx);
             cx.notify();
-        } else if self.pane.find.is_some() {
+        } else if self.pane.tab == Tab::Changes
+            && (self.filter_words().is_some() || self.find_focused(window, cx))
+        {
+            self.clear_filter(window, cx);
+        } else if self.pane.tab == Tab::Steps
+            && (self.find_holds_words() || self.find_focused(window, cx))
+        {
             self.close_find(window, cx);
         } else {
             self.close_pane(window, cx);
@@ -484,12 +534,25 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `/`: open the search field on the lower rule.
+    /// `/`: the keyboard in the search field, which is always on the toolbar.
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pane.find.is_some() || self.pane.tab != Tab::Steps {
+        if self.pane.tab != Tab::Steps {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("search"));
+        self.ensure_find(window, cx);
+        if let Some(find) = &self.pane.find {
+            find.input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        self.pane.notice = None;
+        cx.notify();
+    }
+
+    /// The search field, made the first time the Steps tab draws it.
+    fn ensure_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane.find.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in this step"));
         let events = cx.subscribe_in(
             &input,
             window,
@@ -504,21 +567,101 @@ impl Workspace {
                 }
             },
         );
-        input.update(cx, |state, cx| state.focus(window, cx));
         self.pane.find = Some(Find {
             input,
             search: Search::default(),
             _events: events,
         });
-        self.pane.notice = None;
+    }
+
+    /// `esc` in the search field: clear it and give the keys back to the
+    /// pane, as the sessions' search does. The field stays.
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = self.pane.find.as_mut() {
+            find.search = Search::default();
+            find.input
+                .update(cx, |state, cx| state.set_value("", window, cx));
+        }
+        self.pane.reveal = None;
+        window.focus(&self.pane.focus, cx);
         cx.notify();
     }
 
-    /// `esc` in the search field: close it and give the keys back to the pane.
-    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pane.find = None;
+    /// Whether the search field holds words.
+    fn find_holds_words(&self) -> bool {
+        self.pane
+            .find
+            .as_ref()
+            .is_some_and(|find| find.search.query.chars().next().is_some())
+    }
+
+    /// Whether the keyboard is in the Steps search field or the Changes
+    /// filter: the pane's own keys are the field's then.
+    fn find_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        use gpui_kit::Focusable as _;
+        let focused =
+            |input: &Entity<InputState>| input.read(cx).focus_handle(cx).is_focused(window);
+        self.pane
+            .find
+            .as_ref()
+            .is_some_and(|find| focused(&find.input))
+            || self
+                .pane
+                .filter
+                .as_ref()
+                .is_some_and(|filter| focused(&filter.input))
+    }
+
+    /// The Changes tab's filter, made the first time the tab draws it.
+    fn ensure_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane.filter.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
+        let events = cx.subscribe_in(&input, window, |ws, input, event: &InputEvent, _, cx| {
+            if let InputEvent::Change = event {
+                let query = input.read(cx).value().to_string();
+                if let Some(filter) = ws.pane.filter.as_mut() {
+                    filter.query = query;
+                }
+                cx.notify();
+            }
+        });
+        self.pane.filter = Some(Filter {
+            input,
+            query: String::new(),
+            _events: events,
+        });
+    }
+
+    /// `/` on the Changes tab: the keyboard in the filter.
+    fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_filter(window, cx);
+        if let Some(filter) = &self.pane.filter {
+            filter.input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// `esc` in the filter: clear it and give the keys back to the pane.
+    fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(filter) = self.pane.filter.as_mut() {
+            filter.query.clear();
+            filter
+                .input
+                .update(cx, |state, cx| state.set_value("", window, cx));
+        }
         window.focus(&self.pane.focus, cx);
         cx.notify();
+    }
+
+    /// The words the Changes filter holds, if any.
+    fn filter_words(&self) -> Option<&str> {
+        self.pane
+            .filter
+            .as_ref()
+            .map(|filter| filter.query.trim())
+            .filter(|query| !query.is_empty())
     }
 
     /// The query changed: the first occurrence at or below the top.
@@ -567,7 +710,7 @@ impl Workspace {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         if self.pane.commit.is_some()
-            || self.pane.find.is_some()
+            || self.find_focused(window, cx)
             || modifiers.control
             || modifiers.alt
             || modifiers.platform
@@ -616,6 +759,10 @@ impl Workspace {
                 self.copy_step(cx);
                 true
             }
+            (Tab::Changes, "/") => {
+                self.focus_filter(window, cx);
+                true
+            }
             (Tab::Changes, "up") => {
                 self.move_file(false, cx);
                 true
@@ -662,11 +809,12 @@ pub(super) fn render(
     } else {
         changes::tab(ws, window, &t, cx)
     };
-    let keys = if ws.pane.picture.is_some() && on_steps {
-        vec![("esc".to_string(), "back")]
-    } else {
-        keys_for(ws.pane.tab, ws.pane.asking.is_some())
-    };
+    if on_steps && ws.pane.picture.is_none() {
+        ws.ensure_find(window, cx);
+    } else if !on_steps {
+        ws.ensure_filter(window, cx);
+    }
+    let toolbar = toolbar(ws, &t, cx);
 
     v_flex()
         .id("pane")
@@ -680,7 +828,7 @@ pub(super) fn render(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|ws, _, window, cx| {
-                if ws.pane.find.is_none() && ws.pane.commit.is_none() {
+                if ws.pane.commit.is_none() {
                     window.focus(&ws.pane.focus, cx);
                 }
             }),
@@ -720,8 +868,91 @@ pub(super) fn render(
                 .test_support()
         }))
         .child(tabs(ws.pane.tab, step_count, change_count, &t, cx))
+        .children(toolbar)
         .child(body)
-        .child(widgets::keys_row(&keys, &t))
+}
+
+/// The controls over the step, between the tabs and the step's row: the
+/// search field (always there, like the sessions' one), copy, then the previous and the next step; `Back to
+/// steps` over an image. On the Changes tab: Revert all… and Commit N
+/// files…, what is done to every file. An empty tab has nothing to act on.
+fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    if ws.pane.tab == Tab::Changes {
+        let buttons = changes::toolbar_buttons(ws, t, cx);
+        return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, t).into_any_element());
+    }
+    if ws.pane.picture.is_some() {
+        let back = widgets::tool_with_words(
+            "pane-back",
+            Chrome::Back,
+            "Back to steps",
+            t,
+            cx.listener(|ws, _, _, cx| {
+                ws.pane.leave_picture();
+                cx.notify();
+            }),
+        );
+        return Some(widgets::toolbar(vec![back], t).into_any_element());
+    }
+    let (at, count) = {
+        let steps = ws.transcript.steps();
+        (ws.shown_at(&steps)?, steps.len())
+    };
+    // The field the sessions' search is (`sidebar::search_field`): a search
+    // icon and the words in a bordered box; its place among the matches at
+    // its end once it holds words. No button opens it: it is always there.
+    let field: AnyElement = match ws.pane.find.as_ref() {
+        Some(find) => {
+            let rows = ws.shown_lines();
+            let found =
+                detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
+            let holds_words = find.search.query.chars().next().is_some();
+            widgets::search_box(
+                widgets::Named {
+                    id: "pane-find",
+                    place_id: "pane-place",
+                    label: "Search in this step",
+                },
+                &find.input,
+                find.search.query.to_string(),
+                holds_words.then(|| find.search.place(found.len())),
+                t,
+                cx.listener(|ws, _: &Escape, window, cx| ws.close_find(window, cx)),
+            )
+        }
+        None => div().flex_1().into_any_element(),
+    };
+    let controls = vec![
+        field,
+        widgets::tool(
+            "pane-copy",
+            Chrome::Copy,
+            "Copy this step",
+            true,
+            false,
+            t,
+            cx.listener(|ws, _, _, cx| ws.copy_step(cx)),
+        ),
+        widgets::tool(
+            "pane-previous",
+            Chrome::PreviousStep,
+            "Previous step",
+            at > 0,
+            false,
+            t,
+            cx.listener(|ws, _, _, cx| ws.step_by(false, cx)),
+        ),
+        widgets::tool(
+            "pane-next",
+            Chrome::NextStep,
+            "Next step",
+            at + 1 < count,
+            false,
+            t,
+            cx.listener(|ws, _, _, cx| ws.step_by(true, cx)),
+        ),
+    ];
+    Some(widgets::toolbar(controls, t).into_any_element())
 }
 
 /// The two tabs with their counts, and the close button.
@@ -791,32 +1022,6 @@ fn tabs(
         )))
 }
 
-/// The keys the footer lists for `tab`: each key as the keymap spells it,
-/// with the words the board gives it.
-fn keys_for(tab: Tab, asking: bool) -> Vec<(String, &'static str)> {
-    if asking {
-        return vec![
-            ("enter".to_string(), "revert"),
-            ("esc".to_string(), "cancel"),
-        ];
-    }
-    let commit = keymap::for_act(Act::Commit).map_or_else(String::new, keymap::Binding::label);
-    match tab {
-        Tab::Steps => vec![
-            ("← →".to_string(), "previous or next step"),
-            ("/".to_string(), "search"),
-            ("y".to_string(), "copy"),
-            ("esc".to_string(), "back"),
-        ],
-        Tab::Changes => vec![
-            ("↑ ↓".to_string(), "file"),
-            ("enter".to_string(), "open in editor"),
-            (commit, "commit"),
-            ("esc".to_string(), "back"),
-        ],
-    }
-}
-
 /// A line of muted words in the pane's body: an empty tab says why.
 pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
     div()
@@ -829,41 +1034,9 @@ pub(super) fn empty(words: impl Into<SharedString>, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-/// The key `keycap` for a footer entry, for the tests of the footer.
-#[cfg(test)]
-fn footer_labels(tab: Tab) -> Vec<String> {
-    keys_for(tab, false)
-        .into_iter()
-        .map(|(key, _)| key)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::{Context as KeyContext, BINDINGS};
-
-    /// Every key the footer lists is a row of the keymap's review pane
-    /// (or the commit chord), so the footer and Help cannot disagree.
-    #[test]
-    fn the_footer_lists_keys_the_keymap_has() {
-        for tab in [Tab::Steps, Tab::Changes] {
-            for label in footer_labels(tab) {
-                let found = BINDINGS.iter().any(|binding| {
-                    binding.context == KeyContext::ReviewPane && binding.label() == label
-                });
-                assert!(found, "{label} is not a review pane key");
-            }
-        }
-    }
-
-    #[test]
-    fn the_changes_footer_spells_commit_the_way_the_menu_does() {
-        let keys = keys_for(Tab::Changes, false);
-        assert!(keys
-            .iter()
-            .any(|(key, words)| key == "⌘⏎" && *words == "commit"));
-    }
 
     #[test]
     fn a_step_is_known_by_its_call_or_its_place() {

@@ -18,9 +18,7 @@ use gpui_kit::{
 
 use super::widgets::{button, Look};
 use crate::icons;
-use crate::keymap::{self, Act};
 use crate::theme::{mono, tokens};
-use crate::views::keycap::keycap;
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::Workspace;
 
@@ -89,7 +87,6 @@ pub(in crate::views) fn render(
                         .child(path.clone()),
                 )
         });
-    let commit_key = keymap::for_act(Act::Commit).map_or_else(String::new, keymap::Binding::label);
     let card = shell("commit-dialog", WIDTH, &t)
         .test_support()
         .on_action(cx.listener(|ws, _: &Escape, window, cx| ws.close_pane_top(window, cx)))
@@ -130,14 +127,6 @@ pub(in crate::views) fn render(
                 .py(px(12.))
                 .border_t_1()
                 .border_color(t.line)
-                .child(
-                    h_flex()
-                        .gap(px(6.))
-                        .text_size(px(12.))
-                        .text_color(t.hint)
-                        .child(keycap(commit_key, &t, false))
-                        .child("commit"),
-                )
                 .child(div().flex_1())
                 .child(button(
                     "commit-cancel",

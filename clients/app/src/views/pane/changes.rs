@@ -1,7 +1,9 @@
 //! The Changes tab (`app.md` §14): a row per file the session's tools wrote
-//! (`M`, `A` or `D`, the path, `+N −M`), the chosen file's diff against its
-//! base through the transcript's diff block, and under it Open in editor,
-//! Revert file (it asks) and Commit N files….
+//! (a chevron, `M`, `A` or `D`, the path, `+N −M`, and a `…` menu), each
+//! opening its own diff against its base under it, any number open at once.
+//! The `…` menu holds what is done to one file (Open in editor, Revert file…,
+//! Copy path); the toolbar over the list holds what is done to them all
+//! (Revert all…, Commit N files…). A revert asks first, at the top.
 
 use std::rc::Rc;
 
@@ -9,13 +11,15 @@ use agent::capabilities_core::ChangeKind;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    anchored, deferred, div, point, px, Anchor, AnyElement, BoxShadow, Context, FontWeight,
+    InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::actions::Queued;
 use super::widgets::{button, Look};
-use super::Compared;
+use super::{Asking, Compared};
+use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
 use crate::theme::{highlight_theme, mono, Tokens};
 use crate::views::transcript::{render_diff, DiffBlock};
@@ -23,7 +27,10 @@ use crate::views::Workspace;
 
 use agent::turn::diff::Extent;
 
-/// The tab's body.
+/// The menu's width.
+const MENU_WIDTH: f32 = 180.;
+
+/// The tab's body: the question of a revert, then the files.
 pub(super) fn tab(
     ws: &mut Workspace,
     _window: &mut Window,
@@ -39,24 +46,62 @@ pub(super) fn tab(
     }
     let chosen = ws.pane.chosen.clone();
     let mono = mono(cx);
-    let list = v_flex()
-        .id("changes")
-        .test_support()
-        .gap(px(2.))
-        .mb(px(12.))
-        .children(rows.iter().enumerate().map(|(ix, row)| {
-            file_row(ix, row, chosen.as_deref() == Some(row.path.as_str()), t, cx)
-        }));
-
-    let diff = ws.pane.compared.as_ref().map(|compared| {
-        let block = drawn(compared, t, cx);
-        render_diff("pane-diff", &block, t, &mono, |_, _, _| {})
-    });
-    let kind = chosen
-        .as_ref()
-        .and_then(|path| rows.iter().find(|row| &row.path == path))
-        .map(|row| row.kind);
-    let actions = actions(ws, kind, rows.len(), t, cx);
+    let words = ws.filter_words().map(str::to_string);
+    let mut list = v_flex().id("changes").test_support().gap(px(2.));
+    let mut shown = 0;
+    // A row keeps its place in the whole list as its id, so a filter never
+    // renames a row.
+    for (ix, row) in rows.iter().enumerate() {
+        if words
+            .as_deref()
+            .is_some_and(|words| !matches(&row.path, words))
+        {
+            continue;
+        }
+        shown += 1;
+        let open = ws.pane.expanded.contains(&row.path);
+        let current = chosen.as_deref() == Some(row.path.as_str());
+        list = list.child(file_row(ix, row, open, current, t, cx));
+        if open {
+            let diff: AnyElement = match ws.pane.diffs.get(&row.path) {
+                Some(compared) => {
+                    let block = drawn(compared, t, cx);
+                    div()
+                        .pl(px(22.))
+                        .pb(px(8.))
+                        .child(render_diff(
+                            ("pane-diff", ix),
+                            &block,
+                            t,
+                            &mono,
+                            |_, _, _| {},
+                        ))
+                        .into_any_element()
+                }
+                None => div()
+                    .pl(px(30.))
+                    .py(px(6.))
+                    .text_color(t.hint)
+                    .child("Reading…")
+                    .into_any_element(),
+            };
+            list = list.child(diff);
+        }
+    }
+    if shown == 0 {
+        list = list.child(
+            div()
+                .id("changes-none")
+                .test_support()
+                .px(px(6.))
+                .py(px(8.))
+                .text_color(t.muted)
+                .child(format!(
+                    "No changed file matches “{}”.",
+                    words.as_deref().unwrap_or_default()
+                )),
+        );
+    }
 
     div()
         .flex_1()
@@ -67,19 +112,112 @@ pub(super) fn tab(
                 .test_support()
                 .size_full()
                 .overflow_y_scroll()
-                .px(px(16.))
-                .py(px(14.))
-                .child(list)
-                .children(diff)
-                .child(actions),
+                .px(px(12.))
+                .py(px(10.))
+                .children(question(ws, t, cx))
+                .child(list),
         )
+        .children(menu(ws, t, cx))
         .into_any_element()
 }
 
-/// One file: its letter in its colour, its path, its counts.
+/// Whether `path` holds `words`, as the sessions' search matches: case
+/// apart, every word somewhere in it.
+fn matches(path: &str, words: &str) -> bool {
+    let path = path.to_lowercase();
+    words
+        .split_whitespace()
+        .all(|word| path.contains(&word.to_lowercase()))
+}
+
+/// The toolbar on this tab: the filter of the files (drawn as the sessions'
+/// search, with `2 of 5` at its end while it holds words), then Revert all…
+/// and Commit N files…, or what each waits for while one is queued for the
+/// end of the turn. Those two act on every file, the filter or not.
+pub(super) fn toolbar_buttons(
+    ws: &Workspace,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Vec<AnyElement> {
+    let count = ws.pane.rows.len();
+    if count == 0 {
+        return Vec::new();
+    }
+    let field = ws
+        .pane
+        .filter
+        .as_ref()
+        .map(|filter| (&filter.input, filter.query.as_str()))
+        .map_or_else(
+            || div().flex_1().into_any_element(),
+            |(input, query)| {
+                let place = ws.filter_words().map(|words| {
+                    let shown = ws
+                        .pane
+                        .rows
+                        .iter()
+                        .filter(|row| matches(&row.path, words))
+                        .count();
+                    format!("{shown} of {count}")
+                });
+                super::widgets::search_box(
+                    super::widgets::Named {
+                        id: "changes-filter",
+                        place_id: "changes-place",
+                        label: "Filter files",
+                    },
+                    input,
+                    query.to_string(),
+                    place,
+                    t,
+                    cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
+                        ws.clear_filter(window, cx);
+                    }),
+                )
+            },
+        );
+    let busy = ws.pane_run_blocked();
+    let queued = ws.pane.queued.as_ref();
+    let revert_label = if queued.is_some_and(Queued::is_revert) {
+        "Revert queued"
+    } else {
+        "Revert all…"
+    };
+    let commit_label = if queued.is_some_and(|queued| !queued.is_revert()) {
+        "Commit queued".to_string()
+    } else {
+        format!("Commit {count} file{}…", if count == 1 { "" } else { "s" })
+    };
+    vec![
+        field,
+        button(
+            "revert-all",
+            revert_label,
+            Look::Plain,
+            !busy,
+            t,
+            cx.listener(|ws, _, _, cx| ws.ask_revert_all(cx)),
+        )
+        .into_any_element(),
+        button(
+            "commit",
+            commit_label,
+            Look::Primary,
+            !busy,
+            t,
+            cx.listener(|ws, _, window, cx| ws.open_commit(window, cx)),
+        )
+        .into_any_element(),
+    ]
+}
+
+/// One file: a chevron that says whether its diff is open, its letter in its
+/// colour, its path, its counts, and its `…` menu. A press on it opens or
+/// shuts its diff.
 fn file_row(
     ix: usize,
     row: &ChangeRow,
+    open: bool,
     current: bool,
     t: &Tokens,
     cx: &mut Context<Workspace>,
@@ -90,24 +228,29 @@ fn file_row(
         ChangeKind::Added => t.ok,
         ChangeKind::Deleted => t.err,
     };
-    let path = row.path.clone();
+    let (path, menu_path) = (row.path.clone(), row.path.clone());
     h_flex()
         .id(("change", ix))
         .test_support()
         .aria_label(row.path.clone())
         .aria_value(format!("{} {}", row.letter, row.counts()))
-        .aria_expanded(current)
+        .aria_expanded(open)
         .items_center()
-        .gap(px(10.))
-        .px(px(8.))
-        .py(px(5.))
+        .gap(px(8.))
+        .px(px(6.))
+        .h(px(30.))
         .rounded(px(4.))
         .cursor_pointer()
         .font_family(mono(cx))
         .text_size(px(12.5))
         .hover(move |row| row.bg(t.raised))
         .when(current, |row| row.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, _, cx| ws.choose_file(&path, cx)))
+        .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_file(&path, cx)))
+        .child(if open {
+            Glyph::Unfolded.icon(&t)
+        } else {
+            Glyph::Folded.icon(&t)
+        })
         .child(
             div()
                 .w(px(12.))
@@ -127,10 +270,39 @@ fn file_row(
                     counts.child(div().text_color(t.err).child(format!("−{}", row.removed)))
                 }),
         )
+        .child(
+            div()
+                .id(("change-menu", ix))
+                .test_support()
+                .aria_label("More actions")
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(24.))
+                .rounded(px(4.))
+                .text_color(t.muted)
+                .hover(move |button| button.bg(t.surface).text_color(t.text))
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new("More actions").build(window, cx)
+                })
+                // The menu hangs from the button: its top right corner under
+                // the button's.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |ws, event: &gpui_kit::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let at = point(event.position.x + px(12.), event.position.y + px(14.));
+                        ws.open_file_menu(&menu_path, Some(at), cx);
+                    }),
+                )
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(Chrome::More.icon()),
+        )
         .into_any_element()
 }
 
-/// The chosen file's diff for the theme in force, built once.
+/// A file's diff for the theme in force, built once.
 fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlock> {
     if let Some((dark, block)) = &*compared.drawn.borrow() {
         if *dark == t.dark {
@@ -147,64 +319,84 @@ fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlo
     block
 }
 
-/// Open in editor, Revert file and Commit N files…; or, once Revert is
-/// pressed, the question.
-fn actions(
-    ws: &Workspace,
-    kind: Option<ChangeKind>,
-    count: usize,
-    t: &Tokens,
-    cx: &mut Context<Workspace>,
-) -> AnyElement {
+/// The question of a revert, over the list: what it puts back, what it would
+/// also discard, and its two buttons.
+fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let asking = ws.pane.asking.as_ref()?;
     let t = *t;
-    let busy = ws.pane_run_blocked();
-    // A revert or a commit asked during a turn says so on its button.
-    let queued = ws.pane.queued.as_ref();
-    let revert_label = if queued.is_some_and(Queued::is_revert) {
-        "Revert queued"
-    } else {
-        "Revert file"
+    let kind_of = |path: &str| {
+        ws.pane
+            .rows
+            .iter()
+            .find(|row| row.path == path)
+            .map(|row| row.kind)
     };
-    let commit_label = if queued.is_some_and(|queued| !queued.is_revert()) {
-        "Commit queued".to_string()
-    } else {
-        format!("Commit {count} file{}…", if count == 1 { "" } else { "s" })
+    let discards = |path: &str| {
+        ws.pane
+            .diffs
+            .get(path)
+            .and_then(|compared| crate::review::discards(compared.outside))
     };
-    if let Some(path) = &ws.pane.asking {
-        let created = kind == Some(ChangeKind::Added);
-        let discards = ws
-            .pane
-            .compared
-            .as_ref()
-            .and_then(|compared| crate::review::discards(compared.outside));
-        let words = if created {
-            format!("Remove {path}? The session created it.")
-        } else {
-            format!("Put {path} back to what the session first saw?")
-        };
-        return v_flex()
+    let (words, confirm, warnings): (String, String, Vec<String>) = match asking {
+        Asking::File(path) => {
+            let created = kind_of(path) == Some(ChangeKind::Added);
+            let words = if created {
+                format!("Remove {path}? The session created it.")
+            } else {
+                format!("Put {path} back to what the session first saw?")
+            };
+            let confirm = if created {
+                "Remove file"
+            } else {
+                "Revert file"
+            };
+            (
+                words,
+                confirm.to_string(),
+                discards(path).into_iter().collect(),
+            )
+        }
+        Asking::All => {
+            let count = ws.pane.rows.len();
+            let words = format!(
+                "Put {count} file{} back to what the session first saw? The files it created are removed.",
+                if count == 1 { "" } else { "s" }
+            );
+            let warnings = ws
+                .pane
+                .rows
+                .iter()
+                .filter_map(|row| discards(&row.path).map(|words| format!("{}: {words}", row.path)))
+                .collect();
+            (words, "Revert all".to_string(), warnings)
+        }
+    };
+    Some(
+        v_flex()
             .id("revert-ask")
             .test_support()
             .gap(px(10.))
-            .pt(px(12.))
+            .mb(px(10.))
+            .p(px(12.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(t.warn)
+            .bg(t.surface)
             .child(div().text_color(t.text).child(words))
-            .children(discards.map(|words| {
-                div()
+            .children((!warnings.is_empty()).then(|| {
+                v_flex()
                     .id("revert-discards")
                     .test_support()
+                    .gap(px(4.))
                     .text_color(t.warn)
-                    .child(words)
+                    .children(warnings.into_iter().map(|words| div().child(words)))
             }))
             .child(
                 h_flex()
                     .gap(px(8.))
                     .child(button(
                         "revert-confirm",
-                        if created {
-                            "Remove file"
-                        } else {
-                            "Revert file"
-                        },
+                        confirm,
                         Look::Danger,
                         true,
                         &t,
@@ -222,39 +414,115 @@ fn actions(
                         }),
                     )),
             )
-            .into_any_element();
-    }
-    let has_file = kind.is_some();
-    let can_open = has_file && kind != Some(ChangeKind::Deleted);
-    h_flex()
-        .id("changes-actions")
+            .into_any_element(),
+    )
+}
+
+/// The `…` menu of a file, over the window: Open in editor (not for a file
+/// the session deleted), Revert file… (or `Revert queued`) and Copy path.
+fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let (path, at) = ws.pane.menu.clone()?;
+    let t = *t;
+    let kind = ws
+        .pane
+        .rows
+        .iter()
+        .find(|row| row.path == path)
+        .map(|row| row.kind)?;
+    let busy = ws.pane_run_blocked();
+    let revert_label = if ws.pane.queued.as_ref().is_some_and(Queued::is_revert) {
+        "Revert queued"
+    } else if kind == ChangeKind::Added {
+        "Remove file…"
+    } else {
+        "Revert file…"
+    };
+    let item = |id: &'static str,
+                chrome: Chrome,
+                label: &'static str,
+                enabled: bool,
+                danger: bool,
+                on: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+        let paint = if !enabled {
+            t.hint
+        } else if danger {
+            t.err
+        } else {
+            t.text
+        };
+        h_flex()
+            .id(id)
+            .test_support()
+            .aria_label(label)
+            .h(px(28.))
+            .px(px(9.))
+            .gap(px(9.))
+            .items_center()
+            .rounded(px(5.))
+            .text_color(paint)
+            .child(chrome.painted(if enabled { t.muted } else { t.hint }))
+            .child(label)
+            .when(enabled, |row| {
+                row.cursor_pointer()
+                    .hover(move |row| row.bg(t.raised))
+                    .on_click(cx.listener(move |ws, _, window, cx| {
+                        cx.stop_propagation();
+                        ws.pane.menu = None;
+                        on(ws, window, cx);
+                    }))
+            })
+    };
+    let sheet = v_flex()
+        .id("change-menu-sheet")
         .test_support()
-        .gap(px(8.))
-        .pt(px(12.))
-        .child(button(
+        .w(px(MENU_WIDTH))
+        .p(px(4.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .shadow(vec![BoxShadow {
+            color: t.shadow,
+            offset: point(px(0.), px(10.)),
+            blur_radius: px(30.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .occlude()
+        .text_size(px(13.))
+        .child(item(
             "open-in-editor",
+            Chrome::OpenInEditor,
             "Open in editor",
-            Look::Plain,
-            can_open,
-            &t,
-            cx.listener(|ws, _, _, cx| ws.open_chosen(cx)),
+            kind != ChangeKind::Deleted,
+            false,
+            |ws, _, cx| ws.open_chosen(cx),
         ))
-        .child(button(
+        .child(item(
             "revert-file",
+            Chrome::Revert,
             revert_label,
-            Look::Plain,
-            has_file && !busy,
-            &t,
-            cx.listener(|ws, _, _, cx| ws.ask_revert(cx)),
-        ))
-        .child(div().flex_1())
-        .child(button(
-            "commit",
-            commit_label,
-            Look::Primary,
             !busy,
-            &t,
-            cx.listener(|ws, _, window, cx| ws.open_commit(window, cx)),
+            true,
+            |ws, _, cx| ws.ask_revert(cx),
         ))
-        .into_any_element()
+        .child(item(
+            "copy-path",
+            Chrome::Copy,
+            "Copy path",
+            true,
+            false,
+            |ws, _, cx| ws.copy_chosen_path(cx),
+        ))
+        .on_mouse_down_out(cx.listener(|ws, _, _, cx| ws.close_file_menu(cx)));
+    Some(
+        deferred(
+            anchored()
+                .position(at)
+                .anchor(Anchor::TopRight)
+                .child(sheet),
+        )
+        .with_priority(1)
+        .into_any_element(),
+    )
 }

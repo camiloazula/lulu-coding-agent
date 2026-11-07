@@ -53,6 +53,8 @@ gpui_kit::assets::icon_assets!(
         FolderPlus,
         BadgeQuestionMark,
         ScrollText,
+        CircleChevronLeft,
+        CircleChevronRight,
     ]
 );
 
@@ -132,6 +134,8 @@ mod tests {
             "icons/settings.svg",
             "icons/folder-plus.svg",
             "icons/badge-question-mark.svg",
+            "icons/circle-chevron-left.svg",
+            "icons/circle-chevron-right.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");
