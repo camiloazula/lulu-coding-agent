@@ -64,6 +64,12 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
+A project's own scripts are read for `npm`, `pnpm`, `yarn`, `bun` and `just`:
+the script a line runs is judged like the line. A Makefile, `cargo run`, a
+task runner with a language of its own, and a workspace filter (`npm -w`,
+`pnpm --filter`) are not read, so `make clean` runs whatever the Makefile
+says without asking in the auto mode.
+
 The address checks have limits. A page the browser opens is checked for each
 document it moves to (a redirect, a script, a click), but not for the
 subresources it loads (images, scripts, `fetch` and `XMLHttpRequest`) or a

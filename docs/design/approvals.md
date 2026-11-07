@@ -305,6 +305,64 @@ above, in `capability-permission`'s `policy` module, and never in the guard.
 A finding's `rule` on the wire (`RiskFinding::rule`) is the guard's stable
 name for it (`delete`, `wipe_disk`, …).
 
+### Project scripts
+
+The guard trusts a workspace's own scripts, as it trusts `python3
+scripts/gen.py`, and it reads no file. But a project script is a shell line
+in a file the agent may just have edited: with `"clean": "rm -rf ~"` in
+`package.json`, `npm run clean` would run unseen. So the gate reads the two
+formats whose scripts are plain shell lines (decided 2026-11-07, lulu#608),
+in `policy::scripts`, and judges each script a `bash` line would run as a
+line of its own, with the same guard, from the folder it runs in. Its
+findings join the line's, with the script named (`the script "clean" deletes
+your home directory`, `the recipe "clean" …`), so each mode's table above
+applies unchanged: `npm run clean` asks in Manual and Auto, and Bypass denies
+it.
+
+- **`package.json`**, the nearest one up from where the runner runs (its
+  `--prefix`, `-C`, `--dir` or `--cwd` followed). `npm run`, `npm test`,
+  `start`, `stop` and `restart` run the script with its `pre` and `post`
+  scripts; `pnpm`, `yarn` and `bun` also run a script named as their
+  subcommand (`pnpm clean`); an install (`npm install`, `npm ci`, `pnpm i`, a
+  bare `yarn`, `bun install`) runs the package's install scripts. What
+  follows the name is passed on (`npm run clean -- ~`), a `~` in it left to
+  expand, as the line's shell expanded it. A name only known when the line
+  runs (`npm run "$TASK"`) may be any script, so every script is judged.
+- **justfiles**, the nearest `justfile` up (or `--justfile`): the recipe,
+  after its dependencies, or the default recipe for a bare `just`, each line
+  of its body run by the justfile's shell from its folder (`--working-directory`,
+  `[no-cd]` and `working-directory` followed). A `{{…}}` takes an argument
+  given on the line, a parameter's default or a plain string assigned at the
+  top; anything else is a value only known when it runs, which the guard
+  judges as it judges `$X`. A `#!` or `[script]` recipe is one script: a shell
+  read as one, Python or JavaScript read by the guard as inline code. Aliases,
+  literal imports and `[unix]`-style system attributes are followed;
+  `--dry-run`, `--list` and the like run nothing.
+- **Not read**, and trusted as before: Makefiles (make's own language, with
+  its variables and includes), `cargo run`, `xtask`, `deno task`, a module's
+  recipes (`mod`), an interpreter with a language of its own (`ruby`, `nu`),
+  and a workspace filter (`npm -w`, `pnpm --filter`, `--recursive`), which
+  runs another package's scripts. A global install runs none of this
+  package's.
+- **A file that is not there, or that its runner could not read either**
+  (JSON that does not parse, a script or recipe that is not in it) leaves the
+  line as the guard judged it: the runner fails before it runs anything. A
+  file too large to read whole (over 4 MiB) is `Unknown`, because its runner
+  would still run it. A script that runs another (`"clean": "npm run wipe"`)
+  is followed four levels deep, and deeper is `Unknown`; so is a line past
+  256 script lines. A finding names the script whose line does it.
+- **A value only known when it runs** is judged as the guard judges `$X`,
+  so a recipe that deletes under one asks. lulu's own `just bundle`,
+  `bundle-archive` and `bundle-notarize` delete under a `target` that a
+  backtick fills (`cargo metadata`), so they ask in Manual and Auto and
+  Bypass denies them; `just verify`, `just test` and the other recipes have
+  no finding and run as before.
+
+Reading costs a parse of the line per `bash` call, and the files only when it
+runs a runner: on an M-series Mac, a release build, about 30 µs for a line
+with no runner and under 150 µs for `npm run wipe` or `just clean`, beside the
+guard's own 170 to 250 µs for the call.
+
 ### Files
 
 `read` is a read-only tool, and `write` and `edit` are not, but a `read` of
@@ -359,9 +417,8 @@ in `policy`, exhaustive over the file guard's `Rule`
 - A finding's rule on the wire is the guard's (`read_secret`, `write_outside`,
   `write_sensitive`, `write_protected`, `network_share`, `unreadable`), bar
   lulu's own `read_outside` below. The
-  shell's own `read_secret` (milo-guards#46) comes with a later release of
-  the guards; its arm in `denies_in_bypass` is where that bump says what
-  Bypass does with it.
+  shell guard has a `read_secret` of its own (milo-guards#46), which runs in
+  Bypass like the file guard's.
 
 #### Beyond the workspace
 

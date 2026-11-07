@@ -101,6 +101,7 @@ use std::path::{Path, PathBuf};
 use crate::Mode;
 
 mod reach;
+mod scripts;
 
 /// What a guard found in a call.
 #[derive(Debug, PartialEq, Eq)]
@@ -538,7 +539,11 @@ pub(crate) fn judge(
     };
     let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
     let paths = guard_paths::guard_paths(ctx);
-    let findings = classify(command, shell, &paths).findings().to_vec();
+    let mut findings = classify(command, shell, &paths).findings().to_vec();
+    // The guard trusts a project's own scripts and reads no file: what
+    // `npm run clean` or `just clean` runs is read here, from the disk, and
+    // judged as lines of their own (lulu#608).
+    findings.extend(scripts::findings(command, shell, &paths));
     let mut effect = effect(command, shell, &paths);
     // The guard places each read by its spelling, so a read it calls inside
     // the workspace is looked at on the disk (lulu#631): a link that leads

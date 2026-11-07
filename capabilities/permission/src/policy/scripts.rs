@@ -1,0 +1,289 @@
+//! What a project's own scripts run (lulu#608): `npm run clean` runs the
+//! `clean` script of the nearest `package.json`, and `just clean` runs the
+//! `clean` recipe of the nearest justfile.
+//!
+//! The shell guard trusts a workspace's scripts, as it trusts
+//! `python3 scripts/gen.py`, and it reads no file, so it cannot see that a
+//! `"clean": "rm -rf ~"` the agent just wrote makes `npm run clean` delete
+//! the home directory. Here the gate reads those two formats, whose scripts
+//! are plain shell lines, and judges each script the line would run as a line
+//! of its own, from the folder it runs in. A script's findings join the line's,
+//! with the script named (`the script "clean" deletes your home directory`).
+//! A script that runs another (`"clean": "npm run wipe"`) is followed, to
+//! [`MAX_DEPTH`] levels; deeper is [`Rule::Unknown`].
+//!
+//! Makefiles, `cargo run`, `xtask` and runners with languages of their own are
+//! not read and stay trusted, as before. A file that is not there, or that its
+//! runner could not read either (JSON that does not parse, a recipe that is
+//! not in the justfile), leaves the line as the guard judged it. A file too
+//! large to read whole is [`Rule::Unknown`]: its runner would still run it.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+use milo_guards::shell::{classify, explain, ArgExplanation, ArgKind, Rule, Shell};
+use milo_guards::{Finding, Paths};
+
+mod justfile;
+mod package;
+
+/// How many scripts deep a line is followed: a script that runs a script
+/// that runs a script. A runner deeper than that is [`Rule::Unknown`].
+const MAX_DEPTH: usize = 4;
+
+/// How many script lines one call may judge, every level together. A justfile
+/// recipe is one line per line of its body, and a name only known when the
+/// line runs judges every script; past this the rest is [`Rule::Unknown`].
+const MAX_SCRIPTS: usize = 256;
+
+/// The largest `package.json` or justfile read. A larger one is
+/// [`Rule::Unknown`], never skipped: its runner would read it.
+const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// How many folders up a runner's file is looked for.
+const MAX_ANCESTORS: usize = 64;
+
+/// What stands for a value only known when the script runs: a recipe's
+/// argument nobody gave, an expression lulu does not evaluate.
+const UNKNOWN_VALUE: &str = "${LULU_UNKNOWN_VALUE}";
+
+/// One thing a runner would run.
+enum Run {
+    /// A script line, judged as a line of its own.
+    Script(Script),
+    /// Something lulu cannot read, which is a finding of its own.
+    Unknown {
+        reason: String,
+        target: Option<String>,
+    },
+}
+
+/// A script line a runner would run.
+struct Script {
+    /// What its findings are prefixed with: `the script "clean"`.
+    label: String,
+    /// The line, with what the runner passes on appended.
+    line: String,
+    /// The shell that runs it.
+    shell: Shell,
+    /// The folder it runs in.
+    cwd: PathBuf,
+}
+
+/// Every finding of the scripts `command` runs through `npm`, `pnpm`,
+/// `yarn`, `bun` or `just`, with the script named in its reason. Empty when
+/// the line runs none, or none that lulu reads.
+pub(super) fn findings(command: &str, shell: Shell, paths: &Paths) -> Vec<Finding<Rule>> {
+    let mut walk = Walk::default();
+    walk.line(command, shell, paths, 0);
+    walk.found
+}
+
+#[derive(Default)]
+struct Walk {
+    found: Vec<Finding<Rule>>,
+    /// How many script lines were judged.
+    judged: usize,
+    /// Whether the [`MAX_SCRIPTS`] finding is in `found`.
+    capped: bool,
+}
+
+impl Walk {
+    fn line(&mut self, command: &str, shell: Shell, paths: &Paths, depth: usize) {
+        for unit in explain(command, shell, paths).units {
+            // A folder only known when the line runs (`cd $X && npm test`)
+            // names no file to read: the guard's verdict stands.
+            let Some(folder) = unit.dir.as_deref().map_or_else(
+                || Some(paths.cwd.clone()),
+                |dir| place(dir, &paths.cwd, paths),
+            ) else {
+                continue;
+            };
+            // A runner's file is looked for from a real folder only, never
+            // from lulu's own (a session with no workspace folder).
+            if !folder.is_absolute() {
+                continue;
+            }
+            let runs = package::runs(&unit, &folder, paths)
+                .or_else(|| justfile::runs(&unit, &folder, paths))
+                .unwrap_or_default();
+            for run in runs {
+                self.run(run, paths, depth);
+            }
+        }
+    }
+
+    fn run(&mut self, run: Run, paths: &Paths, depth: usize) {
+        let script = match run {
+            Run::Script(script) => script,
+            Run::Unknown { reason, target } => {
+                self.found.push(unknown(reason, target));
+                return;
+            }
+        };
+        if depth == MAX_DEPTH {
+            self.found.push(unknown(
+                format!(
+                    "{} runs scripts nested deeper than lulu reads",
+                    script.label
+                ),
+                None,
+            ));
+            return;
+        }
+        if self.judged == MAX_SCRIPTS {
+            if !self.capped {
+                self.capped = true;
+                self.found.push(unknown(
+                    "runs more script lines than lulu reads".to_string(),
+                    None,
+                ));
+            }
+            return;
+        }
+        self.judged += 1;
+        let mut here = paths.clone();
+        here.cwd = std::fs::canonicalize(&script.cwd).unwrap_or(script.cwd);
+        for finding in classify(&script.line, script.shell, &here).findings() {
+            self.found.push(Finding {
+                rule: finding.rule,
+                reason: format!("{} {}", script.label, finding.reason),
+                target: finding.target.clone(),
+                instead: finding.instead.clone(),
+            });
+        }
+        self.line(&script.line, script.shell, &here, depth + 1);
+    }
+}
+
+fn unknown(reason: String, target: Option<String>) -> Finding<Rule> {
+    Finding {
+        rule: Rule::Unknown,
+        reason,
+        target,
+        instead: None,
+    }
+}
+
+/// Where `written`, a folder or file a line names, is from `base`: `None`
+/// when it is only known when the line runs.
+fn place(written: &str, base: &Path, paths: &Paths) -> Option<PathBuf> {
+    if written.is_empty() || written.contains(['$', '`', '%']) {
+        return None;
+    }
+    if written == "~" {
+        return Some(paths.home.clone());
+    }
+    if let Some(rest) = written.strip_prefix("~/") {
+        return Some(paths.home.join(rest));
+    }
+    let path = Path::new(written);
+    Some(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    })
+}
+
+/// The first of `names` in `start` or a folder above it.
+fn find_up(start: &Path, names: &[&str]) -> Option<PathBuf> {
+    start.ancestors().take(MAX_ANCESTORS).find_map(|folder| {
+        names
+            .iter()
+            .map(|name| folder.join(name))
+            .find(|candidate| candidate.is_file())
+    })
+}
+
+/// A runner's file as read.
+enum Text {
+    /// Its text.
+    Read(String),
+    /// Larger than [`MAX_FILE_BYTES`].
+    TooLarge,
+    /// Not there, not a file, or not text: its runner cannot read it either.
+    Absent,
+}
+
+/// The text of `path`, which [`find_up`] or a line named. Only a regular file
+/// is opened, so a pipe left in its place cannot hold the gate.
+fn read(path: &Path) -> Text {
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return Text::Absent;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return Text::Absent;
+    };
+    let mut text = String::new();
+    match file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text) {
+        Ok(read) if read as u64 > MAX_FILE_BYTES => Text::TooLarge,
+        Ok(_) => Text::Read(text),
+        Err(_) => Text::Absent,
+    }
+}
+
+/// The program's name as a key: `pnpm` for `/usr/local/bin/pnpm` or `pnpm.cmd`.
+fn program_key(program: &str) -> String {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let lower = name.to_ascii_lowercase();
+    for suffix in [".exe", ".cmd", ".bat", ".ps1"] {
+        if let Some(stem) = lower.strip_suffix(suffix) {
+            return stem.to_string();
+        }
+    }
+    lower
+}
+
+/// The value of `arg` when it is in the text.
+fn known(arg: &ArgExplanation) -> Option<&str> {
+    (arg.kind == ArgKind::Known).then_some(arg.written.as_str())
+}
+
+/// `arg` as `shell` would read it, appended to a script by a runner that
+/// passes its arguments on. A `~` is left to expand, as the line's own shell
+/// expanded it before the runner saw it; a value only known when the line
+/// runs stays unknown.
+fn passed_on(arg: &ArgExplanation, shell: Shell) -> String {
+    match arg.kind {
+        ArgKind::Known => {
+            let text = arg.written.as_str();
+            if text == "~" {
+                "~".to_string()
+            } else if let Some(rest) = text.strip_prefix("~/") {
+                format!("~/{}", quote(rest, shell))
+            } else {
+                quote(text, shell)
+            }
+        }
+        ArgKind::Unknown | ArgKind::Template => arg.written.clone(),
+        _ => unknown_value(shell).to_string(),
+    }
+}
+
+/// A value only known when the script runs, as `shell` spells one.
+fn unknown_value(shell: Shell) -> &'static str {
+    match shell {
+        Shell::Cmd => "%LULU_UNKNOWN_VALUE%",
+        Shell::PowerShell => "$env:LULU_UNKNOWN_VALUE",
+        _ => UNKNOWN_VALUE,
+    }
+}
+
+/// `text` as one word of `shell`, quoted where it needs to be.
+fn quote(text: &str, shell: Shell) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-./=:,+@".contains(c));
+    if plain {
+        return text.to_string();
+    }
+    match shell {
+        Shell::Cmd => format!("\"{}\"", text.replace('"', "\"\"")),
+        Shell::PowerShell => format!("'{}'", text.replace('\'', "''")),
+        _ => format!("'{}'", text.replace('\'', r"'\''")),
+    }
+}
+
+#[cfg(test)]
+mod tests;
