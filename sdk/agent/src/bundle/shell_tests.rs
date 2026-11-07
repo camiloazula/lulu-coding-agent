@@ -75,7 +75,9 @@ impl Session {
     /// real permission capability.
     fn new(gated: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).unwrap();
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .unwrap()
+            .without_sandbox();
         let registry = Arc::new(Registry::new());
         capabilities_core::register_capability(&registry, move |_| {
             Arc::new(io.clone()) as Arc<dyn Capability>
@@ -264,7 +266,9 @@ fn two_shell_providers_are_refused() {
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).unwrap();
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .unwrap()
+        .without_sandbox();
     let shell = io.shell().unwrap();
     let registry = Arc::new(Registry::new());
     for name in ["shell-a", "shell-b"] {

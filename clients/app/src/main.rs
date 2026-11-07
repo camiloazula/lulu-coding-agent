@@ -7,6 +7,9 @@
 #![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
 
 fn main() -> std::process::ExitCode {
+    // First: in launcher mode this process is a sandboxed command's
+    // (`capability_io::sandbox`) and never returns from here.
+    lulu_sdk::capabilities::io::sandbox::enter();
     match lulu_app::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {

@@ -49,7 +49,9 @@ fn runner_with_effort(
     extra: Vec<Arc<dyn Capability>>,
     effort: Option<LiveSetting>,
 ) -> Arc<Runner<CapabilityContext, String>> {
-    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
     let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(model))
         .system_prompt("sys")
@@ -294,7 +296,9 @@ async fn a_tool_that_declares_the_path_it_reads_is_asked_about_a_key() {
         call_turn("p1", "peek_file", &read_args("~/.ssh/id_ed25519")),
         text_turn("done"),
     ]);
-    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
     let runner = Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
@@ -1789,7 +1793,9 @@ async fn a_web_result_that_gives_orders_reaches_the_model_marked_as_evidence() {
         text_turn("Here is what the page says."),
     ]);
     let requests = Arc::clone(&model.requests);
-    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
     let runner = Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))

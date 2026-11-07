@@ -190,6 +190,13 @@ reaches the model unchanged. The golden snapshot for those tools records the
 io backend's envelope (the `ToolResponse` of the io types), not `RawEnvelope`'s
 schema.
 
+## A `bash` call the sandbox cannot run
+
+With the sandbox on, a command it cannot be applied to is not run, and the
+call returns `code: error` whose summary is `denied: the sandbox could not be
+applied` and whose error names the reason and that turning the sandbox off is
+the user's choice ([sandbox.md](sandbox.md)). It has no `data`: nothing ran.
+
 ## A timed-out `bash` call
 
 A call the timeout kills returns `code: error`, and its output is gone. Its

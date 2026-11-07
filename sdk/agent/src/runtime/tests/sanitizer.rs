@@ -155,7 +155,9 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
         text_turn("Test c fails; noisy.txt is edited."),
     ]);
     let requests = model.requests.clone();
-    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
     let mut builder = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(model))
         .system_prompt("sys");

@@ -65,6 +65,7 @@ pub(crate) async fn run_bash(
             guard.record_timeout(&command, secs);
             return timed_out(&command, secs);
         }
+        Err(SandboxError::SandboxUnavailable(reason)) => return sandbox_unavailable(&reason),
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
     };
     let raw = if output.stderr.is_empty() {
@@ -97,6 +98,19 @@ pub(crate) fn timed_out(command: &str, secs: u32) -> ToolResponse<BashData> {
         format!(
             "command timed out after {secs}s and was killed, its output discarded: {shown}. \
              {remedy}"
+        ),
+    )
+}
+
+/// The result of a command the sandbox could not be applied to: it did not
+/// run (fail-safe, `docs/design/sandbox.md`). Turning the sandbox off is the
+/// user's decision, so the message names it for them, not as a retry.
+pub(crate) fn sandbox_unavailable(reason: &str) -> ToolResponse<BashData> {
+    ToolResponse::error(
+        "denied: the sandbox could not be applied",
+        format!(
+            "denied: the sandbox could not be applied ({reason}), so the command was not run. \
+             `/sandbox off` runs commands without it; that is the user's choice, not a retry."
         ),
     )
 }
@@ -338,7 +352,7 @@ mod tests {
         // after the call returns and writes to its file. Pin that, not just the
         // wording: the call returns at once, and the file fills in later.
         let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let ctx = CapabilityContext::detached();
         let out = run_bash(
             &inner,
@@ -370,7 +384,7 @@ mod tests {
     #[tokio::test]
     async fn a_completed_command_clears_the_timeout_guard() {
         let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let ctx = CapabilityContext::detached();
         assert_eq!(
             bash_at(&inner, &ctx, "sleep 2 && echo finished", 1)
@@ -392,7 +406,7 @@ mod tests {
     #[tokio::test]
     async fn a_later_timeout_replaces_the_one_before_it() {
         let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let ctx = CapabilityContext::detached();
         assert_eq!(
             bash_at(&inner, &ctx, "sleep 2 && echo a", 1).await.summary,
@@ -410,7 +424,7 @@ mod tests {
     #[tokio::test]
     async fn the_timeout_guard_is_per_session() {
         let dir = tempfile::tempdir().expect("temp workspace");
-        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let first = CapabilityContext::detached();
         let second = CapabilityContext::detached();
         assert_eq!(

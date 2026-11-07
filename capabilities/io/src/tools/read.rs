@@ -195,7 +195,7 @@ mod tests {
 
     fn workspace() -> (Arc<Inner>, TempDir) {
         let dir = TempDir::new();
-        let inner = Arc::new(Inner::new(vec![dir.0.clone()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.0.clone()]));
         (inner, dir)
     }
 

@@ -33,7 +33,7 @@ fn temp_workspace() -> (PathBuf, TempDir) {
 }
 
 fn inner_at(root: PathBuf) -> Arc<Inner> {
-    Arc::new(Inner::new(vec![root]))
+    Arc::new(Inner::unsandboxed(vec![root]))
 }
 
 #[tokio::test]
@@ -554,7 +554,9 @@ fn bash_also_scrubs_the_variables_providers_name() {
 fn configure_takes_the_names_from_the_config() {
     use capabilities_core::Capability;
     let (root, _g) = temp_workspace();
-    let io = crate::LocalIo::with_workspace(vec![root]).unwrap();
+    let io = crate::LocalIo::with_workspace(vec![root])
+        .unwrap()
+        .without_sandbox();
     let mut cfg = config::Config::default();
     cfg.providers.insert(
         config::ProviderName::new("Groq").unwrap(),

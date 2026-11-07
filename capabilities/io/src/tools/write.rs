@@ -94,7 +94,7 @@ mod tests {
     #[tokio::test]
     async fn a_write_whose_capture_is_cut_is_ok_for_the_model_and_the_write_stands() {
         let dir = tempfile::tempdir().unwrap();
-        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let big = "y".repeat(MAX_CAPTURE_CHARS + 10);
         let out = run_write(
             &inner,

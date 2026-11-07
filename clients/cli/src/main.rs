@@ -305,6 +305,10 @@ fn spawn_startup_build(
 
 #[tokio::main]
 async fn main() -> Result<std::process::ExitCode> {
+    // First, before anything reads an argument or a file: in launcher mode
+    // this process is a sandboxed command's (`capability_io::sandbox`) and
+    // never returns from here.
+    capability_io::sandbox::enter();
     let cli = Cli::parse_validated();
     // `lulu keys forget` works out the keyring service of a home from its path
     // alone, so it runs before the home is chosen (that creates the folder):

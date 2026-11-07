@@ -149,7 +149,7 @@ mod capture_tests {
     #[tokio::test]
     async fn an_edit_of_a_file_over_the_capture_cap_is_ok_for_the_model_and_lands() {
         let dir = tempfile::tempdir().unwrap();
-        let inner = Arc::new(Inner::new(vec![dir.path().to_path_buf()]));
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let big = format!("{}\nMARK\n", "y".repeat(MAX_CAPTURE_CHARS + 10));
         std::fs::write(dir.path().join("big.txt"), &big).unwrap();
         let out = run_edit(

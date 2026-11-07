@@ -35,6 +35,12 @@ pub(crate) struct Inner {
     /// [`config::SECRET_ENV_VARS`]: the ones the providers' `api_key_env` name
     /// (`Config::secret_env_vars`), set by `Capability::configure`.
     secret_env: RwLock<Vec<String>>,
+    /// The OS sandbox's settings (`crate::sandbox`), set by
+    /// `Capability::configure`; on, with every feature, until then.
+    sandbox: RwLock<crate::sandbox::Settings>,
+    /// The host isolates commands itself (`LocalIo::without_sandbox`): no
+    /// setting turns the sandbox back on.
+    host_isolated: std::sync::atomic::AtomicBool,
 }
 
 impl Inner {
@@ -42,7 +48,40 @@ impl Inner {
         Self {
             workspace,
             secret_env: RwLock::new(Vec::new()),
+            sandbox: RwLock::new(crate::sandbox::Settings::default()),
+            host_isolated: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// A backend whose commands run outside the sandbox: a unit test binary is
+    /// no launcher (the sandbox's own tests are `tests/sandbox.rs`).
+    #[cfg(test)]
+    pub(crate) fn unsandboxed(workspace: Vec<PathBuf>) -> Self {
+        let inner = Self::new(workspace);
+        inner.set_host_isolated();
+        inner
+    }
+
+    /// Leave every later command outside the sandbox, whatever the settings.
+    pub(crate) fn set_host_isolated(&self) {
+        self.host_isolated
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The sandbox settings now; off when the host isolates commands itself.
+    pub(crate) fn sandbox(&self) -> crate::sandbox::Settings {
+        let mut settings = self
+            .sandbox
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if self
+            .host_isolated
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            settings.enabled = false;
+        }
+        settings
     }
 
     /// Scrub `variables` (a config's `secret_env_vars`) from every later `bash`.
@@ -95,6 +134,9 @@ pub(crate) enum SandboxError {
     PatternNotFound,
     #[error("timeout after {0:?}")]
     Timeout(Duration),
+    /// The sandbox is on and could not be applied: the command did not run.
+    #[error("{0}")]
+    SandboxUnavailable(String),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("utf-8: {0}")]
@@ -342,10 +384,33 @@ impl Inner {
             "{command}\n__rc__=$?\nprintf \"\\n{CWD_MARKER}%s\\n\" \"$(pwd)\"\nexit $__rc__"
         );
 
-        let mut cmd = tokio::process::Command::new(&shell);
-        cmd.arg("-c")
-            .arg(&wrapped)
-            .current_dir(&cwd)
+        // With the sandbox on, the child is the launcher (`crate::sandbox`):
+        // it applies the plan, then becomes `$SHELL -c …`, so everything
+        // below (the pipes, the group, the timeout) is the shell's as before.
+        let settings = self.sandbox();
+        let mut cmd = if settings.enabled {
+            if let Some(reason) = crate::sandbox::blocked() {
+                return Err(SandboxError::SandboxUnavailable(reason));
+            }
+            let Some(launcher) = crate::sandbox::program() else {
+                return Err(SandboxError::SandboxUnavailable(
+                    "this program has no sandbox launcher".to_string(),
+                ));
+            };
+            let plan = crate::sandbox::Plan::new(
+                shell.clone(),
+                vec!["-c".to_string(), wrapped.clone()],
+                &crate::sandbox::PlanInput::current(&self.workspace, &settings),
+            );
+            let mut cmd = tokio::process::Command::new(launcher);
+            crate::sandbox::launch(&mut cmd, &plan).map_err(SandboxError::SandboxUnavailable)?;
+            cmd
+        } else {
+            let mut cmd = tokio::process::Command::new(&shell);
+            cmd.arg("-c").arg(&wrapped);
+            cmd
+        };
+        cmd.current_dir(&cwd)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -430,6 +495,12 @@ impl Inner {
 
         let stdout_raw = String::from_utf8_lossy(&stdout_bytes).into_owned();
         let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
+        let exit_code = status.code().unwrap_or(-1);
+        if settings.enabled {
+            if let Some(reason) = crate::sandbox::launcher_failure(exit_code, &stderr) {
+                return Err(SandboxError::SandboxUnavailable(reason));
+            }
+        }
 
         let mut stdout_lines: Vec<&str> = Vec::new();
         for line in stdout_raw.lines() {
@@ -449,7 +520,7 @@ impl Inner {
         let stdout = stdout_lines.join("\n");
 
         Ok(BashOutput {
-            exit_code: status.code().unwrap_or(-1),
+            exit_code,
             stdout,
             stderr,
         })
@@ -471,6 +542,7 @@ pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
         SandboxError::Ambiguous(_) => "ambiguous match",
         SandboxError::PatternNotFound => "pattern not found",
         SandboxError::Timeout(_) => "timeout",
+        SandboxError::SandboxUnavailable(_) => "sandbox unavailable",
         SandboxError::Io(_) => "io error",
         SandboxError::Utf8(_) => "utf-8 decode error",
     }
