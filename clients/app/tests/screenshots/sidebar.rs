@@ -4729,6 +4729,71 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     assert!(!text.contains("group_by"), "{text}");
 }
 
+/// The space between two collapsed workspaces is the same whether the list
+/// fits or one open workspace makes it taller than the window: the headers and
+/// the gap after each section keep their height (`flex_none`) instead of
+/// shrinking to fit the scrolling column.
+pub(crate) fn collapsed_workspaces_keep_their_spacing_in_a_crowded_list(
+    mut cx: HeadlessAppContext,
+) {
+    let (lulu, coco, milo) = (
+        super::boards::repo(),
+        folder("coco-mcp-inspector"),
+        folder("milo-guards"),
+    );
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![
+            session(window, cx, &lulu, Some("l-1"), None),
+            session(window, cx, &coco, Some("c-1"), None),
+            session(window, cx, &milo, Some("m-1"), None),
+        ]
+    });
+    let handle = rig.handle;
+    let list: Vec<(String, String, String)> = (1..=40)
+        .map(|n| (format!("l-{n}"), format!("Work {n}"), format!("{n}h ago")))
+        .collect();
+    let borrowed: Vec<(&str, &str, &str)> = list
+        .iter()
+        .map(|(id, title, when)| (id.as_str(), title.as_str(), when.as_str()))
+        .collect();
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.set_saved(&lulu, saved(&borrowed), Some("main".to_string()));
+            for at in 0..3 {
+                shell.set_collapsed(at, true, cx);
+            }
+        });
+    });
+    render(&mut cx, handle);
+    let top = |cx: &mut HeadlessAppContext, at: usize| {
+        bounds_of(cx, handle, ("group", at)).origin.y.as_f32()
+    };
+    let spacing = |cx: &mut HeadlessAppContext| top(cx, 2) - top(cx, 1);
+    let collapsed = spacing(&mut cx);
+
+    // The first workspace open with all its rows: more than the window holds.
+    cx.update(|cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.set_collapsed(0, false, cx);
+            shell.toggle_fold(0, cx);
+        });
+    });
+    render(&mut cx, handle);
+    let sessions = bounds_of(&mut cx, handle, "sessions");
+    let header = bounds_of(&mut cx, handle, ("group", 1_usize));
+    assert!(
+        header.top() > sessions.bottom(),
+        "the list overflows the window: the second header starts at {}, the list ends at {}",
+        header.top(),
+        sessions.bottom()
+    );
+    let crowded = spacing(&mut cx);
+    assert!(
+        (crowded - collapsed).abs() < 0.5,
+        "two collapsed workspaces are {crowded} apart in a crowded list, {collapsed} when it fits"
+    );
+}
+
 /// Whether a workspace's folder says it is collapsed (closed) or open.
 fn folder_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, at: usize) -> String {
     assert_eq!(label_of(cx, handle, ("group-folder", at)), "Folder");
