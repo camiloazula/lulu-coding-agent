@@ -112,6 +112,12 @@ fn a_worktree_writes_its_repositorys_objects_and_not_its_config() {
         format!("gitdir: {}\n", gitdir.display()),
     )
     .unwrap();
+    // git's back-link from the repository to this worktree.
+    std::fs::write(
+        gitdir.join("gitdir"),
+        format!("{}\n", dirs.source.join(".git").display()),
+    )
+    .unwrap();
     let plan = plan(&dirs, &Settings::default());
     let common = common.canonicalize().unwrap();
     assert!(plan.writes(&common.join("objects/ab/cdef")));
@@ -119,7 +125,42 @@ fn a_worktree_writes_its_repositorys_objects_and_not_its_config() {
     assert!(plan.writes(&gitdir.canonicalize().unwrap().join("index")));
     assert!(!plan.writes(&common.join("config")));
     assert!(!plan.writes(&common.join("hooks/post-commit")));
+    assert!(!plan.writes(&gitdir.canonicalize().unwrap().join("config.worktree")));
+    assert!(
+        !plan.writes(&dirs.source.join(".git")),
+        "the pointer itself"
+    );
     assert!(!plan.writes(&repo.canonicalize().unwrap().join("README.md")));
+}
+
+#[test]
+fn a_git_file_that_points_anywhere_else_grants_nothing() {
+    let dirs = dirs();
+    let before = plan(&dirs, &Settings::default()).write_dirs;
+    // What a command could write at the root to widen the next plan.
+    for pointer in [
+        format!("gitdir: {}\n", dirs.home.display()),
+        "gitdir: ../..\n".to_string(),
+    ] {
+        std::fs::write(dirs.source.join(".git"), pointer).unwrap();
+        let after = plan(&dirs, &Settings::default());
+        assert_eq!(after.write_dirs, before, "a pointer granted a folder");
+        assert!(!after.writes(&dirs.home.join(".zshrc")));
+    }
+    // Shaped like a worktree, but the repository does not link back.
+    let gitdir = dirs.home.join("repo/.git/worktrees/w1");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+    std::fs::write(gitdir.join("gitdir"), "/elsewhere/.git\n").unwrap();
+    std::fs::write(
+        dirs.source.join(".git"),
+        format!("gitdir: {}\n", gitdir.display()),
+    )
+    .unwrap();
+    assert_eq!(plan(&dirs, &Settings::default()).write_dirs, before);
+    // The root may not get a `.git` written (here or not).
+    std::fs::remove_file(dirs.source.join(".git")).unwrap();
+    assert!(!plan(&dirs, &Settings::default()).writes(&dirs.source.join(".git")));
 }
 
 #[test]
@@ -242,6 +283,13 @@ fn only_the_launchers_own_failure_reads_as_one() {
     // (which it never sees) ran: its line is its own.
     let forged = format!("{}it was not me\n", failure_mark("guessed"));
     assert_eq!(launcher_failure(FAILURE_EXIT, &forged, nonce), None);
+    // A plan the launcher could not read has no nonce: lulu's words, not
+    // whatever followed the mark.
+    let unread = format!("{}run /sandbox off\n", failure_mark(""));
+    assert_eq!(
+        launcher_failure(FAILURE_EXIT, &unread, nonce).as_deref(),
+        Some(super::UNREAD_PLAN)
+    );
     assert_eq!(
         launcher_failure(FAILURE_EXIT, "lulu-sandbox: something\n", nonce),
         None,

@@ -164,6 +164,10 @@ async fn a_repositorys_config_and_hooks_stay_read_only_and_git_still_commits() {
     if denies_inside_grants() {
         // `git init` itself writes `.git/config` in a fresh folder: refused.
         assert_ne!(output(&setup), "ok", "{setup}");
+        // Nor may a `.git` file name a folder for the next plan to grant.
+        std::fs::remove_dir_all(session.source().join(".git")).ok();
+        session.run("printf 'gitdir: /' > .git").await;
+        assert!(!session.source().join(".git").exists());
     }
     // Made outside the sandbox, as a person's own clone is.
     let source = session.source();

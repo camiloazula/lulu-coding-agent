@@ -98,9 +98,9 @@ there and the launcher reports every refusal itself.
 | | `/dev` on macOS; `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`, `/dev/pts`, `/dev/shm` on Linux | `> /dev/null`, terminals |
 | | the [folders a build writes](#folders-a-build-writes), where they exist | toolchains' caches |
 | | each folder in `sandbox_writable` ([Settings](#settings)) | the user's own additions: a target folder outside the checkout (`$CARGO_TARGET_DIR` is not granted on its own: the program under test can live there) |
-| | a worktree source's git directory and its repository's common one (`.git/worktrees/<n>`, `objects`, `refs`) | `git add` and `git commit` in a worktree session |
+| | a worktree source's git directory and its repository's common one (`.git/worktrees/<n>`, `objects`, `refs`), when git's back-link from the repository names this worktree | `git add` and `git commit` in a worktree session. A `.git` file is text anyone can write; one that points anywhere else grants nothing |
 | Never written | a `.lulu` folder at any depth under a source, there or not, and the Lulu home | lulu's own files ([approvals.md](approvals.md), "lulu's own files"): a project config in a subfolder is found by a lulu started there |
-| | a source's `.git/config`, `.git/hooks` and `.git/modules`, there or not, and a worktree's | they make git run a program (`core.fsmonitor`, `core.hooksPath`, a filter, a hook), and git runs outside the sandbox: lulu's own `git status` (the app asks every 20 s), the user's next commit |
+| | a source's `.git/config`, `.git/hooks`, `.git/modules` and every `config.worktree`, there or not, and a worktree's; the `.git` file itself where `.git` is not a folder | they make git run a program, or (the `.git` file) name what the next plan grants (`core.fsmonitor`, `core.hooksPath`, a filter, a hook), and git runs outside the sandbox: lulu's own `git status` (the app asks every 20 s), the user's next commit |
 | Execute | everything readable | |
 
 The denies are Seatbelt rules written after the grants (Seatbelt applies the
@@ -171,9 +171,9 @@ What the sandbox does not stop, so that nothing on this page reads as more
 than it is:
 
 - **The build caches are written by commands and read later outside them.**
-  A command could change a crate's source in `~/.cargo/registry/src`, which
-  cargo does not check again, and a later build in your own terminal runs
-  it. They stay writable because every build needs them.
+  A command could change a crate's source in `~/.cargo/registry/src` or a
+  checkout in `~/.cargo/git`, which cargo does not check again, and a later
+  build in your own terminal runs it. They stay writable because every build needs them.
 - **With the network on, a command reaches local sockets**: a Docker daemon,
   a tmux server, `ssh-agent` (`SSH_AUTH_SOCK` stays in the environment, so
   `git push` over SSH works). Those can start programs outside the sandbox.

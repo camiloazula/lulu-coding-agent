@@ -210,30 +210,54 @@ fn canonical(path: &std::path::Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The git directories behind `source`: its own `.git` folder, or, for a
-/// linked worktree (`.git` is a file), its `gitdir` and the repository's
-/// common directory. Each is `(dir, writable)`: a worktree's common directory
-/// is outside the source, and git writes its objects and refs there.
+/// The git directories behind `source`, each `(dir, writable)`: its own
+/// `.git` folder (writable as part of the source), or, for a linked worktree
+/// (`.git` is a file), its `gitdir` and the repository's common directory,
+/// which lie outside the source and which git writes objects and refs to.
+///
+/// A `.git` file is text anyone can write, so it is trusted only when git's
+/// own back-link agrees: the `gitdir` is `<common>/worktrees/<name>`, its
+/// `commondir` names that `<common>`, a `.git` folder, and its `gitdir` file
+/// names this very `.git` file. A command cannot make that link where it may
+/// not already write (the repository is outside the sandbox), so a `.git`
+/// file that points anywhere else grants nothing.
 fn git_dirs(source: &std::path::Path) -> Vec<(PathBuf, bool)> {
     let dot_git = source.join(".git");
     if dot_git.is_dir() {
         return vec![(dot_git, false)];
     }
-    let Ok(text) = std::fs::read_to_string(&dot_git) else {
-        return vec![(dot_git, false)];
-    };
-    let Some(gitdir) = text.lines().find_map(|line| line.strip_prefix("gitdir:")) else {
-        return Vec::new();
-    };
-    let gitdir = source.join(gitdir.trim());
-    let mut dirs = vec![(canonical(&gitdir), true)];
-    let common = std::fs::read_to_string(gitdir.join("commondir"))
-        .ok()
-        .map(|common| canonical(&gitdir.join(common.trim())));
-    if let Some(common) = common {
-        dirs.push((common, true));
+    linked_worktree(&dot_git)
+        .map(|(gitdir, common)| vec![(gitdir, true), (common, true)])
+        .unwrap_or_default()
+}
+
+/// The `(gitdir, common)` a `.git` file names, when git's back-link agrees.
+fn linked_worktree(dot_git: &std::path::Path) -> Option<(PathBuf, PathBuf)> {
+    let text = std::fs::read_to_string(dot_git).ok()?;
+    let named = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
+    let gitdir = dot_git.parent()?.join(named.trim()).canonicalize().ok()?;
+    let worktrees = gitdir.parent()?;
+    let common = worktrees.parent()?;
+    let shaped = worktrees.file_name()? == "worktrees" && common.file_name()? == ".git";
+    let commondir = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+    let named_common = gitdir.join(commondir.trim()).canonicalize().ok()?;
+    let back = std::fs::read_to_string(gitdir.join("gitdir")).ok()?;
+    let back = PathBuf::from(back.trim()).canonicalize().ok()?;
+    let linked = back == dot_git.canonicalize().ok()?;
+    (shaped && named_common == common && common.is_dir() && linked)
+        .then(|| (gitdir.clone(), common.to_path_buf()))
+}
+
+/// Each worktree's own config (`config.worktree`) of a common directory: it
+/// can name a program too, once the repository allows it.
+fn worktree_configs(git_dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut configs = vec![git_dir.join("config.worktree")];
+    if let Ok(entries) = std::fs::read_dir(git_dir.join("worktrees")) {
+        for entry in entries.flatten() {
+            configs.push(entry.path().join("config.worktree"));
+        }
     }
-    dirs
+    configs
 }
 
 /// A fresh per-command nonce, from the process's random hasher keys, the
@@ -268,6 +292,13 @@ impl Plan {
         for source in &sources {
             push_dir(&mut write_dirs, source.clone());
             read_only.push(source.join(".lulu"));
+            let dot_git = source.join(".git");
+            if !dot_git.is_dir() {
+                // A `.git` file (a worktree's pointer), or none yet: a
+                // command may not write one, which would name the folder the
+                // next command's plan grants.
+                read_only.push(dot_git);
+            }
             for (git_dir, writable) in git_dirs(source) {
                 if writable {
                     push_dir(&mut write_dirs, git_dir.clone());
@@ -276,6 +307,7 @@ impl Plan {
                     read_only.push(git_dir.join(part));
                 }
                 read_only.push(git_dir.join("modules"));
+                read_only.extend(worktree_configs(&git_dir));
             }
         }
         push_dir(&mut write_dirs, input.temp.clone());
@@ -391,11 +423,23 @@ pub(crate) fn launcher_failure(exit_code: i32, stderr: &str, nonce: &str) -> Opt
         return None;
     }
     let mark = failure_mark(nonce);
-    stderr
-        .lines()
-        .find_map(|line| line.strip_prefix(&mark))
-        .map(|reason| reason.trim().to_string())
+    let unread = failure_mark("");
+    stderr.lines().find_map(|line| {
+        if let Some(reason) = line.strip_prefix(&mark) {
+            Some(reason.trim().to_string())
+        } else {
+            // A launcher that could not read its plan has no nonce to show
+            // (another version of lulu on disk). Its own words could be a
+            // command's, so lulu says it in its own: nothing ran either way.
+            line.starts_with(&unread).then(|| UNREAD_PLAN.to_string())
+        }
+    })
 }
+
+/// Why a command did not run when its launcher could not read the plan.
+pub(crate) const UNREAD_PLAN: &str =
+    "the launcher could not read its plan: the lulu on disk is another version than the one \
+     running; restart lulu";
 
 /// Why the sandbox cannot be applied to commands now, or `None` when it can.
 /// Only on a platform that has a sandbox: Windows runs commands without one

@@ -608,3 +608,23 @@ fn a_project_naming_path_leaves_it_in_the_childs_environment() {
         assert!(!removed.contains(&kept.to_string()), "{kept}: {removed:?}");
     }
 }
+
+/// A program that never called `capability_io::sandbox::enter()` (this
+/// libtest binary) has no launcher: with the sandbox on, a command is refused
+/// and does not run, rather than running bare.
+#[cfg(unix)]
+#[tokio::test]
+async fn without_a_launcher_a_command_is_refused_not_run_bare() {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = Inner::new(vec![dir.path().to_path_buf()]);
+    let ctx = CapabilityContext::detached();
+    let refused = inner
+        .bash(&ctx, "touch ran", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&refused, SandboxError::SandboxUnavailable(reason) if reason.contains("launcher")),
+        "{refused:?}"
+    );
+    assert!(!dir.path().join("ran").exists());
+}
