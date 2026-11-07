@@ -272,13 +272,18 @@ impl Sheet {
             ));
         }
         title.push(Span::styled(self.title.clone(), bold));
-        let scope = Span::styled(
-            format!("   {}", self.scope.words(&self.home)),
-            Style::default().fg(t.hint),
-        );
+        let words = self.scope.words(&self.home);
+        let scope: Vec<Span<'static>> = if words.is_empty() {
+            Vec::new()
+        } else {
+            vec![Span::styled(
+                format!("   {words}"),
+                Style::default().fg(t.hint),
+            )]
+        };
         let right: Vec<Span<'static>> = key.map(|key| hint_spans(key).to_vec()).unwrap_or_default();
         let own = vec![Span::styled(self.title.clone(), bold)];
-        let with_scope = [title.clone(), vec![scope]].concat();
+        let with_scope = [title.clone(), scope].concat();
         for (left, right) in [
             (with_scope.clone(), right),
             (with_scope, Vec::new()),

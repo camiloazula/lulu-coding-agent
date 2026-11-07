@@ -6,7 +6,8 @@
 │ ❯ /mo                                                                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Commands                                                                                                             │
+│ Commands                                                                                                   esc close │
+│                                                                                                                      │
 │  › /mode   The permission mode, kept for new sessions (Permissions tab) · alias: /permissions                        │
 │    /model  Switch model · per-model sampling · provider keys (Model tab)                                             │
 │                                                                                                                      │
@@ -15,7 +16,6 @@
 │ ↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+c clear  ·  esc close                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Agents                                       ▰▰▰▰▰▰▰▰▰▰  47%
-
 
 
 

@@ -59,6 +59,9 @@ pub(crate) enum Scope {
     ReadOnly,
     /// What a picker lists from: the file picker's workspace (§9.14).
     Folder(String),
+    /// No words beside the title: the `/` palette (§9.13), titled after
+    /// the group it lists first.
+    Unnamed,
 }
 
 impl Scope {
@@ -71,6 +74,7 @@ impl Scope {
             Scope::Sessions => format!("saved in {home}/sessions"),
             Scope::ReadOnly => "read-only".to_string(),
             Scope::Folder(folder) => format!("in {folder}"),
+            Scope::Unnamed => String::new(),
         }
     }
 }

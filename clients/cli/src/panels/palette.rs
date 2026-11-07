@@ -1,4 +1,4 @@
-//! The palette (§9.13): a sheet without a title listing what the input can
+//! The palette (§9.13): a sheet listing what the input can
 //! reach, in four groups: Commands, Settings (every settings row as `Tab ›
 //! Row` with its value), Skills and Recent sessions. A fuzzy match narrows
 //! it and the typed part is bold ([`fuzzy`]).

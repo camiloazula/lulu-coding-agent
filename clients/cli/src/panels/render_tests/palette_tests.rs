@@ -30,8 +30,10 @@ fn cell_of(buffer: &Buffer, text: &str) -> (u16, u16) {
         .unwrap_or_else(|| panic!("no `{text}`: {:#?}", rows(buffer)))
 }
 
-/// The palette mockup: `/mo` typed, and under the input a box without a
-/// title: the Commands heading, `/mode` focused (it starts with the typed
+/// The palette mockup: `/mo` typed, and under the input a box titled
+/// `Commands` in bold text with `esc close` on its right, as every sheet's
+/// title is, a blank row, then
+/// `/mode` focused (it starts with the typed
 /// word) and `/model`, the typed part bold, then the input's keys on the
 /// palette's own hint row; no hint row under the input, the status line
 /// last.
@@ -47,9 +49,13 @@ fn the_slash_palette_lists_the_commands_the_word_matches() {
             .iter()
             .map(|row| inside(row).trim_end().to_string())
             .collect();
-        assert_eq!(inner[1], " Commands", "{width}: {inner:#?}");
-        assert!(inner[2].starts_with("  › /mode"), "{width}: {inner:#?}");
-        assert!(inner[3].starts_with("    /model"), "{width}: {inner:#?}");
+        assert!(inner[1].starts_with(" Commands"), "{width}: {inner:#?}");
+        assert!(inner[1].ends_with("esc close"), "{width}: {inner:#?}");
+        assert_eq!(inner[2], "", "{width}: {inner:#?}");
+        assert!(inner[3].starts_with("  › /mode"), "{width}: {inner:#?}");
+        assert!(inner[4].starts_with("    /model"), "{width}: {inner:#?}");
+        let (x, y) = cell_of(&buffer, "Commands");
+        assert!(look(&buffer, x, y).1, "{width}: the title is bold");
         let keys = inner[inner.len() - 2].trim();
         if width == 120 {
             assert_eq!(
