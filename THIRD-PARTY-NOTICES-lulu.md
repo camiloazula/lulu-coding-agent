@@ -217,13 +217,13 @@ file no longer matches.
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memmap2 | 0.9.11 | MIT OR Apache-2.0 |
 | memoffset | 0.9.1 | MIT |
-| milo-guards | 0.1.0 | MIT OR Apache-2.0 |
-| milo-guards-code | 0.1.0 | MIT OR Apache-2.0 |
-| milo-guards-core | 0.1.0 | MIT OR Apache-2.0 |
-| milo-guards-file | 0.1.0 | MIT OR Apache-2.0 |
-| milo-guards-secrets | 0.1.0 | MIT OR Apache-2.0 |
-| milo-guards-shell | 0.1.0 | MIT OR Apache-2.0 |
-| milo-guards-url | 0.1.0 | MIT OR Apache-2.0 |
+| milo-guards | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards-code | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards-core | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards-file | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards-secrets | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards-shell | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards-url | 0.1.2 | MIT OR Apache-2.0 |
 | mime | 0.3.17 | MIT OR Apache-2.0 |
 | mime_guess | 2.0.5 | MIT |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
@@ -6768,13 +6768,13 @@ Used by:
 - brotli-decompressor 5.0.3
 - brotli-decompressor 6.0.1
 - chrono 0.4.45
-- milo-guards-code 0.1.0
-- milo-guards-core 0.1.0
-- milo-guards-file 0.1.0
-- milo-guards-secrets 0.1.0
-- milo-guards-shell 0.1.0
-- milo-guards-url 0.1.0
-- milo-guards 0.1.0
+- milo-guards-code 0.1.2
+- milo-guards-core 0.1.2
+- milo-guards-file 0.1.2
+- milo-guards-secrets 0.1.2
+- milo-guards-shell 0.1.2
+- milo-guards-url 0.1.2
+- milo-guards 0.1.2
 - objc2-app-kit 0.3.2
 - objc2-core-foundation 0.3.2
 - objc2-core-graphics 0.3.2
