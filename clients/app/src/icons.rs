@@ -225,11 +225,17 @@ pub enum Chrome {
     Settings,
     /// The Help sheet, in the window's corner.
     Help,
+    /// The step before the one the pane shows.
+    PreviousStep,
+    /// The step after the one the pane shows.
+    NextStep,
+    /// Put a changed file back.
+    Revert,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 34] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -261,6 +267,9 @@ impl Chrome {
         Self::OpenWorkspace,
         Self::Settings,
         Self::Help,
+        Self::PreviousStep,
+        Self::NextStep,
+        Self::Revert,
     ];
 
     /// The shape of this control's icon.
@@ -296,6 +305,9 @@ impl Chrome {
             Self::OpenWorkspace => IconName::FolderPlus,
             Self::Settings => IconName::Settings,
             Self::Help => IconName::BadgeQuestionMark,
+            Self::PreviousStep => IconName::CircleChevronLeft,
+            Self::NextStep => IconName::CircleChevronRight,
+            Self::Revert => IconName::Undo2,
         }
     }
 

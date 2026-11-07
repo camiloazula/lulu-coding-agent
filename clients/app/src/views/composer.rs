@@ -1503,13 +1503,7 @@ fn send_button(
             button
                 .cursor_pointer()
                 .tooltip(move |window, cx| {
-                    // `enter` sends; `esc` stops (§6.2's ladder).
-                    let words = if running {
-                        crate::keymap::tip_for(label, crate::keymap::Context::Composer, "esc")
-                    } else {
-                        crate::keymap::tip_for(label, crate::keymap::Context::Composer, "enter")
-                    };
-                    gpui_kit::component::tooltip::Tooltip::new(words).build(window, cx)
+                    gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
                 })
                 .on_click(cx.listener(move |ws, _, window, cx| {
                     if running {

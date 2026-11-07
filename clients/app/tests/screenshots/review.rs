@@ -213,6 +213,23 @@ fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
     }
 }
 
+/// Choose `path` and open its `…` menu, where Revert file… is.
+fn menu_of(
+    cx: &mut HeadlessAppContext,
+    handle: AnyWindowHandle,
+    ws: &Entity<Workspace>,
+    path: &str,
+) {
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.choose_file(path, cx);
+            ws.open_file_menu(path, None, cx);
+        });
+    });
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+}
+
 fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
     let id = id.into();
     cx.update_window(handle, |_, window, cx| {
@@ -294,7 +311,7 @@ pub(crate) fn then_review_the_changes(
     assert!(rows.contains(&('M', "a.txt".to_string())), "{rows:?}");
     wait(cx, handle, "the chosen file's diff", ws, |cx| {
         cx.update_window(handle, |_, window, _| {
-            window.try_find("pane-diff").is_some()
+            window.try_find(("pane-diff", 0usize)).is_some()
         })
         .unwrap()
     });
@@ -304,7 +321,7 @@ pub(crate) fn then_review_the_changes(
     // is removed, and the window is not stuck.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Manual, cx)));
     settle(cx, handle);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.choose_file("b.txt", cx)));
+    menu_of(cx, handle, ws, "b.txt");
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
     wait(cx, handle, "the revert's question", ws, {
@@ -355,6 +372,7 @@ pub(crate) fn then_review_the_changes(
     // step and the record forgets the file.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
+    menu_of(cx, handle, ws, "b.txt");
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
     wait(cx, handle, "the revert", ws, {
@@ -465,7 +483,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     });
 
     // Asked mid-turn: the question is the same, the answer queues it.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.choose_file("d.txt", cx)));
+    menu_of(cx, handle, ws, "d.txt");
     click(cx, handle, "revert-file");
     click(cx, handle, "revert-confirm");
     assert_eq!(
@@ -546,9 +564,9 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
         .unwrap()
     };
     assert_eq!(
-        label(cx, "revert-file").as_deref(),
+        label(cx, "revert-all").as_deref(),
         Some("Revert queued"),
-        "the button says so"
+        "the toolbar says so"
     );
     assert_eq!(label(cx, "commit").as_deref(), Some("Commit 2 files…"));
     assert_eq!(
@@ -611,7 +629,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
             .expect("the revert's step");
         assert!(revert > footer, "the step lands after the turn's own end");
     });
-    assert_eq!(label(cx, "revert-file").as_deref(), Some("Revert file"));
+    assert_eq!(label(cx, "revert-all").as_deref(), Some("Revert all…"));
 }
 
 /// The pane's Steps rows that read exactly `text` now (the command's own row

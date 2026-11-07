@@ -1,7 +1,7 @@
 //! The small parts of the pane: a 30 px button (`app.md` §4: 6 px radius),
-//! and the footer row of keys.
+//! and the toolbar under a tab with its icon buttons.
 
-use gpui_kit::component::h_flex;
+use gpui_kit::component::{h_flex, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -9,8 +9,13 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
+use crate::icons::Chrome;
 use crate::theme::Tokens;
-use crate::views::keycap::keycap;
+
+/// A toolbar button, and the icon in it: larger than the 14 px of the
+/// window's other icons, as the pane's main controls.
+const TOOL: f32 = 32.;
+const TOOL_ICON: f32 = 18.;
 
 /// How a button reads: the primary one is `accent`, the dangerous one
 /// colours its words `err`.
@@ -69,25 +74,152 @@ pub(super) fn button(
         .child(label)
 }
 
-/// A row of keys and what they do, `←→ previous or next step`, in `hint`.
-pub(super) fn keys_row(keys: &[(String, &'static str)], t: &Tokens) -> impl IntoElement {
+/// The row of controls between the tabs and what the tab shows, over a `line` rule: what can be done to
+/// what the tab shows, each a button you can see and press. It never says
+/// which key does the same; Help and the palette tell that.
+pub(super) fn toolbar(controls: Vec<gpui_kit::AnyElement>, t: &Tokens) -> impl IntoElement {
     h_flex()
-        .id("pane-keys")
+        .id("pane-toolbar")
         .test_support()
         .flex_none()
-        .flex_wrap()
-        .gap_x(px(18.))
-        .gap_y(px(4.))
-        .px(px(16.))
-        .py(px(8.))
-        .border_t_1()
+        .items_center()
+        .gap(px(4.))
+        .px(px(12.))
+        .py(px(4.))
+        .border_b_1()
         .border_color(t.line)
+        .children(controls)
+}
+
+/// A 32 px icon button of the toolbar, its words in its tooltip and its
+/// accessible label. `on` draws it held (the search field is open); a
+/// disabled one is `hint` and answers no click.
+pub(super) fn tool(
+    id: &'static str,
+    chrome: Chrome,
+    label: &'static str,
+    enabled: bool,
+    on: bool,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui_kit::AnyElement {
+    let (raised, muted, text, hint) = (t.raised, t.muted, t.text, t.hint);
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(label)
+        .aria_expanded(on)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(TOOL))
+        .rounded(px(5.))
+        .text_color(if enabled { muted } else { hint })
+        .when(on, |button| button.bg(raised).text_color(text))
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+        })
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |button| button.bg(raised).text_color(text))
+                .on_click(on_click)
+        })
+        .child(gpui_kit::component::Icon::new(chrome.shape()).with_size(px(TOOL_ICON)))
+        .into_any_element()
+}
+
+/// The toolbar's labelled button: an icon and its words (`← Back to steps`).
+pub(super) fn tool_with_words(
+    id: &'static str,
+    chrome: Chrome,
+    label: &'static str,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> gpui_kit::AnyElement {
+    let (raised, muted, text) = (t.raised, t.muted, t.text);
+    h_flex()
+        .id(id)
+        .test_support()
+        .aria_label(label)
+        .items_center()
+        .gap(px(6.))
+        .h(px(TOOL))
+        .px(px(8.))
+        .rounded(px(5.))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .text_color(muted)
+        .hover(move |button| button.bg(raised).text_color(text))
+        .on_click(on_click)
+        .child(gpui_kit::component::Icon::new(chrome.shape()).with_size(px(TOOL_ICON)))
+        .child(label)
+        .into_any_element()
+}
+
+/// A search field drawn as the sessions' search is (`sidebar::search_field`):
+/// a search icon and the words in a bordered box, and at its end, once it
+/// holds words, `place` (`1 of 3`). A press in it is the field's, so the
+/// pane does not take the keyboard back from it; `esc` in it does
+/// `on_escape`.
+/// What names a [`search_box`]: its id, the id of its place, its label.
+pub(super) struct Named {
+    pub id: &'static str,
+    pub place_id: &'static str,
+    pub label: &'static str,
+}
+
+pub(super) fn search_box(
+    named: Named,
+    input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    value: String,
+    place: Option<String>,
+    t: &Tokens,
+    on_escape: impl Fn(&gpui_kit::component::input::Escape, &mut Window, &mut App) + 'static,
+) -> gpui_kit::AnyElement {
+    let Named {
+        id,
+        place_id,
+        label,
+    } = named;
+    h_flex()
+        .id(id)
+        .test_support()
+        .aria_label(label)
+        .aria_value(value)
+        .flex_1()
+        .min_w_0()
+        .h(px(28.))
+        .px(px(8.))
+        .gap(px(6.))
+        .items_center()
+        .border_1()
+        .border_color(t.line)
+        .rounded(px(4.))
+        .bg(t.bg)
         .text_size(px(12.))
-        .text_color(t.hint)
-        .children(keys.iter().map(|(key, words)| {
-            h_flex()
-                .gap(px(6.))
-                .child(keycap(key.clone(), t, false))
-                .child(div().child(*words))
+        .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation();
+        })
+        .on_action(on_escape)
+        .child(Chrome::Search.painted(t.hint))
+        .child(
+            div().flex_1().min_w_0().child(
+                gpui_kit::component::input::Input::new(input)
+                    .appearance(false)
+                    .bordered(false)
+                    .aria_label(label),
+            ),
+        )
+        .children(place.map(|place| {
+            div()
+                .id(place_id)
+                .test_support()
+                .aria_value(place.clone())
+                .flex_none()
+                .text_color(t.hint)
+                .child(place)
         }))
+        .into_any_element()
 }

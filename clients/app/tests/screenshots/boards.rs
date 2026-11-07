@@ -1013,6 +1013,29 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "no step after the last"
     );
 
+    // The toolbar does the same with buttons you can see: no key is named.
+    assert!(has(&mut cx, handle, "pane-toolbar"), "the Steps toolbar");
+    assert!(!has(&mut cx, handle, "pane-keys"), "no row of keys");
+    click_on(&mut cx, handle, "pane-previous");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 11 of 12");
+    click_on(&mut cx, handle, "pane-next");
+    assert_eq!(value_of(&mut cx, handle, "pane-head"), "step 12 of 12");
+    click_on(&mut cx, handle, "pane-next");
+    assert_eq!(
+        value_of(&mut cx, handle, "pane-head"),
+        "step 12 of 12",
+        "Next step does nothing on the last"
+    );
+    assert!(
+        has(&mut cx, handle, "pane-find"),
+        "the search field is always there, with no button to open it"
+    );
+    assert!(!has(&mut cx, handle, "pane-search"));
+    assert!(
+        !has(&mut cx, handle, "pane-place"),
+        "no place while it is empty"
+    );
+
     // The run ends: its result takes the place of the lines, to read and to
     // search.
     cx.update(|cx| {
@@ -1031,7 +1054,10 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "the result replaced what it had printed: {lines:?}"
     );
     press(&mut cx, handle, "/");
-    assert!(has(&mut cx, handle, "pane-find"), "/ opens the search");
+    assert!(
+        has(&mut cx, handle, "pane-find"),
+        "/ puts the keyboard in the search"
+    );
     cx.update_window(handle.into(), |_, window, cx| {
         window.input("TEST", cx);
         window.render_frame(cx);
@@ -1043,10 +1069,12 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "its place among the matches"
     );
     press(&mut cx, handle, "escape");
-    assert!(
-        !has(&mut cx, handle, "pane-find"),
-        "esc closes the search first"
+    assert_eq!(
+        value_of(&mut cx, handle, "pane-find"),
+        "",
+        "esc clears the search first"
     );
+    assert!(!has(&mut cx, handle, "pane-place"));
     assert!(cx.update(|cx| ws.read(cx).pane_open()), "and not the pane");
 
     // y copies the content as plain text.
@@ -1054,6 +1082,13 @@ pub(crate) fn working_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert!(copied.is_some_and(|text| text.contains("test result: ok")));
     assert!(has(&mut cx, handle, "pane-notice"), "and says so");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new())));
+    click_on(&mut cx, handle, "pane-copy");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert!(
+        copied.is_some_and(|text| text.contains("test result: ok")),
+        "Copy this step copies it too"
+    );
 
     // Under 1280 px the pane takes the transcript's place.
     press(&mut cx, handle, "escape");
@@ -1123,11 +1158,22 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(value_of(&mut cx, handle, "tab-changes"), "2");
     assert_eq!(value_of(&mut cx, handle, ("change", 0usize)), "M +1 −1");
     assert_eq!(value_of(&mut cx, handle, ("change", 1usize)), "M +2 −2");
-    assert!(has(&mut cx, handle, "pane-diff"), "the chosen file's diff");
-    for button in ["open-in-editor", "revert-file", "commit"] {
+    assert!(
+        has(&mut cx, handle, ("pane-diff", 0usize)),
+        "the first file opens with its diff"
+    );
+    assert!(
+        !has(&mut cx, handle, ("pane-diff", 1usize)),
+        "the others are shut"
+    );
+    // What is done to every file is on the toolbar; what is done to one, in
+    // its row's `…` menu, shut until asked.
+    assert!(has(&mut cx, handle, "pane-toolbar"), "the Changes toolbar");
+    for button in ["revert-all", "commit"] {
         assert!(has(&mut cx, handle, button), "{button}");
     }
-    assert!(has(&mut cx, handle, "pane-keys"), "the footer of keys");
+    assert!(has(&mut cx, handle, ("change-menu", 1usize)));
+    assert!(!has(&mut cx, handle, "revert-file"), "no menu yet");
     render_twice(&mut cx, handle);
     capture(
         &mut cx,
@@ -1140,7 +1186,15 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         },
     );
 
-    // ↓ chooses the next file; its diff is read when the agent answers.
+    // A press on a row opens its diff too: two at once; again, it shuts.
+    click_on(&mut cx, handle, ("change", 1usize));
+    assert!(has(&mut cx, handle, ("change", 1usize)));
+    assert!(cx.update(|cx| ws.read(cx).file_expanded("clients/cli/src/tui/tests.rs")));
+    assert!(cx.update(|cx| ws.read(cx).file_expanded("clients/cli/src/tui/shell.rs")));
+    click_on(&mut cx, handle, ("change", 1usize));
+    assert!(!cx.update(|cx| ws.read(cx).file_expanded("clients/cli/src/tui/tests.rs")));
+
+    // ↓ chooses the next file for the keys and the menu.
     press(&mut cx, handle, "down");
     assert_eq!(
         cx.update(|cx| ws.read(cx).chosen_file().map(ToString::to_string)),
@@ -1148,17 +1202,62 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     press(&mut cx, handle, "up");
 
+    // The filter, drawn as the sessions' search, narrows the files: `/` puts
+    // the keyboard in it, `esc` clears it and gives every file back.
+    assert!(has(&mut cx, handle, "changes-filter"), "always there");
+    assert!(
+        !has(&mut cx, handle, "changes-place"),
+        "nothing counted yet"
+    );
+    press(&mut cx, handle, "/");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("TESTS", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(value_of(&mut cx, handle, "changes-place"), "1 of 2");
+    assert!(
+        !has(&mut cx, handle, ("change", 0usize)),
+        "shell.rs left out"
+    );
+    assert!(has(&mut cx, handle, ("change", 1usize)), "tests.rs kept");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("x", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(
+        has(&mut cx, handle, "changes-none"),
+        "it says when none match"
+    );
+    press(&mut cx, handle, "escape");
+    assert_eq!(value_of(&mut cx, handle, "changes-filter"), "");
+    assert!(
+        has(&mut cx, handle, ("change", 0usize)),
+        "every file is back"
+    );
+    assert!(
+        cx.update(|cx| ws.read(cx).pane_open()),
+        "and the pane stays"
+    );
+
+    // The `…` menu holds Open in editor, Revert file… and Copy path.
+    click_on(&mut cx, handle, ("change-menu", 0usize));
+    for item in ["open-in-editor", "revert-file", "copy-path"] {
+        assert!(has(&mut cx, handle, item), "{item}");
+    }
     // Revert asks before it does anything.
     click_on(&mut cx, handle, "revert-file");
     assert!(has(&mut cx, handle, "revert-confirm"), "it asks");
-    assert!(!has(&mut cx, handle, "revert-file"));
+    assert!(!has(&mut cx, handle, "revert-file"), "the menu shut");
     assert!(
         !has(&mut cx, handle, "revert-discards"),
         "only the session's own changes are put back: nothing to warn of"
     );
     click_on(&mut cx, handle, "revert-cancel");
     assert!(
-        has(&mut cx, handle, "revert-file"),
+        !has(&mut cx, handle, "revert-ask"),
         "cancelled: nothing happened"
     );
     // A change made in an editor between the session's read and its first
@@ -1181,9 +1280,15 @@ pub(crate) fn done_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         window.render_frame(cx);
     })
     .unwrap();
+    click_on(&mut cx, handle, ("change-menu", 0usize));
     click_on(&mut cx, handle, "revert-file");
     assert!(has(&mut cx, handle, "revert-discards"), "it says what goes");
     assert!(has(&mut cx, handle, "revert-confirm"));
+    click_on(&mut cx, handle, "revert-cancel");
+    // Revert all asks too, and names what each file would also lose.
+    click_on(&mut cx, handle, "revert-all");
+    assert!(has(&mut cx, handle, "revert-confirm"), "it asks");
+    assert!(has(&mut cx, handle, "revert-discards"), "it says what goes");
     click_on(&mut cx, handle, "revert-cancel");
 
     // Commit opens its dialog, every file checked.

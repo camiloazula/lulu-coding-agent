@@ -1,15 +1,15 @@
 //! The tray (`app.md` §7): inside the composer's box under the text and a
 //! `line` rule, the TUI's status line on the left — the mode as its icon and
 //! word in its token, the model without its provider, the reasoning words,
-//! the profile — and on the right the meter with its figure and `⌘K
-//! Commands` (the key from the keymap). Every fact is live (`Facts`) and a press opens its popover
+//! the profile — and on the right the meter with its figure and `Commands`.
+//! Every fact is live (`Facts`) and a press opens its popover
 //! (§9.12). The transient words (`press esc again to clear`, `enter queues
 //! while the turn runs`) take the left side for the moment they apply.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
 };
 
@@ -18,7 +18,7 @@ use agent::commands::Builtin;
 use super::composer::Which;
 use super::Workspace;
 use crate::icons::{self, Glyph};
-use crate::keymap::{self, Act, Binding};
+use crate::keymap::Act;
 use crate::palette::Scope;
 use crate::theme::{mono, tokens, Tokens};
 
@@ -85,8 +85,8 @@ pub(super) fn render(
         .child(meter)
         .child(div().text_color(t.hint).child("·"))
         .child(
-            // `⌘K Commands`, the one visible way in (§6): a button, with the
-            // key read from the keymap.
+            // `Commands`, the one visible way in (§6): a button. Its key is
+            // the palette's and Help's to tell, never the button's.
             h_flex()
                 .id("fact-commands")
                 .test_support()
@@ -97,17 +97,11 @@ pub(super) fn render(
                 .text_color(t.hint)
                 .cursor_pointer()
                 .hover(|style| style.bg(t.raised))
-                .child(
-                    div().font_weight(FontWeight::BOLD).child(
-                        keymap::for_act(Act::Palette).map_or_else(String::new, Binding::label),
-                    ),
-                )
                 .child(Act::Palette.name())
                 .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(keymap::tip(
+                    gpui_kit::component::tooltip::Tooltip::new(
                         "Commands, settings, skills, sessions",
-                        Act::Palette,
-                    ))
+                    )
                     .build(window, cx)
                 })
                 .on_click(cx.listener(|ws, _, window, cx| {
@@ -148,11 +142,7 @@ fn facts_row(
             .text_color(mode_colour)
             .gap(px(5.))
             .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(keymap::tip(
-                    "Cycle mode",
-                    Act::CycleMode,
-                ))
-                .build(window, cx)
+                gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
             })
             .child(mode_glyph.icon(t))
             .child(mode.as_str())

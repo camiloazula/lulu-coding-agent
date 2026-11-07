@@ -10,7 +10,7 @@
 //! (`docs/design/sessions.md`). Close stops the agent of an open session and
 //! leaves it saved; it is not delete. Archive puts a session away through
 //! `agent::sessions::archive` (`archiving.rs`), and the same menu code serves
-//! the Archived view's rows (Restore) and the view menu at the search. Pin and
+//! the Archived view's ro (Restore) and the view menu at the search. Pin and
 //! Unpin are the memory capability's pin through `agent::sessions::pin`
 //! (`pinning.rs`). On a
 //! row that is one of several selected (`selecting.rs`) the menu is the
@@ -38,10 +38,8 @@ use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
-use crate::keymap::{self, Act};
 use crate::sessions;
 use crate::theme::{tokens, Tokens};
-use crate::views::keycap::keycap;
 
 /// The menu's width.
 const WIDTH: f32 = 180.;
@@ -1354,7 +1352,6 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
     let t = *tokens(cx);
     let list = items(&menu.target);
     let cur = menu.cur;
-    let front = shell.front().and_then(|ws| ws.read(cx).current.clone());
     let mut sheet = v_flex()
         .id("row-menu")
         .test_support()
@@ -1388,15 +1385,11 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
             );
         }
         let checked = item.view() == Some(shell.view);
-        // `⇧⌘A` archives the session in front: only its menu shows the key.
-        let keyed = item == Item::Archive
-            && (menu.target.strip || (menu.target.id.is_some() && menu.target.id == front));
         let line = Line {
             item,
             label: item.label(&menu.target),
             current: at == cur,
             checked,
-            keyed,
         };
         sheet = sheet.child(menu_item(at, line, &t, cx));
     }
@@ -1416,8 +1409,6 @@ struct Line {
     current: bool,
     /// It is the view the column shows.
     checked: bool,
-    /// The key that does it is on the line.
-    keyed: bool,
 }
 
 fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
@@ -1426,7 +1417,6 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
         label,
         current,
         checked,
-        keyed,
     } = line;
     let (raised, err, muted, text) = (t.raised, t.err, t.muted, t.text);
     let paint = if item.danger() { err } else { text };
@@ -1448,15 +1438,6 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
                 .painted(if item.danger() { err } else { muted }),
         )
         .child(div().flex_1().child(label))
-        .when(item == Item::Rename, |row| {
-            row.child(keycap("F2", t, false))
-        })
-        .children(
-            keyed
-                .then(|| keymap::for_act(Act::ArchiveSession))
-                .flatten()
-                .map(|binding| keycap(binding.label(), t, false)),
-        )
         .when(checked, |row| row.child(Chrome::Checked.painted(t.accent)))
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();

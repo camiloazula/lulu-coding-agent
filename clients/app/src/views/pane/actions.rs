@@ -14,7 +14,7 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::{AppContext as _, Context, Window};
 
 use super::commit::Commit;
-use super::{Compared, Tab};
+use super::{Asking, Compared, Tab};
 use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
 use crate::views::Workspace;
@@ -40,8 +40,9 @@ impl Queued {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Held {
-    /// Put `path` back, as the question the person confirmed said (`kind`).
-    Revert { path: String, kind: ChangeKind },
+    /// Put each file back, one after the other, as the question the person
+    /// confirmed said (its `kind`): one file, or every file of the list.
+    Revert { files: Vec<(String, ChangeKind)> },
     /// Commit the files with `message`; each is held as the person reviewed
     /// it, and the commit does not run if one changed since.
     Commit {
@@ -159,7 +160,7 @@ impl Workspace {
             self.update_rows(change);
         }
         if !heard.is_empty() {
-            self.rows_moved(true, cx);
+            self.rows_moved(None, cx);
         }
     }
 
@@ -167,20 +168,18 @@ impl Workspace {
     /// the last turn's footer says. Also for a scripted window.
     pub fn set_changes(&mut self, files: Vec<ChangedFile>, cx: &mut Context<Self>) {
         self.pane.rows = files.iter().map(ChangeRow::of).collect();
-        self.rows_moved(true, cx);
+        self.rows_moved(None, cx);
     }
 
     /// One change the agent told (`AgentEvent::WorkingSetChanged`): the row
-    /// of the file is made, replaced or dropped, and the diff of the chosen
-    /// file is read again if it is the one that moved and is on show. Also for
-    /// a scripted window.
+    /// of the file is made, replaced or dropped, and its diff is read again
+    /// if it is open and on show. Also for a scripted window.
     pub fn apply_change(&mut self, change: &ChangeEvent, cx: &mut Context<Self>) {
         if self.pane.reads > 0 {
             self.pane.heard.push(change.clone());
         }
-        let chosen_moved = self.pane.chosen.as_deref() == Some(change.path.as_str());
         self.update_rows(change);
-        self.rows_moved(chosen_moved, cx);
+        self.rows_moved(Some(&change.path), cx);
     }
 
     /// Make, replace or drop the row `change` is about, in the record's order
@@ -195,26 +194,52 @@ impl Workspace {
         }
     }
 
-    /// The rows moved: the footer's count, the chosen file (the first when it
-    /// left the list), and its diff, read again when `chosen_moved` and the
-    /// tab shows it. A diff that is not on show is dropped, to be read when
-    /// the tab opens.
-    fn rows_moved(&mut self, chosen_moved: bool, cx: &mut Context<Self>) {
+    /// The rows moved (`moved`: one file; `None`: any of them): the footer's
+    /// count, the chosen file (the first, opened, when it left the list), and
+    /// the diffs: an open one that moved is read again while the tab shows
+    /// it; one not on show is dropped, to be read when the tab opens.
+    fn rows_moved(&mut self, moved: Option<&str>, cx: &mut Context<Self>) {
         self.files_changed = self.pane.rows.len();
         self.transcript.touch();
+        let listed: std::collections::HashSet<String> =
+            self.pane.rows.iter().map(|row| row.path.clone()).collect();
+        self.pane.diffs.retain(|path, _| listed.contains(path));
+        self.pane.expanded.retain(|path| listed.contains(path));
+        if self
+            .pane
+            .menu
+            .as_ref()
+            .is_some_and(|(path, _)| !listed.contains(path))
+        {
+            self.pane.menu = None;
+        }
         let kept = self
             .pane
             .chosen
             .as_ref()
-            .is_some_and(|path| self.pane.rows.iter().any(|row| &row.path == path));
+            .is_some_and(|path| listed.contains(path));
+        let mut stale: Vec<String> = match moved {
+            Some(path) => vec![path.to_string()],
+            None => self.pane.expanded.iter().cloned().collect(),
+        };
         if !kept {
             self.pane.chosen = self.pane.rows.first().map(|row| row.path.clone());
-            self.pane.compared = None;
-        } else if chosen_moved && !self.changes_on_show() {
-            self.pane.compared = None;
+            // The first file opens, so the tab never shows a list of shut rows
+            // the first time.
+            if let Some(path) = self.pane.chosen.clone() {
+                if self.pane.expanded.is_empty() {
+                    self.pane.expanded.insert(path.clone());
+                    stale.push(path);
+                }
+            }
         }
-        if !kept || (chosen_moved && self.changes_on_show()) {
-            self.read_chosen(cx);
+        let on_show = self.changes_on_show();
+        for path in stale {
+            if on_show && self.pane.expanded.contains(&path) {
+                self.read_sides(path, cx);
+            } else {
+                self.pane.diffs.remove(&path);
+            }
         }
         cx.notify();
     }
@@ -240,17 +265,21 @@ impl Workspace {
         &self.pane.rows
     }
 
-    /// The file the Changes tab shows the diff of.
+    /// The file the keys and the `…` menu act on.
     #[must_use]
     pub fn chosen_file(&self) -> Option<&str> {
         self.pane.chosen.as_deref()
     }
 
-    /// Ask for the chosen file's base and what it is now.
-    fn read_chosen(&mut self, cx: &mut Context<Self>) {
-        let (Some(link), Some(session_id), Some(path)) =
-            (&self.link, self.current.clone(), self.pane.chosen.clone())
-        else {
+    /// Whether the diff of `path` is open under its row.
+    #[must_use]
+    pub fn file_expanded(&self, path: &str) -> bool {
+        self.pane.expanded.contains(path)
+    }
+
+    /// Ask for the base of `path` and what it is now.
+    fn read_sides(&mut self, path: String, cx: &mut Context<Self>) {
+        let (Some(link), Some(session_id)) = (&self.link, self.current.clone()) else {
             return;
         };
         let op_tx = link.op_tx.clone();
@@ -274,33 +303,51 @@ impl Workspace {
         .detach();
     }
 
-    /// Show `sides` as the chosen file's diff, if it is the chosen file; also
-    /// for a scripted window.
+    /// Keep `sides` as its file's diff, if the file is open or a revert asks
+    /// about it; also for a scripted window.
     pub fn set_sides(&mut self, sides: &FileSides, cx: &mut Context<Self>) {
-        if self.pane.chosen.as_deref() != Some(sides.path.as_str()) {
+        let path = sides.path.as_str();
+        let asked = match &self.pane.asking {
+            Some(Asking::File(asked)) => asked == path,
+            Some(Asking::All) => true,
+            None => false,
+        };
+        if !self.pane.expanded.contains(path) && !asked {
             return;
         }
-        self.pane.compared = Some(Compared {
-            outside: sides.outside,
-            change: review::change_of(sides),
-            drawn: std::cell::RefCell::new(None),
-        });
+        self.pane.diffs.insert(
+            sides.path.clone(),
+            Compared {
+                outside: sides.outside,
+                change: review::change_of(sides),
+                drawn: std::cell::RefCell::new(None),
+            },
+        );
         cx.notify();
     }
 
-    /// Choose the file whose diff the tab shows.
+    /// Choose `path` for the keys and open its diff.
     pub fn choose_file(&mut self, path: &str, cx: &mut Context<Self>) {
-        if self.pane.chosen.as_deref() == Some(path) {
-            return;
-        }
         self.pane.chosen = Some(path.to_string());
-        self.pane.compared = None;
-        self.pane.asking = None;
-        self.read_chosen(cx);
+        if self.pane.expanded.insert(path.to_string()) {
+            self.read_sides(path.to_string(), cx);
+        }
         cx.notify();
     }
 
-    /// `↑` `↓`: the previous or the next file.
+    /// A click on a file's row: choose it, and open its diff or shut it.
+    pub(super) fn toggle_file(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.pane.chosen = Some(path.to_string());
+        if self.pane.expanded.remove(path) {
+            self.pane.diffs.remove(path);
+        } else {
+            self.pane.expanded.insert(path.to_string());
+            self.read_sides(path.to_string(), cx);
+        }
+        cx.notify();
+    }
+
+    /// `↑` `↓`: the previous or the next file, for the keys and the menu.
     pub(super) fn move_file(&mut self, next: bool, cx: &mut Context<Self>) {
         let rows = &self.pane.rows;
         let Some(at) = self
@@ -316,14 +363,44 @@ impl Workspace {
         } else {
             at.saturating_sub(1)
         };
-        let path = rows[to].path.clone();
-        self.choose_file(&path, cx);
+        self.pane.chosen = Some(rows[to].path.clone());
+        cx.notify();
     }
 
     /// Open the chosen file in the editor.
     pub(super) fn open_chosen(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = &self.pane.chosen {
             open_in_editor(&self.workspace, path, cx);
+        }
+    }
+
+    /// Open the `…` menu of `path`, its top right corner at `at` (window
+    /// coordinates; the `…` button's corner, or the window's when a script
+    /// asks). The file becomes the chosen one.
+    pub fn open_file_menu(
+        &mut self,
+        path: &str,
+        at: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pane.chosen = Some(path.to_string());
+        let at = at.unwrap_or_else(|| gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(200.)));
+        self.pane.menu = Some((path.to_string(), at));
+        cx.notify();
+    }
+
+    /// Shut the `…` menu.
+    pub(super) fn close_file_menu(&mut self, cx: &mut Context<Self>) {
+        if self.pane.menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Copy the path of the chosen file.
+    pub(super) fn copy_chosen_path(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.pane.chosen.clone() {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path));
+            self.notice("Copied the path".to_string(), cx);
         }
     }
 
@@ -339,7 +416,10 @@ impl Workspace {
     #[must_use]
     pub fn queued_run(&self) -> Option<String> {
         self.pane.queued.as_ref().map(|queued| match &queued.what {
-            Held::Revert { path, .. } => format!("Revert {path}"),
+            Held::Revert { files } => match &files[..] {
+                [(path, _)] => format!("Revert {path}"),
+                _ => format!("Revert {} files", files.len()),
+            },
             Held::Commit { files, .. } => format!(
                 "Commit {} file{}",
                 files.len(),
@@ -424,7 +504,7 @@ impl Workspace {
     /// Start the held revert or commit, as a step after the turn's own.
     fn run_queued(&mut self, cx: &mut Context<Self>) {
         match self.pane.queued.take().map(|queued| queued.what) {
-            Some(Held::Revert { path, kind }) => self.start_revert(path, kind, cx),
+            Some(Held::Revert { files }) => self.start_revert(files, cx),
             Some(Held::Commit { message, files }) => self.verify_commit(message, files, cx),
             None => {}
         }
@@ -483,46 +563,90 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Revert file: ask first. The pane shows the question where its buttons
-    /// were; `enter` or the button does it.
+    /// Revert file, from the file's `…` menu: ask first. The question shows
+    /// at the top of the tab; `enter` or its button does it.
     pub(super) fn ask_revert(&mut self, cx: &mut Context<Self>) {
+        self.pane.menu = None;
         if self.pane_run_blocked() {
             self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
-        self.pane.asking = self.pane.chosen.clone();
+        let Some(path) = self.pane.chosen.clone() else {
+            return;
+        };
+        self.pane.asking = Some(Asking::File(path.clone()));
         // What the revert would discard is read as of now.
-        self.read_chosen(cx);
+        self.read_sides(path, cx);
         cx.notify();
     }
 
-    /// The revert was asked and confirmed: put the file back to what the
-    /// session first saw. The agent asks the permission gate like for a
-    /// write; the transcript shows the step. During a model turn it is held
-    /// until the turn ends.
+    /// Revert all, from the toolbar: ask first, as for one file.
+    pub(super) fn ask_revert_all(&mut self, cx: &mut Context<Self>) {
+        self.pane.menu = None;
+        if self.pane_run_blocked() {
+            self.notice(self.pane_run_notice().to_string(), cx);
+            return;
+        }
+        if self.pane.rows.is_empty() {
+            return;
+        }
+        self.pane.asking = Some(Asking::All);
+        // What each revert would discard is read as of now.
+        let paths: Vec<String> = self.pane.rows.iter().map(|row| row.path.clone()).collect();
+        for path in paths {
+            self.read_sides(path, cx);
+        }
+        cx.notify();
+    }
+
+    /// The revert was asked and confirmed: put the file, or every file, back
+    /// to what the session first saw. The agent asks the permission gate like
+    /// for a write, once for each file; the transcript shows a step for each.
+    /// During a model turn it is held until the turn ends.
     pub(super) fn revert_asked(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.pane.asking.take() else {
+        let Some(asked) = self.pane.asking.take() else {
             return;
         };
         if self.pane_run_blocked() {
             self.notice(self.pane_run_notice().to_string(), cx);
             return;
         }
-        let kind = self
-            .pane
-            .rows
-            .iter()
-            .find(|row| row.path == path)
-            .map_or(ChangeKind::Modified, |row| row.kind);
-        if self.turn_in_the_way() {
-            self.hold(Held::Revert { path, kind }, cx);
+        let kind_of = |path: &str| {
+            self.pane
+                .rows
+                .iter()
+                .find(|row| row.path == path)
+                .map_or(ChangeKind::Modified, |row| row.kind)
+        };
+        let files: Vec<(String, ChangeKind)> = match asked {
+            Asking::File(path) => {
+                let kind = kind_of(&path);
+                vec![(path, kind)]
+            }
+            Asking::All => self
+                .pane
+                .rows
+                .iter()
+                .map(|row| (row.path.clone(), row.kind))
+                .collect(),
+        };
+        if files.is_empty() {
             return;
         }
-        self.start_revert(path, kind, cx);
+        if self.turn_in_the_way() {
+            self.hold(Held::Revert { files }, cx);
+            return;
+        }
+        self.start_revert(files, cx);
     }
 
-    /// Send the revert of `path` to the agent and show its step.
-    fn start_revert(&mut self, path: String, kind: ChangeKind, cx: &mut Context<Self>) {
+    /// Send the revert of the first of `files` to the agent and show its
+    /// step; when it ends, the next goes, one at a time.
+    fn start_revert(&mut self, mut files: Vec<(String, ChangeKind)>, cx: &mut Context<Self>) {
+        if files.is_empty() {
+            return;
+        }
+        let (path, kind) = files.remove(0);
         let Some(link) = self.link.clone() else {
             cx.notify();
             return;
@@ -555,7 +679,12 @@ impl Workspace {
                 .unwrap_or_else(|failed| Err(RevertError::Denied(failed.to_string())));
             let _ = this.update(cx, |ws, cx| {
                 ws.pane.busy = false;
+                // A revert denied stops the ones after it: the person said no.
+                let go_on = outcome.is_ok();
                 ws.apply_events(vec![review::revert_ended(&call_id, kind, &outcome)], cx);
+                if go_on {
+                    ws.start_revert(files, cx);
+                }
             });
         })
         .detach();

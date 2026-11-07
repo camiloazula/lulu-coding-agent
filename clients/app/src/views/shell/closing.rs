@@ -33,9 +33,7 @@ use super::trees::{self, Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
 use crate::icons::Glyph;
-use crate::keymap::Act;
 use crate::theme::{tokens, Tokens};
-use crate::views::keycap::keycap;
 use crate::views::popover::{overlay, Place as OverlayPlace};
 use crate::views::transcript::pill;
 use crate::views::Workspace;
@@ -585,11 +583,6 @@ fn card(
     no: gpui_kit::Entity<Shell>,
 ) -> impl IntoElement {
     let paint = Glyph::Waiting.paint(t);
-    // A delete has no key of its own: only its button deletes, and so with
-    // an archive of many.
-    let close_key = (!ask.what.button_only())
-        .then(|| crate::keymap::for_act(Act::CloseTop).map(crate::keymap::Binding::label))
-        .flatten();
     v_flex()
         .id("close-ask")
         .test_support()
@@ -643,26 +636,7 @@ fn card(
                     move |_, window, app| {
                         no.update(app, |shell, cx| shell.answer_close(false, window, cx));
                     }
-                }))
-                .child(
-                    h_flex()
-                        .ml_auto()
-                        .gap(px(6.))
-                        .items_center()
-                        .text_size(px(11.))
-                        .text_color(t.hint)
-                        .children(close_key.map(|key| {
-                            h_flex()
-                                .gap(px(6.))
-                                .items_center()
-                                .child(keycap(key, t, false))
-                                .child("closes")
-                        }))
-                        .child(keycap("⏎", t, false))
-                        .child("or")
-                        .child(keycap("esc", t, false))
-                        .child("keeps"),
-                ),
+                })),
         )
 }
 

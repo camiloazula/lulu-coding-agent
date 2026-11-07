@@ -23,7 +23,7 @@ use gpui_kit::{
 use super::shell::{Shell, STRIP_TITLE};
 use super::sidebar::{corner_button, panel_toggle, toggle_sidebar};
 use crate::icons::{Chrome, Glyph};
-use crate::keymap::{self, Act, Do};
+use crate::keymap::{Act, Do};
 use crate::theme::{mono, tokens, Tokens};
 use agent::commands::Builtin;
 
@@ -156,8 +156,8 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
 }
 
 /// The window's doors in its corner (§7): Open workspace, Settings and Help,
-/// the buttons of the panel toggles, `hint` with a tooltip that names the key;
-/// a press asks for what the key, the menu bar and the palette ask for. They
+/// the buttons of the panel toggles, `hint` with a tooltip that names what it
+/// does; a press asks for what the key, the menu bar and the palette ask for. They
 /// are drawn in every state the strip is, so a hidden sidebar or the rail
 /// loses none of them.
 fn corner(t: &Tokens) -> impl IntoElement {
@@ -165,7 +165,7 @@ fn corner(t: &Tokens) -> impl IntoElement {
         "help-button",
         Chrome::Help.icon(),
         HELP,
-        keymap::tip_for(HELP, keymap::Context::Composer, "?"),
+        HELP.to_string(),
         t,
         |_, window, cx| window.dispatch_action(Box::new(Do(Act::Command(Builtin::Keys))), cx),
     );

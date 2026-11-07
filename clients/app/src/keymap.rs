@@ -487,7 +487,7 @@ pub const BINDINGS: &[Binding] = &[
         "Changes: the previous or next file",
     ),
     Binding::new(ReviewPane, "enter", "Open in editor", "On a changed file"),
-    Binding::new(ReviewPane, "/", "Search", "In the step's content"),
+    Binding::new(ReviewPane, "/", "Search", "In the step's content, or the changed files"),
     Binding::new(ReviewPane, "y", "Copy", "The step's content"),
     Binding::new(
         ReviewPane,
@@ -613,28 +613,6 @@ pub fn command_key(builtin: Builtin) -> Option<String> {
         .map(Binding::label)
 }
 
-/// A tooltip's words for a control that duplicates a key: `Commands  ⌘K`.
-/// `act` names the key by the chord it asks for; the words are the control's.
-#[must_use]
-pub fn tip(words: &str, act: Act) -> String {
-    match for_act(act) {
-        Some(binding) => format!("{words}  {}", binding.label()),
-        None => words.to_string(),
-    }
-}
-
-/// The tooltip of a control that duplicates a typed key (`enter` sends).
-#[must_use]
-pub fn tip_for(words: &str, context: Context, typed: &str) -> String {
-    match BINDINGS
-        .iter()
-        .find(|binding| binding.context == context && binding.typed == typed)
-    {
-        Some(binding) => format!("{words}  {}", binding.typed),
-        None => words.to_string(),
-    }
-}
-
 /// Hand GPUI every chord of the keymap, each in its [`Act::context`].
 pub fn bind(cx: &mut App) {
     cx.bind_keys(
@@ -752,8 +730,6 @@ mod tests {
                 "{act:?}"
             );
         }
-        assert_eq!(tip("Commands", Act::Palette), "Commands  ⌘K");
-        assert_eq!(tip("Nothing", Act::About), "Nothing");
     }
 
     /// Only the commands a binding is marked with have a key.
