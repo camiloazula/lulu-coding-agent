@@ -270,6 +270,28 @@ impl Support {
     }
 }
 
+/// What the kernel this process runs on allows, as the io capability found
+/// it (it asks nono): recorded at its `configure`, read by the SDK's
+/// `/sandbox`, which cannot ask the kernel itself. A process-wide fact, not a
+/// session's.
+static KERNEL: std::sync::OnceLock<(Support, bool)> = std::sync::OnceLock::new();
+
+/// Record what the kernel allows: its support and whether it keeps signals in
+/// the sandbox. The first record stands.
+pub fn record_kernel(support: Support, signals_scoped: bool) {
+    let _ = KERNEL.set((support, signals_scoped));
+}
+
+/// What the kernel allows, as recorded; this build's platform before the io
+/// capability has looked.
+#[must_use]
+pub fn kernel() -> (Support, bool) {
+    KERNEL
+        .get()
+        .cloned()
+        .unwrap_or_else(|| (platform_support(), true))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

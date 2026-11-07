@@ -33,6 +33,7 @@ fn all_lists_every_variant_once() {
             | Builtin::Provider
             | Builtin::Resume
             | Builtin::Retry
+            | Builtin::Sandbox
             | Builtin::Settings
             | Builtin::Skills
             | Builtin::Status
@@ -115,9 +116,9 @@ fn for_verb_finds_a_name_or_an_alias() {
     assert_eq!(Builtin::for_verb(""), None);
 }
 
-/// §10: `/expand` is the terminal's alone; `/mcp` and
-/// `/retry` wait for the turn in flight; every other runs at once, offered
-/// to every frontend.
+/// §10: `/expand` is the terminal's alone; `/mcp`, `/retry` and `/sandbox`
+/// wait for the turn in flight; every other runs at once, offered to every
+/// frontend.
 #[test]
 fn scope_and_waits_mark_the_commands_the_spec_names() {
     let tui_only: Vec<&str> = Builtin::ALL
@@ -131,7 +132,7 @@ fn scope_and_waits_mark_the_commands_the_spec_names() {
         .filter(|builtin| builtin.waits())
         .map(|builtin| builtin.name())
         .collect();
-    assert_eq!(waits, ["mcp", "retry"]);
+    assert_eq!(waits, ["mcp", "retry", "sandbox"]);
 }
 
 /// A command's spec carries its row: name, description, usage, aliases and

@@ -1340,6 +1340,7 @@ command naming one). An entry may name the key that does the same
 | `/profile [name]` | Settings › Profile |
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities (web search one toggle) |
+| `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Settings › Capabilities on io, `locked ▸`, whose settings are the OS sandbox's switches ([sandbox.md](sandbox.md)); a form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form says `The sandbox is unavailable on Windows: commands run without it.` A capability with settings is a link even when locked: its own switch is what is locked |
 | `/mcp`, `/browser` | Settings › Integrations, that row's sheet |
 | `/websearch` | Settings › Integrations, the Web search section on the provider in use: `enter` chooses one, `ctrl+e` opens its settings |
 | `/logger`, `/telemetry` | Settings › Logs |

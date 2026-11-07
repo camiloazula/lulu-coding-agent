@@ -1056,7 +1056,7 @@ impl Workspace {
     /// thread) and every running agent is handed the new config, each its own
     /// folder's (`Saver::config_in`), so a new session in any of them starts
     /// with it. A session that chose its own value keeps it.
-    fn save_default(
+    pub(in crate::views) fn save_default(
         &mut self,
         change: impl Fn(&mut agent::Config) + 'static,
         cx: &mut Context<Self>,

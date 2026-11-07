@@ -204,6 +204,27 @@ sandbox off for the next one.
 A host that isolates commands itself (`LocalIo::without_sandbox()`) is off
 whatever the settings say.
 
+## The command
+
+`/sandbox`, the same in the TUI, ACP and the app (`agent::commands::sandbox`;
+the frontends only map it):
+
+| Form | Does |
+|---|---|
+| `/sandbox` | the TUI and the app open Settings › Capabilities on io; ACP says the state in `/status`'s words and the usage |
+| `/sandbox on`, `off` | the master switch |
+| `/sandbox network on\|off` | `sandbox_network` |
+| `/sandbox secrets on\|off` (or `credentials`) | `sandbox_secrets` |
+| `/sandbox processes on\|off` (or `signals`) | `sandbox_processes` |
+
+A form waits for a turn in flight (a turn runs under the settings it started
+with), then saves its switch as the default and the agent is rebuilt from it;
+another lulu running takes it when it starts again. The
+notice is `Sandbox network off. Applies from each session's next turn.` A
+form it does not know answers its usage. On Windows every form answers
+`The sandbox is unavailable on Windows: commands run without it.` and writes
+nothing. `sandbox_writable` is a path list, set in Settings or the config.
+
 ## When it cannot be applied
 
 **Fail-safe, never fail-open** (GUIDELINES). With the sandbox on, a command it

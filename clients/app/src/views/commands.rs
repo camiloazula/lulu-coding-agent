@@ -314,9 +314,41 @@ impl Workspace {
         match builtin {
             Builtin::Aside => self.aside_command(arg, cx),
             Builtin::Skills => self.open_skills(arg, cx),
+            Builtin::Sandbox => self.sandbox_command(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
             _ => self.run(Act::Command(builtin), window, cx),
+        }
+    }
+
+    /// `/sandbox` (`agent::commands::sandbox`): Settings › Capabilities,
+    /// where io's settings are the sandbox's switches, or a switch set at
+    /// once and saved as the default every session's next command runs under.
+    fn sandbox_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use agent::commands::sandbox::{self, Ask};
+        match sandbox::parse(arg) {
+            // On io's settings, opened under its row: the sandbox's switches.
+            Ask::Open => settings::open(
+                settings::Show {
+                    section: Section::opened_by(Builtin::Sandbox),
+                    place: settings::Place::Row(settings::Spot {
+                        id: gpui::ElementId::from(agent::capability_rows::setting_id(
+                            agent::capabilities_core::sandbox::CAPABILITY,
+                            agent::capabilities_core::sandbox::SANDBOX,
+                        )),
+                        field: None,
+                        needs: settings::Needs::Expanded(
+                            agent::capabilities_core::sandbox::CAPABILITY.to_string(),
+                        ),
+                    }),
+                },
+                cx,
+            ),
+            Ask::Set { key, on, said } => {
+                self.save_default(move |cfg| sandbox::apply(cfg, key, on), cx);
+                self.notice(said, cx);
+            }
+            Ask::Say(words) | Ask::Error(words) => self.notice(words, cx),
         }
     }
 
@@ -496,6 +528,7 @@ impl Workspace {
         match builtin {
             Builtin::Keys => help::open(HelpSection::Keys, cx),
             Builtin::Exit => self.quit(cx),
+            Builtin::Sandbox => self.sandbox_command("", cx),
             Builtin::Settings
             | Builtin::Provider
             | Builtin::Capabilities

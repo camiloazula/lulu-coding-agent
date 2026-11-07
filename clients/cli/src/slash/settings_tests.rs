@@ -287,3 +287,48 @@ async fn no_slash_result_renders_as_a_tool_row() {
         [TurnBlock::System { text }, TurnBlock::Error { .. }] if text == "Reloaded."
     ));
 }
+
+/// `/sandbox` opens Settings › Capabilities on io, whose settings are the
+/// sandbox's switches; a form sets one, saves it as the default and says it
+/// applies to every session (`agent::commands::sandbox`).
+#[cfg(unix)]
+#[tokio::test]
+async fn sandbox_opens_io_and_a_form_saves_its_switch() {
+    use agent::capabilities_core::sandbox::{Settings, CAPABILITY};
+    let mut tui = app();
+    // The registry `lulu` builds, io in it.
+    tui.settings.capabilities.registry = Arc::new(crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+        capability_browser::register(),
+    ));
+    assert_eq!(run(&mut tui, "/sandbox").await, SlashAction::Continue);
+    assert_eq!(tui.panel.settings_tab(), Some(SettingsTab::Capabilities));
+    let io = agent::capability_rows::cap_id(CAPABILITY);
+    assert_eq!(focused(&tui), Some(io));
+
+    let mut tui = app();
+    let (op_tx, mut op_rx) = mpsc::channel(4);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    handle_slash(&mut tui, &op_tx, &pending_tx, "/sandbox network off").await;
+    assert!(!Settings::from_config(&tui.settings.global_config).network);
+    assert!(!Settings::from_config(&tui.settings.config).network);
+    assert!(Settings::from_config(&tui.settings.config).enabled);
+    assert!(
+        op_rx.try_recv().is_ok(),
+        "the agent is handed the new config"
+    );
+
+    let mut tui = app();
+    run(&mut tui, "/sandbox sideways").await;
+    assert!(Settings::from_config(&tui.settings.global_config).enabled);
+    assert!(
+        tui.conversation
+            .transcript
+            .pending_blocks
+            .iter()
+            .any(|block| format!("{block:?}").contains("Usage: /sandbox")),
+        "{:?}",
+        tui.conversation.transcript.pending_blocks
+    );
+}

@@ -376,9 +376,13 @@ impl CommandHelpSection {
                 | Builtin::Settings
                 | Builtin::Telemetry,
             ) => Self::Configure,
-            Some(Builtin::Browser | Builtin::Capabilities | Builtin::Mcp | Builtin::Skills) => {
-                Self::Capabilities
-            }
+            Some(
+                Builtin::Browser
+                | Builtin::Capabilities
+                | Builtin::Mcp
+                | Builtin::Sandbox
+                | Builtin::Skills,
+            ) => Self::Capabilities,
             Some(Builtin::Websearch) => Self::Web,
             Some(Builtin::Archive | Builtin::Exit | Builtin::Resume | Builtin::Title) => {
                 Self::Sessions

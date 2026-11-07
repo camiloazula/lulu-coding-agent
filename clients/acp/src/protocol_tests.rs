@@ -4044,6 +4044,34 @@ async fn mode_saves_the_default_under_its_old_name_too() {
     );
 }
 
+/// `/sandbox` says the sandbox's state (an editor has no Settings sheet),
+/// and `/sandbox network off` saves the switch as the default every
+/// session's next command runs under, in the SDK's words.
+#[cfg(unix)]
+#[tokio::test]
+async fn sandbox_says_its_state_and_saves_a_switch() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/sandbox").await?;
+        prompt(&cx, &sid, "/sandbox network off").await?;
+        prompt(&cx, &sid, "/sandbox sideways").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("Sandbox: on ("), "{text}");
+    assert!(
+        text.contains("Sandbox network off. Applies from each session's next turn."),
+        "{text}"
+    );
+    assert!(text.contains("Usage: /sandbox"), "{text}");
+    let seen = harness.seen.lock().unwrap();
+    assert_eq!(seen.refreshes, 1, "the agent takes the saved config");
+    let saved = std::fs::read_to_string(&config_file).expect("the default is saved");
+    assert!(saved.contains("sandbox_network: false"), "{saved}");
+}
+
 /// `/effort <level>` saves the level for the model's provider, and
 /// `/profile <name>` the profile, as the TUI's do; each also says so.
 #[tokio::test]

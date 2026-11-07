@@ -542,14 +542,13 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
             Node::Capability { .. } => continue,
         };
         rows.push(Setting::new(Section::Capabilities, name, description).row(("capability", at)));
-        // The page offers a capability's settings unless it is locked.
+        // The page offers a capability's settings, a locked one's too (io's
+        // are the sandbox's switches).
         if let Node::Capability { level: 0, cap } = node {
-            if !cap.locked {
-                rows.extend(
-                    setting_rows(Section::Capabilities, cap)
-                        .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
-                );
-            }
+            rows.extend(
+                setting_rows(Section::Capabilities, cap)
+                    .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
+            );
         }
     }
     rows

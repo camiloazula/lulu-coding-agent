@@ -166,6 +166,7 @@ impl Capability for LocalIo {
     fn configure(&self, cfg: &config::Config) {
         self.inner.set_secret_env(cfg.secret_env_vars());
         self.inner.set_sandbox(sandbox::Settings::from_config(cfg));
+        capabilities_core::sandbox::record_kernel(sandbox::support(), sandbox::signals_scoped());
     }
 
     fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {

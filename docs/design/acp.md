@@ -374,10 +374,11 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
 | `/browser`, `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
+| `/sandbox`, `/sandbox on`, `off`, `network on\|off`, `secrets on\|off`, `processes on\|off` | Answered by ACP itself in `agent::commands::sandbox`'s words: the bare command says the sandbox's state (`Sandbox: on (Seatbelt) · network on · credentials hidden · signals any process.` and the usage), a form waits for a turn in flight, then saves the switch to the config as the default (global: each session's next turn; another lulu running takes it when it starts again) and the agent is rebuilt from it. No config option: the sandbox is not a session setting ([sandbox.md](sandbox.md)) |
 
 `/expand` is terminal-only and never advertised.
 
-ACP changes no capability setting: `/browser`, `/capabilities` and
+ACP changes no capability setting but the sandbox's (`/sandbox`, above): `/browser`, `/capabilities` and
 `/websearch` only list them, and the editor has no sheet to type one into, so
 there is no input to refuse. A command that sets one would go through
 `agent::capability_rows::set_setting`, which keeps the stored value on input a
