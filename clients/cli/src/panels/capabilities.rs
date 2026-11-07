@@ -155,8 +155,9 @@ pub(crate) fn slot_settings_rows(cfg: &Config, registry: &Registry, slot: &str) 
 
 /// The list, under each capability's group (§9.12, the settings mockup): a
 /// slot is a toggle, `on` while one of its members holds it; a capability
-/// with settings a link showing `on` or `off`; any other a toggle, or
-/// `locked`.
+/// with settings a link showing `on`, `off` or `locked` (a locked one's
+/// settings are still the user's: io's sandbox switches); any other a
+/// toggle, or `locked`.
 fn list_rows(nodes: &[Node]) -> Vec<Row> {
     nodes
         .iter()
@@ -177,8 +178,13 @@ fn list_rows(nodes: &[Node]) -> Vec<Row> {
                 .in_group(group.as_str()),
             ),
             Node::Capability { level: 0, cap, .. } => Some(
-                if !cap.locked && !cap.settings.is_empty() {
-                    Row::link(&cap_id(&cap.id), &cap.name, on_off(cap.enabled))
+                if !cap.settings.is_empty() {
+                    let state = if cap.locked {
+                        "locked"
+                    } else {
+                        on_off(cap.enabled)
+                    };
+                    Row::link(&cap_id(&cap.id), &cap.name, state)
                 } else if cap.locked {
                     Row::locked(&cap_id(&cap.id), &cap.name)
                 } else {

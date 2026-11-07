@@ -486,3 +486,51 @@ fn the_web_search_note_says_where_to_turn_it_on() {
     assert!(web_search_note(true, Frontend::Tui).contains("one provider at a time"));
     assert!(web_search_note(false, Frontend::Tui).contains("the Capabilities tab"));
 }
+
+/// io is locked (always loaded), and its sandbox settings are still the
+/// user's to set from the page: a locked row means no on/off switch, not no
+/// settings. Off is what the io capability then reads.
+#[cfg(unix)]
+#[test]
+fn the_sandbox_settings_of_the_locked_io_capability_are_set_from_the_page() {
+    use capability_io::sandbox;
+    let registry = Registry::new();
+    registry.register(|_| Arc::new(capability_io::LocalIo::new()));
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    let rows = build_rows(&cfg, &registry);
+    let io = find_capability(&rows, sandbox::CAPABILITY).expect("io is listed");
+    assert!(io.locked);
+    let keys: Vec<&str> = setting_fields(io).iter().map(|field| field.key).collect();
+    assert_eq!(
+        keys,
+        [
+            sandbox::SANDBOX,
+            sandbox::NETWORK,
+            sandbox::SECRETS,
+            sandbox::PROCESSES,
+            sandbox::WRITABLE
+        ]
+    );
+    assert!(sandbox::Settings::from_config(&cfg).enabled);
+
+    let id = setting_id(sandbox::CAPABILITY, sandbox::SANDBOX);
+    assert!(set_setting(&rows, &id, None, &mut cfg, &mut global, &writer).changed());
+    assert!(!sandbox::Settings::from_config(&cfg).enabled);
+    assert!(!sandbox::Settings::from_config(&global).enabled);
+
+    let id = setting_id(sandbox::CAPABILITY, sandbox::WRITABLE);
+    let change = set_setting(
+        &rows,
+        &id,
+        Some("/opt/scratch, ~/notes"),
+        &mut cfg,
+        &mut global,
+        &writer,
+    );
+    assert!(change.changed());
+    let writable = sandbox::Settings::from_config(&cfg).writable;
+    assert_eq!(writable[0], std::path::PathBuf::from("/opt/scratch"));
+    assert!(writable[1].ends_with("notes") && writable[1].is_absolute());
+}

@@ -156,8 +156,16 @@ impl Capability for LocalIo {
 
     /// The variable a provider's `api_key_env` names is a credential too: no
     /// `bash` child inherits it (a rebuild on a config change re-runs this).
+    fn settings(&self) -> &'static [capabilities_core::CapabilitySetting] {
+        sandbox::SETTINGS
+    }
+
+    /// The variable a provider's `api_key_env` names is a credential too, and
+    /// the sandbox's settings apply to every session's next command: a safety
+    /// boundary is the user's, not one session's (`docs/design/sandbox.md`).
     fn configure(&self, cfg: &config::Config) {
         self.inner.set_secret_env(cfg.secret_env_vars());
+        self.inner.set_sandbox(sandbox::Settings::from_config(cfg));
     }
 
     fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {
@@ -177,7 +185,22 @@ impl Capability for LocalIo {
     }
 
     fn status_rows(&self, ctx: &CapabilityContext) -> Vec<capabilities_core::StatusRow> {
-        vec![working_set::status_row(&self.inner.workspace, ctx)]
+        let settings = self.inner.sandbox();
+        let mut rows = vec![
+            working_set::status_row(&self.inner.workspace, ctx),
+            capabilities_core::StatusRow::new(
+                "sandbox",
+                settings.status_words(&sandbox::support(), sandbox::signals_scoped()),
+            ),
+        ];
+        let skipped = settings.skipped_writable();
+        if settings.enabled && !skipped.is_empty() {
+            rows.push(capabilities_core::StatusRow::new(
+                "sandbox skips",
+                skipped.join("; "),
+            ));
+        }
+        rows
     }
 
     fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {

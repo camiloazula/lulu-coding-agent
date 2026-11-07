@@ -146,9 +146,63 @@ installed with `!rustup toolchain install`.
 
 ## Settings
 
-The sandbox is on, with every feature, for every command. Its switches (the
-sandbox itself, the network, credentials, processes and more writable folders)
-are settings of the io capability: camiloazula/lulu-coding-agent#706.
+Each switch nono's sandbox has is a setting of the io capability, saved in the
+Lulu home's `config.yaml` under `capabilities.io-local.configurations`, listed
+under io in Settings › Capabilities (the TUI's `/capabilities`, the app's
+Settings sheet) and set by `/sandbox` ([The command](#the-command)):
+
+| Key | Label | Default | What nono does |
+|---|---|---|---|
+| `sandbox` | Sandbox | on | off runs commands without a sandbox |
+| `sandbox_network` | Network | on | on is `NetworkMode::AllowAll`; off is `Blocked`: no connection, no DNS, no listening socket (`Operation not permitted`) |
+| `sandbox_secrets` | Hide credentials | on | the credential files are unreadable ([Credentials](#credentials)) |
+| `sandbox_processes` | Signal other processes | on | on is `SignalMode::AllowAll` and `ProcessInfoMode::AllowAll`: `kill` of a dev server started earlier; off is `Isolated`: a command signals only its own processes. Listing other processes (`pgrep`) is not limited on macOS; on Linux signal scoping needs Landlock 6 (kernel 6.12), and on an older kernel `/status` says off signals any process all the same |
+| `sandbox_writable` | Also writable | empty | more folders a command may write, absolute, one per line, comma-separated or a YAML list (`~/` is the home folder). A relative path, a missing folder, the disk's root, the home folder or a folder that holds it or the Lulu home is left out (a sandbox that may write it protects nothing), and `/status` says so (`sandbox skips`) |
+
+A value that is no switch (`maybe`, `2`) reads as the restrictive side: the
+sandbox and credential hiding on, the network and signals to other processes
+off. `true`, `false`, `yes`, `no`, `on`, `off`, `1` and `0` read in any case,
+as Settings shows them.
+
+The network is on by default because `cargo fetch`, `git push` and
+`npm install` are what a coding shell does; off is for a repository you do not
+trust. IPC is always `IpcMode::Full`: Python's `multiprocessing` and Node's
+workers need POSIX semaphores.
+
+```yaml
+capabilities:
+  io-local:
+    configurations:
+      sandbox_network: false
+      sandbox_writable: ~/scratch, /Volumes/build
+```
+
+**The settings are global, not per session.** A change applies to every
+session's next command through `configure` on the rebuild; the sandbox is not
+a `LiveSetting`, and the kept-setting rule ([sessions.md](sessions.md)) does
+not apply to it. A safety boundary one thread could lower for itself alone,
+unseen by the others, would not be one.
+
+**A project's config cannot set any of them.** Every key is in
+`GLOBAL_ONLY` (`sdk/config/src/loader/project_overrides.rs`), as
+`permission.mode` is: a cloned repository must not switch the sandbox off,
+open the network, show it the user's credentials or widen what it may write.
+
+**Bypass does not lift it.** The permission mode decides who is asked; the
+sandbox decides what a command can reach.
+
+`/status` has a `sandbox` row: `on (Seatbelt) · network on · credentials
+hidden · signals any process` (with `also writable: N folders` when there are
+any), `off` (said first, whatever the kernel allows), or why it cannot be on
+here (`unavailable on Windows`, a kernel without Landlock).
+
+On Linux, where Landlock cannot keep a path read-only inside a writable
+folder, a Lulu home inside a writable folder (`--home ./x` in the workspace)
+is refused: a command could otherwise write lulu's own config and turn the
+sandbox off for the next one.
+
+A host that isolates commands itself (`LocalIo::without_sandbox()`) is off
+whatever the settings say.
 
 ## When it cannot be applied
 
@@ -187,6 +241,10 @@ than it is:
   `.git` file there; the back-link check keeps what that grants to what the
   command could write already. On a kernel whose Landlock is older than ABI 3,
   `truncate` outside the grants is not refused.
+- **setuid programs do not run on macOS** (`ps`, `top`, `sudo`, `login`,
+  `crontab`): macOS does not let a sandboxed process `exec` one (`operation
+  not permitted: ps`), whatever the profile allows; Codex's Seatbelt sandbox
+  has the same limit. `pgrep` and `kill` are not setuid and work.
 
 ## Platforms
 

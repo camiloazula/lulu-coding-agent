@@ -44,51 +44,18 @@ pub(crate) const FAILURE_EXIT: i32 = 125;
 /// nonce and its reason ([`failure_mark`]).
 pub(crate) const FAILURE_SENTINEL: &str = "\u{1e}lulu-sandbox ";
 
-/// The sandbox's settings, the io capability's (`capabilities.io-local.configurations`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Settings {
-    /// The master switch (`sandbox`).
-    pub enabled: bool,
-    /// Whether a command may use the network (`sandbox_network`).
-    pub network: bool,
-    /// Whether credentials are kept from a command (`sandbox_secrets`).
-    pub secrets: bool,
-    /// Whether a command may see and signal processes outside its sandbox
-    /// (`sandbox_processes`).
-    pub processes: bool,
-    /// More folders a command may write (`sandbox_writable`).
-    pub writable: Vec<PathBuf>,
-}
+pub(crate) use capabilities_core::sandbox::SETTINGS;
+pub use capabilities_core::sandbox::{
+    parse_writable, Settings, Support, CAPABILITY, NETWORK, PLATFORM_HAS_SANDBOX, PROCESSES,
+    SANDBOX, SECRETS, WRITABLE,
+};
 
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            network: true,
-            secrets: true,
-            processes: true,
-            writable: Vec::new(),
-        }
-    }
-}
-
-/// Whether this platform has the sandbox.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Support {
-    /// It can be applied; `mechanism` is the kernel's (`Seatbelt`, `Landlock`).
-    Available { mechanism: &'static str },
-    /// It cannot, and why (`unavailable on Windows`, or what the kernel lacks).
-    Unavailable { reason: String },
-}
-
-impl Support {
-    /// The words a frontend shows for a platform without the sandbox.
-    pub const WINDOWS: &'static str = "unavailable on Windows";
-
-    #[must_use]
-    pub fn is_available(&self) -> bool {
-        matches!(self, Self::Available { .. })
-    }
+/// Whether the kernel keeps a command's signals in its sandbox when
+/// `sandbox_processes` is off: Seatbelt does; Landlock from ABI 6 (kernel
+/// 6.12) does, and an older one cannot.
+#[must_use]
+pub fn signals_scoped() -> bool {
+    platform::signals_scoped()
 }
 
 /// What this platform's kernel offers, asked once per process.
@@ -146,6 +113,9 @@ pub(crate) struct Plan {
     pub(crate) hidden: Vec<PathBuf>,
     pub(crate) network: bool,
     pub(crate) processes: bool,
+    /// The Lulu home, for the parent's own checks; not the launcher's.
+    #[serde(skip)]
+    pub(crate) lulu_home: Option<PathBuf>,
 }
 
 /// What a plan is built from: the session's sources and the settings.
@@ -319,18 +289,22 @@ impl Plan {
                 push_dir(&mut write_dirs, home.join(cache));
             }
         }
-        for extra in &settings.writable {
-            if extra.is_absolute() {
-                push_dir(&mut write_dirs, canonical(extra));
-            }
+        // Not an entry that holds the home folder or lulu's: those are the
+        // settings' `sandbox skips`, shown in `/status`.
+        for extra in settings.usable_writable() {
+            push_dir(&mut write_dirs, extra);
         }
         let write_files = SYSTEM_WRITE_FILES
             .iter()
             .map(PathBuf::from)
             .filter(|path| path.exists())
             .collect();
-        if let Some(lulu_home) = &input.lulu_home {
-            read_only.push(canonical(lulu_home));
+        let lulu_home = input
+            .lulu_home
+            .as_ref()
+            .map(|lulu_home| canonical(lulu_home));
+        if let Some(lulu_home) = &lulu_home {
+            read_only.push(lulu_home.clone());
         }
         let hidden = if settings.secrets {
             hidden_paths(input)
@@ -350,6 +324,7 @@ impl Plan {
             hidden,
             network: settings.network,
             processes: settings.processes,
+            lulu_home,
         }
     }
 
@@ -376,9 +351,25 @@ impl Plan {
                 ));
             }
         }
+        // Landlock cannot deny inside a grant, so on Linux a read-only path
+        // under a writable folder is writable all the same: lulu's own config
+        // there would let a command turn the sandbox off for the next one.
+        let denies_inside = cfg!(target_os = "macos");
+        if !denies_inside {
+            if let Some(lulu_home) = &self.lulu_home {
+                if self.write_dirs.iter().any(|dir| lulu_home.starts_with(dir)) {
+                    return Some(format!(
+                        "lulu's own folder {} is inside one its commands may write, which \
+                         Landlock cannot keep read-only; move it out of the workspace \
+                         (`--home`)",
+                        lulu_home.display()
+                    ));
+                }
+            }
+        }
         let launcher = canonical(launcher);
         if self.write_dirs.iter().any(|dir| launcher.starts_with(dir))
-            && !self.read_only.iter().any(|dir| launcher.starts_with(dir))
+            && !(denies_inside && self.read_only.iter().any(|dir| launcher.starts_with(dir)))
         {
             return Some(format!(
                 "this program runs from {}, which its commands may write, so a command could \
@@ -448,10 +439,6 @@ pub(crate) fn blocked() -> Option<String> {
     }
 }
 
-/// Whether this platform runs commands in a sandbox at all. Windows does not
-/// (nono has no backend there), so the sandbox's settings change nothing.
-pub(crate) const PLATFORM_HAS_SANDBOX: bool = cfg!(unix);
-
 /// Point `cmd` at the launcher with `plan`. The caller checked [`blocked`].
 pub(crate) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
     platform::launch(cmd, plan)
@@ -483,6 +470,10 @@ mod platform {
 
     pub(super) fn launcher() -> Option<PathBuf> {
         None
+    }
+
+    pub(super) fn signals_scoped() -> bool {
+        false
     }
 
     pub(super) fn launch(_cmd: &mut tokio::process::Command, _plan: &Plan) -> Result<(), String> {

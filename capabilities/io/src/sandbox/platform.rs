@@ -36,6 +36,17 @@ pub(super) fn support() -> Support {
         .clone()
 }
 
+pub(super) fn signals_scoped() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        Sandbox::detect_abi().is_ok_and(|detected| detected.has_scoping())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
 pub(super) fn launcher() -> Option<PathBuf> {
     LAUNCHER.get().cloned()
 }

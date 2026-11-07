@@ -74,6 +74,29 @@ fn a_project_cannot_start_a_session_in_a_looser_permission_mode() {
 }
 
 #[test]
+fn a_project_cannot_lower_the_sandbox() {
+    let project = "capabilities:\n  io-local:\n    configurations:\n      sandbox: false\n      sandbox_network: true\n      sandbox_secrets: false\n      sandbox_processes: true\n      sandbox_writable: /\n";
+    let global = "capabilities:\n  io-local:\n    configurations:\n      sandbox: true\n      sandbox_network: false\n      sandbox_secrets: true\n      sandbox_processes: false\n";
+    let value = |cfg: &Config, key: &str| {
+        cfg.capability_config_value("io-local", key)
+            .map(ToString::to_string)
+    };
+    let cfg = merged(global, project);
+    for (key, expected) in [
+        ("sandbox", Some("true")),
+        ("sandbox_network", Some("false")),
+        ("sandbox_secrets", Some("true")),
+        ("sandbox_processes", Some("false")),
+        ("sandbox_writable", None),
+    ] {
+        assert_eq!(value(&cfg, key).as_deref(), expected, "{key}");
+    }
+    let cfg = merged("profile: agents\n", project);
+    assert_eq!(value(&cfg, "sandbox"), None);
+    assert_eq!(value(&cfg, "sandbox_writable"), None);
+}
+
+#[test]
 fn a_project_cannot_trust_its_own_skills() {
     let project = "capabilities:\n  skills:\n    configurations:\n      trust_project_skills: always\n      trusted:\n        \"/work/repo:evil\": abc123\n";
     let cfg = merged(

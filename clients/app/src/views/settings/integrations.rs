@@ -426,7 +426,9 @@ impl SettingsSheet {
             }
             let mut entry = vec![element];
             if let Row::Capability { level: 0, cap } = node {
-                if !cap.locked && !cap.settings.is_empty() {
+                // A locked capability's settings are still the user's (io's
+                // sandbox switches): only its own switch is locked.
+                if !cap.settings.is_empty() {
                     let open = self.integrations.expanded.as_deref() == Some(cap.id.as_str());
                     let id = cap.id.clone();
                     entry.push(
