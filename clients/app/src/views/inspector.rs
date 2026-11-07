@@ -13,15 +13,15 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{h_flex, v_flex, Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, Context, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window,
+    div, px, relative, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use super::popover::{overlay, shell, Place};
 use super::{Link, Workspace};
 use crate::inspector::{Inspector, Part};
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 
 /// The popover's width (§9.19).
 const WIDTH: f32 = 460.;
@@ -308,13 +308,13 @@ pub(super) fn render(
         .items_baseline()
         .border_b_1()
         .border_color(t.line)
-        .child(div().font_weight(FontWeight::SEMIBOLD).child("Context"))
+        .child(div().strong().child("Context"))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(ready.map_or_else(
                     || "the next request".to_string(),
@@ -330,8 +330,8 @@ pub(super) fn render(
                         .id("inspector-status")
                         .test_support()
                         .flex_none()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::BOLD)
+                        .slot(Slot::Meta)
+                        .strong()
                         .text_color(if warn { t.warn } else { t.muted })
                         .child(status),
                 )
@@ -427,7 +427,7 @@ fn ready_body(
         .test_support()
         .gap(px(6.))
         .mt(px(12.))
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .children(ready.segments.iter().enumerate().map(|(at, segment)| {
             h_flex()
                 .id(SharedString::from(format!("inspector-row-{at}")))
@@ -444,8 +444,7 @@ fn ready_body(
                 .child(
                     div()
                         .flex_none()
-                        .font_family(mono(cx))
-                        .text_size(px(12.))
+                        .code(Slot::Meta, mono(cx))
                         .text_color(t.hint)
                         .child(segment.figure()),
                 )
@@ -458,7 +457,7 @@ fn ready_body(
                 .id("inspector-paragraph")
                 .test_support()
                 .mt(px(12.))
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(ready.paragraph.clone()),
         )
@@ -468,7 +467,7 @@ fn ready_body(
                     .id("inspector-running")
                     .test_support()
                     .mt(px(8.))
-                    .text_size(px(12.))
+                    .slot(Slot::Meta)
                     .text_color(t.muted)
                     .child("A turn is running: these are the figures of the conversation as saved, before it"),
             )
@@ -478,7 +477,7 @@ fn ready_body(
                 .id("inspector-said")
                 .test_support()
                 .mt(px(8.))
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(if said.failing { t.err } else { t.muted })
                 .child(said.words.clone())
         }))
@@ -495,12 +494,12 @@ fn limits(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElem
         .gap(px(4.))
         .border_t_1()
         .border_color(t.line)
-        .text_size(px(12.))
+        .slot(Slot::Meta)
         .child(
             div()
                 .pb(px(2.))
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.hint)
                 .child("Engine and limits"),
         )
@@ -527,7 +526,7 @@ fn limits(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElem
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .font_family(mono(cx))
+                                .code(Slot::Ui, mono(cx))
                                 .text_color(t.text)
                                 .child(row.value.clone()),
                         )
@@ -572,7 +571,7 @@ fn foot(
             div()
                 .id("inspector-limits-link")
                 .test_support()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(if open.show_limits { t.text } else { t.hint })
                 .cursor_pointer()
                 .hover(|style| style.text_color(t.text))

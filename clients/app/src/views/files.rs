@@ -22,7 +22,7 @@ use gpui_kit::component::input::{IndentInline, OutdentInline};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, ClickEvent, Context, FocusHandle, FontWeight, HighlightStyle, Hsla,
+    div, px, AnyElement, ClickEvent, Context, FocusHandle, HighlightStyle, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _,
     Window,
@@ -33,7 +33,7 @@ use super::popover::{overlay, shell, Place};
 use super::Workspace;
 use crate::icons::{self, Chrome};
 use crate::keymap::{Context as KeyContext, BINDINGS};
-use crate::theme::{mono, tokens, Tokens, FILTER_SIZE};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _, STRONG};
 
 /// The dialog's width.
 const WIDTH: f32 = 640.;
@@ -426,8 +426,7 @@ fn filter_row(filter: &str, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
         .items_center()
         .border_b_1()
         .border_color(t.line)
-        .font_family(mono(cx))
-        .text_size(px(FILTER_SIZE))
+        .code(Slot::Filter, mono(cx))
         .child(Chrome::Search.painted(t.hint))
         .child(
             h_flex()
@@ -451,7 +450,7 @@ fn filter_row(filter: &str, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
                     line.child(
                         div()
                             .ml(px(8.))
-                            .text_size(px(13.))
+                            .slot(Slot::Ui)
                             .text_color(t.hint)
                             .child("a name, or a folder ending in /"),
                     )
@@ -476,8 +475,7 @@ fn row(
         .py(px(7.))
         .gap(px(10.))
         .items_center()
-        .font_family(mono(cx))
-        .text_size(px(13.))
+        .code(Slot::Body, mono(cx))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
         .when(focused, |el| el.bg(t.raised))
@@ -508,7 +506,7 @@ fn row(
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(value.to_string()),
         )
@@ -543,7 +541,7 @@ fn marked(pick: &Pick, t: &Tokens) -> StyledText {
         let range = starts[at]..starts[at + 1];
         let style = HighlightStyle {
             color: *colour,
-            font_weight: bold.then_some(FontWeight::BOLD),
+            font_weight: bold.then_some(STRONG),
             ..HighlightStyle::default()
         };
         match runs.last_mut() {
@@ -570,7 +568,7 @@ fn foot(folder: &str, selected: usize, t: &Tokens) -> impl IntoElement {
         .items_center()
         .border_t_1()
         .border_color(t.line)
-        .text_size(px(12.))
+        .slot(Slot::Meta)
         .text_color(t.hint)
         .child(
             // The folder gives way from its left; the count is always read.
@@ -606,8 +604,8 @@ fn foot(folder: &str, selected: usize, t: &Tokens) -> impl IntoElement {
                         .gap(px(4.))
                         .child(
                             div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(11.))
+                                .strong()
+                                .slot(Slot::Meta)
                                 .text_color(t.text)
                                 .child(binding.label()),
                         )

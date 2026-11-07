@@ -24,16 +24,15 @@ use std::sync::Arc;
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, point, px, AnyElement, BoxShadow, Context, FontWeight, InteractiveElement as _,
-    IntoElement, MouseDownEvent, ParentElement as _, SharedString, Styled as _,
-    TestSupportExt as _, Window,
+    div, point, px, AnyElement, BoxShadow, Context, InteractiveElement as _, IntoElement,
+    MouseDownEvent, ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::trees::{self, Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
 use crate::icons::Glyph;
-use crate::theme::{tokens, Tokens};
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 use crate::views::popover::{overlay, Place as OverlayPlace};
 use crate::views::transcript::pill;
 use crate::views::Workspace;
@@ -606,8 +605,8 @@ fn card(
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Ui)
+                .strong()
                 .text_color(paint)
                 .child(Glyph::Waiting.icon(t))
                 .child(
@@ -619,7 +618,7 @@ fn card(
         )
         .child(
             div()
-                .text_size(px(12.5))
+                .slot(Slot::Ui)
                 .text_color(t.muted)
                 .child(SharedString::from(ask.body.clone())),
         )

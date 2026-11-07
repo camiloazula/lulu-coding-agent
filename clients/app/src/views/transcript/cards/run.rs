@@ -7,21 +7,19 @@ use agent::present;
 use agent::shell::{tail, Run, Runs, GOES_WITH};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
 use super::button::pill;
 use crate::icons::Glyph;
-use crate::theme::Tokens;
+use crate::theme::{Slot, Tokens, Type as _};
 use crate::views::{StepKey, Workspace};
 
 pub(super) fn card(
     runs: &Runs,
     t: &Tokens,
     mono: &SharedString,
-    sans: &SharedString,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let t = *t;
@@ -31,8 +29,7 @@ pub(super) fn card(
         v_flex()
             .id("shell-output")
             .test_support()
-            .font_family(mono.clone())
-            .text_size(px(12.5))
+            .code(Slot::Ui, mono.clone())
             .text_color(t.hint)
             .children(
                 shown
@@ -52,17 +49,15 @@ pub(super) fn card(
         .border_1()
         .border_color(t.line)
         .rounded(px(10.))
-        .font_family(sans.clone())
-        .text_size(px(13.))
-        .line_height(px(20.))
+        .slot(Slot::Ui)
         .text_color(t.text)
         .child(
             h_flex()
                 .items_baseline()
                 .justify_between()
                 .gap(px(12.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("Shell"))
-                .child(div().text_size(px(12.)).text_color(t.hint).child(GOES_WITH)),
+                .child(div().strong().child("Shell"))
+                .child(div().slot(Slot::Meta).text_color(t.hint).child(GOES_WITH)),
         )
         .children(
             runs.asking()
@@ -113,8 +108,7 @@ fn row(
         .aria_label(run.command().to_string())
         .aria_value(run.size())
         .gap(px(10.))
-        .font_family(mono.clone())
-        .text_size(px(12.5))
+        .code(Slot::Ui, mono.clone())
         .child(glyph.icon(&t))
         .child(
             div()

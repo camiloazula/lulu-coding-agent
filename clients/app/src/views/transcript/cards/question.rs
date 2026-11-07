@@ -13,14 +13,14 @@ use capability_permission::Mode;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement as _, KeyDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    div, px, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement as _,
+    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window,
 };
 
 use super::super::diff::{self, EditInfo};
 use crate::icons::Glyph;
-use crate::theme::{highlight_theme, Tokens};
+use crate::theme::{highlight_theme, Slot, Tokens, Type as _};
 use crate::views::Workspace;
 
 /// The letter a choice is answered with.
@@ -86,7 +86,6 @@ pub(super) fn card(
     mode: Mode,
     t: &Tokens,
     mono: &SharedString,
-    sans: &SharedString,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let t = *t;
@@ -108,9 +107,7 @@ pub(super) fn card(
         .border_1()
         .border_color(t.warn)
         .rounded(px(10.))
-        .font_family(sans.clone())
-        .text_size(px(13.))
-        .line_height(px(20.))
+        .slot(Slot::Body)
         .text_color(t.text)
         .child(head(&title, reason.as_deref(), &t, cx))
         .when_some(reason.filter(|_| why), |card, reason| {
@@ -118,7 +115,7 @@ pub(super) fn card(
                 div()
                     .id("why-words")
                     .test_support()
-                    .text_size(px(12.))
+                    .slot(Slot::Meta)
                     .text_color(t.muted)
                     .child(why_words(&reason)),
             )
@@ -131,9 +128,7 @@ pub(super) fn card(
                     .id("question-reading")
                     .test_support()
                     .aria_label(prompt.reading_rows().join("\n"))
-                    .font_family(mono.clone())
-                    .text_size(px(12.))
-                    .line_height(px(18.))
+                    .code(Slot::Meta, mono.clone())
                     .text_color(t.hint)
                     .children(
                         prompt
@@ -164,7 +159,7 @@ fn head(
             h_flex()
                 .gap(px(8.))
                 .text_color(t.warn)
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
                 .child(Glyph::Waiting.icon(&t))
                 .child(title.to_string()),
         )
@@ -172,7 +167,7 @@ fn head(
             row.child(
                 h_flex()
                     .gap(px(4.))
-                    .text_size(px(12.))
+                    .slot(Slot::Meta)
                     .text_color(t.hint)
                     .child(format!("{reason} ·"))
                     .child(
@@ -223,8 +218,7 @@ fn body(
         Preview::Command { lines, dir } => v_flex()
             .id("question-command")
             .test_support()
-            .font_family(mono.clone())
-            .text_size(px(12.5))
+            .code(Slot::Body, mono.clone())
             .children(
                 lines
                     .iter()
@@ -238,12 +232,7 @@ fn body(
                                     .text_color(t.muted)
                                     .child(if at == 0 { "$" } else { " " }),
                             )
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(t.text)
-                                    .child(line.clone()),
-                            )
+                            .child(div().strong().text_color(t.text).child(line.clone()))
                     }),
             )
             .when(lines.len() > COMMAND_ROWS, |col| {
@@ -274,8 +263,7 @@ fn body(
         Preview::Summary(words) => div()
             .id("question-summary")
             .test_support()
-            .font_family(mono.clone())
-            .text_size(px(12.5))
+            .slot(Slot::Body)
             .text_color(t.muted)
             .child(words.clone())
             .into_any_element(),
@@ -313,20 +301,13 @@ fn choices(prompt: &Prompt, t: &Tokens, cx: &mut Context<Workspace>) -> impl gpu
                         .py(px(6.))
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .when(current, |row| {
-                            row.bg(t.raised).font_weight(FontWeight::SEMIBOLD)
-                        })
+                        .when(current, |row| row.bg(t.raised).strong())
                         .hover(move |row| row.bg(t.raised))
                         .on_click(cx.listener(move |ws, _, window, cx| {
                             ws.answer_question(choice, window, cx);
                         }))
                         .child(label)
-                        .child(
-                            div()
-                                .text_color(t.hint)
-                                .font_weight(FontWeight::NORMAL)
-                                .child(letter(choice)),
-                        )
+                        .child(div().text_color(t.hint).regular().child(letter(choice)))
                 }),
         )
 }

@@ -15,13 +15,12 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, MouseDownEvent,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window,
+    div, px, AnyElement, Context, InteractiveElement as _, MouseDownEvent, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::Shell;
-use crate::theme::tokens;
+use crate::theme::{tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
@@ -222,7 +221,7 @@ pub(in crate::views) fn chooser(
                     .flex_1()
                     .min_w(px(TITLE_FLOOR))
                     .truncate()
-                    .text_size(px(13.))
+                    .slot(Slot::Ui)
                     .text_color(if on { t.text } else { t.muted })
                     .child(SharedString::from(row.title.clone())),
             )
@@ -237,8 +236,8 @@ pub(in crate::views) fn chooser(
                 .px(px(12.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.hint)
                 .child("RECENT SESSIONS"),
         )

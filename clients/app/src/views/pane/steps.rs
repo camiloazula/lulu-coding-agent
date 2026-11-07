@@ -19,7 +19,7 @@ use agent::turn::{Block, ToolStatus};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, App, Context, FontWeight, HighlightStyle, InteractiveElement as _,
+    div, point, px, AnyElement, App, Context, HighlightStyle, InteractiveElement as _,
     IntoElement as _, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _,
     Styled as _, StyledText, TestSupportExt as _,
 };
@@ -27,7 +27,7 @@ use gpui_kit::{
 use super::{Drawn, Pane, StepKey, ROW};
 use crate::conversation::target_words;
 use crate::icons::{self, Glyph};
-use crate::theme::{highlight_theme, mono, Tokens};
+use crate::theme::{highlight_theme, mono, Slot, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
 use crate::views::Workspace;
 
@@ -121,9 +121,7 @@ pub(super) fn tab(
                 .aria_label(row.text.clone())
                 .min_h(px(ROW))
                 .text_color(colour)
-                .when(row.tone == Tone::Strong, |row| {
-                    row.font_weight(FontWeight::BOLD)
-                })
+                .when(row.tone == Tone::Strong, Type::strong)
                 .child(StyledText::new(row.text.clone()).with_highlights(marks))
         });
         v_flex()
@@ -140,9 +138,7 @@ pub(super) fn tab(
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&pane.scroll)
-            .font_family(mono)
-            .text_size(px(12.5))
-            .line_height(px(ROW))
+            .code(Slot::Ui, mono)
             .bg(t.bg)
             .border_1()
             .border_color(t.line)
@@ -181,7 +177,7 @@ pub(super) fn tab(
     v_flex()
         .flex_1()
         .min_h_0()
-        .child(head(block, at, count, running, tick, t, cx))
+        .child(head(block, at, count, running, tick, t))
         .child(body)
         .children(lower)
         .into_any_element()
@@ -249,7 +245,6 @@ fn head(
     running: &[(String, u64)],
     tick: u32,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let (icon, verb, target, meta): (AnyElement, String, String, String) = match block {
         Block::ToolCall {
@@ -310,16 +305,9 @@ fn head(
         .py(px(12.))
         .border_b_1()
         .border_color(t.line)
-        .font_family(mono(cx))
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .child(div().w(px(14.)).flex_none().child(icon))
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.text)
-                .child(verb),
-        )
+        .child(div().flex_none().strong().text_color(t.text).child(verb))
         .child(
             div()
                 .flex_1()
@@ -334,7 +322,7 @@ fn head(
                 .id("pane-counter")
                 .test_support()
                 .flex_none()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(detail::counter(at, count)),
         )
@@ -380,7 +368,7 @@ fn diff_marks(
         let range = byte(drawn_chars(start))..byte(drawn_chars(end));
         let style = HighlightStyle {
             background_color: Some(t.accent_soft),
-            font_weight: (current == Some(nth)).then_some(FontWeight::BOLD),
+            font_weight: (current == Some(nth)).then_some(STRONG),
             ..HighlightStyle::default()
         };
         marks.entry(*row).or_default().push((range, style));
@@ -413,7 +401,7 @@ fn marks_in(
                 .map_or(text.len(), |(b, _)| b);
             let style = HighlightStyle {
                 background_color: Some(t.accent_soft),
-                font_weight: (current == Some(nth)).then_some(FontWeight::BOLD),
+                font_weight: (current == Some(nth)).then_some(STRONG),
                 ..HighlightStyle::default()
             };
             (start..end, style)
@@ -468,7 +456,7 @@ mod tests {
         let marks = marks_in("é timeout", 0, &[(0, 2)], Some(0), 7, &t);
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].0, 3..10, "after the two-byte é and the space");
-        assert_eq!(marks[0].1.font_weight, Some(FontWeight::BOLD));
+        assert_eq!(marks[0].1.font_weight, Some(STRONG));
         let others = marks_in("é timeout", 0, &[(0, 2)], Some(1), 7, &t);
         assert_eq!(others[0].1.font_weight, None, "only the current is bold");
         assert!(marks_in("x", 1, &[(0, 0)], None, 1, &t).is_empty());

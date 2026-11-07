@@ -9,15 +9,15 @@
 
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::{
-    div, px, AnyElement, Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    div, px, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window,
 };
 
 use super::Workspace;
 use crate::icons::{Chrome, Glyph};
 use crate::starters::Starter;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 
 /// How wide the centred stack gets.
 pub(super) const WIDTH: f32 = 760.;
@@ -161,7 +161,7 @@ pub(super) fn room(
                         .children(notices.into_iter().map(|text| {
                             h_flex()
                                 .gap(px(8.))
-                                .text_size(px(13.))
+                                .slot(Slot::Ui)
                                 .text_color(t.muted)
                                 .child(Glyph::Notice.icon(&t))
                                 .child(text)
@@ -188,12 +188,7 @@ pub(super) fn room(
                                         .gap(px(4.))
                                         .min_w_0()
                                         .child("Resume")
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .truncate()
-                                                .child(pick.title),
-                                        )
+                                        .child(div().strong().truncate().child(pick.title))
                                         .children(pick_up_meta.map(|meta| {
                                             div()
                                                 .flex_none()
@@ -250,8 +245,8 @@ fn group(
         .gap(px(8.))
         .child(
             div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.muted)
                 .child(name),
         )
@@ -289,7 +284,7 @@ fn chip(
         .border_1()
         .border_color(if lit { t.hint } else { t.line })
         .bg(if lit { t.raised } else { t.surface })
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(t.text)
         .cursor_pointer()
         .hover(move |chip| chip.bg(raised))
@@ -306,8 +301,7 @@ fn words(one: &Starter, t: &Tokens, cx: &Context<Workspace>) -> impl IntoElement
         .child(one.before.clone())
         .children(code.map(|code| {
             div()
-                .font_family(mono(cx))
-                .text_size(px(12.5))
+                .code(Slot::Ui, mono(cx))
                 .text_color(t.text)
                 .child(code)
         }))

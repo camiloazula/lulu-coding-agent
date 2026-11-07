@@ -29,7 +29,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::{
     div, img, px, App, AppContext as _, ClipboardEntry, Context, Entity, ExternalPaths,
-    FocusHandle, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, ObjectFit,
+    FocusHandle, HighlightStyle, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Subscription, TestSupportExt as _, Window,
 };
@@ -42,7 +42,7 @@ use crate::icons::{self, Chrome};
 use crate::pictures::Picture;
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{sans, tokens, Slot, Tokens, Type as _, STRONG};
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 type Reserved =
@@ -55,8 +55,8 @@ const SAY_FOR: Duration = Duration::from_secs(4);
 /// How often a model list still loading is read again.
 const POLL: Duration = Duration::from_millis(150);
 
-/// The composer's text: Geist Mono 12.5 px at 1.5, so a row is this high.
-const ROW: f32 = 18.75;
+/// The composer's text: Inter in the `Body` slot, so a row is its line.
+const ROW: f32 = Slot::Body.line();
 /// One character of it, for estimating where a long line wraps.
 const CHAR: f32 = 7.5;
 /// The text's room beside the box's padding and the send button; the sidebar's
@@ -1163,7 +1163,7 @@ fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
         ..HighlightStyle::default()
     };
     let bold = |color| HighlightStyle {
-        font_weight: Some(FontWeight::BOLD),
+        font_weight: Some(STRONG),
         ..coloured(color)
     };
     match look {
@@ -1276,9 +1276,7 @@ pub(super) fn render(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .font_family(mono(cx))
-                            .text_size(px(12.5))
-                            .line_height(gpui_kit::relative(1.5))
+                            .slot(Slot::Body)
                             .mx(px(-EDITOR_PAD.0))
                             .my(px(-EDITOR_PAD.1))
                             // The keys the composer owns, ahead of the editor's.
@@ -1323,6 +1321,9 @@ pub(super) fn render(
                             }))
                             .child(
                                 Editor::new(&ws.composer.editor)
+                                    // The editor sets the code face for source; what you type is
+                                    // prose, in the body slot (§9.1).
+                                    .sans(Slot::Body, sans(cx))
                                     .appearance(false)
                                     .bordered(false)
                                     .disabled(waiting)
@@ -1380,7 +1381,7 @@ fn attachments(
             .border_color(t.line)
             .rounded(px(4.))
             .bg(t.bg)
-            .text_size(px(12.))
+            .slot(Slot::Meta)
             .text_color(t.muted)
     };
     let remove = |chip: String, cx: &mut Context<Workspace>| {
@@ -1423,7 +1424,7 @@ fn attachments(
                 .child(
                     v_flex()
                         .child(div().text_color(t.chip_image).child(chip.clone()))
-                        .child(div().text_size(px(11.)).text_color(t.hint).child(format!(
+                        .child(div().slot(Slot::Meta).text_color(t.hint).child(format!(
                             "{} · {}",
                             attached.name,
                             composer::size_words(attached.bytes)
@@ -1457,7 +1458,7 @@ fn attachments(
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .slot(Slot::Meta)
                                 .text_color(t.hint)
                                 .child(format!("{} · {}", paste.size, paste.first_line)),
                         ),

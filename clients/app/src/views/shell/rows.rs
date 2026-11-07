@@ -39,7 +39,7 @@ use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
 use crate::sessions;
-use crate::theme::{tokens, Tokens};
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// The menu's width.
 const WIDTH: f32 = 180.;
@@ -1372,7 +1372,7 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
             inset: false,
         }])
         .occlude()
-        .text_size(px(13.));
+        .slot(Slot::Ui);
     for (at, item) in list.iter().copied().enumerate() {
         if item.ends() && at > 0 && !list[at - 1].ends() {
             sheet = sheet.child(

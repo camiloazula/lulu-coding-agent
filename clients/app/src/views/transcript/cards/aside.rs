@@ -8,14 +8,13 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
 use super::button::pill;
 use crate::icons::Glyph;
-use crate::theme::{self, text_view_style, Tokens};
+use crate::theme::{text_view_style, Slot, Tokens, Type as _};
 use crate::views::Workspace;
 
 /// `Aside` and, on the right, what it is not.
@@ -24,8 +23,6 @@ const NOT_SAVED: &str = "not saved";
 pub(super) fn card(
     card: &Card,
     t: &Tokens,
-    mono: &SharedString,
-    sans: &SharedString,
     still: bool,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -42,28 +39,21 @@ pub(super) fn card(
         .border_1()
         .border_color(t.line)
         .rounded(px(10.))
-        .font_family(sans.clone())
-        .text_size(px(13.))
-        .line_height(px(20.))
+        .slot(Slot::Ui)
         .text_color(t.text)
         .child(
             h_flex()
                 .items_baseline()
                 .justify_between()
                 .gap(px(12.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(present::ASIDE),
-                )
-                .child(div().text_size(px(12.)).text_color(t.hint).child(NOT_SAVED)),
+                .child(div().strong().child(present::ASIDE))
+                .child(div().slot(Slot::Meta).text_color(t.hint).child(NOT_SAVED)),
         )
         .child(
             div()
                 .id("aside-question")
                 .test_support()
-                .font_family(mono.clone())
-                .text_size(px(12.5))
+                .slot(Slot::Body)
                 .text_color(t.muted)
                 .child(card.question.replace('\n', " ")),
         )
@@ -106,8 +96,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> An
         Status::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
-            .text_size(px(theme::ANSWER_SIZE))
-            .line_height(relative(theme::ANSWER_LINE))
+            .slot(Slot::Body)
             .child(
                 TextView::markdown(
                     SharedString::from(format!("aside-{}", card.id)),

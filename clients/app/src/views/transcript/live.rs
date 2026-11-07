@@ -6,16 +6,16 @@
 use agent::present;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, TestSupportExt as _,
+    div, px, AnyElement, Context, HighlightStyle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
+    TestSupportExt as _,
 };
 
 use super::button::icon_button;
 use super::turn::at_paths;
 use crate::glint as light;
 use crate::icons::{self, Chrome, Glyph};
-use crate::theme::{self, Tokens};
+use crate::theme::{Slot, Tokens, Type as _};
 use crate::views::Workspace;
 
 /// What the turn is doing, for its line.
@@ -56,7 +56,7 @@ pub(super) fn area(
     }
     let still = ws.is_clock_still();
     let view = cx.weak_entity();
-    let cards = super::cards::live(ws, t, mono, &theme::sans(cx), cx);
+    let cards = super::cards::live(ws, t, mono, cx);
     Some(
         v_flex()
             .id("live")
@@ -64,9 +64,7 @@ pub(super) fn area(
             .gap(px(10.))
             .px(px(super::COLUMN_MARGIN))
             .pb(px(8.))
-            .font_family(mono.clone())
-            .text_size(px(12.5))
-            .line_height(px(20.))
+            .slot(Slot::Ui)
             .children(cards)
             .children(line.map(|line| live_line(&line, t, still, tick, view.clone())))
             .children(
@@ -127,12 +125,7 @@ fn live_line(
         .items_center()
         .gap(px(10.))
         .child(ring)
-        .child(
-            div()
-                .font_weight(FontWeight::BOLD)
-                .text_color(t.accent)
-                .child(word),
-        )
+        .child(div().strong().text_color(t.accent).child(word))
         .child(
             div()
                 .text_color(t.hint)
@@ -150,7 +143,7 @@ fn live_line(
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.text)
                 .cursor_pointer()
                 .hover(move |button| button.bg(t.raised))

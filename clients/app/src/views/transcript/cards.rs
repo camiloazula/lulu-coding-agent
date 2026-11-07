@@ -96,7 +96,6 @@ pub(super) fn live(
     ws: &Workspace,
     t: &Tokens,
     mono: &SharedString,
-    sans: &SharedString,
     cx: &mut Context<Workspace>,
 ) -> Vec<AnyElement> {
     let cards = &ws.transcript.cards;
@@ -111,15 +110,14 @@ pub(super) fn live(
             ws.facts.mode(),
             t,
             mono,
-            sans,
             cx,
         ));
     }
     if cards.runs.is_asking() {
-        out.push(run::card(&cards.runs, t, mono, sans, cx));
+        out.push(run::card(&cards.runs, t, mono, cx));
     }
     if let Some(card) = cards.asides.card() {
-        out.push(aside::card(card, t, mono, sans, ws.is_clock_still(), cx));
+        out.push(aside::card(card, t, ws.is_clock_still(), cx));
     }
     out
 }

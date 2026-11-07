@@ -17,7 +17,7 @@ use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, Disableable as _, IndexPath};
 use gpui_kit::{
-    div, px, AppContext as _, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
+    div, px, AppContext as _, Context, Entity, EventEmitter, HighlightStyle,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, StyledText,
     Subscription, TestSupportExt as _, Window,
 };
@@ -27,7 +27,7 @@ use super::popover::{overlay, shell, Place};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::palette::{matching, Entry, Row, Scope};
-use crate::theme::{tokens, Tokens, FILTER_SIZE};
+use crate::theme::{tokens, Slot, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
@@ -273,7 +273,7 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
             range,
             HighlightStyle {
                 color: Some(t.accent),
-                font_weight: Some(FontWeight::BOLD),
+                font_weight: Some(STRONG),
                 ..HighlightStyle::default()
             },
         )
@@ -286,13 +286,13 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap(px(10.))
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .child(
             h_flex()
                 .flex_none()
                 .min_w(px(180.))
                 .gap(px(8.))
-                .font_weight(FontWeight::MEDIUM)
+                .strong()
                 .text_color(t.text)
                 .child(marked(&row.label, &row.hits, t))
                 .children(row.key.clone().map(|key| keycap(key, t, false))),
@@ -308,7 +308,7 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(row.value.clone()),
         )
@@ -331,7 +331,7 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .text_size(px(FILTER_SIZE)),
+                .slot(Slot::Filter),
         )
 }
 
@@ -346,7 +346,7 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
         .gap(px(18.))
         .border_t_1()
         .border_color(t.line)
-        .text_size(px(12.))
+        .slot(Slot::Meta)
         .text_color(t.hint)
         .children(
             BINDINGS
@@ -357,8 +357,8 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
                         .gap(px(4.))
                         .child(
                             div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(11.))
+                                .strong()
+                                .slot(Slot::Meta)
                                 .text_color(t.text)
                                 .child(binding.label()),
                         )
@@ -392,8 +392,8 @@ impl Render for Palette {
                 items.push(CommandItem::new().disabled(true).child(move |_, _| {
                     div()
                         .pt(px(4.))
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .slot(Slot::Meta)
+                        .strong()
                         .text_color(t.hint)
                         .child(heading)
                 }));

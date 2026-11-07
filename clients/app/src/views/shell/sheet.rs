@@ -26,7 +26,7 @@ use super::Shell;
 use crate::help::Section as HelpSection;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do};
-use crate::theme::{tokens, Tokens};
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 use crate::views::help::HelpSheet;
 use crate::views::popover::{drop_shadow, overlay, Place};
 use crate::views::settings::{Backend, SettingsSheet, Show};
@@ -70,7 +70,7 @@ pub(in crate::views) fn search_field(
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .text_size(px(13.)),
+                .slot(Slot::Ui),
         )
         .into_any_element()
 }
@@ -401,7 +401,7 @@ pub(super) fn render(
         .h(px(fit.height))
         .bg(t.surface)
         .text_color(t.text)
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .when(fit.rounded, |panel| {
             panel
                 .border_1()

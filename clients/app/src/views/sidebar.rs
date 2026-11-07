@@ -40,7 +40,7 @@ use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
 use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
+    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, HighlightStyle,
     InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledText, TestSupportExt as _, Window,
@@ -56,7 +56,7 @@ use crate::glint;
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{Act, Do};
 use crate::sessions::Age;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 
 /// The sidebar's width until its right edge is dragged, and what a double
 /// click on the edge puts it back to.
@@ -90,7 +90,7 @@ impl Render for Ghost {
             .border_1()
             .border_color(t.line)
             .bg(t.raised)
-            .text_size(px(13.))
+            .slot(Slot::Ui)
             .text_color(t.text)
             .child(self.label.clone())
     }
@@ -176,7 +176,7 @@ fn search_field(
                 .border_color(t.line)
                 .rounded(px(4.))
                 .bg(t.bg)
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 // `⇥` and `↓` go on to the rows below: the field's own actions
                 // for them (indent, move down) are taken before it does.
                 .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
@@ -409,8 +409,8 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
         .pb(px(4.))
         .child(
             div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.hint)
                 .child("NEEDS YOU"),
         )
@@ -518,8 +518,8 @@ fn pinned_heading(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.hint)
                 .child("PINNED"),
         )
@@ -532,7 +532,7 @@ fn pinned_heading(
                 .h(px(24.))
                 .flex()
                 .items_center()
-                .text_size(px(11.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .when(collapsed, |count_box| {
                     count_box
@@ -567,8 +567,8 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
         .justify_center()
         .rounded(px(8.))
         .bg(t.accent_soft)
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.accent)
         .aria_label(SharedString::from(format!("{count} need you")))
         .child(words)
@@ -594,7 +594,7 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         // Folded while it lists the newest few, unfolded once it lists all
@@ -741,8 +741,8 @@ fn header(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.muted)
                 .child(name.to_uppercase()),
         )
@@ -753,8 +753,7 @@ fn header(
                 .flex_none()
                 .max_w(px(90.))
                 .truncate()
-                .font_family(mono(cx))
-                .text_size(px(11.))
+                .code(Slot::Meta, mono(cx))
                 .text_color(t.hint)
                 .child(branch)
         }))
@@ -817,7 +816,7 @@ fn archived_view(
                 .test_support()
                 .px(px(12.))
                 .py(px(8.))
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child("Nothing is archived")
                 .into_any_element(),
@@ -844,8 +843,8 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
         .pl(px(12.))
         .pt(px(12.))
         .pb(px(4.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.hint)
         .child(age.heading())
 }
@@ -919,7 +918,7 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         .child(Glyph::fold(day.all).element(t))
@@ -948,7 +947,7 @@ fn back_row(
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(muted)
         .when(
             handle
@@ -1093,7 +1092,7 @@ fn archived_row(
                 .flex_1()
                 .min_w(px(TITLE_FLOOR))
                 .truncate()
-                .text_size(px(13.))
+                .slot(Slot::Ui)
                 .text_color(t.muted)
                 .child(SharedString::from(row.title.clone())),
         )
@@ -1201,7 +1200,7 @@ pub(super) fn workspace_label(
         .min_w_0()
         .max_w(px(WORKSPACE_LABEL))
         .truncate()
-        .text_size(px(11.))
+        .slot(Slot::Meta)
         .text_color(t.hint)
         .aria_label(SharedString::from(name.to_string()))
         .child(SharedString::from(name.to_string()))
@@ -1411,7 +1410,7 @@ fn session(
             .flex_1()
             .min_w(px(TITLE_FLOOR))
             .truncate()
-            .text_size(px(13.))
+            .slot(Slot::Ui)
             .text_color(if entry.current { t.text } else { t.muted });
         // The light on a running session's title, where the shell last put it.
         match slot.and_then(|slot| shell.glow(slot)) {
@@ -1588,7 +1587,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -1674,7 +1673,7 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
             .test_support()
             .px(px(12.))
             .py(px(8.))
-            .text_size(px(12.))
+            .slot(Slot::Meta)
             .text_color(t.hint)
             .child("No session says that")
             .into_any_element()];
@@ -1713,7 +1712,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.))
+                        .slot(Slot::Ui)
                         .text_color(t.text)
                         .child(hit.title),
                 )
@@ -1727,7 +1726,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .id(("result-meta", at))
                         .test_support()
                         .flex_none()
-                        .text_size(px(11.))
+                        .slot(Slot::Meta)
                         .text_color(t.hint)
                         .aria_label(meta.clone())
                         .child(meta)
@@ -1756,7 +1755,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
             div()
                 .id(("quote", at))
                 .test_support()
-                .text_size(px(11.))
+                .slot(Slot::Meta)
                 .text_color(t.muted)
                 .line_clamp(2)
                 .aria_label(SharedString::from(quote.clone()))
@@ -1903,8 +1902,8 @@ fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl In
         .justify_center()
         .rounded(px(6.))
         .bg(t.raised)
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.muted)
         .aria_label(SharedString::from(name))
         .aria_value(SharedString::from(group.branch.clone().unwrap_or_default()))

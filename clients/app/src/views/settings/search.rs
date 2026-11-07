@@ -16,14 +16,14 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, App, AppContext as _, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    div, point, px, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, TestSupportExt as _, Window,
 };
 
 use super::{index, SettingsSheet};
 use crate::palette::{find_settings, SettingHit};
-use crate::theme::Tokens;
+use crate::theme::{Slot, Tokens, Type as _};
 use crate::views::palette::marked;
 
 /// The search field and what it holds.
@@ -207,8 +207,8 @@ impl SettingsSheet {
                         .px(px(20.))
                         .pt(px(12.))
                         .pb(px(4.))
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .slot(Slot::Meta)
+                        .strong()
                         .text_color(t.hint)
                         .child(marked(
                             &hit.section.name().to_uppercase(),
@@ -247,7 +247,7 @@ impl SettingsSheet {
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .slot(Slot::Meta)
                             .text_color(t.muted)
                             .child(hit.description.clone()),
                     )

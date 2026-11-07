@@ -8,7 +8,7 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    anchored, deferred, div, point, px, AnyElement, App, BoxShadow, Context, FontWeight,
+    anchored, deferred, div, point, px, AnyElement, App, BoxShadow, Context,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window,
@@ -18,7 +18,7 @@ use super::composer::Open;
 use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
@@ -108,7 +108,7 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
         .shadow(drop_shadow(t))
         .overflow_hidden()
         .occlude()
-        .text_size(px(13.))
+        .slot(Slot::Ui)
 }
 
 /// The shadow every overlay's panel casts, the sheet of Settings and Help
@@ -140,7 +140,7 @@ pub(super) fn render(
             ws.popover_key(event, window, cx);
         }))
         .child(title_row(sheet, &t, cx))
-        .when(sheet.filterable(), |el| el.child(filter_row(sheet, &t, cx)))
+        .when(sheet.filterable(), |el| el.child(filter_row(sheet, &t)))
         .child(list(open, &t, cx))
         .child(foot(sheet, &t));
     Some(overlay(
@@ -162,16 +162,12 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
         .gap(px(10.))
         .border_b_1()
         .border_color(t.line)
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(sheet.title.clone()),
-        )
+        .child(div().strong().child(sheet.title.clone()))
         .child(
             h_flex()
                 .flex_1()
                 .gap(px(4.))
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(sheet.scope.words()),
         )
@@ -179,7 +175,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
             el.child(
                 div()
                     .id("popover-corner")
-                    .text_size(px(12.))
+                    .slot(Slot::Meta)
                     .text_color(t.hint)
                     .cursor_pointer()
                     .hover(|style| style.text_color(t.text))
@@ -191,7 +187,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
         })
 }
 
-fn filter_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn filter_row(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
     let filter = sheet.filter().to_string();
     h_flex()
         .id("popover-filter")
@@ -201,8 +197,7 @@ fn filter_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl In
         .pt(px(10.))
         .pb(px(4.))
         .gap(px(10.))
-        .font_family(mono(cx))
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .child(div().text_color(t.hint).child("filter"))
         .child(if filter.is_empty() {
             h_flex()
@@ -236,8 +231,8 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
                     div()
                         .pt(px(10.))
                         .pb(px(4.))
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .slot(Slot::Meta)
+                        .strong()
                         .text_color(t.hint)
                         .child(heading.to_string())
                         .into_any_element(),
@@ -326,7 +321,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
                 .w(px(180.))
                 .flex_none()
                 .truncate()
-                .font_weight(FontWeight::MEDIUM)
+                .strong()
                 .text_color(if locked { t.muted } else { t.text })
                 .child(row.label.clone()),
         )
@@ -343,7 +338,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(value_colour)
                 .when(locked, gpui_kit::Styled::italic)
                 .child(value),
@@ -361,7 +356,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .gap(px(6.))
         .border_t_1()
         .border_color(t.line)
-        .text_size(px(12.))
+        .slot(Slot::Meta)
         .text_color(t.hint)
         .child(
             div()
@@ -379,12 +374,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
                     .map(|binding| {
                         h_flex()
                             .gap(px(4.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(t.text)
-                                    .child(binding.label()),
-                            )
+                            .child(div().strong().text_color(t.text).child(binding.label()))
                             .child(binding.word().to_lowercase())
                     }),
             ),

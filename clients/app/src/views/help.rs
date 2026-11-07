@@ -15,7 +15,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
+    div, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter,
     InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
@@ -27,7 +27,7 @@ use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::icons::Page;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
 /// The height of a row of the notices list.
@@ -145,8 +145,8 @@ fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     div()
         .pt(px(10.))
         .pb(px(4.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.hint)
         .child(text.to_uppercase())
 }
@@ -178,13 +178,7 @@ fn row(
                 .justify_center()
                 .children(key.map(|key| keycap(key.to_string(), t, true))),
         )
-        .child(
-            div()
-                .flex_none()
-                .w(px(190.))
-                .font_weight(FontWeight::MEDIUM)
-                .child(name),
-        )
+        .child(div().flex_none().w(px(190.)).strong().child(name))
         .child(
             div()
                 .flex_1()
@@ -195,7 +189,7 @@ fn row(
         .child(
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(value.to_string()),
         )
@@ -264,7 +258,7 @@ fn tool_rows(
                     div()
                         .flex_none()
                         .w(px(150.))
-                        .font_weight(FontWeight::MEDIUM)
+                        .strong()
                         .child(tool.label.clone()),
                 )
                 .child(
@@ -277,8 +271,7 @@ fn tool_rows(
                 .child(
                     div()
                         .flex_none()
-                        .font_family(family.clone())
-                        .text_size(px(11.5))
+                        .code(Slot::Meta, family.clone())
                         .text_color(t.hint)
                         .child(tool.name.clone()),
                 )
@@ -310,21 +303,15 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .font_family(family.clone())
-                .text_size(px(30.))
-                .font_weight(FontWeight::BOLD)
+                .mark(family.clone())
+                .strong()
                 .text_color(t.accent)
                 .child("❯"),
         )
+        .child(div().slot(Slot::Title).strong().child(about.name))
         .child(
             div()
-                .text_size(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(about.name),
-        )
-        .child(
-            div()
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child(format!("Version {}", about.version)),
         )
@@ -347,8 +334,7 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
         .mt(px(10.))
         .border_t_1()
         .border_color(line)
-        .font_family(family)
-        .text_size(px(12.))
+        .code(Slot::Meta, family)
         .text_color(text)
         .child(
             uniform_list("notices-rows", count, move |range, _, _| {
@@ -374,8 +360,8 @@ fn found_heading(text: &str, t: &Tokens) -> AnyElement {
         .pb(px(5.))
         .border_b_1()
         .border_color(t.line)
-        .text_size(px(12.5))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Ui)
+        .strong()
         .child(text.to_string())
         .into_any_element()
 }
@@ -501,7 +487,7 @@ impl Render for HelpSheet {
                         .py(px(10.))
                         .border_t_1()
                         .border_color(t.line)
-                        .text_size(px(12.))
+                        .slot(Slot::Meta)
                         .text_color(t.hint)
                         .child(foot.clone()),
                 )
@@ -513,7 +499,7 @@ impl Render for HelpSheet {
             .test_support()
             .size_full()
             .text_color(t.text)
-            .text_size(px(13.))
+            .slot(Slot::Ui)
             .child(sections)
             .child(panel)
     }

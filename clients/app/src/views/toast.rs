@@ -7,15 +7,15 @@
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, point, px, BoxShadow, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, TestSupportExt as _,
+    div, point, px, BoxShadow, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, TestSupportExt as _,
 };
 
 use super::shell::Shell;
 use super::transcript::pill;
 use crate::icons::Glyph;
 use crate::notify::{Action, Kind, Notice};
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// The card's width.
 const WIDTH: f32 = 380.;
@@ -92,8 +92,8 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Ui)
+                .strong()
                 .text_color(paint)
                 .child(glyph.icon(t))
                 .child(
@@ -105,9 +105,8 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
         )
         .child(
             div()
-                .text_size(px(12.5))
+                .slot(Slot::Ui)
                 .text_color(t.muted)
-                .font_family(mono(cx))
                 .child(SharedString::from(notice.body)),
         )
         .child(h_flex().gap(px(8.)).children(buttons))

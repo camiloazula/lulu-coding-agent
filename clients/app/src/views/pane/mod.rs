@@ -43,7 +43,7 @@ use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
 use crate::review::ChangeRow;
-use crate::theme::{tokens, Tokens};
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -844,7 +844,7 @@ pub(super) fn render(
         .h_full()
         .bg(t.sunk)
         .when(beside, |pane| pane.border_l_1().border_color(t.line))
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .children(beside.then(|| {
             // The edge: held and dragged, it sets the pane's width; a double
             // click puts it back to its own, as the sidebar's edge does.
@@ -979,13 +979,9 @@ fn tabs(
             .cursor_pointer()
             .border_b_2()
             .border_color(if active { t.accent } else { t.sunk })
-            .text_size(px(12.5))
+            .slot(Slot::Ui)
             .text_color(if active { t.text } else { t.muted })
-            .font_weight(if active {
-                gpui_kit::FontWeight::SEMIBOLD
-            } else {
-                gpui_kit::FontWeight::NORMAL
-            })
+            .emphasis(active)
             .on_click(cx.listener(move |ws, _, window, cx| match which {
                 Tab::Steps => {
                     ws.pane.leave_picture();
@@ -994,12 +990,7 @@ fn tabs(
                 Tab::Changes => ws.open_pane(Tab::Changes, window, cx),
             }))
             .child(label)
-            .child(
-                div()
-                    .text_color(t.hint)
-                    .font_weight(gpui_kit::FontWeight::NORMAL)
-                    .child(count.to_string()),
-            )
+            .child(div().text_color(t.hint).regular().child(count.to_string()))
     };
     h_flex()
         .id("pane-tabs")
