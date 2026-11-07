@@ -378,7 +378,11 @@ mod tests {
                 .summary,
             TIMED_OUT_AT_ONE
         );
-        assert_eq!(bash_at(&inner, &ctx, "echo ok", 1).await.code, ToolCode::Ok);
+        // Any call that completes clears the slot, whatever its timeout. This
+        // one gets a long one: under the gate's load, starting a shell can take
+        // more than a second, and a timeout here would refill the slot (#645).
+        let completed = bash_at(&inner, &ctx, "echo ok", 30).await;
+        assert_eq!(completed.code, ToolCode::Ok, "{completed:?}");
         // The same command through a pipe at the same timeout runs again: the
         // completed call in between cleared the slot.
         let retry = bash_at(&inner, &ctx, "sleep 2 && echo finished | tail -n 20", 1).await;
