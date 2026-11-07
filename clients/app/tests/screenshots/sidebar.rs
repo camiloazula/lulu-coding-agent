@@ -2293,6 +2293,35 @@ pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "show-sidebar");
     assert!(!cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
 
+    // Hidden with the keyboard on it (its search, then a row), the sidebar
+    // leaves the keyboard on nothing drawn: Show sidebar, which asks for what
+    // `⌘B` asks for, is still heard, and so is `⌘B`.
+    for row in [false, true] {
+        press(&mut cx, handle, "cmd-shift-f");
+        if row {
+            press(&mut cx, handle, "tab");
+            assert!(cx
+                .update_window(handle.into(), |_, window, cx| {
+                    rig.shell.read(cx).row_is_focused("view-menu", window)
+                })
+                .unwrap());
+        }
+        press(&mut cx, handle, "cmd-b");
+        assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+        click(&mut cx, handle, "show-sidebar");
+        assert!(
+            !cx.update(|cx| rig.shell.read(cx).sidebar_hidden()),
+            "Show sidebar was heard (keyboard on a row: {row})"
+        );
+        press(&mut cx, handle, "cmd-shift-f");
+        press(&mut cx, handle, "cmd-b");
+        press(&mut cx, handle, "cmd-b");
+        assert!(
+            !cx.update(|cx| rig.shell.read(cx).sidebar_hidden()),
+            "⌘B was heard after the sidebar hid with the keyboard"
+        );
+    }
+
     // The pane opens on the toggle, and the toggle then hides it.
     assert!(!cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
     click(&mut cx, handle, "pane-toggle");

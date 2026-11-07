@@ -605,6 +605,22 @@ impl Shell {
         self.sidebar_hidden
     }
 
+    /// The keyboard is on something the sidebar draws: a row, its search, or
+    /// a row's title being edited.
+    fn keyboard_in_sidebar(&self, window: &Window, cx: &App) -> bool {
+        let field = |input: &Entity<InputState>| {
+            gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+        };
+        self.row_focus
+            .values()
+            .any(|row| row.handle.is_focused(window))
+            || field(&self.search.input)
+            || self
+                .renaming
+                .as_ref()
+                .is_some_and(|renaming| !renaming.in_strip() && field(&renaming.input))
+    }
+
     pub(super) fn toasts(&self) -> &[Toast] {
         &self.toasts
     }
@@ -1912,6 +1928,12 @@ impl Render for Shell {
         let t = *tokens(cx);
         self.set_width(window.bounds().size.width.as_f32());
         let width = self.sidebar_width();
+        // The sidebar went away with the keyboard on it: the keyboard is on
+        // nothing drawn, so a key, or a button that asks for what a key does
+        // (the strip's Show sidebar), would be heard by the window's root
+        // alone, never by the shell. The session in front takes it back.
+        let stranded = self.sidebar_hidden && self.keyboard_in_sidebar(window, cx);
+        self.refocus |= stranded;
         // A sheet has the keyboard: the session in front takes it back when
         // the sheet is gone.
         let refocus = self.sheet.is_none() && std::mem::take(&mut self.refocus);
@@ -1942,7 +1964,7 @@ impl Render for Shell {
         // Nothing has the keyboard (the last workspace closed with it): a key,
         // or a button that asks for what a key does, would be heard by the
         // window's root alone, never by the shell under it.
-        if window.focused(cx).is_none() {
+        if window.focused(cx).is_none() || (stranded && self.front().is_none()) {
             window.focus(&self.keys, cx);
         }
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
