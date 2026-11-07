@@ -623,7 +623,11 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
 /// The gap after a group's last row, and after Needs you: the space between
 /// the sections.
 fn gap(at: usize) -> impl IntoElement {
-    div().id(("session-end", at)).test_support().h(px(10.))
+    div()
+        .id(("session-end", at))
+        .test_support()
+        .flex_none()
+        .h(px(10.))
 }
 
 /// A workspace's header: a folder (open, or closed while the workspace is
@@ -666,6 +670,7 @@ fn header(
     h_flex()
         .id(("group", at))
         .test_support()
+        .flex_none()
         .relative()
         .cursor_pointer()
         .on_drag(Drag(at), move |_, _, _, cx| {
