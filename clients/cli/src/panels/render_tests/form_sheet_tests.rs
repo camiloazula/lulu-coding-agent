@@ -894,7 +894,7 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
             }
             let (screen, _) = draw_terminal(&mut app);
             let status = screen.last().cloned().unwrap_or_default();
-            assert!(status.starts_with("  ● manual"), "{name}: {screen:#?}");
+            assert!(status.starts_with("  ● Manual"), "{name}: {screen:#?}");
             // The focused row's lead, not a sub-screen's trail.
             let focused = screen
                 .iter()

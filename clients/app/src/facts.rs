@@ -108,12 +108,11 @@ impl Facts {
     }
 
     /// The profile the session reads conventions by.
-    pub fn profile(&self) -> &'static str {
+    pub fn profile(&self) -> agent::config::Profile {
         self.chosen
             .get(agent::PROFILE_SETTING)
             .and_then(|value| agent::config::Profile::parse(value))
             .unwrap_or_else(|| self.config.profile())
-            .as_str()
     }
 
     /// The used share of the window in whole percent, rounded down so the
@@ -381,8 +380,8 @@ mod tests {
         let facts = Facts::new(Config::default(), None);
         assert_eq!(facts.mode(), Mode::Auto, "a config that names no mode");
         assert_eq!(facts.model(), "not set");
-        assert_eq!(facts.reasoning(), "effort: not set");
-        assert_eq!(facts.profile(), Config::default().profile().as_str());
+        assert_eq!(facts.reasoning(), "Effort: not set");
+        assert_eq!(facts.profile(), Config::default().profile());
         assert_eq!(facts.percent(), None, "an unknown window has no figure");
         assert!(!facts.near_full(), "an unknown window never warns");
     }
@@ -393,7 +392,7 @@ mod tests {
         facts.setting_changed(capability_permission::MODE_SETTING, "bypass");
         facts.setting_changed(agent::PROFILE_SETTING, "claude");
         assert_eq!(facts.mode(), Mode::Bypass);
-        assert_eq!(facts.profile(), "claude");
+        assert_eq!(facts.profile(), agent::config::Profile::Claude);
         facts.reset_settings();
         assert_eq!(facts.mode(), Mode::Auto);
     }

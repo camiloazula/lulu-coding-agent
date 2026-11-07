@@ -36,7 +36,7 @@ impl PermissionsSheet {
         let rows = Mode::ALL
             .iter()
             .map(|mode| {
-                Row::choice(mode.as_str(), mode.as_str(), *mode == current).describe(mode.blurb())
+                Row::choice(mode.as_str(), mode.title(), *mode == current).describe(mode.blurb())
             })
             .collect();
         Self {

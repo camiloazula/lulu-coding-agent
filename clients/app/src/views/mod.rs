@@ -488,7 +488,7 @@ impl Workspace {
     #[must_use]
     pub fn skills_at(&self) -> settings::skills::SkillsAt {
         settings::skills::SkillsAt {
-            profile: agent::config::Profile::parse(self.facts.profile()).unwrap_or_default(),
+            profile: self.facts.profile(),
             folders: vec![self.workspace.clone()],
         }
     }

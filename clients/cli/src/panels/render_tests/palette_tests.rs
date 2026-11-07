@@ -66,7 +66,7 @@ fn the_slash_palette_lists_the_commands_the_word_matches() {
         let (x, y) = cell_of(&buffer, "/model");
         assert!(look(&buffer, x + 1, y).1 && look(&buffer, x + 2, y).1);
         assert!(!look(&buffer, x + 3, y).1);
-        assert!(last_row(&buffer).starts_with("  ● manual"), "{width}");
+        assert!(last_row(&buffer).starts_with("  ● Manual"), "{width}");
         for row in rows(&buffer) {
             assert!(crate::ui_text::display_width(&row) <= usize::from(width));
         }
@@ -294,6 +294,6 @@ fn the_file_picker_is_a_sheet_titled_files() {
         assert_eq!(look(&buffer, x + 18, y), (Some(t.text), true), "`tu` typed");
         assert_eq!(look(&buffer, x + 19, y), (Some(t.text), true), "`tu` typed");
         assert_eq!(look(&buffer, x + 20, y), (Some(t.text), false), "the rest");
-        assert!(last_row(&buffer).starts_with("  ● manual"));
+        assert!(last_row(&buffer).starts_with("  ● Manual"));
     }
 }

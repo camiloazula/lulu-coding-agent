@@ -23,7 +23,7 @@
 │                                                                                                                      │
 │ ↑↓ move  ·  ←→ section  ·  enter open  ·  ctrl+d delete  ·  esc close                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ● manual  ·  nemotron-3.5-lightning  ·  profile agents                                               ▰▰▰▰▰▰▰▰▰▰  47%
+  ● Manual  ·  nemotron-3.5-lightning  ·  Agents                                                       ▰▰▰▰▰▰▰▰▰▰  47%
 
 
 

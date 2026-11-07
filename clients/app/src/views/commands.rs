@@ -102,9 +102,9 @@ impl Workspace {
         let catalog = cx.try_global::<Catalog>().cloned().unwrap_or_default();
         let values = SettingValues {
             model: self.facts.model(),
-            mode: self.facts.mode().as_str().to_string(),
+            mode: self.facts.mode().title().to_string(),
             reasoning: self.facts.reasoning(),
-            profile: self.facts.profile().to_string(),
+            profile: self.facts.profile().title().to_string(),
         };
         // The Settings sheet's own index: the sheet lists its servers from the
         // user's config and the capabilities from the registry.

@@ -198,7 +198,7 @@ impl Glyph {
         let style = Style::default().fg(theme().get(glyph.token()));
         [
             Span::styled(glyph.as_str(), style),
-            Span::styled(format!(" {}", mode.as_str()), style),
+            Span::styled(format!(" {}", mode.title()), style),
         ]
     }
 

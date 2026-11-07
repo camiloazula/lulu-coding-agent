@@ -65,6 +65,17 @@ impl Mode {
         }
     }
 
+    /// The name a person reads for the mode, capitalized as every frontend
+    /// labels it (the TUI's status line, the app's tray, an ACP editor's mode
+    /// picker). [`Self::as_str`] stays the spelling configs and commands use.
+    pub fn title(self) -> &'static str {
+        match self {
+            Mode::Manual => "Manual",
+            Mode::Auto => "Auto",
+            Mode::Bypass => "Bypass",
+        }
+    }
+
     /// Strict parse: `Some` only for an exact (case-insensitive) mode spelling.
     /// Use this when an unknown value should be rejected (e.g. `/permissions x`).
     pub fn parse(s: &str) -> Option<Self> {
