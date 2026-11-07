@@ -43,7 +43,7 @@ use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
 use crate::review::ChangeRow;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -973,8 +973,8 @@ fn tabs(
             .aria_value(count.to_string())
             .aria_expanded(active)
             .gap(px(6.))
-            .px(px(10.))
-            .py(px(6.))
+            .px(px(space::M))
+            .py(px(space::S))
             .mb(px(-1.))
             .cursor_pointer()
             .border_b_2()
@@ -997,8 +997,8 @@ fn tabs(
         .flex_none()
         .items_end()
         .gap(px(2.))
-        .px(px(12.))
-        .pt(px(8.))
+        .px(px(space::L))
+        .pt(px(space::S))
         .border_b_1()
         .border_color(t.line)
         .child(tab("tab-steps", "Steps", steps, Tab::Steps))

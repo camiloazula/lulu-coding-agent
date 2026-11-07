@@ -425,6 +425,28 @@ pub trait Type: Styled + Sized {
 
 impl<T: Styled> Type for T {}
 
+/// The spacing scale (`app.md` §4): the vertical rhythm of the window on a
+/// 4 px grid. A row the pointer picks is one height everywhere, a control
+/// another, and the space between sections, between a heading and its rows,
+/// and inside a panel's edge is one of five steps. Inside a row, the gap
+/// between an icon and its word may still be 6 or 10.
+pub mod space {
+    /// Between an icon and its word, under a heading.
+    pub const XS: f32 = 4.;
+    /// Between a row's parts; a tab's padding; a menu's inner inset.
+    pub const S: f32 = 8.;
+    /// A row's side padding; a heading's room above its rows.
+    pub const M: f32 = 12.;
+    /// A panel's inset: the sidebar's, the pane's, a popover's, a sheet's.
+    pub const L: f32 = 16.;
+    /// Between sections; a page's padding.
+    pub const XL: f32 = 24.;
+    /// A row the pointer picks: a session, a file, a setting, a menu item.
+    pub const ROW: f32 = 32.;
+    /// A control: a button, a toolbar's button, a fold row, a search field.
+    pub const CONTROL: f32 = 28.;
+}
+
 /// The gap between an answer's blocks.
 const BLOCK_GAP: f32 = 10.;
 

@@ -27,14 +27,14 @@ use super::popover::{overlay, shell, Place};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::palette::{matching, Entry, Row, Scope};
-use crate::theme::{tokens, Slot, Tokens, Type as _, STRONG};
+use crate::theme::{space, tokens, Slot, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
 /// The panel's width (§9.13).
 pub const WIDTH: f32 = 640.;
 /// The filter row's and the keys row's heights.
-const FILTER_ROW: f32 = 27.;
+const FILTER_ROW: f32 = Slot::Filter.line() + 2. * space::S;
 const KEYS_ROW: f32 = 40.;
 /// The panel's height with its list at `LIST_HEIGHT`, its rows and its
 /// border: it is centred in the window at this height, and a shorter list

@@ -21,7 +21,7 @@ use gpui_kit::{
 use super::popover::{overlay, shell, Place};
 use super::{Link, Workspace};
 use crate::inspector::{Inspector, Part};
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 
 /// The popover's width (§9.19).
 const WIDTH: f32 = 460.;
@@ -302,8 +302,8 @@ pub(super) fn render(
         .id("inspector-title")
         .test_support()
         .flex_none()
-        .px(px(14.))
-        .py(px(10.))
+        .px(px(space::L))
+        .py(px(space::M))
         .gap(px(10.))
         .items_baseline()
         .border_b_1()
@@ -341,7 +341,7 @@ pub(super) fn render(
     let body = v_flex()
         .id("inspector-body")
         .test_support()
-        .px(px(14.))
+        .px(px(space::L))
         .pt(px(12.))
         .pb(px(8.))
         .max_h(px(BODY_HEIGHT))
@@ -489,8 +489,8 @@ fn limits(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElem
     v_flex()
         .id("inspector-limits")
         .test_support()
-        .mt(px(12.))
-        .pt(px(10.))
+        .mt(px(space::M))
+        .pt(px(space::M))
         .gap(px(4.))
         .border_t_1()
         .border_color(t.line)
@@ -549,8 +549,8 @@ fn foot(
         .id("inspector-foot")
         .test_support()
         .flex_none()
-        .px(px(14.))
-        .py(px(10.))
+        .px(px(space::L))
+        .py(px(space::M))
         .gap(px(8.))
         .border_t_1()
         .border_color(t.line)

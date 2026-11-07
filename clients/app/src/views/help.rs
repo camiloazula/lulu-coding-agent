@@ -27,11 +27,11 @@ use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::icons::Page;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
 /// The height of a row of the notices list.
-const ROW_HEIGHT: f32 = 17.;
+const ROW_HEIGHT: f32 = Slot::Ui.line();
 
 /// Open the Help sheet on `section` over the main window, or show `section`
 /// in the one that is up (replacing Settings if it is the sheet up). Done once
@@ -166,8 +166,8 @@ fn row(
         .test_support()
         .items_start()
         .gap(px(10.))
-        .px(px(12.))
-        .py(px(6.))
+        .px(px(space::M))
+        .py(px(space::S))
         .rounded(px(4.))
         .hover(|row| row.bg(t.raised))
         .child(
@@ -250,8 +250,8 @@ fn tool_rows(
                 .test_support()
                 .items_start()
                 .gap(px(10.))
-                .px(px(12.))
-                .py(px(6.))
+                .px(px(space::M))
+                .py(px(space::S))
                 .rounded(px(4.))
                 .hover(|row| row.bg(t.raised))
                 .child(

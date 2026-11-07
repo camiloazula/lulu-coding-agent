@@ -56,7 +56,7 @@ use crate::glint;
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{Act, Do};
 use crate::sessions::Age;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 
 /// The sidebar's width until its right edge is dragged, and what a double
 /// click on the edge puts it back to.
@@ -85,7 +85,7 @@ impl Render for Ghost {
         let t = *tokens(cx);
         div()
             .px(px(10.))
-            .py(px(5.))
+            .py(px(space::XS))
             .rounded(px(4.))
             .border_1()
             .border_color(t.line)
@@ -168,7 +168,7 @@ fn search_field(
                 .test_support()
                 .flex_1()
                 .min_w_0()
-                .h(px(28.))
+                .h(px(space::CONTROL))
                 .px(px(8.))
                 .gap(px(6.))
                 .items_center()
@@ -417,8 +417,8 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
         .items_center()
         .pl(px(12.))
         .pr(px(4.))
-        .pt(px(12.))
-        .pb(px(4.))
+        .pt(px(space::L))
+        .pb(px(space::S))
         .child(
             div()
                 .slot(Slot::Meta)
@@ -599,7 +599,7 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
         .id(("fold", at))
         .test_support()
         .aria_label(words.clone())
-        .h(px(28.))
+        .h(px(space::CONTROL))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
@@ -853,8 +853,8 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
         .test_support()
         .aria_label(SharedString::from(age.heading()))
         .pl(px(12.))
-        .pt(px(12.))
-        .pb(px(4.))
+        .pt(px(space::L))
+        .pb(px(space::S))
         .slot(Slot::Meta)
         .strong()
         .text_color(t.hint)
@@ -923,7 +923,7 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
         .id(("day-fold", at))
         .test_support()
         .aria_label(words.clone())
-        .h(px(28.))
+        .h(px(space::CONTROL))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
@@ -952,7 +952,7 @@ fn back_row(
         .id("archived-back")
         .test_support()
         .aria_label("Back to sessions")
-        .h(px(30.))
+        .h(px(space::ROW))
         .px(px(12.))
         .mt(px(8.))
         .gap(px(8.))
@@ -1025,7 +1025,7 @@ fn archived_row(
         .relative()
         .aria_label(SharedString::from(row.title.clone()))
         .aria_value(SharedString::from(row.meta.clone()))
-        .h(px(30.))
+        .h(px(space::ROW))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
@@ -1445,7 +1445,7 @@ fn session(
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(entry.meta.clone()))
         .aria_selected(entry.current)
-        .h(px(30.))
+        .h(px(space::ROW))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
@@ -1962,7 +1962,7 @@ fn rail_session(
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(rail_words(&entry)))
         .aria_selected(entry.current)
-        .h(px(30.))
+        .h(px(space::ROW))
         .w_full()
         .flex_none()
         .items_center()

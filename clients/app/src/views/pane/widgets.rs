@@ -9,12 +9,12 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{space, Slot, Tokens, Type as _};
 
 /// A toolbar button, and the icon in it: the size of every top-level button
 /// of the window (the corner's too, `sidebar::corner_button`), a step over
 /// the 14 px of the icons beside text, and as tall as the search field.
-const TOOL: f32 = 28.;
+const TOOL: f32 = space::CONTROL;
 const TOOL_ICON: f32 = 16.;
 
 /// How a button reads: the primary one is `accent`, the dangerous one
@@ -48,7 +48,7 @@ pub(super) fn button(
         .aria_label(label.clone())
         .flex_none()
         .items_center()
-        .h(px(30.))
+        .h(px(space::CONTROL))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -188,7 +188,7 @@ pub(super) fn search_box(
         .aria_value(value)
         .flex_1()
         .min_w_0()
-        .h(px(28.))
+        .h(px(space::CONTROL))
         .px(px(8.))
         .gap(px(6.))
         .items_center()

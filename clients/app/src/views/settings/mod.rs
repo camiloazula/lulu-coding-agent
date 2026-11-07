@@ -42,7 +42,7 @@ use crate::bridge::Bridge;
 use crate::icons::Page;
 use crate::sections::{Group, Section};
 use crate::settings::Saver;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// What the integrations pages act on: the registry the capabilities are read
 /// from, and the two capabilities the app holds itself.
@@ -746,8 +746,8 @@ impl SettingsSheet {
                     .child(
                         div()
                             .px(px(20.))
-                            .pt(px(12.))
-                            .pb(px(4.))
+                            .pt(px(space::L))
+                            .pb(px(space::S))
                             .slot(Slot::Meta)
                             .strong()
                             .text_color(t.hint)
@@ -761,8 +761,8 @@ impl SettingsSheet {
                             .test_support()
                             .gap(px(10.))
                             .items_center()
-                            .px(px(20.))
-                            .py(px(7.))
+                            .px(px(space::L + space::XS))
+                            .h(px(space::ROW))
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()

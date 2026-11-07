@@ -189,7 +189,24 @@ guard test that is red between PRs guards nothing:
 The PR ran `just verify` and regenerated `docs/design/app-screens`, so the
 review sees the before and after.
 
-## 5. Left out, deliberately
+## 5. The vertical rhythm, added the same day
+
+With the faces settled, the next thing beside the Claude and DeepSeek
+panels was spacing: their rows are one height (32 to 34 px), their section
+heads sit on a clear gap, their panels keep one inset. Lulu's rows were 28
+and 30, its heads sat on 12 px, its panels on 12 or 14, and the paddings
+were 5, 7, 9, 14 and 22 in places. `theme::space` names a 4 px grid: `XS`
+4, `S` 8, `M` 12, `L` 16, `XL` 24, a `ROW` the pointer picks at 32 and a
+`CONTROL` (a button, a toolbar's button, a fold row, a search field) at 28.
+Sidebar rows, the pane's file rows, the settings nav, popover rows and the
+archived list are `ROW`; section heads sit 16 under what is above them and
+8 over their first row; the pane, popovers, the inspector and the settings
+page take `L` or `XL` insets; the palette's filter row grows from 27 to 36.
+Inside a row, 6 and 10 stay as half steps: the gap between an icon and its
+word is not rhythm. No guard test for spacing, since `px(` also sets widths
+and radii; §4 of `app.md` carries the rule.
+
+## 6. Left out, deliberately
 
 - **Changing the faces.** Inter and Geist Mono stay. The system face
   (SF on macOS) would match the Claude app closer but costs the embedded,

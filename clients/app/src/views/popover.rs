@@ -18,7 +18,7 @@ use super::composer::Open;
 use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
@@ -164,7 +164,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
     h_flex()
         .id("popover-title")
         .flex_none()
-        .px(px(14.))
+        .px(px(space::L))
         .py(px(10.))
         .gap(px(10.))
         .border_b_1()
@@ -200,9 +200,9 @@ fn filter_row(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .id("popover-filter")
         .test_support()
         .flex_none()
-        .px(px(14.))
-        .pt(px(10.))
-        .pb(px(4.))
+        .px(px(space::L))
+        .pt(px(space::M))
+        .pb(px(space::XS))
         .gap(px(10.))
         .slot(Slot::Ui)
         .child(div().text_color(t.hint).child("filter"))
@@ -265,7 +265,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
     v_flex()
         .id("popover-list")
         .test_support()
-        .px(px(14.))
+        .px(px(space::L))
         .pb(px(8.))
         // The filter row gives the list its room above; without one the list
         // keeps its own.
@@ -358,7 +358,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .id("popover-foot")
         .test_support()
         .flex_none()
-        .px(px(14.))
+        .px(px(space::L))
         .py(px(8.))
         .gap(px(6.))
         .border_t_1()
@@ -600,7 +600,7 @@ fn menu_item(
         .test_support()
         .aria_label(SharedString::from(row.label.clone()))
         .aria_expanded(chosen)
-        .h(px(30.))
+        .h(px(space::ROW))
         .px(px(10.))
         .gap(px(10.))
         .items_center()

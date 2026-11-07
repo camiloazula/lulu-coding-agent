@@ -21,7 +21,7 @@ use super::widgets::{button, tool, Look};
 use super::{Asking, Compared};
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
-use crate::theme::{highlight_theme, mono, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, mono, space, Slot, Tokens, Type as _};
 use crate::views::transcript::{render_diff, DiffBlock};
 use crate::views::Workspace;
 
@@ -112,8 +112,8 @@ pub(super) fn tab(
                 .test_support()
                 .size_full()
                 .overflow_y_scroll()
-                .px(px(12.))
-                .py(px(10.))
+                .px(px(space::L))
+                .py(px(space::S))
                 .children(question(ws, t, cx))
                 .child(list),
         )
@@ -243,7 +243,7 @@ fn file_row(
         .items_center()
         .gap(px(8.))
         .px(px(6.))
-        .h(px(30.))
+        .h(px(space::ROW))
         .rounded(px(4.))
         .cursor_pointer()
         .code(Slot::Ui, mono(cx))
@@ -458,9 +458,9 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
             .id(id)
             .test_support()
             .aria_label(label)
-            .h(px(28.))
-            .px(px(9.))
-            .gap(px(9.))
+            .h(px(space::CONTROL))
+            .px(px(space::S))
+            .gap(px(space::S))
             .items_center()
             .rounded(px(5.))
             .text_color(paint)

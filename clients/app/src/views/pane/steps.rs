@@ -27,7 +27,7 @@ use gpui_kit::{
 use super::{Drawn, Pane, StepKey, ROW};
 use crate::conversation::target_words;
 use crate::icons::{self, Glyph};
-use crate::theme::{highlight_theme, mono, Slot, Tokens, Type, STRONG};
+use crate::theme::{highlight_theme, mono, space, Slot, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
 use crate::views::Workspace;
 
@@ -131,22 +131,27 @@ pub(super) fn tab(
             .into_any_element()
     };
 
-    let body = div().flex_1().min_h_0().px(px(16.)).py(px(14.)).child(
-        div()
-            .id("pane-body")
-            .test_support()
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&pane.scroll)
-            .code(Slot::Ui, mono)
-            .bg(t.bg)
-            .border_1()
-            .border_color(t.line)
-            .rounded(px(4.))
-            .px(px(12.))
-            .py(px(10.))
-            .child(content),
-    );
+    let body = div()
+        .flex_1()
+        .min_h_0()
+        .px(px(space::L))
+        .py(px(space::L))
+        .child(
+            div()
+                .id("pane-body")
+                .test_support()
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&pane.scroll)
+                .code(Slot::Ui, mono)
+                .bg(t.bg)
+                .border_1()
+                .border_color(t.line)
+                .rounded(px(4.))
+                .px(px(12.))
+                .py(px(10.))
+                .child(content),
+        );
 
     // The search field is the toolbar's, over the step; under the step only a
     // notice (`Copied the content`).
