@@ -11,7 +11,7 @@ use agent::turn::{steps, Block, ToolStatus, Verb};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    div, px, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
@@ -20,6 +20,7 @@ use super::diff::{self, EditInfo};
 use super::Paint;
 use crate::conversation::target_words;
 use crate::icons::{self, Chrome, Glyph};
+use crate::theme::{Slot, Type as _};
 use crate::views::pane::StepKey;
 
 /// The icon of a step in `status`, painted in its token (§5).
@@ -114,16 +115,18 @@ fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
 /// The target, with a path as a link: it opens the file in the editor.
 fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     let t = p.t;
-    let Block::ToolCall { label, .. } = block else {
+    let Block::ToolCall { label, name, .. } = block else {
         return div().into_any_element();
     };
     let words: SharedString = target_words(&label.target).into();
+    let command = Verb::of(name) == Some(Verb::Run);
     match &label.target {
         LabelTarget::Path(path) => {
             let (workspace, path) = (p.workspace.clone(), path.clone());
             div()
                 .id(("link", ix))
                 .cursor_pointer()
+                .code(Slot::Ui, p.mono.clone())
                 .truncate()
                 .underline()
                 .text_decoration_color(t.hint)
@@ -135,7 +138,11 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
                 .child(words)
                 .into_any_element()
         }
-        _ => div().truncate().child(words).into_any_element(),
+        _ => div()
+            .truncate()
+            .when(command, |target| target.code(Slot::Ui, p.mono.clone()))
+            .child(words)
+            .into_any_element(),
     }
 }
 
@@ -284,9 +291,7 @@ pub(super) fn step_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .font_family(p.mono.clone())
-        .text_size(px(12.5))
-        .line_height(px(20.))
+        .slot(Slot::Ui)
         .when(nested, |row| row.ml(px(18.)))
         .hover(move |row| row.bg(t.raised))
         .when(in_pane, |row| row.bg(t.raised))
@@ -301,7 +306,7 @@ pub(super) fn step_row(
             div()
                 .min_w(px(64.))
                 .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
                 .text_color(t.text)
                 .child(verb),
         )
@@ -315,7 +320,7 @@ pub(super) fn step_row(
                     row.child(hover_actions(p, ix, copy_key, &group, &words, path))
                 }),
         )
-        .child(div().flex_none().child(if waits {
+        .child(div().flex_none().slot(Slot::Meta).child(if waits {
             div()
                 .text_color(t.warn)
                 .child(present::WAITING_ON_YOU)
@@ -404,9 +409,7 @@ pub(super) fn fold_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .font_family(p.mono.clone())
-        .text_size(px(12.5))
-        .line_height(px(20.))
+        .slot(Slot::Ui)
         .hover(move |row| row.bg(t.raised))
         .on_click(p.act(move |state| state.toggle_fold(turn, at)))
         .child(
@@ -419,7 +422,7 @@ pub(super) fn fold_row(
             div()
                 .min_w(px(64.))
                 .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
                 .text_color(t.text)
                 .child(word),
         )
@@ -484,9 +487,7 @@ pub(super) fn thought_row(
                 .mx(px(-8.))
                 .px(px(8.))
                 .rounded(px(4.))
-                .font_family(p.mono.clone())
-                .text_size(px(12.5))
-                .line_height(px(20.))
+                .slot(Slot::Ui)
                 .text_color(t.hint)
                 .hover(move |row| row.bg(t.raised))
                 .when(in_pane, |row| row.bg(t.raised))
@@ -515,9 +516,7 @@ pub(super) fn thought_row(
                     .pl(px(14.))
                     .border_l_2()
                     .border_color(t.line)
-                    .font_family(p.mono.clone())
-                    .text_size(px(12.5))
-                    .line_height(px(20.))
+                    .slot(Slot::Ui)
                     .text_color(t.hint)
                     .children(shown.iter().map(|line| div().child((*line).to_string()))),
             )

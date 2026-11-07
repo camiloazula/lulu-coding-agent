@@ -19,13 +19,13 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    div, px, AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
-use crate::theme::{mono, Tokens};
+use crate::theme::{mono, Slot, Tokens, Type as _};
 
 /// How often the window looks at a running test for its answer.
 const POLL: Duration = Duration::from_millis(150);
@@ -350,14 +350,10 @@ impl SettingsSheet {
                         v_flex()
                             .flex_1()
                             .min_w_0()
+                            .child(div().strong().child(provider.name.to_string()))
                             .child(
                                 div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(provider.name.to_string()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
+                                    .slot(Slot::Meta)
                                     .text_color(tone.colour(t))
                                     .child(provider.key_words()),
                             ),
@@ -391,7 +387,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .text_size(px(12.))
+                    .slot(Slot::Meta)
                     .text_color(t.hint)
                     .child(agent::present::saved_scope(&home, true)),
             );
@@ -478,8 +474,7 @@ impl SettingsSheet {
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .font_family(mono.clone())
-                .text_size(px(12.5))
+                .code(Slot::Ui, mono.clone())
                 .cursor_pointer()
                 .aria_label(id)
                 .aria_value(words.clone())
@@ -647,7 +642,7 @@ impl SettingsSheet {
                 .child(
                     div()
                         .text_color(t.muted)
-                        .text_size(px(12.))
+                        .slot(Slot::Meta)
                         .child(consequence),
                 )
                 .child(div().flex_1())
@@ -685,7 +680,7 @@ impl SettingsSheet {
                     div()
                         .id("provider-test-answer")
                         .test_support()
-                        .text_size(px(12.))
+                        .slot(Slot::Meta)
                         .text_color(tone.colour(t))
                         .child(words)
                 }))

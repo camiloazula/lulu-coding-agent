@@ -16,8 +16,8 @@ use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::Focusable as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, MouseDownEvent, ParentElement as _, PathPromptOptions, SharedString,
+    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    MouseDownEvent, ParentElement as _, PathPromptOptions, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
@@ -26,7 +26,7 @@ use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
 use crate::settings::ProjectSave;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 use crate::views::popover::{overlay, shell as panel, Place};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::pill;
@@ -376,7 +376,7 @@ pub(super) fn render(
                 .py(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
                 .child(draft.title()),
         )
         .child(
@@ -388,13 +388,13 @@ pub(super) fn render(
                     div()
                         .id("project-name")
                         .test_support()
-                        .child(Input::new(&dialog.input).text_size(px(13.))),
+                        .child(Input::new(&dialog.input).slot(Slot::Ui)),
                 )
                 .children(draft.error.as_ref().map(|why| {
                     div()
                         .id("project-error")
                         .test_support()
-                        .text_size(px(12.5))
+                        .slot(Slot::Ui)
                         .text_color(t.err)
                         .child(SharedString::from(why.clone()))
                 }))
@@ -452,7 +452,7 @@ pub(super) fn render(
 
 /// A field's label, in `hint`.
 fn label(words: &'static str, t: &Tokens) -> impl IntoElement {
-    div().text_size(px(12.)).text_color(t.hint).child(words)
+    div().slot(Slot::Meta).text_color(t.hint).child(words)
 }
 
 /// One folder of the list: its path in mono, `primary` after the first and a
@@ -473,8 +473,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_family(mono(cx))
-                .text_size(px(12.5))
+                .code(Slot::Ui, mono(cx))
                 .child(shown),
         )
         .child(if at == 0 {
@@ -482,7 +481,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .id("project-primary")
                 .test_support()
                 .flex_none()
-                .text_size(px(11.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child("primary")
                 .into_any_element()

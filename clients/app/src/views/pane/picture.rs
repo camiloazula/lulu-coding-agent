@@ -6,14 +6,14 @@
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, img, px, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement as _,
-    ObjectFit, ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    div, img, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ObjectFit,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
     TestSupportExt as _, Window,
 };
 
 use super::{Pane, Tab};
 use crate::pictures::{Picture, Size, Slot};
-use crate::theme::Tokens;
+use crate::theme::{self, Tokens, Type as _};
 use crate::views::Workspace;
 
 impl Workspace {
@@ -103,14 +103,8 @@ pub(super) fn tab(
                 .py(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .text_size(px(12.5))
-                .child(
-                    div()
-                        .flex_none()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.text)
-                        .child("Image"),
-                )
+                .slot(theme::Slot::Ui)
+                .child(div().flex_none().strong().text_color(t.text).child("Image"))
                 .child(
                     div()
                         .flex_1()

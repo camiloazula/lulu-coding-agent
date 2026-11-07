@@ -5,9 +5,9 @@ use agent::present;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, App, FontWeight, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, TestSupportExt as _,
+    div, px, relative, AnyElement, App, HighlightStyle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
+    TestSupportExt as _,
 };
 
 use super::frame::FrameTurn;
@@ -16,6 +16,7 @@ use super::plan;
 use super::Paint;
 use crate::icons::Glyph;
 use crate::pictures::Picture;
+use crate::theme::{Slot, Type as _, STRONG};
 
 /// What a folded row's words may take of its width.
 const WORDS_SHARE: f32 = 0.36;
@@ -44,9 +45,7 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
         .px(px(8.))
         .py(px(3.))
         .rounded(px(4.))
-        .font_family(p.mono.clone())
-        .text_size(px(12.5))
-        .line_height(px(20.))
+        .slot(Slot::Ui)
         .hover(move |row| row.bg(t.raised))
         .on_click(p.act(move |state| state.toggle_turn(at)))
         .child(div().w(px(14.)).flex_none().child(Glyph::Folded.icon(&t)))
@@ -59,6 +58,7 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
                 .border_color(t.accent)
                 .pl(px(8.))
                 .text_color(t.text)
+                .strong()
                 .child(first_line(plan::message_words(turn))),
         )
         .child(
@@ -66,12 +66,16 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_family(p.sans.clone())
-                .text_size(px(13.))
                 .text_color(t.muted)
                 .child(turn.summary.clone()),
         )
-        .child(div().flex_none().text_color(t.hint).child(meta))
+        .child(
+            div()
+                .flex_none()
+                .slot(Slot::Meta)
+                .text_color(t.hint)
+                .child(meta),
+        )
         .into_any_element()
 }
 
@@ -130,7 +134,7 @@ pub(super) fn user_bar(
             0..end,
             HighlightStyle {
                 color: Some(t.accent),
-                font_weight: Some(FontWeight::BOLD),
+                font_weight: Some(STRONG),
                 ..HighlightStyle::default()
             },
         ));
@@ -154,9 +158,7 @@ pub(super) fn user_bar(
         .group(group.clone())
         .items_stretch()
         .gap(px(10.))
-        .font_family(p.mono.clone())
-        .text_size(px(12.5))
-        .line_height(px(20.))
+        .slot(Slot::Body)
         .when(refold, |row| {
             row.cursor_pointer()
                 .hover(move |row| row.bg(t.raised))

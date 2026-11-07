@@ -29,9 +29,9 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
-    FontWeight, Global, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    WeakEntity, Window,
+    Global, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window,
 };
 
 pub use self::index::{Needs, Place, Spot};
@@ -42,7 +42,7 @@ use crate::bridge::Bridge;
 use crate::icons::Page;
 use crate::sections::{Group, Section};
 use crate::settings::Saver;
-use crate::theme::{tokens, Tokens};
+use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// What the integrations pages act on: the registry the capabilities are read
 /// from, and the two capabilities the app holds itself.
@@ -746,12 +746,12 @@ impl SettingsSheet {
                     .child(
                         div()
                             .px(px(20.))
-                            .pt(px(12.))
-                            .pb(px(4.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .pt(px(space::L))
+                            .pb(px(space::S))
+                            .slot(Slot::Meta)
+                            .strong()
                             .text_color(t.hint)
-                            .child(group.name().to_uppercase()),
+                            .child(group.name()),
                     )
                     .children(group.sections().map(|section| {
                         let here = section == current;
@@ -761,8 +761,8 @@ impl SettingsSheet {
                             .test_support()
                             .gap(px(10.))
                             .items_center()
-                            .px(px(20.))
-                            .py(px(7.))
+                            .px(px(space::L + space::XS))
+                            .h(px(space::ROW))
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()
@@ -792,7 +792,7 @@ impl SettingsSheet {
                 .py(px(8.))
                 .border_t_1()
                 .border_color(t.line)
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(tone.colour(t))
                 .child(words.clone())
                 .into_any_element(),
@@ -845,7 +845,7 @@ impl Render for SettingsSheet {
             ))
             .size_full()
             .text_color(t.text)
-            .text_size(px(13.))
+            .slot(Slot::Ui)
             .child(nav)
             .child(
                 v_flex()

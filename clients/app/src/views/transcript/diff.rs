@@ -25,7 +25,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
 };
 
-use crate::theme::Tokens;
+use crate::theme::{Slot, Tokens, Type as _};
 
 /// A file longer than this is drawn without syntax colours: the parse would
 /// cost more than the diff is worth.
@@ -339,9 +339,7 @@ pub(in crate::views) fn render(
     v_flex()
         .id(id)
         .test_support()
-        .font_family(mono.clone())
-        .text_size(px(12.5))
-        .line_height(px(20.))
+        .code(Slot::Ui, mono.clone())
         .bg(t.surface)
         .border_1()
         .border_color(t.line)
@@ -375,7 +373,7 @@ pub(in crate::views) fn render(
                             div()
                                 .w(px(16.))
                                 .flex_none()
-                                .font_weight(gpui_kit::FontWeight::BOLD)
+                                .strong()
                                 .text_color(sign_colour)
                                 .child(glyph(line.sign)),
                         )

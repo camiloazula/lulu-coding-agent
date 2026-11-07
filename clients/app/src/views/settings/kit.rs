@@ -15,14 +15,13 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, FontWeight,
-    Hsla as Paint, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
-    Window,
+    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, Hsla as Paint,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use crate::icons::Chrome;
-use crate::theme::Tokens;
+use crate::theme::{space, Slot, Tokens, Type as _};
 
 /// What a page draws that the search can take you to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,21 +214,18 @@ impl Tone {
 
 /// The page's title: the section or the provider being edited.
 pub fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div()
-        .text_size(px(15.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
+    div().slot(Slot::Heading).strong().child(text.into())
 }
 
-/// A group's heading inside a page: small capitals in `hint`.
+/// A group's heading inside a page: `Meta`, medium, in `hint`.
 pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
     reach(div().id(id.clone()), &id, Part::Heading, text, t)
         .pt(px(6.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.hint)
-        .child(text.to_uppercase())
+        .child(text.to_string())
 }
 
 /// A line of small words: a note under a field, a status, a footer.
@@ -242,7 +238,7 @@ pub fn note(
     div()
         .id(id)
         .test_support()
-        .text_size(px(12.))
+        .slot(Slot::Meta)
         .text_color(tone.colour(t))
         .child(text.into())
         .into_any_element()
@@ -271,7 +267,7 @@ pub fn field(
                 .id((id.clone(), "note"))
                 .test_support()
                 .aria_label(words.clone())
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(tone.colour(t))
                 .child(words)
         }))
@@ -300,15 +296,10 @@ pub fn row(
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(
-                    div()
-                        .text_color(t.text)
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(label.to_string()),
-                )
+                .child(div().text_color(t.text).strong().child(label.to_string()))
                 .children(description.map(|words| {
                     div()
-                        .text_size(px(12.))
+                        .slot(Slot::Meta)
                         .text_color(t.muted)
                         .child(words.to_string())
                 })),
@@ -361,18 +352,14 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(30.))
+        .h(px(space::CONTROL))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
         .border_color(border)
         .bg(fill)
         .text_color(word)
-        .font_weight(if kind == Kind::Primary {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::MEDIUM
-        })
+        .strong()
         .cursor_pointer()
         .hover(move |button| {
             if kind == Kind::Primary {
@@ -442,7 +429,7 @@ pub fn switch(
 pub fn locked_word(t: &Tokens) -> AnyElement {
     div()
         .italic()
-        .text_size(px(12.))
+        .slot(Slot::Meta)
         .text_color(t.hint)
         .child("locked")
         .into_any_element()
@@ -482,7 +469,7 @@ pub fn choice(
             div()
                 .min_w(px(150.))
                 .flex_none()
-                .font_weight(FontWeight::MEDIUM)
+                .strong()
                 .child(label.to_string()),
         )
         .child(
@@ -512,7 +499,7 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
             div()
                 .min_w(px(150.))
                 .flex_none()
-                .font_weight(FontWeight::MEDIUM)
+                .strong()
                 .child(label.to_string()),
         )
         .child(
@@ -526,10 +513,10 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
         .into_any_element()
 }
 
-/// A text box for a field: 28 px tall, the input's own border.
+/// A text box for a field: a control tall, the input's own border.
 pub fn input_box(state: &Entity<InputState>, id: impl Into<SharedString>) -> impl IntoElement {
     div()
-        .h(px(28.))
+        .h(px(space::CONTROL))
         .child(Input::new(state).accessibility_id(id.into()))
 }
 
@@ -545,9 +532,9 @@ pub fn page(
         .id(id)
         .test_support()
         .size_full()
-        .px(px(28.))
-        .py(px(22.))
-        .gap(px(14.))
+        .px(px(space::XL + space::XS))
+        .py(px(space::XL))
+        .gap(px(space::L))
         .overflow_y_scroll()
         .track_scroll(scroll)
         .child(title(heading_text.to_string()))

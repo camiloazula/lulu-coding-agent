@@ -15,16 +15,16 @@ use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, WindowControlArea,
+    div, px, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, WindowControlArea,
 };
 
 use super::shell::{Shell, STRIP_TITLE};
 use super::sidebar::{corner_button, panel_toggle, toggle_sidebar};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{Act, Do};
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 use agent::commands::Builtin;
 
 /// The room after the window's own controls (the traffic lights) when the
@@ -225,8 +225,8 @@ fn title_button(
             .h(px(24.))
             .px(px(8.))
             .rounded(px(4.))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
+            .slot(Slot::Ui)
+            .strong()
             .text_color(text)
             .when(open, |button| {
                 button
@@ -270,7 +270,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -301,7 +301,7 @@ fn folder_button(
             .h(px(24.))
             .px(px(6.))
             .rounded(px(4.))
-            .text_size(px(12.))
+            .slot(Slot::Meta)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),
@@ -325,9 +325,8 @@ fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
         .items_center()
         .flex_none()
         .max_w(px(180.))
-        .text_size(px(12.))
+        .code(Slot::Meta, mono(cx))
         .text_color(t.hint)
-        .font_family(mono(cx))
         .aria_label(SharedString::from(branch.to_string()))
         .child(Chrome::Branch.painted(t.hint))
         .child(
@@ -356,7 +355,7 @@ fn changes_pill(
             .h(px(24.))
             .px(px(8.))
             .rounded(px(4.))
-            .text_size(px(12.))
+            .slot(Slot::Meta)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),

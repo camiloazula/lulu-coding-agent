@@ -15,16 +15,15 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    div, px, relative, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
 use super::button::{open_in_editor, openable, Copier};
 use super::Paint;
 use crate::icons::Glyph;
 use crate::platform::{run, Platform};
-use crate::theme::{self, Tokens};
+use crate::theme::{Slot, Tokens, Type as _};
 
 /// The scheme the app gives a path it turned into a link, so that a click
 /// on it is told from a click on a web address.
@@ -57,8 +56,7 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Link
         .group(group.clone())
         .items_end()
         .gap(px(8.))
-        .text_size(px(theme::ANSWER_SIZE))
-        .line_height(relative(theme::ANSWER_LINE))
+        .slot(Slot::Body)
         .text_color(p.t.text)
         .child(
             div().flex_1().min_w_0().child(
@@ -115,9 +113,7 @@ fn code_corner(
         .relative()
         .items_center()
         .min_h(px(20.))
-        .font_family(sans.clone())
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .sans(Slot::Meta, sans.clone())
         .text_color(copier.t.muted)
         .children(
             code.lang()
@@ -234,8 +230,7 @@ pub(super) fn footer(
     h_flex()
         .id(("footer", ix))
         .test_support()
-        .font_family(p.mono.clone())
-        .text_size(px(12.))
+        .code(Slot::Meta, p.mono.clone())
         .text_color(t.hint)
         .child(present::footer(
             elapsed_ms,
@@ -272,7 +267,7 @@ pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyE
         .test_support()
         .items_start()
         .gap(px(8.))
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(glyph.paint(t))
         .child(div().flex_none().pt(px(2.)).child(glyph.icon(t)))
         .child(div().flex_1().min_w_0().child(words))
@@ -301,17 +296,15 @@ pub(super) fn problem(
         .test_support()
         .gap(px(4.))
         .child(
-            h_flex().gap(px(8.)).child(glyph.icon(&t)).child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(colour)
-                    .child(title.to_string()),
-            ),
+            h_flex()
+                .gap(px(8.))
+                .child(glyph.icon(&t))
+                .child(div().strong().text_color(colour).child(title.to_string())),
         )
         .child(
             div()
                 .pl(px(22.))
-                .text_size(px(13.))
+                .slot(Slot::Ui)
                 .text_color(t.muted)
                 .child(cause.to_string()),
         )

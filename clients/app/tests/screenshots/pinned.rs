@@ -71,7 +71,7 @@ fn row_titles(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
 
 /// The Pinned board (`app.md` §11): the Sidebar board's window with three
 /// sessions pinned (the one in front, one that waits and is in Needs you too,
-/// and one from behind its workspace's fold): PINNED under NEEDS YOU in pin
+/// and one from behind its workspace's fold): Pinned under Needs you in pin
 /// order, each row naming its workspace with its slot, the one in front with
 /// the `accent` bar; the pinned sessions gone from their workspaces' lists;
 /// and a pinned row's menu open on Unpin.
@@ -107,7 +107,7 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     });
     render(&mut cx, handle);
 
-    assert_eq!(label_of(&mut cx, handle, "pinned"), "PINNED");
+    assert_eq!(label_of(&mut cx, handle, "pinned"), "Pinned");
     assert_eq!(value_of(&mut cx, handle, "pinned"), "open");
     assert_eq!(
         pinned_titles(&mut cx, handle),

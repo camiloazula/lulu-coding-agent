@@ -1,7 +1,7 @@
 //! The sidebar (`app.md` §7): 260 px of `sunk`, or as wide as its right edge
 //! was dragged (200 to 420 px, [`edge`]), running to the window's top edge,
 //! the window controls in its top row with the sidebar's toggle at its right,
-//! a search over every session's title and transcript, then NEEDS YOU
+//! a search over every session's title and transcript, then Needs you
 //! (what waits on you, across every workspace, drawn only when something
 //! does), then each open workspace as a group (a folder, its name, its branch
 //! and a new-session button) with its sessions in one list by last activity,
@@ -40,7 +40,7 @@ use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
 use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, FontWeight, HighlightStyle,
+    div, px, AnyElement, App, AppContext as _, ClickEvent, Context, HighlightStyle,
     InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledText, TestSupportExt as _, Window,
@@ -56,7 +56,7 @@ use crate::glint;
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{Act, Do};
 use crate::sessions::Age;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 
 /// The sidebar's width until its right edge is dragged, and what a double
 /// click on the edge puts it back to.
@@ -85,12 +85,12 @@ impl Render for Ghost {
         let t = *tokens(cx);
         div()
             .px(px(10.))
-            .py(px(5.))
+            .py(px(space::XS))
             .rounded(px(4.))
             .border_1()
             .border_color(t.line)
             .bg(t.raised)
-            .text_size(px(13.))
+            .slot(Slot::Ui)
             .text_color(t.text)
             .child(self.label.clone())
     }
@@ -136,6 +136,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         .child(
             v_flex()
                 .id("sessions")
+                .test_support()
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -168,7 +169,7 @@ fn search_field(
                 .test_support()
                 .flex_1()
                 .min_w_0()
-                .h(px(28.))
+                .h(px(space::CONTROL))
                 .px(px(8.))
                 .gap(px(6.))
                 .items_center()
@@ -176,7 +177,7 @@ fn search_field(
                 .border_color(t.line)
                 .rounded(px(4.))
                 .bg(t.bg)
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 // `⇥` and `↓` go on to the rows below: the field's own actions
                 // for them (indent, move down) are taken before it does.
                 .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
@@ -405,26 +406,27 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
     out
 }
 
-/// The heading of the Needs you section: `NEEDS YOU` in `hint`, as every
+/// The heading of the Needs you section: `Needs you` in `hint`, as every
 /// heading, and how many rows it mirrors in an `accent_soft` pill.
 fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("needs-you")
         .test_support()
-        .aria_label("NEEDS YOU")
+        .flex_none()
+        .aria_label("Needs you")
         .aria_value(SharedString::from(count.to_string()))
         .gap(px(8.))
         .items_center()
         .pl(px(12.))
         .pr(px(4.))
-        .pt(px(12.))
-        .pb(px(4.))
+        .pt(px(space::L))
+        .pb(px(space::S))
         .child(
             div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.hint)
-                .child("NEEDS YOU"),
+                .child("Needs you"),
         )
         .child(count_pill(count, t))
 }
@@ -482,7 +484,8 @@ fn pinned_heading(
     h_flex()
         .id("pinned")
         .test_support()
-        .aria_label("PINNED")
+        .flex_none()
+        .aria_label("Pinned")
         .aria_value(if collapsed { "collapsed" } else { "open" })
         .cursor_pointer()
         .rounded(px(4.))
@@ -530,10 +533,10 @@ fn pinned_heading(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .slot(Slot::Meta)
+                .strong()
                 .text_color(t.hint)
-                .child("PINNED"),
+                .child("Pinned"),
         )
         // The heading is a workspace header's height: 24 px, the `+`'s.
         .child(
@@ -544,7 +547,7 @@ fn pinned_heading(
                 .h(px(24.))
                 .flex()
                 .items_center()
-                .text_size(px(11.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .when(collapsed, |count_box| {
                     count_box
@@ -579,8 +582,8 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
         .justify_center()
         .rounded(px(8.))
         .bg(t.accent_soft)
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.accent)
         .aria_label(SharedString::from(format!("{count} need you")))
         .child(words)
@@ -598,15 +601,16 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
     h_flex()
         .id(("fold", at))
         .test_support()
+        .flex_none()
         .aria_label(words.clone())
-        .h(px(28.))
+        .h(px(space::CONTROL))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         // Folded while it lists the newest few, unfolded once it lists all
@@ -649,6 +653,11 @@ fn header(
     let handle = shell.row_handle(&key).cloned();
     let menu_here = shell.menu_is_for_group(at);
     let collapsed = group.collapsed;
+    // The workspace the session in front belongs to: its folder in `accent`,
+    // its name in `text` (§7).
+    let front = shell
+        .front_group()
+        .is_some_and(|in_front| in_front.key == group.key);
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
@@ -745,7 +754,7 @@ fn header(
                     } else {
                         Chrome::FolderOpen
                     }
-                    .painted(t.muted),
+                    .painted(if front { t.accent } else { t.muted }),
                 ),
         )
         .child(
@@ -753,10 +762,10 @@ fn header(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.muted)
-                .child(name.to_uppercase()),
+                .slot(Slot::Meta)
+                .strong()
+                .text_color(if front { t.text } else { t.muted })
+                .child(name),
         )
         .children(group.branch.clone().filter(|_| !shown).map(|branch| {
             div()
@@ -765,8 +774,7 @@ fn header(
                 .flex_none()
                 .max_w(px(90.))
                 .truncate()
-                .font_family(mono(cx))
-                .text_size(px(11.))
+                .code(Slot::Meta, mono(cx))
                 .text_color(t.hint)
                 .child(branch)
         }))
@@ -829,7 +837,7 @@ fn archived_view(
                 .test_support()
                 .px(px(12.))
                 .py(px(8.))
-                .text_size(px(12.))
+                .slot(Slot::Meta)
                 .text_color(t.hint)
                 .child("Nothing is archived")
                 .into_any_element(),
@@ -852,12 +860,13 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
     div()
         .id(("age", at))
         .test_support()
+        .flex_none()
         .aria_label(SharedString::from(age.heading()))
         .pl(px(12.))
-        .pt(px(12.))
-        .pb(px(4.))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .pt(px(space::L))
+        .pb(px(space::S))
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.hint)
         .child(age.heading())
 }
@@ -923,15 +932,16 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
     h_flex()
         .id(("day-fold", at))
         .test_support()
+        .flex_none()
         .aria_label(words.clone())
-        .h(px(28.))
+        .h(px(space::CONTROL))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .text_size(px(12.5))
+        .slot(Slot::Ui)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         .child(Glyph::fold(day.all).element(t))
@@ -952,15 +962,16 @@ fn back_row(
     h_flex()
         .id("archived-back")
         .test_support()
+        .flex_none()
         .aria_label("Back to sessions")
-        .h(px(30.))
+        .h(px(space::ROW))
         .px(px(12.))
         .mt(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(muted)
         .when(
             handle
@@ -1023,10 +1034,11 @@ fn archived_row(
     h_flex()
         .id(("archived-session", number))
         .test_support()
+        .flex_none()
         .relative()
         .aria_label(SharedString::from(row.title.clone()))
         .aria_value(SharedString::from(row.meta.clone()))
-        .h(px(30.))
+        .h(px(space::ROW))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
@@ -1105,7 +1117,7 @@ fn archived_row(
                 .flex_1()
                 .min_w(px(TITLE_FLOOR))
                 .truncate()
-                .text_size(px(13.))
+                .slot(Slot::Ui)
                 .text_color(t.muted)
                 .child(SharedString::from(row.title.clone())),
         )
@@ -1213,7 +1225,7 @@ pub(super) fn workspace_label(
         .min_w_0()
         .max_w(px(WORKSPACE_LABEL))
         .truncate()
-        .text_size(px(11.))
+        .slot(Slot::Meta)
         .text_color(t.hint)
         .aria_label(SharedString::from(name.to_string()))
         .child(SharedString::from(name.to_string()))
@@ -1423,7 +1435,7 @@ fn session(
             .flex_1()
             .min_w(px(TITLE_FLOOR))
             .truncate()
-            .text_size(px(13.))
+            .slot(Slot::Ui)
             .text_color(if entry.current { t.text } else { t.muted });
         // The light on a running session's title, where the shell last put it.
         match slot.and_then(|slot| shell.glow(slot)) {
@@ -1442,11 +1454,12 @@ fn session(
     h_flex()
         .id((ids.row, number))
         .test_support()
+        .flex_none()
         .relative()
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(entry.meta.clone()))
         .aria_selected(entry.current)
-        .h(px(30.))
+        .h(px(space::ROW))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
@@ -1600,7 +1613,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .text_size(px(13.))
+        .slot(Slot::Ui)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -1686,7 +1699,7 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
             .test_support()
             .px(px(12.))
             .py(px(8.))
-            .text_size(px(12.))
+            .slot(Slot::Meta)
             .text_color(t.hint)
             .child("No session says that")
             .into_any_element()];
@@ -1725,7 +1738,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.))
+                        .slot(Slot::Ui)
                         .text_color(t.text)
                         .child(hit.title),
                 )
@@ -1739,7 +1752,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .id(("result-meta", at))
                         .test_support()
                         .flex_none()
-                        .text_size(px(11.))
+                        .slot(Slot::Meta)
                         .text_color(t.hint)
                         .aria_label(meta.clone())
                         .child(meta)
@@ -1768,7 +1781,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
             div()
                 .id(("quote", at))
                 .test_support()
-                .text_size(px(11.))
+                .slot(Slot::Meta)
                 .text_color(t.muted)
                 .line_clamp(2)
                 .aria_label(SharedString::from(quote.clone()))
@@ -1927,8 +1940,8 @@ fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl In
         .justify_center()
         .rounded(px(6.))
         .bg(t.raised)
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .slot(Slot::Meta)
+        .strong()
         .text_color(t.muted)
         .aria_label(SharedString::from(name))
         .aria_value(SharedString::from(group.branch.clone().unwrap_or_default()))
@@ -1963,7 +1976,7 @@ fn rail_session(
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(rail_words(&entry)))
         .aria_selected(entry.current)
-        .h(px(30.))
+        .h(px(space::ROW))
         .w_full()
         .flex_none()
         .items_center()

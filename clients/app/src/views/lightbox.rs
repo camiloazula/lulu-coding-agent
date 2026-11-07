@@ -13,16 +13,16 @@
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
-    div, img, px, AnyElement, Context, FocusHandle, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ObjectFit, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, TestSupportExt as _, Window,
+    div, img, px, AnyElement, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ObjectFit, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, TestSupportExt as _, Window,
 };
 
 use super::popover::{overlay, shell, Place, MARGIN};
 use super::Workspace;
 use crate::composer::Attached;
 use crate::pictures::{Picture, Size, Slot};
-use crate::theme::tokens;
+use crate::theme::{self, tokens, Type as _};
 
 /// The narrowest panel: the title row's least width. It is wider than a
 /// small image, so a small image sits centred in it.
@@ -31,7 +31,7 @@ const MIN_WIDTH: f32 = 320.;
 const PAD_X: f32 = 14.;
 /// The picture box's padding down, on each side.
 const PAD_Y: f32 = 12.;
-/// The title row's height: its 12.5 px text, centred, and the rule under it.
+/// The title row's height: its `Ui` text, centred, and the rule under it.
 const TITLE_H: f32 = 41.;
 
 /// What the lightbox holds while it is open.
@@ -118,14 +118,8 @@ pub(super) fn render(
         .px(px(14.))
         .border_b_1()
         .border_color(t.line)
-        .text_size(px(12.5))
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.text)
-                .child("Image"),
-        )
+        .slot(theme::Slot::Ui)
+        .child(div().flex_none().strong().text_color(t.text).child("Image"))
         // `w_0`: a long name never widens the panel past its image.
         .child(
             div()
@@ -209,7 +203,7 @@ fn fit(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
 fn note(words: String, colour: Hsla) -> AnyElement {
     div()
         .py(px(6.))
-        .text_size(px(12.5))
+        .slot(theme::Slot::Ui)
         .text_color(colour)
         .child(words)
         .into_any_element()

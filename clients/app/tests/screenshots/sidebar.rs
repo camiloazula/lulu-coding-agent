@@ -351,7 +351,7 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     // Needs you: the session that ended and the one that waits, each naming its
     // workspace; a mirror, so both stay in their workspaces.
-    assert_eq!(label_of(&mut cx, handle, "needs-you"), "NEEDS YOU");
+    assert_eq!(label_of(&mut cx, handle, "needs-you"), "Needs you");
     assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
     assert_eq!(label_of(&mut cx, handle, "needs-count"), "2 need you");
     assert_eq!(
@@ -2394,7 +2394,7 @@ pub(crate) fn needs_you_mirrors_what_waits_and_is_gone_when_nothing_does(
     // Two turns end while the person is in the first session.
     finish_turn(&rig, &mut cx, 1, "read the notes");
     finish_turn(&rig, &mut cx, 2, "refactor the bridge");
-    assert_eq!(label_of(&mut cx, handle, "needs-you"), "NEEDS YOU");
+    assert_eq!(label_of(&mut cx, handle, "needs-you"), "Needs you");
     assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
     assert_eq!(
         (rig.needs_row(&mut cx, 0), rig.needs_row(&mut cx, 1)),
@@ -3121,7 +3121,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     let headings: Vec<String> = (0..4_usize)
         .map(|at| label_of(&mut cx, handle, ("age", at)))
         .collect();
-    assert_eq!(headings, ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"]);
+    assert_eq!(headings, ["Today", "Yesterday", "Last 7 days", "Older"]);
     assert!(!has(&mut cx, handle, ("age", 4_usize)));
     let rows: Vec<(String, String, String)> = (0..7_usize)
         .map(|at| {
@@ -3925,7 +3925,7 @@ fn time_rows(
 }
 
 /// The By time board (`app.md` §11): every workspace's sessions in one list
-/// under TODAY, YESTERDAY, LAST 7 DAYS and OLDER, newest first, each row naming
+/// under Today, Yesterday, Last 7 days and Older, newest first, each row naming
 /// its workspace before its slot, Needs you on top and still
 /// a mirror, no workspace header, a `+` at the search row, today's group folded
 /// at six with `2 more`. It is reached as a person reaches it: the view menu at
@@ -3958,12 +3958,12 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let headings: Vec<String> = (0..4_usize)
         .map(|at| label_of(&mut cx, handle, ("age", at)))
         .collect();
-    assert_eq!(headings, ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"]);
+    assert_eq!(headings, ["Today", "Yesterday", "Last 7 days", "Older"]);
     assert!(!has(&mut cx, handle, ("age", 4_usize)));
 
     // Needs you on top, a mirror: what waits and what ended, each naming its
     // workspace, and both rows are in their day group too.
-    assert_eq!(label_of(&mut cx, handle, "needs-you"), "NEEDS YOU");
+    assert_eq!(label_of(&mut cx, handle, "needs-you"), "Needs you");
     assert_eq!(value_of(&mut cx, handle, "needs-you"), "2");
     assert_eq!(
         rig.needs_row(&mut cx, 0),
@@ -4140,6 +4140,61 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// the fold of each day group on its own, `⌘1…9` counting the rows as drawn,
 /// and the rail, which has no view to show.
 #[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+/// By time puts every workspace's rows in one list, and the list is a
+/// scrolling column: when it is taller than the window, a row keeps the
+/// height of §4 (`space::ROW`) instead of shrinking to fit (`flex_none`), so
+/// the two views have the same rhythm.
+pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppContext) {
+    use lulu_app::directory::View;
+    let lulu = super::boards::repo();
+    let rig = rig(&mut cx, 1440., 0, true, None, |window, cx| {
+        vec![session(window, cx, &lulu, Some("c-t0"), None)]
+    });
+    let handle = rig.handle;
+    // Eight sessions in each of the four age groups: six shown and a fold
+    // under each, more than a 900 px window holds.
+    let mut rows = Vec::new();
+    for (age, when) in [
+        ("t", "1m ago"),
+        ("y", "yesterday"),
+        ("w", "3d ago"),
+        ("o", "20d ago"),
+    ] {
+        for n in 0..8 {
+            rows.push((format!("c-{age}{n}"), format!("Session {age} {n}"), when));
+        }
+    }
+    let list: Vec<(&str, &str, &str)> = rows
+        .iter()
+        .map(|(id, title, when)| (id.as_str(), title.as_str(), *when))
+        .collect();
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.set_saved(&lulu, saved(&list), Some("main".to_string()));
+            shell.run(lulu_app::keymap::Act::View(View::Time), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).view()), View::Time);
+    let list = bounds_of(&mut cx, handle, "sessions");
+    let last = bounds_of(&mut cx, handle, ("session", 23_usize));
+    assert!(
+        last.bottom() > list.bottom(),
+        "the list overflows the window: last row ends at {}, the list at {}",
+        last.bottom(),
+        list.bottom()
+    );
+    for number in [0_usize, 5, 6, 12, 18, 23] {
+        let row = bounds_of(&mut cx, handle, ("session", number));
+        assert!(
+            (row.size.height.as_f32() - lulu_app::theme::space::ROW).abs() < 0.5,
+            "row {number} is {} tall in a crowded list",
+            row.size.height
+        );
+    }
+}
+
 pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     use lulu_app::directory::View;
     let rig = time_rig(&mut cx);
@@ -4617,8 +4672,8 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     assert_eq!(cx.update(|cx| again.read(cx).view()), View::Time);
     assert!(has(&mut cx, reopened, "search-new"));
     assert!(!has(&mut cx, reopened, ("group", 0_usize)));
-    assert_eq!(label_of(&mut cx, reopened, ("age", 0_usize)), "TODAY");
-    assert_eq!(label_of(&mut cx, reopened, ("age", 1_usize)), "YESTERDAY");
+    assert_eq!(label_of(&mut cx, reopened, ("age", 0_usize)), "Today");
+    assert_eq!(label_of(&mut cx, reopened, ("age", 1_usize)), "Yesterday");
     assert_eq!(
         (
             label_of(&mut cx, reopened, ("session", 0_usize)),

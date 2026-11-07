@@ -3,11 +3,11 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    div, px, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use crate::theme::Tokens;
+use crate::theme::{Slot, Tokens, Type as _};
 
 /// A button saying `label`. `primary` is the one to press.
 pub(in crate::views) fn pill(
@@ -36,12 +36,8 @@ pub(in crate::views) fn pill(
         .border_color(edge)
         .bg(fill)
         .text_color(ink)
-        .text_size(px(13.))
-        .font_weight(if primary {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::MEDIUM
-        })
+        .slot(Slot::Ui)
+        .strong()
         .whitespace_nowrap()
         .cursor_pointer()
         .when(!primary, move |button| {

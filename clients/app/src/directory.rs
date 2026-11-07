@@ -1293,16 +1293,16 @@ mod tests {
             seen,
             [
                 (
-                    "TODAY",
+                    "Today",
                     vec![
                         ("c", 1, "1h ago", "coco-mcp"),
                         ("a", 0, "2h ago", "lulu-coding-agent")
                     ]
                 ),
-                ("YESTERDAY", vec![("d", 1, "yesterday", "coco-mcp")]),
-                ("OLDER", vec![("b", 0, "10 days ago", "lulu-coding-agent")]),
+                ("Yesterday", vec![("d", 1, "yesterday", "coco-mcp")]),
+                ("Older", vec![("b", 0, "10 days ago", "lulu-coding-agent")]),
             ],
-            "newest first across workspaces; LAST 7 DAYS has nothing and is left out"
+            "newest first across workspaces; Last 7 days has nothing and is left out"
         );
     }
 

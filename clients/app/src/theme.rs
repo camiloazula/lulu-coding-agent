@@ -14,8 +14,8 @@ use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
 use gpui_kit::{
-    px, rems, rgb, App, Global, HighlightStyle, Hsla, Pixels, Rgba, SharedString, StyleRefinement,
-    Styled as _, Window, WindowAppearance,
+    px, rems, rgb, App, FontWeight, Global, HighlightStyle, Hsla, Pixels, Rgba, SharedString,
+    StyleRefinement, Styled, Window, WindowAppearance,
 };
 use serde_json::json;
 
@@ -296,26 +296,168 @@ pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
     cx.theme().highlight_theme.clone()
 }
 
-/// The text of an overlay's filter, 15 px: the palette's (§9.13) and the Files
-/// dialog's (§9.14) are the first and largest thing in them.
-pub const FILTER_SIZE: f32 = 15.;
+/// The type scale (`app.md` §4): Inter is the face of the window and Geist
+/// Mono the face of code, and a piece of text is one of these slots, each a
+/// size with its line. A view asks for a slot ([`Type`]) and never writes a
+/// size; a test below fails on one written anywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// 18 / 24: an answer's h1, a sheet's title, About's name.
+    Title,
+    /// 16 / 22: an answer's h2, a settings section's title.
+    Heading,
+    /// 15 / 20: an overlay's filter (the palette's, §9.13, the Files
+    /// dialog's, §9.14), the first and largest thing in it.
+    Filter,
+    /// 14 / 22: an answer's prose, your message, the composer, a question's
+    /// words and choices, a dialog's text; h3 and below, set apart by weight.
+    Body,
+    /// 13 / 20: the chrome. Sidebar rows, the window title, step rows, folded
+    /// turns, the tray, settings rows, the palette's rows, toasts, buttons.
+    Ui,
+    /// 12 / 16: what qualifies a row. A turn's footer, timings, `+1 −1`, the
+    /// branch, a section head, a code block's language, a chip's size.
+    Meta,
+}
 
-/// An answer's body text: Inter 14 px at 1.6 (§4, §9.8). A `TextView` takes
-/// both from the element around it, so the views that draw Markdown read them
-/// here.
-pub const ANSWER_SIZE: f32 = 14.;
-pub const ANSWER_LINE: f32 = 1.6;
+impl Slot {
+    /// Every slot, largest first.
+    pub const ALL: [Slot; 6] = [
+        Slot::Title,
+        Slot::Heading,
+        Slot::Filter,
+        Slot::Body,
+        Slot::Ui,
+        Slot::Meta,
+    ];
+
+    /// The size of the slot's text, in pixels.
+    #[must_use]
+    pub const fn size(self) -> f32 {
+        match self {
+            Slot::Title => 18.,
+            Slot::Heading => 16.,
+            Slot::Filter => 15.,
+            Slot::Body => 14.,
+            Slot::Ui => 13.,
+            Slot::Meta => 12.,
+        }
+    }
+
+    /// The slot's line, in pixels.
+    #[must_use]
+    pub const fn line(self) -> f32 {
+        match self {
+            Slot::Title => 24.,
+            Slot::Heading => 22.,
+            Slot::Filter => 20.,
+            Slot::Body => 22.,
+            Slot::Ui => 20.,
+            Slot::Meta => 16.,
+        }
+    }
+
+    /// The size of code inside the slot: Geist Mono one pixel under the text
+    /// it sits in, which reads even (the mono face has the larger x-height),
+    /// and never under 12.
+    #[must_use]
+    pub const fn code_size(self) -> f32 {
+        let size = self.size() - 1.;
+        if size < 12. {
+            12.
+        } else {
+            size
+        }
+    }
+}
+
+/// The weight that sets a word apart: a title, a heading, a row's name beside
+/// its value, the focused choice. The embedded faces come in Regular and
+/// Medium only, so this is the one weight above regular there is; a heavier
+/// one would be drawn as this one anyway.
+pub const STRONG: FontWeight = FontWeight::MEDIUM;
+
+/// The About mark's glyph, a drawing and not text.
+const MARK_SIZE: f32 = 30.;
+
+/// How a view sets its type: by slot, never by size.
+pub trait Type: Styled + Sized {
+    /// Inter at `slot`'s size and line.
+    fn slot(self, slot: Slot) -> Self {
+        self.text_size(px(slot.size())).line_height(px(slot.line()))
+    }
+
+    /// Geist Mono (`mono`, from [`mono`]) at `slot`'s code size, on its line:
+    /// a path, a command, a diff, a hash, a model id.
+    fn code(self, slot: Slot, mono: impl Into<SharedString>) -> Self {
+        self.font_family(mono)
+            .text_size(px(slot.code_size()))
+            .line_height(px(slot.line()))
+    }
+
+    /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
+    /// that would otherwise hand its face down: a code block's language label.
+    fn sans(self, slot: Slot, sans: impl Into<SharedString>) -> Self {
+        self.font_family(sans).slot(slot)
+    }
+
+    /// The weight that sets a word apart ([`STRONG`]).
+    fn strong(self) -> Self {
+        self.font_weight(STRONG)
+    }
+
+    /// Regular weight, under a parent that is strong: a choice's letter.
+    fn regular(self) -> Self {
+        self.font_weight(FontWeight::NORMAL)
+    }
+
+    /// [`STRONG`] when `strong`, regular otherwise: a row whose weight follows
+    /// its state, under a parent that may be strong.
+    fn emphasis(self, strong: bool) -> Self {
+        self.font_weight(if strong { STRONG } else { FontWeight::NORMAL })
+    }
+
+    /// The About mark: the prompt's chevron in the code face, 30 px.
+    fn mark(self, mono: impl Into<SharedString>) -> Self {
+        self.font_family(mono).text_size(px(MARK_SIZE)).strong()
+    }
+}
+
+impl<T: Styled> Type for T {}
+
+/// The spacing scale (`app.md` §4): the vertical rhythm of the window on a
+/// 4 px grid. A row the pointer picks is one height everywhere, a control
+/// another, and the space between sections, between a heading and its rows,
+/// and inside a panel's edge is one of five steps. Inside a row, the gap
+/// between an icon and its word may still be 6 or 10.
+pub mod space {
+    /// Between an icon and its word, under a heading.
+    pub const XS: f32 = 4.;
+    /// Between a row's parts; a tab's padding; a menu's inner inset.
+    pub const S: f32 = 8.;
+    /// A row's side padding; a heading's room above its rows.
+    pub const M: f32 = 12.;
+    /// A panel's inset: the sidebar's, the pane's, a popover's, a sheet's.
+    pub const L: f32 = 16.;
+    /// Between sections; a page's padding.
+    pub const XL: f32 = 24.;
+    /// A row the pointer picks: a session, a file, a setting, a menu item.
+    pub const ROW: f32 = 32.;
+    /// A control: a button, a toolbar's button, a fold row, a search field.
+    pub const CONTROL: f32 = 28.;
+}
+
 /// The gap between an answer's blocks.
 const BLOCK_GAP: f32 = 10.;
 
-/// A Markdown heading's size by level (§9.8): h1 18 px, h2 16 px, and h3 and
-/// everything below it the body's 14 px, set apart by weight (semibold in the
-/// library) and the space around it.
+/// A Markdown heading's size by level (§9.8): h1 `Title`, h2 `Heading`, and
+/// h3 and everything below it the body's size, set apart by weight and the
+/// space around it.
 fn heading_size(level: u8) -> Pixels {
     px(match level {
-        1 => 18.,
-        2 => 16.,
-        _ => ANSWER_SIZE,
+        1 => Slot::Title.size(),
+        2 => Slot::Heading.size(),
+        _ => Slot::Body.size(),
     })
 }
 
@@ -332,8 +474,7 @@ pub fn text_view_style(cx: &App) -> TextViewStyle {
         .border_1()
         .border_color(t.line)
         .rounded(px(8.))
-        .font_family(mono(cx))
-        .text_size(px(12.5));
+        .code(Slot::Body, mono(cx));
     let table = StyleRefinement::default()
         .border_1()
         .border_color(t.line)
@@ -381,10 +522,10 @@ fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::V
     json!({
         "name": name,
         "mode": if t.dark { "dark" } else { "light" },
-        "font.size": 13,
+        "font.size": Slot::Ui.size(),
         "font.family": font,
         "mono_font.family": mono,
-        "mono_font.size": 12.5,
+        "mono_font.size": Slot::Ui.code_size(),
         "radius": 6,
         "radius.lg": 10,
         "shadow": false,
@@ -476,10 +617,11 @@ fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::V
     })
 }
 
-/// The embedded faces (`app.md` §4: Inter for the UI, Geist Mono for what
-/// the TUI drew in cells), both under the SIL Open Font License 1.1 (the
-/// texts sit next to the files in `assets/fonts/`). Embedded, as Coco embeds
-/// them, so every Mac draws the same and no system face is assumed.
+/// The embedded faces (`app.md` §4: Inter for the window, Geist Mono for
+/// code), Regular and Medium of each, both under the SIL Open Font License
+/// 1.1 (the texts sit next to the files in `assets/fonts/`). Embedded, as
+/// Coco embeds them, so every Mac draws the same and no system face is
+/// assumed.
 const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../assets/fonts/Inter-Medium.ttf"),
@@ -857,6 +999,55 @@ mod tests {
             out.push((at + 1, line.split(" // ").next().unwrap_or(line)));
         }
         out
+    }
+
+    #[test]
+    fn the_scale_is_the_spec_values() {
+        assert_eq!(Slot::Body.size(), 14.);
+        assert_eq!(Slot::Body.line(), 22.);
+        assert_eq!(Slot::Ui.size(), 13.);
+        assert_eq!(Slot::Meta.line(), 16.);
+        assert_eq!(Slot::Body.code_size(), 13., "a code span in prose");
+        assert_eq!(Slot::Ui.code_size(), 12., "a path in a step row");
+        assert_eq!(Slot::Meta.code_size(), 12., "never under 12");
+        let mut last = f32::MAX;
+        for slot in Slot::ALL {
+            assert!(slot.size() < last, "{slot:?} is out of order");
+            assert!(slot.size() >= 12., "{slot:?} is under 12 px");
+            assert_eq!(slot.size().fract(), 0., "{slot:?} is not a whole pixel");
+            assert!(slot.line() > slot.size(), "{slot:?} has no leading");
+            last = slot.size();
+        }
+    }
+
+    /// Each way a module could set its type by value instead of by slot: a
+    /// size or a line in pixels, a face by name, a weight by name.
+    fn sets_type_by_value(code: &str) -> bool {
+        const WAYS: [&str; 4] = ["text_size(", "line_height(", "font_family(", "FontWeight::"];
+        WAYS.iter().any(|way| code.contains(way))
+    }
+
+    /// `app.md` §4: type is a slot, and nothing outside this module writes a
+    /// size, a line, a face or a weight.
+    #[test]
+    fn no_other_module_sets_type_by_value() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+        let mut offenders = Vec::new();
+        for path in files.iter().filter(|path| !path.ends_with("src/theme.rs")) {
+            let source = std::fs::read_to_string(path).unwrap();
+            for (line, code) in production_lines(&source) {
+                if sets_type_by_value(code) {
+                    offenders.push(format!("{}:{line}: {}", path.display(), code.trim()));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "type is set by value outside theme.rs; use a slot (`Type`) instead:\n{}",
+            offenders.join("\n")
+        );
     }
 
     /// `app.md` §4: every colour is a token, and nothing outside this module

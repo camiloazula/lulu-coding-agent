@@ -276,7 +276,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             let filter = window.find("palette-filter").bounds();
             assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
             assert!(
-                filter.size.height >= px(lulu_app::theme::FILTER_SIZE),
+                filter.size.height >= px(lulu_app::theme::Slot::Filter.size()),
                 "it holds a line of 15 px text"
             );
             panel.top()

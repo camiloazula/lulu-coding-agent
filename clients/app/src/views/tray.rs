@@ -20,7 +20,7 @@ use super::Workspace;
 use crate::icons::{self, Glyph};
 use crate::keymap::Act;
 use crate::palette::Scope;
-use crate::theme::{mono, tokens, Tokens};
+use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
 /// under [`NARROW`] shortens the model to its first word (§7).
@@ -80,7 +80,7 @@ pub(super) fn render(
         .h(px(34.))
         .px(px(8.))
         .gap(px(8.))
-        .text_size(px(12.))
+        .slot(Slot::Ui)
         .child(h_flex().flex_1().min_w_0().overflow_hidden().child(left))
         .child(meter)
         .child(div().text_color(t.hint).child("·"))
@@ -150,7 +150,7 @@ fn facts_row(
             .into_any_element(),
         fact("fact-model", Which::Model, open, &bounds, t, cx)
             .text_color(t.text)
-            .font_family(mono(cx))
+            .code(Slot::Ui, mono(cx))
             .child(model)
             .into_any_element(),
     ];

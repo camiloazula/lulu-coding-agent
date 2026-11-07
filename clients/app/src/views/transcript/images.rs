@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use super::Paint;
 use crate::pictures::{Picture, Size, Slot};
+use crate::theme::{self, Type as _};
 
 /// The box a thumbnail is drawn in.
 pub(super) const BOX: (f32, f32) = (144., 96.);
@@ -53,7 +54,7 @@ pub(super) fn row(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(11.))
+                    .slot(theme::Slot::Meta)
                     .text_color(t.hint)
                     .child("can't show this image")
                     .into_any_element(),

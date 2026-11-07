@@ -452,6 +452,7 @@ mod macos {
         sidebar::restoring_from_the_archived_view(context());
         sidebar::search_finds_an_archived_session_and_opening_it_restores_it(context());
         sidebar::switching_to_by_time_and_back(context());
+        sidebar::a_crowded_by_time_list_keeps_its_rows_tall(context());
         sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
         sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
         sidebar::the_grouping_survives_a_relaunch(context());
@@ -570,6 +571,7 @@ mod macos {
                 sidebar::time_board(context(), &out_dir(), dark);
             }
             sidebar::switching_to_by_time_and_back(context());
+            sidebar::a_crowded_by_time_list_keeps_its_rows_tall(context());
             sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
             sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
             sidebar::the_grouping_survives_a_relaunch(context());

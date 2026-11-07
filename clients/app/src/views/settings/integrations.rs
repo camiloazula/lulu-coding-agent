@@ -15,7 +15,7 @@ use agent::present::Frontend;
 use agent::settings_fields::browser;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement as _,
+    div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
@@ -23,7 +23,7 @@ use super::index::setting_element;
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
 use crate::icons::Glyph;
-use crate::theme::Tokens;
+use crate::theme::{Slot, Tokens, Type as _};
 
 /// What the integration pages keep between draws.
 #[derive(Default)]
@@ -930,7 +930,7 @@ impl SettingsSheet {
                                     .gap(px(6.))
                                     .child(
                                         div()
-                                            .font_weight(FontWeight::MEDIUM)
+                                            .strong()
                                             .text_color(if state.failed { t.err } else { t.text })
                                             .child(id.clone()),
                                     )
@@ -947,7 +947,7 @@ impl SettingsSheet {
                                             .child(Glyph::Faulty.element(t))
                                     })),
                             )
-                            .child(div().text_size(px(12.)).text_color(t.hint).child(
+                            .child(div().slot(Slot::Meta).text_color(t.hint).child(
                                 if state.failed {
                                     state.describe()
                                 } else {
@@ -1012,7 +1012,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .text_size(px(12.))
+                    .slot(Slot::Meta)
                     .text_color(t.hint)
                     .child(mcp_config::LIST_NOTE),
             );
@@ -1105,7 +1105,7 @@ impl SettingsSheet {
                 .border_1()
                 .border_color(colour)
                 .text_color(colour)
-                .font_weight(FontWeight::MEDIUM)
+                .strong()
                 .cursor_pointer()
                 .hover(|pill| pill.bg(t.raised))
                 .aria_label(if open {
@@ -1128,7 +1128,7 @@ impl SettingsSheet {
                 .items_center()
                 .gap(px(6.))
                 .text_color(colour)
-                .font_weight(FontWeight::MEDIUM)
+                .strong()
                 .aria_label(word)
                 .child(light)
                 .child(word)
@@ -1150,7 +1150,7 @@ impl SettingsSheet {
                     .gap(px(12.))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .slot(Slot::Meta)
                             .text_color(t.muted)
                             .child(mcp_config::STATUS_LABEL),
                     )
@@ -1179,8 +1179,7 @@ impl SettingsSheet {
                     .border_1()
                     .border_color(t.line)
                     .bg(t.sunk)
-                    .font_family(mono)
-                    .text_size(px(12.))
+                    .code(Slot::Meta, mono)
                     .text_color(t.err)
                     .child(words.to_string())
             }))

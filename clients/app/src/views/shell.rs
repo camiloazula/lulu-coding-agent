@@ -65,7 +65,7 @@ use crate::platform::Platform;
 use crate::sessions::{self, SessionRow, Tree};
 use crate::settings::Saver;
 use crate::starters;
-use crate::theme::tokens;
+use crate::theme::{self, tokens, Type as _};
 use crate::window_state::WindowState;
 
 /// How long the search waits after a keystroke before it reads transcripts.
@@ -1869,7 +1869,7 @@ fn global_of(env: Option<&Env>) -> agent::Config {
 }
 
 /// What the window says when every workspace has been closed.
-fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
+fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
     gpui_kit::component::v_flex()
         .id("no-workspace")
         .test_support()
@@ -1877,7 +1877,7 @@ fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(gpui_kit::px(8.))
-        .text_size(gpui_kit::px(13.))
+        .slot(theme::Slot::Ui)
         .text_color(t.muted)
         .child("No workspace is open")
         .child({
@@ -1897,7 +1897,7 @@ fn nothing_open(t: &crate::theme::Tokens) -> impl IntoElement {
                 .bg(t.surface)
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
-                .text_size(gpui_kit::px(13.))
+                .slot(theme::Slot::Ui)
                 .text_color(text)
                 .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())

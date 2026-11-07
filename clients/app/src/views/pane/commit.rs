@@ -12,13 +12,13 @@ use gpui_kit::component::input::{Escape, Textarea, TextareaState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, Context, Entity, FontWeight, InteractiveElement as _, ParentElement as _,
+    div, px, AnyElement, Context, Entity, InteractiveElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::widgets::{button, Look};
 use crate::icons;
-use crate::theme::{mono, tokens};
+use crate::theme::{mono, tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::Workspace;
 
@@ -61,8 +61,7 @@ pub(in crate::views) fn render(
                 .py(px(4.))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .font_family(mono(cx))
-                .text_size(px(12.5))
+                .code(Slot::Ui, mono(cx))
                 .hover(move |row| row.bg(t.raised))
                 .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_commit_file(ix, cx)))
                 .child(
@@ -96,7 +95,7 @@ pub(in crate::views) fn render(
                 .py(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .font_weight(FontWeight::SEMIBOLD)
+                .strong()
                 .child(title),
         )
         .child(
