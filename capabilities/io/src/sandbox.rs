@@ -423,17 +423,10 @@ pub(crate) fn launcher_failure(exit_code: i32, stderr: &str, nonce: &str) -> Opt
         return None;
     }
     let mark = failure_mark(nonce);
-    let unread = failure_mark("");
-    stderr.lines().find_map(|line| {
-        if let Some(reason) = line.strip_prefix(&mark) {
-            Some(reason.trim().to_string())
-        } else {
-            // A launcher that could not read its plan has no nonce to show
-            // (another version of lulu on disk). Its own words could be a
-            // command's, so lulu says it in its own: nothing ran either way.
-            line.starts_with(&unread).then(|| UNREAD_PLAN.to_string())
-        }
-    })
+    stderr
+        .lines()
+        .find_map(|line| line.strip_prefix(&mark))
+        .map(|reason| reason.trim().to_string())
 }
 
 /// Why a command did not run when its launcher could not read the plan.

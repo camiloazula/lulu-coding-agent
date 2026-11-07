@@ -63,14 +63,11 @@ pub(super) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(
 
 /// Launcher mode: apply `plan` and become its program. Returns only on a
 /// failure, with the exit code; the reason is on stderr after the plan's
-/// nonce (none when the plan could not be read, so nothing reads as the
-/// launcher's then but the exit code and the parent's own check).
+/// nonce, which a plan this launcher cannot read (another lulu's) still
+/// carries, so the line is never one a command could print.
 fn run_launcher(plan: &str) -> i32 {
     let (nonce, reason) = match serde_json::from_str::<Plan>(plan) {
-        Err(error) => (
-            String::new(),
-            format!("the launcher could not read its plan ({error})"),
-        ),
+        Err(error) => (nonce_of(plan), format!("{} ({error})", super::UNREAD_PLAN)),
         Ok(plan) if plan.version != PLAN_VERSION => (
             plan.nonce.clone(),
             format!(
@@ -83,6 +80,15 @@ fn run_launcher(plan: &str) -> i32 {
     };
     let _ = writeln!(std::io::stderr(), "{}{reason}", failure_mark(&nonce));
     FAILURE_EXIT
+}
+
+/// The nonce of a plan this launcher cannot read as a `Plan`: any JSON
+/// object's `nonce`, or none when it is not JSON at all.
+fn nonce_of(plan: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(plan)
+        .ok()
+        .and_then(|value| value.get("nonce")?.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// Apply `plan`, then `exec` its program. Returns why it could not: on

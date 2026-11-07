@@ -89,4 +89,19 @@ fn a_plan_lulu_cannot_read_runs_nothing_and_says_why() {
         "{stderr}"
     );
     assert!(failed.stdout.is_empty(), "nothing of lulu ran: {failed:?}");
+
+    // A plan of another lulu (a field this one does not know) still carries
+    // its nonce on the failure line, so the parent knows it from a command's.
+    let source = cwd.path().canonicalize().expect("canonical");
+    let mut other: serde_json::Value =
+        serde_json::from_str(&plan(&source, "echo ran")).expect("json");
+    other["a_newer_restriction"] = serde_json::json!(true);
+    let refused = launch(&other.to_string(), &source);
+    assert_eq!(refused.status.code(), Some(125), "{refused:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr
+            .starts_with("\u{1e}lulu-sandbox launcher-test: the launcher could not read its plan"),
+        "{stderr}"
+    );
 }

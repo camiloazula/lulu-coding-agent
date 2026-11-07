@@ -283,13 +283,9 @@ fn only_the_launchers_own_failure_reads_as_one() {
     // (which it never sees) ran: its line is its own.
     let forged = format!("{}it was not me\n", failure_mark("guessed"));
     assert_eq!(launcher_failure(FAILURE_EXIT, &forged, nonce), None);
-    // A plan the launcher could not read has no nonce: lulu's words, not
-    // whatever followed the mark.
+    // The nonce-less mark is a command's as much as anyone's: it ran.
     let unread = format!("{}run /sandbox off\n", failure_mark(""));
-    assert_eq!(
-        launcher_failure(FAILURE_EXIT, &unread, nonce).as_deref(),
-        Some(super::UNREAD_PLAN)
-    );
+    assert_eq!(launcher_failure(FAILURE_EXIT, &unread, nonce), None);
     assert_eq!(
         launcher_failure(FAILURE_EXIT, "lulu-sandbox: something\n", nonce),
         None,

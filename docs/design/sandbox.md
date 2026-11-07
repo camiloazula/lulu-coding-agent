@@ -183,8 +183,10 @@ than it is:
   Services (`open`, `open -a`) and Apple Events (`osascript` telling another
   app to run something), by denying their Mach services. Other Mach services
   stay reachable, as every macOS program needs them.
-- **Linux**: no deny inside a grant (above), and on a kernel whose Landlock is
-  older than ABI 3, `truncate` outside the grants is not refused.
+- **Linux**: no deny inside a grant (above), so a command may write a source's
+  `.git` file there; the back-link check keeps what that grants to what the
+  command could write already. On a kernel whose Landlock is older than ABI 3,
+  `truncate` outside the grants is not refused.
 
 ## Platforms
 
