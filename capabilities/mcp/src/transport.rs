@@ -13,7 +13,7 @@ use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
-use super::secrets::ServerKeys;
+use super::secrets::{Found, ServerKeys, Spawn};
 use super::{DiscoveredTool, ServerConfig, SAFE_ENV_PASSTHROUGH};
 use config::credentials::ExposeSecret as _;
 use config::schema::is_variable_name;
@@ -21,13 +21,16 @@ use tracing::Instrument as _;
 
 /// Connect to the server `id` as `cfg` says: spawn it, or open its address.
 /// The secrets it declares are read from `keys`' credential store here, for
-/// this one connection.
+/// this one connection, and what was found comes back with it: that is what
+/// gates the connection's calls. `record` makes it the server's status too
+/// ([`ServerKeys::for_spawn`]).
 pub(super) async fn connect_client(
     id: &str,
     cfg: &ServerConfig,
     handler: LuluClientHandler,
     keys: &ServerKeys,
-) -> Result<McpClient, String> {
+    record: bool,
+) -> Result<(McpClient, Found), String> {
     match cfg {
         ServerConfig::Stdio {
             command,
@@ -78,12 +81,17 @@ pub(super) async fn connect_client(
                 mcp.server = id,
                 mcp.secrets = %names.join(",")
             );
-            let stored = keys
-                .for_spawn(id, secrets, |name| {
-                    env_from
-                        .get(name)
-                        .is_some_and(|source| std::env::var_os(source).is_some())
-                })
+            let Spawn { env: stored, found } = keys
+                .for_spawn(
+                    id,
+                    secrets,
+                    |name| {
+                        env_from
+                            .get(name)
+                            .is_some_and(|source| std::env::var_os(source).is_some())
+                    },
+                    record,
+                )
                 .instrument(span.clone())
                 .await;
             let entered = span.enter();
@@ -132,7 +140,8 @@ pub(super) async fn connect_client(
             if let Some(stderr) = stderr {
                 tokio::spawn(drain_child_stderr(command.clone(), stderr));
             }
-            handler.serve(transport).await.map_err(|e| e.to_string())
+            let client = handler.serve(transport).await.map_err(|e| e.to_string())?;
+            Ok((client, found))
         }
         ServerConfig::Http {
             url,
@@ -167,7 +176,8 @@ pub(super) async fn connect_client(
                 },
             )?;
             let transport = StreamableHttpClientTransport::from_config(transport_config);
-            handler.serve(transport).await.map_err(|e| e.to_string())
+            let client = handler.serve(transport).await.map_err(|e| e.to_string())?;
+            Ok((client, Found::new()))
         }
     }
 }

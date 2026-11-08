@@ -1691,6 +1691,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         &server,
         McpManager::new().client_handler(),
         &crate::secrets::ServerKeys::default(),
+        false,
     )
     .await;
     let error = started.err().expect("the start is refused");

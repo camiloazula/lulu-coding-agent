@@ -546,8 +546,9 @@ impl McpCapability {
             move |manager, generation| async move {
                 let cfg = capability.server_config(&target, generation)?;
                 let timeout = cfg.tool_timeout();
+                // A read may reach the vendor as a call does: gated alike.
                 let peer = manager
-                    .peer_for_generation(&target, &cfg, generation)
+                    .keyed_peer(&target, &cfg, generation, "read_resource")
                     .await?;
                 let result = timeout_call(
                     timeout,
@@ -618,8 +619,9 @@ impl McpCapability {
             move |manager, generation| async move {
                 let cfg = capability.server_config(&target, generation)?;
                 let timeout = cfg.tool_timeout();
+                // A prompt may reach the vendor as a call does: gated alike.
                 let peer = manager
-                    .peer_for_generation(&target, &cfg, generation)
+                    .keyed_peer(&target, &cfg, generation, "get_prompt")
                     .await?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.get_prompt(request)).await?;

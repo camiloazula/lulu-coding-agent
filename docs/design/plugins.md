@@ -329,12 +329,15 @@ provider keys are:
   scrubbing it everywhere would garble ordinary text.
 - **A missing key.** The server starts anyway (the vendors' servers start
   without one and fail per call). Its row in `/status` says `key missing:
-  Tavily API key`, and every tool call of the server is refused by lulu
-  before it reaches the server, with a line that names the label and where to
-  set it: `Settings › Integrations › <plugin>`, or `lulu keys set "<account>"`.
-  So the model never reads a vendor's 401 as "no results". A key set while
-  the server runs is found by the next call, which starts the server again
-  with it. When the keyring cannot be read, the key is missing.
+  Tavily API key`, and every tool call, resource read and prompt of the
+  server is refused by lulu before it reaches the server, with a line that
+  names the label and where to set it: `Settings › Integrations › <plugin>`,
+  or `lulu keys set "<account>"`. So the model never reads a vendor's 401 as
+  "no results". A key set while the server runs is found by the next call,
+  which starts the server again with it. What is judged is always what the
+  running server was started with: a test connection, which starts a server
+  of its own, never lets a call through to one started without the key.
+  When the keyring cannot be read, the key is missing.
 - **An optional key.** `"optional": true` is for a server that works without
   one, with less: with nothing kept the server starts with the variable unset,
   the row says `no key (optional): <label>`, and its tools are called as usual.

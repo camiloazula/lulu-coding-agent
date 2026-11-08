@@ -115,6 +115,75 @@ async fn a_user_server_whose_key_is_missing_refuses_its_calls() {
         .await;
 }
 
+/// What a test connection found never stands for the running server: with
+/// the key set after the server started without it, a test connection (which
+/// spawns a server of its own, with the key) does not let the next call
+/// through to the running server that lacks it. The call starts the server
+/// again with the key instead, and the row follows the running server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_test_connection_never_lets_a_call_reach_a_server_started_without_its_key() {
+    let store = Arc::new(MemoryStore::new());
+    let cfg = keyed_config(&json!({"secrets": token_secret()}));
+    let capability = capability_with(store.clone(), &cfg).await;
+    assert!(echo(&capability, "env:FIXTURE_TOKEN").await.is_err());
+
+    let value = "fixture-token-after-0123456789";
+    store
+        .set(ACCOUNT, &SecretString::from(value.to_owned()))
+        .unwrap();
+    capability.test_server(&cfg, "fixture").await.unwrap();
+    assert_eq!(
+        capability.server_statuses()[0].keys,
+        ["key missing: Fixture token"],
+        "the row is the running server's"
+    );
+    let said = echo(&capability, "env:FIXTURE_TOKEN").await.unwrap();
+    assert!(said.contains(&format!("FIXTURE_TOKEN={value}")), "{said}");
+    assert_eq!(
+        capability.server_statuses()[0].keys,
+        ["key set: Fixture token"]
+    );
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A server whose key is missing gets no resource read and no prompt either:
+/// either could reach the vendor with no key, as a tool call would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_whose_key_is_missing_gets_no_resource_read_or_prompt() {
+    let capability = capability_with(
+        Arc::new(MemoryStore::new()),
+        &keyed_config(&json!({"secrets": token_secret()})),
+    )
+    .await;
+    let tools = capability.tools();
+    for (tool, args) in [
+        (
+            "mcp_read_resource",
+            json!({"server": "fixture", "uri": "file:///nothing"}),
+        ),
+        (
+            "mcp_get_prompt",
+            json!({"server": "fixture", "prompt": "anything"}),
+        ),
+    ] {
+        let Some(found) = tools.iter().find(|candidate| candidate.def.name == tool) else {
+            panic!("no tool {tool}");
+        };
+        let refused = (found.handler)(CapabilityContext::detached(), args)
+            .await
+            .unwrap_err();
+        assert!(
+            refused.contains("Fixture token is not set"),
+            "{tool}: {refused}"
+        );
+    }
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
 /// A store that cannot be read (no keyring) leaves the key missing, as an
 /// empty one does: the server starts and says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

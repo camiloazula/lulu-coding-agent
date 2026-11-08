@@ -7,10 +7,13 @@
 //! the redaction engine, and never written anywhere: not in a config, a log, a
 //! status or the transcript. What a status says is whether each was found.
 //!
-//! A required secret that was missing at the spawn refuses every tool call of
-//! the server before it reaches it, with a line that says where to set the
-//! key; one set since is found by the next call, which starts the server again
-//! with it. An optional one only says `no key (optional)`.
+//! A required secret that was missing at the spawn refuses every tool call,
+//! resource read and prompt of that connection before it reaches the server,
+//! with a line that says where to set the key; one set since is found by the
+//! next call, which starts the server again with it. What a spawn found is
+//! kept with the connection it made, so another spawn of the same server (a
+//! test connection, a race) never speaks for it. An optional one only says
+//! `no key (optional)`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,7 +23,24 @@ use capabilities_core::SecretFromStore;
 use config::credentials::{CredentialStore, ExposeSecret as _, SecretString};
 
 /// What one spawn found for each secret a server declares.
-type Found = Vec<(SecretFromStore, bool)>;
+pub(super) type Found = Vec<(SecretFromStore, bool)>;
+
+/// The required secrets one spawn did not find: what refuses a call of the
+/// connection that spawn made.
+pub(super) fn missing(found: &Found) -> Vec<SecretFromStore> {
+    found
+        .iter()
+        .filter(|(secret, set)| !set && !secret.optional)
+        .map(|(secret, _)| secret.clone())
+        .collect()
+}
+
+/// What a spawn read from the store: the variables to set in the child, and
+/// what was found for each declared secret.
+pub(super) struct Spawn {
+    pub(super) env: Vec<(String, SecretString)>,
+    pub(super) found: Found,
+}
 
 /// The credential store, and what each server's last spawn found in it.
 #[derive(Default)]
@@ -72,40 +92,50 @@ impl ServerKeys {
     }
 
     /// The values of `secrets` for the server `id` as it spawns: each found
-    /// one with its variable, learned by the redaction engine. What was found
-    /// is kept for the server's status; `supplied` says whether the server's
-    /// own config gives a variable another way (`env_from`), which then
-    /// counts as found when the store has none.
+    /// one with its variable, learned by the redaction engine, and what was
+    /// found for each. `supplied` says whether the server's own config gives
+    /// a variable another way (`env_from`), which then counts as found when
+    /// the store has none. With `record`, what was found becomes the server's
+    /// status until the connection is adopted ([`Self::record`]); a test
+    /// connection, which never serves a call, does not record.
     pub(super) async fn for_spawn(
         &self,
         id: &str,
         secrets: &[SecretFromStore],
         supplied: impl Fn(&str) -> bool,
-    ) -> Vec<(String, SecretString)> {
-        if secrets.is_empty() {
-            self.found
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(id);
-            return Vec::new();
-        }
-        let values = self
-            .read(secrets.iter().map(|secret| secret.account(id)).collect())
-            .await;
+        record: bool,
+    ) -> Spawn {
+        let values = if secrets.is_empty() {
+            Vec::new()
+        } else {
+            self.read(secrets.iter().map(|secret| secret.account(id)).collect())
+                .await
+        };
         let mut found = Vec::with_capacity(secrets.len());
-        let mut set = Vec::new();
+        let mut env = Vec::new();
         for (secret, value) in secrets.iter().zip(values) {
             found.push((secret.clone(), value.is_some() || supplied(&secret.env)));
             if let Some(value) = value {
                 redaction::learn_secret(value.expose_secret());
-                set.push((secret.env.clone(), value));
+                env.push((secret.env.clone(), value));
             }
         }
-        self.found
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id.to_owned(), found);
-        set
+        if record {
+            self.record(id, &found);
+        }
+        Spawn { env, found }
+    }
+
+    /// Keep `found` as what the server `id`'s status says of its secrets:
+    /// at each spawn, and again when a connection is adopted, so the row is
+    /// the running connection's when two spawns raced.
+    pub(super) fn record(&self, id: &str, found: &Found) {
+        let mut kept = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+        if found.is_empty() {
+            kept.remove(id);
+        } else {
+            kept.insert(id.to_owned(), found.clone());
+        }
     }
 
     /// The value kept for the server `id`'s variable `env`, learned by the
@@ -129,22 +159,6 @@ impl ServerKeys {
                 found
                     .iter()
                     .map(|(secret, set)| secret.note(*set))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// The required secrets the server `id`'s last spawn did not find.
-    pub(super) fn missing(&self, id: &str) -> Vec<SecretFromStore> {
-        self.found
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(id)
-            .map(|found| {
-                found
-                    .iter()
-                    .filter(|(secret, set)| !set && !secret.optional)
-                    .map(|(secret, _)| secret.clone())
                     .collect()
             })
             .unwrap_or_default()
