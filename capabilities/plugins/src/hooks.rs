@@ -168,7 +168,22 @@ pub struct Hooks {
     pub entries: BTreeMap<HookPoint, HookSpec>,
     pub refused: Vec<RefusedEntry>,
     pub noted: Vec<HookNote>,
+    /// The plugin's request for lulu's egress proxy, when it made one.
+    pub egress_proxy: Option<EgressStanza>,
 }
+
+/// `egress_proxy` in a hooks declaration: which of the plugin's MCP servers
+/// is to reach the network through lulu's proxy, and how it is told where the
+/// proxy is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EgressStanza {
+    /// The server's name in the plugin's `mcp.json`.
+    pub server: String,
+    pub how: capabilities_core::EgressHow,
+}
+
+/// The `arg` an `egress_proxy` without `arg` or `env` gets.
+pub const DEFAULT_EGRESS_ARG: &str = "--proxy-server={proxy}";
 
 /// Why a whole hooks declaration is invalid: the plugin loads without hooks,
 /// and its gates deny.
@@ -188,6 +203,8 @@ pub enum HooksError {
     HooksNotObject,
     #[error("{0:?} is not a hook point")]
     UnknownHookPoint(String),
+    #[error("egress_proxy is refused: {0}")]
+    EgressProxy(String),
 }
 
 /// A plugin's gate in one phase, refused: it denies every tool call in that
@@ -278,7 +295,7 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     };
     if let Some(unknown) = map
         .keys()
-        .find(|key| !matches!(key.as_str(), "protocol" | "hooks"))
+        .find(|key| !matches!(key.as_str(), "protocol" | "hooks" | "egress_proxy"))
     {
         return Err(HooksError::UnknownField(unknown.clone()));
     }
@@ -288,6 +305,12 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
         Some(protocol) => return Err(HooksError::Protocol(protocol.to_string())),
     }
     let mut hooks = Hooks::default();
+    // A request for the proxy that cannot be read is not skipped: the plugin
+    // asked for its browser to be guarded, and running it unguarded would
+    // say otherwise. The declaration is invalid whole, as any it cannot read.
+    if let Some(stanza) = map.get("egress_proxy") {
+        hooks.egress_proxy = Some(parse_egress(stanza).map_err(HooksError::EgressProxy)?);
+    }
     let entries = match map.get("hooks") {
         None => return Ok(hooks),
         Some(Value::Object(entries)) => entries,
@@ -315,6 +338,56 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     hooks.refused.sort_by_key(|refused| refused.point);
     hooks.noted.sort_by_key(|note| note.point);
     Ok(hooks)
+}
+
+/// Parse `egress_proxy`: `{ "server": "<name>" }` with an optional `arg`
+/// (default [`DEFAULT_EGRESS_ARG`]; `{proxy}` stands for `127.0.0.1:<port>`),
+/// or `{ "server": "<name>", "env": "HTTPS_PROXY" }`; never both.
+fn parse_egress(value: &Value) -> Result<EgressStanza, String> {
+    use capabilities_core::EgressHow;
+    let Value::Object(map) = value else {
+        return Err("it is not an object".to_owned());
+    };
+    if let Some(unknown) = map
+        .keys()
+        .find(|key| !matches!(key.as_str(), "server" | "arg" | "env"))
+    {
+        return Err(format!("it has an unknown field {unknown:?}"));
+    }
+    let server = match map.get("server") {
+        Some(Value::String(name)) if !name.is_empty() && !name.chars().any(char::is_control) => {
+            name.clone()
+        }
+        Some(_) => return Err("server must be the name of a server in mcp.json".to_owned()),
+        None => return Err("it has no server".to_owned()),
+    };
+    let how = match (map.get("arg"), map.get("env")) {
+        (Some(_), Some(_)) => return Err("give arg or env, not both".to_owned()),
+        (None, None) => EgressHow::Arg(DEFAULT_EGRESS_ARG.to_owned()),
+        (Some(Value::String(arg)), None) => {
+            if !arg.contains("{proxy}") {
+                return Err("arg must hold {proxy}, where the address goes".to_owned());
+            }
+            if arg.chars().any(char::is_control) {
+                return Err("arg must be one line".to_owned());
+            }
+            EgressHow::Arg(arg.clone())
+        }
+        (None, Some(Value::String(name))) => {
+            if !config::schema::is_variable_name(name) {
+                return Err("env must be an environment variable name".to_owned());
+            }
+            if name == "PLUGIN_ROOT" || name == "PLUGIN_DATA" {
+                return Err(format!(
+                    "env names {name}: lulu sets it, and a plugin may not"
+                ));
+            }
+            EgressHow::Env(name.clone())
+        }
+        (Some(_), None) => return Err("arg must be a string".to_owned()),
+        (None, Some(_)) => return Err("env must be a string".to_owned()),
+    };
+    Ok(EgressStanza { server, how })
 }
 
 /// Parse one entry: the hook and what the row should say about it, or why it
@@ -424,5 +497,67 @@ fn check_command(command: &[String]) -> Result<bool, String> {
         Err(format!(
             "command[0] {program:?} is neither a bare name nor a ./-relative path"
         ))
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+mod egress_tests {
+    use super::*;
+    use capabilities_core::EgressHow;
+    use serde_json::json;
+
+    fn stanza(value: &Value) -> Result<EgressStanza, HooksError> {
+        parse_hooks(&json!({"protocol": 1, "egress_proxy": value}))
+            .map(|hooks| hooks.egress_proxy.expect("the stanza parsed"))
+    }
+
+    #[test]
+    fn the_arg_defaults_and_the_env_form_reads() {
+        assert_eq!(
+            stanza(&json!({"server": "chrome"})).unwrap(),
+            EgressStanza {
+                server: "chrome".to_owned(),
+                how: EgressHow::Arg("--proxy-server={proxy}".to_owned()),
+            }
+        );
+        assert_eq!(
+            stanza(&json!({"server": "s", "arg": "--p={proxy}"}))
+                .unwrap()
+                .how,
+            EgressHow::Arg("--p={proxy}".to_owned())
+        );
+        assert_eq!(
+            stanza(&json!({"server": "s", "env": "HTTPS_PROXY"}))
+                .unwrap()
+                .how,
+            EgressHow::Env("HTTPS_PROXY".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_stanza_that_cannot_be_read_invalidates_the_declaration() {
+        for bad in [
+            json!("chrome"),
+            json!({}),
+            json!({"server": ""}),
+            json!({"server": 3}),
+            json!({"server": "s", "arg": "--proxy"}),
+            json!({"server": "s", "arg": "--p={proxy}\n"}),
+            json!({"server": "s", "arg": 1}),
+            json!({"server": "s", "env": "not a name"}),
+            json!({"server": "s", "env": "PLUGIN_DATA"}),
+            json!({"server": "s", "arg": "--p={proxy}", "env": "HTTPS_PROXY"}),
+            json!({"server": "s", "port": 80}),
+        ] {
+            assert!(
+                matches!(stanza(&bad), Err(HooksError::EgressProxy(_))),
+                "{bad}"
+            );
+        }
     }
 }

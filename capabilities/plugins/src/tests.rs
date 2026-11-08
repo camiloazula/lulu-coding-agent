@@ -2303,12 +2303,14 @@ fn the_specs_local_validator_example_parses_and_expands() {
         root: folder,
         data: data_folder,
         guard,
+        egress,
     } = &local.transport
     else {
         panic!("stdio: {local:?}");
     };
     assert_eq!(folder, &dir);
     assert!(guard.is_none(), "a global plugin has nothing to ask");
+    assert!(egress.is_none(), "the loader never starts a proxy");
     assert_eq!(data_folder.to_string_lossy(), data);
     assert_eq!(command, &format!("{root}/bin/validator"));
     assert_eq!(args, &["--data".to_owned(), format!("{data}/validator")]);

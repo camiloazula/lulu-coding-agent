@@ -16,6 +16,7 @@ workspace = true
 capabilities-core = { path = "../../sdk/capabilities-core" }
 config            = { path = "../../sdk/config" }
 secure-storage    = { path = "../../sdk/secure-storage" }
+milo-guards       = { workspace = true }
 async-trait       = { workspace = true }
 regex             = { workspace = true }
 serde             = { workspace = true }
@@ -56,5 +57,13 @@ doc  = false
 [[bin]]
 name = "test_mcp_server"
 path = "src/bin/test_mcp_server.rs"
+test = false
+doc  = false
+
+# The "browser" MCP server the egress tests bundle in a fixture plugin: it
+# opens the address it is given through the proxy it is told about.
+[[bin]]
+name = "test_browser_server"
+path = "src/bin/test_browser_server.rs"
 test = false
 doc  = false

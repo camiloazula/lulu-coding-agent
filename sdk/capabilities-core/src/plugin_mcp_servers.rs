@@ -36,6 +36,9 @@ pub enum PluginMcpTransport {
         /// must not (the plugin changed since it was trusted), and is what the
         /// server's status shows. `None` for a plugin that needs no check.
         guard: Option<SpawnGuard>,
+        /// The plugin asked for lulu's egress proxy for this server: the
+        /// live address is appended (or set) as the server spawns.
+        egress: Option<EgressProxy>,
     },
     /// A streamable-HTTP endpoint: absolute, `https` unless loopback.
     Http {
@@ -91,6 +94,85 @@ impl PartialEq for SpawnGuard {
 
 impl Eq for SpawnGuard {}
 
+/// Where lulu's egress proxy for plugins listens. The plugins capability
+/// implements it; the MCP capability asks for the address as a server spawns,
+/// which starts the proxy if it is not running, so the port is never written
+/// into a config and is never guessed.
+#[async_trait::async_trait]
+pub trait EgressProxyHost: Send + Sync {
+    /// The proxy's `127.0.0.1:<port>`, started now when it is not running.
+    ///
+    /// # Errors
+    ///
+    /// The proxy cannot run (it is shut down, or the port cannot be bound).
+    async fn address(&self) -> Result<String, String>;
+}
+
+/// How the live proxy address reaches a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EgressHow {
+    /// One argument appended to the server's `args`: this text with
+    /// `{proxy}` replaced by `127.0.0.1:<port>`.
+    Arg(String),
+    /// An environment variable set to `http://127.0.0.1:<port>`.
+    Env(String),
+}
+
+/// A server's request for the egress proxy, and the way to reach it.
+#[derive(Clone)]
+pub struct EgressProxy {
+    how: EgressHow,
+    host: std::sync::Arc<dyn EgressProxyHost>,
+}
+
+impl EgressProxy {
+    #[must_use]
+    pub fn new(how: EgressHow, host: std::sync::Arc<dyn EgressProxyHost>) -> Self {
+        Self { how, host }
+    }
+
+    #[must_use]
+    pub fn how(&self) -> &EgressHow {
+        &self.how
+    }
+
+    /// The proxy's address, started if need be.
+    ///
+    /// # Errors
+    ///
+    /// See [`EgressProxyHost::address`].
+    pub async fn address(&self) -> Result<String, String> {
+        self.host.address().await
+    }
+
+    /// Add the proxy at `address` to a server about to spawn: the argument
+    /// appended, or the variable set. Nothing else changes.
+    pub fn apply(&self, address: &str, args: &mut Vec<String>, env: &mut BTreeMap<String, String>) {
+        match &self.how {
+            EgressHow::Arg(template) => args.push(template.replace("{proxy}", address)),
+            EgressHow::Env(name) => {
+                env.insert(name.clone(), format!("http://{address}"));
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for EgressProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("EgressProxy").field(&self.how).finish()
+    }
+}
+
+/// Two requests are equal when they ask the same way of the same proxy: a
+/// rescan that makes the same request does not restart the server.
+impl PartialEq for EgressProxy {
+    fn eq(&self, other: &Self) -> bool {
+        self.how == other.how && std::sync::Arc::ptr_eq(&self.host, &other.host)
+    }
+}
+
+impl Eq for EgressProxy {}
+
 /// One server a plugin's `mcp.json` declares and the loader accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginMcpServer {
@@ -123,4 +205,61 @@ pub trait PluginMcpServers: Send + Sync {
     /// last configured, so MCP gets it right in the same rebuild as a switch
     /// even though plugins is configured after it.
     fn mcp_servers(&self, cfg: &config::Config) -> Vec<PluginMcpServer>;
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use super::{EgressHow, EgressProxy, EgressProxyHost};
+
+    struct Fixed;
+
+    #[async_trait::async_trait]
+    impl EgressProxyHost for Fixed {
+        async fn address(&self) -> Result<String, String> {
+            Ok("127.0.0.1:4000".to_owned())
+        }
+    }
+
+    /// The same request of the same proxy is equal, so a rescan keeps the
+    /// server; another proxy (a rebuilt capability's) or another way is not,
+    /// so the server restarts with the live address.
+    #[test]
+    fn a_request_equals_only_the_same_way_to_the_same_proxy() {
+        let host: Arc<dyn EgressProxyHost> = Arc::new(Fixed);
+        let arg = || EgressHow::Arg("--proxy-server={proxy}".to_owned());
+        let one = EgressProxy::new(arg(), Arc::clone(&host));
+        assert_eq!(one, EgressProxy::new(arg(), Arc::clone(&host)));
+        assert_ne!(one, EgressProxy::new(arg(), Arc::new(Fixed)));
+        assert_ne!(
+            one,
+            EgressProxy::new(EgressHow::Env("HTTPS_PROXY".to_owned()), host)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_address_is_appended_or_set_and_nothing_else_changes() {
+        let host: Arc<dyn EgressProxyHost> = Arc::new(Fixed);
+        let by_arg = EgressProxy::new(EgressHow::Arg("--p={proxy}".to_owned()), Arc::clone(&host));
+        let address = by_arg.address().await.unwrap();
+        let (mut args, mut env) = (vec!["--own".to_owned()], BTreeMap::new());
+        by_arg.apply(&address, &mut args, &mut env);
+        assert_eq!(args, ["--own", "--p=127.0.0.1:4000"]);
+        assert!(env.is_empty());
+
+        let by_env = EgressProxy::new(EgressHow::Env("HTTPS_PROXY".to_owned()), host);
+        let (mut args, mut env) = (vec!["--own".to_owned()], BTreeMap::new());
+        by_env.apply(&address, &mut args, &mut env);
+        assert_eq!(args, ["--own"]);
+        assert_eq!(
+            env,
+            BTreeMap::from([("HTTPS_PROXY".to_owned(), "http://127.0.0.1:4000".to_owned())])
+        );
+    }
 }

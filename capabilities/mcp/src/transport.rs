@@ -28,6 +28,7 @@ pub(super) async fn connect_client(
             env_from,
             cwd,
             confine,
+            egress,
             ..
         } => {
             // The folder the server declared, else the workspace's.
@@ -49,6 +50,17 @@ pub(super) async fn connect_client(
             if let Some(folders) = confine {
                 folders.check(command, folder.as_deref()).await?;
             }
+            // Lulu's egress proxy, for a plugin that asked for it: started now
+            // if it is not running, and its live address added to this spawn
+            // only, so no config ever holds the port.
+            let (mut args, mut env) = (args.clone(), env.clone());
+            if let Some(egress) = egress {
+                let address = egress.address().await.map_err(|why| {
+                    format!("MCP stdio server `{command}` was not started: the egress proxy cannot run: {why}")
+                })?;
+                egress.apply(&address, &mut args, &mut env);
+            }
+            let (args, env) = (&args, &env);
             let cmd = tokio::process::Command::new(command).configure(|cmd| {
                 cmd.args(args);
                 if let Some(folder) = &folder {
