@@ -106,8 +106,7 @@ impl Mode {
         }
     }
 
-    /// The next mode in cycle order, wrapping around. Backs Shift+Tab and
-    /// `/permissions cycle`.
+    /// The next mode in cycle order, wrapping around. Backs Shift+Tab.
     pub fn next(self) -> Self {
         let i = Mode::ALL.iter().position(|&m| m == self).unwrap_or(0);
         Mode::ALL[(i + 1) % Mode::ALL.len()]
