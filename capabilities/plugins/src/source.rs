@@ -35,7 +35,7 @@ const GIT_PLACE_VARS: [&str; 7] = [
 ];
 
 /// The registry `lulu plugin add <name>` and `lulu plugin search` read when
-/// `capabilities.plugins.registry` names none: a git repository holding an
+/// `capabilities.plugins.configurations.registry` names none: a git repository holding an
 /// `index.json` (see [`crate::registry`]).
 pub const DEFAULT_REGISTRY: &str = "https://github.com/camiloazula/lulu-coding-agents-plugins.git";
 

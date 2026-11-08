@@ -861,6 +861,51 @@ What the gate now decides for the file tools beyond the workspace is in
   *Done when:* the record keeps such a path as trusted when the session's
   own write put it there, or the decision is recorded in sessions.md.
 
+## First-party plugins (epic #726, milestone 22)
+
+Browsing left the tree as `lulu-chrome` and `lulu-playwright`
+([plugins.md](plugins.md#first-party-plugins)). The rule: a capability that is
+only tools can become a plugin wrapping a vendor MCP server; one with hooks or
+resources stays. These are the next candidates. Nothing here is started.
+
+- **`web-fetch`.** *Server to evaluate:* the reference `fetch` server
+  (`mcp-server-fetch` on PyPI, MIT, run with `uvx`; checked 2026-11-08). It
+  needs Python and `uv` on the user's side. *What lulu must keep, because
+  `capabilities/web-fetch` enforces it today:* only `http` and `https`; local
+  hostnames and private, loopback, link-local and cloud-metadata addresses
+  refused; every resolved address checked and the connection pinned to the
+  checked ones (no DNS rebinding); every redirect hop checked again (at most 5);
+  a body cap (8 MiB) and a text cap (50,000 characters), with truncation
+  reported; binary content refused; a 30 s timeout. The server fetches from
+  its own process. It takes a proxy (`--proxy-url`, or `HTTPS_PROXY`), so
+  `egress_proxy` could point it at lulu's proxy. Two gaps remain. The proxy
+  allows loopback by rule and `web_fetch` refuses it, so the move needs a proxy
+  rule that refuses loopback for this server. And the proxy sees hosts, not
+  bodies, so the caps and the binary refusal would be the server's to keep.
+  *Also lost:* the Chrome-fingerprint transport that gets past Cloudflare.
+- **`web-search-*`.** One plugin per backend. Exa, Tavily and LangSearch need
+  a key; DuckDuckGo needs none. *Servers to evaluate* (they exist, MIT, checked
+  on npm 2026-11-08): `tavily-mcp` (Tavily) and `exa-mcp-server` (Exa, which
+  also offers a hosted server at `https://mcp.exa.ai/mcp`, anonymous with rate
+  limits). LangSearch and DuckDuckGo: to be evaluated, no vendor server was
+  checked. Brave has one too (`@brave/brave-search-mcp-server`), but lulu has
+  no Brave backend today. *What lulu must keep:* the one `web_search(query, max_results)` contract, so the model sees
+  the same tool whichever backend is on (today the `web-search` slot picks it;
+  with plugins the choice is which plugin is on); the API key never in
+  `mcp.json`, a log or the transcript (today a secret setting or an environment
+  variable, resolved per call; a registry plugin may name no secret); the key
+  sent only to its own host, with redirects followed only within that host; a
+  5 MiB body cap, a 15 s request timeout, and retries only on server errors
+  within that budget; and the URL guard on Exa's `find_similar` address.
+  Redaction and the secrets guard keep running on every plugin tool result,
+  since they are in-tree.
+- **Open points.** A plugin cannot hold a secret today, so a keyed search plugin
+  waits for the credential store to hold a key for `<plugin>/<server>` (see
+  "Credentials for a plugin's MCP server" below). A vendor server names its
+  own tools (`mcp__<plugin>_<server>__<tool>`), so keeping one `web_search`
+  tool needs a way to expose a plugin tool under that name. `/websearch` would
+  list plugins instead of slot backends.
+
 ## Left by plugins (epic #713, milestone 21)
 
 How plugins work is in [plugins.md](design/plugins.md); the page for authors is

@@ -36,7 +36,7 @@ pub(crate) enum PluginCommand {
     /// `#`). After the address, `#<plugin>` names the plugin's folder in a
     /// repository that holds several, and `#<plugin>@<tag>` a release: the git
     /// tag `<plugin>/v<tag>`. A bare name is looked up in the registry's
-    /// `index.json` (`capabilities.plugins.registry` names another registry);
+    /// `index.json` (`capabilities.plugins.configurations.registry` names another registry);
     /// write `./name` for a folder with a name like a registry's.
     ///
     /// It refuses a folder with no valid `plugin.json`, or whose name is not

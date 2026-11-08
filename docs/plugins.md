@@ -463,6 +463,146 @@ the result of its last check. `/plugins on <name>`, `off`, `trust`, `untrust`,
 Settings, under Plugins. Turning a plugin off stops its hooks, skills and
 servers at once, and keeps its folder and storage.
 
+## First-party plugins
+
+lulu has no browser of its own. Browsing is a plugin that wraps a browser
+vendor's MCP server. The plugins live in their own repository,
+[`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
+the official registry. Each folder in it is one plugin. There are two today:
+
+| Plugin | Wraps | Browser |
+|---|---|---|
+| `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Google) | The Chrome you already have installed. Nothing is downloaded |
+| `lulu-playwright` | `@playwright/mcp` 0.0.84 (Microsoft) | Playwright's own Chromium, which you install once |
+
+The repository is private for now. lulu fetches it with your own git
+credentials, the way `git clone` would, so you need access to it.
+
+### Install lulu-chrome
+
+You need Chrome and Node.js. Both are yours to install: lulu ships neither.
+`chrome-devtools-mcp` 1.12.0 wants Node 20.19 or a later 20.x, 22.12 or a later
+22.x, or 23 and newer. `npx` must be on the `PATH` of the process that runs
+lulu. The first start downloads the server from npm.
+
+```sh
+lulu plugin search browser
+lulu plugin add lulu-chrome
+```
+
+`search` lists both plugins. `add` clones the registry, takes the plugin's
+folder, installs it in `~/.lulu/plugins` and checks it. Then start `lulu`. The
+model sees the server's tools, named `mcp__lulu-chrome_chrome__<tool>`:
+`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot` and the
+rest. A screenshot comes back as a file path, and the model passes it to
+`describe_image`.
+
+A bare name installs what is on the registry's main branch. For a release, add
+`@<version>`:
+
+```sh
+lulu plugin add lulu-chrome@0.2.0
+```
+
+`lulu-playwright` is the same, with one more step. Its Chromium is not
+downloaded with the package, so run this once:
+
+```sh
+lulu plugin add lulu-playwright
+npx @playwright/mcp@0.0.84 install-browser chromium --no-shell
+```
+
+Its tools are named `mcp__lulu-playwright_playwright__<tool>`
+(`browser_navigate`, `browser_snapshot`, `browser_click` and so on). Node 20 or
+newer is enough. Both plugins can be installed together.
+
+Every call to either plugin's tools goes through the permission gate like any
+call that can change things. Each plugin's README lists its flags, what it
+guards and its known limits.
+
+### From a fork or a release tag
+
+Give `plugin add` a git address and the plugin's folder after a `#`:
+
+```sh
+lulu plugin add 'https://github.com/you/your-fork.git#lulu-chrome'
+lulu plugin add 'https://github.com/you/your-fork.git#lulu-chrome@v0.2.0'
+```
+
+`@v0.2.0` means the git tag `lulu-chrome/v0.2.0`. The `v` is optional:
+`@0.2.0` is the same tag.
+
+To look bare names up in a registry other than the official one, give its git
+address in `~/.lulu/config.yaml`. It needs an `index.json` at its root. A
+project's config cannot set it.
+
+```yaml
+capabilities:
+  plugins:
+    configurations:
+      registry: https://github.com/you/your-registry.git
+```
+
+### Every host is judged by lulu
+
+A browser can be sent to a host it should never reach: a redirect, a clicked
+link, a frame. lulu does not leave that to the plugin. It runs a small proxy on
+`127.0.0.1` and points the browser at it. lulu judges every host with the URL
+rules `web_fetch` uses too, and a refused host never connects. The plugin only
+asks for it, in `dev.lulu/hooks.json`:
+
+```json
+{
+  "protocol": 1,
+  "hooks": {},
+  "egress_proxy": { "server": "chrome", "arg": "--proxy-server={proxy}" }
+}
+```
+
+`server` is a name in the plugin's `mcp.json`. `arg` is the flag the server
+takes for a proxy, and `{proxy}` stands for the live address, `127.0.0.1:<port>`.
+lulu adds the flag when it starts that server. The stanza is not code, so it
+works for a plugin in any language. A server that takes the proxy from an
+environment variable gives `env` (for example `"env": "HTTPS_PROXY"`) in place
+of `arg`. [The spec](design/plugins.md#the-egress-proxy) has the details.
+Loopback (`localhost`, `127.0.0.1`) is allowed on purpose, so the browser can
+open your local dev server. Every other local address is refused. Other
+clients ignore `dev.lulu/`, so there the browser runs unproxied.
+
+### Licences
+
+Both servers are Apache-2.0, and `npx` fetches them: nothing is bundled into
+lulu. The plugins are `MIT OR Apache-2.0` and are not Google's or Microsoft's.
+`chrome-devtools-mcp` downloads no browser. Playwright's downloads carry their
+own licences: Chromium BSD-3-Clause, Firefox MPL-2.0, WebKit in part LGPL. The
+ffmpeg build that `install-browser chromium` also fetches is LGPL. None of them
+links into lulu, and `lulu-playwright` asks for Chromium only.
+
+### Make a variant
+
+To use other flags, make your own copy. There are two ways:
+
+- Run `lulu plugin new my-chrome`. Then copy `mcp.json`,
+  `dev.lulu/hooks.json` and `skills/browsing/` from `lulu-chrome` into
+  `~/.lulu/plugins/my-chrome`. Keep the new `plugin.json`.
+- Or copy the whole `lulu-chrome` folder to `~/.lulu/plugins/my-chrome`, and
+  set `name` in its `plugin.json` to `my-chrome`. The name must match the
+  folder.
+
+Then edit `mcp.json`: its `args` and `env` are the plugin's whole
+configuration. Run `lulu plugin check my-chrome` when you are done. The tools
+are now named `mcp__my-chrome_chrome__<tool>`.
+
+Keep what guards the browser. Keep the `egress_proxy` stanza, or your copy
+runs unguarded. Keep the flags the plugin's README lists under "What is
+guarded". In `lulu-chrome`, `--proxy-bypass-list=<-loopback>` is one of them:
+without it, Chrome sends loopback and link-local addresses, the cloud metadata
+address among them, around the proxy. Never add a host to a proxy bypass list:
+that host would skip lulu's checks.
+
+For example, set `--browser chrome` in a copy of `lulu-playwright` to drive
+your installed Chrome and download nothing.
+
 ## Other clients
 
 A plugin is one folder, and each client takes the parts it knows.
