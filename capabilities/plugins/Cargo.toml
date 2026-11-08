@@ -36,6 +36,7 @@ agent                         = { path = "../../sdk/agent" }
 model                         = { path = "../../sdk/model" }
 capability-io                 = { path = "../io" }
 capability-permission         = { path = "../permission" }
+capability-skills             = { path = "../skills" }
 capability-workspace-context  = { path = "../workspace-context" }
 futures                       = { workspace = true }
 

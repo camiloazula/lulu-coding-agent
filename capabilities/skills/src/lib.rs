@@ -18,6 +18,7 @@ mod state;
 mod trust;
 mod use_skill;
 
+pub use capabilities_core::PluginSkillRoot;
 pub use capability::SkillsCapability;
 pub use config_access::SkillsConfigExt;
 pub use discovery::{

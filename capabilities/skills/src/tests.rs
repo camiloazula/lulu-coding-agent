@@ -1074,6 +1074,7 @@ async fn a_switch_written_to_the_config_reaches_the_agent() {
             config: &cfg.clone(),
             profile: config::Profile::Off,
             workspace_dirs: &dirs,
+            plugin_roots: &[],
         };
         let Step::Save(saved) = run(command, &place) else {
             panic!("the form saves");

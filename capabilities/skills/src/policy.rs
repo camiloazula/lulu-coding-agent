@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::PoisonError;
 
-use capabilities_core::{CapabilityContext, ToolIdentity};
+use capabilities_core::{CapabilityContext, PluginSkillRoot, ToolIdentity};
 use config::Profile;
 use model::{ApprovalDecision, Decision};
 
@@ -46,9 +46,17 @@ impl Default for TrustMode {
 
 impl SkillsCapability {
     pub(crate) fn configure_state(&self, cfg: &config::Config) {
-        let workspace_dirs = self.workspace_dirs();
-        self.state
-            .replace_skills(discovery::discover_every_profile(&workspace_dirs));
+        // The plugins are asked under the config being applied, not what
+        // they last configured: they configure after this capability does.
+        *self
+            .state
+            .config
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = cfg.clone();
+        self.state.replace_skills(discovery::discover_every_profile(
+            &self.workspace_dirs(),
+            &self.plugin_roots(),
+        ));
         *self
             .state
             .default_profile
@@ -107,6 +115,25 @@ impl SkillsCapability {
             .clone()
     }
 
+    /// The plugins whose skills are read: the ones the plugins capability
+    /// says are on and trusted under the config last applied. None when it is
+    /// not loaded.
+    fn plugin_roots(&self) -> Vec<PluginSkillRoot> {
+        let provider = self
+            .state
+            .plugin_roots
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let cfg = self
+            .state
+            .config
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        provider.map_or_else(Vec::new, |roots| roots.skill_roots(&cfg))
+    }
+
     /// The profile the session in `ctx` uses: its own choice, else the
     /// configured one.
     pub(crate) fn profile(&self, ctx: &CapabilityContext) -> Profile {
@@ -136,8 +163,10 @@ impl SkillsCapability {
     /// request.
     pub(crate) fn reload_message(&self, ctx: &CapabilityContext) -> String {
         let before: HashSet<String> = self.skill_names(ctx).into_iter().collect();
-        self.state
-            .replace_skills(discovery::discover_every_profile(&self.workspace_dirs()));
+        self.state.replace_skills(discovery::discover_every_profile(
+            &self.workspace_dirs(),
+            &self.plugin_roots(),
+        ));
         let after: HashSet<String> = self.skill_names(ctx).into_iter().collect();
         let added = after.difference(&before).count();
         let removed = before.difference(&after).count();

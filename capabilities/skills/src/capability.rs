@@ -53,6 +53,11 @@ impl Capability for SkillsCapability {
             .workspace_dirs
             .write()
             .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
+        *self
+            .state
+            .plugin_roots
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = resources.plugin_skill_roots();
     }
 
     fn configure(&self, cfg: &config::Config) {

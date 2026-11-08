@@ -6,6 +6,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use capabilities_core::skill_md::{self, MAX_SKILLS_PER_ROOT, MAX_SKILL_BODY_BYTES};
 use capabilities_core::workspace_fs;
 use config::StorageDirs;
 
@@ -211,6 +212,9 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
             None
         }
     };
+    let skills = skills_dir.as_ref().map_or_else(Vec::new, |path| {
+        check_skills(base, &plugin_relative, path, &mut findings)
+    });
     let mcp_file = match locate(&dir.join("mcp.json")) {
         Location::Missing => None,
         Location::File(path) => match read_component(base, &plugin_relative.join("mcp.json"))
@@ -386,11 +390,117 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
         hooks,
         gate_refusals,
         skills_dir,
+        skills,
         mcp_file,
         findings,
         other_namespaces,
         content_hash,
     }))
+}
+
+/// Check each immediate child of a plugin's `skills/` by the skill file's
+/// rules (the ones `capability-skills` reads it by) and say which pass. A child
+/// that is a link, whose `SKILL.md` is not a regular file inside the plugin,
+/// or whose `SKILL.md` is not valid (bad frontmatter, a name that is not the
+/// folder's) is skipped and reported, and its siblings load. A folder with no
+/// `SKILL.md` is not a skill (a skill nested deeper is not looked for); a file
+/// is not one either. Only the first [`MAX_SKILLS_PER_ROOT`] folders by name
+/// are read, as `capability-skills` reads a root.
+fn check_skills(
+    base: &Path,
+    plugin_relative: &Path,
+    skills_dir: &Path,
+    findings: &mut Vec<Finding>,
+) -> Vec<String> {
+    let skip = |findings: &mut Vec<Finding>, name: &str, why: &str| {
+        let message = format!("skills/{name}: {why}");
+        tracing::warn!(skill = %name, reason = %why, "plugin skill skipped");
+        findings.push(Finding {
+            rung: Rung::Skipped,
+            component: Component::Skills,
+            message,
+        });
+    };
+    let mut names: Vec<(String, bool)> = match std::fs::read_dir(skills_dir) {
+        Ok(entries) => entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let kind = entry.file_type().ok()?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if kind.is_symlink() {
+                    Some((name, true))
+                } else {
+                    kind.is_dir().then_some((name, false))
+                }
+            })
+            .collect(),
+        Err(error) => {
+            findings.push(type_invalid(
+                Component::Skills,
+                &format!("skills cannot be read: {error}"),
+            ));
+            return Vec::new();
+        }
+    };
+    names.sort();
+    // A link is reported and never counts toward the cap: `capability-skills`
+    // lists a root's folders without its links, then keeps the first ones, so
+    // the folders checked here are the ones it reads.
+    names.retain(|(name, is_link)| {
+        if *is_link {
+            skip(
+                findings,
+                name,
+                "is a symbolic link, and lulu follows no link in a plugin",
+            );
+        }
+        !is_link
+    });
+    if names.len() > MAX_SKILLS_PER_ROOT {
+        findings.push(Finding {
+            rung: Rung::Skipped,
+            component: Component::Skills,
+            message: format!(
+                "skills holds {} folders; only the first {MAX_SKILLS_PER_ROOT} by name are read",
+                names.len()
+            ),
+        });
+        names.truncate(MAX_SKILLS_PER_ROOT);
+    }
+    let mut valid = Vec::new();
+    for (name, _) in names {
+        let relative = plugin_relative.join("skills").join(&name).join("SKILL.md");
+        let file = match workspace_fs::open_file_nofollow(base, &relative, "plugins") {
+            Ok(file) => file,
+            // Not a skill: nothing says it should be.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                skip(
+                    findings,
+                    &name,
+                    &format!("SKILL.md cannot be read: {error}"),
+                );
+                continue;
+            }
+        };
+        let mut bytes = Vec::new();
+        if let Err(error) = file
+            .take(MAX_SKILL_BODY_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+        {
+            skip(
+                findings,
+                &name,
+                &format!("SKILL.md cannot be read: {error}"),
+            );
+            continue;
+        }
+        match skill_md::parse(&bytes, Some(&name)) {
+            Ok(_) => valid.push(name),
+            Err(error) => skip(findings, &name, &error.to_string()),
+        }
+    }
+    valid
 }
 
 fn type_invalid(component: Component, message: &str) -> Finding {

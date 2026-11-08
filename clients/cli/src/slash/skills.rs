@@ -9,6 +9,7 @@
 use agent::AgentOp;
 use capability_skills::ops::{self, Place, Removal, Step};
 use capability_skills::sheet::Change;
+use capability_skills::PluginSkillRoot;
 use tokio::sync::mpsc;
 
 use crate::app::App;
@@ -19,12 +20,21 @@ use super::feedback::error_msg;
 
 /// Where a form acts: the config the TUI holds, the session's profile and
 /// the agent's workspace folders.
-fn place(app: &App) -> Place<'_> {
+fn place<'a>(app: &'a App, plugin_roots: &'a [PluginSkillRoot]) -> Place<'a> {
     Place {
         config: &app.settings.config,
         profile: app.profile(),
         workspace_dirs: &app.settings.workspace_dirs,
+        plugin_roots,
     }
+}
+
+/// The plugins whose skills the session reads under its config.
+fn roots(app: &App) -> Vec<PluginSkillRoot> {
+    lulu_sdk::capabilities::plugins::session_skill_roots(
+        &app.settings.config,
+        &app.settings.workspace_dirs,
+    )
 }
 
 /// `/skills [text]`: the Skills sheet, its filter holding `text` (§10), so
@@ -45,7 +55,8 @@ pub(crate) async fn skills(
     pending_tx: &PendingReplySender,
     arg: &str,
 ) {
-    let step = ops::run(ops::parse(arg), &place(app));
+    let plugin_roots = roots(app);
+    let step = ops::run(ops::parse(arg), &place(app, &plugin_roots));
     follow(app, op_tx, pending_tx, step).await;
 }
 
@@ -57,7 +68,8 @@ pub(crate) async fn remove(
     pending_tx: &PendingReplySender,
     removal: &Removal,
 ) {
-    let step = removal.confirm(&place(app));
+    let plugin_roots = roots(app);
+    let step = removal.confirm(&place(app, &plugin_roots));
     follow(app, op_tx, pending_tx, step).await;
 }
 

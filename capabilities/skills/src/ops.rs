@@ -16,14 +16,16 @@
 
 use std::path::{Path, PathBuf};
 
+use capabilities_core::PluginSkillRoot;
 use config::{Config, Profile, StorageDirs};
 
 use crate::discovery::{
     folders_for_profile, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE, MAX_SKILLS,
 };
 use crate::sheet::{entries, find, folder_label, Change, Entry};
-use crate::skill::{sha256_hex, validate_name, SkillRoot};
+use crate::skill::{sha256_hex, Folder, SkillRoot};
 use crate::trust::{project_trust_key, switch_key, switch_key_for_dir};
+use capabilities_core::skill_md::validate_name;
 
 /// What `/skills` was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,12 +86,15 @@ pub fn parse(arg: &str) -> Command {
 
 /// Where a `/skills` form acts: the config in use, the session's profile, and
 /// the agent's own workspace folders (the ones its skills capability reads),
-/// so what a form writes is what the agent reads.
+/// so what a form writes is what the agent reads. `plugin_roots` are the
+/// plugins whose skills it reads too (the plugins capability's answer under
+/// `config`).
 #[derive(Debug, Clone, Copy)]
 pub struct Place<'a> {
     pub config: &'a Config,
     pub profile: Profile,
     pub workspace_dirs: &'a [PathBuf],
+    pub plugin_roots: &'a [PluginSkillRoot],
 }
 
 impl Place<'_> {
@@ -97,7 +102,12 @@ impl Place<'_> {
     /// switches.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
-        entries(self.config, self.profile, self.workspace_dirs)
+        entries(
+            self.config,
+            self.profile,
+            self.workspace_dirs,
+            self.plugin_roots,
+        )
     }
 }
 
@@ -151,7 +161,9 @@ impl Removal {
                 "{} is in {}, {}; lulu removes only the skills in its own folders.",
                 entry.skill.name,
                 entry.folder_label(),
-                entry.managed_by().unwrap_or("not lulu's")
+                entry
+                    .managed_by()
+                    .unwrap_or_else(|| "not lulu's".to_string())
             ));
         }
         Ok(Self {
@@ -278,9 +290,12 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
         SkillRoot::Global
     };
     for profile in Profile::ALL {
-        for folder in folders_for_profile(profile, place.workspace_dirs) {
+        for folder in folders_for_profile(profile, place.workspace_dirs, &[]) {
             if folder.kind == kind && std::fs::symlink_metadata(folder.path.join(name)).is_ok() {
-                return Err(taken(name, &folder_label(&folder.path, kind)));
+                return Err(taken(
+                    name,
+                    &folder_label(&folder.path, kind, &folder.folder),
+                ));
             }
         }
     }
@@ -301,7 +316,7 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
     if held >= MAX_SKILLS {
         return Err(format!(
             "{} holds {MAX_SKILLS} skills, the most lulu reads; remove one first.",
-            folder_label(&root, kind)
+            folder_label(&root, kind, &Folder::Lulu)
         ));
     }
     let dir = root.join(name);
@@ -498,6 +513,7 @@ mod tests {
             config: cfg,
             profile,
             workspace_dirs: dirs,
+            plugin_roots: &[],
         }
     }
 

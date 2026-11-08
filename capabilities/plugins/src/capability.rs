@@ -11,7 +11,8 @@ use capabilities_core::plugin_wire::{
     ToolGateIn, ToolGateReply, ToolPhase, TurnCommon,
 };
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, OutputVerdict, RequestEdit, StatusRow, ToolGate,
+    Capability, CapabilityContext, CapabilityKind, OutputVerdict, PluginSkillRoot,
+    PluginSkillRoots, RequestEdit, StatusRow, ToolGate,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -313,10 +314,16 @@ impl PluginsCapability {
     }
 }
 
+impl PluginSkillRoots for PluginsCapability {
+    fn skill_roots(&self, cfg: &config::Config) -> Vec<PluginSkillRoot> {
+        crate::skill_roots::skill_roots(cfg, &self.roots())
+    }
+}
+
 #[async_trait]
 impl Capability for PluginsCapability {
     fn name(&self) -> &'static str {
-        "plugins"
+        crate::config_access::CAPABILITY_ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -325,6 +332,10 @@ impl Capability for PluginsCapability {
 
     fn description(&self) -> &'static str {
         "Skills, MCP servers and hooks from plugin folders"
+    }
+
+    fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
+        Some(Arc::new(self.clone()))
     }
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {

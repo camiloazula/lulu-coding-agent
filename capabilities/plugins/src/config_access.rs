@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-const CAPABILITY_ID: &str = "plugins";
+pub(crate) const CAPABILITY_ID: &str = "plugins";
 const TRUSTED_PINS_KEY: &str = "trusted";
 const OFF_KEY: &str = "off";
 

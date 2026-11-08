@@ -663,10 +663,12 @@ impl AcpState {
         let workspace_dirs = self.skills_folders(sid);
         let config = self.current_config();
         let profile = self.session_profile(conversation);
+        let plugin_roots = capability_plugins::session_skill_roots(&config, &workspace_dirs);
         let place = Place {
             config: &config,
             profile,
             workspace_dirs: &workspace_dirs,
+            plugin_roots: &plugin_roots,
         };
         let step = match ops::parse(arg) {
             // The sheet is the TUI's and the app's; an editor has none.
@@ -682,10 +684,13 @@ impl AcpState {
                     return Ok(format!("Kept skill {}.", removal.name));
                 }
                 let config = self.current_config();
+                let plugin_roots =
+                    capability_plugins::session_skill_roots(&config, &workspace_dirs);
                 removal.confirm(&Place {
                     config: &config,
                     profile,
                     workspace_dirs: &workspace_dirs,
+                    plugin_roots: &plugin_roots,
                 })
             }
             step => step,

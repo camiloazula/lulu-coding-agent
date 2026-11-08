@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::{PoisonError, RwLock};
 
+use capabilities_core::PluginSkillRoots;
 use config::Profile;
 
 use crate::policy::TrustMode;
@@ -22,6 +23,11 @@ pub(crate) struct SkillsState {
     /// else.
     pub(crate) off: RwLock<HashSet<String>>,
     pub(crate) workspace_dirs: RwLock<Arc<[PathBuf]>>,
+    /// Where the plugins' skills are, when the plugins capability is loaded.
+    pub(crate) plugin_roots: RwLock<Option<Arc<dyn PluginSkillRoots>>>,
+    /// The config the last `configure` read: a reload asks the plugins which
+    /// of them count under it.
+    pub(crate) config: RwLock<config::Config>,
 }
 
 impl Default for SkillsState {
@@ -33,6 +39,8 @@ impl Default for SkillsState {
             trusted_pins: RwLock::new(HashMap::new()),
             off: RwLock::new(HashSet::new()),
             workspace_dirs: RwLock::new(Arc::from([])),
+            plugin_roots: RwLock::new(None),
+            config: RwLock::new(config::Config::default()),
         }
     }
 }
