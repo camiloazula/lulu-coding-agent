@@ -370,7 +370,7 @@ under the canonical names with the old ones as aliases, as the TUI does:
 
 | Command | What ACP does |
 |---|---|
-| `/mode [mode\|cycle]` (`/permissions`) | Shows the thread's mode, or sets it for the thread and saves it as the default (`Saved as default: permission mode auto`), handing the agent the new config: a thread opened after starts in it, and an open thread that never chose keeps what it runs at (below) |
+| `/mode [mode]` (`/permissions`) | Shows the thread's mode, or sets it for the thread and saves it as the default (`Saved as default: permission mode auto`), handing the agent the new config: a thread opened after starts in it, and an open thread that never chose keeps what it runs at (below) |
 | `/thinking [on\|off]` | Whether the thread thinks, for the model's provider, by its configured name (`Saved as default: thinking off for Groq`); the effort level is kept while it is off. Only where the engine has an independent switch: elsewhere it says so (`present::THINKING_UNSUPPORTED`). |
 | `/effort [level]` | The same for the reasoning effort of the model's provider, by its configured name (`Saved as default: effort high for Groq`); the levels are its protocol's, and a provider whose protocol is unresolved, or whose engine ignores an effort hint (`agent::effort_ignored`: oMLX, `mlx_lm`), has none (the `effort` config option is then not offered, and the command says `present::EFFORT_IGNORED`) |
 | `/profile [name]` | The same for the convention profile |

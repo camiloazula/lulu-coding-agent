@@ -256,32 +256,6 @@ fn command_parts_parse_bare_slash_command() {
     assert_eq!(command_parts("hello"), None);
 }
 
-#[test]
-fn permission_cycle_matches_the_tui_command() {
-    // The full cycle, in increasing-autonomy order with wrap-around.
-    assert_eq!(
-        requested_permission_mode("cycle", Mode::Manual),
-        Some(Mode::Auto)
-    );
-    assert_eq!(
-        requested_permission_mode("cycle", Mode::Auto),
-        Some(Mode::Bypass)
-    );
-    assert_eq!(
-        requested_permission_mode("cycle", Mode::Bypass),
-        Some(Mode::Manual)
-    );
-    // The new mode is directly addressable too.
-    assert_eq!(
-        requested_permission_mode("auto", Mode::Manual),
-        Some(Mode::Auto)
-    );
-    assert_eq!(
-        requested_permission_mode("manual", Mode::Bypass),
-        Some(Mode::Manual)
-    );
-}
-
 /// The builtin table claims its names and aliases first: an agent's
 /// command of the same name, or one named as an alias, is not listed again.
 #[test]
@@ -646,9 +620,11 @@ async fn local_command_failures_are_marked_without_marking_information() {
                 present::Setting::Mode,
                 "unsafe",
                 None,
-                &["manual", "auto", "bypass", "cycle"]
+                &["manual", "auto", "bypass"]
             )
         )));
+    // `cycle` is not a mode: Shift+Tab and the ACP mode selector step through them.
+    assert!(state.mode_command("", "cycle").await.0.starts_with("✗"));
 
     assert!(state
         .effort_command("", "")

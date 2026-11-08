@@ -230,7 +230,7 @@ impl Builtin {
                 "mode",
                 "The permission mode, kept for new sessions (Permissions tab)",
             )
-            .usage("manual | auto | bypass | cycle")
+            .usage("manual | auto | bypass")
             .aliases(&["permissions"]),
             Self::Model => Entry::new(
                 "model",

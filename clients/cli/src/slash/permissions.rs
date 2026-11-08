@@ -127,7 +127,7 @@ fn refuse(app: &mut App, refusal: plan::Refusal) {
     }
 }
 
-/// `/mode`: open Settings › Permissions. `/mode <mode>|cycle` switches the
+/// `/mode`: open Settings › Permissions. `/mode <mode>` switches the
 /// permission mode: the session takes it at once (mid-turn included) and it
 /// is saved as the configured default, so a new session starts in it.
 pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
@@ -136,15 +136,12 @@ pub(crate) async fn mode(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str
         super::info::open(app, SettingsTab::Permissions, None);
         return;
     }
-    let current = app.permission_mode();
     let mode = match words.as_slice() {
-        [word] if word.eq_ignore_ascii_case("cycle") => Some(current.next()),
         [word] => Mode::parse(word),
         _ => None,
     };
     let Some(mode) = mode else {
-        let mut names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
-        names.push("cycle");
+        let names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
         error_msg(
             app,
             present::unknown_setting(Setting::Mode, &words.join(" "), None, &names),

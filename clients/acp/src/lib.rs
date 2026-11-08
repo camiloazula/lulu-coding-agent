@@ -28,11 +28,11 @@ use commands::{available_commands, command_parts, format_command_help, merge_com
 use presentation::{format_profiles_markdown, markdown_table};
 use server::text_chunk;
 use terminal::bang_shell_command;
+use turn::route_agent_events;
 #[cfg(test)]
 use turn::{
     is_terminal_event, is_turn_event, wait_for_permission_or_terminal, PermissionResolution,
 };
-use turn::{requested_permission_mode, route_agent_events};
 
 pub use server::{serve, ServeConfig};
 

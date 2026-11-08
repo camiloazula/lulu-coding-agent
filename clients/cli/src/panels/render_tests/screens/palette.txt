@@ -11,7 +11,7 @@
 │  › /mode   The permission mode, kept for new sessions (Permissions tab) · alias: /permissions                        │
 │    /model  Switch model · per-model sampling · provider keys (Model tab)                                             │
 │                                                                                                                      │
-│ /mode [manual | auto | bypass | cycle]                                                                               │
+│ /mode [manual | auto | bypass]                                                                                       │
 │                                                                                                                      │
 │ ↑↓ move  ·  enter run  ·  tab complete  ·  shift+tab mode  ·  ctrl+c clear  ·  esc close                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
