@@ -209,6 +209,23 @@ pub fn search_line(name: &str, entry: &IndexEntry) -> String {
     )
 }
 
+/// The registry as a person reads it: `owner/name` for a hosted git address
+/// (`https://github.com/camiloazula/lulu-coding-agents-plugins.git`), else the
+/// address as written.
+#[must_use]
+pub fn label(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').map(|(_, path)| path),
+        None => url.split_once(':').map(|(_, path)| path),
+    };
+    match path {
+        Some(path) if path.matches('/').count() == 1 && !path.starts_with('/') => path.to_owned(),
+        _ => url.to_owned(),
+    }
+}
+
 /// Fetch the registry at `url` into `scratch` (a folder that does not exist
 /// yet) and read its index.
 ///
@@ -276,6 +293,21 @@ mod tests {
             line,
             "alpha  0.10.0  hooks: before_tool  language: rust  Gates the shell"
         );
+    }
+
+    #[test]
+    fn a_registry_is_labelled_owner_slash_name() {
+        for (url, label) in [
+            (
+                "https://github.com/camiloazula/lulu-coding-agents-plugins.git",
+                "camiloazula/lulu-coding-agents-plugins",
+            ),
+            ("git@github.com:owner/repo.git", "owner/repo"),
+            ("/tmp/registry", "/tmp/registry"),
+            ("https://host/a/b/c.git", "https://host/a/b/c"),
+        ] {
+            assert_eq!(super::label(url), label, "{url}");
+        }
     }
 
     #[test]

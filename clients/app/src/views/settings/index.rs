@@ -347,18 +347,8 @@ pub fn statics(home: &str) -> Vec<Setting> {
             "Turn plugins on or off, trust them, remove one",
         )
         .listed(nothing),
-        Setting::new(Plugins, plugins::PROJECT, "Plugins found in this workspace")
-            .row(kit::heading_id(plugins::PROJECT)),
-        Setting::new(Plugins, plugins::GLOBAL, "Plugins found in your home")
-            .row(kit::heading_id(plugins::GLOBAL)),
-        Setting::new(Plugins, plugins::ACTIONS, "What to do with the list")
-            .row(kit::heading_id(plugins::ACTIONS)),
-        Setting::new(
-            Plugins,
-            lulu_sdk::capabilities::plugins::sheet::RELOAD_LABEL,
-            lulu_sdk::capabilities::plugins::sheet::RELOAD_DESCRIPTION,
-        )
-        .row(plugins::RELOAD_ROW_ID),
+        Setting::new(Plugins, plugins::REGISTRY, "Plugins the registry offers")
+            .row(kit::heading_id(plugins::REGISTRY)),
         Setting::new(Mcp, "Servers", "Servers whose tools lulu may call").listed(nothing),
     ];
     all.extend(mcp_form_rows());
@@ -533,18 +523,30 @@ fn skill_rows(found: &skills::Found) -> Vec<Setting> {
 
 /// Each plugin the Plugins page lists, by name and what it says it is.
 fn plugin_rows(found: &plugins::Found) -> Vec<Setting> {
-    found
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(row, entry)| {
+    use lulu_sdk::capabilities::plugins::Scope;
+    // A scope's heading is on the page only while it has a plugin.
+    let headings = [
+        (
+            Scope::Project,
+            plugins::PROJECT,
+            "Plugins found in this workspace",
+        ),
+        (Scope::Global, plugins::GLOBAL, "Plugins found in your home"),
+    ]
+    .into_iter()
+    .filter(|(scope, _, _)| found.entries.iter().any(|entry| entry.scope == *scope))
+    .map(|(_, heading, what)| {
+        Setting::new(Section::Plugins, heading, what).row(kit::heading_id(heading))
+    });
+    headings
+        .chain(found.entries.iter().enumerate().map(|(row, entry)| {
             Setting::new(
                 Section::Plugins,
                 entry.name.clone(),
                 entry.description.clone(),
             )
             .row((plugins::PLUGIN_ID, row))
-        })
+        }))
         .collect()
 }
 

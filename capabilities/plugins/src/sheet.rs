@@ -46,6 +46,44 @@ pub const ACTIONS_GROUP: &str = "Actions";
 pub const PROJECT_GROUP: &str = "Project";
 pub const GLOBAL_GROUP: &str = "Global";
 
+/// The heading the registry's plugins sit under.
+pub const REGISTRY_GROUP: &str = "From the registry";
+/// What the registry section says while the index is being fetched.
+pub const REGISTRY_LOADING: &str = "Looking in the registry…";
+/// What the page says when no plugin is installed at all.
+pub const EMPTY: &str = "No plugins yet. Install one from the registry below, or with Add plugin.";
+/// What the registry section says when every plugin it lists is installed.
+pub const REGISTRY_NOTHING_NEW: &str = "Everything the registry lists is installed.";
+
+/// The most characters [`one_line`] keeps.
+pub const LINE_CHARS: usize = 400;
+
+/// Text a plugin, a registry or git wrote, as one line a page can draw: every
+/// character a terminal or a reader would obey removed, line breaks and tabs
+/// made spaces, and at most [`LINE_CHARS`] characters, the rest an ellipsis.
+#[must_use]
+pub fn one_line(text: &str) -> String {
+    let clean = capabilities_core::sanitize_text(text);
+    let mut out = String::new();
+    for (at, ch) in clean.chars().enumerate() {
+        if at == LINE_CHARS {
+            out.push('…');
+            break;
+        }
+        out.push(if ch.is_whitespace() { ' ' } else { ch });
+    }
+    out
+}
+
+/// The line the registry section shows when its index could not be fetched.
+#[must_use]
+pub fn registry_failed(reason: &str) -> String {
+    format!(
+        "Could not read the registry: {}. Refresh tries again.",
+        one_line(reason)
+    )
+}
+
 /// One hook a plugin declares and the loader accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookRow {
@@ -140,6 +178,24 @@ pub struct Parts {
     pub loaded: bool,
 }
 
+/// How loudly a [`Pill`] says its word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PillTone {
+    /// Nothing is wrong: the plugin is off or does not apply.
+    Quiet,
+    /// The person has a choice to make.
+    Attention,
+    /// Something failed.
+    Failed,
+}
+
+/// The small badge beside a plugin's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pill {
+    pub text: &'static str,
+    pub tone: PillTone,
+}
+
 /// One plugin the sheet lists.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -187,6 +243,23 @@ impl Entry {
     #[must_use]
     pub fn id(&self) -> String {
         format!("{}:{}", self.scope.as_str(), self.name)
+    }
+
+    /// The one state word shown beside the name when it matters; `None` for a
+    /// plugin that is simply on.
+    #[must_use]
+    pub fn pill(&self) -> Option<Pill> {
+        let (text, tone) = match self.state {
+            PluginState::Shadowed => ("Shadowed", PillTone::Quiet),
+            PluginState::Unsupported => ("Not supported", PillTone::Quiet),
+            _ if self.hooks.iter().any(|hook| hook.check.failed()) => {
+                ("Check failed", PillTone::Failed)
+            }
+            PluginState::Untrusted => ("Asks before it loads", PillTone::Attention),
+            PluginState::Off => ("Off", PillTone::Quiet),
+            PluginState::On => return None,
+        };
+        Some(Pill { text, tone })
     }
 
     /// The group heading it sits under.
@@ -350,6 +423,32 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
         .collect()
 }
 
+/// One plugin the registry lists that is not installed yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailableRow {
+    pub name: String,
+    pub description: String,
+    /// The greatest released version, when the registry lists one.
+    pub version: Option<String>,
+}
+
+/// The plugins `index` lists that none of `installed` carries the name of
+/// (in either scope, whatever state), by name. A frontend draws them with an
+/// install button and installs through [`crate::install::add`].
+#[must_use]
+pub fn available(installed: &[Entry], index: &crate::registry::Index) -> Vec<AvailableRow> {
+    index
+        .plugins
+        .iter()
+        .filter(|(name, _)| !installed.iter().any(|entry| &entry.name == *name))
+        .map(|(name, entry)| AvailableRow {
+            name: name.clone(),
+            description: one_line(&entry.description),
+            version: entry.latest().map(str::to_owned),
+        })
+        .collect()
+}
+
 /// The entry named `name`: the one that runs when a global plugin shadows a
 /// project one of the same name.
 #[must_use]
@@ -419,7 +518,7 @@ fn row(
 
 /// The parts of a row only a loaded plugin has.
 fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
-    entry.description = plugin.manifest.description.clone().unwrap_or_default();
+    entry.description = one_line(plugin.manifest.description.as_deref().unwrap_or_default());
     // A plugin changed since its check reads as not checked.
     let record = CheckRecord::read(&roots.checks_root, &found.switch_key())
         .filter(|record| record.holds_for(&found.dir, plugin.content_hash.as_deref()));
@@ -589,4 +688,102 @@ pub fn listing(entries: &[Entry], filter: &str) -> String {
     out.push_str(NOTE);
     out.push('\n');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::Index;
+
+    fn entry(name: &str, state: PluginState) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            description: String::new(),
+            scope: Scope::Global,
+            state,
+            dir: PathBuf::from(name),
+            folder: name.to_owned(),
+            detail: String::new(),
+            on: state == PluginState::On,
+            can_switch: true,
+            can_trust: false,
+            pinned: false,
+            removable: true,
+            hooks: Vec::new(),
+            refused: Vec::new(),
+            skills: Parts::default(),
+            servers: Parts::default(),
+            server_lines: Vec::new(),
+            other_clients: 0,
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_pill_names_the_one_state_that_matters() {
+        let pill = |state| entry("a", state).pill().map(|pill| pill.text);
+        assert_eq!(pill(PluginState::On), None);
+        assert_eq!(pill(PluginState::Off), Some("Off"));
+        assert_eq!(pill(PluginState::Untrusted), Some("Asks before it loads"));
+        assert_eq!(pill(PluginState::Shadowed), Some("Shadowed"));
+        let mut failing = entry("a", PluginState::On);
+        failing.hooks.push(HookRow {
+            point: "before_tool".to_owned(),
+            matcher: None,
+            is_async: false,
+            timeout: Duration::from_secs(1),
+            runs: true,
+            status_message: None,
+            check: CheckState::Failed {
+                step: "Spawn".to_owned(),
+                message: "no".to_owned(),
+            },
+            notes: Vec::new(),
+        });
+        assert_eq!(
+            failing.pill(),
+            Some(Pill {
+                text: "Check failed",
+                tone: PillTone::Failed
+            })
+        );
+    }
+
+    #[test]
+    fn the_registry_rows_leave_out_what_is_installed_in_any_state() {
+        let index = Index::parse(
+            r#"{"version":1,"plugins":{
+                "alpha":{"description":"A","versions":["0.1.0","0.2.0"]},
+                "beta":{"description":"B"},
+                "gamma":{"description":"C"}}}"#,
+        )
+        .unwrap();
+        let installed = [
+            entry("beta", PluginState::Off),
+            entry("other", PluginState::On),
+        ];
+        let rows = available(&installed, &index);
+        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, ["alpha", "gamma"]);
+        assert_eq!(rows[0].version.as_deref(), Some("0.2.0"));
+        assert_eq!(rows[1].version, None);
+        assert_eq!(available(&[], &Index::default()), Vec::new());
+    }
+
+    #[test]
+    fn a_registry_description_is_one_bounded_line_with_no_controls() {
+        let long = "x".repeat(10_000);
+        let index = Index::parse(&format!(
+            r#"{{"version":1,"plugins":{{
+                "evil":{{"description":"line one\nline two\u001b]0;title\u0007\u202eend"}},
+                "huge":{{"description":"{long}"}}}}}}"#
+        ))
+        .unwrap();
+        let rows = available(&[], &index);
+        assert_eq!(rows[0].description, "line one line two]0;titleend");
+        assert_eq!(rows[1].description.chars().count(), LINE_CHARS + 1);
+        assert!(rows[1].description.ends_with('…'));
+        let failed = registry_failed("git said\r\nno\u{1b}[31m");
+        assert!(!failed.chars().any(char::is_control), "{failed:?}");
+    }
 }

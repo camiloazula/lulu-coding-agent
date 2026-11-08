@@ -238,11 +238,13 @@ pub enum Chrome {
     Revert,
     /// Commit the changed files.
     Commit,
+    /// Look again: Settings › Plugins' Refresh.
+    Refresh,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -278,6 +280,7 @@ impl Chrome {
         Self::NextStep,
         Self::Revert,
         Self::Commit,
+        Self::Refresh,
     ];
 
     /// The shape of this control's icon.
@@ -317,6 +320,7 @@ impl Chrome {
             Self::NextStep => IconName::CircleChevronRight,
             Self::Revert => IconName::Undo2,
             Self::Commit => IconName::GitCommitHorizontal,
+            Self::Refresh => IconName::RefreshCw,
         }
     }
 

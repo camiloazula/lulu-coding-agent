@@ -194,6 +194,8 @@ pub fn run() -> anyhow::Result<()> {
             cx.set_global(catalog);
             cx.set_global(integrations);
             cx.set_global(settings::Editor::of(&link.saver.config()));
+            // Settings › Plugins lists the official registry's plugins.
+            cx.set_global(views::settings::plugins::RegistryFeed::Network);
             keymap::bind(cx);
             cx.set_menus(menus::menus());
             views::on_app_action(cx);

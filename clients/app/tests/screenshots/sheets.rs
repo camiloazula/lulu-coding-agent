@@ -943,6 +943,45 @@ fn plugins_home() -> std::path::PathBuf {
     home
 }
 
+/// The registry's index the Plugins tests and boards read, instead of the
+/// network: two plugins to install and `redact-paths`, which the boards have
+/// installed and the page then leaves out.
+fn registry_index() -> lulu_sdk::capabilities::plugins::registry::Index {
+    lulu_sdk::capabilities::plugins::registry::Index::parse(
+        r#"{"version":1,"plugins":{
+            "lulu-chrome":{"description":"Drive Chrome through DevTools: pages, screenshots, network and console","versions":["0.1.0","0.2.0"],"hooks":[],"language":"typescript"},
+            "lulu-playwright":{"description":"Browse and test the web with Playwright, through lulu's egress proxy","versions":["0.1.0"],"language":"typescript"},
+            "redact-paths":{"description":"Keeps absolute paths out of answers","versions":["0.3.1"],"language":"rust"}}}"#,
+    )
+    .unwrap()
+}
+
+/// What the page reads as the registry from here on: `answer`, at once.
+fn registry_says(
+    cx: &mut HeadlessAppContext,
+    answer: Result<lulu_sdk::capabilities::plugins::registry::Index, String>,
+) {
+    cx.update(|cx| cx.set_global(settings::plugins::RegistryFeed::fixed(answer)));
+}
+
+/// A global plugin `name`, written straight into the Lulu home.
+fn global_plugin(name: &str, description: &str) {
+    let dir = super::live::process_home().join("plugins").join(name);
+    std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+    std::fs::write(
+        dir.join("plugin.json"),
+        format!(
+            r#"{{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"{name}","description":"{description}"}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        r#"{"protocol":1,"hooks":{}}"#,
+    )
+    .unwrap();
+}
+
 /// lulu's record of a check of the plugin in `dir` (`redact-paths`): its
 /// gate passed and its `after_finish` failed.
 fn record_check(dir: &Path) {
@@ -978,6 +1017,7 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     use lulu_sdk::capabilities::plugins::{PluginState, PluginsConfigExt as _};
 
     plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
     let rig = rig(&mut cx);
     let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
     let [redact, guard, turn_log] = three_plugins(&folder);
@@ -1010,16 +1050,37 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
         cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
         Section::Plugins
     );
-    // Every project plugin is listed, by name; none of them is trusted yet,
-    // and each has its Remove and Reveal.
+    // Every project plugin is listed, closed; a click on its row opens it,
+    // and none of them is trusted yet, so each has its Trust, Reveal and
+    // Remove.
     for at in 0..3 {
         assert!(found(&mut cx, ("plugin", at)), "plugin {at} is listed");
+        assert!(
+            !found(&mut cx, ("plugin-remove", at)),
+            "{at} shows its actions only when opened"
+        );
+        click(&mut cx, ("plugin", at));
         assert!(found(&mut cx, ("plugin-remove", at)), "{at} can be removed");
         assert!(found(&mut cx, ("plugin-trust", at)), "{at} asks for trust");
+        assert!(
+            found(&mut cx, ("plugin-pill", at)),
+            "{at} says it asks before it loads"
+        );
     }
     assert!(
         found(&mut cx, ("plugin-hook", 0)),
         "its first hook is a line under redact-paths"
+    );
+    // The registry offers the two plugins that are not installed, each with
+    // its Install button (`redact-paths` is installed, so it is not offered).
+    assert!(
+        found(&mut cx, ("plugin-install", 0)),
+        "lulu-chrome is offered"
+    );
+    assert!(found(&mut cx, ("plugin-install", 1)), "lulu-playwright too");
+    assert!(
+        !found(&mut cx, ("plugin-install", 2)),
+        "an installed plugin is not offered"
     );
     assert!(rows()
         .iter()
@@ -1086,6 +1147,7 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
     use super::sidebar::bounds_of;
 
     plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
     for width in [1280., 800.] {
         let rig = rig(&mut cx);
         let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
@@ -1110,6 +1172,12 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
         cx.update(|cx| settings::open_plugins("", cx));
         rig.frame(&mut cx);
         rig.frame(&mut cx);
+        // Every plugin opened, to measure its lines.
+        cx.update(|cx| {
+            let sheet = settings::current(cx).unwrap();
+            sheet.update(cx, settings::SettingsSheet::open_all_plugins);
+        });
+        rig.frame(&mut cx);
         let mut previous_bottom = None;
         for n in 0..12_usize {
             let row = bounds_of(&mut cx, rig.handle, ("plugin", n));
@@ -1133,12 +1201,218 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
             let parts = bounds_of(&mut cx, rig.handle, ("plugin-parts", n));
             previous_bottom = Some(parts.bottom());
         }
+        // The registry's rows follow the last plugin, one under the other,
+        // each inside the window.
+        for n in 0..2_u32 {
+            let offer = bounds_of(&mut cx, rig.handle, ("plugin-offer", n));
+            let install = bounds_of(&mut cx, rig.handle, ("plugin-install", n));
+            assert!(
+                offer.top() >= previous_bottom.unwrap(),
+                "{width}: offer {n} starts above the last plugin's end"
+            );
+            assert!(
+                install.right() <= offer.right() && install.left() > offer.left(),
+                "{width}: offer {n}'s Install is inside its row"
+            );
+            previous_bottom = Some(offer.bottom());
+        }
     }
 }
 
-/// The Plugins board: three plugins in three states under Project, each with
-/// its hooks (the matcher, the timeout or the `async` mark, and the result of
-/// its last check), its skills by count and what can be done with it.
+/// With no plugin at all the page says so, and the registry's plugins are
+/// there to install.
+fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppContext) {
+    plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
+    let rig = rig(&mut cx);
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let found = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    assert!(found(&mut cx, "plugins-none".into()), "the empty line");
+    assert!(!found(&mut cx, ("plugin", 0_u32).into()), "no plugin row");
+    for n in 0..3_u32 {
+        assert!(
+            found(&mut cx, ("plugin-install", n).into()),
+            "offer {n} has an Install"
+        );
+    }
+}
+
+/// The registry failing says why in one line and Refresh asks again; a
+/// plugin added from the Add panel (a folder here: nothing touches the
+/// network) lands in the Global folder, is reported, and moves into the list.
+#[allow(clippy::too_many_lines, reason = "one flow, read top to bottom")]
+fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
+    use lulu_sdk::capabilities::plugins::sheet;
+
+    let home = plugins_home();
+    registry_says(&mut cx, Err("no route to host".to_owned()));
+    let rig = rig(&mut cx);
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let found = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    let click = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
+            .unwrap();
+        rig.frame(cx);
+    };
+    let wait = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        for _ in 0..500 {
+            rig.frame(cx);
+            if found(cx, id.clone()) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    };
+    let type_into = |cx: &mut HeadlessAppContext, text: &str| {
+        let input = cx
+            .update(|cx| {
+                settings::current(cx)
+                    .unwrap()
+                    .read(cx)
+                    .input_of(settings::plugins::ADD_KEY)
+            })
+            .expect("the Add panel draws its box");
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            input.update(cx, |state, cx| state.set_value(text.to_owned(), window, cx));
+        })
+        .unwrap();
+    };
+
+    // The registry could not be read: one line says why, Refresh asks again.
+    assert!(found(&mut cx, "plugins-registry-failed".into()));
+    assert!(!found(&mut cx, ("plugin-install", 0_u32).into()));
+    registry_says(&mut cx, Ok(registry_index()));
+    click(&mut cx, "plugins-refresh".into());
+    assert!(!found(&mut cx, "plugins-registry-failed".into()));
+    assert!(
+        found(&mut cx, ("plugin-install", 0_u32).into()),
+        "Refresh asked again"
+    );
+
+    // The chevron opens the menu under the split button, right edges aligned
+    // (it opens leftwards, inside the page); the chevron again closes it, and
+    // so does `esc`.
+    click(&mut cx, "plugins-add-menu".into());
+    assert!(found(&mut cx, "plugins-new".into()), "New plugin…");
+    assert!(found(&mut cx, "plugins-open-folder".into()));
+    let chevron = super::sidebar::bounds_of(&mut cx, rig.handle, "plugins-add-menu");
+    let menu = super::sidebar::bounds_of(&mut cx, rig.handle, "plugins-menu");
+    assert!(
+        (menu.right() - chevron.right()).abs() < px(1.),
+        "the menu's right edge {:?} is the button's {:?}",
+        menu.right(),
+        chevron.right()
+    );
+    assert!(
+        menu.top() >= chevron.bottom() && menu.top() < chevron.bottom() + px(12.),
+        "the menu hangs just under the button: {menu:?} under {chevron:?}"
+    );
+    click(&mut cx, "plugins-add-menu".into());
+    assert!(
+        !found(&mut cx, "plugins-menu".into()),
+        "a second click closes it"
+    );
+    click(&mut cx, "plugins-add-menu".into());
+    assert!(
+        found(&mut cx, "plugins-menu".into()),
+        "a third opens it again"
+    );
+    rig.press(&mut cx, "escape");
+    assert!(!found(&mut cx, "plugins-menu".into()), "esc closes it");
+    assert!(
+        cx.update(|cx| settings::current(cx).is_some()),
+        "and leaves the sheet open"
+    );
+
+    // New plugin… makes a plugin to write, in the Global folder, and opens
+    // its row (the file manager is not started).
+    click(&mut cx, "plugins-add-menu".into());
+    click(&mut cx, "plugins-new".into());
+    assert!(found(&mut cx, "plugins-new-panel".into()));
+    assert!(!found(&mut cx, "plugins-new".into()), "the menu closed");
+    let input = cx
+        .update(|cx| {
+            settings::current(cx)
+                .unwrap()
+                .read(cx)
+                .input_of(settings::plugins::NEW_KEY)
+        })
+        .expect("the New panel draws its box");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| state.set_value("fresh-start", window, cx));
+    })
+    .unwrap();
+    click(&mut cx, "plugins-create".into());
+    assert!(home.join("plugins/fresh-start/plugin.json").exists());
+    assert!(!found(&mut cx, "plugins-new-panel".into()), "it closes");
+    assert!(
+        found(&mut cx, ("plugin-reveal", 0_u32).into()),
+        "the new plugin's row is open"
+    );
+
+    // The face of the split button opens the Add panel.
+    assert!(!found(&mut cx, "plugins-add-panel".into()));
+    click(&mut cx, "plugins-add".into());
+    assert!(found(&mut cx, "plugins-add-panel".into()));
+
+    // Something that is not there is refused, in the report.
+    type_into(&mut cx, "/definitely/not/here/some-plugin");
+    click(&mut cx, "plugins-install".into());
+    assert!(
+        wait(&mut cx, ("plugin-report", 0_u32).into()),
+        "refusal reported"
+    );
+
+    // A folder is installed globally, reported, and listed.
+    let source = tempfile::tempdir().unwrap();
+    let dir = project_plugin(
+        source.path(),
+        "folder-made",
+        "Made in a folder",
+        r#"{"protocol":1,"hooks":{}}"#,
+    );
+    type_into(&mut cx, &dir.display().to_string());
+    click(&mut cx, "plugins-install".into());
+    for _ in 0..500 {
+        rig.frame(&mut cx);
+        if home.join("plugins/folder-made/plugin.json").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(home.join("plugins/folder-made/plugin.json").exists());
+    assert!(
+        wait(&mut cx, ("plugin", 0_u32).into()),
+        "the installed plugin is listed"
+    );
+    let entries = sheet::entries(&rig.saver.config(), &[]);
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().any(|entry| entry.name == "folder-made"));
+    assert!(
+        found(&mut cx, ("plugin-report", 0_u32).into()),
+        "its report"
+    );
+}
+
+/// The Plugins board: three project plugins in three states and a global
+/// one, `redact-paths` opened (its hooks with the matcher, the timeout or the
+/// `async` mark and the result of its last check, its server and what can be
+/// done with it), and under them the registry's plugins to install.
 #[allow(
     clippy::panic,
     reason = "a board's setup step that fails should fail loudly"
@@ -1150,9 +1424,14 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
     let rig = named_rig(&mut cx);
     let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
     three_plugins(&folder);
+    global_plugin(
+        "session-notes",
+        "Keeps a running summary of the session in a file",
+    );
     // redact-paths trusted and on, shell-guard asking, turn-log trusted and off.
     for command in [
         Command::Trust {
@@ -1189,10 +1468,45 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     cx.update(|cx| settings::open_plugins("", cx));
     rig.frame(&mut cx);
     rig.frame(&mut cx);
+    // redact-paths is the second row (global plugins come first).
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("plugin", 1_u32), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
     let image = cx
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
     super::golden::record(&image, out, &super::golden::named("app-plugins", dark));
+}
+
+/// The Plugins board with no plugin: the empty line, the registry's plugins
+/// to install, and the Add plugin menu open under its chevron.
+pub(crate) fn plugins_empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
+    let rig = named_rig(&mut cx);
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click("plugins-add-menu", cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let image = cx
+        .capture_screenshot(rig.handle.into())
+        .expect("Metal rendering");
+    super::golden::record(
+        &image,
+        out,
+        &super::golden::named("app-plugins-empty", dark),
+    );
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
@@ -1200,6 +1514,8 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
     skills_are_managed_in_settings(context());
     plugins_are_managed_in_settings(context());
     a_crowded_plugins_page_keeps_its_lines_apart(context());
+    an_empty_plugins_page_points_at_the_registry(context());
+    plugins_are_added_from_the_page(context());
     cmd_comma_opens_settings_on_the_main_window(context());
     a_sheet_closes_four_ways(context());
     one_sheet_at_a_time(context());

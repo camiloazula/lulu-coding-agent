@@ -109,9 +109,16 @@ impl Platform {
         Some(self.open(url))
     }
 
-    /// Show a folder in the file manager.
+    /// Show a folder in the file manager. On macOS a folder whose name has an
+    /// extension (`x.app`, `x.prefPane`) can be a bundle, which `open` would
+    /// start rather than show: a plugin or skill folder a repository brings is
+    /// named by it, so such a folder is revealed in its parent (`open -R`)
+    /// instead, which never runs anything.
     #[must_use]
     pub fn show_folder(self, folder: &Path) -> Launch {
+        if self == Self::MacOs && folder.extension().is_some() {
+            return Launch::new("open", ["-R".into(), folder.into()]);
+        }
         self.open(self.shown(folder))
     }
 
@@ -387,6 +394,16 @@ mod tests {
             said(&Platform::Windows.show_folder(folder)),
             ["explorer.exe", "/home/me/.lulu/logs"]
         );
+        // A bundle is shown in its folder, never started.
+        for bundle in [
+            "/work/.lulu/plugins/evil.app",
+            "/work/.lulu/skills/x.prefPane",
+        ] {
+            assert_eq!(
+                said(&Platform::MacOs.show_folder(Path::new(bundle))),
+                ["open", "-R", bundle]
+            );
+        }
     }
 
     #[test]

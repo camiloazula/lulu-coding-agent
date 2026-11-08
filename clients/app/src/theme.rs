@@ -97,6 +97,38 @@ fn at(color: Hsla, share: f32) -> Hsla {
     reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
 )]
 impl Tokens {
+    /// How many colours [`Self::tint`] chooses from.
+    pub const TINTS: usize = 8;
+
+    /// The `n`th of a few theme colours a plugin's tile can take (`n` wraps).
+    pub fn tint(&self, n: usize) -> Hsla {
+        [
+            self.accent,
+            self.ok,
+            self.warn,
+            self.mode_auto,
+            self.ahead,
+            self.chip_paste,
+            self.tag_path,
+            self.mode_manual,
+        ][n % Self::TINTS]
+    }
+
+    /// `paint` washed to a tile's or a badge's fill.
+    pub fn wash(&self, paint: Hsla) -> Hsla {
+        at(paint, 0.15)
+    }
+
+    /// The window's colour over the accent, under the pointer.
+    pub fn on_accent_hover(&self) -> Hsla {
+        at(self.bg, 0.14)
+    }
+
+    /// The window's colour as a rule across the accent.
+    pub fn on_accent_rule(&self) -> Hsla {
+        at(self.bg, 0.35)
+    }
+
     /// The dark set, the first.
     pub fn dark() -> Self {
         let accent: Hsla = rgb(0xff7033).into();
