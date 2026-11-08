@@ -95,6 +95,9 @@ struct ScriptedModel {
     /// factor times lulu's own estimate of the request, as a server whose
     /// tokens run larger (or smaller) than the estimate would.
     reporting_calls: Vec<(u32, f64)>,
+    /// The reported sizes count only what an `OpenAI` server receives: every
+    /// thinking part is left out, as its encoder leaves it out (#762).
+    reports_the_wire: bool,
     /// The calls (0-based) whose stream never yields: the run waits until
     /// it is cancelled.
     hanging_calls: Vec<u32>,
@@ -128,6 +131,7 @@ impl ScriptedModel {
             failing_calls: Vec::new(),
             erroring_calls: Vec::new(),
             reporting_calls: Vec::new(),
+            reports_the_wire: false,
             hanging_calls: Vec::new(),
             count_factor: None,
             counts: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -198,6 +202,13 @@ impl ScriptedModel {
     /// estimate of the request that call received.
     fn reporting(mut self, calls: &[(u32, f64)]) -> Self {
         self.reporting_calls = calls.to_vec();
+        self
+    }
+
+    /// Report sizes, on the calls [`Self::reporting`] names, of what an
+    /// `OpenAI` server receives: the request without its thinking.
+    fn reporting_the_wire(mut self) -> Self {
+        self.reports_the_wire = true;
         self
     }
 
@@ -297,7 +308,24 @@ impl Model for ScriptedModel {
                 .iter()
                 .find(|(at, _)| *at == call)
                 .map(|(_, factor)| {
-                    let estimate = request::post_hook_request_tokens(&req.messages, &req.tools);
+                    let estimate = if self.reports_the_wire {
+                        let wire: Vec<Message> = req
+                            .messages
+                            .iter()
+                            .map(|message| {
+                                let parts = message
+                                    .parts
+                                    .iter()
+                                    .filter(|part| !matches!(part, Part::Thinking { .. }))
+                                    .cloned()
+                                    .collect();
+                                Message::new(message.role.clone(), parts)
+                            })
+                            .collect();
+                        request::post_hook_request_tokens(&wire, &req.tools)
+                    } else {
+                        request::post_hook_request_tokens(&req.messages, &req.tools)
+                    };
                     (estimate as f64 * factor).ceil() as u32
                 });
         let out_of_memory = self.out_of_memory_above.is_some_and(|limit| {

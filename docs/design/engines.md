@@ -1120,6 +1120,14 @@ generic engines too:
   named. Judging each step's growth was tried and named an honest oMLX
   server a cut in dogfood: a chat template that drops earlier reasoning makes
   a request grow in the estimate far more than in the server's count.
+- **what is counted**: the floor only holds if the estimate counts what goes
+  on the wire. Since lulu stopped replaying thinking ("Thinking is not
+  replayed"), only Anthropic's signed blocks are ever sent, so the estimate
+  counts a thinking part only when it is signed (`model::estimate`, #762).
+  Before that, a Terminal-Bench run on Nemotron 3.5 Lightning reasoned its
+  way to about 14k estimated tokens of thinking against 8k of everything
+  else: from the 31st request on, every honest report sat under half the
+  estimate, was named a cut, and every iteration shed all the tool output.
 
 ### Limits during a session (session limits roadmap, #146–#149)
 

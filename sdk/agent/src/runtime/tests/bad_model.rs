@@ -1725,6 +1725,68 @@ async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
     assert!(stubbed(&requests[2]), "after it the old tool output is");
 }
 
+/// A turn that reasons at length is no cut (#762): its thinking never goes
+/// back to an `OpenAI` server, so a report of what the server received,
+/// however far below the turn's history with its thinking, is honest. Before
+/// the estimate left unsigned thinking out, the second step of this run was
+/// named a cut and every later one shed the tool output.
+#[tokio::test]
+async fn a_turn_that_reasons_at_length_is_not_a_silent_cut() {
+    let (files, mut turns) = four_reads();
+    for (step, frames) in turns.iter_mut().enumerate() {
+        let mut thought = String::new();
+        for line in 0..400 {
+            let _ = writeln!(
+                thought,
+                "step {step} weighs case {line}: {:x}",
+                (step * 1_000 + line).wrapping_mul(2_654_435_761)
+            );
+        }
+        frames.insert(0, StreamEvent::ThinkingDelta(thought));
+    }
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns)
+        .reporting(&[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0), (4, 1.0)])
+        .reporting_the_wire();
+    let requests = model.requests.clone();
+    let (events_tx, mut events_rx) = mpsc::channel(256);
+    let result = runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+
+    assert_eq!(result.end, RunEnd::Output("Read them all.".into()));
+    while let Ok(event) = events_rx.try_recv() {
+        assert!(
+            !matches!(event, RunEvent::PromptCut { .. }),
+            "an honest report named a cut: {event:?}"
+        );
+    }
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert!(
+        requests.iter().all(|request| !stubbed(request)),
+        "nothing is shed"
+    );
+    // The thinking is in what the run sent the model, so the old estimate
+    // would have counted it: the last request carries more thinking than all
+    // else.
+    let thinking: usize = requests[4]
+        .messages
+        .iter()
+        .flat_map(|message| &message.parts)
+        .map(|part| match part {
+            Part::Thinking { content, .. } => content.len(),
+            _ => 0,
+        })
+        .sum();
+    assert!(
+        thinking / model::estimate::BYTES_PER_TOKEN
+            > request::post_hook_request_tokens(&requests[4].messages, &requests[4].tools),
+        "the thinking outweighs the rest of the request"
+    );
+}
+
 /// A request that reasons asks for the answer's room plus the thinking
 /// allowance, since thinking counts against `max_tokens`; the retry after a reasoning-only
 /// reply, which is `Off`, asks for the plain reply.
