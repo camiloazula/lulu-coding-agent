@@ -296,6 +296,14 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
             (HooksFile::Invalid(why), _) => Some(Err(why)),
         }
     };
+    // A secret that names no stdio server of the plugin cannot be told where
+    // it goes: the declaration is refused whole, as one lulu cannot read.
+    let parsed = parsed.map(|result| {
+        result.and_then(|loaded| match secrets_problem(&loaded, &mcp_servers) {
+            Some(why) => Err(format!("secrets is refused: {why}")),
+            None => Ok(loaded),
+        })
+    });
     let mut hooks = Hooks::default();
     let mut gate_refusals = GateRefusals::default();
     match parsed {
@@ -449,6 +457,45 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
         content_hash,
         pin_seen,
     }))
+}
+
+/// Why the `secrets` of `hooks` cannot be used with `servers`, the plugin's
+/// accepted `mcp.json` entries: a secret names a server that did not load, or
+/// a remote one (lulu sets a secret in the environment of a program it
+/// spawns), or a variable that server's `env` already sets, or the one its
+/// `egress_proxy` sets.
+fn secrets_problem(hooks: &Hooks, servers: &[PluginMcpServer]) -> Option<String> {
+    hooks.secrets.iter().find_map(|declared| {
+        let name = &declared.server;
+        match servers.iter().find(|server| &server.name == name) {
+            None => Some(format!(
+                "it names the server {name:?}, and mcp.json has no such server that loaded"
+            )),
+            Some(PluginMcpServer {
+                transport: PluginMcpTransport::Http { .. },
+                ..
+            }) => Some(format!(
+                "the server {name:?} is remote, and lulu sets a secret only in a server it spawns"
+            )),
+            Some(PluginMcpServer {
+                transport: PluginMcpTransport::Stdio { env, .. },
+                ..
+            }) if env.contains_key(&declared.env) => Some(format!(
+                "{} is set by mcp.json's env for the server {name:?}, so it cannot come from the credential store",
+                declared.env
+            )),
+            Some(_) => hooks.egress_proxy.as_ref().and_then(|stanza| {
+                (stanza.server == *name
+                    && stanza.how == capabilities_core::EgressHow::Env(declared.env.clone()))
+                .then(|| {
+                    format!(
+                        "{} is the variable egress_proxy sets for the server {name:?}",
+                        declared.env
+                    )
+                })
+            }),
+        }
+    })
 }
 
 /// Why `stanza` guards nothing, when it does not: it names a server the

@@ -37,8 +37,9 @@
 //! with [`set_provider_key`], and uses `MemoryStore`.
 
 pub use credential_store::{
-    provider_account, service_for_home, BindError, BoundKey, CredentialError, CredentialStore,
-    KeyAddress, KeyringStore, MemoryStore, DEFAULT_SERVICE, RETRY_AFTER,
+    mcp_server_account, parse_mcp_server_account, provider_account, service_for_home, BindError,
+    BoundKey, CredentialError, CredentialStore, KeyAddress, KeyringStore, MemoryStore,
+    DEFAULT_SERVICE, MCP_ACCOUNT_PREFIX, RETRY_AFTER,
 };
 use model::ProviderName;
 pub use secrecy::{ExposeSecret, SecretString};

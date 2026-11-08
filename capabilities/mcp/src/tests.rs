@@ -85,6 +85,13 @@ impl ServerHandler for FixtureServer {
             .unwrap_or_default();
         let result = if let Some(fixture) = images::fixture_reply(message) {
             fixture
+        } else if let Some(name) = message.strip_prefix("env:") {
+            // `"env:NAME"` answers the value of that variable, as a server
+            // that quotes its key in an error would.
+            CallToolResult::success(vec![ContentBlock::text(format!(
+                "{name}={}",
+                std::env::var(name).unwrap_or_else(|_| "<unset>".to_owned())
+            ))])
         } else if failing {
             CallToolResult::error(vec![ContentBlock::text("fixture-failed")])
         } else if asking_folder {
@@ -1670,6 +1677,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         args,
         env,
         env_from: BTreeMap::new(),
+        secrets: Vec::new(),
         cwd: Some(root.clone()),
         trusted: false,
         startup_timeout_secs: 5,
@@ -1678,8 +1686,14 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         confine: Some(folders),
         egress: None,
     };
-    let started =
-        crate::transport::connect_client(&server, McpManager::new().client_handler()).await;
+    let started = crate::transport::connect_client(
+        "p/s",
+        &server,
+        McpManager::new().client_handler(),
+        &crate::secrets::ServerKeys::default(),
+        false,
+    )
+    .await;
     let error = started.err().expect("the start is refused");
     assert!(error.contains("data folder"), "{error}");
     std::fs::remove_dir_all(&base).unwrap();
@@ -1755,6 +1769,7 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
 }
 
 mod images;
+mod secrets;
 
 /// The fixture server beside one that is down, for a listing across both.
 fn fixture_and_dead_config() -> config::Config {

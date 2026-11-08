@@ -1370,3 +1370,50 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
         ]
     );
 }
+
+/// A hook of a plugin never sees a variable the plugin's `secrets` stanza
+/// declares for one of its servers, even when lulu's own environment holds
+/// it: the key is meant for the server alone.
+#[tokio::test]
+async fn a_hook_never_sees_a_variable_its_plugin_declares_as_a_secret() {
+    let fx = Fx::new();
+    let dir = fx.plugin("keyed", &json!({"session_start": entry(&["dump"])}));
+    std::fs::write(
+        dir.join("mcp.json"),
+        json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {"local": {"type": "stdio", "command": "./bin/server"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        json!({
+            "protocol": 1,
+            "hooks": {"session_start": entry(&["dump"])},
+            "secrets": [{"server": "local", "env": "TURNS_DECLARED_KEY", "label": "Declared key"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    // Safe in edition 2021; a name no other test reads.
+    std::env::set_var("TURNS_DECLARED_KEY", "leak");
+    let plugins = fx.capability();
+    let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
+    set.reset_session(SessionSource::New).await;
+
+    let dump: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.data("keyed", "dump.json")).unwrap())
+            .unwrap();
+    let env = dump["env"].as_object().unwrap();
+    assert!(
+        !env.contains_key("TURNS_DECLARED_KEY"),
+        "the declared variable reached the hook"
+    );
+    assert!(
+        env.contains_key("PATH"),
+        "the rest of the environment stays"
+    );
+    set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
+}

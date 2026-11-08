@@ -37,6 +37,9 @@ const ENTROPY_BITS: f64 = 4.0;
 /// Fail-safe: a secret the guard cannot read is not found, and what it finds is
 /// replaced in whole, so no byte of a found secret stays in the text.
 pub(super) fn redact(text: &mut String) -> u32 {
+    // A value lulu handed a server first: it is known exactly, whatever its
+    // shape, and the guard then reads text that no longer holds it.
+    let learned = u32::from(crate::learned::scrub(text));
     let phone_on = PHONE_ON.load(Ordering::Relaxed);
     let mut spans: Vec<Span> = find_spans(text)
         .into_iter()
@@ -50,7 +53,7 @@ pub(super) fn redact(text: &mut String) -> u32 {
         spans = merge(spans, guessed);
     }
     if spans.is_empty() {
-        return 0;
+        return learned;
     }
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
@@ -67,7 +70,9 @@ pub(super) fn redact(text: &mut String) -> u32 {
     }
     out.push_str(&text[last..]);
     *text = out;
-    u32::try_from(rules.len()).unwrap_or(u32::MAX)
+    u32::try_from(rules.len())
+        .unwrap_or(u32::MAX)
+        .saturating_add(learned)
 }
 
 /// The guard's spans and the guessed ones (the supplements' and the entropy

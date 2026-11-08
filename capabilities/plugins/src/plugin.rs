@@ -135,6 +135,22 @@ impl Plugin {
             .map(|refusal| refusal.reason.as_str())
     }
 
+    /// The variables removed from a hook's environment: `store_named` (what
+    /// the credential store names, `Config::secret_env_vars`) and each
+    /// variable the plugin's `secrets` stanza declares, so a hook never sees
+    /// a key meant for one of its servers, even one lulu's own environment
+    /// happens to hold.
+    #[must_use]
+    pub fn secret_env(&self, store_named: &[String]) -> Vec<String> {
+        let mut names = store_named.to_vec();
+        for declared in &self.hooks.secrets {
+            if !names.contains(&declared.env) {
+                names.push(declared.env.clone());
+            }
+        }
+        names
+    }
+
     /// What a frontend shows as the phase word while the hook for `point`
     /// runs past 300 ms: its `status_message`, else `<plugin> · <hook>`.
     #[must_use]

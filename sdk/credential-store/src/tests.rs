@@ -98,6 +98,42 @@ fn the_account_of_a_provider_is_provider_colon_name() {
     assert_eq!(DEFAULT_SERVICE, "lulu-coding-agent");
 }
 
+/// A server's secret is kept per variable, so one server can hold several,
+/// and the account reads back to its server and variable whatever the
+/// server's name holds (a plugin's `/`, a user's `:`).
+#[test]
+fn the_account_of_a_server_secret_names_the_server_and_the_variable() {
+    assert_eq!(
+        mcp_server_account("lulu-tavily/tavily", "TAVILY_API_KEY"),
+        "mcp:lulu-tavily/tavily:TAVILY_API_KEY"
+    );
+    assert_ne!(
+        mcp_server_account("github", "GITHUB_TOKEN"),
+        mcp_server_account("github", "GITHUB_HOST_TOKEN")
+    );
+    for (server, env) in [
+        ("lulu-tavily/tavily", "TAVILY_API_KEY"),
+        ("odd:name", "TOKEN"),
+        ("with space", "_A1"),
+    ] {
+        assert_eq!(
+            parse_mcp_server_account(&mcp_server_account(server, env)),
+            Some((server, env))
+        );
+    }
+    for not_one in [
+        "provider:Groq",
+        "mcp:",
+        "mcp::TOKEN",
+        "mcp:server",
+        "mcp:server:",
+        "mcp:server:1TOKEN",
+        "mcp:server:NOT-A-NAME",
+    ] {
+        assert_eq!(parse_mcp_server_account(not_one), None, "{not_one}");
+    }
+}
+
 /// No type here prints a secret: not the stores, not their errors, not the
 /// secret itself.
 #[test]

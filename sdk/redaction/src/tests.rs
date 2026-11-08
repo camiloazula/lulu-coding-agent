@@ -443,3 +443,41 @@ fn session_caches_do_not_share_history() {
     );
     assert!(!Arc::ptr_eq(&first_cache, &second_cache));
 }
+
+/// A value lulu handed a server is scrubbed by the value itself, though it
+/// has no shape the guard knows, in a tool result and at the request
+/// boundary, including a message the session's cache scrubbed before the
+/// value was learned. A value too short to be a vendor's key is not learned.
+#[test]
+fn a_learned_secret_is_scrubbed_wherever_it_appears() {
+    let _lock = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    reset_options();
+    let value = fixture(&["tvly-", "learned", "Q7zR2"]);
+    let quoted = format!("the server said: invalid key {value} (401)");
+    let mut cache = RedactionCache::default();
+    let mut before = vec![Message::user(quoted.clone())];
+    scrub_messages_cached(&mut before, &mut cache);
+    assert!(
+        before[0].text_content().contains(&value),
+        "not a shape the guard knows"
+    );
+
+    assert!(learn_secret(&value));
+    assert!(learn_secret(&format!("  {value}\n")), "learned once");
+    assert_eq!(
+        scrub(&quoted),
+        "the server said: invalid key [redacted:stored_secret] (401)"
+    );
+    // The same message the cache already holds (one `Arc`, a cache hit
+    // but for the learned value): only the invalidation scrubs it again.
+    let mut after = before.clone();
+    assert!(scrub_messages_cached(&mut after, &mut cache) > 0);
+    assert!(
+        !after[0].text_content().contains(&value),
+        "{:?}",
+        after[0].text_content()
+    );
+
+    assert!(!learn_secret("short"));
+    assert_eq!(scrub("a short word"), "a short word");
+}

@@ -746,7 +746,11 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
     assert_eq!(fx.skill_names(&bundle), ["bundle-skill"]);
     assert_eq!(
         fx.server_tools(),
-        ["mcp__bundle_local__lookup", "mcp__bundle_local__where"]
+        [
+            "mcp__bundle_local__getenv",
+            "mcp__bundle_local__lookup",
+            "mcp__bundle_local__where"
+        ]
     );
 
     let off = saved(fx.run(switch("bundle", false), &cfg), &mut cfg);
@@ -775,7 +779,7 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
     fx.settled();
     assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny(_)));
     assert_eq!(fx.skill_names(&bundle), ["bundle-skill"]);
-    assert_eq!(fx.server_tools().len(), 2);
+    assert_eq!(fx.server_tools().len(), 3);
     fx.mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
@@ -799,7 +803,7 @@ async fn trust_and_untrust_reach_the_hooks_the_skills_and_the_servers_in_one_ste
     fx.settled();
     assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny(_)));
     assert_eq!(fx.skill_names(&bundle), ["proj-skill"]);
-    assert_eq!(fx.server_tools().len(), 2);
+    assert_eq!(fx.server_tools().len(), 3);
 
     saved(fx.run(trust("proj", false), &cfg), &mut cfg);
     let bundle = fx.build(&cfg);
@@ -820,7 +824,7 @@ async fn remove_takes_the_three_parts_with_the_folder() {
     let mut cfg = config();
     let _bundle = fx.build(&cfg);
     fx.settled();
-    assert_eq!(fx.server_tools().len(), 2);
+    assert_eq!(fx.server_tools().len(), 3);
 
     let Step::Ask(removal) = fx.run(remove("bundle"), &cfg) else {
         panic!("a removal asks first");

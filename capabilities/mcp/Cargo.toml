@@ -16,6 +16,7 @@ workspace = true
 capabilities-core = { path = "../../sdk/capabilities-core" }
 config             = { path = "../../sdk/config" }
 model              = { path = "../../sdk/model" }
+redaction          = { path = "../../sdk/redaction" }
 tool-macro         = { path = "../../sdk/tool-macro" }
 async-trait        = { workspace = true }
 base64             = { workspace = true }

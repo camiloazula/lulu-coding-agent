@@ -743,9 +743,11 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   and masked (`ctrl+r` shows what was typed), enter saves it as `bearer_token`
   and an empty save removes it; text with a space in it (`Bearer coco_…`) is
   refused. Bearer token from env is the NAME of an environment variable lulu
-  reads when it connects (`bearer_token_env`); a value that is not letters,
-  digits and `_` (not starting with a digit) is refused with a message that
-  points at Bearer token, and never repeats the text. The token wins when both
+  reads when it connects (`bearer_token_env`), after the keyring entry
+  `mcp:<server>:<NAME>` (`lulu keys set`), which wins when both hold one; a
+  value that is not letters, digits and `_` (not starting with a digit) is
+  refused with a message that points at Bearer token, and never repeats the
+  text. The token wins when both
   are set; a variable that is named and not set fails the connect, the same for
   a variable named in Headers from.
 - A capability's setting that takes a number checks what is saved

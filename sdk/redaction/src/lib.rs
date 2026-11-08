@@ -24,8 +24,12 @@
 //! finds, credentials and personal data alike, with `[redacted:<rule>]`, where
 //! `<rule>` is the guard's own wire name (`api_key`, `cloud_key`,
 //! `generic_secret`, `email`). The table of shapes, its masking and its
-//! hostile-text tests are the guard's. Three things are this engine's own, and
+//! hostile-text tests are the guard's. Four things are this engine's own, and
 //! each has rows in its suite:
+//!
+//! - **Learned secrets** (`learned.rs`, [`learn_secret`]): a value lulu read
+//!   from its credential store and handed an MCP server is scrubbed wherever
+//!   it appears, as `[redacted:stored_secret]`, whatever its shape.
 //!
 //! - **Switches, both opt-in.** Phone numbers (the guard always finds them) and
 //!   the guard's Shannon-entropy pass for prefix-less secrets (off by default:
@@ -52,10 +56,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use model::{Message, Part};
 
+mod learned;
 mod redacting_model;
 mod spans;
 mod supplements;
 
+pub use learned::{learn_secret, LEARNED_RULE, MIN_LEARNED_SECRET};
 pub use redacting_model::RedactingModel;
 
 use spans::{redact, ENTROPY_ON, PHONE_ON};
@@ -185,6 +191,9 @@ struct CachedMessage {
 #[derive(Default)]
 pub struct RedactionCache {
     messages: Vec<CachedMessage>,
+    /// The learned secrets the entries were scrubbed with: one learned since
+    /// makes every entry stale.
+    learned: u64,
 }
 
 /// Scrub outgoing request messages at the final serialization boundary.
@@ -200,6 +209,11 @@ pub fn scrub_messages(messages: &mut [Message]) -> u32 {
 /// Scrub outgoing messages while reusing a caller-owned session cache.
 pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCache) -> u32 {
     let mut hits = 0u32;
+    let learned = learned::generation();
+    if cache.learned != learned {
+        cache.messages.clear();
+        cache.learned = learned;
+    }
     // A shorter history than last time (e.g. `/clear`, or compaction
     // collapsing the prefix into a summary) invalidates any cache entries past
     // the new end; the per-message ptr_eq check below catches a changed prefix

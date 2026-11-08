@@ -208,6 +208,7 @@ fn stdio(
         data: data.to_path_buf(),
         guard: None,
         egress: None,
+        secrets: Vec::new(),
     })
 }
 

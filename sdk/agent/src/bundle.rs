@@ -160,10 +160,11 @@ pub struct AgentBundle {
     /// The caller's own model, when it gave one instead of a selection. A
     /// rebuild keeps it until a model is selected.
     custom_model: Option<Arc<dyn Model>>,
-    /// Where provider keys are fetched from (`has_keyring_secret`), when the
-    /// caller gave a store. A rebuild keeps it and fetches the keys of marked
+    /// The stores the caller gave: where provider keys are fetched from
+    /// (`has_keyring_secret`) and where the capabilities read the secrets
+    /// they are owed. A rebuild keeps both, and fetches the keys of marked
     /// providers that hold none.
-    credentials: Option<Arc<dyn CredentialStore>>,
+    stores: Arc<Stores>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
@@ -647,7 +648,13 @@ impl AgentBundle {
     /// The store provider keys are fetched from ([`BuildAgentOptions::credentials`]),
     /// for a rebuild.
     pub(crate) fn credentials(&self) -> Option<Arc<dyn CredentialStore>> {
-        self.credentials.clone()
+        self.stores.credentials.clone()
+    }
+
+    /// The store the capabilities read secrets from
+    /// ([`BuildAgentOptions::secret_store`]), for a rebuild.
+    pub(crate) fn secret_store(&self) -> Option<Arc<dyn CredentialStore>> {
+        self.stores.secret_store.clone()
     }
 
     /// The selection rendered for humans and for records that only store a label
@@ -800,7 +807,7 @@ impl AgentBundle {
             storage: None,
             tools: Vec::new(),
             custom_model: None,
-            credentials: None,
+            stores: Arc::default(),
             workspace_dirs: Arc::from(workspace_dirs),
             code_intelligence,
             history_maintainer,
@@ -816,6 +823,15 @@ impl AgentBundle {
 /// reuse the capability set instead of re-discovering it, and always keeps
 /// every session's state.
 pub type ExistingCapabilities = (Arc<Config>, CapabilitySet, SessionStates);
+
+/// The stores a bundle was built with ([`BuildAgentOptions::credentials`] and
+/// [`BuildAgentOptions::secret_store`]), kept for a rebuild, in one allocation
+/// so the bundle stays small.
+#[derive(Default)]
+struct Stores {
+    credentials: Option<Arc<dyn CredentialStore>>,
+    secret_store: Option<Arc<dyn CredentialStore>>,
+}
 
 /// Options for building an agent; [`crate::AgentBuilder`] fills them from
 /// code. There is one brain: the system prompt is always composed (the base
@@ -858,6 +874,17 @@ pub struct BuildAgentOptions {
     /// ever; a rebuild fetches the keys of marked providers that hold none (a
     /// key the config already holds wins over the keyring).
     pub credentials: Option<Arc<dyn CredentialStore>>,
+    /// Where the capabilities read the secrets they are owed
+    /// ([`CapabilityResources::credentials`](capabilities_core::CapabilityResources::credentials)):
+    /// the MCP capability reads the secret a server declares from it as the
+    /// server spawns (`mcp:<server>:<variable>`). `None` gives them none, so
+    /// every such secret is missing. The CLIENT picks it, as it picks
+    /// `credentials`, and passes the store it reads provider keys from (the
+    /// OS keyring for lulu). It is a field of its own because reading a
+    /// server's secret must never fetch provider keys again: `credentials`
+    /// hydrates the config on every build, and a client that already did so
+    /// at boot passes `None` there.
+    pub secret_store: Option<Arc<dyn CredentialStore>>,
 }
 
 /// Best-effort provider metadata prefetch for a model. Callers may run this in
@@ -1079,7 +1106,8 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .with_plugin_mcp_servers(plugin_mcp_servers)
         .with_workspace_dirs(workspace_roots.clone())
         .with_session_memory(session_memory.clone())
-        .with_storage(opts.storage.clone());
+        .with_storage(opts.storage.clone())
+        .with_credentials(opts.secret_store.clone());
     for cap in &loaded_caps {
         cap.bind_resources(&resources);
     }
@@ -1144,7 +1172,10 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         storage: opts.storage,
         tools: opts.tools,
         custom_model,
-        credentials: opts.credentials,
+        stores: Arc::new(Stores {
+            credentials: opts.credentials,
+            secret_store: opts.secret_store,
+        }),
         workspace_dirs: Arc::from(workspace_roots),
         code_intelligence,
         history_maintainer,
@@ -1591,6 +1622,58 @@ mod tests {
 
         let got = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
         assert_eq!(got, ["first", "second"]);
+    }
+
+    /// The secret store the client gave reaches the capabilities, and a
+    /// rebuild (a model or config switch) binds it again: one that dropped it
+    /// would leave every MCP server's key missing from then on.
+    #[test]
+    fn a_rebuild_binds_the_secret_store_again() {
+        struct StoreCap {
+            bound: Arc<Mutex<Vec<bool>>>,
+        }
+        impl Capability for StoreCap {
+            fn name(&self) -> &'static str {
+                "secret-store-test-cap"
+            }
+
+            fn bind_resources(&self, resources: &CapabilityResources) {
+                self.bound
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(resources.credentials().is_some());
+            }
+        }
+
+        let registry = Arc::new(Registry::new());
+        let bound = Arc::new(Mutex::new(Vec::new()));
+        let for_factory = bound.clone();
+        capabilities_core::register_capability(&registry, move |_| {
+            Arc::new(StoreCap {
+                bound: for_factory.clone(),
+            }) as Arc<dyn Capability>
+        });
+        let store: Arc<dyn CredentialStore> = Arc::new(config::credentials::MemoryStore::new());
+        let first = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            secret_store: Some(store),
+            ..BuildAgentOptions::default()
+        })
+        .expect("valid first bundle");
+        let cfg = (*first.config).clone();
+        build_agent(crate::session::support::build_main_agent_options(
+            Some("openai:other-model".parse().unwrap()),
+            cfg,
+            Some(&first),
+        ))
+        .expect("valid rebuilt bundle");
+
+        assert_eq!(
+            *bound.lock().unwrap_or_else(PoisonError::into_inner),
+            [true, true]
+        );
     }
 
     #[test]

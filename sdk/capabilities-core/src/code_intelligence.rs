@@ -76,6 +76,7 @@ pub struct CapabilityResources {
     storage: Option<config::StorageDirs>,
     plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
     plugin_mcp_servers: Option<Arc<dyn PluginMcpServers>>,
+    credentials: Option<Arc<dyn config::credentials::CredentialStore>>,
 }
 
 impl CapabilityResources {
@@ -88,6 +89,7 @@ impl CapabilityResources {
             storage: None,
             plugin_skill_roots: None,
             plugin_mcp_servers: None,
+            credentials: None,
         }
     }
 
@@ -125,6 +127,25 @@ impl CapabilityResources {
     pub fn with_plugin_mcp_servers(mut self, servers: Option<Arc<dyn PluginMcpServers>>) -> Self {
         self.plugin_mcp_servers = servers;
         self
+    }
+
+    /// The store secrets are kept in (the OS keyring for lulu), when the
+    /// client gave the agent one: where the MCP capability reads the secret a
+    /// server is owed as it spawns. The client picks it, as it picks where
+    /// provider keys are fetched from.
+    #[must_use]
+    pub fn with_credentials(
+        mut self,
+        credentials: Option<Arc<dyn config::credentials::CredentialStore>>,
+    ) -> Self {
+        self.credentials = credentials;
+        self
+    }
+
+    /// The credential store (see [`Self::with_credentials`]).
+    #[must_use]
+    pub fn credentials(&self) -> Option<Arc<dyn config::credentials::CredentialStore>> {
+        self.credentials.clone()
     }
 
     #[must_use]

@@ -116,6 +116,9 @@ struct Env {
     roots: Roots,
     registry: String,
     interactive: bool,
+    /// Where the plugins' server secrets are kept (the OS keyring), for
+    /// `list`'s key lines.
+    keys: Option<std::sync::Arc<dyn agent::credentials::CredentialStore>>,
 }
 
 /// Run `command` against the real process: environment, stdin, stdout.
@@ -137,6 +140,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
         workspace: vec![cwd],
         roots,
         interactive: std::io::stdin().is_terminal(),
+        keys: Some(std::sync::Arc::clone(&crate::key_source::from_env().store)),
     };
     let stdin = std::io::stdin();
     let code = execute(
@@ -168,7 +172,8 @@ async fn execute(
         } => add(source, *project, *force, env, out, err).await,
         PluginCommand::Check { name, yes } => check(name, *yes, env, input, out, err).await,
         PluginCommand::List => {
-            for line in install::list_lines(&env.config, &env.workspace) {
+            let store = env.keys.as_deref();
+            for line in install::list_lines(&env.config, &env.workspace, store) {
                 say(out, &shown(&line));
             }
             0

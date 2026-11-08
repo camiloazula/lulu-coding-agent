@@ -119,6 +119,26 @@ skipped and the rest load. Servers live in `mcp.json`: `stdio` and
 gate as if it could write. The full rules are in
 [design/plugins.md](design/plugins.md#skills-and-servers).
 
+A server that needs a key never gets it from a file. Name the variable it
+reads in `dev.lulu/hooks.json`, and the person keeps the value in lulu's
+keyring:
+
+```json
+{
+  "protocol": 1,
+  "secrets": [
+    { "server": "tavily", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com" }
+  ]
+}
+```
+
+lulu sets the variable when it starts that server, and nowhere else: not in
+your hooks, not in a log. The person sets the key with
+`lulu keys set "mcp:<plugin>/tavily:TAVILY_API_KEY"`; until then the server
+starts, its row says `key missing`, and lulu refuses its tool calls with a
+line saying where to set it. Add `"optional": true` when the server works
+without one. [The spec](design/plugins.md#secrets) has the rules.
+
 ## Hooks
 
 A hook is **any program that reads one JSON-RPC line and writes one**. lulu

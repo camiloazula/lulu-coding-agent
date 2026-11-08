@@ -12,9 +12,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::SecretFromStore;
+
 /// How one plugin server is reached. Every path is absolute and every
 /// placeholder is expanded.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a handful of servers per rebuild, each moved once into the MCP capability: boxing the stdio variant would only move its allocation"
+)]
 pub enum PluginMcpTransport {
     /// A program the MCP capability spawns.
     Stdio {
@@ -39,6 +45,10 @@ pub enum PluginMcpTransport {
         /// The plugin asked for lulu's egress proxy for this server: the
         /// live address is appended (or set) as the server spawns.
         egress: Option<EgressProxy>,
+        /// The secrets the plugin's `secrets` stanza declares for this
+        /// server: each is read from the credential store as the server
+        /// spawns and set in its environment, never written anywhere.
+        secrets: Vec<SecretFromStore>,
     },
     /// A streamable-HTTP endpoint: absolute, `https` unless loopback.
     Http {

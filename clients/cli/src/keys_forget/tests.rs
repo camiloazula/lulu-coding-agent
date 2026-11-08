@@ -56,6 +56,7 @@ fn run_on(
         store,
         marked: &marked,
         named: &named,
+        named_accounts: &[],
         yes,
         interactive,
     };
@@ -391,6 +392,7 @@ fn what_it_prints_carries_no_control_bytes() {
         store: &store,
         marked: &marked,
         named: &[],
+        named_accounts: &[],
         yes: true,
         interactive: false,
     };
@@ -477,4 +479,43 @@ fn an_unrecognised_keyring_setting_is_refused() {
             "{fine:?}"
         );
     }
+}
+
+/// A server's secret named by its account is forgotten like a provider, and
+/// with nothing named the secrets the keyring lists go with the providers.
+#[test]
+fn a_server_secret_is_forgotten_by_its_account_or_with_the_rest() {
+    let server = "mcp:lulu-tavily/tavily:TAVILY_API_KEY";
+    let other = "mcp:github:GITHUB_TOKEN";
+    let store = store_with(&["anthropic"]);
+    for account in [server, other] {
+        store.set(account, &secret()).expect("a server secret");
+    }
+    let named = [server.to_owned()];
+    let inputs = Inputs {
+        service: "lulu-coding-agent:/some/home",
+        store: &store,
+        marked: &[],
+        named: &[],
+        named_accounts: &named,
+        yes: true,
+        interactive: false,
+    };
+    let mut out = Vec::new();
+    assert_eq!(
+        forget(&inputs, &mut Cursor::new(String::new()), &mut out),
+        0
+    );
+    let output = String::from_utf8(out).expect("utf-8 output");
+    assert!(output.contains(&format!("removed {server}")), "{output}");
+    assert_eq!(accounts(&store), [other, "provider:anthropic"], "{output}");
+
+    let run = run_with(&store, &[], &[], true, "");
+    assert_eq!(run.code, 0, "{}", run.output);
+    assert!(
+        run.output.contains(&format!("removed {other}")),
+        "{}",
+        run.output
+    );
+    assert!(accounts(&store).is_empty(), "{}", run.output);
 }
