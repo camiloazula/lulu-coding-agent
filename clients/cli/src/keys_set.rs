@@ -148,6 +148,9 @@ fn read_hidden(prompt: &str) -> Result<SecretString, String> {
                 KeyCode::Backspace => {
                     typed.pop();
                 }
+                // Another control chord (`ctrl+u`, `ctrl+d`) is not a key's
+                // letter: it is ignored, not kept as `u` or `d`.
+                KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::CONTROL) => {}
                 KeyCode::Char(c) => typed.push(c),
                 _ => {}
             },
