@@ -224,7 +224,12 @@ pub fn order() -> Vec<&'static str> {
 /// (`agent::project`): the entry's own works in the process's folder alone.
 /// A shared instance is the same instance for every agent built from this
 /// registry, so what a build configures on it is the last build's (the io
-/// capability's `secret_env`, say).
+/// capability's `secret_env`, say). A frontend that shares `mcp` between
+/// agents shares `plugins` with it: the plugins capability hands MCP its
+/// servers, a guarded one naming that instance's egress proxy, so a
+/// plugins capability per agent would make each agent's rebuild restart the
+/// plugin servers the others run on (the app's fleet shares both per
+/// folder).
 #[must_use]
 pub fn registry(shared: impl IntoIterator<Item = Arc<dyn Capability>>) -> Registry {
     let shared: Vec<Arc<dyn Capability>> = shared.into_iter().collect();

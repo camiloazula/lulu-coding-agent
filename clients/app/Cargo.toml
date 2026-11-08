@@ -24,6 +24,13 @@ name = "screenshots"
 path = "tests/screenshots.rs"
 harness = false
 
+# Also the fixture plugin's MCP server (started with `serve`), so it brings
+# its own `main`.
+[[test]]
+name = "fleet_plugins"
+path = "tests/fleet_plugins.rs"
+harness = false
+
 [lints]
 workspace = true
 
@@ -63,8 +70,9 @@ lulu-sdk = { path = "../../sdk/lulu-sdk", features = [
     "plugins",
 ] }
 # The instances the app holds itself (the registry hands out these very ones):
-# memory owns the sessions the sidebar lists; mcp is torn down
-# with the agent. And the permission mode the tray shows.
+# memory owns the sessions the sidebar lists; mcp (and plugins, from lulu-sdk)
+# is shared by a folder's agents and torn down with the folder. And the
+# permission mode the tray shows.
 capability-memory     = { path = "../../capabilities/memory" }
 capability-mcp        = { path = "../../capabilities/mcp" }
 capability-permission = { path = "../../capabilities/permission" }

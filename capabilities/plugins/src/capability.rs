@@ -97,7 +97,10 @@ struct PluginsState {
     started: AtomicBool,
     /// Lulu's egress proxy for the servers plugins ask to have guarded:
     /// shared by every such plugin, and alive as long as this capability,
-    /// which is as long as the MCP servers it hands over.
+    /// which is as long as the MCP servers it hands over. A server's
+    /// `EgressProxy` names this hub, and MCP tells servers apart by it, so a
+    /// frontend that runs several agents on one MCP capability shares this
+    /// capability between them too (the app's fleet, per folder).
     egress: Arc<crate::egress::EgressHub>,
 }
 
@@ -439,6 +442,18 @@ impl PluginsCapability {
         found
     }
 
+    /// A capability that was shut down opens again, as a new one would: a
+    /// shared instance (the app's, per folder) that a rebuild retired, the
+    /// capability switched off, comes back when it is switched on, with its
+    /// proxy and its `async` hooks, and its plugins' `session_start` runs
+    /// before its next turn. Nothing waits.
+    fn reopen(&self) {
+        if self.state.closed.swap(false, Ordering::SeqCst) {
+            self.state.started.store(false, Ordering::SeqCst);
+            self.state.egress.reopen();
+        }
+    }
+
     fn roots(&self) -> Roots {
         let workspace = self
             .state
@@ -521,7 +536,11 @@ impl Capability for PluginsCapability {
         Some(Arc::new(self.clone()))
     }
 
+    /// Binding a capability that was shut down opens it again (`reopen`): an
+    /// assembly binds every capability before it configures any, and MCP, configured first, may spawn a
+    /// guarded server that asks the proxy for its address at once.
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
+        self.reopen();
         *self
             .state
             .workspace_dirs
@@ -538,7 +557,11 @@ impl Capability for PluginsCapability {
     /// reads the file system, and creates the data folder of each plugin that
     /// is on: no process starts and nothing waits on the network. A folder is
     /// hashed only when the config pins it.
+    ///
+    /// A capability that was shut down opens again here too, as when it is
+    /// bound (`reopen`).
     fn configure(&self, cfg: &config::Config) {
+        self.reopen();
         *self
             .state
             .default_profile

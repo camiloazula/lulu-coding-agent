@@ -213,12 +213,16 @@ by lulu first.
 
 - **One proxy, shared.** The proxy is a listener on `127.0.0.1` with a port the
   system picks. It starts the first time a server that asked for it is about
-  to spawn, is shared by every plugin of that agent that asks, and stops when
-  the plugins capability shuts down. It lives as long as the MCP servers that
-  use it: the MCP capability and the plugins capability are built together
-  and closed together, so a proxy of a closed agent never outlives its
-  servers. `/status` shows `plugins` with `egress proxy 127.0.0.1:<port>`
-  while it runs.
+  to spawn, is shared by every plugin of that plugins capability that asks,
+  and stops when the plugins capability shuts down. It lives as long as the
+  MCP servers that use it: the MCP capability and the plugins capability are
+  built together and closed together, so a proxy never outlives its servers.
+  A server names its proxy, and MCP tells servers apart by it, so agents that
+  share an MCP capability share the plugins capability too: in the app the
+  sessions of a folder share both (`app.md` §13), and one session's rebuild
+  leaves the server another runs on, a browser plugin's Chrome, where it is.
+  `/status` shows `plugins` with `egress proxy 127.0.0.1:<port>` while it
+  runs.
 - **The port is never written down.** When the MCP capability spawns a
   server that asked, it asks the plugins capability for the live address,
   which starts the proxy if need be, and adds the argument (or the variable)
@@ -620,7 +624,11 @@ A rebuild that creates the plugins capability anew (it was off and is on, or
 the capability set changed) gives it no boundary: the session began before it
 existed. Its plugins' `session_start` runs once, with source `new`, before the
 capability's first turn. A capability a boundary already reached starts
-nothing more.
+nothing more. A capability shut down and configured again (the app's, shared
+by the sessions of a folder, switched off and on) opens again as a new one
+would: its proxy and its `async` hooks start again, its plugins'
+`session_start` runs before its next turn, and its next shutdown ends the
+session again.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_start","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","source":"resume"}}
@@ -630,8 +638,10 @@ nothing more.
 ### session_end
 
 Runs when the plugins capability shuts down, `Capability::shutdown`: when lulu
-exits, or a rebuild drops the capability. It answers nothing and may be
-`async`. Every `async` process of the plugin still running is killed here.
+exits, a rebuild drops the capability, or (in the app) the workspace whose
+sessions share it closes: one capability, so one `session_end` for them all.
+It answers nothing and may be `async`. Every `async` process of the plugin
+still running is killed here.
 
 | | |
 |---|---|
@@ -649,7 +659,8 @@ every other boundary is `agent shutdown`. A capability that is shut down twice
 reply is not read. Nothing outlives lulu, though: the shutdown waits for it
 until it exits or its `timeout_ms` passes, inside the 20 s the dispatcher
 gives the plugins capability, and then kills it with all it started. No other
-`async` hook starts after a shutdown.
+`async` hook starts after a shutdown, until the capability is configured
+again.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_end","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","reason":"agent shutdown"}}

@@ -845,6 +845,38 @@ async fn session_start_sees_its_source_and_session_end_its_reason() {
     assert_eq!(ends[0]["params"]["reason"], "bundle rebuild");
 }
 
+/// A capability shut down and configured again (a shared one a rebuild
+/// retired, switched off and on again) opens again: its plugins start a
+/// session before its next turn, and end it at the next shutdown.
+#[tokio::test]
+async fn a_capability_configured_after_its_shutdown_opens_again() {
+    let fx = Fx::new();
+    fx.plugin(
+        "watch",
+        &json!({
+            "session_start": entry(&["record", "start"]),
+            "session_end": entry(&["record", "end"]),
+        }),
+    );
+    let plugins = fx.capability();
+    let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
+    set.reset_session(SessionSource::New).await;
+    set.shutdown(agent::ShutdownBoundary::BundleRebuild).await;
+
+    plugins.configure(&config::Config::default());
+    let model = ScriptedModel::new(vec![text("one")]);
+    fx.runner(model, vec![], &plugins)
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+    set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
+
+    assert_eq!(fx.recorded("watch", "start").len(), 2, "started again");
+    let ends = fx.recorded("watch", "end");
+    let reasons: Vec<&Value> = ends.iter().map(|line| &line["params"]["reason"]).collect();
+    assert_eq!(reasons, ["bundle rebuild", "agent shutdown"]);
+}
+
 #[tokio::test]
 async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() {
     // One that ends on its own is waited for: what it does lands before

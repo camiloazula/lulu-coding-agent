@@ -777,8 +777,9 @@ by default.
     with nothing saved. A saved session whose worktree folder is gone says so in a
     notice when it is opened (`The worktree of this session is gone (<folder>);
     it runs in the workspace's folder.`) and runs in the workspace's folder. A
-    worktree is a folder of its own to the fleet (its own MCP capability, its
-    project config read from it) and is forgotten with its last agent.
+    worktree is a folder of its own to the fleet (its own MCP and plugins
+    capabilities, its project config read from it) and is forgotten with its
+    last agent.
   - **The view menu, By time and the Archived view.** The button at the search
     row's right opens a menu hung from it (the View menu of the bar and the
     palette's Settings group, `Sidebar › By time` and `Sidebar › Archived`, ask
@@ -1835,8 +1836,12 @@ Where several sessions and workspaces differ from the first design, and why:
   folder the process runs in, and a folder that is gone fails the start and
   says so); the sessions of a folder share theirs, and the Settings sheet drives
   the first folder's (a change to the server list reaches another folder's
-  capability when its agents rebuild). An agent that is
-  being started is counted: asking again for the same saved session (a double
+  capability when its agents rebuild). Beside each folder's MCP capability is
+  a plugins capability the folder's sessions share too (`Fleet::plugins_for`):
+  it hands the MCP capability the plugins' servers, a guarded one naming its
+  egress proxy, so one per agent would make each session's rebuild restart
+  the plugin servers of the folder, a browser plugin's Chrome among them. An
+  agent that is being started is counted: asking again for the same saved session (a double
   click, `⌘N` twice, Pick up and a search hit) starts nothing, and the session
   is the new agent's from the moment it is adopted, before its turns are read.
 - **Closing a session or a workspace** (`views/shell/closing.rs`,
@@ -1855,7 +1860,7 @@ Where several sessions and workspaces differ from the first design, and why:
   workspace's card counts what runs and waits); nothing asks of a session that is
   doing nothing. Closing stops the session's
   agent without the agent's own shutdown, which would tear down every capability
-  in its bundle, the shared MCP among them: its turn is cancelled
+  in its bundle, the shared MCP and plugins among them: its turn is cancelled
   and waited for (five seconds at most), its loop is ended where it stands, and
   only what the agent owns alone, its memory capability's claims on ids it
   reserved and never saved, is released. The other sessions run on; a waiting
@@ -1865,12 +1870,12 @@ Where several sessions and workspaces differ from the first design, and why:
   turn is saved while they do. Quitting waits for a close in progress, so the
   save and the release of claims are not cut off. A start that was on
   its way into a workspace when it closed does not bring it back (its agent is
-  stopped), and a workspace's project config and MCP capability are forgotten
-  only when no agent of the folder is running or starting, so reopening it while
+  stopped), and a workspace's project config, MCP and plugins capabilities are
+  forgotten only when no agent of the folder is running or starting, so reopening it while
   its sessions settle loses neither. A workspace
-  closed leaves the sidebar, its sessions leave the window, its MCP servers stop
-  (the first folder's are the Settings sheet's and stay), and `app-state.json`
-  forgets it with the next write. The window is never left with no session
+  closed leaves the sidebar, its sessions leave the window, its MCP servers and
+  egress proxy stop (the first folder's are the Settings sheet's and stay), and
+  `app-state.json` forgets it with the next write. The window is never left with no session
   while it has a workspace: closing the last open session starts an empty one
   in its workspace, and the nearest session of the workspace comes to the front
   when the one in front closes. `⌘W` on the only session, when it has said
