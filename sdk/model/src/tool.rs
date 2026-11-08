@@ -30,7 +30,7 @@ pub struct ToolDef {
     pub unlisted: bool,
     /// What the `tool-search` discovery note says of this (deferred) tool and
     /// the other hidden tools of its capability that share the line: one line
-    /// names them all (`browser_navigate, browser_click: control Chrome`)
+    /// names them all (`page_open, page_click: control a page`)
     /// instead of one line each. `None` gives the tool a line of its own, with
     /// its description's first sentence. Advertisement metadata like
     /// [`ToolDef::deferred`], never serialized to the model; a capability

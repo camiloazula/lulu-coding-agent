@@ -72,7 +72,7 @@ fn registry() -> Registry {
     registry.register(|_| Arc::new(Backend("web-search-ddg", KEYLESS)));
     registry.register(|_| Arc::new(Backend("web-search-exa", KEYED)));
     registry.register(|_| Arc::new(Mandatory("memory")));
-    registry.register(|_| Arc::new(Open("browser", PLAIN)));
+    registry.register(|_| Arc::new(Open("viewer", PLAIN)));
     registry
 }
 
@@ -99,7 +99,7 @@ fn the_rows_are_ordered_by_group_with_a_slot_as_one_group() {
         position("1 web-search-exa")
     );
     assert!(shape.contains(&"0 memory".to_string()));
-    assert!(shape.contains(&"0 browser".to_string()));
+    assert!(shape.contains(&"0 viewer".to_string()));
     assert_eq!(slot_label("web-search"), "web search");
 }
 
@@ -154,12 +154,12 @@ fn slot_members_list_every_provider_with_its_key() {
 
 #[test]
 fn row_ids_name_what_they_are_about() {
-    assert_eq!(cap_id("browser"), "cap:browser");
+    assert_eq!(cap_id("viewer"), "cap:viewer");
     assert_eq!(slot_id("web-search"), "slot:web-search");
     let id = setting_id("web-search-exa", "api_key");
     assert_eq!(id, "set:web-search-exa/api_key");
     assert_eq!(setting_of(&id), Some(("web-search-exa", "api_key")));
-    assert_eq!(setting_of("cap:browser"), None);
+    assert_eq!(setting_of("cap:viewer"), None);
 }
 
 #[test]
@@ -171,22 +171,22 @@ fn a_capability_toggles_and_a_locked_one_does_not() {
 
     assert!(toggle_capability(
         &rows,
-        "browser",
+        "viewer",
         &mut cfg,
         &mut global,
         &writer
     ));
-    assert!(!enabled(&cfg, "browser"));
-    assert!(!enabled(&global, "browser"));
+    assert!(!enabled(&cfg, "viewer"));
+    assert!(!enabled(&global, "viewer"));
     let rows = build_rows(&cfg, &registry());
     assert!(toggle_capability(
         &rows,
-        "browser",
+        "viewer",
         &mut cfg,
         &mut global,
         &writer
     ));
-    assert!(enabled(&cfg, "browser"));
+    assert!(enabled(&cfg, "viewer"));
 
     assert!(!toggle_capability(
         &rows,
@@ -274,7 +274,7 @@ fn a_setting_is_saved_normalized_or_reset() {
         SettingChange::NotFound
     );
     assert_eq!(
-        set_setting(&rows, "cap:browser", None, &mut cfg, &mut global, &writer),
+        set_setting(&rows, "cap:viewer", None, &mut cfg, &mut global, &writer),
         SettingChange::NotFound
     );
 }
@@ -310,7 +310,7 @@ fn a_rejected_input_keeps_the_stored_value_and_says_why() {
         );
     }
 
-    let headless = setting_id("browser", "headless");
+    let headless = setting_id("viewer", "headless");
     assert_eq!(
         set_setting(
             &rows,
@@ -322,7 +322,7 @@ fn a_rejected_input_keeps_the_stored_value_and_says_why() {
         ),
         SettingChange::Rejected("Headless must be true or false.".to_string())
     );
-    assert_eq!(cfg.capability_config_value("browser", "headless"), None);
+    assert_eq!(cfg.capability_config_value("viewer", "headless"), None);
     assert!(!SettingChange::Rejected(String::new()).changed());
     assert!(SettingChange::Set.changed() && SettingChange::Reset.changed());
     assert!(!SettingChange::NotFound.changed());
@@ -370,9 +370,9 @@ fn a_boolean_setting_flips() {
     let mut cfg = Arc::new(Config::default());
     let mut global = Arc::clone(&cfg);
     let rows = build_rows(&cfg, &registry());
-    let id = setting_id("browser", "headless");
+    let id = setting_id("viewer", "headless");
     let headless = |cfg: &Config| {
-        cfg.capability_config_value("browser", "headless")
+        cfg.capability_config_value("viewer", "headless")
             .map(ToString::to_string)
     };
     assert!(set_setting(&rows, &id, None, &mut cfg, &mut global, &writer).changed());
@@ -388,8 +388,8 @@ fn a_boolean_setting_flips() {
 fn the_setting_fields_describe_each_setting() {
     let mut cfg = Config::default();
     let rows = build_rows(&cfg, &registry());
-    let fields = setting_fields(find_capability(&rows, "browser").unwrap());
-    assert_eq!(fields[0].id, "set:browser/headless");
+    let fields = setting_fields(find_capability(&rows, "viewer").unwrap());
+    assert_eq!(fields[0].id, "set:viewer/headless");
     assert_eq!(fields[0].key, "headless");
     assert_eq!(fields[0].label, "Headless");
     assert_eq!(fields[0].kind, SettingFieldKind::Boolean { on: true });
@@ -402,11 +402,11 @@ fn the_setting_fields_describe_each_setting() {
         }
     );
 
-    cfg.set_capability_config_str("browser", "headless", "false");
-    cfg.set_capability_config_str("browser", "chrome", "/usr/bin/chrome");
+    cfg.set_capability_config_str("viewer", "headless", "false");
+    cfg.set_capability_config_str("viewer", "chrome", "/usr/bin/chrome");
     cfg.set_capability_config_str("web-search-exa", "api_key", "sk-secret");
     let rows = build_rows(&cfg, &registry());
-    let fields = setting_fields(find_capability(&rows, "browser").unwrap());
+    let fields = setting_fields(find_capability(&rows, "viewer").unwrap());
     assert_eq!(fields[0].kind, SettingFieldKind::Boolean { on: false });
     assert_eq!(
         fields[1].kind,

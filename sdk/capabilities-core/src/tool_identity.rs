@@ -203,14 +203,6 @@ impl ToolIdentity {
     }
 }
 
-/// The browser capability's `browser_navigate`. It has no [`ToolIdentity`]
-/// (the browser is not one of the tools the run loop reasons about), so its
-/// name is spelled here, once, for the session rule a navigation to a local
-/// host keeps (`SessionRule`); the browser capability's own tests pin that
-/// it is the tool's name. What the gate reads in its call is what the tool
-/// declares (`model::ToolDef::guarded`), not this name.
-pub const BROWSER_NAVIGATE: &str = "browser_navigate";
-
 /// The argument that holds the path, in a `read`, `write` or `edit` call: the
 /// calls the file guard judges before anything else decides.
 pub const PATH_ARG: &str = "path";
@@ -692,10 +684,10 @@ mod tests {
     fn the_calls_that_send_an_address_are_named_once() {
         assert!(fetches_url("web_fetch"));
         for name in [
-            "browser_navigate",
+            "open_page",
             "find_similar",
             "web_search",
-            "browser_snapshot",
+            "page_snapshot",
             "mcp_call_tool",
             "find_similar_pages",
             "",

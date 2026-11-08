@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// omitted from the file; read the effective value with the accessors. The
 /// section is the user's own: a repository's config cannot choose the program
 /// a path opens in (the project merge drops it), as it cannot choose the
-/// program a browser launches.
+/// program an MCP server launches.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     /// The application a path opens in: its name (`Zed`, `Visual Studio

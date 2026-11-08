@@ -418,7 +418,7 @@ async fn an_edit_with_a_finding_asks_again_with_that_finding() {
             "metadata",
         ),
         (
-            "browser_navigate",
+            "mcp__pages__open",
             false,
             serde_json::json!({ "url": ORACLE }),
             "metadata",
@@ -506,8 +506,9 @@ async fn an_edit_with_a_finding_asks_again_with_that_finding() {
 }
 
 /// An edit that keeps a finding cannot loop: each gate pass asks once and the
-/// answer ends it, however many times the same edit is gated, and an allow for
-/// the session of a local navigation covers the next edit to that host.
+/// answer ends it, however many times the same edit is gated; an allow for
+/// the session of an edit to a local address keeps no rule, so the next pass
+/// asks once again.
 #[tokio::test]
 async fn an_edit_that_keeps_its_finding_asks_once_per_pass() {
     let args = serde_json::json!({ "command": "rm -rf ~" });
@@ -528,14 +529,14 @@ async fn an_edit_that_keeps_its_finding_asks_once_per_pass() {
     edited(&mut ctx, &args);
     for _ in 0..2 {
         assert!(matches!(
-            gate(&ctx, "browser_navigate", false, args.clone()).await,
+            gate(&ctx, "mcp__pages__open", false, args.clone()).await,
             ToolGate::Allow
         ));
     }
     assert_eq!(
         asked.lock().unwrap().len(),
-        1,
-        "a dev server allowed for the session is not asked about again"
+        2,
+        "no session rule covers a local address: one ask per pass"
     );
 }
 

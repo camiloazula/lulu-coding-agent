@@ -6,7 +6,7 @@
 //! The rule fails closed: the project merge keeps ONLY the settings in
 //! [`PROJECT_MAY_SET`] ([`keep_project_settings`]) and drops every other key,
 //! listed or not, so a setting nobody classified (or read without declaring, as
-//! `browser.chrome` is) is never a project's. [`project_settings`] finds what
+//! a program's path would be) is never a project's. [`project_settings`] finds what
 //! was dropped, so the client can say so once. [`GLOBAL_ONLY`] names the settings
 //! known to be dangerous, for the docs and the tests. The telemetry rule
 //! (`project_telemetry`) is the same idea for the `telemetry` section, and
@@ -103,8 +103,6 @@ const NOTICE_NAME: usize = 48;
 /// may set: `(capability, key)`. A project value is ignored (so is any key not in
 /// [`PROJECT_MAY_SET`]; this list is what the docs and tests name).
 ///
-/// - `browser.chrome`: the program lulu launches as Chrome, with lulu's
-///   environment.
 /// - `io-local.sandbox`, `sandbox_network`, `sandbox_secrets`,
 ///   `sandbox_processes`, `sandbox_writable`: the OS sandbox the model's
 ///   commands run in; a project must not switch it off, open the network,
@@ -126,7 +124,6 @@ const NOTICE_NAME: usize = 48;
 ///   search query is sent under; a project's key would hand the user's queries
 ///   to its author.
 pub const GLOBAL_ONLY: &[(&str, &str)] = &[
-    ("browser", "chrome"),
     ("io-local", "sandbox"),
     ("io-local", "sandbox_network"),
     ("io-local", "sandbox_secrets"),
@@ -147,7 +144,6 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 /// Capability settings a project may set, with why that is harmless: `(capability,
 /// key)`; a key of `*` is every key of the capability.
 ///
-/// - `browser.headless`, `browser.window`: how the window looks.
 /// - `memory.backend`: one of a fixed list of storage kinds (a path is never a
 ///   setting).
 /// - `redaction.entropy`, `redaction.phone`: opt-in extra redaction passes.
@@ -156,8 +152,6 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 ///   thinking state, a word each (the effort is bounded by the global-only
 ///   `max_tokens`, `reasoning_budget` and `context_window` since #284).
 pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
-    ("browser", "headless"),
-    ("browser", "window"),
     ("memory", "backend"),
     ("redaction", "entropy"),
     ("redaction", "phone"),

@@ -706,7 +706,6 @@ impl Screen {
                 let registry = std::sync::Arc::new(crate::registration::capability_registry(
                     capability_memory::register(),
                     capability_mcp::register(),
-                    capability_browser::register(),
                 ));
                 let mut page = CapabilitiesSheet::new(&Config::default(), registry);
                 page.sheet_mut().set_focus("slot:web-search");

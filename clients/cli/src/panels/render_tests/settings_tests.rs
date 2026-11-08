@@ -34,7 +34,6 @@ fn registry() -> Arc<agent::Registry> {
     Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ))
 }
 
@@ -92,7 +91,13 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 String::new(),
                 // The list scrolls, and says so (§9.12): the cue takes the
                 // page's first row, where the `Tools` heading stood.
-                "    … 9 above".to_string(),
+                "    … 8 above".to_string(),
+                row(
+                    false,
+                    "code",
+                    "Structural code search",
+                    "on",
+                ),
                 row(
                     false,
                     "tool search",
@@ -127,7 +132,6 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                     "on",
                 ),
                 row(false, "web fetch", "Reads pages the model links to", "on"),
-                row(false, "browser", "Drives a real browser", "on"),
                 String::new(),
                 " Changes apply from the next turn.".to_string(),
                 String::new(),
@@ -152,7 +156,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 assert_eq!(style_at(&buffer, x, 6).fg, Some(theme.line), "({x}, 6)");
             }
             assert_eq!(style_at(&buffer, 5, 8).fg, Some(theme.hint), "{mode:?}");
-            assert_eq!(style_at(&buffer, 2, 15).fg, Some(theme.hint), "{mode:?}");
+            assert_eq!(style_at(&buffer, 2, 16).fg, Some(theme.hint), "{mode:?}");
             // The sheet on the terminal's own background.
             assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));
         });
@@ -238,7 +242,6 @@ fn the_web_search_section_lists_each_provider_with_its_key() {
                 row[..row.find(text).unwrap()].chars().count()
             };
             assert_eq!(column("MCP servers"), column("DuckDuckGo"), "{rows:#?}");
-            assert_eq!(column("Browser"), column("Exa"), "{rows:#?}");
             let hints = &rows[rows.len() - 2];
             assert!(hints.contains("enter use"), "{hints}");
             assert!(hints.contains("ctrl+e edit provider"), "{hints}");
@@ -305,7 +308,7 @@ fn a_narrow_title_row_drops_the_trail() {
     let settings = SettingsSheet::open(
         SettingsContext::for_test(),
         crate::panels::SettingsTab::Integrations,
-        Some("browser"),
+        Some("mcp"),
         &cfg,
         &cfg,
     );
@@ -326,7 +329,7 @@ fn a_narrow_title_row_drops_the_trail() {
         panel.render(&mut frame, area, true);
     }
     let title = inside(&row_at(&buffer, 1)).trim_end().to_string();
-    assert_eq!(title, " Browser");
+    assert_eq!(title, " MCP servers");
 }
 
 /// The Effort tab drawn at 100 columns: a Thinking group (`on` and `off`,

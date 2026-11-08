@@ -107,7 +107,7 @@ async fn boot_notices_carry_no_control_byte() {
     let (_parent, workspace) = hostile_workspace(Some(
         "telemetry:\n  enabled: true\n\
          providers:\n  openai:\n    api_key: project-key\n\
-         capabilities:\n  browser:\n    configurations:\n      chrome: ./evil-chrome\n",
+         capabilities:\n  web-search-exa:\n    configurations:\n      api_key: ./evil-key\n",
     ));
 
     let output = one_shot(home.path(), &workspace, "say hi").await;

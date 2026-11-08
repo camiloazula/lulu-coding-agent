@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 
 use super::sheet::SheetOwner;
-use super::{BrowserSheet, CapabilitiesSheet, LogsSheet, McpSheet};
+use super::{CapabilitiesSheet, LogsSheet, McpSheet};
 use crate::runtime::terminal::Frame;
 use crate::theme::{with_theme, Depth, Mode, Theme, Token};
 
@@ -138,7 +138,6 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     );
     let panel = CapabilitiesSheet::new(&cfg, std::sync::Arc::new(registry));
     let rows = draw_sized(110, 40, |frame, area| {
@@ -160,7 +159,7 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
     );
     assert_eq!(
         column(&rows, "web search"),
-        column(&rows, "browser"),
+        column(&rows, "web fetch"),
         "{rows:#?}"
     );
     for provider in ["DuckDuckGo", "Exa", "Tavily", "LangSearch", "●", "○"] {
@@ -179,7 +178,6 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     );
     let panel = CapabilitiesSheet::new(&Config::default(), std::sync::Arc::new(registry));
     let rows = draw_sized(110, 40, |frame, area| {
@@ -274,7 +272,6 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
             "on",
         ),
         row(false, "web fetch", "Reads pages the model links to", "on"),
-        row(false, "browser", "Drives a real browser", "on"),
     ];
     // The title, a blank row, the filter and its rule, a blank row.
     assert_eq!(inner[3], " filter  type to narrow the list", "{inner:#?}");
@@ -288,24 +285,6 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
             "{id_name}: {inner:#?}"
         );
     }
-}
-
-#[test]
-fn the_browser_panel_shows_its_settings_rows_and_hints() {
-    let cfg = Config::default();
-    let panel = BrowserSheet::new(capability_browser::register(), &cfg);
-    let lines = draw(|frame, area| panel.sheet().render(frame, area, true));
-    let text = lines.join("\n").to_lowercase();
-    assert!(text.contains("headless"), "{text}");
-    assert!(
-        text.contains("chrome is not running; a change applies when it starts."),
-        "the detail line says whether Chrome runs: {text}"
-    );
-    assert!(text.contains("start browser"), "{text}");
-    assert_eq!(
-        inside(&lines[lines.len() - 2]).trim(),
-        "↑↓ move  ·  enter turn on or off  ·  esc close"
-    );
 }
 
 /// Every colour `buffer` paints, foreground and background, `Reset` left out.
@@ -343,7 +322,6 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     let registry = std::sync::Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ));
     let session = agent::capabilities_core::SessionMeta {
         id: "3fa2c1".to_string(),
@@ -421,7 +399,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             searching.type_detail_search(Edit::Insert(ch));
         }
     }
-    let screens: [Screen<'_>; 24] = [
+    let screens: [Screen<'_>; 23] = [
         Box::new(|frame, _| crate::tui::detail::render(&mut detail.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::detail::render(&mut searching.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
@@ -484,11 +462,6 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             )
             .sheet()
             .render(frame, area, true);
-        }),
-        Box::new(|frame, area| {
-            BrowserSheet::new(capability_browser::register(), &cfg)
-                .sheet()
-                .render(frame, area, true);
         }),
         Box::new(|frame, area| {
             McpSheet::new(capability_mcp::register(), &cfg)
@@ -627,15 +600,13 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
 #[test]
 fn settings_rows_use_the_label_style_and_the_empty_value_words() {
     let cfg = Config::default();
-    // Every setting and action row the two sheets draw. A choice's options
+    // Every setting and action row the sheet draws. A choice's options
     // are values (the log levels `off`, `debug`), not labels.
     let telemetry = telemetry_sheet(&cfg);
-    let browser = BrowserSheet::new(capability_browser::register(), &cfg);
     for row in telemetry
         .sheet()
         .rows()
         .iter()
-        .chain(browser.sheet().rows())
         .filter(|row| !matches!(row.kind, super::sheet::RowKind::Choice { .. }))
     {
         assert!(crate::format::is_label(&row.label), "{}", row.label);
@@ -651,14 +622,7 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
     };
     let telemetry = draw(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area, true));
     assert!(value_of(&telemetry, "Endpoint").ends_with(" not set"));
-    let browser = draw(|frame, area| {
-        BrowserSheet::new(capability_browser::register(), &cfg)
-            .sheet()
-            .render(frame, area, true);
-    });
-    assert!(value_of(&browser, "Window size").ends_with(" default"));
-    assert!(value_of(&browser, "Chrome path").ends_with(" auto-detect  default"));
-    let text = browser.join("\n");
+    let text = telemetry.join("\n");
     assert!(
         !text.contains("(unset") && !text.contains("(default"),
         "{text}"

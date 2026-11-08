@@ -59,8 +59,8 @@ Per-session capability state lives in `SessionState`, reached through
 session's; `NewSession` drops all.
 
 A shared singleton resource keeps its process in the capability and each
-session's hold on it here: the browser's Chrome is the capability's, a session's
-page is its state's, and `reset_session` closes the pages released and stops the
+session's hold on it here: the process is the capability's, a session's
+handle is its state's, and `reset_session` closes the handles released and stops the
 process only when no session holds one (the last to let go does it even when
 no boundary follows). A reset never takes away another session's call. A
 frontend that leaves a session without ending it (`/resume`) sends

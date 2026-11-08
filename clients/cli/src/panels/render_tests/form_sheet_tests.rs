@@ -81,11 +81,9 @@ pub(super) fn integrations(cfg: &Config, id: &str) -> ActivePanel {
     let registry = Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ));
     let mut page = crate::panels::integrations::IntegrationsSheet::new(
         capability_mcp::register(),
-        capability_browser::register(),
         registry,
         cfg,
         cfg,
@@ -826,16 +824,11 @@ fn draw_terminal(app: &mut crate::app::App) -> (Vec<String>, Option<Position>) {
 #[test]
 fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
     type Open = fn() -> (Config, ActivePanel, Vec<KeyEvent>);
-    let forms: [(&str, Open); 7] = [
+    let forms: [(&str, Open); 6] = [
         ("telemetry", || {
             let cfg = model_cfg();
             let panel = ActivePanel::settings(telemetry_sheet(&cfg));
             (cfg, panel, Vec::new())
-        }),
-        ("browser", || {
-            let cfg = model_cfg();
-            let enter = KeyEvent::from(KeyCode::Enter);
-            (cfg.clone(), integrations(&cfg, "browser"), vec![enter])
         }),
         ("mcp stdio server", || {
             let cfg = model_cfg();

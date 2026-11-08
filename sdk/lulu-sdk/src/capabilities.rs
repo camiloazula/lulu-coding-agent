@@ -32,8 +32,6 @@ use std::sync::Arc;
 
 use agent::{Capability, Registry};
 
-#[cfg(feature = "browser")]
-pub use capability_browser as browser;
 #[cfg(feature = "code")]
 pub use capability_code as code;
 #[cfg(feature = "compaction")]
@@ -184,14 +182,6 @@ fn entries() -> Vec<Entry> {
         name: "vision",
         build: vision::register,
     });
-    // Browser control drives the user's installed Chrome. Its tools are
-    // deferred (loaded on demand via search_tools); toggle the whole
-    // capability at runtime via /capabilities, like every other one.
-    #[cfg(feature = "browser")]
-    all.push(Entry {
-        name: "browser",
-        build: || browser::register(),
-    });
     // Last, on purpose: a plugin's hooks see the request every other capability
     // has edited, run last in the pipelines and first in `after_turn` (see the
     // module docs and `docs/design/plugins.md`).
@@ -225,8 +215,8 @@ pub fn order() -> Vec<&'static str> {
 /// hands it to the agent and its own panels. Each entry is a factory, and
 /// nothing is constructed until discovery runs with a config.
 ///
-/// `shared` are the instances the frontend also holds (`memory`, `mcp` and
-/// `browser`: it reads their state and drives them), found by their
+/// `shared` are the instances the frontend also holds (`memory` and `mcp`:
+/// it reads their state and drives them), found by their
 /// [`Capability::name`]: the registry hands out those very instances, so
 /// every factory answers with the one the frontend has. Memory is always
 /// among them in a frontend, because only the frontend knows where sessions

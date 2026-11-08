@@ -92,14 +92,6 @@ pub(crate) enum PanelAction {
     /// `/mcp` Disconnect: close all persistent MCP sessions. The next MCP tool
     /// use reconnects lazily.
     McpDisconnect,
-    /// `/browser` Restart: close the running Chrome and relaunch it with the
-    /// current settings (also acts as Start when nothing is running). The CLI
-    /// awaits the active browser capability's `restart`; the panel stays open so its
-    /// Status row reflects the result.
-    BrowserRestart,
-    /// `/browser` Stop: close the running Chrome. The CLI awaits
-    /// active browser capability's `stop`.
-    BrowserStop,
 }
 
 impl From<agent::provider_ops::Effect> for PanelAction {

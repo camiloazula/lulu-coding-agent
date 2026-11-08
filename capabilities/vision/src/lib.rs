@@ -5,7 +5,7 @@
 //! text (`Part::ToolResult` carries an `Arc<str>`), so there is no way to hand
 //! the running turn the pixels. This capability closes that gap the only way
 //! the message shape allows — it makes its own vision call and returns the
-//! answer as text. That is what lets `browser_screenshot` mean something: it
+//! answer as text. That is what lets a tool that writes a screenshot mean something: it
 //! writes a PNG and names `describe_image` as the way to read it.
 
 mod analyze;
@@ -95,7 +95,7 @@ impl VisionCapability {
         verb = "Describe",
         target = model::ToolTarget::Path("path"),
         guards(reads = "path"),
-        description = "Look at an image file (png, jpg, jpeg, gif, webp) and answer a question about it, or describe it. Sends the image to the current model, so it works only when that model accepts image input. Use it to read a browser_screenshot, a diagram, or a pasted error screenshot.",
+        description = "Look at an image file (png, jpg, jpeg, gif, webp) and answer a question about it, or describe it. Sends the image to the current model, so it works only when that model accepts image input. Use it to read a screenshot, a diagram, or a pasted error screenshot.",
         deferred
     )]
     #[tracing::instrument(name = "vision.describe_image", skip_all, fields(image.path = %args.path))]

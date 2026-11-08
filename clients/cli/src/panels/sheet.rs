@@ -753,11 +753,6 @@ impl Sheet {
         self
     }
 
-    /// A new detail line for rows without their own.
-    pub(crate) fn set_note(&mut self, note: &str) {
-        self.note = note.to_string();
-    }
-
     /// What the list says while it has no rows (`nothing to show` until
     /// set): that it is loading, or, `failed`, why it failed.
     pub(crate) fn set_empty(&mut self, words: &str, failed: bool) {

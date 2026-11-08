@@ -8,24 +8,18 @@
 //! word is of a kind that cannot carry a command, a script or a path, so a
 //! rule never covers more than the calls that look exactly like it.
 //!
-//! A call the gate found risky has no rule, with two exceptions
-//! ([`SessionRule::for_asked`]): a `browser_navigate` whose only finding is a
-//! local address (a dev server on `localhost`) is covered by a rule keyed by
-//! the tool and the host, when the host is an address or `localhost`; and a
-//! file call whose only finding is that it reaches beyond the workspace is
-//! covered by a rule keyed by the kind of call and the folder.
+//! A call the gate found risky has no rule, with one exception
+//! ([`SessionRule::for_asked`]): a file call whose only finding is that it
+//! reaches beyond the workspace is covered by a rule keyed by the kind of call
+//! and the folder. A local address (a dev server on `localhost`) is asked
+//! every time.
 
 use std::path::{Component, Path, PathBuf};
 
 use model::RiskFinding;
 use serde_json::Value;
 
-use crate::{ToolIdentity, BROWSER_NAVIGATE};
-
-/// The wire name of the URL guard's `local_address` rule
-/// (`RiskFinding::rule`): a finding a session rule can cover. The
-/// permission capability pins that it is the guard's own name.
-pub const LOCAL_ADDRESS_RULE: &str = "local_address";
+use crate::ToolIdentity;
 
 /// The wire name of the file guard's `write_outside` rule: a write or an edit
 /// beyond the workspace, a finding a session rule for the folder can cover.
@@ -192,9 +186,8 @@ const RUNNER_SUBCOMMANDS: &[&str] = &[
 ];
 
 /// A call the user allowed for the rest of a session: a tool, and for `bash`
-/// the program it runs (`cargo test`), for a fetch of a local address the
-/// host, for a file call beyond the workspace the folder. Kept in memory for
-/// its session only, never saved.
+/// the program it runs (`cargo test`), for a file call beyond the workspace
+/// the folder. Kept in memory for its session only, never saved.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionRule {
     tool: String,
@@ -243,20 +236,7 @@ impl SessionRule {
     /// `tool_name(args)` with `risks`, or `None` when none can cover it.
     ///
     /// With no risks it is [`Self::for_call`]. A call the gate found risky is
-    /// allowed once, with two exceptions.
-    ///
-    /// A `browser_navigate` whose only finding is `local_address` (the user
-    /// runs a dev server on `localhost:3000` and the agent must open it every
-    /// turn) is covered by a rule keyed by the tool and the host the URL guard
-    /// read, so `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one
-    /// host. It covers any port on that host and nothing else. A spelling the
-    /// guard cannot read in one way (`http://2130706433:3000/`) carries a
-    /// second finding, `unreadable`, and so has no rule.
-    ///
-    /// The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
-    /// `localhost` or a name under it. Any other name gets no rule, because
-    /// a name can resolve elsewhere: `169.254.169.254.nip.io` is a
-    /// `local_address` to the guard and the metadata service on the wire.
+    /// allowed once, with one exception.
     ///
     /// A file call whose only finding is a write to a place that is only
     /// beyond the workspace ([`WRITE_OUTSIDE_RULE`] with the guard's
@@ -273,22 +253,16 @@ impl SessionRule {
     /// its top (`/etc`, `/usr`, `C:\Windows`) gets no rule: allowing it would
     /// allow nearly everything there.
     ///
-    /// A finding of any other rule, a second finding, another tool (`web_fetch`
-    /// refuses a local address itself, so a rule could never help it) and a
-    /// rule kept for a call with no risks never cover a risky call.
+    /// A finding of any other rule (a local address included: `web_fetch`
+    /// refuses one itself, and an MCP tool's is asked every time), a second
+    /// finding, another tool and a rule kept for a call with no risks
+    /// never cover a risky call.
     #[must_use]
     pub fn for_asked(tool_name: &str, args: &Value, risks: &[RiskFinding]) -> Option<Self> {
         if risks.is_empty() {
             return Self::for_call(tool_name, args);
         }
-        if let Some(rule) = for_folder(tool_name, risks, crate::guard_paths::tool_home()) {
-            return Some(rule);
-        }
-        if tool_name != BROWSER_NAVIGATE {
-            return None;
-        }
-        let host = pinned_local_host(risks)?;
-        Some(Self::of(tool_name, Some(format!("fetches of {host}"))))
+        for_folder(tool_name, risks, crate::guard_paths::tool_home())
     }
 
     /// Whether this rule, kept for the session, covers a call whose own rule
@@ -302,8 +276,8 @@ impl SessionRule {
         }
     }
 
-    /// What the rule covers, in words: the program, the fetches of a host, the
-    /// reads or writes under a folder, or the tool's name.
+    /// What the rule covers, in words: the program, the reads or writes under
+    /// a folder, or the tool's name.
     #[must_use]
     pub fn words(&self) -> &str {
         self.program.as_deref().unwrap_or(&self.tool)
@@ -372,40 +346,6 @@ fn for_folder(
     })
 }
 
-/// The host a call's findings pin, when the one finding is `local_address` and
-/// its host names a place and not a resolver's answer (an IP literal,
-/// `localhost` or a name under `.localhost`): what a session rule for a local
-/// fetch is keyed by. The browser reads it too, to know which local host the
-/// user allowed a navigation to, so that the pages it then opens on that host
-/// are not asked about again.
-#[must_use]
-pub fn pinned_local_host(risks: &[RiskFinding]) -> Option<&str> {
-    let [finding] = risks else {
-        return None;
-    };
-    if finding.rule != LOCAL_ADDRESS_RULE {
-        return None;
-    }
-    finding
-        .target
-        .as_deref()
-        .filter(|host| pins_an_address(host))
-}
-
-/// Whether `host`, as the URL guard reads it (an IPv6 address in brackets),
-/// names a place and not a resolver's answer: an IP literal, `localhost`, or a
-/// name under `.localhost` (which a browser resolves to this machine itself).
-fn pins_an_address(host: &str) -> bool {
-    let host = host.to_ascii_lowercase();
-    host.parse::<std::net::Ipv4Addr>().is_ok()
-        || host
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-            .is_some_and(|inner| inner.parse::<std::net::Ipv6Addr>().is_ok())
-        || host == "localhost"
-        || host.ends_with(".localhost")
-}
-
 /// The rule for a command of the positive shape: `program`, or `program
 /// subcommand`, when only plain flags follow. Words are split on the shell's
 /// blanks (space and tab), so a line break or any other shell syntax stays
@@ -470,8 +410,7 @@ fn is_plain_flag(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        for_folder, SessionRule, LOCAL_ADDRESS_RULE, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE,
-        WRITE_OUTSIDE_RULE,
+        for_folder, SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE,
     };
     use model::RiskFinding;
     use serde_json::json;
@@ -776,75 +715,24 @@ mod tests {
         SessionRule::for_asked(tool, &json!({ "url": "http://localhost:3000/" }), risks)
     }
 
-    const NAVIGATE: &str = "browser_navigate";
-
-    fn local(host: &str) -> [RiskFinding; 1] {
-        [risk(LOCAL_ADDRESS_RULE, Some(host))]
-    }
-
-    /// A `browser_navigate` whose only finding is a local address is covered
-    /// by a rule of its host; any port on the host is the same rule.
+    /// Nothing a gate asked about for its address has a rule, so it is asked
+    /// every time: a local address (a dev server on `localhost:3000`) for an
+    /// MCP server's tool, for `web_fetch` or any other tool, on any host;
+    /// another URL finding; two findings; a shell line. A call with no risks
+    /// keeps its own rule, and that rule never stands for a risky call.
     #[test]
-    fn a_navigation_to_a_local_host_has_a_rule_of_its_host() {
-        let rule = asked(NAVIGATE, &local("localhost")).expect("a rule");
-        assert_eq!(rule.words(), "fetches of localhost");
-        assert_eq!(
-            SessionRule::for_asked(
-                NAVIGATE,
-                &json!({ "url": "http://localhost:9090/admin" }),
-                &local("localhost")
-            ),
-            Some(rule.clone()),
-            "the port is not part of it"
-        );
-        assert_ne!(
-            asked(NAVIGATE, &local("127.0.0.1")),
-            Some(rule),
-            "another host"
-        );
-    }
-
-    /// The host must pin an address: an IP literal, `localhost` or a name
-    /// under it. A name that resolves elsewhere gets no rule, so the question
-    /// asks every time: the guard calls `169.254.169.254.nip.io` a local
-    /// address, and on the wire it is the metadata service.
-    #[test]
-    fn only_a_host_that_pins_an_address_has_a_rule() {
-        for host in [
-            "localhost",
-            "LOCALHOST",
-            "127.0.0.1",
-            "10.0.0.5",
-            "[::1]",
-            "[fe80::1]",
-            "app.localhost",
+    fn a_risky_call_has_no_rule() {
+        let local = |host: &str| [risk("local_address", Some(host))];
+        for tool in [
+            "mcp__pages__open",
+            "mcp__chrome__navigate_page",
+            "web_fetch",
+            "edit",
         ] {
-            assert!(asked(NAVIGATE, &local(host)).is_some(), "{host}");
+            for host in ["localhost", "127.0.0.1", "[::1]", "app.localhost"] {
+                assert_eq!(asked(tool, &local(host)), None, "{tool} {host}");
+            }
         }
-        for host in [
-            "169.254.169.254.nip.io",
-            "7f000001.c0a80001.rbndr.us",
-            "localtest.me",
-            "intranet",
-            "box.local",
-            "metadata.google.internal",
-            "notlocalhost",
-            "localhost.example.com",
-            "::1",
-            "[not an address]",
-            "",
-        ] {
-            assert_eq!(asked(NAVIGATE, &local(host)), None, "{host}");
-        }
-    }
-
-    /// Nothing else a gate asked about has a rule: `web_fetch` (it refuses a
-    /// local address itself), another URL finding, a second finding beside a
-    /// local address, no host, another tool, a shell line. A call with no
-    /// risks keeps its own rule.
-    #[test]
-    fn a_risky_call_has_no_rule_but_a_local_navigation() {
-        assert_eq!(asked("web_fetch", &local("localhost")), None, "web_fetch");
         for rule in [
             "metadata",
             "credentials",
@@ -854,28 +742,22 @@ mod tests {
             "delete",
         ] {
             assert_eq!(
-                asked(NAVIGATE, &[risk(rule, Some("localhost"))]),
+                asked("mcp__pages__open", &[risk(rule, Some("localhost"))]),
                 None,
                 "{rule}"
             );
         }
         assert_eq!(
             asked(
-                NAVIGATE,
+                "mcp__pages__open",
                 &[
-                    risk(LOCAL_ADDRESS_RULE, Some("localhost")),
+                    risk("local_address", Some("localhost")),
                     risk("credentials", Some("http://…@localhost/"))
                 ]
             ),
             None,
             "a local address with a password in it"
         );
-        assert_eq!(
-            asked(NAVIGATE, &[risk(LOCAL_ADDRESS_RULE, None)]),
-            None,
-            "no host"
-        );
-        assert_eq!(asked("edit", &local("localhost")), None, "another tool");
         assert_eq!(
             SessionRule::for_asked("bash", &json!({"command": "git push"}), &local("localhost")),
             None,
@@ -886,10 +768,9 @@ mod tests {
             bash("git push"),
             "no risks: the call's own rule"
         );
-        assert_ne!(
-            asked(NAVIGATE, &[]),
-            asked(NAVIGATE, &local("localhost")),
-            "a rule for a safe page is not one for a local host"
+        assert!(
+            asked("mcp__pages__open", &[]).is_some(),
+            "a safe page keeps the tool's rule"
         );
     }
 

@@ -47,7 +47,6 @@ pub(crate) struct BuiltinCommand {
 pub(crate) enum BuiltinHandler {
     Archive,
     Aside,
-    Browser,
     Capabilities,
     Clear,
     Compact,
@@ -84,7 +83,6 @@ impl BuiltinCommand {
         let (handler, shortcut) = match builtin {
             Builtin::Archive => (BuiltinHandler::Archive, None),
             Builtin::Aside => (BuiltinHandler::Aside, None),
-            Builtin::Browser => (BuiltinHandler::Browser, None),
             Builtin::Capabilities => (BuiltinHandler::Capabilities, None),
             Builtin::Clear => (BuiltinHandler::Clear, None),
             Builtin::Compact => (BuiltinHandler::Compact, None),

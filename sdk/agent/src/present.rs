@@ -1643,8 +1643,8 @@ pub fn sources(folders: &[std::path::PathBuf], home: Option<&std::path::Path>) -
 }
 
 /// Said when something that must not change under a running turn is asked for
-/// during one: `Finish or cancel the current turn before restarting the
-/// browser.`
+/// during one: `Finish or cancel the current turn before reloading MCP
+/// servers.`
 #[must_use]
 pub fn finish_turn_first(what: &str) -> String {
     format!("Finish or cancel the current turn before {what}.")

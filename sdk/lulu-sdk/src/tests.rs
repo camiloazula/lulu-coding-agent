@@ -85,7 +85,6 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
     assert_eq!(
         opt_in,
         [
-            "browser",
             "mcp",
             "vision",
             "web-fetch",
@@ -112,7 +111,6 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
     feature = "grounding",
     feature = "tool-search",
     feature = "skills",
-    feature = "browser",
     feature = "mcp",
     feature = "vision",
     feature = "web-fetch",
@@ -149,7 +147,6 @@ fn every_feature_on_loads_every_capability_in_lulus_order() {
             "skills",
             "mcp",
             "vision",
-            "browser",
             "plugins",
         ]
     );

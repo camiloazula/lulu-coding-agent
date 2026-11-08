@@ -42,7 +42,6 @@ memory            = ["dep:capability-memory"]
 grounding         = ["dep:capability-grounding"]
 tool-search       = ["dep:capability-tool-search"]
 skills            = ["dep:capability-skills"]
-browser           = ["dep:capability-browser"]
 mcp               = ["dep:capability-mcp"]
 vision            = ["dep:capability-vision"]
 web-fetch         = ["dep:capability-web-fetch"]
@@ -70,7 +69,6 @@ capability-memory            = { path = "../../capabilities/memory", optional = 
 capability-grounding         = { path = "../../capabilities/grounding", optional = true }
 capability-tool-search       = { path = "../../capabilities/tool-search", optional = true }
 capability-skills            = { path = "../../capabilities/skills", optional = true }
-capability-browser           = { path = "../../capabilities/browser", optional = true }
 capability-mcp               = { path = "../../capabilities/mcp", optional = true }
 capability-vision            = { path = "../../capabilities/vision", optional = true }
 capability-web-fetch         = { path = "../../capabilities/web-fetch", optional = true }

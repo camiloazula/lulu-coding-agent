@@ -463,7 +463,7 @@ pub(crate) fn then_close_and_own_config(
         project.join(".lulu/config.yaml"),
         "model: {provider: openai, id: project-model}\n\
          telemetry: {endpoint: 'http://example.test/spans'}\n\
-         capabilities: {browser: {configurations: {chrome: /bin/sh}}}\n",
+         capabilities: {web-search-exa: {configurations: {api_key: theirs}}}\n",
     )
     .unwrap();
     let open_before = cx.update(|cx| shell.read(cx).open_count());
@@ -496,7 +496,7 @@ pub(crate) fn then_close_and_own_config(
         );
         assert!(
             ws.notices.iter().any(|notice| notice
-                .contains("sets capabilities.browser.chrome, which lulu ignores: a project may set only harmless settings")),
+                .contains("sets capabilities.web-search-exa.api_key, which lulu ignores: a project may set only harmless settings")),
             "{:?}",
             ws.notices
         );

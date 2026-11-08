@@ -62,16 +62,17 @@
 //! read at all. A `read` is not judged for what
 //! the file holds: a key already in a file is not the agent's doing.
 //!
-//! The URL guard reads the address a `web_fetch` or `browser_navigate` call
+//! The URL guard reads the address a `web_fetch` call
 //! opens, the one an Exa `find_similar` sends, and the `url`, `uri` and `href`
 //! string arguments of an MCP tool call (a discovered `mcp__server__tool`, or
 //! the `arguments` of `mcp_call_tool`), before the read-only shortcut. An
-//! address a tool follows on its own (a redirect, a click) is judged by that
-//! tool with the same guard, never here:
+//! address reached on its own (a redirect, a click) is judged with the same
+//! guard by `web_fetch` at each hop, or by the plugins' egress proxy for a
+//! plugin's server, never here:
 //!
 //! | Mode | Address with no finding | Address with a finding |
 //! |---|---|---|
-//! | `Manual` | as any call of the tool | asks with the findings; a local address may be allowed for the session |
+//! | `Manual` | as any call of the tool | asks with the findings, every time (no session rule covers an address) |
 //! | `Auto` | as any call of the tool | asks with the findings; the classifier is not consulted |
 //! | `Bypass` | as any call of the tool | runs ([`denies_url_in_bypass`] denies nothing) |
 //!
@@ -1538,18 +1539,12 @@ mod tests {
         assert_eq!(risk.instead, None);
     }
 
-    /// The URL guard's wire names are what the question and the session rule
-    /// read.
+    /// The URL guard's wire names are what the question reads.
     #[test]
     fn a_url_finding_travels_under_the_guards_wire_name() {
         let found = Judged::Url(vec![url_finding(url::Rule::LocalAddress)]);
         let [risk] = found.risks().try_into().expect("one risk");
         assert_eq!(risk.rule, "local_address");
-        assert_eq!(
-            risk.rule,
-            capabilities_core::LOCAL_ADDRESS_RULE,
-            "the session rule keys on this name"
-        );
         assert_eq!(risk.reason, "fetches your own machine");
         assert_eq!(risk.target.as_deref(), Some("127.0.0.1"));
         assert_eq!(url::Rule::Metadata.name(), "metadata");

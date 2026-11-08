@@ -97,7 +97,6 @@ members = [
     "capabilities/skills",
     "capabilities/plugins",
     "capabilities/code",
-    "capabilities/browser",
     "capabilities/mcp",
     "capabilities/tool-search",
     "capabilities/vision",

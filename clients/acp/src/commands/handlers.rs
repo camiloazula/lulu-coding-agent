@@ -307,7 +307,6 @@ impl AcpState {
     /// show (a sheet in the TUI), and `/model`.
     async fn run_local_command(&self, builtin: Option<Builtin>, arg: &str) -> Option<String> {
         match builtin? {
-            Builtin::Browser => Some(self.format_browser()),
             Builtin::Capabilities => Some(self.format_capabilities()),
             Builtin::Copy => Some(
                 "Copy is handled by the editor in ACP. Select response text and use the editor copy command."
@@ -595,7 +594,7 @@ impl AcpState {
         match self.load_agent_session(id).await {
             Ok(restored) => {
                 // The load resets the conversation it opens, not the one the
-                // thread leaves: its state (its browser page among it) would
+                // thread leaves: its state would
                 // stay for the agent's life, so its boundary runs now. No
                 // turn runs in it: `/session` is itself a prompt and holds the
                 // lock every turn takes.

@@ -602,7 +602,6 @@ fn capabilities() -> CapabilitiesSheet {
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     );
     CapabilitiesSheet::new(&agent::Config::default(), Arc::new(registry))
 }
@@ -612,11 +611,9 @@ fn capabilities() -> CapabilitiesSheet {
 fn integrations() -> crate::panels::integrations::IntegrationsSheet {
     crate::panels::integrations::IntegrationsSheet::new(
         capability_mcp::register(),
-        capability_browser::register(),
         Arc::new(crate::registration::capability_registry(
             capability_memory::register(),
             capability_mcp::register(),
-            capability_browser::register(),
         )),
         &agent::Config::default(),
         &agent::Config::default(),
@@ -676,8 +673,8 @@ fn mcp_app(keys: &[KeyCode], focus: Option<&str>) -> App {
     app
 }
 
-/// Settings › Integrations with integration `id` open (`/mcp`, `/browser`
-/// and `enter`), then `keys`.
+/// Settings › Integrations with integration `id` open (`/mcp` and
+/// `enter`), then `keys`.
 fn integration_app(id: &str, keys: &[KeyCode]) -> App {
     let mut app = test_app();
     crate::slash::info::open(&mut app, SettingsTab::Integrations, Some(id));
@@ -1015,15 +1012,6 @@ fn states() -> Vec<Setup> {
             handle_key(&mut app, ctrl('e'));
             app
         }),
-        ("sheet: browser", || {
-            integration_app(crate::panels::integrations::BROWSER, &[KeyCode::Down])
-        }),
-        ("sheet: browser, editing", || {
-            integration_app(
-                crate::panels::integrations::BROWSER,
-                &[KeyCode::Down, KeyCode::Enter, KeyCode::Char('9')],
-            )
-        }),
         ("sheet: telemetry", || {
             with_panel(telemetry(), &[KeyCode::Down, KeyCode::Down])
         }),
@@ -1152,7 +1140,7 @@ fn the_palette_closes_the_command_list_under_it() {
 }
 
 /// A command whose name starts with the typed letter leads, over those
-/// that only hold it (`/browser`, `/capabilities`): `/e` + `tab` completes
+/// that only hold it (`/profile`, `/capabilities`): `/e` + `tab` completes
 /// `/effort`, `/s` + `enter` runs `/sandbox` (the first of the `s` commands,
 /// as the list is alphabetical), and `w` in `ctrl+k` runs `/websearch`.
 #[test]

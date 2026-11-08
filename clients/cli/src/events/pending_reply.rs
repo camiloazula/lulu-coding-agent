@@ -714,7 +714,7 @@ mod tests {
     }
 
     /// `/resume` leaves a session: once the load lands the agent is asked to
-    /// end the session left (its state, and its browser page with it), which
+    /// end the session left (its state with it), which
     /// the load itself does not (#510). A load that fails leaves it alone.
     #[tokio::test]
     async fn resuming_ends_the_session_left_once_the_load_lands() {

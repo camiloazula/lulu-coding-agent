@@ -34,14 +34,12 @@
 //! TUI's words, once, with the folder's first session ([`Started::notices`]).
 //!
 //! **Closing** ([`Fleet::close`]): an agent's own shutdown tears down every
-//! capability in its bundle, and the MCP and browser capabilities are shared,
-//! so a closed session's agent is stopped without it: its turn is cancelled,
-//! its loop ends where it stands, and only what the agent owns alone (its
-//! memory capability's claims on ids) is released. The browser and the other
-//! sessions' MCP servers keep running; the closed session's browser page is
-//! detached ([`capability_browser::BrowserCapability::release_sessions`]), and
-//! Chrome stays while any other session holds it. A folder's own MCP capability goes
-//! when its workspace is closed ([`Fleet::forget_folder`]).
+//! capability in its bundle, and the MCP capability is shared, so a closed
+//! session's agent is stopped without it: its turn is cancelled, its loop
+//! ends where it stands, and only what the agent owns alone (its memory
+//! capability's claims on ids) is released. The other sessions' MCP servers
+//! keep running. A folder's own MCP capability goes when its workspace is
+//! closed ([`Fleet::forget_folder`]).
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -139,7 +137,6 @@ pub struct Fleet {
     /// One MCP capability for each folder an agent works in, by the folder
     /// resolved; the first is the Settings sheet's.
     mcps: Arc<Mutex<Mcps>>,
-    browser: Arc<capability_browser::BrowserCapability>,
     saver: Arc<Saver>,
     storage: StorageDirs,
     /// The folder the app started in, resolved: its project config is the
@@ -167,7 +164,6 @@ impl Fleet {
     pub fn new(
         memory: Arc<capability_memory::MemoryCapability>,
         mcp: Arc<capability_mcp::McpCapability>,
-        browser: Arc<capability_browser::BrowserCapability>,
         saver: Arc<Saver>,
         storage: StorageDirs,
         first: &std::path::Path,
@@ -177,7 +173,6 @@ impl Fleet {
         Self {
             memory,
             mcps: Arc::new(Mutex::new(vec![(first.clone(), mcp)])),
-            browser,
             saver,
             storage,
             // The first folder's notices came with the start (`boot`).
@@ -267,12 +262,7 @@ impl Fleet {
         let memory = Arc::new(capability_memory::MemoryCapability::in_storage(
             &self.storage,
         ));
-        let shared: [Arc<dyn Capability>; 4] = [
-            memory.clone(),
-            self.mcp_for(&key),
-            self.browser.clone(),
-            Arc::new(io),
-        ];
+        let shared: [Arc<dyn Capability>; 3] = [memory.clone(), self.mcp_for(&key), Arc::new(io)];
         let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
         let options = agent::BuildAgentOptions {
             config: Some(config),
@@ -335,8 +325,8 @@ impl Fleet {
     ///
     /// A turn running is cancelled first and waited for (for [`SETTLE_LIMIT`]
     /// at most), then the agent's loop is ended where it stands. The agent's
-    /// own shutdown is not used: it would tear down the MCP and browser
-    /// capabilities the other sessions run on. What the agent owns alone, its
+    /// own shutdown is not used: it would tear down the MCP
+    /// capability the other sessions run on. What the agent owns alone, its
     /// memory capability's claims on ids it reserved and never saved, is
     /// released. The session itself stays the memory capability's, saved
     /// as it was.
@@ -372,15 +362,6 @@ impl Fleet {
         // Stopped, not asked to shut down: see above.
         task.abort();
         let _ = task.await;
-        // The agent's state, and the browser page in it, went with its task
-        // (or goes with it when a turn that has not settled is dropped, which
-        // frees Chrome itself); what is released now is released here.
-        if tokio::time::timeout(SHUTDOWN_LIMIT, self.browser.release_sessions())
-            .await
-            .is_err()
-        {
-            tracing::warn!("a closed agent's browser page did not detach in time");
-        }
         if tokio::time::timeout(
             SHUTDOWN_LIMIT,
             memory.shutdown(SessionEndReason::AgentShutdown),
@@ -455,7 +436,8 @@ impl Fleet {
 
     /// Ask every agent started to tear down and wait for them, for
     /// [`SHUTDOWN_LIMIT`] at most each; past it the loop is stopped where it
-    /// is.
+    /// is. Then end every folder's MCP capability, for [`SHUTDOWN_LIMIT`] at
+    /// most in all.
     pub async fn shutdown(&self) {
         // A close in progress saves its cancelled turn and releases its claims
         // first (it is bounded: a turn settles in five seconds at most).
@@ -477,18 +459,24 @@ impl Fleet {
                 abort.abort();
             }
         }
-        // The agents' own shutdown reaches the browser they share, but with no
-        // agent left (all closed, or a Chrome Settings restarted with no
-        // session using it) nothing would: the fleet shares it, so it ends it,
-        // for good, as quitting does.
-        if tokio::time::timeout(
-            SHUTDOWN_LIMIT,
-            self.browser.shutdown(SessionEndReason::AgentShutdown),
-        )
-        .await
-        .is_err()
-        {
-            tracing::warn!("the browser did not stop in time");
+        // The agents' own shutdown reaches the MCP capabilities they run on,
+        // but a folder with no agent left (every session closed) has nobody to
+        // end its servers, a browser plugin's and its Chrome included: the
+        // fleet holds them, so it ends them, as quitting does. A capability an
+        // agent already ended is ended again for nothing.
+        let mcps: Vec<_> = self
+            .mcps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(_, mcp)| Arc::clone(mcp))
+            .collect();
+        let ending = futures::future::join_all(
+            mcps.iter()
+                .map(|mcp| mcp.shutdown(SessionEndReason::AgentShutdown)),
+        );
+        if tokio::time::timeout(SHUTDOWN_LIMIT, ending).await.is_err() {
+            tracing::warn!("the MCP servers did not stop in time");
         }
     }
 }
@@ -508,7 +496,6 @@ mod tests {
         Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            capability_browser::register(),
             saver,
             storage,
             first,
@@ -567,7 +554,6 @@ mod tests {
         let fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            capability_browser::register(),
             saver,
             storage,
             &a,
@@ -607,7 +593,6 @@ mod tests {
         let _fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            capability_browser::register(),
             Arc::clone(&saver),
             storage,
             &a,
@@ -635,7 +620,7 @@ mod tests {
     }
 
     /// Stopping one session's agent leaves what the agents share to the rest:
-    /// the browser still admits work, the other agent still runs, the closed
+    /// the other agent still runs, the closed
     /// agent's op channel is shut, and a second close is nothing.
     #[test]
     fn closing_an_agent_stops_it_and_leaves_the_shared_capabilities_running() {
@@ -651,11 +636,9 @@ mod tests {
             config,
             agent::config_writer::ConfigWriter::new(dir.path().join("saved.yaml")),
         ));
-        let browser = capability_browser::register();
         let fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            Arc::clone(&browser),
             saver,
             storage,
             &a,
@@ -670,10 +653,6 @@ mod tests {
         };
         let (one, two) = (start(a), start(b));
         assert_eq!(fleet.running(), 2);
-        assert!(
-            browser.is_accepting_work(),
-            "adopted by the agents' bundles"
-        );
 
         let closing = (fleet.clone(), one.op_tx.clone());
         bridge
@@ -682,10 +661,6 @@ mod tests {
         assert_eq!(fleet.running(), 1);
         assert!(one.op_tx.is_closed(), "the closed agent's loop is over");
         assert!(!two.op_tx.is_closed(), "the other agent runs on");
-        assert!(
-            browser.is_accepting_work(),
-            "closing one agent did not shut the browser the other uses"
-        );
         // It still answers.
         let asking = two.op_tx;
         let answered = bridge
@@ -714,11 +689,11 @@ mod tests {
             .unwrap();
     }
 
-    /// Quitting ends the shared browser even when no agent is left to do it:
-    /// every session was closed, or a Chrome was started from Settings with no
-    /// session using it.
+    /// Quitting ends a folder's MCP servers even when no agent is left to do
+    /// it (every session was closed): a browser plugin's server, and the
+    /// Chrome it started, do not outlive the app.
     #[test]
-    fn quitting_with_no_agent_left_still_ends_the_browser() {
+    fn quitting_with_no_agent_left_still_ends_the_mcp_servers() {
         let bridge = crate::bridge::Bridge::new().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let storage = StorageDirs::at(dir.path());
@@ -728,13 +703,25 @@ mod tests {
             config,
             agent::config_writer::ConfigWriter::new(dir.path().join("saved.yaml")),
         ));
-        let browser = capability_browser::register();
-        browser.configure(&Config::default());
-        assert!(browser.is_accepting_work());
+        let file = dir.path().join("mcp.yaml");
+        std::fs::write(
+            &file,
+            "capabilities:\n  mcp:\n    configurations:\n      servers:\n        \
+             gateway: {transport: http, url: 'http://127.0.0.1:1'}\n",
+        )
+        .unwrap();
+        let with_server = agent::config::load_config_files(&file, None).unwrap();
+        let mcp = capability_mcp::register();
+        let configured = Arc::clone(&mcp);
+        bridge
+            .block_on_for(Duration::from_mins(1), async move {
+                configured.configure(&with_server);
+            })
+            .unwrap();
+        assert_eq!(mcp.server_statuses().len(), 1, "the server is configured");
         let fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-            capability_mcp::register(),
-            Arc::clone(&browser),
+            Arc::clone(&mcp),
             saver,
             storage,
             dir.path(),
@@ -746,7 +733,7 @@ mod tests {
                 async move { fleet.shutdown().await },
             )
             .unwrap();
-        assert!(!browser.is_accepting_work(), "the browser was ended");
+        assert!(mcp.server_statuses().is_empty(), "the servers were ended");
     }
 
     /// A second folder runs on its own project config, said once in the TUI's
@@ -781,7 +768,6 @@ mod tests {
         let fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            capability_browser::register(),
             Arc::clone(&saver),
             storage,
             &a,
@@ -903,7 +889,6 @@ mod tests {
         let fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            capability_browser::register(),
             Arc::clone(&saver),
             storage,
             &a,
@@ -1001,7 +986,6 @@ mod tests {
         let fleet = Fleet::new(
             Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
             capability_mcp::register(),
-            capability_browser::register(),
             Arc::clone(&saver),
             storage,
             &a,

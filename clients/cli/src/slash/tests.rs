@@ -68,7 +68,6 @@ fn no_command_names_one_provider_of_a_slot() {
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     );
     let mut slots = std::collections::BTreeMap::<&str, Vec<&str>>::new();
     let statuses = capability_statuses(&cfg, &registry);
@@ -828,7 +827,6 @@ async fn title_names_the_session_the_list_then_shows() {
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_browser::register(),
             capability_mcp::register(),
             memory.clone(),
             Arc::default(),
@@ -923,7 +921,6 @@ async fn app_with_sessions(
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_browser::register(),
             capability_mcp::register(),
             memory.clone(),
             Arc::default(),
@@ -1106,7 +1103,6 @@ async fn session_subcommands_are_case_insensitive_like_acp() {
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_browser::register(),
             capability_mcp::register(),
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf())),
             Arc::default(),
@@ -1606,7 +1602,6 @@ async fn websearch_opens_the_web_search_section_on_the_provider_chosen() {
     app.settings.capabilities.registry = Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ));
     let focused = |app: &App| {
         app.panel

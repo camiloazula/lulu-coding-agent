@@ -76,7 +76,7 @@ fn every_alias_names_its_canonical_command() {
 /// tab and row (§10), and says nothing in the transcript.
 #[tokio::test]
 async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
-    let cases: [(&[&str], Option<SettingsTab>, Option<&str>); 12] = [
+    let cases: [(&[&str], Option<SettingsTab>, Option<&str>); 11] = [
         (
             &["/mode", "/permissions"],
             Some(SettingsTab::Permissions),
@@ -87,11 +87,6 @@ async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
         (&["/model"], Some(SettingsTab::Model), None),
         (&["/capabilities"], Some(SettingsTab::Capabilities), None),
         (&["/mcp"], Some(SettingsTab::Integrations), Some("mcp")),
-        (
-            &["/browser"],
-            Some(SettingsTab::Integrations),
-            Some("browser"),
-        ),
         // Its row is the provider chosen (`slash/tests.rs`); this registry
         // holds none.
         (&["/websearch"], Some(SettingsTab::Integrations), None),
@@ -300,7 +295,6 @@ async fn sandbox_opens_io_and_a_form_saves_its_switch() {
     tui.settings.capabilities.registry = Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ));
     assert_eq!(run(&mut tui, "/sandbox").await, SlashAction::Continue);
     assert_eq!(tui.panel.settings_tab(), Some(SettingsTab::Capabilities));

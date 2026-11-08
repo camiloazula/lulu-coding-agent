@@ -87,7 +87,7 @@ fn string_literals(code: &str) -> Vec<&str> {
 /// Labels come from the SDK (design spec §9.6): no production code in this
 /// client keys a word on a tool's name. A canonical tool is parsed into its
 /// `ToolIdentity`; any other tool is its `ToolStart` label. So no tool name
-/// is written as a literal here, and nothing tests a `browser_` prefix.
+/// is written as a literal here.
 #[test]
 fn no_tool_name_is_a_literal_outside_tool_identity() {
     use crate::glyph::tests::{production_lines, rust_files, source_root};
@@ -95,7 +95,7 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
 
     let mut names: Vec<&str> = ToolIdentity::ALL.iter().map(|tool| tool.as_str()).collect();
     names.push(LOCAL_RUN);
-    let flags = |literal: &str| names.contains(&literal) || literal.starts_with("browser_");
+    let flags = |literal: &str| names.contains(&literal);
     // The same words in another sense: the keymap's `edit` and `run` actions
     // (`ctrl+e edit`, `enter run`) and the highlighter's `bash` fence
     // language, never a tool.
@@ -151,7 +151,7 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
 fn the_tool_name_scan_sees_each_shape() {
     for (code, literal) in [
         ("None if name == \"use_skill\" => {", "use_skill"),
-        ("None if name.starts_with(\"browser_\") => x,", "browser_"),
+        ("None if name.starts_with(\"page_\") => x,", "page_"),
         ("const SKILL_TOOL: &str = \"use_skill\";", "use_skill"),
     ] {
         assert_eq!(string_literals(code), [literal], "{code}");

@@ -535,7 +535,6 @@ impl Workspace {
             | Builtin::Provider
             | Builtin::Capabilities
             | Builtin::Mcp
-            | Builtin::Browser
             | Builtin::Websearch
             | Builtin::Logger
             | Builtin::Telemetry => settings::open(

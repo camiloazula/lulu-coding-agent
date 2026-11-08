@@ -30,7 +30,7 @@ pub(crate) enum KeyAction {
         failed: bool,
     },
     /// A panel emitted a [`PanelAction`] that needs run-loop work (agent
-    /// round-trip, browser control, live config apply). The single forwarding
+    /// round-trip, MCP control, live config apply). The single forwarding
     /// variant for every panel-driven op — `dispatch_key_action` matches the
     /// inner [`PanelAction`] once. Replaces the old panel-parallel variants.
     Panel(PanelAction),
@@ -518,7 +518,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
             app.composer.input_buf = text;
             KeyAction::None
         }
-        // Everything else needs run-loop work (agent round-trip, browser
+        // Everything else needs run-loop work (agent round-trip, MCP
         // control, live config apply) — forward it for `dispatch_key_action`.
         action => KeyAction::Panel(action),
     }

@@ -25,7 +25,7 @@ epic, camiloazula/lulu-coding-agent#704.
 | A frontend's shell run (`AgentOp::RunShell`: the app's review-pane commit) | yes: it is a `bash` call |
 | The user's `!cmd` | no: the user's own command and the ungated escape hatch ([approvals.md](approvals.md), "Fail-safe") |
 | ACP's `!cmd` in the editor's own terminal | no: the editor's process, outside lulu's reach |
-| MCP stdio servers, the browser capability's Chrome | no (not yet: [Left for later](#left-for-later)) |
+| MCP stdio servers, and a browser plugin's Chrome | no (not yet: [Left for later](#left-for-later)) |
 
 ## How it is applied
 
@@ -406,4 +406,4 @@ Windows' headers.
   ([Limits](#limits)).
 - Memory and process ceilings (`ResourceLimits`: Linux cgroups, supervised
   mode).
-- The sandbox under MCP stdio servers and the browser's Chrome.
+- The sandbox under MCP stdio servers and a browser plugin's Chrome.

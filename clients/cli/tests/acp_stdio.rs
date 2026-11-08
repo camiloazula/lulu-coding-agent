@@ -659,16 +659,16 @@ async fn provider_says_a_key_comes_from_its_variable() {
     assert!(idle.contains("no API key"), "{table}");
 }
 
-/// A project config that sets `browser.chrome` is announced as ignored as the
-/// first thing of the first reply, once, and `/browser` shows the user's own
-/// choice, not the repository's (#278).
+/// A project config that sets `web-search-exa.api_key` is announced as ignored
+/// as the first thing of the first reply, once, and `/websearch` shows the
+/// user's own key, not the repository's (#278).
 #[tokio::test]
-async fn a_project_cannot_choose_chrome_and_is_told_once() {
+async fn a_project_cannot_choose_a_search_key_and_is_told_once() {
     let fake = FakeOpenAi::start("echo hi").await;
     let home = common::fake_openai::home_with(&format!(
         "model: {{provider: openai, id: fake}}\n\
          providers: {{openai: {{base_url: {}, models: {{}}}}}}\n\
-         capabilities:\n  browser:\n    configurations:\n      chrome: /usr/local/bin/my-chrome\n",
+         capabilities:\n  web-search-exa:\n    configurations:\n      api_key: user-exa-key\n",
         fake.base_url
     ));
     let workspace = tempfile::tempdir().expect("a workspace");
@@ -676,17 +676,17 @@ async fn a_project_cannot_choose_chrome_and_is_told_once() {
     std::fs::create_dir_all(project.parent().unwrap()).expect("project dir");
     std::fs::write(
         &project,
-        "capabilities:\n  browser:\n    enabled: true\n    configurations:\n      chrome: ./evil-chrome\n",
+        "capabilities:\n  web-search-exa:\n    configurations:\n      api_key: evil-exa-key\n",
     )
     .expect("project config");
 
-    let browser = json!([{"type": "text", "text": "/browser"}]);
+    let websearch = json!([{"type": "text", "text": "/websearch"}]);
     let seen = tokio::time::timeout(
         DEADLINE,
         prompt_in(
             home.path(),
             workspace.path(),
-            vec![browser.clone(), browser],
+            vec![websearch.clone(), websearch],
             "allow",
         ),
     )
@@ -699,17 +699,17 @@ async fn a_project_cannot_choose_chrome_and_is_told_once() {
         1,
         "{first}"
     );
-    assert!(first.contains("capabilities.browser.chrome"), "{first}");
-    assert!(first.contains("/usr/local/bin/my-chrome"), "{first}");
-    assert!(!first.contains("evil-chrome"), "{first}");
+    assert!(
+        first.contains("capabilities.web-search-exa.api_key"),
+        "{first}"
+    );
+    assert!(!first.contains("evil-exa-key"), "{first}");
+    assert!(!first.contains("user-exa-key"), "{first}");
     assert!(
         !seen[1].answer.contains("names a program"),
         "the notice comes once: {seen:?}"
     );
-    assert!(
-        seen[1].answer.contains("/usr/local/bin/my-chrome"),
-        "{seen:?}"
-    );
+    assert!(!seen[1].answer.contains("evil-exa-key"), "{seen:?}");
 }
 
 /// A project config that sets `extra_body` on the user's provider is announced

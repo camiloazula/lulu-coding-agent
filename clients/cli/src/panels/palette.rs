@@ -57,7 +57,7 @@ impl Entry {
     /// when it does not.
     fn matched(&self, query: &str) -> Option<(u8, Row)> {
         // A command matches by its name, typed with or without the slash:
-        // `e` starts `/effort` and is only inside `/browser`.
+        // `e` starts `/effort` and is only inside `/profile`.
         let lead = usize::from(self.row.id.starts_with(COMMAND) && self.row.label.starts_with('/'));
         let query = if lead > 0 {
             query.trim().trim_start_matches('/')

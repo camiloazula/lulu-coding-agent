@@ -325,7 +325,7 @@ fn command_help_is_sectioned_not_a_table() {
     let help = format_command_help(&[
         SlashCommandSpec::new("status", "Status"),
         SlashCommandSpec::new("model", "Model").input_hint("provider:model"),
-        SlashCommandSpec::new("browser", "Browser"),
+        SlashCommandSpec::new("mcp", "MCP"),
         SlashCommandSpec::new("websearch", "Web search"),
         SlashCommandSpec::new("custom", "Custom"),
     ]);

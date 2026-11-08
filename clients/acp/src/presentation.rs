@@ -35,37 +35,6 @@ impl AcpState {
         markdown_table(&["Capability", "Group", "State", "Description"], &rows)
     }
 
-    pub(super) fn format_browser(&self) -> String {
-        let cfg = self.current_config();
-        let headless = cfg.capability_config_str("browser", "headless", "true") != "false";
-        let window = cfg.capability_config_str("browser", "window", "");
-        let chrome = cfg.capability_config_str("browser", "chrome", "");
-        format!(
-            "{}\n\nConfigure browser settings in the TUI browser panel.",
-            markdown_table(
-                &["Setting", "Value"],
-                &[
-                    vec![
-                        "enabled".to_string(),
-                        enabled_label(&cfg, "browser").to_string()
-                    ],
-                    vec![
-                        "headless".to_string(),
-                        if headless { "on" } else { "off" }.to_string(),
-                    ],
-                    vec![
-                        "window".to_string(),
-                        empty_label(&window, "default").to_string()
-                    ],
-                    vec![
-                        "chrome".to_string(),
-                        empty_label(&chrome, "system default").to_string(),
-                    ],
-                ],
-            )
-        )
-    }
-
     /// `/websearch`: whether web search is on, the provider it uses, and
     /// the settings of every provider of the slot the registry holds (one
     /// command for the slot, never one per provider).
@@ -183,14 +152,6 @@ impl AcpState {
                 ],
             )
         )
-    }
-}
-
-pub(super) fn enabled_label(cfg: &Config, capability: &str) -> &'static str {
-    if cfg.capability_enabled(capability) {
-        "on"
-    } else {
-        "off"
     }
 }
 

@@ -37,10 +37,10 @@
 //!   `CapabilityContext::call_guarded`) is judged by that before its name
 //!   says anything: each argument with the guard for what it holds, a path
 //!   read or written, an address, a command or text that leaves the
-//!   machine, every finding on one question. `web_fetch`, `browser_navigate`
+//!   machine, every finding on one question. `web_fetch`
 //!   and Exa's `find_similar` declare their `url`, `describe_image` its
-//!   `path` (read), `browser_type` its `text`.
-//! - a `web_fetch`, `browser_navigate` or Exa `find_similar` call is judged by
+//!   `path` (read).
+//! - a `web_fetch` or Exa `find_similar` call is judged by
 //!   the URL guard before the read-only shortcut, and so is an MCP tool call's
 //!   `url`, `uri` or `href` string argument: an address with a finding asks in
 //!   `Manual` and `Auto`, with the findings on the question, and runs in
@@ -56,7 +56,7 @@
 //!   workspace, a search rooted at a key asks.
 //! - text that leaves the machine is read by the secrets guard as a `write`'s
 //!   is: a `bash` line itself, every string argument of an MCP tool call and
-//!   the text `browser_type` types into a page. A credential in it asks in
+//!   and the text a tool declares as text that leaves the machine. A credential in it asks in
 //!   `Manual` and `Auto` with the findings, beside the other guards' for the
 //!   call, and runs in `Bypass`.
 //! - a `describe_image` call, which reads any path on the machine and sends
@@ -73,8 +73,9 @@
 //!   with "for this session" ([`ApprovalDecision::AllowForSession`]); it
 //!   lives in the session's state, keyed by tool and program
 //!   (`capabilities_core::SessionRule`), and is never saved. The one risky
-//!   call a rule covers is a `browser_navigate` to a local address or
-//!   `localhost` (a dev server), keyed by tool and host.
+//!   call a rule covers is a file call whose only finding is that it reaches
+//!   beyond the workspace, keyed by the kind of call and the folder; a call
+//!   to a local address is asked every time.
 //!
 //! The ask has two routes. The agent's channel reaches the user inline and
 //! answers allow or deny while the run waits. With no such channel the ask
@@ -247,7 +248,7 @@ impl Capability for PermissionCapability {
             .unwrap_or_default();
         // A call the user allowed for this session runs without asking, and
         // without the auto-mode classifier's request. A risky call has no
-        // rule, bar a navigation to a local host (`SessionRule::for_asked`).
+        // rule, bar a file call beyond the workspace (`SessionRule::for_asked`).
         if session_rules::allows(ctx, tool_name, args, &risks) {
             return ToolGate::Allow;
         }
@@ -327,7 +328,7 @@ impl PermissionCapability {
 /// handler injected the channel defers, and the call waits for the caller's
 /// decision on a follow-up run. An allow for the session keeps the rule that
 /// covers the call (`session_rules`); a call with risks has none, bar a
-/// `browser_navigate` to a local host, and is allowed once only.
+/// file call beyond the workspace, and is allowed once only.
 async fn ask_user(
     ctx: &CapabilityContext,
     tool_name: &str,
@@ -426,9 +427,9 @@ mod tests {
         use model::GuardedArg;
         let mut ctx = ctx.clone();
         ctx.call_guarded = match tool {
-            "web_fetch" | "browser_navigate" | "find_similar" => vec![GuardedArg::address("url")],
+            "web_fetch" | "mcp__pages__open" | "find_similar" => vec![GuardedArg::address("url")],
             "describe_image" => vec![GuardedArg::path_read("path")],
-            "browser_type" => vec![GuardedArg::text("text")],
+            "type_text" => vec![GuardedArg::text("text")],
             _ => Vec::new(),
         };
         ctx

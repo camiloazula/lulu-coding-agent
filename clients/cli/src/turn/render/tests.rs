@@ -196,13 +196,6 @@ fn a_step_row_is_a_verb_a_target_and_its_meta() {
             "12ms",
         ),
         (
-            "browser_navigate",
-            serde_json::json!({ "url": "https://example.com" }),
-            None,
-            "  ✓ Browse  example.com",
-            "12ms",
-        ),
-        (
             "mcp_call_tool",
             serde_json::json!({ "server": "github", "tool": "list_issues" }),
             None,

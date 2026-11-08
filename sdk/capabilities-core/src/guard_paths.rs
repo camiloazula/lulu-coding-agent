@@ -3,7 +3,7 @@
 //!
 //! The permission gate judges a call's shell line, path or address before the
 //! call runs. A tool that follows an address on its own (`web_fetch` at a
-//! redirect, the browser at a redirect, a script's `location` or a click)
+//! redirect, a browser tool at a redirect, a script's `location` or a click)
 //! judges what it reaches with the same guard and the same directories, so a
 //! `file:` address is placed the same way wherever it is read, and a rule the
 //! gate applies is never one a tool applies differently.

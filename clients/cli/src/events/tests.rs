@@ -97,12 +97,7 @@ fn app_with_memory(memory: Arc<dyn agent::capabilities_core::SessionMemory>) -> 
         None,
         vec![],
         Arc::from([]),
-        crate::app::CapabilityHandles::new(
-            capability_browser::register(),
-            capability_mcp::register(),
-            memory,
-            Arc::default(),
-        ),
+        crate::app::CapabilityHandles::new(capability_mcp::register(), memory, Arc::default()),
     )
 }
 

@@ -5,7 +5,7 @@
 //! line printed over and over cost tokens and distract a small model. The
 //! `after_tool` step strips terminal escape sequences, collapses each redrawn
 //! line to its final state, and folds runs of identical lines into a count,
-//! for every tool: `bash`, MCP, browser, web fetch. It logs every clean-up
+//! for every tool: `bash`, MCP, web fetch. It logs every clean-up
 //! with its counts. Folding a test run's passing tests needs the command and
 //! exit code, so the `io` capability's `bash` does that part itself.
 //!

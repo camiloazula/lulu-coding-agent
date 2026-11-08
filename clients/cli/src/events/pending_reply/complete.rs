@@ -207,7 +207,7 @@ async fn complete(
                 return_queued_messages(app);
             }
             // The agent resets the session it loads, not the one being left:
-            // that one's state (its browser page, among it) would stay for the
+            // that one's state would stay for the
             // agent's whole life, so its boundary is asked for here. The load
             // took the agent idle, and ops run in order.
             if let Some(left) = left.filter(|left| loaded && *left != session_id) {

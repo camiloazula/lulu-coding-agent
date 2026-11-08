@@ -13,9 +13,8 @@ use agent::capabilities_core::{Capability, Registry};
 pub(crate) fn capability_registry(
     memory: Arc<dyn Capability>,
     mcp: Arc<dyn Capability>,
-    browser: Arc<dyn Capability>,
 ) -> Registry {
-    lulu_sdk::capabilities::registry([memory, mcp, browser])
+    lulu_sdk::capabilities::registry([memory, mcp])
 }
 
 /// The definition of every tool the binary registers, built once: what a
@@ -23,11 +22,8 @@ pub(crate) fn capability_registry(
 pub(crate) fn registered_tool_defs() -> &'static [agent::ToolDef] {
     static DEFS: std::sync::OnceLock<Vec<agent::ToolDef>> = std::sync::OnceLock::new();
     DEFS.get_or_init(|| {
-        let registry = capability_registry(
-            capability_memory::register(),
-            capability_mcp::register(),
-            capability_browser::register(),
-        );
+        let registry =
+            capability_registry(capability_memory::register(), capability_mcp::register());
         agent::capabilities_core::instantiate_all(&agent::Config::default(), &registry)
             .iter()
             .flat_map(|capability| capability.tools())
@@ -154,11 +150,8 @@ mod tests {
     /// Every capability the binary registers, in registration order: the
     /// registry `main` builds, instantiated.
     fn registered() -> Vec<Arc<dyn Capability>> {
-        let registry = capability_registry(
-            capability_memory::register(),
-            capability_mcp::register(),
-            capability_browser::register(),
-        );
+        let registry =
+            capability_registry(capability_memory::register(), capability_mcp::register());
         instantiate_all(&agent::Config::default(), &registry)
     }
 

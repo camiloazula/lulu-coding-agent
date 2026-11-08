@@ -18,7 +18,7 @@ The Cargo workspace has three folders:
 
 - A client uses only `agent` (it re-exports the rest) and `lulu-sdk` from
   `sdk/`, and may use `capabilities/` for the instances it holds itself (the
-  app holds memory, mcp, browser and permission); an example agent that builds
+  app holds memory, mcp and permission); an example agent that builds
   on `lulu-sdk` uses nothing else.
 - `sdk/` uses only `sdk/`, bar `lulu-sdk`.
 - Capabilities never use `agent` or `providers`.
@@ -88,7 +88,7 @@ The seam to understand first is **agent -> capabilities**.
     settings of the model in use.
   - `boot_keys` - the keyring at boot and the notices about keys.
   - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
-    capabilities, MCP and browser/logging settings, shared by the TUI's sheets
+    capabilities, MCP and logging settings, shared by the TUI's sheets
     and the app's Settings sheet.
   - `commands::plan` - what a typed `/effort`, `/thinking`, `/profile` or
     `/resume` asks (`/mode` needs the permission capability, which the SDK
@@ -113,7 +113,7 @@ The seam to understand first is **agent -> capabilities**.
     crate on Unix; [sandbox.md](sandbox.md)), whose launcher is the program
     itself.
   - `code` (a thin repo_map/ast_search surface over `io`).
-  - `browser`, `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`. An `mcp`
+  - `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`. An `mcp`
     stdio server starts in the first workspace folder its capability is bound
     to (`bind_resources`), the same folder it lists as its roots; a capability
     bound to none starts it in the process's folder, and a bound folder that is
@@ -224,7 +224,7 @@ whether it is safe or risky, and why. lulu depends on its front-door crate,
 `milo-guards`, from crates.io, by version in the workspace manifest (the exact
 release in `Cargo.lock`, like every other crate); `capability-permission`
 judges every `bash` call with its shell guard, the address of every
-`web_fetch`, `browser_navigate` and `find_similar` call (and the `url`, `uri`
+`web_fetch` and `find_similar` call (and the `url`, `uri`
 and `href` arguments of an MCP tool call) with its URL guard, and the path of
 every `read`, `write` and `edit` call with its file guard, and the text of every
 `write` and `edit` with its secrets guard
@@ -235,7 +235,7 @@ directories every guard reads a call against (`Paths`: the working directory,
 home, the workspace folders and lulu's own folders) are built in one place,
 `capabilities_core::guard_paths`, with the one way an address is judged
 (`judge_address`), so a tool that follows an address on its own (`web_fetch`
-at a redirect, the browser at a redirect or a click) judges it exactly as the
+at a redirect, lulu's egress proxy for a browser plugin) judges it exactly as the
 gate judges the one the model named. A change
 to a guard reaches lulu by a release of the crate (a new rule is a minor
 version there) and a pull request here that bumps the version, and a

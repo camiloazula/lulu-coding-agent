@@ -30,20 +30,12 @@ fn each_choice_has_its_key_action() {
 #[test]
 fn a_registered_tool_asks_in_its_own_words() {
     let w = Path::new("/nowhere");
-    for (tool, args, title) in [
-        (
-            "browser_navigate",
-            json!({"url": "https://docs.rs/ratatui"}),
-            "Browse docs.rs/ratatui?",
-        ),
-        (
-            "mcp_call_tool",
-            json!({"server": "github", "tool": "create_issue"}),
-            "Create issue github?",
-        ),
-    ] {
-        assert_eq!(prompt(tool, args, w).title(), title, "{tool}");
-    }
+    let call = prompt(
+        "mcp_call_tool",
+        json!({"server": "github", "tool": "create_issue"}),
+        w,
+    );
+    assert_eq!(call.title(), "Create issue github?");
     let run = prompt("bash", json!({"command": "ls"}), w);
     assert_eq!(
         run.reason(Mode::Manual).as_deref(),

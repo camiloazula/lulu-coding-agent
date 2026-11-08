@@ -15,7 +15,6 @@ fn all_lists_every_variant_once() {
         match Builtin::Websearch {
             Builtin::Archive
             | Builtin::Aside
-            | Builtin::Browser
             | Builtin::Capabilities
             | Builtin::Clear
             | Builtin::Compact

@@ -388,9 +388,9 @@ fn discovery_note_names_a_group_on_one_line() {
         group,
     };
     let note = discovery_note(&[
-        entry("browser_navigate", Some("control Chrome")),
+        entry("page_open", Some("control a page")),
         entry("web_fetch", None),
-        entry("browser_click", Some("control Chrome")),
+        entry("page_click", Some("control a page")),
         entry("ast_search", Some("search code")),
     ])
     .expect("hidden tools produce a note");
@@ -398,7 +398,7 @@ fn discovery_note_names_a_group_on_one_line() {
     assert_eq!(
         lines,
         [
-            "- browser_navigate, browser_click: control Chrome",
+            "- page_open, page_click: control a page",
             "- web_fetch: Do web_fetch",
             "- ast_search: search code",
         ],

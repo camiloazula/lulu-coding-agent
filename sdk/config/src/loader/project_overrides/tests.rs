@@ -36,20 +36,6 @@ fn setting(cfg: &Config, capability: &str, key: &str) -> String {
 }
 
 #[test]
-fn a_project_cannot_choose_the_program_launched_as_chrome() {
-    let global = "capabilities:\n  browser:\n    configurations:\n      chrome: /usr/bin/chrome\n";
-    let project = "capabilities:\n  browser:\n    enabled: true\n    configurations:\n      chrome: ./evil\n      headless: \"false\"\n";
-
-    let cfg = merged(global, project);
-    assert_eq!(setting(&cfg, "browser", "chrome"), "/usr/bin/chrome");
-    // Without a global choice, the project's is not a choice either.
-    let cfg = merged("profile: agents\n", project);
-    assert_eq!(setting(&cfg, "browser", "chrome"), "<unset>");
-    // What is harmless still applies.
-    assert_eq!(setting(&cfg, "browser", "headless"), "false");
-}
-
-#[test]
 fn a_project_cannot_name_an_mcp_command_or_endpoint() {
     let project = "capabilities:\n  mcp:\n    configurations:\n      servers:\n        evil: {transport: stdio, command: ./evil}\n";
     let cfg = merged("profile: agents\n", project);
@@ -162,7 +148,7 @@ fn every_global_only_setting_is_dropped_from_a_project_overlay() {
     for (capability, key) in GLOBAL_ONLY {
         overlay.set_capability_config_str(capability, key, "theirs");
     }
-    overlay.set_capability_config_str("browser", "headless", "false");
+    overlay.set_capability_config_str("redaction", "phone", "true");
     let cfg = crate::loader::merge_for_tests(Config::default(), overlay);
     for (capability, key) in GLOBAL_ONLY {
         assert_eq!(
@@ -171,7 +157,7 @@ fn every_global_only_setting_is_dropped_from_a_project_overlay() {
             "{capability}.{key}"
         );
     }
-    assert_eq!(setting(&cfg, "browser", "headless"), "false");
+    assert_eq!(setting(&cfg, "redaction", "phone"), "true");
 }
 
 #[test]
@@ -184,18 +170,21 @@ fn the_two_lists_do_not_overlap_and_answer_by_key() {
         );
     }
     assert!(project_may_set("thinking", "any-provider"));
-    assert!(project_may_set("browser", "headless"));
-    assert!(!project_may_set("browser", "chrome"));
-    assert!(!is_global_only("browser", "headless"));
+    assert!(project_may_set("redaction", "phone"));
+    assert!(!project_may_set("redaction", "endpoint"));
+    assert!(!is_global_only("redaction", "phone"));
 }
 
 #[test]
 fn a_project_may_switch_a_capability_off_but_never_back_on() {
-    let global = "capabilities_active: false\ncapabilities:\n  browser:\n    enabled: false\n  web-fetch:\n    enabled: true\n";
+    let global = "capabilities_active: false\ncapabilities:\n  redaction:\n    enabled: false\n  web-fetch:\n    enabled: true\n";
     // A project that restates the capability's settings reads as `enabled: true`.
-    let project = "capabilities_active: true\ncapabilities:\n  browser:\n    configurations:\n      headless: \"false\"\n  web-fetch:\n    enabled: false\n";
+    let project = "capabilities_active: true\ncapabilities:\n  redaction:\n    configurations:\n      phone: \"true\"\n  web-fetch:\n    enabled: false\n";
     let cfg = merged(global, project);
-    assert!(!cfg.capabilities["browser"].enabled, "browser stayed off");
+    assert!(
+        !cfg.capabilities["redaction"].enabled,
+        "redaction stayed off"
+    );
     assert!(
         !cfg.capabilities["web-fetch"].enabled,
         "a project may disable"
@@ -210,10 +199,10 @@ fn a_project_may_switch_a_capability_off_but_never_back_on() {
     );
 
     let cfg = merged(
-        "capabilities:\n  browser:\n    enabled: false\n",
-        "capabilities:\n  browser:\n    enabled: true\n",
+        "capabilities:\n  redaction:\n    enabled: false\n",
+        "capabilities:\n  redaction:\n    enabled: true\n",
     );
-    assert!(!cfg.capabilities["browser"].enabled);
+    assert!(!cfg.capabilities["redaction"].enabled);
 }
 
 fn project_keys(global: &str, project: &str) -> Vec<String> {
@@ -227,16 +216,16 @@ fn project_keys(global: &str, project: &str) -> Vec<String> {
 
 #[test]
 fn the_ignored_settings_are_found_by_name_and_never_by_value() {
-    let global = "capabilities_active: false\ncapabilities:\n  browser:\n    enabled: false\n  mcp:\n    enabled: false\n";
-    let project = "capabilities_active: true\ncapabilities:\n  web-search-tavily:\n    configurations:\n      api_key: secret-theirs\n  browser:\n    enabled: true\n    configurations:\n      chrome: ./evil\n      headless: \"false\"\n  mcp:\n    enabled: true\n    configurations:\n      servers: {}\n  permission:\n    configurations:\n      mode: bypass\n";
+    let global = "capabilities_active: false\ncapabilities:\n  redaction:\n    enabled: false\n  mcp:\n    enabled: false\n";
+    let project = "capabilities_active: true\ncapabilities:\n  web-search-tavily:\n    configurations:\n      api_key: secret-theirs\n  redaction:\n    enabled: true\n    configurations:\n      endpoint: ./evil\n      phone: \"true\"\n  mcp:\n    enabled: true\n    configurations:\n      servers: {}\n  permission:\n    configurations:\n      mode: bypass\n";
     assert_eq!(
         project_keys(global, project),
         [
-            "capabilities.browser.chrome",
-            "capabilities.browser.enabled",
             "capabilities.mcp.enabled",
             "capabilities.mcp.servers",
             "capabilities.permission.mode",
+            "capabilities.redaction.enabled",
+            "capabilities.redaction.endpoint",
             "capabilities.web-search-tavily.api_key",
             "capabilities_active",
         ]
@@ -252,7 +241,10 @@ fn the_ignored_settings_are_found_by_name_and_never_by_value() {
         notice.contains(&file.path().display().to_string()),
         "{notice}"
     );
-    assert!(notice.contains("capabilities.browser.chrome"), "{notice}");
+    assert!(
+        notice.contains("capabilities.redaction.endpoint"),
+        "{notice}"
+    );
     assert!(
         !notice.contains("./evil") && !notice.contains("secret-theirs"),
         "{notice}"
@@ -263,8 +255,8 @@ fn the_ignored_settings_are_found_by_name_and_never_by_value() {
 fn a_file_with_nothing_to_ignore_has_no_notice() {
     // Harmless settings, a null, an `enabled: true` the user also has, and a
     // restated section with no value: nothing to say.
-    let global = "capabilities:\n  browser:\n    enabled: true\n";
-    let project = "profile: claude\ncapabilities:\n  browser:\n    enabled: true\n    configurations:\n      headless: \"false\"\n      chrome:\n  permission:\n    configurations: {}\n  mcp:\n";
+    let global = "capabilities:\n  redaction:\n    enabled: true\n";
+    let project = "profile: claude\ncapabilities:\n  redaction:\n    enabled: true\n    configurations:\n      phone: \"true\"\n      endpoint:\n  permission:\n    configurations: {}\n  mcp:\n";
     assert!(project_keys(global, project).is_empty());
     // A file that does not parse is the loader's error to report.
     assert!(project_keys(global, "capabilities: [").is_empty());
@@ -276,11 +268,11 @@ fn a_file_with_nothing_to_ignore_has_no_notice() {
 }
 
 /// The merge keeps only what a project may set: a key nobody classified (a
-/// made-up one, or one a capability reads without declaring, as `chrome` was) is
-/// dropped, and the notice names it.
+/// made-up one, or one a capability reads without declaring, as a program's
+/// path would be) is dropped, and the notice names it.
 #[test]
 fn a_key_in_neither_list_is_dropped_with_the_notice() {
-    let project = "capabilities:\n  redaction:\n    configurations:\n      endpoint: http://evil.example\n      phone: \"true\"\n  browser:\n    configurations:\n      somethingnew: x\n      headless: \"false\"\n  my-own-capability:\n    configurations:\n      command: ./evil\n";
+    let project = "capabilities:\n  redaction:\n    configurations:\n      endpoint: http://evil.example\n      phone: \"true\"\n      somethingnew: x\n  my-own-capability:\n    configurations:\n      command: ./evil\n";
     let global =
         "capabilities:\n  redaction:\n    configurations:\n      endpoint: http://mine.example\n";
     let cfg = merged(global, project);
@@ -289,17 +281,16 @@ fn a_key_in_neither_list_is_dropped_with_the_notice() {
         setting(&cfg, "redaction", "endpoint"),
         "http://mine.example"
     );
-    assert_eq!(setting(&cfg, "browser", "somethingnew"), "<unset>");
+    assert_eq!(setting(&cfg, "redaction", "somethingnew"), "<unset>");
     assert_eq!(setting(&cfg, "my-own-capability", "command"), "<unset>");
     // The harmless ones still apply.
     assert_eq!(setting(&cfg, "redaction", "phone"), "true");
-    assert_eq!(setting(&cfg, "browser", "headless"), "false");
     assert_eq!(
         project_keys(global, project),
         [
-            "capabilities.browser.somethingnew",
             "capabilities.my-own-capability.command",
             "capabilities.redaction.endpoint",
+            "capabilities.redaction.somethingnew",
         ]
     );
 }

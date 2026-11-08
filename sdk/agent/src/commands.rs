@@ -35,8 +35,6 @@ pub enum Builtin {
     Archive,
     /// `/aside`: a side question (§9.17); not saved.
     Aside,
-    /// `/browser`: Settings › Integrations, the browser row.
-    Browser,
     /// `/capabilities`: Settings › Capabilities.
     Capabilities,
     /// `/clear`: a fresh conversation.
@@ -152,10 +150,9 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 28] = [
         Self::Archive,
         Self::Aside,
-        Self::Browser,
         Self::Capabilities,
         Self::Clear,
         Self::Compact,
@@ -199,10 +196,6 @@ impl Builtin {
             Self::Aside => Entry::new("aside", "Ask a side question; the answer is not saved")
                 .usage("question")
                 .keywords(&["btw", "question"]),
-            Self::Browser => Entry::new(
-                "browser",
-                "The browser: headless, window size, Chrome path (Integrations tab)",
-            ),
             Self::Capabilities => Entry::new(
                 "capabilities",
                 "Turn capabilities on or off (Capabilities tab)",

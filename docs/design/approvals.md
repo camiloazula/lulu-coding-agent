@@ -16,9 +16,8 @@ run waits.
     or interpreter), a subcommand or not, then plain flags only (`cargo test`,
     `cargo build --release`). A line that only reads inside the workspace
     needs none: it runs.
-  - For a `browser_navigate` that asks because its address is local, the rule
-    is the tool and the host the URL guard read, when the host is an address
-    or `localhost` (`fetches of localhost`); see [Fetches](#fetches).
+  - A call that asks because of its address has none, a local one included;
+    see [Fetches](#fetches).
   - For a file call whose only finding is that it reaches beyond the
     workspace, the rule is the kind of call and the folder (`writes under
     /data/reports`, `reads under /srv/app`), covering that folder at any
@@ -185,7 +184,7 @@ run waits.
 - The same reading applies to text that leaves the machine another way: a
   `bash` line itself (a token pasted after `Authorization:`, a key in an
   `export`), every string argument of an MCP tool call (sent to its server)
-  and the text `browser_type` types into a page (sent with the next submit).
+  and the text a tool declares as text that leaves the machine.
   A credential in any of them asks in Manual and Auto with the findings and
   no classifier request, beside whatever the other guards found in the same
   call, and runs in Bypass; a line or a text with none is decided as before
@@ -471,9 +470,9 @@ the gate's per-mode table is the whole decision, parallel to the shell's:
   keeps `resolve_existing`: the change record's saved lines (a line naming a
   path outside the workspace is dropped on load, so a write beyond it is in the
   working set for the session in memory only), `@` expansion, the file picker,
-  spill freshness, the workspace context and the app's file links. The
-  browser's screenshot path is not a declared path a guard reads, so it stays
-  under the workspace too.
+  spill freshness, the workspace context and the app's file links. A
+  screenshot path a plugin's server writes is not a declared path a guard
+  reads, so it stays under the workspace too.
 
 ### Secrets in what a write puts in a file
 
@@ -510,7 +509,7 @@ and is not read), before anything else decides:
 - **Text that leaves the machine is read the same way.** A credential the
   model carries into a `bash` line (`curl -H "Authorization: Bearer …"`,
   `export AWS_SECRET_ACCESS_KEY=…`), into any string argument of an MCP tool
-  call, or into the text `browser_type` types into a page asks under the same
+  call, or into the text a tool declares as leaving the machine asks under the same
   table, with the findings beside the shell, URL and file guards' for the
   call (`Judged::Shell` and `Judged::Mcp` carry a `secrets` list; a typed
   text with a credential is `Judged::Typed`). The shell guard's own
@@ -594,15 +593,14 @@ Known limits of lulu's own files:
 
 ### Fetches
 
-`web_fetch` is a read-only tool and `browser_navigate` is not, but neither
-changes anything on the machine, and a fetch of `http://169.254.169.254/`
+`web_fetch` is a read-only tool, but it sends a request, and a fetch of `http://169.254.169.254/`
 (the cloud metadata service, which hands out credentials), of
 `http://localhost:9090/` (a local engine's own admin page) or of
 `https://me:hunter2@host/` is still a call a model should not make unasked.
 So the URL guard (the `url` module of the same crate; its own design is that
 repository's `docs/design/url.md`) reads the address in the call's `url`
-argument **before** the read-only shortcut, for these tools: `web_fetch`,
-`browser_navigate` and Exa's `find_similar` (below), and, by a key match, an MCP
+argument **before** the read-only shortcut, for these tools: `web_fetch`
+and Exa's `find_similar` (below), and, by a key match, an MCP
 tool's address arguments (below). Each tool declares that the guard reads
 its `url` (`#[tool(guards(address = "url"))]`, see
 [Declared arguments](#declared-arguments)); `capabilities_core::fetches_url`
@@ -614,8 +612,8 @@ exhaustive over the URL guard's `Rule`:
 
 | Mode | An address with no finding | An address with a finding |
 |---|---|---|
-| Manual | as before: `web_fetch` runs, `browser_navigate` asks | asks, with the findings |
-| Auto | as before: `web_fetch` runs, `browser_navigate` goes to the classifier | asks, with the findings; the classifier is not consulted |
+| Manual | as before: `web_fetch` runs | asks, with the findings |
+| Auto | as before: `web_fetch` runs | asks, with the findings; the classifier is not consulted |
 | Bypass | runs | runs: no URL rule is denied in Bypass |
 
 A call with no URL to read (no `url`, or one that is not text) is
@@ -625,77 +623,35 @@ their wire names (`RiskFinding::rule`) are the guard's: `local_address`,
 `target` is already masked (a credentialed URL is shown as
 `https://…@host/`, never with its user-info) and lulu shows it as given.
 
-**A session rule for a local host.** A person who runs a dev server on
-`localhost:3000` needs the agent to open it every turn. A `browser_navigate`
-ask whose only finding is `local_address` can be allowed "for this session":
-the rule is the tool and the host the guard read (`SessionRule::for_asked`),
-so `http://[::1]:3000/` and `http://[0:0:0:0:0:0:0:1]/` are one host, and it
-covers any port on that host. (A spelling the guard cannot read in one way,
-such as `http://2130706433:3000/`, carries a second finding, `unreadable`, and
-so gets no rule.) It is kept in the session's state and never
-saved. The host must pin an address: an IP literal (`127.0.0.1`, `[::1]`),
-`localhost` or a name under `.localhost`. Any other name gets no rule and asks
-every time, because a name can resolve elsewhere: the guard calls
-`169.254.169.254.nip.io` a `local_address`, and on the wire it is the metadata
-service. No other URL rule has a rule either (the metadata service, a password
-in the URL, a file, a scheme and an unreadable address are allowed once, and so
-is a local address with a second finding beside it), and `web_fetch` has none:
-it refuses a local or private address itself (its own SSRF check, unchanged),
-so a rule could never help it. Another host asks again, and a rule kept for a
-safe page (the browser's) never covers a risky address.
+**No session rule for an address.** An ask about an address is allowed once,
+whatever the answer, so the question offers no "for this session". That holds
+for a local address too (`localhost:3000`, a dev server), for every tool: an
+MCP server's tool whose `url` the gate reads asks each time it is sent there,
+and `web_fetch` refuses a local or private address itself (its own SSRF check,
+unchanged), so a rule could never help it. A browser plugin's server
+reaches `localhost` through the egress proxy, which lets loopback through by
+rule (see
+[The egress proxy](plugins.md#the-egress-proxy)). A rule kept for a safe page
+never covers a risky address.
 
 **Beyond the first address** (epic #618, #629). The gate reads the address a
 call names. These are the other ways an address is reached, and each is
 judged by the same URL guard.
 
-- **Every navigation the browser makes.** A page opened with
-  `browser_navigate` reaches other addresses by itself: an HTTP redirect, a
-  script's `location`, a `<meta http-equiv="refresh">`, a link a
-  `browser_click` follows, a same-site frame. Each is a request for a document, and the
-  browser capability pauses it before it is sent (the DevTools `Fetch` domain,
-  documents only, installed on the page before it loads anything) and judges
-  its address with the guard and the gate's `Paths`. A finding fails the
-  request. A hop cannot ask, so nothing asks: the tool result is
-  `blocked a navigation to <address>: <the guard's reason (target)>`, the
-  address without its user-info, query or fragment. A redirect fails the
-  `browser_navigate` that followed it. A script's or a meta refresh's request
-  comes after the page loaded, and a click's after the click, so the click
-  waits up to 100 ms for it and any other refusal is the result of the next
-  browser call (snapshot, click, type, screenshot or navigate), which says so
-  instead of running, once. Whatever the capability had refused before, it
-  still refuses with its own words and no answer lifts: a scheme that is not
-  `http` or `https`, a link-local or metadata address, a name under
-  `.internal`. It was kept beside the guard, which covers the same addresses
-  as findings, and a finding asks where this refuses. If the interception
-  cannot be installed the page is not used, and a decision that panics is a
-  refusal.
-  - *What the model asked for is not judged twice.* The gate judged it before
-    the tool ran, and asked about it if it had a finding. The first request
-    for exactly that address passes; a later one, a page that sends the browser
-    back to it, is a redirect and is judged.
-  - *A local host the user allowed.* The user allowed a navigation to
-    `localhost:3000`, once or for the session (the session rule above), so the
-    pages that host serves pass: a link on the dev server to another of its
-    pages is no question each time. The model's own navigation to a local host
-    marks the host as allowed, for the session's page (the gate let it run:
-    the user allowed it, a rule covered it, or the mode was Bypass). Only a
-    `local_address` finding is waived, and only for a host the guard reads as
-    the one allowed, any port (as the rule covers any port). A password in the
-    address, a scheme, any other finding and any other host, `127.0.0.1` after
-    `localhost` included, are judged as ever. A host that is not pinned to an
-    address (`169.254.169.254.nip.io`, allowed once) is allowed for that one
-    request and no more. Which hosts those are is the session rule's own
-    list (`pinned_local_host`): `localhost`, a name under `.localhost` and
-    every IP literal the guard calls a local address, so a LAN address
-    (`192.168.1.10`), `0.0.0.0` and `[::ffff:7f00:1]` are allowed host-wide
-    like `127.0.0.1` and `[::1]`, on any port.
-  - *Known limits.* Subresources (images, scripts, stylesheets, `fetch` and
-    `XMLHttpRequest`) are not judged: the model reads the page's text, not
-    what they return, and pausing each would slow every page. A popup opened
-    with `window.open`, and a cross-site frame (Chrome runs it in a target of
-    its own), are other targets that no tool reads, since a snapshot is the
-    page's own text, and are not judged. A name is judged by its spelling, never by a lookup, as the guard
-    does: a public name whose DNS points at a private address passes.
+- **Every connection a browser plugin makes.** A browser is not a tool of
+  lulu's: `lulu-chrome` and `lulu-playwright` are plugins whose MCP server
+  opens pages. A page reaches other addresses by itself: an HTTP redirect, a
+  script's `location`, a `<meta http-equiv="refresh">`, a clicked link, a frame.
+  The gate cannot see these, so lulu does not ask the plugin to catch them: a
+  plugin names its server in `egress_proxy`, and lulu starts that server with
+  the address of a proxy on `127.0.0.1` (see
+  [The egress proxy](plugins.md#the-egress-proxy)). The proxy judges every
+  host with the URL guard before it connects, refuses a metadata, link-local
+  or private address however it is spelled, and lets loopback through by
+  rule. A refused connection never opens, and the page the browser shows
+  says `lulu blocked the connection to <address>`. A name is judged by its
+  spelling and then by every address it resolves to, and the proxy connects
+  only to the addresses it judged.
 - **Every hop of a `web_fetch`.** `web_fetch` follows redirects by hand and
   keeps its own SSRF rules at each hop (unchanged: loopback, private and
   link-local addresses, local names, and DNS answers). Each redirect target
@@ -768,9 +724,8 @@ judged by the same URL guard.
   (`Judged::Args`, the same variant an MCP call's key-matched arguments
   use); a declared path, address or command the call does not carry is
   `unreadable`. The gate holds no list of tool names for this: a capability
-  declares, and its own tests pin the declaration. `browser_navigate`,
-  `web_fetch` and Exa's `find_similar` declare their `url`, `describe_image`
-  its `path`, `browser_type` its `text`.
+  declares, and its own tests pin the declaration. `web_fetch` and Exa's `find_similar` declare their `url`, `describe_image`
+  its `path`.
 - **`describe_image`.** It reads any path on the machine, not only the
   workspace, and sends the bytes to the model's provider, so it declares its
   `path` for the file guard, which judges it as a `read` of it: a key or a credential

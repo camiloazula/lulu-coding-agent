@@ -13,7 +13,8 @@
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
-│    … 9 above                                                                                                         │
+│    … 8 above                                                                                                         │
+│    code               Structural code search                                                                     on  │
 │    tool search        Loads tools when the model needs them                                                      on  │
 │    skills             Agent skills from your skill folders                                                       on  │
 │    mcp                Tools from MCP servers                                                                     on  │
@@ -23,7 +24,6 @@
 │ Search and web                                                                                                       │
 │  › web search         One backend at a time, chosen in Integrations                                              on  │
 │    web fetch          Reads pages the model links to                                                             on  │
-│    browser            Drives a real browser                                                                      on  │
 │                                                                                                                      │
 │ Changes apply from the next turn.                                                                                    │
 │                                                                                                                      │

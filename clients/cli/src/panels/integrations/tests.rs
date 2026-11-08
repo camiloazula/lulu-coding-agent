@@ -7,18 +7,11 @@ fn registry() -> Arc<Registry> {
     Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ))
 }
 
 fn page(cfg: &Config) -> IntegrationsSheet {
-    IntegrationsSheet::new(
-        capability_mcp::register(),
-        capability_browser::register(),
-        registry(),
-        cfg,
-        cfg,
-    )
+    IntegrationsSheet::new(capability_mcp::register(), registry(), cfg, cfg)
 }
 
 /// `code` pressed on the page, as the settings sheet hands keys over.
@@ -61,14 +54,14 @@ fn ids(page: &IntegrationsSheet) -> Vec<String> {
         .collect()
 }
 
-/// One link per integration (§10's `/mcp`, `/browser`), then the web
+/// One link per integration (§10's `/mcp`), then the web
 /// search section (`/websearch`): one choose-one row per provider the
 /// registry holds, the one in use chosen, each key's state on the right.
 #[test]
 fn the_page_links_every_integration_and_lists_the_providers() {
     let cfg = Config::default();
     let page = page(&cfg);
-    assert_eq!(ids(&page), [MCP, BROWSER, DDG, EXA, TAVILY, LANGSEARCH]);
+    assert_eq!(ids(&page), [MCP, DDG, EXA, TAVILY, LANGSEARCH]);
     let rows = page.sheet().rows();
     assert_eq!(
         rows[0].kind,
@@ -76,34 +69,22 @@ fn the_page_links_every_integration_and_lists_the_providers() {
             value: "none".to_string()
         }
     );
-    assert_eq!(
-        rows[1].kind,
-        RowKind::Link {
-            value: "not running".to_string()
-        }
-    );
-    assert!(rows[2..]
+    assert!(rows[1..]
         .iter()
         .all(|row| row.group.as_deref() == Some("Web search") && row.edits_details));
-    assert_eq!(rows[2].label, "DuckDuckGo");
+    assert_eq!(rows[1].label, "DuckDuckGo");
     assert_eq!(
-        rows[2].kind,
+        rows[1].kind,
         RowKind::Choice { chosen: true },
         "the default"
     );
-    assert_eq!(rows[2].aside, "no key needed");
-    assert_eq!(rows[3].kind, RowKind::Choice { chosen: false });
-    assert_eq!(rows[3].aside, "not set");
-    assert_eq!(rows[2].value_words(), "in use · no key needed");
+    assert_eq!(rows[1].aside, "no key needed");
+    assert_eq!(rows[2].kind, RowKind::Choice { chosen: false });
+    assert_eq!(rows[2].aside, "not set");
+    assert_eq!(rows[1].value_words(), "in use · no key needed");
     // A registry without the providers lists none of them.
-    let bare = IntegrationsSheet::new(
-        capability_mcp::register(),
-        capability_browser::register(),
-        Arc::default(),
-        &cfg,
-        &cfg,
-    );
-    assert_eq!(ids(&bare), [MCP, BROWSER]);
+    let bare = IntegrationsSheet::new(capability_mcp::register(), Arc::default(), &cfg, &cfg);
+    assert_eq!(ids(&bare), [MCP]);
 }
 
 /// The providers come from the registry's members of the slot: one it
@@ -122,13 +103,7 @@ fn a_provider_the_registry_gains_is_a_row() {
     let registry = registry();
     registry.register(|_| Arc::new(Brave));
     let cfg = Config::default();
-    let page = IntegrationsSheet::new(
-        capability_mcp::register(),
-        capability_browser::register(),
-        registry,
-        &cfg,
-        &cfg,
-    );
+    let page = IntegrationsSheet::new(capability_mcp::register(), registry, &cfg, &cfg);
     let brave = page
         .sheet()
         .rows()
@@ -176,11 +151,6 @@ fn an_integration_opens_as_a_sub_screen_and_esc_comes_back() {
         }
     );
 
-    page.sheet_mut().set_focus(BROWSER);
-    press(&mut page, &mut cfg, KeyCode::Enter);
-    assert_eq!(page.sheet().title(), "Browser");
-    press(&mut page, &mut cfg, KeyCode::Esc);
-    assert_eq!(page.sheet().title(), "Integrations");
     let action = press(&mut page, &mut cfg, KeyCode::Esc);
     assert!(
         matches!(action, PanelAction::Close),
@@ -189,53 +159,28 @@ fn an_integration_opens_as_a_sub_screen_and_esc_comes_back() {
 }
 
 /// `enter` on a form's toggle (§9.12) turns it on or off and saves it, in
-/// place: the browser's headless switch, an MCP server's trusted flag.
-/// `space` toggles nothing; it is filter text.
+/// place: an MCP server's trusted flag. `space` toggles nothing; it is
+/// filter text.
 #[test]
 fn enter_toggles_a_forms_switch_and_space_does_not() {
     let mut cfg = Arc::new(Config::default());
     let mut page = page(&cfg);
-    page.sheet_mut().set_focus(BROWSER);
-    press(&mut page, &mut cfg, KeyCode::Enter);
-    assert_eq!(page.sheet().title(), "Browser");
-    page.sheet_mut().set_focus("headless");
-    assert_eq!(kind_of(&page, "headless"), RowKind::Toggle { on: true });
-
-    press(&mut page, &mut cfg, KeyCode::Enter);
-    assert_eq!(
-        cfg.capability_config_str("browser", "headless", "true"),
-        "false",
-        "saved"
-    );
-    assert_eq!(kind_of(&page, "headless"), RowKind::Toggle { on: false });
-    assert_eq!(page.sheet().title(), "Browser", "the form stays");
-    assert_eq!(
-        page.sheet().focused().map(|row| row.id.as_str()),
-        Some("headless"),
-        "the focus stays"
-    );
-
-    press(&mut page, &mut cfg, KeyCode::Char(' '));
-    assert_eq!(page.sheet().filter_text(), " ");
-    assert_eq!(
-        cfg.capability_config_str("browser", "headless", "true"),
-        "false",
-        "space toggles nothing"
-    );
-    press(&mut page, &mut cfg, KeyCode::Backspace);
-    press(&mut page, &mut cfg, KeyCode::Enter);
-    assert_eq!(
-        cfg.capability_config_str("browser", "headless", "true"),
-        "true"
-    );
-    press(&mut page, &mut cfg, KeyCode::Esc);
-
     page.sheet_mut().set_focus(MCP);
     press(&mut page, &mut cfg, KeyCode::Enter);
     page.sheet_mut().set_focus("add-stdio");
     press(&mut page, &mut cfg, KeyCode::Enter);
     page.sheet_mut().set_focus("trusted");
     assert_eq!(kind_of(&page, "trusted"), RowKind::Toggle { on: false });
+
+    press(&mut page, &mut cfg, KeyCode::Char(' '));
+    assert_eq!(page.sheet().filter_text(), " ");
+    assert_eq!(
+        kind_of(&page, "trusted"),
+        RowKind::Toggle { on: false },
+        "space toggles nothing"
+    );
+    press(&mut page, &mut cfg, KeyCode::Backspace);
+
     let action = press(&mut page, &mut cfg, KeyCode::Enter);
     assert!(matches!(action, PanelAction::McpReloadWithMessage(_)));
     assert_eq!(kind_of(&page, "trusted"), RowKind::Toggle { on: true });
@@ -337,7 +282,7 @@ fn ctrl_e_opens_a_providers_settings_and_esc_comes_back() {
     assert_eq!(tavily.map(|row| row.aside.as_str()), Some("••••••••  set"));
 
     // Nothing to edit on the other integrations: `ctrl+e` is not offered.
-    page.sheet_mut().set_focus(BROWSER);
+    page.sheet_mut().set_focus(MCP);
     assert!(page
         .sheet()
         .keymap()

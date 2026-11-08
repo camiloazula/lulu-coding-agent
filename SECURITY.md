@@ -14,7 +14,7 @@ otherwise.
 ## What counts
 
 LULU is an agent that reads and edits files, runs shell commands, fetches
-web pages, drives a browser, calls MCP servers and sends what it gathers to
+web pages, calls MCP servers and sends what it gathers to
 the model endpoint you configure. A report is in scope when a file in the
 workspace, a web page, an MCP server, a skill, or the model's own output
 can make the program do something the user did not ask for: run a command
@@ -70,10 +70,7 @@ task runner with a language of its own, and a workspace filter (`npm -w`,
 `pnpm --filter`) are not read, so `make clean` runs whatever the Makefile
 says without asking in the auto mode.
 
-The address checks have limits. A page the browser opens is checked for each
-document it moves to (a redirect, a script, a click), but not for the
-subresources it loads (images, scripts, `fetch` and `XMLHttpRequest`) or a
-popup window, which no tool reads. An address is judged by its spelling, with no
+The address checks have limits. An address is judged by its spelling, with no
 lookup, so a public name whose DNS points at a private address passes the
 guard (`web_fetch` still resolves and refuses it). An MCP tool's address is
 found by the key of its argument (`url`, `uri`, `href`), its path by the keys
@@ -169,7 +166,7 @@ A model request goes to the `base_url` of the provider its model belongs to,
 carrying that provider's key and no other provider's: a key from the
 environment is never sent to another provider's endpoint. lulu writes no model
 provider's key to a log or a file (search keys are the exception above). Search,
-fetch, browser and MCP traffic leaves the machine too: see the README's "What to
+fetch and MCP traffic leaves the machine too: see the README's "What to
 know before pointing it at a workspace". Telemetry is off until you configure an
 endpoint, and only your own config file can (see below).
 
@@ -194,7 +191,7 @@ commands always stays (they reach the model through `workspace-context`: with it
 off they are dropped, with no notice); a provider's `protocol`, `base_url` and
 `allow_insecure_http`; a model's sampling (`temperature`, `top_p`, `top_k`,
 `seed`, the two penalties); a short list of harmless capability settings
-(`browser.headless` and `browser.window`, `memory.backend`, `redaction.entropy`
+(`memory.backend`, `redaction.entropy`
 and `redaction.phone`, the search backends' `max_results`, a provider's default
 `thinking` and effort); and it may switch a capability off, never back on.
 
@@ -214,10 +211,10 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
 - What lulu may do: the `enabled` of `sanitizer` and of `plugins` (switching
   `plugins` off would remove the gates of your global plugins) and
   `capabilities_active`; every other capability setting, one this version does
-  not know included, such as `browser.chrome` (the program launched as Chrome),
-  `mcp.servers`, `permission.mode`, `skills.trust_project_skills`,
-  `skills.trusted`, `plugins.trusted`, `plugins.off` and the
-  `web-search-exa`, `web-search-tavily` and `web-search-langsearch` `api_key`.
+  not know included, such as `mcp.servers`, `permission.mode`,
+  `skills.trust_project_skills`, `skills.trusted`, `plugins.trusted`,
+  `plugins.off` and the `web-search-exa`, `web-search-tavily` and
+  `web-search-langsearch` `api_key`.
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
   `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and
