@@ -330,6 +330,14 @@ impl SettingsSheet {
                 t,
             ));
         }
+        for (k, line) in entry.server_lines.iter().enumerate() {
+            lines = lines.child(kit::note(
+                ("plugin-server", at * 100 + k),
+                format!("runs {line}"),
+                Tone::Muted,
+                t,
+            ));
+        }
         let parts = entry.parts_words();
         if !parts.is_empty() {
             lines = lines.child(kit::note(("plugin-parts", at), parts, Tone::Muted, t));

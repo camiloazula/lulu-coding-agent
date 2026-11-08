@@ -195,7 +195,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end`. An `async` `session_end` hook is the one lulu waits for, up to its `timeout_ms`, because nothing outlives lulu. What it started dies with it, as for a synchronous hook |
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
-| `egress_proxy` | Not a hook: a request that one of the plugin's MCP servers reach the network through [lulu's egress proxy](#the-egress-proxy). `{ "server": "<name in mcp.json>" }` adds `--proxy-server=127.0.0.1:<port>` to that server's arguments as it starts. `arg` changes the argument (`"--proxy={proxy}"`; `{proxy}` stands for `127.0.0.1:<port>` and must be in it). `env` instead sets that environment variable to `http://127.0.0.1:<port>` (`{ "server": "chrome", "env": "HTTPS_PROXY" }`); give `arg` or `env`, not both. A stanza lulu cannot read invalidates the whole declaration, since the plugin asked for a guard and running it without one would say otherwise. A stanza that names a server `mcp.json` does not have, or a remote one, guards nothing and is reported on the row |
+| `egress_proxy` | Not a hook: a request that one of the plugin's MCP servers reach the network through [lulu's egress proxy](#the-egress-proxy). `{ "server": "<name in mcp.json>" }` adds `--proxy-server=127.0.0.1:<port>` to that server's arguments as it starts. `arg` changes the argument (`"--proxy={proxy}"`; `{proxy}` stands for `127.0.0.1:<port>` and must be in it). `env` instead sets that environment variable to `http://127.0.0.1:<port>` (`{ "server": "chrome", "env": "HTTPS_PROXY" }`); give `arg` or `env`, not both. A stanza lulu cannot read invalidates the whole declaration, since the plugin asked for a guard and running it without one would say otherwise. A stanza that names a server `mcp.json` does not have, or a remote one, guards nothing: it is reported on the row, and since lulu cannot tell which server was meant, none of the plugin's servers starts |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
 points are the `Capability` trait's hooks, the payloads are JSON, the framing
@@ -740,6 +740,12 @@ frontend maps a plugin to a name or a state itself. A row shows:
 - the state: on, off, untrusted (`Asks before it loads · .lulu/plugins`, the
   skills sheet's words), shadowed, or unsupported (the loader rejected it, and
   the row says why);
+- one read-only line per bundled server, its command line as `mcp.json`
+  wrote it (`chrome · npx -y chrome-devtools-mcp@1.12.0 …`), with the plugin's
+  folders as `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`, no `env` value, and
+  "through lulu's egress proxy" when the plugin asked for it. A server's
+  knobs are its `args` and `env`; to change them, copy the plugin with
+  `lulu plugin new` and edit `mcp.json`;
 - every hook it declares, with its matcher, `async` mark, timeout and the
   result of its last `check`, and every entry the loader refused, with why: a
   refused gate reads as denying every call in its phase, a refused other hook

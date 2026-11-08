@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use capabilities_core::plugin_wire::HookPoint;
+use capabilities_core::{PluginMcpServer, PluginMcpTransport};
 use config::Config;
 
 use crate::check::{CheckRecord, CheckState};
@@ -169,6 +170,11 @@ pub struct Entry {
     pub refused: Vec<RefusedRow>,
     pub skills: Parts,
     pub servers: Parts,
+    /// One read-only line per server the plugin bundles: its command line
+    /// (`chrome · npx -y chrome-devtools-mcp@1.12.0 …`). The knobs of a
+    /// bundled server are its `mcp.json` `args`; to change them, copy the
+    /// plugin with `lulu plugin new` and edit that file.
+    pub server_lines: Vec<String>,
     /// Other clients' namespaces the plugin carries.
     pub other_clients: usize,
     /// What else the loader reported (a skill skipped, a server refused).
@@ -382,6 +388,7 @@ fn row(
         refused: Vec::new(),
         skills: Parts::default(),
         servers: Parts::default(),
+        server_lines: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
     };
@@ -442,6 +449,16 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
             }
         }
     }
+    let guarded = plugin
+        .hooks
+        .egress_proxy
+        .as_ref()
+        .map(|stanza| stanza.server.as_str());
+    entry.server_lines = plugin
+        .mcp_servers
+        .iter()
+        .map(|server| server_line(server, guarded == Some(server.name.as_str())))
+        .collect();
     entry.other_clients = plugin.other_namespaces.len();
     entry.notes = plugin
         .findings
@@ -454,6 +471,41 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
         })
         .map(|finding| format!("{}: {}", finding.rung.as_str(), finding.message))
         .collect();
+}
+
+/// The line that says how a bundled server starts: its name, then its command
+/// line as `mcp.json` wrote it (the plugin's folders as `${PLUGIN_ROOT}` and
+/// `${PLUGIN_DATA}`), and that lulu guards it when `guarded`: the plugin's
+/// `egress_proxy` names it.
+/// Environment values are not shown. A remote server shows its address.
+#[must_use]
+pub fn server_line(server: &PluginMcpServer, guarded: bool) -> String {
+    match &server.transport {
+        PluginMcpTransport::Stdio {
+            command,
+            args,
+            root,
+            data,
+            ..
+        } => {
+            let (root, data) = (root.to_string_lossy(), data.to_string_lossy());
+            // The data folder may sit inside the root's text, so it goes first.
+            let shorten = |text: &str| {
+                text.replace(data.as_ref(), "${PLUGIN_DATA}")
+                    .replace(root.as_ref(), "${PLUGIN_ROOT}")
+            };
+            let mut line = format!("{} · {}", server.name, shorten(command));
+            for arg in args {
+                line.push(' ');
+                line.push_str(&shorten(arg));
+            }
+            if guarded {
+                line.push_str(" · through lulu's egress proxy");
+            }
+            line
+        }
+        PluginMcpTransport::Http { url, .. } => format!("{} · {url}", server.name),
+    }
 }
 
 fn hook_row(
@@ -521,6 +573,12 @@ pub fn listing(entries: &[Entry], filter: &str) -> String {
             out.push('\n');
             for line in lines {
                 let _ = writeln!(out, "- {line}");
+            }
+        }
+        if !entry.server_lines.is_empty() {
+            out.push('\n');
+            for line in &entry.server_lines {
+                let _ = writeln!(out, "- runs {line}");
             }
         }
         for note in &entry.notes {

@@ -861,6 +861,15 @@ fn a_stanza_that_guards_nothing_or_cannot_be_read_is_reported_on_the_row() {
             refused.findings
         );
     }
-    // A stanza that only guards nothing leaves the plugin's server alone.
-    assert!(!ghost.mcp_servers.is_empty(), "ghost keeps its server");
+    // A stanza that guards nothing (it names a server mcp.json lacks) cannot
+    // say which server it meant: none of the plugin's servers starts.
+    assert!(ghost.mcp_servers.is_empty(), "ghost starts no server");
+    assert!(
+        ghost
+            .findings
+            .iter()
+            .any(|finding| finding.rung == Rung::TypeInvalid && finding.component == Component::Mcp),
+        "{:?}",
+        ghost.findings
+    );
 }

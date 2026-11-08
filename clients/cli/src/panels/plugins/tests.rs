@@ -57,6 +57,13 @@ pub(crate) mod fixtures {
                 "before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write","timeout_ms":500},
                 "after_finish":{"command":["./dev.lulu/redact"],"status_message":"Redacting paths"}}}"#,
         );
+        // It bundles one server, which the sheet lists as a read-only line.
+        write(
+            &workspace.join(".lulu/plugins/redact-paths"),
+            "mcp.json",
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+                "browser":{"type":"stdio","command":"npx","args":["-y","browser-mcp@1.2.0","--user-data-dir=${PLUGIN_DATA}/profile"]}}}"#,
+        );
         project_plugin(
             workspace,
             "shell-guard",
@@ -213,6 +220,7 @@ mod tests {
                 "project:redact-paths:0",
                 "project:redact-paths:1",
                 "project:redact-paths:2",
+                "project:redact-paths:3",
                 "project:shell-guard",
                 "trust:project:shell-guard",
                 "project:shell-guard:0",
@@ -258,7 +266,16 @@ mod tests {
             open.row("project:turn-log:0").value_words(),
             "async · not checked"
         );
-        assert_eq!(open.row("project:redact-paths:2").value_words(), "1 skill");
+        // A bundled server is one read-only line: its command line.
+        assert_eq!(open.row("project:redact-paths:2").label, "  runs");
+        assert_eq!(
+            open.row("project:redact-paths:2").value_words(),
+            "browser · npx -y browser-mcp@1.2.0 --user-data-dir=${PLUGIN_DATA}/profile"
+        );
+        assert_eq!(
+            open.row("project:redact-paths:3").value_words(),
+            "1 skill · 1 server"
+        );
     }
 
     /// `enter` flips a plugin through `ops::run`: the config takes the switch,
@@ -378,5 +395,44 @@ mod tests {
             panel.sheet.focused().map(|row| row.label.as_str()),
             Some("shell-guard")
         );
+    }
+
+    /// A part the loader turned off says why beneath its plugin: an
+    /// `egress_proxy` that guards none of its servers turns its MCP off, and
+    /// the note line, drawn as a failure, is the reason the server line is
+    /// gone.
+    #[test]
+    fn a_part_the_loader_turned_off_says_why_beneath_its_plugin() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cfg = three_plugins(workspace.path());
+        std::fs::write(
+            workspace
+                .path()
+                .join(".lulu/plugins/redact-paths/dev.lulu/hooks.json"),
+            r#"{"protocol":1,"hooks":{},"egress_proxy":{"server":"missing"}}"#,
+        )
+        .unwrap();
+        let dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+        let panel = PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs);
+        let beneath: Vec<&Row> = panel
+            .sheet
+            .rows()
+            .iter()
+            .filter(|row| row.id.starts_with("project:redact-paths:"))
+            .collect();
+        assert!(
+            beneath.iter().all(|row| row.label != "  runs"),
+            "no server line"
+        );
+        let note = beneath
+            .iter()
+            .find(|row| row.label == "  note")
+            .expect("a note line");
+        assert!(
+            note.value_words().contains("MCP is off"),
+            "{}",
+            note.value_words()
+        );
+        assert!(note.failed, "drawn as a failure");
     }
 }

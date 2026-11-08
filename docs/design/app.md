@@ -1581,7 +1581,11 @@ palette:
   **Untrust** (a project plugin), **Reveal** and **Remove…** (which asks on the
   row, Remove or Keep); beneath, one muted line per hook (matcher, timeout or
   `async`, the last check; a failed check and a refused entry in `err`) and
-  the plugin's skills and servers by count. Under **Actions**, **Reload**. The
+  the plugin's skills and servers by count, one muted `runs` line per server
+  it bundles (its command line, read-only, with `${PLUGIN_DATA}` for its data
+  folder and whether it runs through lulu's egress proxy), and one muted line
+  for each thing the loader found about its skills and servers (`type invalid:
+  MCP is off: …`). Under **Actions**, **Reload**. The
   rows are `capability_plugins::sheet::entries`; the page maps nothing itself.
   It follows the settings pages' scale (`Slot`, `Type`, `space`) and its
   sentence-case headings. A crowded list keeps each plugin's lines apart

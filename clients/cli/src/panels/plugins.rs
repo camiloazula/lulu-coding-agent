@@ -179,9 +179,21 @@ fn rows(found: &[Entry]) -> Vec<Row> {
             );
             key += 1;
         }
+        for line in &entry.server_lines {
+            beneath(&mut rows, key, "  runs", line, false);
+            key += 1;
+        }
         let parts = entry.parts_words();
         if !parts.is_empty() {
             beneath(&mut rows, key, "  includes", &parts, false);
+            key += 1;
+        }
+        // What the loader found about its skills and servers (MCP turned
+        // off, a skill skipped): the reason a count or a line is missing.
+        for note in &entry.notes {
+            let failed = note.starts_with("rejected") || note.starts_with("type invalid");
+            beneath(&mut rows, key, "  note", note, failed);
+            key += 1;
         }
     }
     rows.push(
