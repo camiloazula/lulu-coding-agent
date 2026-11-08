@@ -24,7 +24,9 @@ impl Session {
         let dir = tempfile::tempdir().expect("temp workspace");
         std::fs::write(dir.path().join("notes.md"), "alpha-marker\n").expect("fixture");
         let requests = model.requests.clone();
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace root");
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .expect("a workspace root")
+            .without_sandbox();
         let memory = capability_memory::MemoryCapability::with_file_backend(
             dir.path().join(".session-records"),
         );

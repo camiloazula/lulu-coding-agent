@@ -67,7 +67,9 @@ impl Session {
     /// real permission capability.
     fn new(gated: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).unwrap();
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .unwrap()
+            .without_sandbox();
         let registry = Arc::new(Registry::new());
         let shared = io.clone();
         capabilities_core::register_capability(&registry, move |_| {
@@ -344,7 +346,9 @@ fn two_working_set_providers_are_refused() {
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).unwrap();
+    let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .unwrap()
+        .without_sandbox();
     let set = io.working_set().unwrap();
     let registry = Arc::new(Registry::new());
     for name in ["records-a", "records-b"] {

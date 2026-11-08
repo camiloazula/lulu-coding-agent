@@ -76,7 +76,9 @@ async fn a_fetch_of_the_metadata_service_asks_even_respelled_and_a_public_page_r
             call_turn("f3", "web_fetch", &fetch_args(PUBLIC)),
             text_turn("done"),
         ]);
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).expect("a workspace");
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .expect("a workspace")
+            .without_sandbox();
         let runner = Arc::new(
             Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(model))

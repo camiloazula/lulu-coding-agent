@@ -109,7 +109,9 @@ The seam to understand first is **agent -> capabilities**.
     ast-grep/ripgrep `search` module). It also records, per session, the files
     its `write` and `edit` changed, with the content the session first saw
     (`changes.rs`; [sessions.md](sessions.md)), so a frontend can list, diff and
-    revert them.
+    revert them. Its `bash` runs in the OS sandbox (`sandbox.rs`, the `nono`
+    crate on Unix; [sandbox.md](sandbox.md)), whose launcher is the program
+    itself.
   - `code` (a thin repo_map/ast_search surface over `io`).
   - `browser`, `web-fetch`, `vision`, `skills`, `mcp`, `tool-search`. An `mcp`
     stdio server starts in the first workspace folder its capability is bound

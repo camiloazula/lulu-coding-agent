@@ -13,7 +13,9 @@ struct Session {
 impl Session {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).unwrap();
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .unwrap()
+            .without_sandbox();
         Self { dir, io }
     }
 

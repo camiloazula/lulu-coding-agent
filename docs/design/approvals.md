@@ -284,6 +284,10 @@ plus the unchanged history.
 - A tool's empty or zero result is never proof of absence.
 - The CLI's `!cmd` bang-shell is the user's own action. It runs without an
   approval gate; do not add one.
+- **A command the OS sandbox cannot be applied to does not run**, and its
+  result says why ([sandbox.md](sandbox.md), "When it cannot be applied"). The
+  gate decides who is asked; the sandbox decides what an allowed command can
+  reach, and Bypass does not lift it.
 
 ## Dangerous commands
 

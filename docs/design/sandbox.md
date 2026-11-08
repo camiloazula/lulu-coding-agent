@@ -1,0 +1,210 @@
+# The sandbox
+
+The model's shell commands run in an OS sandbox: Seatbelt on macOS, Landlock
+on Linux, through the [`nono`](https://crates.io/crates/nono) crate. The kernel
+refuses a file a command may not write, whatever the command line said, and
+with the network off, any connection. What it does not stop is listed under
+[Limits](#limits). Windows has no sandbox yet ([Platforms](#platforms)).
+
+The guards and the sandbox do two different jobs. The guards
+(`milo-guards`, through `capability-permission`) read a command line before it
+runs, say why it is dangerous and let the user decide
+([approvals.md](approvals.md)). The sandbox asks nothing: it limits what any
+command can reach while it runs, including what a line does not show (a
+`build.rs`, a test, a `just` recipe, a script). Both read the same workspace
+folders.
+
+The decisions behind this page, and the alternatives set aside, are on the
+epic, camiloazula/lulu-coding-agent#704.
+
+## What runs in it
+
+| Command | Sandboxed |
+|---|---|
+| The model's `bash` call | yes |
+| A frontend's shell run (`AgentOp::RunShell`: the app's review-pane commit) | yes: it is a `bash` call |
+| The user's `!cmd` | no: the user's own command and the ungated escape hatch ([approvals.md](approvals.md), "Fail-safe") |
+| ACP's `!cmd` in the editor's own terminal | no: the editor's process, outside lulu's reach |
+| MCP stdio servers, the browser capability's Chrome | no (not yet: [Left for later](#left-for-later)) |
+
+## How it is applied
+
+lulu never sandboxes its own process: a sandbox cannot be lifted once applied,
+and the frontend has to go on writing its sessions, config and logs. The child
+is lulu's own program started again in launcher mode
+(`capabilities/io/src/sandbox.rs`):
+
+1. `Inner::bash` builds a **plan** (`sandbox::Plan`: a version, a random
+   nonce, the program and its arguments, the folders the command may read and
+   write, the paths it may not write, the network, the processes) and starts
+   the program `enter()` recorded with the plan in `LULU_SANDBOX_PLAN`, the
+   same working directory, pipes and scrubbed environment as before.
+2. The launcher refuses a plan of another version or with a field it does not
+   know (a lulu replaced on disk while a frontend runs must not drop a
+   restriction it cannot read). It starts a session of its own (`setsid`), so
+   the command has no controlling terminal and cannot open `/dev/tty` to type
+   into lulu's (TIOCSTI); the new session's group is its pid, which the
+   timeout kills. It turns the plan into nono's `CapabilitySet`, calls
+   `Sandbox::apply_auto`, removes `LULU_SANDBOX_PLAN` from the environment,
+   sets `LULU_SANDBOXED=<mechanism>` and `exec`s `$SHELL -c <command>`. The
+   shell replaces the launcher: same pid, so the timeout, the kill of the
+   group and `kill_on_drop` hold as before.
+3. A launcher that cannot apply the plan never `exec`s. It writes
+   `\x1elulu-sandbox <nonce>: <reason>` on stderr and exits 125, and the
+   call's result is the refusal below. The command never sees the nonce (the
+   plan leaves the environment before `exec`), so a command that exits 125 and
+   prints a line like it is read as the command it is.
+
+This is what `nono run` does itself (apply, then `exec`). `pre_exec` was set
+aside: it is `unsafe` (forbidden workspace-wide), and Seatbelt's
+`sandbox_init` allocates, which is not safe after a `fork` of a multithreaded
+process.
+
+**Every program built on the SDK calls `capability_io::sandbox::enter()`
+first in `main`** (`lulu`, the app, the examples;
+`lulu_sdk::capabilities::io::sandbox::enter` from the SDK). That one call
+handles launcher mode, where it never returns, and records the program as the
+launcher. A program cannot be named the launcher without being able to act as
+one. A program that never calls it has no launcher, and with the sandbox on
+its commands are refused, not run bare. A host that isolates commands itself
+(a container, a unit-test binary) builds its backend with
+`LocalIo::without_sandbox()`; the sandbox's own tests are
+`capabilities/io/tests/sandbox.rs`, a test binary without libtest that is its
+own launcher.
+
+### lulu inside lulu
+
+macOS refuses to apply a second, different Seatbelt profile inside a sandboxed
+process (`sandbox_init`: `Operation not permitted`), so a lulu started by a
+sandboxed command (lulu running lulu's tests) cannot tighten its own sandbox.
+Its launcher then runs the command under the sandbox it is already in, on
+three conditions: the refusal is `apply`'s own (not a path nono could not
+read), `LULU_SANDBOXED` says a lulu launcher set the sandbox up, and a probe
+proves it: creating a new file in the home folder, which no lulu plan grants,
+fails (were it made, the probe is removed and the command does not run). The
+outer sandbox still holds, and nothing inside can lift it. Any other refusal
+stays a refusal. Landlock stacks, so
+on Linux the inner sandbox applies as well. While the sandbox is applied the
+launcher points stderr at `/dev/null`, because macOS prints its own refusal
+there and the launcher reports every refusal itself.
+
+## What a command may touch
+
+| | What | Why |
+|---|---|---|
+| Read | everywhere (`/`) | a build reads compilers, headers, `/etc`, the toolchains |
+| Read and write | the session's sources (`CapabilityContext::workspace_dirs`, the list the guards' `Paths` read) | the work |
+| | the temp folder (`std::env::temp_dir()`), `/tmp`, `/private/tmp` | every build and test writes there |
+| | `/dev` on macOS; `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`, `/dev/pts`, `/dev/shm` on Linux | `> /dev/null`, terminals |
+| | the [folders a build writes](#folders-a-build-writes), where they exist | toolchains' caches |
+| | each folder in `sandbox_writable` ([Settings](#settings)) | the user's own additions: a target folder outside the checkout (`$CARGO_TARGET_DIR` is not granted on its own: the program under test can live there) |
+| | a worktree source's git directory and its repository's common one (`.git/worktrees/<n>`, `objects`, `refs`), when git's back-link from the repository names this worktree | `git add` and `git commit` in a worktree session. A `.git` file is text anyone can write; one that points anywhere else grants nothing |
+| Never written | a `.lulu` folder at any depth under a source, there or not, and the Lulu home | lulu's own files ([approvals.md](approvals.md), "lulu's own files"): a project config in a subfolder is found by a lulu started there |
+| | a source's `.git/config`, `.git/hooks`, `.git/modules` and every `config.worktree`, there or not, and a worktree's; the `.git` file itself where `.git` is not a folder | they make git run a program, or (the `.git` file) name what the next plan grants (`core.fsmonitor`, `core.hooksPath`, a filter, a hook), and git runs outside the sandbox: lulu's own `git status` (the app asks every 20 s), the user's next commit |
+| Execute | everything readable | |
+
+The denies are Seatbelt rules written after the grants (Seatbelt applies the
+last matching rule), and they hold through a symlink or a hard link to the
+path (both tested). Landlock has no deny inside a grant, so on Linux what
+protects these paths is the guards' `Protected` set, as before the sandbox.
+lulu's own git reads also pass `-c core.fsmonitor=false`.
+
+A folder that does not exist when the command starts is not granted: nono
+grants existing paths only. A denied path need not exist.
+
+Because the root's `.git/config` is read-only, at a source's root
+`git init`, `git config`, `git remote add` and `git push -u` (which records
+the upstream) are refused; `git init` below the root (`cargo new demo`) and
+every other git command work. Run those with `!` or turn the sandbox off.
+
+**Two workspaces are refused outright**, because a sandbox that may write them
+protects nothing: a source that is the disk's root or holds the home folder.
+**A launcher the command could write is refused** too: lulu running from a
+folder its commands may write (its own `target/` when it works on itself)
+would let a command replace the program that sandboxes the next one. Run an
+installed lulu there.
+
+### Folders a build writes
+
+Measured on macOS by running, inside the sandbox: `cargo new` then
+`cargo build` and the program; `git init`, `git commit`, `git log` in a fresh
+repository; `npm init` and `npm install left-pad`; `python3 -m venv` and the
+venv's Python; and lulu's own test suites (`cargo test -p capability-io -p
+agent -p lulu`). Each passed with this list and nothing else under `$HOME`:
+
+| Under `$HOME` | Written by |
+|---|---|
+| `.cargo/registry`, `.cargo/git` | cargo's downloads and their checkouts |
+| `.npm` | npm's cache |
+| `.cache` | XDG caches (pip, uv, sccache and others) |
+| `Library/Caches`, `Library/Logs` (macOS) | the macOS caches and logs a tool keeps |
+
+`~/.cargo/bin` and `~/.rustup` are not: a program written there later runs
+outside the sandbox (`cargo install`, a toolchain), which is the user's call
+(`!cmd`). A toolchain `rust-toolchain.toml` asks for and you do not have is
+installed with `!rustup toolchain install`.
+
+## Settings
+
+The sandbox is on, with every feature, for every command. Its switches (the
+sandbox itself, the network, credentials, processes and more writable folders)
+are settings of the io capability: camiloazula/lulu-coding-agent#706.
+
+## When it cannot be applied
+
+**Fail-safe, never fail-open** (GUIDELINES). With the sandbox on, a command it
+cannot be applied to does not run: no Landlock in this kernel, a profile
+Seatbelt refused, no launcher in this program, a workspace or launcher refused
+above. The result is:
+
+```
+denied: the sandbox could not be applied (<reason>), so the command was not run. `/sandbox off` runs commands without it; that is the user's choice, not a retry.
+```
+
+Claude Code's sandbox warns and runs the command without it by default; lulu
+does not. Windows is the one exception, said in its settings, its command and
+`/status`.
+
+## Limits
+
+What the sandbox does not stop, so that nothing on this page reads as more
+than it is:
+
+- **The build caches are written by commands and read later outside them.**
+  A command could change a crate's source in `~/.cargo/registry/src` or a
+  checkout in `~/.cargo/git`, which cargo does not check again, and a later
+  build in your own terminal runs it. They stay writable because every build needs them.
+- **With the network on, a command reaches local sockets**: a Docker daemon,
+  a tmux server, `ssh-agent` (`SSH_AUTH_SOCK` stays in the environment, so
+  `git push` over SSH works). Those can start programs outside the sandbox.
+  Turn the network off for a repository you do not trust: nono then blocks
+  every socket.
+- **Programs that start others for you are refused on macOS**: Launch
+  Services (`open`, `open -a`) and Apple Events (`osascript` telling another
+  app to run something), by denying their Mach services. Other Mach services
+  stay reachable, as every macOS program needs them.
+- **Linux**: no deny inside a grant (above), so a command may write a source's
+  `.git` file there; the back-link check keeps what that grants to what the
+  command could write already. On a kernel whose Landlock is older than ABI 3,
+  `truncate` outside the grants is not refused.
+
+## Platforms
+
+| Platform | Mechanism | Notes |
+|---|---|---|
+| macOS | Seatbelt (`sandbox_init`) | every row above |
+| Linux | Landlock, kernel 5.13+; TCP filtering from 6.7 | `.lulu` and the Lulu home are not denied inside a writable source (see above) |
+| Windows | none | nono has no Windows backend (nolabs-ai/nono#2000, NEP-0005). Commands run without a sandbox, whatever the settings say, and the settings, `/sandbox` and `/status` say `unavailable on Windows`. Re-checked by camiloazula/lulu-coding-agent#712 |
+
+`nono` is a Unix-only dependency of `capability-io`
+(`[target.'cfg(unix)'.dependencies]`): its library does not compile for
+Windows. The module's Windows stand-ins keep the same signatures.
+
+## Left for later
+
+- Network through a proxy that allows a domain once the user approves it, with
+  credentials injected outside the sandbox (nono-proxy; needs nono's
+  supervised mode).
+- Memory and process ceilings (`ResourceLimits`: Linux cgroups, supervised
+  mode).
+- The sandbox under MCP stdio servers and the browser's Chrome.

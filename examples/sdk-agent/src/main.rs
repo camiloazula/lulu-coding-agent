@@ -48,6 +48,9 @@ mod golden_schemas;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // First: the program is also the launcher of the sandbox its `bash`
+    // commands run in (`docs/design/sandbox.md`).
+    lulu_sdk::capabilities::io::sandbox::enter();
     let (mut model, mut base_url, mut protocol, mut prompt) =
         ("openai:local".to_owned(), None, None, Vec::new());
     let mut args = std::env::args().skip(1);

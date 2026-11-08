@@ -683,6 +683,9 @@ mod macos {
 }
 
 fn main() {
+    // First, as in the app's own `main`: the review pane's commit runs in the
+    // OS sandbox, whose launcher is this binary (`docs/design/sandbox.md`).
+    lulu_sdk::capabilities::io::sandbox::enter();
     #[cfg(target_os = "macos")]
     macos::run();
     #[cfg(not(target_os = "macos"))]

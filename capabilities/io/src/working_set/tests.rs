@@ -57,7 +57,9 @@ struct Session {
 impl Session {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()]).unwrap();
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .unwrap()
+            .without_sandbox();
         Self { dir, io }
     }
 
@@ -409,7 +411,8 @@ async fn the_status_row_counts_writes_in_every_folder() {
         session.dir.path().to_path_buf(),
         other.path().to_path_buf(),
     ])
-    .unwrap();
+    .unwrap()
+    .without_sandbox();
     let ctx = |state| {
         let mut ctx = session.ctx(state);
         ctx.workspace_dirs =

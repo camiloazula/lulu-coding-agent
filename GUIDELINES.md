@@ -85,6 +85,10 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 
 - **No `unsafe`**: it is forbidden workspace-wide.
   [Architecture](docs/design/architecture.md)
+- **The model's commands run in the OS sandbox** where the platform has one,
+  and a sandbox that cannot be applied runs nothing. Every program built on
+  the SDK calls `capability_io::sandbox::enter()` first in `main`. The user's
+  `!cmd` is not sandboxed. [Sandbox](docs/design/sandbox.md)
 - **Redaction is mandatory and final**, applied where a request is serialized.
   [Architecture](docs/design/architecture.md)
 - **All workspace file traversal goes through

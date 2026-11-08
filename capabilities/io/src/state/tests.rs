@@ -33,7 +33,7 @@ fn temp_workspace() -> (PathBuf, TempDir) {
 }
 
 fn inner_at(root: PathBuf) -> Arc<Inner> {
-    Arc::new(Inner::new(vec![root]))
+    Arc::new(Inner::unsandboxed(vec![root]))
 }
 
 #[tokio::test]
@@ -554,7 +554,9 @@ fn bash_also_scrubs_the_variables_providers_name() {
 fn configure_takes_the_names_from_the_config() {
     use capabilities_core::Capability;
     let (root, _g) = temp_workspace();
-    let io = crate::LocalIo::with_workspace(vec![root]).unwrap();
+    let io = crate::LocalIo::with_workspace(vec![root])
+        .unwrap()
+        .without_sandbox();
     let mut cfg = config::Config::default();
     cfg.providers.insert(
         config::ProviderName::new("Groq").unwrap(),
@@ -605,4 +607,24 @@ fn a_project_naming_path_leaves_it_in_the_childs_environment() {
     for kept in ["PATH", "HOME"] {
         assert!(!removed.contains(&kept.to_string()), "{kept}: {removed:?}");
     }
+}
+
+/// A program that never called `capability_io::sandbox::enter()` (this
+/// libtest binary) has no launcher: with the sandbox on, a command is refused
+/// and does not run, rather than running bare.
+#[cfg(unix)]
+#[tokio::test]
+async fn without_a_launcher_a_command_is_refused_not_run_bare() {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = Inner::new(vec![dir.path().to_path_buf()]);
+    let ctx = CapabilityContext::detached();
+    let refused = inner
+        .bash(&ctx, "touch ran", Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&refused, SandboxError::SandboxUnavailable(reason) if reason.contains("launcher")),
+        "{refused:?}"
+    );
+    assert!(!dir.path().join("ran").exists());
 }

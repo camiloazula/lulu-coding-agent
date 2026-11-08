@@ -115,6 +115,9 @@ fn host_agent(args: &Args, storage: &Path) -> AgentBuilder {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // First: the host is also the launcher of the sandbox its `bash`
+    // commands run in (`docs/design/sandbox.md`).
+    capability_io::sandbox::enter();
     let args = parse_args(std::env::args().skip(1))?;
     // With no `--storage`, a temporary directory that lives as long as the
     // host.

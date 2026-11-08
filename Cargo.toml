@@ -126,6 +126,12 @@ rust-version = "1.99"
 # `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
 # `edit` puts in a file, and in what `redaction` scrubs from a request).
 milo-guards = { version = "0.1.2", default-features = false, features = ["shell", "url", "file", "secrets"] }
+# The OS sandbox under the model's commands (docs/design/sandbox.md): Seatbelt
+# on macOS, Landlock on Linux. Pinned exact: it moves fast (0.5 to 0.81 in nine
+# months) and a bump is a pull request that reruns the sandbox tests. No
+# default features: its keyring is nono's, lulu has its own credential store.
+# It does not compile for Windows, so capability-io takes it on Unix only.
+nono = { version = "=0.81.0", default-features = false }
 
 # async
 # Not `full`: enumerate the feature groups the workspace actually uses so a

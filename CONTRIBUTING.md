@@ -37,7 +37,7 @@ included:
 | `just format-check` | `cargo fmt --all --check` |
 | `just lint` | clippy, `--all-targets --all-features`, zero warnings (`cargo lint` runs the same) |
 | `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted); raise it as coverage lands, never lower it to pass |
-| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only (bar the guards' repository), no RustSec advisories |
+| `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
 | `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
 
 It compiles twice: clippy's check pass, and the one instrumented build every

@@ -236,9 +236,17 @@ fn run_echo_hi() -> Value {
 async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
     let fake = FakeOpenAi::start(CHANGING_COMMAND).await;
     let home = home_for(&fake.base_url, "manual");
-    let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
-        .await
-        .expect("the prompt finishes");
+    // A project folder under the home, as a person opens one: the sandbox the
+    // command runs in refuses a workspace that holds the home folder.
+    let work = home.path().join("work");
+    std::fs::create_dir(&work).expect("the workspace");
+    let seen = tokio::time::timeout(
+        DEADLINE,
+        prompt_in(home.path(), &work, vec![run_echo_hi()], "allow"),
+    )
+    .await
+    .expect("the prompt finishes")
+    .remove(0);
 
     assert!(seen.permission_requested, "{seen:?}");
     assert_eq!(
@@ -257,7 +265,7 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
         .expect("a tool result reached the model");
     assert!(tool_result.to_string().contains("hi"), "{tool_result}");
     assert!(
-        home.path().join("hi.txt").exists(),
+        work.join("hi.txt").exists(),
         "the allowed command wrote its file"
     );
 }

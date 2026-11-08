@@ -43,8 +43,22 @@ grep-regex         = { workspace = true }
 ast-grep-core      = "=0.45.2"
 ast-grep-language  = "=0.45.2"
 
+[target.'cfg(unix)'.dependencies]
+# The OS sandbox a `bash` child runs in (`shell::sandbox`). Unix only: nono
+# has no Windows backend and its library does not compile there.
+nono               = { workspace = true }
+# Quiets stderr while the sandbox is applied: macOS prints its own refusal
+# there, and the launcher reports every refusal itself.
+nix                = { workspace = true }
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tempfile = "3"
 # Captures the folded-tests log line in tests.
 tracing-subscriber = { workspace = true }
+
+# The sandbox run for real: this binary is its own launcher, so its `main`
+# is ours (`capability_io::sandbox::enter()` first), not libtest's.
+[[test]]
+name = "sandbox"
+harness = false

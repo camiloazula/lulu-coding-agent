@@ -26,6 +26,7 @@ mod format;
 #[cfg(test)]
 mod golden_schemas;
 mod response;
+pub mod sandbox;
 mod search;
 mod shell;
 mod state;
@@ -106,6 +107,18 @@ impl LocalIo {
         Ok(Self {
             inner: Arc::new(Inner::new(workspace)),
         })
+    }
+}
+
+impl LocalIo {
+    /// The same backend with its commands run outside the OS sandbox, for a
+    /// host that isolates them itself (a container, a test binary that is
+    /// no launcher). No setting turns the sandbox back on for it; the user's
+    /// own switch is the `sandbox` setting.
+    #[must_use]
+    pub fn without_sandbox(self) -> Self {
+        self.inner.set_host_isolated();
+        self
     }
 }
 
@@ -496,8 +509,9 @@ mod two_folder_tests {
             tempfile::tempdir().unwrap(),
             tempfile::tempdir().unwrap(),
         );
-        let io =
-            LocalIo::with_workspace(vec![a.path().to_path_buf(), b.path().to_path_buf()]).unwrap();
+        let io = LocalIo::with_workspace(vec![a.path().to_path_buf(), b.path().to_path_buf()])
+            .unwrap()
+            .without_sandbox();
         let inner = &io.inner;
 
         let in_b = b.path().join("lib.rs");
