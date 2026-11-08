@@ -5,6 +5,7 @@
     reason = "MCP roots are deprecated upstream by SEP-2577 but remain part of the protocol surface lulu supports for compatibility."
 )]
 
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use serde_json::Value;
 mod dynamic_tools;
 #[cfg(test)]
 mod golden_schemas;
+mod images;
 mod manager;
 mod server_config;
 mod summaries;
@@ -26,6 +28,7 @@ pub use tools::register;
 
 const MCP_CAPABILITY: &str = "mcp";
 const CONFIG_SERVERS: &str = "servers";
+const CONFIG_MAX_IMAGE_BYTES: &str = "max_image_bytes";
 const DEFAULT_STARTUP_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_TOOL_TIMEOUT_SECS: u64 = 30;
 const MAX_DYNAMIC_TOOLS: usize = 128;
@@ -71,6 +74,8 @@ const SAFE_ENV_PASSTHROUGH: &[&str] = &[
 pub struct McpCapability {
     state: Arc<RwLock<McpState>>,
     manager: Arc<McpManager>,
+    /// The most one returned image may weigh, from `configure`.
+    max_image_bytes: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for McpCapability {

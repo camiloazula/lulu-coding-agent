@@ -109,6 +109,11 @@ struct ScriptedModel {
     memory_limit: Arc<Mutex<Option<usize>>>,
     /// The profile it reports; `scripted_profile` unless a test gives one.
     profile: Option<model::EngineProfile>,
+    /// What a capability's own `complete` call is answered (a vision
+    /// call, the classifier's), and each such request; with none, `complete`
+    /// fails as before.
+    completion: Option<String>,
+    completions: Arc<Mutex<Vec<CompletionRequest>>>,
 }
 
 impl ScriptedModel {
@@ -129,7 +134,15 @@ impl ScriptedModel {
             out_of_memory_above: None,
             memory_limit: Arc::new(Mutex::new(None)),
             profile: None,
+            completion: None,
+            completions: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// Answer every `complete` call with `text`, recording each request.
+    fn with_completion(mut self, text: &str) -> Self {
+        self.completion = Some(text.to_string());
+        self
     }
 
     /// Report `profile` as the engine's.
@@ -257,8 +270,20 @@ impl Model for ScriptedModel {
     }
     async fn complete(
         &self,
-        _req: CompletionRequest,
+        req: CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
+        if let Some(text) = &self.completion {
+            #[allow(
+                clippy::expect_used,
+                reason = "test-only mock; lock can't be poisoned here"
+            )]
+            self.completions.lock().expect("completions lock").push(req);
+            return Ok(model::CompletionResponse {
+                message: Message::assistant_text(text),
+                usage: Usage::default(),
+                stop_reason: StopReason::EndTurn,
+            });
+        }
         Err(model::ModelError::stream(
             model::StreamErrorKind::Provider,
             "unused in this test",

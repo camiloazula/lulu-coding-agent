@@ -1492,6 +1492,7 @@ mod alias_gates;
 mod guide_guard;
 mod poisoned_results;
 mod recovery;
+mod session_image;
 mod stable_prefix;
 mod url_guard;
 

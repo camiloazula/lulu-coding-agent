@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use rmcp::ClientHandler;
 
 use capabilities_core::PluginMcpServers;
 
+use super::images::DEFAULT_MAX_IMAGE_BYTES;
 use super::server_config::{file_uri, parse_server_configs};
 use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
 use super::{DiscoveredTool, McpCapability, ServerConfig, MCP_CAPABILITY};
@@ -31,6 +33,7 @@ impl Default for McpCapability {
         Self {
             state: Arc::new(RwLock::new(McpState::default())),
             manager: Arc::new(McpManager::new()),
+            max_image_bytes: Arc::new(AtomicU64::new(DEFAULT_MAX_IMAGE_BYTES)),
         }
     }
 }
