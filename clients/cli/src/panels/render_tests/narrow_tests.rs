@@ -291,7 +291,7 @@ fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
             .unwrap_or_else(|| panic!("{width}: no tab row: {sheet:#?}"));
         assert!(tabs.contains("   Capabilities   "), "{width}: {tabs}");
         assert!(
-            sheet.iter().any(|row| row.starts_with("│  › sanitizer")),
+            sheet.iter().any(|row| row.starts_with("│  › io")),
             "{width}: {sheet:#?}"
         );
         let hints = inside(&sheet[sheet.len() - 2]);
@@ -568,7 +568,7 @@ fn a_crowded_short_terminal_keeps_the_sheet_usable() {
             );
             let sheet = live.sheet();
             assert!(
-                sheet.iter().any(|row| row.starts_with("│  › sanitizer")),
+                sheet.iter().any(|row| row.starts_with("│  › io")),
                 "{at}: {sheet:#?}"
             );
             assert!(

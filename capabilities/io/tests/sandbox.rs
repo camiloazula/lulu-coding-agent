@@ -39,6 +39,15 @@ impl Session {
         Self { dir, io, ctx }
     }
 
+    /// The same session with `key: value` saved for io, as a rebuild after
+    /// a change in Settings applies it.
+    fn with(self, key: &str, value: Value) -> Self {
+        let mut cfg = config::Config::default();
+        cfg.set_capability_config_value(sandbox::CAPABILITY, key, value);
+        self.io.configure(&cfg);
+        self
+    }
+
     fn source(&self) -> PathBuf {
         self.dir.path().canonicalize().unwrap()
     }
@@ -247,6 +256,45 @@ async fn the_child_sees_it_is_sandboxed_and_not_the_plan() {
     assert!(output(&env).contains("LULU_SANDBOXED="), "{env}");
 }
 
+async fn the_sandbox_setting_turns_it_off() {
+    let session = Session::new().with(sandbox::SANDBOX, serde_json::json!(false));
+    let env = session.run("env").await;
+    if std::env::var_os(sandbox::INSIDE_VAR).is_none() {
+        assert!(!output(&env).contains("LULU_SANDBOXED="), "{env}");
+    }
+    let on = Session::new();
+    assert!(output(&on.run("env").await).contains("LULU_SANDBOXED="));
+}
+
+async fn the_network_setting_cuts_the_network() {
+    let probe =
+        "command -v nc >/dev/null || { echo no-nc; exit 0; }; nc -v -z -w 2 127.0.0.1 9 2>&1; true";
+    let on = Session::new().run(probe).await;
+    let off = Session::new()
+        .with(sandbox::NETWORK, serde_json::json!(false))
+        .run(probe)
+        .await;
+    if output(&on) == "no-nc" {
+        return;
+    }
+    assert!(!output(&on).contains("Operation not permitted"), "{on}");
+    assert!(output(&off).contains("Operation not permitted"), "{off}");
+}
+
+async fn the_processes_setting_keeps_signals_in_the_sandbox() {
+    // The parent of the sandboxed shell is this test process, outside it.
+    let probe = "kill -0 $PPID && echo reached";
+    let on = Session::new().run(probe).await;
+    assert_eq!(output(&on), "reached", "{on}");
+    let off = Session::new()
+        .with(sandbox::PROCESSES, serde_json::json!(false))
+        .run(probe)
+        .await;
+    if cfg!(target_os = "macos") {
+        assert_ne!(off["data"]["exit"], 0, "{off}");
+    }
+}
+
 async fn a_compiler_builds_inside_the_sandbox() {
     let session = Session::new();
     let source = session.source();
@@ -342,6 +390,21 @@ fn main() {
         run(
             "cargo_new_and_build_work_below_a_source",
             cargo_new_and_build_work_below_a_source(),
+        )
+        .await;
+        run(
+            "the_sandbox_setting_turns_it_off",
+            the_sandbox_setting_turns_it_off(),
+        )
+        .await;
+        run(
+            "the_network_setting_cuts_the_network",
+            the_network_setting_cuts_the_network(),
+        )
+        .await;
+        run(
+            "the_processes_setting_keeps_signals_in_the_sandbox",
+            the_processes_setting_keeps_signals_in_the_sandbox(),
         )
         .await;
         run(

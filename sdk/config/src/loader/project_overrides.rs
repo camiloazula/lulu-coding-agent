@@ -103,6 +103,10 @@ const NOTICE_NAME: usize = 48;
 ///
 /// - `browser.chrome`: the program lulu launches as Chrome, with lulu's
 ///   environment.
+/// - `io-local.sandbox`, `sandbox_network`, `sandbox_secrets`,
+///   `sandbox_processes`, `sandbox_writable`: the OS sandbox the model's
+///   commands run in; a project must not switch it off, open the network,
+///   show it the user's credentials or widen what it may write.
 /// - `mcp.servers`: commands lulu starts and endpoints it sends tool calls to
 ///   (the capability already reads them from the global file alone).
 /// - `permission.mode`: the approval posture; a project must not start a
@@ -115,6 +119,11 @@ const NOTICE_NAME: usize = 48;
 ///   to its author.
 pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("browser", "chrome"),
+    ("io-local", "sandbox"),
+    ("io-local", "sandbox_network"),
+    ("io-local", "sandbox_secrets"),
+    ("io-local", "sandbox_processes"),
+    ("io-local", "sandbox_writable"),
     ("mcp", "servers"),
     ("permission", "mode"),
     ("skills", "trust_project_skills"),

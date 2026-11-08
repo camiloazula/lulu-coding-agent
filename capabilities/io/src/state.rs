@@ -62,6 +62,11 @@ impl Inner {
         inner
     }
 
+    /// The sandbox settings every later `bash` runs under.
+    pub(crate) fn set_sandbox(&self, settings: crate::sandbox::Settings) {
+        *self.sandbox.write().unwrap_or_else(PoisonError::into_inner) = settings;
+    }
+
     /// Leave every later command outside the sandbox, whatever the settings.
     pub(crate) fn set_host_isolated(&self) {
         self.host_isolated

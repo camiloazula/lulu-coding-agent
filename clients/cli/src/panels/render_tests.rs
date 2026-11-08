@@ -200,9 +200,11 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
     let heading = |name: &str| format!(" {name}");
     let expected = [
         heading("Core"),
-        row(false, "io", "Files and shell", "locked"),
+        // io and memory are locked, and their settings open (`▸`): the
+        // sandbox's switches and the memory backend.
+        row(true, "io", "Files and shell", "locked ▸"),
         row(false, "permission", "Approval gate", "locked"),
-        row(true, "sanitizer", "Cleans tool output and answers", "on"),
+        row(false, "sanitizer", "Cleans tool output and answers", "on"),
         row(
             false,
             "redaction",
@@ -233,7 +235,7 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
             false,
             "memory",
             "Sessions, transcripts and recall",
-            "locked",
+            "locked ▸",
         ),
         String::new(),
         heading("Tools"),

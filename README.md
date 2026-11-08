@@ -503,6 +503,24 @@ names you give). `--service` is refused (exit 2) unless it starts with
   write beyond the workspace asks, and allowing it for the session allows
   that folder. Choose the mode for the workspace you are in: the one you pick
   is kept for new sessions.
+- **Its commands run in an OS sandbox** on macOS (Seatbelt) and Linux
+  (Landlock): a command may read the disk and write the workspace, the temp
+  folders and the build caches, nothing else, whatever the mode; a sandbox
+  that cannot be applied runs nothing. The network, the credential files,
+  signals to other processes and more writable folders are each a setting
+  under io in Settings › Capabilities, or `/sandbox`:
+
+  ```yaml
+  capabilities:
+    io-local:
+      configurations:
+        sandbox_network: false            # no connection from a command
+        sandbox_writable: ~/scratch       # more folders it may write
+  ```
+
+  A project's config cannot change them, and a `!` command is your own and
+  runs outside it. Windows has no sandbox yet. Details:
+  [docs/design/sandbox.md](docs/design/sandbox.md).
 - **What leaves the machine.** Requests go to the model endpoint you
   configured, search queries to the backend you enabled, fetched URLs to
   their hosts, and MCP calls to the servers you added. Nothing else does.

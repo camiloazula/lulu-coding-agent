@@ -19,6 +19,7 @@ mod plain_text;
 pub mod process;
 mod profile;
 mod registry;
+pub mod sandbox;
 mod session_rule;
 mod session_state;
 mod shell;
