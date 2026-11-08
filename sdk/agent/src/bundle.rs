@@ -171,9 +171,21 @@ pub struct AgentBundle {
     /// Capability state per session id. Inherited from the bundle a rebuild
     /// replaces, cleared at every session boundary.
     session_states: SessionStates,
+    /// The capabilities' combined `tools_generation` read just before their
+    /// tools were collected for this bundle. See [`Self::tools_are_stale`].
+    tools_generation: u64,
 }
 
 impl AgentBundle {
+    /// Whether a capability has found tools since this bundle collected them
+    /// (an MCP server's, discovered in the background after `configure`). The
+    /// session then rebuilds the bundle between turns, so the next request
+    /// carries them.
+    #[must_use]
+    pub fn tools_are_stale(&self) -> bool {
+        self.runner.capability_set().tools_generation() != self.tools_generation
+    }
+
     /// The capability dispatcher, shared with the agent. Handed to a rebuild
     /// ([`BuildAgentOptions::existing_capabilities`]) so discovery can reuse
     /// live instances. Callers fire hooks through the methods below, never
@@ -712,6 +724,7 @@ impl AgentBundle {
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
+        let runner_generation = runner.capability_set().tools_generation();
         let capabilities = runner.capability_set().as_slice();
         let workspace_owners: Vec<_> = capabilities
             .iter()
@@ -793,6 +806,7 @@ impl AgentBundle {
             history_maintainer,
             session_memory,
             session_states: SessionStates::default(),
+            tools_generation: runner_generation,
         })
     }
 }
@@ -1013,6 +1027,9 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // `bind_resources` or `configure`. If candidate assembly fails, the
     // agent keeps its old bundle, whose shared capability Arcs must remain
     // exactly as they were before the attempted rebuild.
+    // Read before the tools are collected: a tool found in between makes the
+    // bundle stale, so the next turn collects again, never misses it.
+    let tools_generation = crate::runtime::tools_generation_of(&loaded_caps);
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
     for cap in &loaded_caps {
@@ -1133,6 +1150,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         history_maintainer,
         session_memory,
         session_states,
+        tools_generation,
     })
 }
 

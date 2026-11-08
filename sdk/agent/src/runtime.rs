@@ -487,7 +487,7 @@ pub type RunStream<O> = (
     tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
 );
 
-pub(crate) use capability_set::GateOutcome;
+pub(crate) use capability_set::{tools_generation_of, GateOutcome};
 pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};

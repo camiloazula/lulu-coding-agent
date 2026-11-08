@@ -592,6 +592,17 @@ pub trait Capability: Send + Sync + 'static {
         vec![]
     }
 
+    /// A value that differs whenever the set [`Self::tools`] returns would
+    /// differ. A capability whose tools are found after `configure` returned
+    /// (an MCP server's, discovered in the background) changes it when they
+    /// land, so the agent can see the tool list it built is out of date and
+    /// rebuild it before the next turn, never during one. The value is opaque:
+    /// only equality with an earlier reading means anything. Must be cheap and
+    /// must not block. Default: `0`, a tool set that never changes.
+    fn tools_generation(&self) -> u64 {
+        0
+    }
+
     /// Slash commands this capability contributes to the palette. The
     /// CLI merges these with the built-in commands; the same capability
     /// receives the invocation via `handle_slash`.
