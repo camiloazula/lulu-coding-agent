@@ -750,10 +750,17 @@ pub fn apply_removal_changes(
     save(global)
 }
 
-/// The plugins found, one block each: what `/status` says of the plugin and
-/// each hook with its last check.
+/// The plugins found, one block each: what `/status` says of the plugin,
+/// each hook with its last check, and each secret its `secrets` stanza
+/// declares, as `store` keeps it (`key set`, `key missing`, `no key
+/// (optional)`) with the account `lulu keys set` takes. Never a value. With no
+/// store every secret is missing. Reading the store may block (a keyring).
 #[must_use]
-pub fn list_lines(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<String> {
+pub fn list_lines(
+    cfg: &Config,
+    workspace_dirs: &[PathBuf],
+    store: Option<&dyn config::credentials::CredentialStore>,
+) -> Vec<String> {
     let mut found = discover(&Roots::lulu(workspace_dirs));
     hash_pinned(&mut found, &cfg.plugins_trusted_pins());
     if found.is_empty() {
@@ -769,8 +776,35 @@ pub fn list_lines(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<String> {
                 lines.push(format!("  {line}"));
             }
         }
+        if let Some(plugin) = entry.plugin() {
+            lines.extend(key_lines(plugin, store));
+        }
     }
     lines
+}
+
+/// One line per secret `plugin` declares: its state in `store` and its
+/// account.
+fn key_lines(
+    plugin: &crate::plugin::Plugin,
+    store: Option<&dyn config::credentials::CredentialStore>,
+) -> Vec<String> {
+    plugin
+        .hooks
+        .secrets
+        .iter()
+        .map(|declared| {
+            let server = format!("{}/{}", plugin.name, declared.server);
+            let secret = declared.secret();
+            let account = secret.account(&server);
+            let kept = store.is_some_and(|store| {
+                store.get(&account).ok().flatten().is_some_and(|value| {
+                    !config::credentials::ExposeSecret::expose_secret(&value).is_empty()
+                })
+            });
+            format!("  {} ({account})", secret.note(kept))
+        })
+        .collect()
 }
 
 /// The plugin named `name` among `found`, hashed for its pin, for a command

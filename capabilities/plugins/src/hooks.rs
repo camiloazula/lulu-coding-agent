@@ -170,6 +170,11 @@ pub struct Hooks {
     pub noted: Vec<HookNote>,
     /// The plugin's request for lulu's egress proxy, when it made one.
     pub egress_proxy: Option<EgressStanza>,
+    /// The `secrets` stanza: what the plugin's servers are owed from the
+    /// credential store, in the order it lists them. Each one's `server` is
+    /// checked against `mcp.json` by discovery, which refuses the whole
+    /// declaration when one names no stdio server it has.
+    pub secrets: Vec<capabilities_core::SecretDeclaration>,
 }
 
 /// `egress_proxy` in a hooks declaration: which of the plugin's MCP servers
@@ -205,6 +210,8 @@ pub enum HooksError {
     UnknownHookPoint(String),
     #[error("egress_proxy is refused: {0}")]
     EgressProxy(String),
+    #[error("secrets is refused: {0}")]
+    Secrets(String),
 }
 
 /// A plugin's gate in one phase, refused: it denies every tool call in that
@@ -293,10 +300,12 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     let Value::Object(map) = value else {
         return Err(HooksError::NotObject);
     };
-    if let Some(unknown) = map
-        .keys()
-        .find(|key| !matches!(key.as_str(), "protocol" | "hooks" | "egress_proxy"))
-    {
+    if let Some(unknown) = map.keys().find(|key| {
+        !matches!(
+            key.as_str(),
+            "protocol" | "hooks" | "egress_proxy" | "secrets"
+        )
+    }) {
         return Err(HooksError::UnknownField(unknown.clone()));
     }
     match map.get("protocol") {
@@ -310,6 +319,11 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     // say otherwise. The declaration is invalid whole, as any it cannot read.
     if let Some(stanza) = map.get("egress_proxy") {
         hooks.egress_proxy = Some(parse_egress(stanza).map_err(HooksError::EgressProxy)?);
+    }
+    // The same for a secret: a plugin that asked for a key and ran without
+    // one would say otherwise.
+    if let Some(stanza) = map.get("secrets") {
+        hooks.secrets = parse_secrets(stanza).map_err(HooksError::Secrets)?;
     }
     let entries = match map.get("hooks") {
         None => return Ok(hooks),
@@ -388,6 +402,32 @@ fn parse_egress(value: &Value) -> Result<EgressStanza, String> {
         (None, Some(_)) => return Err("env must be a string".to_owned()),
     };
     Ok(EgressStanza { server, how })
+}
+
+/// Parse `secrets`: a list of `{ "server", "env", "label", "url"?,
+/// "optional"? }`, each by the rules of [`capabilities_core::SecretFromStore`],
+/// and no variable named twice for one server. Whether each `server` is one of
+/// the plugin's is for discovery, which reads `mcp.json`.
+fn parse_secrets(value: &Value) -> Result<Vec<capabilities_core::SecretDeclaration>, String> {
+    let declared: Vec<capabilities_core::SecretDeclaration> =
+        serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+    let mut seen = std::collections::HashSet::new();
+    for entry in &declared {
+        if entry.server.is_empty() || entry.server.chars().any(char::is_control) {
+            return Err("server must be the name of a server in mcp.json".to_owned());
+        }
+        entry
+            .secret()
+            .check()
+            .map_err(|why| format!("{} of server {:?}: {why}", entry.env, entry.server))?;
+        if !seen.insert((entry.server.as_str(), entry.env.as_str())) {
+            return Err(format!(
+                "{} is declared twice for server {:?}",
+                entry.env, entry.server
+            ));
+        }
+    }
+    Ok(declared)
 }
 
 /// Parse one entry: the hook and what the row should say about it, or why it
@@ -497,6 +537,76 @@ fn check_command(command: &[String]) -> Result<bool, String> {
         Err(format!(
             "command[0] {program:?} is neither a bare name nor a ./-relative path"
         ))
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+mod secrets_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn secrets(value: &Value) -> Result<Vec<capabilities_core::SecretDeclaration>, HooksError> {
+        parse_hooks(&json!({"protocol": 1, "secrets": value})).map(|hooks| hooks.secrets)
+    }
+
+    #[test]
+    fn the_stanza_reads_in_order_with_optional_defaulting_to_false() {
+        let read = secrets(&json!([
+            {"server": "tavily", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com"},
+            {"server": "tavily", "env": "TAVILY_OTHER", "label": "Other", "optional": true}
+        ]))
+        .unwrap();
+        assert_eq!(read.len(), 2);
+        assert_eq!(read[0].env, "TAVILY_API_KEY");
+        assert_eq!(read[0].url.as_deref(), Some("https://app.tavily.com"));
+        assert!(!read[0].optional);
+        assert!(read[1].optional);
+        assert!(secrets(&json!([])).unwrap().is_empty());
+    }
+
+    /// A stanza lulu cannot read invalidates the whole declaration, with the
+    /// reason, as a bad `egress_proxy` does.
+    #[test]
+    fn a_stanza_that_cannot_be_read_invalidates_the_declaration() {
+        let entry = |extra: Value| {
+            let mut base = json!({"server": "s", "env": "KEY", "label": "Key"});
+            for (key, value) in extra.as_object().unwrap() {
+                base[key] = value.clone();
+            }
+            json!([base])
+        };
+        for (bad, says) in [
+            (json!({"server": "s"}), "invalid type"),
+            (
+                json!([{"server": "s", "env": "KEY"}]),
+                "missing field `label`",
+            ),
+            (entry(json!({"env": "not a name"})), "capital letters"),
+            (entry(json!({"env": "PLUGIN_DATA"})), "lulu sets it"),
+            (entry(json!({"env": "PLUGIN_ROOT"})), "lulu sets it"),
+            (entry(json!({"label": "x".repeat(61)})), "60 characters"),
+            (entry(json!({"url": "http://app.tavily.com"})), "https"),
+            (entry(json!({"server": ""})), "server must be"),
+            (entry(json!({"value": "sk-1"})), "unknown field"),
+            (entry(json!({"optional": "yes"})), "invalid type"),
+            (
+                json!([
+                    {"server": "s", "env": "KEY", "label": "Key"},
+                    {"server": "s", "env": "KEY", "label": "Again"}
+                ]),
+                "declared twice",
+            ),
+        ] {
+            match secrets(&bad) {
+                Err(HooksError::Secrets(why)) => assert!(why.contains(says), "{bad}: {why}"),
+                other => panic!("{bad}: {other:?}"),
+            }
+        }
     }
 }
 

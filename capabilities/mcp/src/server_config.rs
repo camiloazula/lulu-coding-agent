@@ -39,6 +39,13 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
                 .iter()
                 .filter_map(|(id, value)| {
                     serde_json::from_value::<ServerConfig>(value.clone())
+                        .map_err(|error| error.to_string())
+                        .and_then(|server| match &server {
+                            ServerConfig::Stdio { secrets, env, .. } => {
+                                crate::secrets::config_problem(secrets, env).map_or(Ok(server), Err)
+                            }
+                            ServerConfig::Http { .. } => Ok(server),
+                        })
                         .map(|server| (id.clone(), server))
                         .map_err(|error| {
                             tracing::warn!(
@@ -57,6 +64,10 @@ pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, Ser
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[serde(tag = "transport")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one per configured server, kept in a small map and cloned only into a connection"
+)]
 pub(super) enum ServerConfig {
     Stdio {
         command: String,
@@ -66,6 +77,12 @@ pub(super) enum ServerConfig {
         env: BTreeMap<String, String>,
         #[serde(default)]
         env_from: BTreeMap<String, String>,
+        /// The variables the server wants a credential in, each read from the
+        /// credential store (`mcp:<server>:<variable>`) as it spawns: the
+        /// user's `secrets` list, or a plugin's `secrets` stanza for one of
+        /// its servers. The value wins over an `env_from` of the same name.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        secrets: Vec<capabilities_core::SecretFromStore>,
         /// The folder the server starts in; the workspace's first folder when
         /// none is given.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -187,11 +204,13 @@ impl ServerConfig {
                 data,
                 guard,
                 egress,
+                secrets,
             } => Self::Stdio {
                 command,
                 args,
                 env,
                 env_from: BTreeMap::new(),
+                secrets,
                 cwd: Some(cwd),
                 trusted: false,
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,

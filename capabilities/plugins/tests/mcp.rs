@@ -26,6 +26,7 @@ use capabilities_core::{Capability, CapabilityContext};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
 use capability_plugins::{content_hash, Component, PluginsCapability, PluginsConfigExt as _, Rung};
+use config::credentials::{CredentialStore, MemoryStore, SecretString};
 use config::{Config, Profile, StorageDirs};
 use model::{CompletionRequest, Model};
 use serde_json::{json, Value};
@@ -161,6 +162,19 @@ impl Fx {
     /// One assembly of the agent, as a reload does. MCP and plugins are
     /// registered as `lulu` registers them: plugins last.
     fn build(&self, cfg: &Config) -> AgentBundle {
+        self.builder(cfg).build().expect("the agent builds")
+    }
+
+    /// [`Self::build`] with `store` as the credential store the capabilities
+    /// read a server's secret from, as `lulu` hands them the OS keyring.
+    fn build_keyed(&self, cfg: &Config, store: Arc<dyn CredentialStore>) -> AgentBundle {
+        self.builder(cfg)
+            .secret_store(store)
+            .build()
+            .expect("the agent builds")
+    }
+
+    fn builder(&self, cfg: &Config) -> agent::AgentBuilder {
         agent::AgentBuilder::new()
             .config(cfg.clone())
             .model_impl(Arc::new(NoModel))
@@ -168,8 +182,6 @@ impl Fx {
             .capability_arc(self.io.clone())
             .capability_arc(self.mcp.clone())
             .capability_arc(self.plugins.clone())
-            .build()
-            .expect("the agent builds")
     }
 
     /// Wait for the background discovery of the last build to finish.
@@ -199,15 +211,17 @@ impl Fx {
     }
 
     async fn call(&self, tool: &str, args: Value) -> String {
+        self.try_call(tool, args).await.unwrap()
+    }
+
+    async fn try_call(&self, tool: &str, args: Value) -> Result<String, String> {
         let tool = self
             .mcp
             .tools()
             .into_iter()
             .find(|candidate| candidate.def.name == tool)
             .unwrap_or_else(|| panic!("no tool {tool}"));
-        (tool.handler)(CapabilityContext::detached(), args)
-            .await
-            .unwrap()
+        (tool.handler)(CapabilityContext::detached(), args).await
     }
 }
 
@@ -246,7 +260,11 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
 
     assert_eq!(
         fx.tool_names(),
-        ["mcp__notes_local__lookup", "mcp__notes_local__where"]
+        [
+            "mcp__notes_local__getenv",
+            "mcp__notes_local__lookup",
+            "mcp__notes_local__where"
+        ]
     );
     let statuses = fx.mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
@@ -314,7 +332,7 @@ async fn turning_the_plugin_off_closes_its_server_within_two_seconds() {
     fx.settled();
     let pid = pid_in(&fx.data_dir("notes"));
     assert!(alive(pid));
-    assert_eq!(fx.tool_names().len(), 2);
+    assert_eq!(fx.tool_names().len(), 3);
 
     cfg.set_plugin_on(&dir.display().to_string(), false);
     let _bundle = fx.build(&cfg);
@@ -334,7 +352,7 @@ async fn turning_the_plugin_off_closes_its_server_within_two_seconds() {
     cfg.set_plugin_on(&dir.display().to_string(), true);
     let _bundle = fx.build(&cfg);
     fx.settled();
-    assert_eq!(fx.tool_names().len(), 2);
+    assert_eq!(fx.tool_names().len(), 3);
     assert!(alive(pid_in(&fx.data_dir("notes"))));
     fx.mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -363,7 +381,7 @@ async fn a_project_plugins_server_does_not_spawn_until_it_is_trusted() {
     );
     let _bundle = fx.build(&cfg);
     fx.settled();
-    assert_eq!(fx.tool_names().len(), 2);
+    assert_eq!(fx.tool_names().len(), 3);
     let pid = pid_in(&fx.data_dir("proj"));
 
     std::fs::write(dir.join("changed.txt"), "x").unwrap();
@@ -400,7 +418,11 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
     let names = fx.tool_names();
     assert_eq!(
         names,
-        ["mcp__mixed_fine__lookup", "mcp__mixed_fine__where"],
+        [
+            "mcp__mixed_fine__getenv",
+            "mcp__mixed_fine__lookup",
+            "mcp__mixed_fine__where"
+        ],
         "only the good server's tools"
     );
 
@@ -879,4 +901,287 @@ fn a_stanza_that_guards_nothing_or_cannot_be_read_is_reported_on_the_row() {
         "{:?}",
         ghost.findings
     );
+}
+
+// A server's credential from the credential store (milestone 23, decision 4).
+
+const KEY_ACCOUNT: &str = "mcp:keyed/local:KEYED_API_KEY";
+const KEY_VALUE: &str = "kd-live-0123456789abcdef";
+
+/// A plugin `keyed` bundling the test server as `local`, whose hooks
+/// declaration holds `secrets` (and no hook).
+fn keyed_plugin(fx: &Fx, secrets: &Value, servers: &Value) -> PathBuf {
+    let dir = fx.plugin(false, "keyed", servers);
+    std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        json!({"protocol": 1, "secrets": secrets}).to_string(),
+    )
+    .unwrap();
+    dir
+}
+
+fn one_secret(optional: bool) -> Value {
+    json!([{
+        "server": "local",
+        "env": "KEYED_API_KEY",
+        "label": "Keyed API key",
+        "url": "https://keys.example.com",
+        "optional": optional
+    }])
+}
+
+fn store_holding(value: Option<&str>) -> Arc<dyn CredentialStore> {
+    let store = MemoryStore::new();
+    if let Some(value) = value {
+        store
+            .set(KEY_ACCOUNT, &SecretString::from(value.to_owned()))
+            .unwrap();
+    }
+    Arc::new(store)
+}
+
+/// The tools the test server was called with, from its log.
+fn calls(fx: &Fx) -> String {
+    std::fs::read_to_string(fx.data_dir("keyed").join("calls")).unwrap_or_default()
+}
+
+fn mcp_row(fx: &Fx) -> String {
+    fx.mcp
+        .status_rows(&CapabilityContext::detached())
+        .into_iter()
+        .find(|row| row.field == "mcp keyed/local")
+        .map(|row| row.value)
+        .unwrap_or_default()
+}
+
+/// The variable a plugin declares arrives in its server's environment with
+/// the store's value, and with nothing else of lulu's environment; `/status`
+/// says the key is set and never shows it; a tool result that quotes it is
+/// scrubbed by the redaction engine; and neither the plugin's files nor the
+/// servers the loader hands over hold it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_declared_secret_reaches_the_server_from_the_store_and_nothing_else_does() {
+    let fx = Fx::new();
+    let dir = keyed_plugin(&fx, &one_secret(false), &good());
+    let _bundle = fx.build_keyed(&config(), store_holding(Some(KEY_VALUE)));
+    fx.settled();
+
+    let said = tool_text(
+        &fx,
+        "mcp__keyed_local__getenv",
+        json!({"name": "KEYED_API_KEY"}),
+    )
+    .await;
+    assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
+    let names = fx.call("mcp__keyed_local__where", json!({})).await;
+    assert!(names.contains("[KEYED_API_KEY]"), "{names}");
+    assert!(names.contains("[PLUGIN_ROOT]"), "{names}");
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    assert!(!names.contains("[CARGO_MANIFEST_DIR]"), "{names}");
+
+    assert_eq!(
+        mcp_row(&fx),
+        "plugin keyed · stdio · ok · key set: Keyed API key"
+    );
+    // A result that quotes the key, as a vendor's error might, is scrubbed
+    // where the redaction capability scrubs every tool result.
+    let mut result = said.clone();
+    redaction::scrub_text(&mut result);
+    assert_eq!(result, "KEYED_API_KEY=[redacted:stored_secret]");
+
+    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, &config());
+    let capabilities_core::PluginMcpTransport::Stdio { env, secrets, .. } = &servers[0].transport
+    else {
+        panic!("stdio");
+    };
+    assert_eq!(secrets.len(), 1);
+    assert_eq!(secrets[0].env, "KEYED_API_KEY");
+    assert!(!env.contains_key("KEYED_API_KEY"));
+    let everything = format!(
+        "{servers:?}{:?}{:?}{}{}",
+        fx.mcp.server_statuses(),
+        fx.plugins.status_rows(&CapabilityContext::detached()),
+        std::fs::read_to_string(dir.join("mcp.json")).unwrap(),
+        std::fs::read_to_string(dir.join("dev.lulu/hooks.json")).unwrap(),
+    );
+    assert!(!everything.contains(KEY_VALUE), "{everything}");
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// With the store empty the server still starts, its row says the key is
+/// missing, and the first tool call is refused with the label and where to
+/// set it, before it reaches the server. A key set afterwards is found by the
+/// next call, which starts the server again with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reaches_the_server() {
+    let fx = Fx::new();
+    keyed_plugin(&fx, &one_secret(false), &good());
+    let store = store_holding(None);
+    let _bundle = fx.build_keyed(&config(), Arc::clone(&store));
+    fx.settled();
+
+    assert_eq!(
+        fx.tool_names().len(),
+        3,
+        "the server started and listed its tools"
+    );
+    assert_eq!(
+        mcp_row(&fx),
+        "plugin keyed · stdio · ok · key missing: Keyed API key"
+    );
+    let refused = fx
+        .try_call("mcp__keyed_local__getenv", json!({"name": "KEYED_API_KEY"}))
+        .await
+        .unwrap_err();
+    assert!(refused.contains("Keyed API key is not set"), "{refused}");
+    assert!(
+        refused.contains("Settings › Integrations › keyed"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains(&format!("lulu keys set \"{KEY_ACCOUNT}\"")),
+        "{refused}"
+    );
+    assert!(refused.contains("https://keys.example.com"), "{refused}");
+    assert!(
+        !calls(&fx).contains("getenv"),
+        "the server never saw the call"
+    );
+
+    store
+        .set(KEY_ACCOUNT, &SecretString::from(KEY_VALUE.to_owned()))
+        .unwrap();
+    let said = tool_text(
+        &fx,
+        "mcp__keyed_local__getenv",
+        json!({"name": "KEYED_API_KEY"}),
+    )
+    .await;
+    assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
+    assert_eq!(
+        mcp_row(&fx),
+        "plugin keyed · stdio · ok · key set: Keyed API key"
+    );
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// An optional secret with nothing kept starts the server with the variable
+/// unset, says `no key (optional)` on the row, and lets the calls through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_optional_secret_with_the_store_empty_lets_the_calls_through() {
+    let fx = Fx::new();
+    keyed_plugin(&fx, &one_secret(true), &good());
+    let _bundle = fx.build_keyed(&config(), store_holding(None));
+    fx.settled();
+
+    assert_eq!(
+        mcp_row(&fx),
+        "plugin keyed · stdio · ok · no key (optional): Keyed API key"
+    );
+    let said = tool_text(
+        &fx,
+        "mcp__keyed_local__getenv",
+        json!({"name": "KEYED_API_KEY"}),
+    )
+    .await;
+    assert_eq!(said, "KEYED_API_KEY=<unset>");
+    assert!(calls(&fx).contains("getenv"), "the call reached the server");
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// An optional secret that is kept is set like a required one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_optional_secret_that_is_kept_is_set() {
+    let fx = Fx::new();
+    keyed_plugin(&fx, &one_secret(true), &good());
+    let _bundle = fx.build_keyed(&config(), store_holding(Some(KEY_VALUE)));
+    fx.settled();
+    assert_eq!(
+        mcp_row(&fx),
+        "plugin keyed · stdio · ok · key set: Keyed API key"
+    );
+    let said = tool_text(
+        &fx,
+        "mcp__keyed_local__getenv",
+        json!({"name": "KEYED_API_KEY"}),
+    )
+    .await;
+    assert_eq!(said, format!("KEYED_API_KEY={KEY_VALUE}"));
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A `secrets` stanza naming a server `mcp.json` lacks, a bad variable name,
+/// `PLUGIN_DATA`, or a variable `mcp.json` already sets for the server
+/// invalidates the whole hooks declaration, with the reason on the row: the
+/// plugin's gate denies and none of its servers starts.
+#[test]
+fn a_secrets_stanza_that_cannot_be_used_invalidates_the_declaration() {
+    let entry = |server: &str, env: &str| json!([{"server": server, "env": env, "label": "Key"}]);
+    let with_env = json!({"local": {
+        "type": "stdio", "command": "./bin/server", "env": {"SET_HERE": "x"}
+    }});
+    for (case, secrets, servers, says) in [
+        (
+            "unknown",
+            entry("elsewhere", "KEY"),
+            good(),
+            "no such server",
+        ),
+        (
+            "badname",
+            entry("local", "not a name"),
+            good(),
+            "capital letters",
+        ),
+        (
+            "plugindata",
+            entry("local", "PLUGIN_DATA"),
+            good(),
+            "lulu sets it",
+        ),
+        (
+            "clash",
+            entry("local", "SET_HERE"),
+            with_env,
+            "set by mcp.json's env",
+        ),
+    ] {
+        let fx = Fx::new();
+        keyed_plugin(&fx, &secrets, &servers);
+        fx.plugins.bind_resources(
+            &capabilities_core::CapabilityResources::new(None)
+                .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+        );
+        fx.plugins.configure(&config());
+        let found = fx.plugins.found();
+        let plugin = found[0].plugin().unwrap();
+        let invalid: Vec<&str> = plugin
+            .findings_on(Rung::TypeInvalid)
+            .filter(|finding| finding.component == Component::Hooks)
+            .map(|finding| finding.message.as_str())
+            .collect();
+        assert!(
+            invalid
+                .iter()
+                .any(|message| message.contains("secrets is refused") && message.contains(says)),
+            "{case}: {:?}",
+            plugin.findings
+        );
+        assert!(plugin.mcp_servers.is_empty(), "{case}: no server starts");
+        assert!(
+            plugin
+                .gate_refusal(capabilities_core::plugin_wire::HookPoint::BeforeTool)
+                .is_some(),
+            "{case}: the gate denies"
+        );
+    }
 }

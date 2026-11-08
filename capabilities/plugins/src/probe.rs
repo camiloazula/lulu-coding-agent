@@ -217,7 +217,7 @@ async fn probe(report: &mut Report, plugin: &Plugin, secret_env: &[String]) {
         dir: plugin.plugin_root().to_path_buf(),
         data_dir: plugin.plugin_data().to_path_buf(),
         session: "check".to_owned(),
-        secret_env: secret_env.to_vec(),
+        secret_env: plugin.secret_env(secret_env),
     };
     let mut by_command: BTreeMap<&[String], Vec<HookPoint>> = BTreeMap::new();
     for (point, spec) in &plugin.hooks.entries {

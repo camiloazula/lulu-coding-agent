@@ -16,6 +16,7 @@ mod dynamic_tools;
 mod golden_schemas;
 mod images;
 mod manager;
+mod secrets;
 mod server_config;
 mod summaries;
 mod tool_listing;

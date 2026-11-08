@@ -100,7 +100,7 @@ stops.
 |---|---|---|
 | Reject the plugin | no or unparseable manifest, an unknown `$schema`, a bad `name` or one that differs from the folder, any other schema violation, a manifest resolving outside the plugin, hooks declared both in `dev.lulu/hooks.json` and in `extensions["dev.lulu"].hooks` | Nothing of it is discovered or run. The row says why |
 | Report and ignore | an unknown top-level field, an `extensions` that is not an object, a foreign namespace | The plugin loads. The row lists what was ignored |
-| Invalidate one component type | `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1`, names an unknown hook point or holds an `egress_proxy` it cannot read; an ignored `extensions` that holds `dev.lulu`; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below; and since it may have asked for lulu's egress proxy, the plugin's MCP servers are off too, so none starts unguarded |
+| Invalidate one component type | `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1`, names an unknown hook point or holds an `egress_proxy` it cannot read; a `secrets` stanza it cannot read or that names no stdio server of the plugin's `mcp.json`; an ignored `extensions` that holds `dev.lulu`; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below; and since it may have asked for lulu's egress proxy, the plugin's MCP servers are off too, so none starts unguarded |
 | Fail one gate closed | a `before_tool` or `before_tool_egress` entry the loader refuses: a bad `matcher`, `async` on a gate, a `command` that is not a list of a bare or `./` name, an unknown field; a gate in `mode: server`, which does not run | The entry does not run, and the plugin's gate denies every tool call in that phase, with a reason naming the plugin and the refusal, until the entry is fixed. A broken gate is a panicking gate. The plugin's other hooks, skills and servers load |
 | Skip one item | one bad skill, one bad server entry, one refused entry of any other hook (`matcher` or `async` where the hook does not take it, a bad `command`, an unknown field) | The item is skipped and reported. Its siblings load |
 | Not an error | a fixed location that is missing | Nothing |
@@ -196,6 +196,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
 | `egress_proxy` | Not a hook: a request that one of the plugin's MCP servers reach the network through [lulu's egress proxy](#the-egress-proxy). `{ "server": "<name in mcp.json>" }` adds `--proxy-server=127.0.0.1:<port>` to that server's arguments as it starts. `arg` changes the argument (`"--proxy={proxy}"`; `{proxy}` stands for `127.0.0.1:<port>` and must be in it). `env` instead sets that environment variable to `http://127.0.0.1:<port>` (`{ "server": "chrome", "env": "HTTPS_PROXY" }`); give `arg` or `env`, not both. A stanza lulu cannot read invalidates the whole declaration, since the plugin asked for a guard and running it without one would say otherwise. A stanza that names a server `mcp.json` does not have, or a remote one, guards nothing: it is reported on the row, and since lulu cannot tell which server was meant, none of the plugin's servers starts |
+| `secrets` | Not a hook: the keys the plugin's MCP servers are owed from [lulu's credential store](#secrets), a list of `{ "server": "<name in mcp.json>", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com" }`. `server` is a `stdio` server of `mcp.json`; `env` is a variable name of capital letters, digits and `_` (never `PLUGIN_ROOT`, `PLUGIN_DATA`, one a process needs to run such as `PATH`, or one `mcp.json` already sets for that server); `label` is one line of 60 characters at most; `url`, optional and `https` only, is where the person gets the key; `"optional": true` says the server works without it. lulu sets the variable from the store as the server starts. A stanza lulu cannot read, or one naming a server `mcp.json` lacks, invalidates the whole declaration, since a plugin that asked for a key and ran without one would say otherwise |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
 points are the `Capability` trait's hooks, the payloads are JSON, the framing
@@ -283,6 +284,77 @@ What it does not do:
 - It guards the servers that ask. A server that ignores the argument it is
   given, or opens connections some other way, is the server's problem; a
   plugin README says so under its known limitations.
+
+## Secrets
+
+A plugin's server often needs a key: a search vendor's server reads it from
+an environment variable. The key never goes in a file. `mcp.json` is the
+spec's and a registry plugin carries no secret, so the plugin only says which
+variable wants one, in the `secrets` stanza of `dev.lulu/hooks.json`, and the
+person keeps the value in lulu's credential store, the OS keyring where the
+provider keys are:
+
+```json
+{
+  "protocol": 1,
+  "secrets": [
+    {
+      "server": "tavily",
+      "env": "TAVILY_API_KEY",
+      "label": "Tavily API key",
+      "url": "https://app.tavily.com"
+    }
+  ]
+}
+```
+
+- **Where it is kept.** Under the Lulu home's keyring service, as a provider
+  key is, in the account `mcp:<server>:<variable>`, where the server is its
+  full name: `mcp:lulu-tavily/tavily:TAVILY_API_KEY`. One server can hold one
+  entry per variable. `lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"`
+  keeps one, read from stdin (typed without echo, or piped) and never from the
+  command line; `lulu keys forget` takes the same account.
+- **Where it goes.** The MCP capability reads each declared secret as the
+  server spawns and sets the variable in that one child's environment, after
+  everything else, and nowhere else. The value is never in `mcp.json`, a
+  config, a log (the spawn's span names the variables, never a value),
+  `/status` or the transcript.
+- **A hook never sees it.** A hook's environment already loses every variable
+  the credential store names; it also loses each variable its plugin
+  declares in `secrets`, even when lulu's own environment holds one.
+- **Scrubbed.** Each value read is learned by the redaction engine for the
+  rest of the process, so a server that quotes its key in an error, or a tool
+  result that holds it, reaches the model as `[redacted:stored_secret]`. A
+  value shorter than 8 characters is not learned: it is no vendor's key, and
+  scrubbing it everywhere would garble ordinary text.
+- **A missing key.** The server starts anyway (the vendors' servers start
+  without one and fail per call). Its row in `/status` says `key missing:
+  Tavily API key`, and every tool call of the server is refused by lulu
+  before it reaches the server, with a line that names the label and where to
+  set it: `Settings › Integrations › <plugin>`, or `lulu keys set "<account>"`.
+  So the model never reads a vendor's 401 as "no results". A key set while
+  the server runs is found by the next call, which starts the server again
+  with it. When the keyring cannot be read, the key is missing.
+- **An optional key.** `"optional": true` is for a server that works without
+  one, with less: with nothing kept the server starts with the variable unset,
+  the row says `no key (optional): <label>`, and its tools are called as usual.
+- **Shown.** `lulu plugin list` gives one line per declared secret, `key
+  set`, `key missing` or `no key (optional)` with the label and the account;
+  `/status` adds the same note to the server's row once it has started. Never
+  the value. `lulu plugin check` reports a stanza it refuses, a `server` it
+  cannot find included.
+- **A server the user configured** says the same under
+  `capabilities.mcp.configurations.servers.<name>`, as `secrets: [{ env:
+  GITHUB_TOKEN, label: GitHub token }]` (the same fields, without `server`),
+  and its account is `mcp:<name>:<variable>`. A secret named in its literal
+  `env` too makes the server's config invalid; one also in `env_from` comes
+  from the store when the store has it. An HTTP server's `bearer_token_env`
+  is answered by the store the same way (`mcp:<name>:<variable>`) before the
+  environment.
+
+The stanza's schema is vendored as
+`sdk/capabilities-core/golden/hooks_json/secrets.json`, derived from the type
+lulu reads it into, so the two cannot drift.
 
 ## Rules every hook follows
 

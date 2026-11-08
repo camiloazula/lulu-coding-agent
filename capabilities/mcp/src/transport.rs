@@ -13,12 +13,20 @@ use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
+use super::secrets::ServerKeys;
 use super::{DiscoveredTool, ServerConfig, SAFE_ENV_PASSTHROUGH};
+use config::credentials::ExposeSecret as _;
 use config::schema::is_variable_name;
+use tracing::Instrument as _;
 
+/// Connect to the server `id` as `cfg` says: spawn it, or open its address.
+/// The secrets it declares are read from `keys`' credential store here, for
+/// this one connection.
 pub(super) async fn connect_client(
+    id: &str,
     cfg: &ServerConfig,
     handler: LuluClientHandler,
+    keys: &ServerKeys,
 ) -> Result<McpClient, String> {
     match cfg {
         ServerConfig::Stdio {
@@ -26,6 +34,7 @@ pub(super) async fn connect_client(
             args,
             env,
             env_from,
+            secrets,
             cwd,
             confine,
             egress,
@@ -60,6 +69,24 @@ pub(super) async fn connect_client(
                 })?;
                 egress.apply(&address, &mut args, &mut env);
             }
+            // The secrets the server is owed, from the credential store: set
+            // in this child's environment and nowhere else. The span names
+            // the variables, never a value.
+            let names: Vec<&str> = secrets.iter().map(|secret| secret.env.as_str()).collect();
+            let span = tracing::info_span!(
+                "mcp.spawn",
+                mcp.server = id,
+                mcp.secrets = %names.join(",")
+            );
+            let stored = keys
+                .for_spawn(id, secrets, |name| {
+                    env_from
+                        .get(name)
+                        .is_some_and(|source| std::env::var_os(source).is_some())
+                })
+                .instrument(span.clone())
+                .await;
+            let entered = span.enter();
             let (args, env) = (&args, &env);
             let cmd = tokio::process::Command::new(command).configure(|cmd| {
                 cmd.args(args);
@@ -84,6 +111,10 @@ pub(super) async fn connect_client(
                         cmd.env(key, value);
                     }
                 }
+                // Last, so the store wins over an `env_from` of the same name.
+                for (key, value) in &stored {
+                    cmd.env(key, value.expose_secret());
+                }
             });
             // Spawn through the builder, NOT `TokioChildProcess::new`: rmcp's
             // builder defaults child stderr to `Stdio::inherit()` and overrides
@@ -96,6 +127,8 @@ pub(super) async fn connect_client(
                 .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| format!("failed to start MCP stdio server `{command}`: {e}"))?;
+            drop(stored);
+            drop(entered);
             if let Some(stderr) = stderr {
                 tokio::spawn(drain_child_stderr(command.clone(), stderr));
             }
@@ -109,13 +142,29 @@ pub(super) async fn connect_client(
             headers_from,
             ..
         } => {
+            // A bearer token named by its variable comes from the credential
+            // store first (`mcp:<server>:<variable>`), then the environment.
+            let stored = match (
+                bearer_token.as_deref().filter(|token| !token.is_empty()),
+                bearer_token_env.as_deref(),
+            ) {
+                (None, Some(name)) if is_variable_name(name) => keys.value(id, name).await,
+                _ => None,
+            };
             let transport_config = http_transport_config(
                 url,
                 bearer_token.as_deref(),
                 bearer_token_env.as_deref(),
                 headers,
                 headers_from,
-                |name| std::env::var(name).ok(),
+                |name| {
+                    if bearer_token_env.as_deref() == Some(name) {
+                        if let Some(value) = &stored {
+                            return Some(value.expose_secret().to_owned());
+                        }
+                    }
+                    std::env::var(name).ok()
+                },
             )?;
             let transport = StreamableHttpClientTransport::from_config(transport_config);
             handler.serve(transport).await.map_err(|e| e.to_string())

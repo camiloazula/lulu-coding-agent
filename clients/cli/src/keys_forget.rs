@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use agent::credentials::{
-    provider_account, service_for_home, CredentialError, CredentialStore, SecretString,
-    DEFAULT_SERVICE,
+    parse_mcp_server_account, provider_account, service_for_home, CredentialError, CredentialStore,
+    SecretString, DEFAULT_SERVICE,
 };
 use agent::ProviderName;
 
@@ -49,6 +49,9 @@ pub(crate) struct Forget {
     pub(crate) home: Option<PathBuf>,
     /// The providers named on the command line.
     pub(crate) providers: Vec<ProviderName>,
+    /// The MCP server secrets named on the command line, by account
+    /// (`mcp:<server>:<variable>`).
+    pub(crate) accounts: Vec<String>,
     /// `--yes`: do not ask.
     pub(crate) yes: bool,
 }
@@ -59,6 +62,38 @@ pub(crate) struct Forget {
 pub(crate) struct Target {
     pub(crate) service: String,
     pub(crate) home: Option<PathBuf>,
+}
+
+/// One name on the command line: a provider, or a server's secret by its
+/// account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Named {
+    Provider(ProviderName),
+    /// `mcp:<server>:<variable>`.
+    Account(String),
+}
+
+/// Read a name: an `mcp:<server>:<variable>` account, else a provider name.
+pub(crate) fn parse_named(value: &str) -> Result<Named, String> {
+    if parse_mcp_server_account(value).is_some() {
+        return Ok(Named::Account(value.to_owned()));
+    }
+    ProviderName::new(value)
+        .map(Named::Provider)
+        .map_err(|error| error.to_string())
+}
+
+/// The providers and the accounts among `named`, each in order.
+pub(crate) fn split_named(named: &[Named]) -> (Vec<ProviderName>, Vec<String>) {
+    let mut providers = Vec::new();
+    let mut accounts = Vec::new();
+    for name in named {
+        match name {
+            Named::Provider(provider) => providers.push(provider.clone()),
+            Named::Account(account) => accounts.push(account.clone()),
+        }
+    }
+    (providers, accounts)
 }
 
 /// Run the command against the real process: environment, stdin, stdout.
@@ -121,6 +156,7 @@ pub(crate) fn run(request: &Forget) -> ExitCode {
         store,
         marked: &marked,
         named: &request.providers,
+        named_accounts: &request.accounts,
         yes: request.yes,
         interactive: std::io::stdin().is_terminal(),
     };
@@ -223,6 +259,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) marked: &'a [ProviderName],
     /// The providers named on the command line.
     pub(crate) named: &'a [ProviderName],
+    /// The MCP server secrets named on the command line, by account.
+    pub(crate) named_accounts: &'a [String],
     pub(crate) yes: bool,
     /// Whether stdin is a terminal: only then can the question be asked.
     pub(crate) interactive: bool,
@@ -262,16 +300,19 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
     let (candidates, left_alone) = candidates(inputs, listing.as_deref());
     // With a listing the keyring says which entries exist; without one every
     // candidate is asked to go, and the report says it cannot tell.
-    let exists = |name: &ProviderName| {
+    let exists = |entry: &Entry| {
         listing
             .as_ref()
-            .map(|accounts| accounts.contains(&provider_account(name.as_str())))
+            .map(|accounts| accounts.contains(&entry.account()))
     };
     let mut to_forget = Vec::new();
-    for name in &candidates {
-        match exists(name) {
-            Some(false) => say(out, &format!("  {name}: no entry in the keyring")),
-            known => to_forget.push((name.clone(), known)),
+    for entry in &candidates {
+        match exists(entry) {
+            Some(false) => say(
+                out,
+                &format!("  {}: no entry in the keyring", shown(&entry.name())),
+            ),
+            known => to_forget.push((entry.clone(), known)),
         }
     }
     if left_alone > 0 {
@@ -299,12 +340,12 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
     }
 
     say(out, "These entries will be removed:");
-    for (name, known) in &to_forget {
+    for (entry, known) in &to_forget {
         let how = match known {
             Some(_) => "",
             None => " (this keyring does not say whether it exists)",
         };
-        say(out, &format!("  provider:{name}{how}"));
+        say(out, &format!("  {}{how}", shown(&entry.account())));
     }
     if !inputs.yes && !inputs.interactive {
         say(
@@ -332,8 +373,9 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
     }
 
     let (mut failed, mut removed, mut asked) = (0usize, 0usize, 0usize);
-    for (name, known) in &to_forget {
-        match inputs.store.delete(&provider_account(name.as_str())) {
+    for (entry, known) in &to_forget {
+        let account = entry.account();
+        match inputs.store.delete(&account) {
             Ok(()) => {
                 let what = if known.is_some() {
                     removed += 1;
@@ -342,14 +384,15 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
                     asked += 1;
                     "asked the keyring to forget"
                 };
-                say(out, &format!("  {what} provider:{name}"));
+                say(out, &format!("  {what} {}", shown(&account)));
             }
             Err(error) => {
                 failed += 1;
                 say(
                     out,
                     &format!(
-                        "  could not remove provider:{name}: {}",
+                        "  could not remove {}: {}",
+                        shown(&account),
                         shown(error.reason())
                     ),
                 );
@@ -370,25 +413,58 @@ pub(crate) fn forget(inputs: &Inputs<'_>, input: &mut dyn BufRead, out: &mut dyn
     u8::from(failed > 0)
 }
 
-/// The providers to forget, and how many listed entries were left alone (not
-/// named like a provider). The providers named on the command line are exactly
-/// the set; with none named it is the config's marks and the keyring's own
-/// `provider:<name>` entries.
-fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<ProviderName>, usize) {
-    if !inputs.named.is_empty() {
-        return (inputs.named.iter().cloned().collect(), 0);
+/// One entry to forget: a provider's key, or an MCP server's secret.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Entry {
+    Provider(ProviderName),
+    /// `mcp:<server>:<variable>`.
+    Server(String),
+}
+
+impl Entry {
+    fn account(&self) -> String {
+        match self {
+            Self::Provider(name) => provider_account(name.as_str()),
+            Self::Server(account) => account.clone(),
+        }
     }
-    let mut names: BTreeSet<ProviderName> = inputs.marked.iter().cloned().collect();
+
+    /// How the report names it when the keyring has no such entry: a
+    /// provider by its name, a server's secret by its account.
+    fn name(&self) -> String {
+        match self {
+            Self::Provider(name) => name.to_string(),
+            Self::Server(account) => account.clone(),
+        }
+    }
+}
+
+/// The entries to forget, and how many listed entries were left alone (named
+/// like neither a provider nor a server's secret). What the command line names
+/// is exactly the set; with nothing named it is the config's marks and the
+/// keyring's own `provider:<name>` and `mcp:<server>:<variable>` entries.
+fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<Entry>, usize) {
+    if !inputs.named.is_empty() || !inputs.named_accounts.is_empty() {
+        let mut named: BTreeSet<Entry> =
+            inputs.named.iter().cloned().map(Entry::Provider).collect();
+        named.extend(inputs.named_accounts.iter().cloned().map(Entry::Server));
+        return (named, 0);
+    }
+    let mut entries: BTreeSet<Entry> = inputs.marked.iter().cloned().map(Entry::Provider).collect();
     let mut left_alone = 0;
     for account in listing.unwrap_or_default() {
+        if parse_mcp_server_account(account).is_some() {
+            entries.insert(Entry::Server(account.clone()));
+            continue;
+        }
         match account.strip_prefix("provider:").map(ProviderName::new) {
             Some(Ok(name)) => {
-                names.insert(name);
+                entries.insert(Entry::Provider(name));
             }
             _ => left_alone += 1,
         }
     }
-    (names, left_alone)
+    (entries, left_alone)
 }
 
 pub(crate) enum Answer {

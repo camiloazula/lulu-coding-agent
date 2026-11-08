@@ -15,6 +15,7 @@ use rmcp::ClientHandler;
 use capabilities_core::PluginMcpServers;
 
 use super::images::DEFAULT_MAX_IMAGE_BYTES;
+use super::secrets::ServerKeys;
 use super::server_config::{file_uri, parse_server_configs};
 use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
 use super::{DiscoveredTool, McpCapability, ServerConfig, MCP_CAPABILITY};
@@ -121,6 +122,8 @@ pub(super) struct McpManager {
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
     /// The servers plugins add, when the plugins capability is loaded.
     plugin_servers: RwLock<Option<Arc<dyn PluginMcpServers>>>,
+    /// The credential store and what each server's last spawn found in it.
+    pub(super) keys: Arc<ServerKeys>,
     refresh: Mutex<RefreshControl>,
 }
 
@@ -131,6 +134,7 @@ impl McpManager {
             clients: Mutex::new(BTreeMap::new()),
             workspace_dirs: Arc::new(RwLock::new(Arc::from([]))),
             plugin_servers: RwLock::new(None),
+            keys: Arc::default(),
             refresh: Mutex::new(RefreshControl::default()),
         }
     }
@@ -526,7 +530,11 @@ impl McpManager {
         // forever. Startup discovery is detached from bundle construction, but
         // explicit reload and direct tool calls still await this operation.
         let handler = self.client_handler();
-        let client = timeout_call(cfg.startup_timeout(), connect_client(cfg, handler)).await?;
+        let client = timeout_call(
+            cfg.startup_timeout(),
+            connect_client(server, cfg, handler, &self.keys),
+        )
+        .await?;
         let peer = client.peer().clone();
         let mut pending_client = Some(client);
         let mut selected_peer = None;
@@ -566,6 +574,49 @@ impl McpManager {
                 .await;
         }
         selected_peer.ok_or_else(|| "MCP operation superseded by lifecycle change".to_string())
+    }
+
+    /// The peer of `server` for a call of its `tool`, when the server has the
+    /// keys it needs: a required secret its spawn did not find refuses the
+    /// call before it reaches the server, unless the key was set since, which
+    /// starts the server again with it.
+    pub(super) async fn keyed_peer(
+        &self,
+        server: &str,
+        cfg: &ServerConfig,
+        generation: u64,
+        tool: &str,
+    ) -> Result<Peer<RoleClient>, String> {
+        let mut peer = self.peer_for_generation(server, cfg, generation).await?;
+        let mut missing = self.keys.missing(server);
+        if !missing.is_empty() && self.keys.all_kept_now(server, &missing).await {
+            // Set since the server started: start it again with the key.
+            self.evict(server).await;
+            peer = self.peer_for_generation(server, cfg, generation).await?;
+            missing = self.keys.missing(server);
+        }
+        if missing.is_empty() {
+            Ok(peer)
+        } else {
+            Err(crate::secrets::refusal(
+                server,
+                cfg.plugin(),
+                tool,
+                &missing,
+            ))
+        }
+    }
+
+    /// Close the connection to `server`, so the next call starts it again.
+    async fn evict(&self, server: &str) {
+        let entry = self
+            .clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(server);
+        if let Some(entry) = entry {
+            close_entries(vec![entry]).await;
+        }
     }
 
     fn cached_peer(
@@ -671,6 +722,10 @@ pub struct McpServerStatus {
     pub status: String,
     /// The plugin that declared the server; `None` for one the user configured.
     pub source: Option<String>,
+    /// One note per secret the server declares, as its last spawn found it in
+    /// the credential store (`key set: <label>`, `key missing: <label>`, `no
+    /// key (optional): <label>`); empty before it spawned. Never a value.
+    pub keys: Vec<String>,
 }
 
 /// What a test connection to one server found.
@@ -700,12 +755,13 @@ impl McpCapability {
             .ok_or_else(|| {
                 format!("MCP server `{id}` is not in the config, or MCP is turned off")
             })?;
+        let id = id.to_owned();
         run_mcp_on_manager(
             self.manager.clone(),
             move |manager, _generation| async move {
                 let mut client = timeout_call(
                     server.startup_timeout(),
-                    connect_client(&server, manager.client_handler()),
+                    connect_client(&id, &server, manager.client_handler(), &manager.keys),
                 )
                 .await?;
                 let peer = client.peer().clone();
@@ -734,6 +790,7 @@ impl McpCapability {
                 transport: cfg.transport_name(),
                 trusted: cfg.trusted(),
                 source: cfg.plugin().map(str::to_owned),
+                keys: self.manager.keys.notes(id),
                 connected: connected.contains_key(id),
                 protocol_version: connected
                     .get(id)

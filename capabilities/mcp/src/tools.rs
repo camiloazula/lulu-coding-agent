@@ -182,6 +182,7 @@ impl Capability for McpCapability {
 
     fn bind_resources(&self, resources: &CapabilityResources) {
         self.manager.set_workspace_dirs(resources.workspace_dirs());
+        self.manager.keys.set_store(resources.credentials());
         self.manager
             .set_plugin_servers(resources.plugin_mcp_servers());
     }
@@ -210,16 +211,27 @@ impl Capability for McpCapability {
     }
 
     /// One row for each server a plugin declared, naming the plugin as its
-    /// source. The servers the user configured are listed by the MCP sheet.
+    /// source, and one for each server the user configured that declares a
+    /// secret. The rest of the user's servers are listed by the MCP sheet.
+    /// Each secret's note (`key set`, `key missing`) follows the status.
     fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
         self.server_statuses()
             .into_iter()
             .filter_map(|server| {
-                let plugin = server.source?;
-                Some(StatusRow::new(
-                    format!("mcp {}", server.id),
-                    format!("plugin {plugin} · {} · {}", server.transport, server.status),
-                ))
+                let mut value = match &server.source {
+                    Some(plugin) => {
+                        format!("plugin {plugin} · {} · {}", server.transport, server.status)
+                    }
+                    None if !server.keys.is_empty() => {
+                        format!("{} · {}", server.transport, server.status)
+                    }
+                    None => return None,
+                };
+                for note in &server.keys {
+                    value.push_str(" · ");
+                    value.push_str(note);
+                }
+                Some(StatusRow::new(format!("mcp {}", server.id), value))
             })
             .collect()
     }
@@ -684,9 +696,9 @@ impl McpCapability {
             move |manager, generation| async move {
                 let cfg = capability.server_config(&server, generation)?;
                 let timeout = cfg.tool_timeout();
-                let peer = manager
-                    .peer_for_generation(&server, &cfg, generation)
-                    .await?;
+                // A server whose key is missing never sees the call: the model
+                // reads where to set the key, not a vendor's 401.
+                let peer = manager.keyed_peer(&server, &cfg, generation, &tool).await?;
                 let request =
                     CallToolRequestParams::new(Cow::Owned(tool.clone())).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.call_tool(request)).await?;

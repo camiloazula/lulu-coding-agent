@@ -130,7 +130,18 @@ capabilities:
   Bearer token wins when both are set.
 - A variable named in `bearer_token_env` or `headers_from` that is not set
   fails the connect, and the server's status says which (``error: bearer token
-  env `COCO_TOKEN` is not set``) instead of a bare "Auth required".
+  env `COCO_TOKEN` is not set``) instead of a bare "Auth required". Lulu's
+  keyring answers `bearer_token_env` first: a token kept with
+  `lulu keys set "mcp:gateway:COCO_TOKEN"` wins over the environment.
+- **Secrets from the keyring.** A stdio server that reads a key from its
+  environment can get it from the OS keyring instead of a file or your shell:
+  `secrets: [{ env: GITHUB_TOKEN, label: GitHub token }]` under the server,
+  and `lulu keys set "mcp:<server>:GITHUB_TOKEN"` (the value is read from
+  stdin, never the command line). Lulu sets the variable when it starts the
+  server and nowhere else, and scrubs the value from what the model reads.
+  Until a value is kept, `/status` says `key missing: GitHub token` and the
+  server's tool calls are refused with a line saying where to set it; add
+  `optional: true` for a server that works without one.
 - **Images.** A tool that answers with a picture (a png, jpeg, gif or webp
   block) has it saved in the session's folder, as
   `.lulu/sessions/<id>/images/<tool>-<n>.<ext>`, and the result names the path;

@@ -323,6 +323,9 @@ impl Fleet {
             config: Some(config),
             registry: Some(registry),
             storage: Some(self.storage.clone()),
+            // Where an MCP server's secret is read as it spawns: the keyring
+            // the provider keys are kept in.
+            secret_store: Some(self.saver.credentials()),
             ..agent::BuildAgentOptions::default()
         };
         let (reply, built) = tokio::sync::oneshot::channel();

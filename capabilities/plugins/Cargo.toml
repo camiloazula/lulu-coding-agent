@@ -42,6 +42,7 @@ capability-mcp                = { path = "../mcp" }
 capability-skills             = { path = "../skills" }
 capability-workspace-context  = { path = "../workspace-context" }
 futures                       = { workspace = true }
+redaction                     = { path = "../../sdk/redaction" }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true }

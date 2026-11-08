@@ -58,6 +58,7 @@ pub struct AgentBuilder {
     tools: Vec<Tool<CapabilityContext>>,
     storage: Option<StorageDirs>,
     credentials: Option<Arc<dyn CredentialStore>>,
+    secret_store: Option<Arc<dyn CredentialStore>>,
     keys: Vec<(ProviderName, SecretString)>,
 }
 
@@ -124,6 +125,14 @@ impl AgentBuilder {
     /// passes keys with [`Self::provider_key`].
     pub fn credentials(mut self, store: Arc<dyn CredentialStore>) -> Self {
         self.credentials = Some(store);
+        self
+    }
+
+    /// Where the capabilities read the secrets they are owed: an MCP
+    /// server's key (`mcp:<server>:<variable>`), read as the server spawns.
+    /// The default gives them none, so every such secret is missing.
+    pub fn secret_store(mut self, store: Arc<dyn CredentialStore>) -> Self {
+        self.secret_store = Some(store);
         self
     }
 
@@ -213,6 +222,7 @@ impl AgentBuilder {
             registry: Some(registry),
             existing_capabilities: None,
             credentials: self.credentials,
+            secret_store: self.secret_store,
         })
     }
 }

@@ -11,6 +11,7 @@ mod home;
 mod key_source;
 mod keymap;
 mod keys_forget;
+mod keys_set;
 mod markdown;
 mod panels;
 mod plugin_command;
@@ -114,7 +115,7 @@ enum Command {
     /// Check the server behind a provider
     #[command(subcommand)]
     Engine(EngineCommand),
-    /// Manage the provider keys kept in the OS keyring
+    /// Manage the provider keys and server secrets kept in the OS keyring
     #[command(subcommand)]
     Keys(KeysCommand),
     /// Install and manage plugins
@@ -137,12 +138,13 @@ enum KeysCommand {
     /// force (`--home`, else `LULU_HOME`, else `~/.lulu`), or, when the folder
     /// is gone, for a service named with `--service` (`/status` shows it).
     ///
-    /// With providers named, it removes those and only those. With none, it
-    /// removes every provider the home's `config.yaml` marks as holding a key
-    /// and every `provider:<name>` entry the keyring lists under the service
-    /// (the macOS Keychain and the Linux Secret Service can list; where the
-    /// platform cannot, it works from the config's marks and the names given,
-    /// and says so). It never creates a home, never reads a key and never
+    /// With providers or server secrets named (a secret by its account,
+    /// `mcp:<server>:<variable>`), it removes those and only those. With none,
+    /// it removes every provider the home's `config.yaml` marks as holding a
+    /// key and every `provider:<name>` and `mcp:<server>:<variable>` entry the
+    /// keyring lists under the service (the macOS Keychain and the Linux
+    /// Secret Service can list; where the platform cannot, it works from the
+    /// config's marks and the names given, and says so). It never creates a home, never reads a key and never
     /// prints one. It lists what it will remove and asks first, unless `--yes`
     /// is given, which is the only way through without a terminal (a pipe or
     /// `/dev/null` removes nothing). `LULU_KEYRING` must be unset, `memory` or
@@ -158,10 +160,29 @@ enum KeysCommand {
         /// Do not ask before removing
         #[arg(short, long)]
         yes: bool,
-        /// The providers to forget (quote a name with spaces); without any,
-        /// the home's marked and listed ones
-        #[arg(value_name = "PROVIDER", value_parser = parse_provider_name)]
-        providers: Vec<agent::ProviderName>,
+        /// The providers to forget (quote a name with spaces), or server
+        /// secrets by account (`mcp:<server>:<variable>`); without any, the
+        /// home's marked and listed ones
+        #[arg(value_name = "PROVIDER|ACCOUNT", value_parser = keys_forget::parse_named)]
+        providers: Vec<keys_forget::Named>,
+    },
+    /// Keep an MCP server's secret in the OS keyring
+    ///
+    /// ACCOUNT is `mcp:<server>:<variable>`, as `lulu plugin list`, `/status`
+    /// and a refused tool call name it: the server's id (`<plugin>/<server>`
+    /// for a plugin's) and the variable it reads the secret from. The value is
+    /// read from stdin, never from the command line: typed without echo at a
+    /// terminal, or piped (`pbpaste | lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"`).
+    /// It replaces what was kept. A running lulu gives it to the server the
+    /// next time the server starts; a server that was missing it starts again
+    /// at its next tool call. Provider keys are set in the Model settings, not
+    /// here. `LULU_KEYRING=memory` keeps nothing and is refused. Exits 0 when
+    /// kept, 1 when nothing was kept, and 2 for an account that is not a
+    /// server secret's.
+    Set {
+        /// The account: `mcp:<server>:<variable>`
+        #[arg(value_name = "ACCOUNT")]
+        account: String,
     },
 }
 
@@ -268,11 +289,6 @@ fn parse_model_id(value: &str) -> std::result::Result<agent::ModelRef, String> {
         .map_err(|error: agent::model::ModelRefParseError| error.to_string())
 }
 
-/// Parse a provider named on the command line into the typed name.
-fn parse_provider_name(value: &str) -> std::result::Result<agent::ProviderName, String> {
-    agent::ProviderName::new(value).map_err(|error| error.to_string())
-}
-
 /// Parse `--permission-mode` against the permission capability's own modes.
 fn parse_permission_mode(value: &str) -> std::result::Result<capability_permission::Mode, String> {
     capability_permission::Mode::parse(value).ok_or_else(|| {
@@ -335,10 +351,12 @@ async fn main() -> Result<std::process::ExitCode> {
         providers,
     })) = &cli.command
     {
+        let (providers, accounts) = keys_forget::split_named(providers);
         return Ok(keys_forget::run(&keys_forget::Forget {
             service: service.clone(),
             home: cli.home.clone(),
-            providers: providers.clone(),
+            providers,
+            accounts,
             yes: *yes,
         }));
     }
@@ -347,6 +365,11 @@ async fn main() -> Result<std::process::ExitCode> {
     if let Err(error) = home::apply(cli.home.as_deref()) {
         eprintln!("lulu: {}", sanitize::sanitize_text(&error));
         return Ok(std::process::ExitCode::from(2));
+    }
+    // `lulu keys set` keeps a server's secret under the home in force, so it
+    // runs once the home is chosen.
+    if let Some(Command::Keys(KeysCommand::Set { account })) = &cli.command {
+        return Ok(keys_set::run(account));
     }
     // `lulu plugin` works on plugin folders and the config alone: no session,
     // no agent, no worktree.
@@ -492,6 +515,10 @@ async fn main() -> Result<std::process::ExitCode> {
     // `api_key:` line a config file still holds is ignored, with one notice.
     let key_source = key_source::from_env().selecting(cli.model.clone());
     let credentials = key_source.run_store();
+    // What the capabilities read an MCP server's secret from: the store the
+    // provider keys are read from (in memory mode an empty one, not the
+    // write-side store that refuses every read).
+    let secret_store = std::sync::Arc::clone(&key_source.store);
     // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
     // bounded time; the TUI waits for the user.
     let headless = cli.one_shot.is_some() || matches!(cli.command, Some(Command::Acp));
@@ -582,6 +609,7 @@ async fn main() -> Result<std::process::ExitCode> {
         registry: Some(std::sync::Arc::clone(&registry)),
         existing_capabilities: None,
         storage: Some(storage),
+        secret_store: Some(secret_store),
         ..agent::BuildAgentOptions::default()
     };
     // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
@@ -1746,8 +1774,10 @@ mod cli_tests {
         };
         assert_eq!(service.as_deref(), Some("lulu-coding-agent:/sandbox"));
         assert!(yes);
+        let (providers, accounts) = keys_forget::split_named(&providers);
         let names: Vec<&str> = providers.iter().map(agent::ProviderName::as_str).collect();
         assert_eq!(names, ["Local Ollama", "anthropic"]);
+        assert!(accounts.is_empty());
         for bad in [
             vec!["lulu", "keys", "forget", "a:b"],
             vec!["lulu", "--session", "s", "keys", "forget"],
@@ -1767,7 +1797,7 @@ mod cli_tests {
         let root_help = Cli::command().term_width(72).render_help().to_string();
         assert!(root_help.contains("acp     Run as an ACP agent over stdio"));
         assert!(root_help.contains("engine  Check the server behind a provider"));
-        assert!(root_help.contains("keys    Manage the provider keys kept in the OS keyring"));
+        assert!(root_help.contains("keys    Manage the provider keys and server secrets kept in"));
         assert!(!root_help.contains("JSON-RPC server"));
         assert!(root_help.lines().all(|line| line.chars().count() <= 72));
 

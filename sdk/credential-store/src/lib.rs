@@ -3,7 +3,8 @@
 //! A provider's API key lives in the macOS Keychain, the Linux Secret Service
 //! or the Windows Credential Manager, under the service of the Lulu home
 //! ([`service_for_home`]: `lulu-coding-agent:<canonical path of the home>`)
-//! and the account `provider:<name>` ([`provider_account`]). This crate is the
+//! and the account `provider:<name>` ([`provider_account`]); an MCP server's
+//! secret under `mcp:<server>:<variable>` ([`mcp_server_account`]). This crate is the
 //! storage layer only: it knows nothing of providers' config, and it never
 //! falls back to a file: with no keyring a call answers
 //! [`CredentialError::Unavailable`] and the caller decides what to tell the
@@ -149,6 +150,41 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(10);
 #[must_use]
 pub fn provider_account(name: &str) -> String {
     format!("provider:{name}")
+}
+
+/// The prefix of every account an MCP server's secret is kept under.
+pub const MCP_ACCOUNT_PREFIX: &str = "mcp:";
+
+/// The account an MCP server's secret is kept under:
+/// `mcp:<full name>:<variable>`, where the full name is the server's id among
+/// the configured servers (`<plugin>/<server>` for a plugin's) and the variable
+/// is the environment variable the secret is set in when the server starts. A
+/// server can hold one entry per variable. What the entry holds is the bare
+/// secret, unlike a provider's [`BoundKey`]: it goes to one program, which
+/// decides where to send it.
+///
+/// The variable is a name of letters, digits and `_`, so the last `:` always
+/// ends the server's name, whatever that name holds
+/// ([`parse_mcp_server_account`]).
+#[must_use]
+pub fn mcp_server_account(full_name: &str, env: &str) -> String {
+    format!("{MCP_ACCOUNT_PREFIX}{full_name}:{env}")
+}
+
+/// The server and the variable of an account [`mcp_server_account`] made, or
+/// `None` when `account` is not one: no `mcp:` prefix, an empty server name,
+/// or a variable that is not a name of ASCII letters, digits and `_` that does
+/// not start with a digit.
+#[must_use]
+pub fn parse_mcp_server_account(account: &str) -> Option<(&str, &str)> {
+    let rest = account.strip_prefix(MCP_ACCOUNT_PREFIX)?;
+    let (server, env) = rest.rsplit_once(':')?;
+    let mut chars = env.chars();
+    let named = chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (!server.is_empty() && named).then_some((server, env))
 }
 
 /// Why a secret could not be read, written or deleted. The text never holds a

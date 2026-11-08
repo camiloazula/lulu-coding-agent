@@ -697,3 +697,82 @@ fn list_with_no_plugins_says_so() {
     assert_ok(&output);
     assert_eq!(stdout(&output).trim(), "No plugins found.");
 }
+
+/// `list` says of each secret a plugin declares whether the keyring keeps it,
+/// with the account `lulu keys set` takes, and never a value; `check`
+/// reports a `secrets` stanza naming a server `mcp.json` does not have.
+#[test]
+fn list_shows_each_declared_secret_and_check_reports_a_server_it_cannot_find() {
+    let fx = Fx::new();
+    let dir = write_plugin(&fx.plugins(), "keyed", "1.0.0", None);
+    std::fs::write(
+        dir.join("mcp.json"),
+        json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {"local": {"type": "stdio", "command": "./bin/server"}}
+        })
+        .to_string(),
+    )
+    .expect("write mcp.json");
+    std::fs::create_dir_all(dir.join("dev.lulu")).expect("make dev.lulu");
+    let hooks = |server: &str| {
+        json!({"protocol": 1, "secrets": [
+            {"server": server, "env": "KEYED_API_KEY", "label": "Keyed API key"},
+            {"server": server, "env": "KEYED_EXTRA", "label": "Extra key", "optional": true}
+        ]})
+        .to_string()
+    };
+    std::fs::write(dir.join("dev.lulu/hooks.json"), hooks("local")).expect("write hooks.json");
+
+    let output = fx.plugin(&["list"]);
+    assert_ok(&output);
+    let said = stdout(&output);
+    assert!(
+        said.contains("  key missing: Keyed API key (mcp:keyed/local:KEYED_API_KEY)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("  no key (optional): Extra key (mcp:keyed/local:KEYED_EXTRA)"),
+        "{said}"
+    );
+
+    std::fs::write(dir.join("dev.lulu/hooks.json"), hooks("elsewhere")).expect("write hooks.json");
+    let output = fx.plugin(&["check", "keyed"]);
+    let said = stdout(&output);
+    assert!(
+        said.contains("secrets is refused") && said.contains("\"elsewhere\""),
+        "{}",
+        describe(&output)
+    );
+}
+
+/// `keys set` takes a server secret's account and refuses anything else; in
+/// memory mode it keeps nothing and says so, never echoing the value.
+#[test]
+fn keys_set_refuses_a_provider_account_and_keeps_nothing_in_memory_mode() {
+    let fx = Fx::new();
+    let mut command = fx.lulu();
+    command.args(["keys", "set", "provider:Groq"]);
+    let output = run(command, Some("sk-canary-value\n"));
+    assert_eq!(code(&output), 2, "{}", describe(&output));
+    assert!(
+        stderr(&output).contains("Model settings"),
+        "{}",
+        describe(&output)
+    );
+
+    let mut command = fx.lulu();
+    command.args(["keys", "set", "mcp:keyed/local:KEYED_API_KEY"]);
+    let output = run(command, Some("kd-canary-value\n"));
+    assert_eq!(code(&output), 1, "{}", describe(&output));
+    assert!(
+        stdout(&output).contains("Nothing was kept"),
+        "{}",
+        describe(&output)
+    );
+    assert!(
+        !describe(&output).contains("kd-canary-value"),
+        "{}",
+        describe(&output)
+    );
+}

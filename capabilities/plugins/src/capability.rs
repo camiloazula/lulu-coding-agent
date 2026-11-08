@@ -233,12 +233,13 @@ impl PluginsCapability {
             dir: active.plugin.plugin_root().to_path_buf(),
             data_dir: active.plugin.plugin_data().to_path_buf(),
             session: session.to_owned(),
-            secret_env: self
-                .state
-                .secret_env
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            secret_env: active.plugin.secret_env(
+                &self
+                    .state
+                    .secret_env
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner),
+            ),
         }
     }
 
@@ -506,6 +507,19 @@ impl PluginMcpServers for PluginsCapability {
                             *egress = Some(EgressProxy::new(stanza.how.clone(), Arc::clone(&host)));
                         }
                     }
+                }
+            }
+            // Each server gets the secrets the plugin declares for it; MCP
+            // reads their values from the credential store as it spawns.
+            for server in &mut plugin.mcp_servers {
+                if let PluginMcpTransport::Stdio { secrets, .. } = &mut server.transport {
+                    *secrets = plugin
+                        .hooks
+                        .secrets
+                        .iter()
+                        .filter(|declared| declared.server == server.name)
+                        .map(capabilities_core::SecretDeclaration::secret)
+                        .collect();
                 }
             }
             servers.extend(plugin.mcp_servers);
