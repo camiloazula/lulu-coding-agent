@@ -11,8 +11,8 @@ use capabilities_core::plugin_wire::{
     ToolGateIn, ToolGateReply, ToolPhase, TurnCommon,
 };
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, OutputVerdict, PluginSkillRoot,
-    PluginSkillRoots, RequestEdit, StatusRow, ToolGate,
+    Capability, CapabilityContext, CapabilityKind, OutputVerdict, PluginMcpServer,
+    PluginMcpServers, PluginSkillRoot, PluginSkillRoots, RequestEdit, StatusRow, ToolGate,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -320,6 +320,28 @@ impl PluginSkillRoots for PluginsCapability {
     }
 }
 
+impl PluginMcpServers for PluginsCapability {
+    fn mcp_servers(&self, cfg: &config::Config) -> Vec<PluginMcpServer> {
+        let mut servers = Vec::new();
+        // A server runs only once its plugin's data folder exists, and MCP
+        // starts it in the background right after this returns, ahead of this
+        // capability's own `configure` (it is configured last). A folder that
+        // cannot be made stops the stdio servers at their spawn, which says so
+        // on each server's row.
+        for plugin in crate::skill_roots::plugins_with_servers(cfg, &self.roots()) {
+            if let Err(error) = plugin.ensure_data_dir() {
+                tracing::warn!(
+                    plugin = %plugin.name,
+                    error = %error,
+                    "cannot create the plugin's data folder"
+                );
+            }
+            servers.extend(plugin.mcp_servers);
+        }
+        servers
+    }
+}
+
 #[async_trait]
 impl Capability for PluginsCapability {
     fn name(&self) -> &'static str {
@@ -335,6 +357,10 @@ impl Capability for PluginsCapability {
     }
 
     fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
+        Some(Arc::new(self.clone()))
+    }
+
+    fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
         Some(Arc::new(self.clone()))
     }
 

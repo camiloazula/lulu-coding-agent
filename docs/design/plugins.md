@@ -134,16 +134,32 @@ plugin as their source in the existing sheets and in `/status`.
   capability itself is switched off, since the agent then loads no plugin.
 - **Servers.** Each on, trusted plugin's `mcp.json` adds servers to
   `capability-mcp`, named `<plugin>/<server>`, so a plugin never shadows a
-  server the user configured. Their tools are named as every MCP tool is,
-  `mcp__<server>__<tool>` with the name made safe (`/` becomes `_`):
-  `mcp__redact-paths_notes__lookup`. A `stdio` server runs in the plugin's
-  folder unless it gives a `cwd`. A `url` is absolute, and `https` unless it
-  is a loopback address. lulu's default timeouts apply. A plugin's server is
+  server the user configured: if the user has a server of that exact name,
+  theirs runs and the plugin's is not started. Their tools are named as every
+  MCP tool is, `mcp__<server>__<tool>` with the name made safe (`/` becomes
+  `_`): `mcp__redact-paths_notes__lookup`. A `stdio` server runs in the
+  plugin's folder unless it gives a `cwd`, which is `./`-relative or rooted at
+  `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside the folder it is rooted
+  in. A `command` or `cwd` that leaves the plugin, or walks through a link,
+  skips that server. lulu checks again, links resolved, each time it starts
+  the server, so a link made later fails that start. The data folder exists
+  before the server starts; a server whose data folder cannot be made is not
+  started. `PLUGIN_ROOT` and `PLUGIN_DATA` are set in its environment, with
+  only the few variables any MCP server gets, never the provider keys. A `url` is absolute, and `https` unless it is a loopback
+  address. lulu's default timeouts apply. A plugin's server is
   not trusted the way a user can mark one (`trusted`): its read-only hints are
   not believed, so every call it serves goes through the permission gate as a
-  writable one. A server that fails to start marks the plugin's row, never the
-  plugin as a whole. Servers start and stop with the plugin's switch and
-  trust, through the existing rebuild.
+  writable one. An entry the loader refuses (a bad field, an `sse` server, a
+  `command` that leaves the plugin) is reported on the plugin's row. A server
+  that is valid and then fails to start, connect or complete the handshake is
+  found out when it starts, in the background, so its failure is on the
+  server's own row: `mcp_list_servers` and `/status` list each plugin server
+  with the plugin as its source and the error as its status. It never marks
+  the plugin as a whole. Servers start and stop with the plugin's switch and
+  trust, through the existing rebuild; stopping one closes it within the
+  two-second close timeout MCP gives every server. Every frontend that lists
+  plugin servers reads them from `capability_plugins::session_mcp_servers`, or
+  from the MCP capability's statuses, which were handed the same answer.
 
 ## What lulu adds: hooks
 

@@ -2248,3 +2248,285 @@ fn the_capability_hands_its_roots_to_skills_as_a_resource() {
     assert_eq!(roots.len(), 1);
     assert_eq!(roots[0].plugin, "notes");
 }
+
+// ---------------------------------------------------------------------------
+// A plugin's mcp.json: the servers it declares (§7.2, §9.2, §4.1).
+// ---------------------------------------------------------------------------
+
+use capabilities_core::{PluginMcpServers as _, PluginMcpTransport};
+
+fn mcp_json(servers: &Value) -> String {
+    json!({ "$schema": MCP_SCHEMA_ID, "mcpServers": servers }).to_string()
+}
+
+/// The spec's own `local-validator` example (§7.2): placeholders in `args`,
+/// `env` and `cwd` expand, `command` does not, and the two remote entries are
+/// judged by their transport.
+#[test]
+fn the_specs_local_validator_example_parses_and_expands() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "validator-kit");
+    write(&dir, "bin/validator", "#!/bin/sh\n");
+    write(
+        &dir,
+        "mcp.json",
+        &mcp_json(&json!({
+            "local-validator": {
+                "type": "stdio",
+                "command": "./bin/validator",
+                "args": ["--data", "${PLUGIN_DATA}/validator"],
+                "env": {"CONFIG": "${PLUGIN_ROOT}/config.json"},
+                "cwd": "${PLUGIN_ROOT}"
+            },
+            "deployment-api": {
+                "type": "streamable-http",
+                "url": "https://deploy.example.com/mcp",
+                "headers": {"X-Tenant": "public-tenant"}
+            },
+            "legacy-events": {"type": "sse", "url": "https://legacy.example.com/sse"}
+        })),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "validator-kit");
+    let root = dir.to_string_lossy().into_owned();
+    let data = fx.home.path().join("plugins/data/validator-kit");
+    let data = data.to_string_lossy().into_owned();
+
+    assert_eq!(plugin.mcp_servers.len(), 2, "{:?}", plugin.findings);
+    let local = &plugin.mcp_servers[0];
+    assert_eq!(local.id(), "validator-kit/local-validator");
+    let PluginMcpTransport::Stdio {
+        command,
+        args,
+        env,
+        cwd,
+        root: folder,
+        data: data_folder,
+    } = &local.transport
+    else {
+        panic!("stdio: {local:?}");
+    };
+    assert_eq!(folder, &dir);
+    assert_eq!(data_folder.to_string_lossy(), data);
+    assert_eq!(command, &format!("{root}/bin/validator"));
+    assert_eq!(args, &["--data".to_owned(), format!("{data}/validator")]);
+    assert_eq!(env["CONFIG"], format!("{root}/config.json"));
+    assert_eq!(env["PLUGIN_ROOT"], root);
+    assert_eq!(env["PLUGIN_DATA"], data);
+    assert_eq!(cwd, &dir);
+
+    let remote = &plugin.mcp_servers[1];
+    assert_eq!(remote.id(), "validator-kit/deployment-api");
+    assert_eq!(
+        remote.transport,
+        PluginMcpTransport::Http {
+            url: "https://deploy.example.com/mcp".to_owned(),
+            headers: [("X-Tenant".to_owned(), "public-tenant".to_owned())].into(),
+        }
+    );
+    // The sse entry is reported, not run.
+    let skipped: Vec<&str> = plugin
+        .findings_on(Rung::Skipped)
+        .filter(|finding| finding.component == Component::Mcp)
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(
+        skipped[0].contains("legacy-events") && skipped[0].contains("sse is not supported"),
+        "{skipped:?}"
+    );
+}
+
+/// Each way an entry is invalid skips that entry and no other, and says which.
+#[test]
+fn an_invalid_server_entry_is_skipped_and_reported_by_name() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "mixed");
+    write(&dir, "bin/ok", "x");
+    write(&dir, "bin/real", "x");
+    symlink(&dir.join("bin/real"), &dir.join("bin/linked"));
+    let servers = json!({
+        "good": {"type": "stdio", "command": "./bin/ok"},
+        "up": {"type": "stdio", "command": "./../elsewhere"},
+        "dot-dot": {"type": "stdio", "command": "./bin/../../x"},
+        "abs": {"type": "stdio", "command": "/usr/bin/env"},
+        "path": {"type": "stdio", "command": "bin/ok"},
+        "shell": {"type": "stdio", "command": "ok --flag"},
+        "linked": {"type": "stdio", "command": "./bin/linked"},
+        "env-root": {"type": "stdio", "command": "ok", "env": {"PLUGIN_ROOT": "x"}},
+        "env-data": {"type": "stdio", "command": "ok", "env": {"PLUGIN_DATA": "x"}},
+        "cwd-abs": {"type": "stdio", "command": "ok", "cwd": "/tmp"},
+        "cwd-up": {"type": "stdio", "command": "ok", "cwd": "${PLUGIN_ROOT}/.."},
+        "cwd-bare": {"type": "stdio", "command": "ok", "cwd": "bin"},
+        "extra": {"type": "stdio", "command": "ok", "url": "https://x.test"},
+        "no-type": {"command": "ok"},
+        "ctl\u{1b}": {"type": "stdio", "command": "ok"},
+        "http-plain": {"type": "streamable-http", "url": "http://example.com/mcp"},
+        "http-user": {"type": "streamable-http", "url": "https://u:p@example.com/mcp"},
+        "http-frag": {"type": "streamable-http", "url": "https://example.com/mcp#x"},
+        "http-rel": {"type": "streamable-http", "url": "/mcp"},
+        "http-dup": {"type": "streamable-http", "url": "https://example.com/mcp",
+                     "headers": {"X-A": "1", "x-a": "2"}},
+        "loopback": {"type": "streamable-http", "url": "http://127.0.0.1:8080/mcp"},
+        "localhost": {"type": "streamable-http", "url": "http://localhost:8080/mcp"}
+    });
+    write(&dir, "mcp.json", &mcp_json(&servers));
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "mixed");
+    let accepted: Vec<String> = plugin.mcp_servers.iter().map(|s| s.name.clone()).collect();
+    assert_eq!(accepted, ["good", "loopback", "localhost"]);
+    let skipped: Vec<&str> = plugin
+        .findings_on(Rung::Skipped)
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(skipped.len(), 19, "{skipped:#?}");
+    for name in [
+        "up",
+        "dot-dot",
+        "abs",
+        "path",
+        "shell",
+        "linked",
+        "env-root",
+        "env-data",
+        "cwd-abs",
+        "cwd-up",
+        "cwd-bare",
+        "extra",
+        "no-type",
+        "ctl\u{1b}",
+        "http-plain",
+        "http-user",
+        "http-frag",
+        "http-rel",
+        "http-dup",
+    ] {
+        assert!(
+            skipped
+                .iter()
+                .any(|line| line.starts_with(&format!("server {name:?}:"))),
+            "{name} is not reported: {skipped:#?}"
+        );
+    }
+    // The plugin itself still loads, and nothing but the entries is hit.
+    assert!(plugin.mcp_file.is_some());
+    assert_eq!(plugin.findings_on(Rung::TypeInvalid).count(), 0);
+}
+
+/// The data folder is a valid `cwd`; a placeholder is expanded once, and an
+/// unknown one stays as written.
+#[test]
+fn the_data_folder_is_a_working_directory_and_placeholders_expand_once() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "once");
+    write(
+        &dir,
+        "mcp.json",
+        &mcp_json(&json!({
+            "s": {
+                "type": "stdio",
+                "command": "ok",
+                "args": ["${PLUGIN_ROOT}${PLUGIN_ROOT}", "${PLUGIN_HOME}", "$PLUGIN_ROOT"],
+                "cwd": "${PLUGIN_DATA}/work"
+            }
+        })),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "once");
+    let root = dir.to_string_lossy().into_owned();
+    let PluginMcpTransport::Stdio { args, cwd, .. } = &plugin.mcp_servers[0].transport else {
+        panic!("stdio");
+    };
+    assert_eq!(
+        args,
+        &[
+            format!("{root}{root}"),
+            "${PLUGIN_HOME}".to_owned(),
+            "$PLUGIN_ROOT".to_owned()
+        ]
+    );
+    assert_eq!(cwd, &fx.home.path().join("plugins/data/once/work"));
+}
+
+/// A `$schema` of another version disables MCP for that plugin and nothing
+/// else: its skills and hooks load.
+#[test]
+fn an_mcp_json_of_version_1_1_0_disables_mcp_for_that_plugin_only() {
+    let fx = Fx::new();
+    let dir = fx.full_plugin(Scope::Global, "newer");
+    write(
+        &dir,
+        "mcp.json",
+        &json!({
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+            "mcpServers": {"s": {"type": "stdio", "command": "ok"}}
+        })
+        .to_string(),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "newer");
+    assert!(plugin.mcp_servers.is_empty() && plugin.mcp_file.is_none());
+    assert!(plugin.skills_dir.is_some());
+    assert_eq!(plugin.hook_count(), 2);
+    let invalid: Vec<_> = plugin.findings_on(Rung::TypeInvalid).collect();
+    assert_eq!(invalid.len(), 1);
+    assert_eq!(invalid[0].component, Component::Mcp);
+    assert!(invalid[0].message.contains("MCP is off for this plugin"));
+    let provider = fx.capability();
+    assert!(provider.mcp_servers(&config::Config::default()).is_empty());
+}
+
+/// Only plugins that are on and trusted hand servers over, in plugin order,
+/// each with its data folder made before anything can start.
+#[test]
+fn servers_come_from_plugins_that_are_on_and_trusted_with_their_data_folder_made() {
+    let fx = Fx::new();
+    let one_server = |name: &str| mcp_json(&json!({name: {"type": "stdio", "command": "ok"}}));
+    let global_b = fx.plugin(Scope::Global, "bravo");
+    write(&global_b, "mcp.json", &one_server("s"));
+    let global_a = fx.plugin(Scope::Global, "alpha");
+    write(&global_a, "mcp.json", &one_server("s"));
+    let project = fx.plugin(Scope::Project, "proj");
+    write(&project, "mcp.json", &one_server("s"));
+    let provider = fx.capability();
+    let mut cfg = config::Config::default();
+    let ids = |cfg: &config::Config| -> Vec<String> {
+        provider
+            .mcp_servers(cfg)
+            .iter()
+            .map(capabilities_core::PluginMcpServer::id)
+            .collect()
+    };
+
+    assert_eq!(
+        ids(&cfg),
+        ["alpha/s", "bravo/s"],
+        "a project plugin waits for its pin"
+    );
+    for name in ["alpha", "bravo"] {
+        assert!(fx.home.path().join("plugins/data").join(name).is_dir());
+    }
+    assert!(!fx.home.path().join("plugins/data/proj").exists());
+
+    cfg.set_plugin_trust_pin(
+        format!("{}:proj", fx.workspace.path().display()),
+        content_hash(&project).unwrap(),
+    );
+    assert_eq!(ids(&cfg), ["alpha/s", "bravo/s", "proj/s"]);
+    assert!(fx.home.path().join("plugins/data/proj").is_dir());
+
+    cfg.set_plugin_on(&global_a.display().to_string(), false);
+    assert_eq!(ids(&cfg), ["bravo/s", "proj/s"]);
+
+    // A change to the project plugin drops its pin.
+    write(&project, "note.txt", "changed");
+    assert_eq!(ids(&cfg), ["bravo/s"]);
+
+    // A frontend's list is the same answer, and none while plugins are off.
+    let dirs = [fx.workspace.path().to_path_buf()];
+    cfg.capabilities
+        .entry("plugins".to_string())
+        .or_default()
+        .enabled = false;
+    assert!(crate::session_mcp_servers(&cfg, &dirs).is_empty());
+}

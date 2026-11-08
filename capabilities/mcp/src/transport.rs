@@ -26,9 +26,12 @@ pub(super) async fn connect_client(
             args,
             env,
             env_from,
+            cwd,
+            confine,
             ..
         } => {
-            let folder = handler.workspace_folder();
+            // The folder the server declared, else the workspace's.
+            let folder = cwd.clone().or_else(|| handler.workspace_folder());
             // A folder that is gone fails here, saying so; the spawn would
             // only say `No such file or directory`, which reads as the command.
             if let Some(folder) = &folder {
@@ -36,8 +39,15 @@ pub(super) async fn connect_client(
                     .await
                     .is_ok_and(|found| found.is_dir())
                 {
-                    return Err(workspace_folder_gone(command, folder));
+                    return Err(if cwd.is_some() {
+                        server_folder_gone(command, folder)
+                    } else {
+                        workspace_folder_gone(command, folder)
+                    });
                 }
+            }
+            if let Some(folders) = confine {
+                folders.check(command, folder.as_deref()).await?;
             }
             let cmd = tokio::process::Command::new(command).configure(|cmd| {
                 cmd.args(args);
@@ -105,6 +115,14 @@ pub(super) async fn connect_client(
 fn workspace_folder_gone(command: &str, folder: &Path) -> String {
     format!(
         "the folder of this workspace is gone ({}); MCP stdio server `{command}` was not started",
+        folder.display()
+    )
+}
+
+/// A stdio server was to start in the folder its config names, and it is gone.
+fn server_folder_gone(command: &str, folder: &Path) -> String {
+    format!(
+        "the working folder of MCP stdio server `{command}` is gone ({}); it was not started",
         folder.display()
     )
 }
@@ -233,6 +251,11 @@ pub(super) async fn refresh_inventory(
     // not delay every server after it. JoinSet starts every independent
     // discovery concurrently and aborts its children if the parent background
     // refresh is cancelled by a newer configuration generation.
+    let plugin_ids: std::collections::HashSet<String> = servers
+        .iter()
+        .filter(|(_, cfg)| cfg.plugin().is_some())
+        .map(|(id, _)| id.clone())
+        .collect();
     let mut pending = tokio::task::JoinSet::new();
     for (server, cfg) in servers {
         let manager = manager.clone();
@@ -273,7 +296,21 @@ pub(super) async fn refresh_inventory(
             }
         }
     }
+    order_for_dedupe(&mut tools, &plugin_ids);
     Some((dedupe_exposed_tool_names(tools), errors))
+}
+
+/// Discovery finishes in any order. A name two servers would share goes to the
+/// one listed first: the user's servers before a plugin's, then by id, so a
+/// plugin can never take a name a server of the user's has.
+pub(super) fn order_for_dedupe(
+    tools: &mut [DiscoveredTool],
+    plugin_ids: &std::collections::HashSet<String>,
+) {
+    tools.sort_by(|a, b| {
+        (plugin_ids.contains(&a.server), &a.server)
+            .cmp(&(plugin_ids.contains(&b.server), &b.server))
+    });
 }
 
 async fn discover_server_tools(

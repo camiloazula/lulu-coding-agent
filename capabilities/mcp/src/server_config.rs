@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -66,12 +66,24 @@ pub(super) enum ServerConfig {
         env: BTreeMap<String, String>,
         #[serde(default)]
         env_from: BTreeMap<String, String>,
+        /// The folder the server starts in; the workspace's first folder when
+        /// none is given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<PathBuf>,
         #[serde(default)]
         trusted: bool,
         #[serde(default = "default_startup_timeout_secs")]
         startup_timeout_secs: u64,
         #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
+        /// The plugin that declared the server, when one did. Never read from
+        /// a config file.
+        #[serde(skip)]
+        plugin: Option<String>,
+        /// The folders a plugin's server must stay in, checked as it spawns.
+        /// Never read from a config file.
+        #[serde(skip)]
+        confine: Option<PluginFolders>,
     },
     Http {
         url: String,
@@ -91,6 +103,10 @@ pub(super) enum ServerConfig {
         startup_timeout_secs: u64,
         #[serde(default = "default_tool_timeout_secs")]
         tool_timeout_secs: u64,
+        /// The plugin that declared the server, when one did. Never read from
+        /// a config file.
+        #[serde(skip)]
+        plugin: Option<String>,
     },
 }
 
@@ -138,5 +154,126 @@ impl ServerConfig {
             Self::Stdio { .. } => "stdio",
             Self::Http { .. } => "http",
         }
+    }
+}
+
+impl ServerConfig {
+    /// The plugin that declared the server; `None` for one the user
+    /// configured.
+    pub(super) fn plugin(&self) -> Option<&str> {
+        match self {
+            Self::Stdio { plugin, .. } | Self::Http { plugin, .. } => plugin.as_deref(),
+        }
+    }
+
+    /// A server a plugin's `mcp.json` declared, as it starts. A plugin's
+    /// server is never trusted the way a user can mark one: its read-only
+    /// hints are not believed, so every call it serves goes through the
+    /// permission gate as a writable one. lulu's default timeouts apply.
+    pub(super) fn from_plugin(server: capabilities_core::PluginMcpServer) -> Self {
+        use capabilities_core::PluginMcpTransport;
+        let plugin = Some(server.plugin);
+        match server.transport {
+            PluginMcpTransport::Stdio {
+                command,
+                args,
+                env,
+                cwd,
+                root,
+                data,
+            } => Self::Stdio {
+                command,
+                args,
+                env,
+                env_from: BTreeMap::new(),
+                cwd: Some(cwd),
+                trusted: false,
+                startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
+                tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
+                plugin,
+                confine: Some(PluginFolders::new(root, data)),
+            },
+            PluginMcpTransport::Http { url, headers } => Self::Http {
+                url,
+                bearer_token: None,
+                bearer_token_env: None,
+                headers,
+                headers_from: BTreeMap::new(),
+                trusted: false,
+                startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
+                tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
+                plugin,
+            },
+        }
+    }
+}
+
+/// The folders a plugin's stdio server stays in: its program, when it is a
+/// path, in the plugin's folder; its working folder there or in the plugin's
+/// data folder. The plugins' loader refused every link it saw; the check runs
+/// again each time the server is spawned, links resolved, since a link can be
+/// made after the loader looked and a closed server is started again on its
+/// next call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PluginFolders {
+    pub(super) root: PathBuf,
+    pub(super) data: PathBuf,
+    /// Where `root` and `data` resolved when the server was configured: a
+    /// plugin folder (or a folder above it) swapped for a link afterwards
+    /// resolves elsewhere, and must not become the boundary it is checked by.
+    loaded_root: PathBuf,
+    loaded_data: PathBuf,
+}
+
+impl PluginFolders {
+    /// The folders as they resolve now, at configure time (off the async
+    /// thread: the server configs are built in `spawn_blocking`).
+    pub(super) fn new(root: PathBuf, data: PathBuf) -> Self {
+        let loaded_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let loaded_data = std::fs::canonicalize(&data).unwrap_or_else(|_| data.clone());
+        Self {
+            root,
+            data,
+            loaded_root,
+            loaded_data,
+        }
+    }
+
+    /// `Ok` when `command` and `cwd` stay where they belong, and the data
+    /// folder exists (§9.1: it exists before the server spawns); else what
+    /// the server's status says.
+    pub(super) async fn check(&self, command: &str, cwd: Option<&Path>) -> Result<(), String> {
+        let resolve = |path: PathBuf, what: &'static str| async move {
+            tokio::fs::canonicalize(&path).await.map_err(|error| {
+                format!(
+                    "{what} of MCP stdio server `{command}` cannot be found ({}): {error}; it was not started",
+                    path.display()
+                )
+            })
+        };
+        let root = resolve(self.root.clone(), "the plugin folder").await?;
+        let data = resolve(self.data.clone(), "the plugin data folder").await?;
+        if root != self.loaded_root || data != self.loaded_data {
+            return Err(format!(
+                "the plugin folder of MCP stdio server `{command}` is no longer the folder that was loaded; it was not started"
+            ));
+        }
+        if Path::new(command).is_absolute() {
+            let program = resolve(PathBuf::from(command), "the program").await?;
+            if !program.starts_with(&root) {
+                return Err(format!(
+                    "the program of MCP stdio server `{command}` resolves outside its plugin; it was not started"
+                ));
+            }
+        }
+        if let Some(cwd) = cwd {
+            let folder = resolve(cwd.to_path_buf(), "the working folder").await?;
+            if !folder.starts_with(&root) && !folder.starts_with(&data) {
+                return Err(format!(
+                    "the working folder of MCP stdio server `{command}` resolves outside its plugin; it was not started"
+                ));
+            }
+        }
+        Ok(())
     }
 }

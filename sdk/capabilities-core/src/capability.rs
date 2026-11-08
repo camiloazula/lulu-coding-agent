@@ -3,8 +3,8 @@
 use crate::plugin_wire::{SessionEndReason, SessionSource};
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    OutputVerdict, PluginSkillRoots, RequestEdit, SessionMemory, Shell, SlashCmd, SlashCommandSpec,
-    SlashOutcome, StatusRow, ToolGate, WorkingSet,
+    OutputVerdict, PluginMcpServers, PluginSkillRoots, RequestEdit, SessionMemory, Shell, SlashCmd,
+    SlashCommandSpec, SlashOutcome, StatusRow, ToolGate, WorkingSet,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -569,6 +569,14 @@ pub trait Capability: Send + Sync + 'static {
     /// neither crate depends on the other. Bundle assembly rejects a second
     /// contributor. Default: `None`.
     fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
+        None
+    }
+
+    /// The MCP servers the plugins add, supplied by the plugins capability.
+    /// The MCP capability reads them through [`CapabilityResources`] so neither
+    /// crate depends on the other. Bundle assembly rejects a second
+    /// contributor. Default: `None`.
+    fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
         None
     }
 

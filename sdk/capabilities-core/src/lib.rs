@@ -16,6 +16,7 @@ mod hooks;
 mod live_setting;
 pub mod memory;
 mod plain_text;
+mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
 pub use plugin_wire::{SessionEndReason, SessionSource};
@@ -65,6 +66,7 @@ pub use memory::{
     TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS,
 };
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
+pub use plugin_mcp_servers::{PluginMcpServer, PluginMcpServers, PluginMcpTransport};
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{

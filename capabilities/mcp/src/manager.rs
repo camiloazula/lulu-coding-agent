@@ -11,6 +11,8 @@ use rmcp::model::{
 use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
 
+use capabilities_core::PluginMcpServers;
+
 use super::server_config::{file_uri, parse_server_configs};
 use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
 use super::{DiscoveredTool, McpCapability, ServerConfig, MCP_CAPABILITY};
@@ -114,6 +116,8 @@ pub(super) struct McpManager {
     runtime: OnceLock<Result<tokio::runtime::Runtime, String>>,
     clients: Mutex<BTreeMap<String, ClientEntry>>,
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
+    /// The servers plugins add, when the plugins capability is loaded.
+    plugin_servers: RwLock<Option<Arc<dyn PluginMcpServers>>>,
     refresh: Mutex<RefreshControl>,
 }
 
@@ -123,6 +127,7 @@ impl McpManager {
             runtime: OnceLock::new(),
             clients: Mutex::new(BTreeMap::new()),
             workspace_dirs: Arc::new(RwLock::new(Arc::from([]))),
+            plugin_servers: RwLock::new(None),
             refresh: Mutex::new(RefreshControl::default()),
         }
     }
@@ -132,6 +137,49 @@ impl McpManager {
             .workspace_dirs
             .write()
             .unwrap_or_else(PoisonError::into_inner) = workspace_dirs;
+    }
+
+    pub(super) fn set_plugin_servers(&self, servers: Option<Arc<dyn PluginMcpServers>>) {
+        *self
+            .plugin_servers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = servers;
+    }
+
+    /// Every server to run: the ones in `user`, the config the user wrote, and
+    /// the ones plugins add under `applied`, the config being applied (a
+    /// switch or a trust reaches the servers in the rebuild that carries it).
+    /// A plugin's server is named `<plugin>/<server>` and never replaces a
+    /// server the user configured under that name.
+    pub(super) fn server_configs(
+        &self,
+        user: &config::Config,
+        applied: &config::Config,
+    ) -> BTreeMap<String, ServerConfig> {
+        let mut servers = parse_server_configs(user);
+        if !user.capability_enabled(MCP_CAPABILITY) {
+            return servers;
+        }
+        let provider = self
+            .plugin_servers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for server in provider
+            .iter()
+            .flat_map(|plugins| plugins.mcp_servers(applied))
+        {
+            let id = server.id();
+            if servers.contains_key(&id) {
+                tracing::warn!(
+                    mcp.server = id.as_str(),
+                    "a plugin's MCP server has the name of one the user configured: the user's runs"
+                );
+                continue;
+            }
+            servers.insert(id, ServerConfig::from_plugin(server));
+        }
+        servers
     }
 
     pub(super) fn client_handler(&self) -> LuluClientHandler {
@@ -618,6 +666,8 @@ pub struct McpServerStatus {
     pub protocol_version: Option<String>,
     pub implementation: Option<String>,
     pub status: String,
+    /// The plugin that declared the server; `None` for one the user configured.
+    pub source: Option<String>,
 }
 
 /// What a test connection to one server found.
@@ -640,9 +690,13 @@ impl McpCapability {
         cfg: &config::Config,
         id: &str,
     ) -> Result<McpTestReport, String> {
-        let server = parse_server_configs(cfg).remove(id).ok_or_else(|| {
-            format!("MCP server `{id}` is not in the config, or MCP is turned off")
-        })?;
+        let server = self
+            .manager
+            .server_configs(cfg, cfg)
+            .remove(id)
+            .ok_or_else(|| {
+                format!("MCP server `{id}` is not in the config, or MCP is turned off")
+            })?;
         run_mcp_on_manager(
             self.manager.clone(),
             move |manager, _generation| async move {
@@ -676,6 +730,7 @@ impl McpCapability {
                 id: id.clone(),
                 transport: cfg.transport_name(),
                 trusted: cfg.trusted(),
+                source: cfg.plugin().map(str::to_owned),
                 connected: connected.contains_key(id),
                 protocol_version: connected
                     .get(id)
@@ -716,15 +771,21 @@ impl McpCapability {
         let Some(lifecycle_epoch) = self.manager.work_ticket() else {
             return Ok(self.server_statuses());
         };
-        let source = if cfg.capability_enabled(MCP_CAPABILITY) {
-            tokio::task::spawn_blocking(load_global)
-                .await
-                .map_err(|error| format!("MCP config reload worker failed: {error}"))??
+        // The global file holds the user's servers; `cfg`, the session's
+        // config, decides the plugins'. Reading the plugin folders is file
+        // work too, so it runs beside the file's read, off this task.
+        let servers = if cfg.capability_enabled(MCP_CAPABILITY) {
+            let manager = self.manager.clone();
+            tokio::task::spawn_blocking(move || {
+                load_global().map(|global| manager.server_configs(&global, &cfg))
+            })
+            .await
+            .map_err(|error| format!("MCP config reload worker failed: {error}"))??
         } else {
-            cfg
+            BTreeMap::new()
         };
         refresh_mcp_state(
-            &source,
+            servers,
             self.manager.clone(),
             self.state.clone(),
             lifecycle_epoch,
@@ -764,14 +825,28 @@ impl McpCapability {
     }
 }
 
+#[cfg(test)]
 pub(super) fn configure_mcp_state(
     cfg: &config::Config,
     manager: Arc<McpManager>,
     state_store: Arc<RwLock<McpState>>,
     force: bool,
 ) {
+    configure_mcp_state_applying(cfg, cfg, manager, state_store, force);
+}
+
+/// [`configure_mcp_state`] for servers written in `user` and plugins' servers
+/// decided by `applied`, the config the rebuild applies.
+pub(super) fn configure_mcp_state_applying(
+    applied: &config::Config,
+    cfg: &config::Config,
+    manager: Arc<McpManager>,
+    state_store: Arc<RwLock<McpState>>,
+    force: bool,
+) {
     if cfg.capability_enabled(MCP_CAPABILITY) {
-        schedule_refresh(manager, state_store, parse_server_configs(cfg), true, force);
+        let servers = manager.server_configs(cfg, applied);
+        schedule_refresh(manager, state_store, servers, true, force);
     } else {
         schedule_refresh(manager, state_store, BTreeMap::new(), false, force);
     }
@@ -856,13 +931,12 @@ fn spawn_refresh_job(
 }
 
 async fn refresh_mcp_state(
-    cfg: &config::Config,
+    servers: BTreeMap<String, ServerConfig>,
     manager: Arc<McpManager>,
     state_store: Arc<RwLock<McpState>>,
     lifecycle_epoch: u64,
 ) {
-    let Some(job) = manager.begin_reload(&state_store, parse_server_configs(cfg), lifecycle_epoch)
-    else {
+    let Some(job) = manager.begin_reload(&state_store, servers, lifecycle_epoch) else {
         tracing::debug!("ignoring MCP reload after capability shutdown");
         return;
     };
