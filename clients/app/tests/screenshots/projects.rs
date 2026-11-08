@@ -255,7 +255,6 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
     let fleet = lulu_app::fleet::Fleet::new(
         Arc::clone(&memory_capability),
         capability_mcp::register(),
-        capability_browser::register(),
         Arc::clone(&saver),
         storage,
         &lulu,

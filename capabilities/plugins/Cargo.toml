@@ -40,13 +40,8 @@ capability-io                 = { path = "../io" }
 capability-permission         = { path = "../permission" }
 capability-mcp                = { path = "../mcp" }
 capability-skills             = { path = "../skills" }
-capability-vision             = { path = "../vision" }
-# Only the parity run (`tests/parity_browser.rs`) reaches the in-tree browser;
-# it goes with the ticket that removes the crate.
-capability-browser            = { path = "../browser" }
 capability-workspace-context  = { path = "../workspace-context" }
 futures                       = { workspace = true }
-base64                        = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true }

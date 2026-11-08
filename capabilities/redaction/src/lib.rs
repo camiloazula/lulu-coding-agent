@@ -67,7 +67,7 @@ impl Capability for RedactionCapability {
 }
 
 /// Seed the engine's opt-in passes from config at boot (mirrors how
-/// `thinking` / `browser` seed their process-global state).
+/// `thinking` seeds their process-global state).
 pub fn configure_from(cfg: &config::Config) {
     redaction::set_options(redaction::Options {
         entropy: cfg.capability_config_str("redaction", "entropy", "false") == "true",

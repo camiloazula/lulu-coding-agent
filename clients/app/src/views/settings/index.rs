@@ -34,7 +34,7 @@ use agent::mcp_config::{
 };
 use agent::present::provider_summaries;
 use agent::provider_form::STRICT_DETAIL;
-use agent::settings_fields::{browser, logs};
+use agent::settings_fields::logs;
 use agent::{BackendProtocol, Config, ProviderName};
 use capability_permission::Mode;
 use gpui_kit::ElementId;
@@ -248,8 +248,8 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 #[must_use]
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
-        Appearance, Browser, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions,
-        Plugins, Profiles, Providers, Skills, WebSearch,
+        Appearance, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions, Plugins,
+        Profiles, Providers, Skills, WebSearch,
     };
     let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
@@ -370,24 +370,6 @@ pub fn statics(home: &str) -> Vec<Setting> {
         )
         .row(("web-search-provider", 0usize))
         .listed(nothing),
-        Setting::new(
-            Browser,
-            browser::TITLE,
-            "Headless, window size, Chrome path",
-        )
-        .listed(nothing),
-        Setting::new(
-            Browser,
-            browser::HEADLESS.label,
-            browser::HEADLESS_DESCRIPTION,
-        )
-        .row("browser-headless"),
-        Setting::new(Browser, browser::WINDOW.label, browser::WINDOW_DETAIL)
-            .row("browser-window")
-            .typed("i.browser.window"),
-        Setting::new(Browser, browser::CHROME.label, "")
-            .row("browser-chrome")
-            .typed("i.browser.chrome"),
         Setting::new(
             Editor,
             "Editor",

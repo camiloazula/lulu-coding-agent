@@ -10,7 +10,7 @@
 LULU (`lulu`) is a local, offline-first coding agent written in Rust. It is
 a terminal UI you run inside a workspace: one flat model loop drives a set
 of explicit capabilities for reading code, editing files, running commands,
-searching, fetching, browser control, MCP tools, skills, context management
+searching, fetching, MCP tools, skills, plugins, context management
 and safety checks. The model can be a cloud provider or a server on your
 own machine; everything else happens locally, under a permission gate you
 can see.
@@ -33,19 +33,19 @@ loop. So LULU does those things first:
   that speaks either protocol, cloud or local, is a provider you add in the
   settings, not a new integration.
 - **Offline is the default path.** The loop, the tools, the sessions and
-  the logs need no network. Search, fetch, browser and MCP are capabilities
+  the logs need no network. Search, fetch and MCP are capabilities
   that degrade to "not loaded" and never block the rest.
-- **A gate you can read.** File edits, shell commands, browser actions and
-  MCP calls pass an approval gate that fails closed. The mode (ask, auto,
-  bypass) is one command away, and an empty result is never taken as proof
-  that something is safe.
+- **A gate you can read.** File edits, shell commands and MCP calls (a
+  browser plugin's included) pass an approval gate that fails closed. The
+  mode (ask, auto, bypass) is one command away, and an empty result is
+  never taken as proof that something is safe.
 - **Nothing leaves quietly.** Telemetry is inert until an endpoint is
   configured, and payloads are exported only when you say so. A redaction
   pass scrubs credential patterns from every request before it is
   serialised, and every file the agent writes under your home directory
   or the workspace is owner-only.
 - **Features are capabilities.** Permission, compaction, redaction, search
-  backends, browser, MCP, skills: each is a crate under `capabilities/` that
+  backends, MCP, skills: each is a crate under `capabilities/` that
   plugs into the loop in `sdk/` and shows up in `/capabilities`, where it can
   be inspected or switched. The programs you run live in `clients/`; an
   agent of your own is built on `sdk/lulu-sdk` alone (see
@@ -93,7 +93,6 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `web-search-tavily` | Tavily search backend. | Requires a Tavily API key. |
 | `web-search-langsearch` | LangSearch search backend. | Requires a LangSearch API key. |
 | `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
-| `browser` | Drives a local Chrome instance: navigation, snapshots, clicks, typing, screenshots. | Deferred tools; configure with `/browser`. |
 | `skills` | Discovers Agent Skills in lulu's own folders (`~/.lulu/skills`, the workspace's `.lulu/skills`, under every profile) and the session profile's, turns each on or off, and enforces trust when they are used. | Manage with `/skills`: `new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`. |
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
 | `plugins` | Discovers plugin folders (`~/.lulu/plugins`, the workspace's `.lulu/plugins`): an Agent Plugins 1.0.0 `plugin.json` with skills, MCP servers and hooks. A project plugin asks before it loads. | Registered last; manage with `/plugins` and `lulu plugin`. An opt-in feature of `lulu-sdk`, on in `lulu` and the app. A hook is any program that reads one JSON-RPC line and writes one, and can change a turn but never allow a call: [writing a plugin](docs/plugins.md). |
@@ -180,7 +179,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/aside <question>`, `/expand` | Ask a side question on a card, answered once without touching the conversation (not saved); open the last step in full (output, diff, reasoning), as `ctrl+o` does. |
 | `/settings`, `/provider`, `/model`, `/mode`, `/effort`, `/thinking`, `/profile` | Add, edit and delete providers (`/provider`), and configure the model, approval mode, reasoning effort (`/effort`), thinking on or off (`/thinking`, where the engine has a switch) and agent conventions. The mode, the effort, thinking and the profile (`AGENTS.md` or `CLAUDE.md` conventions, or `off` for neither) apply to the session at once and are saved as the default, so a new session starts with them. |
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
-| `/capabilities`, `/browser`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
+| `/capabilities`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/plugins` | List plugins, turn one on or off, trust or untrust a project plugin, remove one or reload them all. |
 | `/websearch` | Choose the web search provider (DuckDuckGo, Exa, Tavily or LangSearch) and set its API key; `/capabilities` turns web search on or off. |
 | `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
@@ -551,16 +550,15 @@ names you give). `--service` is refused (exit 2) unless it starts with
   scrubs credential patterns from requests; it is pattern based and not a
   substitute for keeping secrets out of the files you ask it to read.
 - **A project's config is a cloned repository's file.** See the next section.
-- **Fetch and browser.** `web_fetch` allows `http` and `https` only, checks
+- **Fetch.** `web_fetch` allows `http` and `https` only, checks
   every address it resolves and every redirect hop, and blocks private,
-  loopback, link-local and cloud-metadata ranges. The browser may reach
-  local addresses, since developing against them is the point, but not
-  link-local or metadata ranges. The address it is asked to open is asked about
-  when it is local (in Bypass, which never asks, it just opens), and every page it then moves to by a redirect, a script or
-  a click is checked the same way and blocked on a finding (a local host you
-  allowed serves its own pages); the images and scripts a page loads are not.
-  An MCP tool's `url`, `uri` and `href` arguments and the address Exa's
-  `find_similar` sends are checked like a fetch's. An `http` provider `base_url` is accepted
+  loopback, link-local and cloud-metadata ranges. A browser plugin
+  (`lulu-chrome`, `lulu-playwright`) reaches the web through a proxy lulu
+  runs, which judges every connection its browser makes (a redirect, a click,
+  a frame) by the same rules, but lets loopback through, since developing
+  against a local server is the point. An MCP tool's `url`, `uri` and `href`
+  arguments and the address Exa's `find_similar` sends are checked like a
+  fetch's. An `http` provider `base_url` is accepted
   for loopback and private addresses; elsewhere it needs an explicit
   opt-in.
 - **Workspace content is untrusted.** Project instruction files, skills
@@ -583,7 +581,7 @@ set:
   profile and UI settings;
 - a provider's `protocol`, `base_url` and `allow_insecure_http`, and a model's
   sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties);
-- a short list of harmless capability settings (browser window, memory backend,
+- a short list of harmless capability settings (memory backend,
   extra redaction passes, search result counts, a provider's default thinking
   and effort), and it may switch a capability off, never on (the sanitizer,
   the search backends and the master switch are yours alone, below).

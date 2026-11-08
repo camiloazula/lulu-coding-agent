@@ -100,14 +100,14 @@ fn commands_come_first_then_skills_and_what_starts_with_the_query_leads() {
 }
 
 /// A command is matched by its name, not its slash: `e` starts `/effort`
-/// and is only inside `/browser` and `/clear`, so `/effort` leads though
+/// and is only inside `/profile` and `/clear`, so `/effort` leads though
 /// it is listed after them, the slash typed or not; a skill's name ranks
 /// the same way within its group, and an alias's start never beats a
 /// name's.
 #[test]
 fn a_name_that_starts_with_the_query_leads_its_group() {
     let listed = vec![
-        command("browser", &[]),
+        command("profile", &[]),
         command("clear", &["effortless"]),
         command("effort", &[]),
         command("setup", &[]),
@@ -117,7 +117,7 @@ fn a_name_that_starts_with_the_query_leads_its_group() {
     let rows = matching(&entries, "e");
     assert_eq!(
         labels(&rows),
-        ["/effort", "/browser", "/clear", "/ensure", "/setup"]
+        ["/effort", "/profile", "/clear", "/ensure", "/setup"]
     );
     assert_eq!(rows[3].group.as_deref(), Some("Skills"));
     assert_eq!(rows[0].hits, [1]);
@@ -448,7 +448,6 @@ fn the_palette_finds_each_web_search_providers_rows() {
         registry: Arc::new(crate::registration::capability_registry(
             capability_memory::register(),
             capability_mcp::register(),
-            capability_browser::register(),
         )),
         ..SettingsContext::for_test()
     };

@@ -377,8 +377,7 @@ impl CommandHelpSection {
                 | Builtin::Telemetry,
             ) => Self::Configure,
             Some(
-                Builtin::Browser
-                | Builtin::Capabilities
+                Builtin::Capabilities
                 | Builtin::Mcp
                 | Builtin::Plugins
                 | Builtin::Sandbox

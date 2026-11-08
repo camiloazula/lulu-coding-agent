@@ -455,7 +455,6 @@ async fn main() -> Result<std::process::ExitCode> {
         hard_exit(signal.exit_code());
     }
 
-    let browser_capability = capability_browser::register();
     let mcp_capability = capability_mcp::register();
 
     // Build lulu's capability registry before the agent: there is no
@@ -478,11 +477,8 @@ async fn main() -> Result<std::process::ExitCode> {
     let project_io = std::env::current_dir()
         .ok()
         .and_then(|cwd| project_io(&global_cfg, &cwd));
-    let held: [std::sync::Arc<dyn agent::Capability>; 3] = [
-        memory_capability.clone(),
-        mcp_capability.clone(),
-        browser_capability.clone(),
-    ];
+    let held: [std::sync::Arc<dyn agent::Capability>; 2] =
+        [memory_capability.clone(), mcp_capability.clone()];
     let shared = held.into_iter().chain(project_io);
     let registry = std::sync::Arc::new(lulu_sdk::capabilities::registry(shared));
     if let Some(signal) = poll_pending_termination(&mut termination).await {
@@ -605,14 +601,8 @@ async fn main() -> Result<std::process::ExitCode> {
             return Err(anyhow!("agent build task stopped unexpectedly: {error}"));
         }
         Err(signal) => {
-            await_startup_build_cleanup(
-                build_result,
-                &browser_capability,
-                &mcp_capability,
-                &mut termination,
-                signal,
-            )
-            .await;
+            await_startup_build_cleanup(build_result, &mcp_capability, &mut termination, signal)
+                .await;
             hard_exit(signal.exit_code());
         }
     };
@@ -780,7 +770,7 @@ async fn main() -> Result<std::process::ExitCode> {
         Err(signal) => {
             let (cleanup_outcome, _) = await_application_shutdown(
                 agent_task,
-                Some((&browser_capability, &mcp_capability)),
+                Some(&mcp_capability),
                 &mut termination,
                 Some(signal),
             )
@@ -803,7 +793,6 @@ async fn main() -> Result<std::process::ExitCode> {
             notices: key_notices.into_iter().chain(restored).collect(),
             workspace_dirs,
             capabilities: app::CapabilityHandles::new(
-                browser_capability.clone(),
                 mcp_capability.clone(),
                 session_memory.clone(),
                 registry,
@@ -821,7 +810,7 @@ async fn main() -> Result<std::process::ExitCode> {
     };
     let (cleanup_outcome, cleanup_signal) = await_application_shutdown(
         agent_task,
-        Some((&browser_capability, &mcp_capability)),
+        Some(&mcp_capability),
         &mut termination,
         initial_signal,
     )
@@ -888,10 +877,7 @@ const APPLICATION_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::f
 
 async fn await_application_shutdown(
     agent_task: AgentTask,
-    frontend_capabilities: Option<(
-        &std::sync::Arc<capability_browser::BrowserCapability>,
-        &std::sync::Arc<capability_mcp::McpCapability>,
-    )>,
+    frontend_capabilities: Option<&std::sync::Arc<capability_mcp::McpCapability>>,
     termination: &mut runtime::terminal::TerminationSignals,
     initial_signal: Option<runtime::terminal::TerminationSignal>,
 ) -> (Result<()>, Option<runtime::terminal::TerminationSignal>) {
@@ -906,8 +892,8 @@ async fn await_application_shutdown(
                 .map_err(|error| anyhow!("agent task failed during shutdown: {error}"))
         };
         let frontend_cleanup = async {
-            if let Some((browser, mcp)) = frontend_capabilities {
-                await_frontend_capability_shutdown(browser, mcp).await;
+            if let Some(mcp) = frontend_capabilities {
+                await_frontend_capability_shutdown(mcp).await;
             }
         };
         let (agent_result, ()) = tokio::join!(agent_cleanup, frontend_cleanup);
@@ -974,7 +960,6 @@ fn hard_exit(code: u8) -> ! {
 
 async fn await_startup_build_cleanup(
     build_result: tokio::sync::oneshot::Receiver<StartupBuildResult>,
-    browser: &std::sync::Arc<capability_browser::BrowserCapability>,
     mcp: &std::sync::Arc<capability_mcp::McpCapability>,
     termination: &mut runtime::terminal::TerminationSignals,
     initial_signal: runtime::terminal::TerminationSignal,
@@ -1002,10 +987,7 @@ async fn await_startup_build_cleanup(
                     .await;
             }
         };
-        tokio::join!(
-            candidate_cleanup,
-            await_frontend_capability_shutdown(browser, mcp),
-        );
+        tokio::join!(candidate_cleanup, await_frontend_capability_shutdown(mcp),);
     };
     tokio::pin!(cleanup);
     tokio::select! {
@@ -1048,16 +1030,13 @@ async fn run_headless_until_termination<T>(
     }
 }
 
-async fn await_frontend_capability_shutdown(
-    browser: &std::sync::Arc<capability_browser::BrowserCapability>,
-    mcp: &std::sync::Arc<capability_mcp::McpCapability>,
-) {
+async fn await_frontend_capability_shutdown(mcp: &std::sync::Arc<capability_mcp::McpCapability>) {
     // These stable handles also power local panels when their capabilities are
     // disabled and therefore absent from the agent bundle. Always tear them
-    // down so a panel-started browser/MCP operation cannot outlive the TUI.
+    // down so a panel-started MCP operation cannot outlive the TUI.
     // The agent's dispatcher owns the timeout and panic policy; hooks are
     // idempotent when the agent already shut the same Arc.
-    let handles: Vec<std::sync::Arc<dyn agent::Capability>> = vec![browser.clone(), mcp.clone()];
+    let handles: Vec<std::sync::Arc<dyn agent::Capability>> = vec![mcp.clone()];
     agent::CapabilitySet::from(handles)
         .shutdown(agent::ShutdownBoundary::FrontendCleanup)
         .await;

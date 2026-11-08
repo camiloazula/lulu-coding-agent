@@ -74,7 +74,6 @@ impl SettingsTab {
 pub(crate) struct SettingsContext {
     pub(crate) registry: Arc<Registry>,
     pub(crate) mcp: Arc<capability_mcp::McpCapability>,
-    pub(crate) browser: Arc<capability_browser::BrowserCapability>,
     pub(crate) mode: Mode,
     pub(crate) profile: Profile,
     /// The model in use's provider's effort levels (none without a model),
@@ -91,13 +90,12 @@ pub(crate) struct SettingsContext {
 
 #[cfg(test)]
 impl SettingsContext {
-    /// A context for tests: an empty registry, fresh MCP and browser
-    /// handles, the default mode and profile, and `OpenAI`'s effort levels.
+    /// A context for tests: an empty registry, a fresh MCP
+    /// handle, the default mode and profile, and `OpenAI`'s effort levels.
     pub(crate) fn for_test() -> Self {
         Self {
             registry: Arc::default(),
             mcp: capability_mcp::register(),
-            browser: capability_browser::register(),
             mode: Mode::Manual,
             profile: Profile::default(),
             effort_levels: agent::providers::effort_level_names(agent::BackendProtocol::OpenAi),
@@ -167,7 +165,6 @@ impl Page {
             }
             SettingsTab::Integrations => Page::Integrations(Box::new(IntegrationsSheet::new(
                 Arc::clone(&context.mcp),
-                Arc::clone(&context.browser),
                 Arc::clone(&context.registry),
                 cfg,
                 global_cfg,

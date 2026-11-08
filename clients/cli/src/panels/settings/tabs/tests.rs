@@ -80,8 +80,8 @@ fn the_arrows_switch_the_tab() {
     press(&mut settings, &mut cfg, key(KeyCode::Right));
     assert_eq!(settings.tab(), SettingsTab::Logs, "Logs is the last");
 
-    // From a sub-screen of Integrations: the browser's settings.
-    let mut settings = open(SettingsTab::Integrations, Some("browser"));
+    // From a sub-screen of Integrations: the MCP servers.
+    let mut settings = open(SettingsTab::Integrations, Some("mcp"));
     press(&mut settings, &mut cfg, key(KeyCode::Enter));
     assert!(settings.sheet().goes_back());
     press(&mut settings, &mut cfg, key(KeyCode::Right));

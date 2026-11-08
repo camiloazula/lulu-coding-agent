@@ -217,8 +217,8 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 
 /// Carry out a panel-driven op. `route_panel_key` already handled the panel
 /// state machine (`Close`) and the post-save baseline re-seed;
-/// the variants forwarded here all need run-loop work (an agent round-trip, a
-/// browser-control await, or a live config apply). Single source of truth for
+/// the variants forwarded here all need run-loop work (an agent round-trip, an
+/// MCP await, or a live config apply). Single source of truth for
 /// what each [`PanelAction`] *does*.
 ///
 /// Every outcome is a notice or an error (§9.9), as the typed command's: a
@@ -274,44 +274,6 @@ pub(super) async fn dispatch_panel_action(
             // Picking a profile in the panel IS `/profile <profile>`.
             app.panel = crate::panels::ActivePanel::None;
             crate::slash::profile::set_profile(app, op_tx, profile).await;
-        }
-        PanelAction::BrowserRestart => {
-            if app.turn.is_streaming {
-                sys_msg(
-                    app,
-                    agent::present::finish_turn_first("restarting the browser"),
-                );
-                return;
-            }
-            // Spawn browser control so a wedged Chrome launch does not freeze
-            // the TUI event loop.
-            let notice_tx = notice_tx.clone();
-            let browser = app.settings.capabilities.browser.clone();
-            tokio::spawn(async move {
-                let result = browser
-                    .restart()
-                    .await
-                    .map(|()| agent::settings_fields::browser::RESTARTED.to_string())
-                    .map_err(|error| agent::settings_fields::browser::restart_failed(&error));
-                let _ = notice_tx.send(result);
-            });
-            sys_msg(app, "Browser restart requested.");
-        }
-        PanelAction::BrowserStop => {
-            if app.turn.is_streaming {
-                sys_msg(
-                    app,
-                    agent::present::finish_turn_first("stopping the browser"),
-                );
-                return;
-            }
-            let notice_tx = notice_tx.clone();
-            let browser = app.settings.capabilities.browser.clone();
-            tokio::spawn(async move {
-                browser.stop().await;
-                let _ = notice_tx.send(Ok(agent::settings_fields::browser::STOPPED.to_string()));
-            });
-            sys_msg(app, "Browser stop requested.");
         }
         PanelAction::ReloadConfig => {
             // The panel just persisted a config change (api_key,
@@ -537,7 +499,7 @@ mod tests {
         let mut app = app();
         with_a_run_going(&mut app);
         settle_operation(&mut app, Ok(agent::mcp_config::DISCONNECTED.to_string()));
-        settle_operation(&mut app, Err("Browser restart failed: offline".to_string()));
+        settle_operation(&mut app, Err("MCP reload failed: offline".to_string()));
         assert!(matches!(
             app.conversation.transcript.pending_blocks.as_slice(),
             [TurnBlock::System { text }, TurnBlock::Error { text: error }]
@@ -546,18 +508,12 @@ mod tests {
         assert_only_rows(&app);
     }
 
-    /// The panel operations that settle in the background (a browser stop, an
-    /// MCP disconnect) send their notice over the operations' channel, which
+    /// The panel operations that settle in the background (an MCP
+    /// disconnect) send their notice over the operations' channel, which
     /// the run loop prints as a row.
     #[tokio::test]
     async fn a_panel_operation_settles_as_a_notice_row() {
-        for (action, notice) in [
-            (
-                PanelAction::BrowserStop,
-                agent::settings_fields::browser::STOPPED,
-            ),
-            (PanelAction::McpDisconnect, agent::mcp_config::DISCONNECTED),
-        ] {
+        for (action, notice) in [(PanelAction::McpDisconnect, agent::mcp_config::DISCONNECTED)] {
             let mut app = app();
             with_a_run_going(&mut app);
             let (op_tx, _op_rx) = mpsc::channel(4);

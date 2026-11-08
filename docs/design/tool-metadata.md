@@ -28,9 +28,9 @@ enforces it.
   line, text that leaves the machine. The run loop puts a tool's declaration on the call's context
   (`CapabilityContext::call_guarded`), and the permission gate judges the
   call by it, each argument with the matching guard, instead of by the
-  tool's name ([Approvals](approvals.md)). `web_fetch`, `browser_navigate`
-  and Exa's `find_similar` declare their `url`, `describe_image` its `path`,
-  `browser_type` its `text`; a capability's own tests pin its declaration.
+  tool's name ([Approvals](approvals.md)). `web_fetch`
+  and Exa's `find_similar` declare their `url`, `describe_image` its `path`;
+  a capability's own tests pin its declaration.
   An MCP server's tool declares nothing, so its arguments are read by key.
 - `#[tool]` takes `display_only(before, after)`: the keys of the result's
   `data` that a frontend shows and the model has no use for
@@ -150,7 +150,7 @@ Tools that can cap their payload, and what they return when they do:
 | `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
 | `history_lookup` | more journal matches than it lists | `truncated` |
-| `web_fetch`, `browser`, `vision` | content, page text or reply capped | `truncated` |
+| `web_fetch`, `vision` | content or reply capped | `truncated` |
 
 Checked and not capped: `web_search` (ddg, exa, tavily, langsearch: the result
 count is the caller's `max_results`, not a payload cap), `detect_languages`,

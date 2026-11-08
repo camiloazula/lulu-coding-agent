@@ -452,7 +452,6 @@ sentence case and the rule that takes its target from the call's arguments.
 | `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
 | `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |
 | `instant_answer`, `find_similar` | `Ask DuckDuckGo: <query>`; `Find pages like <url>` |
-| `browser_*` | `Browse <url>`, `View page`, `Click <selector>`, `Type into <selector>`, `Capture screenshot` |
 | `search_tools`, `use_skill` | `Load tools: <query>`; `Use <name> skill` |
 | `describe_image`, `history_lookup` | `Describe` + the path; `Recall` + the query |
 | `mcp_*` | `List MCP tools on <server>`, `Read <uri> on <server>`, `Get prompt <name> on <server>` |
@@ -559,8 +558,8 @@ without thinking`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice
 stands for it, and `/copy` and the saved reply end before it. Errors from a command take the problem shape without keys.
-A panel operation that settles in the background (the browser restarted or
-stopped, MCP disconnected) prints its notice as soon as it settles, as a
+A panel operation that settles in the background (MCP reloaded or
+disconnected) prints its notice as soon as it settles, as a
 system row and never a shell card, even if a turn has started since, like every
 other system notice.
 
@@ -583,9 +582,9 @@ A project file that sets `telemetry.*` (only the user's global config may) adds 
 notice in the same shape, naming the file and the keys: `→ /work/repo/.lulu/config.yaml
 sets telemetry.endpoint, telemetry.capture_payloads, which lulu ignores: …`.
 A project file that sets a capability setting a project may not set (one that names a
-program, an address, a credential or a permission: `browser.chrome`, `permission.mode`, …;
+program, an address, a credential or a permission: `mcp.servers`, `permission.mode`, …;
 `sanitizer.enabled` and `capabilities_active` too) adds one more,
-in the same shape and sanitised: `→ … sets capabilities.browser.chrome, which lulu
+in the same shape and sanitised: `→ … sets capabilities.mcp.servers, which lulu
 ignores: a project may set only harmless settings; one that names a program,
 an address, a credential or a permission, or that changes what a request says or costs,
 which backend a query goes to or what lulu logs, is read from your own config file only.` (Never a
@@ -662,8 +661,8 @@ where the finding has one; an edit or a new file as §9.7's diff, folded
 after 6 rows; else one summary line); then the choices, the focused one bold on `raised`, each
 with its letter on the right. Approval choices: `Allow once` (y), `Allow
 <rule> for this session` (a; only when the call has a session rule, which a
-risky command never has; a fetch of a local host and a file call beyond the
-workspace do, keyed by the host or the folder), `Deny,
+risky command never has; a file call beyond the workspace does, keyed by
+the folder), `Deny,
 and tell Lulu why` (n, and `esc`: denies and stops the turn, so you type
 the reason next). Keys under it: `↑↓ move · enter choose · esc deny`.
 Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
@@ -1342,7 +1341,7 @@ command naming one). An entry may name the key that does the same
 | `/settings` | Settings, on the tab last shown (Model at first) |
 | `/capabilities` | Settings › Capabilities (web search one toggle) |
 | `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Settings › Capabilities on io, `locked ▸`, whose settings are the OS sandbox's switches ([sandbox.md](sandbox.md)); a form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form says `The sandbox is unavailable on Windows: commands run without it.` A capability with settings is a link even when locked: its own switch is what is locked |
-| `/mcp`, `/browser` | Settings › Integrations, that row's sheet |
+| `/mcp` | Settings › Integrations, that row's sheet |
 | `/websearch` | Settings › Integrations, the Web search section on the provider in use: `enter` chooses one, `ctrl+e` opens its settings |
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. Until the load lands the status bar shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session shows no earlier turns (the agent has them as context; `↑` has your messages); its notice says what the TUI shows of it: `Session loaded: <id>. A saved session shows your messages and its answers, not the steps behind them.` ([sessions.md](sessions.md)); `lulu --session <id>` leaves the same notice at startup |

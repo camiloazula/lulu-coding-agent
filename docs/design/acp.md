@@ -195,7 +195,7 @@ or a `/clear` cancelled in the gap neither compacts nor clears; a cancel that
 comes after the op was sent reaches a running compaction through the agent's
 `Cancel`. A cancel does not stop, and does not prevent, the commands ACP
 answers itself and that finish in a moment: the ones that only read (`/keys`,
-`/settings`, `/browser`, `/capabilities`, `/copy`, `/exit`, `/logger`, `/mcp`,
+`/settings`, `/capabilities`, `/copy`, `/exit`, `/logger`, `/mcp`,
 `/provider`, `/telemetry`, `/websearch`) and the ones that set or change
 something (`/mode`, `/effort`, `/thinking`, `/title`, `/profile`, `/model`,
 and `/archive` and `/resume`, which archive, load or delete a saved session
@@ -328,8 +328,8 @@ this session` (`allow_session`, only when the call has a session rule) and
 its findings as the request's content, one text line for each,
 `<reason> · <target> · instead, <way out>` (`present::risk_row`; the target
 and the way out where the finding has them), and has no `allow_session`, bar
-a fetch of a local host and a file call whose only finding is that it reaches
-beyond the workspace (`Allow writes under /data/reports for this session`;
+a file call whose only finding is that it reaches beyond the workspace
+(`Allow writes under /data/reports for this session`;
 [approvals.md](approvals.md#beyond-the-workspace)).
 Anything but an allow, a cancelled
 request included, is a deny. A deny stops the turn, as the card's does:
@@ -386,12 +386,12 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/status`, `/context`, `/clear`, `/compact`, `/skills list`, `/skills reload` | Run by the session layer (`AgentOp::Slash`), their text as the reply (`/status`'s `Limits` and `/context`'s `Plan` table carry the plan rows: `Reply room`, `Thinking allowance`, `Tool result cap`); `/status` has a `changed files` row (`none`, or `2 (1 modified, 1 added)`: the files this session's tools wrote, [sessions.md](sessions.md)), a `keyring` row (`available`, or `unavailable (keys come from the environment)`), a `keyring service` row (the service the keys live in: `lulu-coding-agent:<path of the home>`, or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory`) and a `home` row (the Lulu home: `~/.lulu`, or the folder `--home` / `LULU_HOME` names; `~/…` under the real home) |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
-| `/browser`, `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
+| `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
 | `/sandbox`, `/sandbox on`, `off`, `network on\|off`, `secrets on\|off`, `processes on\|off` | Answered by ACP itself in `agent::commands::sandbox`'s words: the bare command says the sandbox's state (`Sandbox: on (Seatbelt) · network on · credentials hidden · signals any process.` and the usage), a form waits for a turn in flight, then saves the switch to the config as the default (global: each session's next turn; another lulu running takes it when it starts again) and the agent is rebuilt from it. No config option: the sandbox is not a session setting ([sandbox.md](sandbox.md)) |
 
 `/expand` is terminal-only and never advertised.
 
-ACP changes no capability setting but the sandbox's (`/sandbox`, above): `/browser`, `/capabilities` and
+ACP changes no capability setting but the sandbox's (`/sandbox`, above): `/capabilities` and
 `/websearch` only list them, and the editor has no sheet to type one into, so
 there is no input to refuse. A command that sets one would go through
 `agent::capability_rows::set_setting`, which keeps the stored value on input a

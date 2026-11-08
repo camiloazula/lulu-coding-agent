@@ -1,10 +1,9 @@
-//! The integrations page of the settings sheet (§10: `/mcp`, `/browser`
+//! The integrations page of the settings sheet (§10: `/mcp`
 //! and `/websearch` open it with their row focused): one link per
 //! integration, each opening its own sheet as a sub-screen, and one section
 //! for web search.
 //!
 //! - `MCP servers`: the MCP sheet, whose server forms are one level deeper.
-//! - `Browser`: the browser sheet.
 //! - `Web search`: one choose-one row per provider of `Slot("web-search")`
 //!   the registry holds, the value column saying whether it has its key.
 //!   `enter` chooses the provider the slot uses (saved to the config);
@@ -20,41 +19,37 @@ use agent::{Config, Registry};
 
 use super::capabilities::slot_settings_rows;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
-use super::{BrowserSheet, CapabilitiesSheet, McpSheet, PanelAction};
+use super::{CapabilitiesSheet, McpSheet, PanelAction};
 use agent::capability_rows::{
     choose_member, setting_of, slot_members, web_search_note, Member, WEB_SEARCH, WEB_SEARCH_GROUP,
 };
 use agent::config_writer::ConfigWriter;
 use agent::present::Frontend;
 
-/// The rows' ids: `/mcp` and `/browser` open on theirs. A provider's row is
+/// The rows' ids: `/mcp` opens on its. A provider's row is
 /// its capability's id.
 pub(crate) const MCP: &str = "mcp";
-pub(crate) const BROWSER: &str = "browser";
 
 /// The integration whose sheet is open over the page.
 #[derive(Debug)]
 enum Open {
     Mcp(Box<McpSheet>),
-    Browser(BrowserSheet),
     /// A web search provider's settings.
-    Provider(CapabilitiesSheet),
+    Provider(Box<CapabilitiesSheet>),
 }
 
 impl Open {
     fn owner(&self) -> &dyn SheetOwner {
         match self {
             Open::Mcp(sheet) => &**sheet,
-            Open::Browser(sheet) => sheet,
-            Open::Provider(sheet) => sheet,
+            Open::Provider(sheet) => &**sheet,
         }
     }
 
     fn owner_mut(&mut self) -> &mut dyn SheetOwner {
         match self {
             Open::Mcp(sheet) => &mut **sheet,
-            Open::Browser(sheet) => sheet,
-            Open::Provider(sheet) => sheet,
+            Open::Provider(sheet) => &mut **sheet,
         }
     }
 }
@@ -62,7 +57,6 @@ impl Open {
 #[derive(Debug)]
 pub(crate) struct IntegrationsSheet {
     mcp: Arc<capability_mcp::McpCapability>,
-    browser: Arc<capability_browser::BrowserCapability>,
     registry: Arc<Registry>,
     list: Sheet,
     open: Option<Open>,
@@ -71,7 +65,6 @@ pub(crate) struct IntegrationsSheet {
 impl IntegrationsSheet {
     pub(crate) fn new(
         mcp: Arc<capability_mcp::McpCapability>,
-        browser: Arc<capability_browser::BrowserCapability>,
         registry: Arc<Registry>,
         cfg: &Config,
         global_cfg: &Config,
@@ -79,14 +72,13 @@ impl IntegrationsSheet {
         let mut list = Sheet::new(
             "Integrations",
             Scope::Saved,
-            rows(&browser, &registry, cfg, global_cfg),
+            rows(&registry, cfg, global_cfg),
         )
         .with_note("Each opens its own settings; changes are saved at once.");
         // Open on the first integration, not on the provider chosen.
         list.set_focus(MCP);
         Self {
             mcp,
-            browser,
             registry,
             list,
             open: None,
@@ -126,10 +118,9 @@ impl IntegrationsSheet {
     }
 
     /// Open the integration of row `id`.
-    fn open(&mut self, id: &str, cfg: &Config, global_cfg: &Config) {
+    fn open(&mut self, id: &str, global_cfg: &Config) {
         let open = match id {
             MCP => Open::Mcp(Box::new(McpSheet::new(Arc::clone(&self.mcp), global_cfg))),
-            BROWSER => Open::Browser(BrowserSheet::new(Arc::clone(&self.browser), cfg)),
             _ => return,
         };
         self.show(open);
@@ -143,7 +134,7 @@ impl IntegrationsSheet {
             .any(|member| member.id == id && member.has_settings)
         {
             let sheet = CapabilitiesSheet::settings_of(cfg, Arc::clone(&self.registry), id);
-            self.show(Open::Provider(sheet));
+            self.show(Open::Provider(Box::new(sheet)));
         }
     }
 
@@ -188,27 +179,14 @@ impl IntegrationsSheet {
 
 /// One link per integration, then the web search providers the registry
 /// holds, one choose-one row each.
-fn rows(
-    browser: &capability_browser::BrowserCapability,
-    registry: &Registry,
-    cfg: &Config,
-    global_cfg: &Config,
-) -> Vec<Row> {
+fn rows(registry: &Registry, cfg: &Config, global_cfg: &Config) -> Vec<Row> {
     let servers = match super::mcp::server_count(global_cfg) {
         0 => "none".to_string(),
         1 => "1 server".to_string(),
         count => format!("{count} servers"),
     };
-    let running = if browser.is_running() {
-        "running"
-    } else {
-        "not running"
-    };
-    let mut rows = vec![
-        Row::link(MCP, "MCP servers", &servers)
-            .describe("Tools from Model Context Protocol servers"),
-        Row::link(BROWSER, "Browser", running).describe("Chrome, for the browser tools"),
-    ];
+    let mut rows = vec![Row::link(MCP, "MCP servers", &servers)
+        .describe("Tools from Model Context Protocol servers")];
     let (members, on) = slot_members(cfg, registry, WEB_SEARCH);
     rows.extend(members.iter().map(|member| provider_row(member, on)));
     rows
@@ -244,8 +222,7 @@ impl SheetOwner for IntegrationsSheet {
     }
 
     fn refresh(&mut self, cfg: &Config, global_cfg: &Config) {
-        self.list
-            .set_rows(rows(&self.browser, &self.registry, cfg, global_cfg));
+        self.list.set_rows(rows(&self.registry, cfg, global_cfg));
         if let Some(open) = &mut self.open {
             open.owner_mut().refresh(cfg, global_cfg);
         }
@@ -266,7 +243,7 @@ impl SheetOwner for IntegrationsSheet {
             }
             (Some(open), event) => open.owner_mut().answer(event, cfg, global_cfg, writer),
             (None, SheetEvent::Open(row)) => {
-                self.open(&row, cfg, global_cfg);
+                self.open(&row, global_cfg);
                 PanelAction::None
             }
             (None, SheetEvent::Choose(row)) => self.choose(&row, cfg, global_cfg, writer),

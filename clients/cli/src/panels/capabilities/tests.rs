@@ -89,7 +89,7 @@ fn registry() -> Arc<Registry> {
     registry.register(|_| Arc::new(Backend("web-search-ddg", KEYLESS_SETTINGS)));
     registry.register(|_| Arc::new(Backend("web-search-exa", KEYED_SETTINGS)));
     registry.register(|_| Arc::new(MandatoryCap("memory")));
-    registry.register(|_| Arc::new(OpenCap("browser")));
+    registry.register(|_| Arc::new(OpenCap("viewer")));
     Arc::new(registry)
 }
 
@@ -145,7 +145,7 @@ fn kind_of<'a>(sheet: &'a CapabilitiesSheet, id: &str) -> &'a RowKind {
 /// `locked`.
 #[test]
 fn toggles_say_on_off_or_locked() {
-    let cap = node("browser");
+    let cap = node("viewer");
     assert_eq!(toggle_row(&cap).kind, RowKind::Toggle { on: true });
     let off = CapabilityNode {
         enabled: false,
@@ -229,7 +229,7 @@ fn the_list_groups_capabilities_by_their_own_group() {
         rows,
         [
             ("memory", Some("Tools"), ""),
-            ("browser", Some("Tools"), ""),
+            ("viewer", Some("Tools"), ""),
             (
                 "web search",
                 Some("Search and web"),
@@ -250,10 +250,7 @@ fn the_list_shows_a_slot_as_one_toggle() {
         &RowKind::Toggle { on: true }
     );
     assert_eq!(kind_of(&sheet, "cap:memory"), &RowKind::Locked);
-    assert_eq!(
-        kind_of(&sheet, "cap:browser"),
-        &RowKind::Toggle { on: true }
-    );
+    assert_eq!(kind_of(&sheet, "cap:viewer"), &RowKind::Toggle { on: true });
     assert!(sheet
         .sheet()
         .rows()

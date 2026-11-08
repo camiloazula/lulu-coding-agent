@@ -224,9 +224,9 @@ by lulu first.
   which starts the proxy if need be, and adds the argument (or the variable)
   to that one spawn. `mcp.json` and the configs hold no port. If the proxy
   cannot start, the server is not started without it, and its row says why.
-- **The same rules as the in-tree browser.** Each host is judged with the
-  URL rules of `milo-guards`, through the one function the browser tool and
-  `web_fetch` use. The metadata services, link-local and private addresses,
+- **The same rules as `web_fetch`.** Each host is judged with the
+  URL rules of `milo-guards`, through the one function `web_fetch` and
+  this proxy use. The metadata services, link-local and private addresses,
   `0.0.0.0` and names under `.internal` are refused, however the address is
   spelled (`2852039166` and `0xa9fea9fe` are `169.254.169.254`). Loopback is
   allowed by rule when it is spelled as loopback: `localhost`, names under
@@ -268,10 +268,12 @@ by lulu first.
 What it does not do:
 
 - It does not read inside an HTTPS tunnel, so it sees hosts, not paths.
-- The `local_address` session rule, which lets a user allow one local host
-  for a session, is not recovered: loopback is allowed by rule instead, and
-  every other local address stays refused. A hook reply that carries findings
-  so that rule could serve plugin tools is a follow-up.
+- No session rule allows a local host. The proxy lets loopback through by
+  rule and refuses every other local address, but in Manual and Auto the
+  permission gate still asks about a navigation tool's `url` on `localhost`
+  each time, since no session rule covers an address
+  ([approvals.md](approvals.md#fetches)). A hook reply that carries findings,
+  so a rule could serve plugin tools, is a follow-up.
 - Other clients ignore `dev.lulu/`, so the same plugin runs without a proxy
   there.
 - It guards the servers that ask. A server that ignores the argument it is
@@ -924,36 +926,33 @@ the `Capability` trait does not have, hot reload beyond `/plugins reload`, and
 loading code into lulu's process in any form (a dynamic library, WASM). A
 plugin cannot replace the loop, the provider or a mandatory capability.
 
-## The browser parity run
+## The live browser checks
 
-`capabilities/plugins/tests/parity_browser.rs` plays one story twice through
-the real run loop with a scripted model: open a local page, read its text,
-take a screenshot, look at it with `describe_image`, open the cloud metadata
-address, and open a local page that redirects there. The first time the tools
-are the in-tree browser's. The second time they are `lulu-chrome`'s, installed
-by `lulu plugin add` from the registry rev pinned in
-`capabilities/plugins/tests/live/plugins.lock`, with the real
-`chrome-devtools-mcp` behind lulu's egress proxy. Both runs must end the same
-way: the page text is read, the screenshot is a PNG that the vision model
-gets, and both blocked navigations are refused with the reason in what the
-model reads.
+Two tests drive the real browser plugins with their real vendor servers.
+`capabilities/plugins/tests/live_chrome.rs` installs `lulu-chrome` by name from
+a checkout of the plugins repository used as the registry, and
+`capabilities/plugins/tests/live_browsers.rs` runs `lulu-chrome` and
+`lulu-playwright` side by side from their folders. Both check that the tools
+are told apart by the plugin's name, that the server was started with lulu's
+proxy address, and that a navigation to the cloud metadata address and one to
+a local page that redirects there are refused at the proxy, with the reason in
+what the model reads.
 
-It needs Node, Chrome and the network, so no gate runs it. It skips, and says
-why, when `LULU_LIVE_PLUGINS` is unset or Node or Chrome is missing. Run it
-by hand:
+They need Node, Chrome and the network, so no gate runs them. They skip, and
+say why, when `LULU_LIVE_PLUGINS` is unset or Node or Chrome is missing. Run
+them by hand:
 
 ```text
 LULU_LIVE_PLUGINS=/path/to/lulu-coding-agents-plugins \
-  cargo test -p capability-plugins --test parity_browser -- --nocapture
+  cargo test -p capability-plugins --test live_chrome --test live_browsers -- --nocapture
 ```
 
-`LULU_LIVE_PLUGINS=clone` clones the pinned repository with your git
-credentials instead. The registry is always read at the pinned rev, never from
-the working tree. A green hand run is the gate for removing the in-tree
-browser (`capability-browser`), which this test is the last user of.
-
-One quirk is recorded, not fixed: on the machine of the first live runs the
-in-tree browser's `browser_navigate` timed out waiting for the page while the
-page loaded (the next snapshot showed it). The run prints whether the first
-call timed out or answered, and judges "the page opened" by the page text read
-after it.
+The parity run that retired the in-tree browser played one scripted story
+through the real run loop twice, once with that browser's tools and once
+with `lulu-chrome`, and both ended the same way. It was green by hand on
+2026-11-08 and needed the in-tree browser, so it left with it. It lives in
+the git history: the commit "Browser parity run: the in-tree browser and
+lulu-chrome give the same outcomes" added
+`capabilities/plugins/tests/parity_browser.rs` and the registry rev it
+pinned, `capabilities/plugins/tests/live/plugins.lock`.
+`live_chrome` and `live_browsers` are the live checks that remain.

@@ -58,16 +58,15 @@ base64 = { workspace = true }
 lulu-sdk = { path = "../../sdk/lulu-sdk", features = [
     "io", "code", "permission", "compaction", "sanitizer", "redaction",
     "workspace-context", "memory", "grounding", "tool-search", "skills",
-    "browser", "mcp", "vision", "web-fetch",
+    "mcp", "vision", "web-fetch",
     "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
     "plugins",
 ] }
 # The instances the app holds itself (the registry hands out these very ones):
-# memory owns the sessions the sidebar lists; mcp and browser are torn down
+# memory owns the sessions the sidebar lists; mcp is torn down
 # with the agent. And the permission mode the tray shows.
 capability-memory     = { path = "../../capabilities/memory" }
 capability-mcp        = { path = "../../capabilities/mcp" }
-capability-browser    = { path = "../../capabilities/browser" }
 capability-permission = { path = "../../capabilities/permission" }
 # The Skills sheet's rows and trust change, the ones the terminal UI reads.
 capability-skills     = { path = "../../capabilities/skills" }

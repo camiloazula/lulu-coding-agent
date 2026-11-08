@@ -12,7 +12,7 @@ A picture a tool returns is a file in `SessionLayout::images`: an MCP server's
 `image` block is written there as `<tool>-<n>.<ext>` and the tool's result
 names the path, which the model gives to `describe_image`
 (`capability-mcp`, `max_image_bytes`). The block in the result carries the
-same `path` and `bytes` that `browser_screenshot` returns, and no more: the
+same `path` and `bytes` a screenshot tool returns, and no more: the
 screenshot has no display-only fields, and no frontend draws a picture from a
 tool result yet, so both show as an ordinary tool row. A picture card for a
 tool's image is not built (decided on #727).

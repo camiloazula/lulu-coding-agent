@@ -131,7 +131,6 @@ program, or a model with vision.
 
 | Flag | Capability | What it adds |
 | --- | --- | --- |
-| `browser` | `browser` | Drives the installed Chrome. |
 | `mcp` | `mcp` | Tools from MCP servers (its server list still comes from the Lulu home's `config.yaml`, `~/.lulu` by default). |
 | `vision` | `vision` | Image analysis through a vision-capable model. |
 | `web-fetch` | `web-fetch-direct` | Fetches a URL, behind an SSRF gate. |

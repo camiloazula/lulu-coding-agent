@@ -108,14 +108,12 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
     let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
-    let shared: [Arc<dyn Capability>; 3] =
-        [memory_capability.clone(), mcp.clone(), browser.clone()];
+    let mcp = capability_mcp::register();
+    let shared: [Arc<dyn Capability>; 2] = [memory_capability.clone(), mcp.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let integrations = Integrations {
         registry,
         mcp: mcp.clone(),
-        browser: browser.clone(),
     };
 
     let logs = storage.logs();
@@ -156,7 +154,6 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
     let fleet = Fleet::new(
         memory_capability.clone(),
         mcp,
-        browser,
         saver.clone(),
         storage,
         &workspace,

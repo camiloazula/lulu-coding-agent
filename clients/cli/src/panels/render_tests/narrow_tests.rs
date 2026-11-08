@@ -261,7 +261,6 @@ fn capabilities_app() -> crate::app::App {
     let registry = Arc::new(crate::registration::capability_registry(
         capability_memory::register(),
         capability_mcp::register(),
-        capability_browser::register(),
     ));
     app.panel = ActivePanel::settings(CapabilitiesSheet::new(&Config::default(), registry));
     app

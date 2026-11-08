@@ -235,7 +235,6 @@ fn fixture(name: &str) -> Fixture {
     let fleet = lulu_app::fleet::Fleet::new(
         capability,
         capability_mcp::register(),
-        capability_browser::register(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &repo,

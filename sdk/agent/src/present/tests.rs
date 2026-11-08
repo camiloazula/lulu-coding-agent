@@ -837,8 +837,8 @@ fn a_title_row_says_where_a_setting_is_kept() {
 #[test]
 fn something_that_waits_for_the_turn_says_so() {
     assert_eq!(
-        super::finish_turn_first("restarting the browser"),
-        "Finish or cancel the current turn before restarting the browser."
+        super::finish_turn_first("reloading MCP servers"),
+        "Finish or cancel the current turn before reloading MCP servers."
     );
 }
 

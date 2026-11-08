@@ -18,7 +18,6 @@ fn each_tool_has_its_verb() {
         // Every other tool is its label and nothing more.
         ("web_fetch", None),
         ("use_skill", None),
-        ("browser_navigate", None),
         ("repo_map", None),
         ("mcp_list_tools", None),
     ] {

@@ -5,7 +5,7 @@
 //! A session closes from `⌘W` (once the palette, the inspector, a popover and
 //! the pane have nothing open), the `×` on its row, or the menu; a workspace
 //! from `⇧⌘W`, the `×` on its header, or the menu. Closing stops the session's
-//! agent (`Fleet::close`: the shared MCP and browser capabilities run on for
+//! agent (`Fleet::close`: the shared MCP capability runs on for
 //! the others) and takes the session out of the window. The session itself is
 //! the memory capability's and stays in its history.
 //!

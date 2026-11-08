@@ -78,10 +78,7 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
-pub use session_rule::{
-    pinned_local_host, SessionRule, LOCAL_ADDRESS_RULE, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE,
-    WRITE_OUTSIDE_RULE,
-};
+pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
@@ -89,9 +86,9 @@ pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
     fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-    mcp_paths, mcp_texts, tool_label, ToolIdentity, BROWSER_NAVIGATE, CONTENT_ARG,
-    MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT,
-    MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    mcp_paths, mcp_texts, tool_label, ToolIdentity, CONTENT_ARG, MCP_ADDRESS_KEYS,
+    MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS,
+    MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

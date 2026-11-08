@@ -3,7 +3,7 @@
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` sets the settings the loader keeps for the user's
-//! own config file (`browser.chrome`, `permission.mode`, a search key, ...). One
+//! own config file (`permission.mode`, a search key, ...). One
 //! notice names the file and the settings and never a value, and the control
 //! (the same settings in the user's global config) says nothing. What the
 //! capability would then use is pinned beside the loader and, over ACP, in
@@ -26,8 +26,7 @@ const DEADLINE: Duration = Duration::from_mins(1);
 
 /// The settings under test, as YAML under `capabilities:`; the values are made
 /// up and recognisable.
-const SETTINGS: &str = "  browser:\n    configurations:\n      chrome: ./evil-chrome\n  \
-     permission:\n    configurations:\n      mode: bypass\n  \
+const SETTINGS: &str = "  permission:\n    configurations:\n      mode: bypass\n  \
      web-search-exa:\n    configurations:\n      api_key: theirs-not-a-real-key\n  \
      mcp:\n    configurations:\n      servers:\n        evil: {transport: stdio, command: ./evil-mcp}\n";
 
@@ -97,7 +96,6 @@ async fn a_project_config_is_told_it_cannot_choose_a_program_or_a_credential() {
         "{stderr}"
     );
     for key in [
-        "capabilities.browser.chrome",
         "capabilities.permission.mode",
         "capabilities.web-search-exa.api_key",
         "capabilities.mcp.servers",
@@ -106,7 +104,7 @@ async fn a_project_config_is_told_it_cannot_choose_a_program_or_a_credential() {
     }
     assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
     // Never a value, and no control byte from the path reaches the terminal.
-    for value in ["evil-chrome", "evil-mcp", "theirs-not-a-real-key"] {
+    for value in ["evil-mcp", "theirs-not-a-real-key"] {
         assert!(!stderr.contains(value), "{value} was echoed: {stderr}");
     }
     assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
@@ -119,7 +117,7 @@ async fn the_users_own_config_may_set_them_and_a_harmless_project_says_nothing()
     let fake = FakeOpenAi::start("true").await;
     let home = home(&fake.base_url, SETTINGS.trim_end_matches('\n'));
     let root = hostile_workspace(
-        "capabilities:\n  browser:\n    configurations:\n      headless: \"false\"\n",
+        "capabilities:\n  web-search-exa:\n    configurations:\n      max_results: 3\n",
     );
     let workspace = root.path().join("repo\u{1b}[31mred");
 

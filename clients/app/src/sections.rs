@@ -48,14 +48,13 @@ pub enum Section {
     Plugins,
     Mcp,
     WebSearch,
-    Browser,
     Editor,
     Appearance,
     Logs,
 }
 
 impl Section {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 13] = [
         Self::Providers,
         Self::Defaults,
         Self::Effort,
@@ -66,7 +65,6 @@ impl Section {
         Self::Plugins,
         Self::Mcp,
         Self::WebSearch,
-        Self::Browser,
         Self::Editor,
         Self::Appearance,
         Self::Logs,
@@ -86,7 +84,6 @@ impl Section {
             Self::Plugins => "Plugins",
             Self::Mcp => "MCP servers",
             Self::WebSearch => "Web search",
-            Self::Browser => "Browser",
             Self::Editor => "Editor and notifications",
             Self::Appearance => "Appearance",
             Self::Logs => "Logs and telemetry",
@@ -102,7 +99,7 @@ impl Section {
             | Self::Capabilities
             | Self::Skills
             | Self::Plugins => Group::Agent,
-            Self::Mcp | Self::WebSearch | Self::Browser => Group::Integrations,
+            Self::Mcp | Self::WebSearch => Group::Integrations,
             Self::Editor | Self::Appearance | Self::Logs => Group::App,
         }
     }
@@ -124,7 +121,6 @@ impl Section {
             Builtin::Skills => Some(Self::Skills),
             Builtin::Plugins => Some(Self::Plugins),
             Builtin::Mcp => Some(Self::Mcp),
-            Builtin::Browser => Some(Self::Browser),
             Builtin::Websearch => Some(Self::WebSearch),
             Builtin::Logger | Builtin::Telemetry => Some(Self::Logs),
             _ => None,
@@ -143,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_groups_hold_fourteen_sections_in_the_designs_order() {
+    fn four_groups_hold_thirteen_sections_in_the_designs_order() {
         let names: Vec<(&str, Vec<&str>)> = Group::ALL
             .into_iter()
             .map(|group| (group.name(), group.sections().map(Section::name).collect()))
@@ -165,7 +161,7 @@ mod tests {
                         "Plugins"
                     ]
                 ),
-                ("Integrations", vec!["MCP servers", "Web search", "Browser"]),
+                ("Integrations", vec!["MCP servers", "Web search"]),
                 (
                     "App",
                     vec![
@@ -187,7 +183,6 @@ mod tests {
         assert_eq!(opened(Builtin::Skills), Some(Section::Skills));
         assert_eq!(opened(Builtin::Plugins), Some(Section::Plugins));
         assert_eq!(opened(Builtin::Mcp), Some(Section::Mcp));
-        assert_eq!(opened(Builtin::Browser), Some(Section::Browser));
         assert_eq!(opened(Builtin::Websearch), Some(Section::WebSearch));
         assert_eq!(opened(Builtin::Logger), Some(Section::Logs));
         assert_eq!(opened(Builtin::Telemetry), Some(Section::Logs));

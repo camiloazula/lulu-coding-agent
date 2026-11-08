@@ -10,7 +10,6 @@
 //! persisting project overlays.
 
 mod action;
-pub(crate) mod browser;
 pub(crate) mod capabilities;
 pub(crate) mod context;
 mod edit;
@@ -31,7 +30,6 @@ pub(crate) mod skills;
 pub(crate) mod status;
 pub(crate) mod telemetry;
 
-pub(crate) use browser::BrowserSheet;
 pub(crate) use capabilities::CapabilitiesSheet;
 pub(crate) use context::ContextSheet;
 pub(crate) use keys::KeysSheet;

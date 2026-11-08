@@ -51,7 +51,6 @@ use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 pub struct Integrations {
     pub registry: Arc<Registry>,
     pub mcp: Arc<capability_mcp::McpCapability>,
-    pub browser: Arc<capability_browser::BrowserCapability>,
 }
 
 impl Global for Integrations {}
@@ -856,7 +855,6 @@ impl Render for SettingsSheet {
             Section::Plugins => self.plugins_page(&t, cx),
             Section::Mcp => self.mcp_page(&t, window, cx),
             Section::WebSearch => self.web_search_page(&t, window, cx),
-            Section::Browser => self.browser_page(&t, window, cx),
             Section::Editor => self.editor_page(&t, window, cx),
             Section::Appearance => self.appearance_page(&t, cx),
             Section::Logs => self.logs_page(&t, window, cx),
@@ -897,7 +895,7 @@ impl EventEmitter<Close> for SettingsSheet {}
 
 impl SettingsSheet {
     /// A config change was handed to the writer and needs no rebuild of the
-    /// agent (the app's own preferences, the logs, the browser): tell the tray
+    /// agent (the app's own preferences, the logs): tell the tray
     /// and write the file off this thread, saying `message` when it is there.
     fn written(&mut self, message: Option<String>, cx: &mut Context<Self>) {
         let config = self.backend.saver.config();

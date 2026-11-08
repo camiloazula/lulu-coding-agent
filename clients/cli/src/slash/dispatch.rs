@@ -114,7 +114,6 @@ async fn dispatch_builtin(
             }
         }
         BuiltinHandler::Aside => aside::aside(app, pending_tx, typed_arg),
-        BuiltinHandler::Browser => info::browser(app),
         BuiltinHandler::Capabilities => info::capabilities(app),
         BuiltinHandler::Clear => {
             session::clear(app, op_tx).await;

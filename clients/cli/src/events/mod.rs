@@ -97,7 +97,7 @@ pub(crate) async fn run_loop(
     // Output from spawned `!cmd` shell escapes flows back here so the loop
     // can push it into scrollback without the command blocking the loop.
     let (local_tx, mut local_rx) = mpsc::unbounded_channel::<agent::shell::Ended>();
-    // How a panel-started background operation (a browser restart, an MCP
+    // How a panel-started background operation (an MCP reload or
     // disconnect) settled: a notice row, none of the `!cmd` runs'.
     let (notice_tx, mut notice_rx) = mpsc::unbounded_channel::<OperationResult>();
     let (pending_tx, mut pending_rx) =

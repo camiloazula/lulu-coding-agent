@@ -32,7 +32,6 @@ impl App {
         SettingsContext {
             registry: Arc::clone(&handles.registry),
             mcp: Arc::clone(&handles.mcp),
-            browser: Arc::clone(&handles.browser),
             mode: self.permission_mode(),
             profile: self.profile(),
             effort_levels: self

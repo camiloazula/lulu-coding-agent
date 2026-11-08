@@ -452,7 +452,6 @@ pub(crate) fn every_section_has_its_page(mut cx: HeadlessAppContext) {
         (Section::Capabilities, "capabilities"),
         (Section::Mcp, "mcp"),
         (Section::WebSearch, "web-search"),
-        (Section::Browser, "browser"),
         (Section::Editor, "editor"),
         (Section::Appearance, "appearance"),
         (Section::Logs, "logs"),
@@ -1077,20 +1076,14 @@ pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppCon
 }
 
 /// [`backend`] with the agent's registry behind it, the way the app starts it,
-/// so the capabilities, Web search and Browser pages have what they list.
+/// so the capabilities, MCP and Web search pages have what they list.
 fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
-    let shared: [Arc<dyn Capability>; 3] = [memory, mcp.clone(), browser.clone()];
-    registry_backend(
-        cfg,
-        dir,
-        lulu_sdk::capabilities::registry(shared),
-        mcp,
-        browser,
-    )
+    let mcp = capability_mcp::register();
+    let shared: [Arc<dyn Capability>; 2] = [memory, mcp.clone()];
+    registry_backend(cfg, dir, lulu_sdk::capabilities::registry(shared), mcp)
 }
 
 /// A capability that has settings and is not a slot's, which none of the real
@@ -1119,11 +1112,11 @@ fn with_sample_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
-    let shared: [Arc<dyn Capability>; 3] = [memory, mcp.clone(), browser.clone()];
+    let mcp = capability_mcp::register();
+    let shared: [Arc<dyn Capability>; 2] = [memory, mcp.clone()];
     let registry = lulu_sdk::capabilities::registry(shared);
     registry.register(|_| Arc::new(Sample));
-    registry_backend(cfg, dir, registry, mcp, browser)
+    registry_backend(cfg, dir, registry, mcp)
 }
 
 fn registry_backend(
@@ -1131,15 +1124,10 @@ fn registry_backend(
     dir: &Path,
     registry: agent::capabilities_core::Registry,
     mcp: Arc<capability_mcp::McpCapability>,
-    browser: Arc<capability_browser::BrowserCapability>,
 ) -> (Backend, Arc<Saver>) {
     let registry = Arc::new(registry);
     let (mut backend, saver) = backend(cfg, dir);
-    backend.integrations = Some(settings::Integrations {
-        registry,
-        mcp,
-        browser,
-    });
+    backend.integrations = Some(settings::Integrations { registry, mcp });
     (backend, saver)
 }
 
@@ -1242,7 +1230,6 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
         ("/provider", Section::Providers),
         ("/capabilities", Section::Capabilities),
         ("/mcp", Section::Mcp),
-        ("/browser", Section::Browser),
         ("/websearch", Section::WebSearch),
         ("/logger", Section::Logs),
         ("/telemetry", Section::Logs),
@@ -1762,15 +1749,13 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
     let dir = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(dir.path());
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let (mcp, browser) = (capability_mcp::register(), capability_browser::register());
-    let shared: [Arc<dyn agent::capabilities_core::Capability>; 3] =
-        [memory, mcp.clone(), browser.clone()];
+    let mcp = capability_mcp::register();
+    let shared: [Arc<dyn agent::capabilities_core::Capability>; 2] = [memory, mcp.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let (mut backend, saver) = backend(&board_config(), dir.path());
     backend.integrations = Some(settings::Integrations {
         registry,
         mcp: mcp.clone(),
-        browser,
     });
     saver.with_docs(|cfg, global, writer| {
         let id = mcp_config::add_server(cfg, global, writer, mcp_config::HTTP);

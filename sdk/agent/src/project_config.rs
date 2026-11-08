@@ -142,7 +142,7 @@ mod tests {
     fn what_a_project_may_not_set_is_ignored_and_said_in_the_tuis_words() {
         let dir = folder_with(
             "telemetry: {endpoint: 'http://example.test'}\n\
-             capabilities: {browser: {configurations: {chrome: /bin/sh}}}\n",
+             capabilities: {web-search-exa: {configurations: {api_key: theirs}}}\n",
         );
         let read = read_folder(dir.path(), &global());
         let path = path_text(&dir.path().join(".lulu/config.yaml"));
@@ -156,10 +156,9 @@ mod tests {
             read.notices
         );
         assert!(
-            read.notices
-                .iter()
-                .any(|notice| notice.contains("sets capabilities.browser.chrome")
-                    && notice.contains("a project may set only harmless settings")),
+            read.notices.iter().any(|notice| notice
+                .contains("sets capabilities.web-search-exa.api_key")
+                && notice.contains("a project may set only harmless settings")),
             "{:?}",
             read.notices
         );

@@ -1,8 +1,8 @@
-//! Settings › Capabilities, MCP servers, Web search and Browser (`app.md`
+//! Settings › Capabilities, MCP servers and Web search (`app.md`
 //! §10, `tui.md` §9.12, §10): what the agent can do and the servers and
 //! programs behind it. Every name, description and group is the capability's
 //! own (`agent::capability_rows`); the MCP form's fields and words are
-//! `agent::mcp_config`'s, the browser's `agent::settings_fields::browser`'s.
+//! `agent::mcp_config`'s.
 
 use agent::capabilities_core::CapabilityGroup;
 use agent::capability_rows::{
@@ -12,7 +12,6 @@ use agent::capability_rows::{
 };
 use agent::mcp_config::{self, Field, ServerFormKind, ServerState, ServerStatus, TestStanding};
 use agent::present::Frontend;
-use agent::settings_fields::browser;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
@@ -120,20 +119,6 @@ impl SettingsSheet {
                 capability_rows::set_setting(&nodes, field, Some(text), cfg, global, writer)
             });
             self.setting_changed(change, cx);
-        } else if field == "browser.window" || field == "browser.chrome" {
-            let Some(integ) = integ else {
-                return;
-            };
-            let browser_cap = integ.browser;
-            saver.with_docs(|cfg, global, writer| {
-                let after = move |c: &agent::Config| browser_cap.configure_from(c);
-                if field == "browser.window" {
-                    browser::set_window(text, cfg, global, writer, after);
-                } else {
-                    browser::set_chrome(text, cfg, global, writer, after);
-                }
-            });
-            self.written(None, cx);
         } else if let (Some(mcp_field), Some(id)) =
             (mcp_field(field), self.integrations.server.clone())
         {
@@ -539,162 +524,6 @@ impl SettingsSheet {
             }
         }
         kit::page(&self.scroll, "web-search", "Web search", body)
-    }
-
-    // -- Browser --------------------------------------------------------
-
-    pub(super) fn browser_page(
-        &mut self,
-        t: &Tokens,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(integ) = self.backend.integrations.clone() else {
-            return kit::page(
-                &self.scroll,
-                "browser",
-                browser::TITLE,
-                vec![kit::note(
-                    "browser-none",
-                    "No agent is running.",
-                    Tone::Hint,
-                    t,
-                )],
-            );
-        };
-        let config = self.backend.saver.config();
-        let running = integ.browser.is_running();
-        let window_value = browser::stored(&config, browser::WINDOW.id).unwrap_or_default();
-        let chrome_value = browser::stored(&config, browser::CHROME.id).unwrap_or_default();
-        let window_input = self.field(
-            "i.browser.window",
-            &window_value,
-            &agent::present::Unset::Default(None).render(),
-            false,
-            window,
-            cx,
-        );
-        let chrome_input = self.field(
-            "i.browser.chrome",
-            &chrome_value,
-            &agent::present::Unset::Default(Some(browser::CHROME_DEFAULT)).render(),
-            false,
-            window,
-            cx,
-        );
-        let browser_cap = integ.browser;
-        let body = vec![
-            kit::note("browser-note", browser::note(running), Tone::Muted, t),
-            v_flex()
-                .gap(px(12.))
-                .child(kit::rows(
-                    vec![kit::row(
-                        "browser-headless",
-                        browser::HEADLESS.label,
-                        kit::switch(
-                            "browser-headless-switch",
-                            browser::headless(&config),
-                            browser::HEADLESS.label,
-                            t,
-                            SettingsSheet::on_switch(cx, move |settings, _, cx| {
-                                if settings.refuse_while_busy(cx) {
-                                    return;
-                                }
-                                let browser_cap = browser_cap.clone();
-                                settings.backend.saver.with_docs(|cfg, global, writer| {
-                                    browser::toggle_headless(cfg, global, writer, move |c| {
-                                        browser_cap.configure_from(c);
-                                    });
-                                });
-                                settings.written(None, cx);
-                            }),
-                        ),
-                        Some(browser::HEADLESS_DESCRIPTION),
-                        t,
-                    )],
-                    t,
-                ))
-                .child(kit::field(
-                    "browser-window",
-                    browser::WINDOW.label,
-                    kit::input_box(&window_input, "Window size"),
-                    Some((browser::WINDOW_DETAIL.to_string(), Tone::Hint)),
-                    t,
-                ))
-                .child(kit::field(
-                    "browser-chrome",
-                    browser::CHROME.label,
-                    kit::input_box(&chrome_input, "Chrome path"),
-                    None,
-                    t,
-                ))
-                .into_any_element(),
-            h_flex()
-                .gap(px(8.))
-                .child(kit::button(
-                    "browser-restart",
-                    browser::restart_label(running),
-                    Kind::Plain,
-                    t,
-                    cx.listener(|settings, _, _, cx| settings.browser_restart(cx)),
-                ))
-                .child(kit::button(
-                    "browser-stop",
-                    browser::STOP_LABEL,
-                    Kind::Plain,
-                    t,
-                    cx.listener(|settings, _, _, cx| settings.browser_stop(cx)),
-                ))
-                .into_any_element(),
-        ];
-        kit::page(&self.scroll, "browser", browser::TITLE, body)
-    }
-
-    fn browser_restart(&mut self, cx: &mut Context<Self>) {
-        if self.turn_running(cx) {
-            let words = agent::present::finish_turn_first("restarting the browser");
-            self.say(Tone::Err, words, cx);
-            return;
-        }
-        let Some(integ) = self.backend.integrations.clone() else {
-            return;
-        };
-        let work = self
-            .backend
-            .bridge
-            .run(async move { integ.browser.restart().await });
-        cx.spawn(async move |this, cx| {
-            let outcome = work.await;
-            let _ = this.update(cx, |settings, cx| match outcome {
-                Ok(Ok(())) => settings.say(Tone::Muted, browser::RESTARTED, cx),
-                Ok(Err(why)) => settings.say(Tone::Err, browser::restart_failed(&why), cx),
-                Err(failed) => settings.say(Tone::Err, failed.to_string(), cx),
-            });
-        })
-        .detach();
-        self.say(Tone::Muted, "Browser restart requested.", cx);
-    }
-
-    fn browser_stop(&mut self, cx: &mut Context<Self>) {
-        if self.turn_running(cx) {
-            let words = agent::present::finish_turn_first("stopping the browser");
-            self.say(Tone::Err, words, cx);
-            return;
-        }
-        let Some(integ) = self.backend.integrations.clone() else {
-            return;
-        };
-        let work = self
-            .backend
-            .bridge
-            .run(async move { integ.browser.stop().await });
-        cx.spawn(async move |this, cx| {
-            let _ = work.await;
-            let _ = this.update(cx, |settings, cx| {
-                settings.say(Tone::Muted, browser::STOPPED, cx);
-            });
-        })
-        .detach();
     }
 
     // -- MCP servers ----------------------------------------------------

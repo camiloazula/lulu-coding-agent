@@ -136,7 +136,7 @@ pub enum CapabilityGroup {
     Context,
     /// Tools beyond files and shell.
     Tools,
-    /// The web: search, fetch and the browser.
+    /// The web: search and fetch.
     Web,
 }
 
@@ -505,8 +505,8 @@ pub trait Capability: Send + Sync + 'static {
     /// bounded deadline (20 s per capability). A timed-out hook is
     /// cancelled and teardown proceeds best-effort; implementations must disarm
     /// new work before slow cleanup and must be idempotent. Keeping teardown
-    /// separate from synchronous [`Capability::configure`] lets subprocess,
-    /// browser, and network resources close deterministically without blocking
+    /// separate from synchronous [`Capability::configure`] lets subprocess
+    /// and network resources close deterministically without blocking
     /// a bundle construction thread or spawning an untracked cleanup task.
     ///
     /// `reason` says which boundary the dispatcher is closing:

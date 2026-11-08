@@ -2,7 +2,7 @@
 //! and `/expand`.
 
 use crate::app::App;
-use crate::panels::integrations::{BROWSER, MCP};
+use crate::panels::integrations::MCP;
 use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
 use agent::capability_rows::WEB_SEARCH;
 
@@ -60,10 +60,6 @@ pub(crate) fn providers(app: &mut App) {
 
 pub(crate) fn mcp(app: &mut App) {
     open(app, SettingsTab::Integrations, Some(MCP));
-}
-
-pub(crate) fn browser(app: &mut App) {
-    open(app, SettingsTab::Integrations, Some(BROWSER));
 }
 
 /// `/websearch`: the web search section, on the provider chosen.

@@ -94,7 +94,8 @@ impl ApprovalProvider for InlineApprovalProvider {
                 call_id: call_id.to_string(),
                 // A call the gate found risky is allowed once only: no rule
                 // covers it, so the question offers none. The one exception
-                // is a navigation to a local host (`SessionRule::for_asked`).
+                // is a file call beyond the workspace, covered by its folder
+                // (`SessionRule::for_asked`).
                 session_rule: SessionRule::for_asked(tool_name, args, risks)
                     .map(|rule| rule.words().to_string()),
                 findings: risks.to_vec(),
@@ -163,11 +164,11 @@ mod tests {
         assert!(findings.is_empty());
     }
 
-    /// A navigation to a local host carries its finding and offers the rule
-    /// of its host; a name that can resolve elsewhere, another finding and
-    /// `web_fetch` offer none.
+    /// A call to a local address carries its finding and offers no rule, for
+    /// an MCP server's tool as for `web_fetch`: it is asked every time. No
+    /// other address finding offers one either.
     #[tokio::test]
-    async fn a_navigation_to_a_local_host_offers_a_rule_of_its_host() {
+    async fn a_call_to_a_local_address_offers_no_rule() {
         let finding = |rule: &str, target: &str| RiskFinding {
             rule: rule.to_string(),
             reason: "fetches your own machine".to_string(),
@@ -197,23 +198,14 @@ mod tests {
             assert_eq!(findings.len(), 1);
             session_rule
         }
-        assert_eq!(
-            rule_of(
-                &provider,
-                &mut events,
-                "browser_navigate",
-                finding("local_address", "localhost")
-            )
-            .await
-            .as_deref(),
-            Some("fetches of localhost")
-        );
         for (tool, risk) in [
+            ("mcp__pages__open", finding("local_address", "localhost")),
+            ("mcp__pages__open", finding("local_address", "127.0.0.1")),
             (
-                "browser_navigate",
+                "mcp__pages__open",
                 finding("local_address", "127.0.0.1.nip.io"),
             ),
-            ("browser_navigate", finding("metadata", "169.254.169.254")),
+            ("mcp__pages__open", finding("metadata", "169.254.169.254")),
             ("web_fetch", finding("local_address", "localhost")),
         ] {
             assert_eq!(

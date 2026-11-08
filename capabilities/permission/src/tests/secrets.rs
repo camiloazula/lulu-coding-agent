@@ -753,7 +753,7 @@ async fn an_mcp_argument_that_carries_a_key_asks() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
-/// Text `browser_type` types into a page asks when it holds a key, with the
+/// Text `type_text` types into a page asks when it holds a key, with the
 /// finding; `Bypass` runs it; a text with none is decided as the writable
 /// tool it is (`Manual` asks with no finding, `Auto` asks the classifier).
 #[tokio::test]
@@ -764,7 +764,7 @@ async fn text_typed_into_a_page_that_carries_a_key_asks() {
         let (provider, asked) = pathing(ApprovalDecision::Allow);
         let (ctx, _workspace, classifier) = context(provider, mode);
         assert!(matches!(
-            call(&ctx, ("browser_type", false), typed.clone()).await,
+            call(&ctx, ("type_text", false), typed.clone()).await,
             ToolGate::Allow
         ));
         let question = only(&asked);
@@ -775,7 +775,7 @@ async fn text_typed_into_a_page_that_carries_a_key_asks() {
     let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
     let (ctx, _workspace, _) = context(provider, Mode::Bypass);
     assert!(matches!(
-        call(&ctx, ("browser_type", false), typed.clone()).await,
+        call(&ctx, ("type_text", false), typed.clone()).await,
         ToolGate::Allow
     ));
     assert!(asked.lock().unwrap().is_empty(), "Bypass never asks");
@@ -784,7 +784,7 @@ async fn text_typed_into_a_page_that_carries_a_key_asks() {
     let (provider, asked) = pathing(ApprovalDecision::Allow);
     let (ctx, _workspace, _) = context(provider, Mode::Manual);
     assert!(matches!(
-        call(&ctx, ("browser_type", false), plain.clone()).await,
+        call(&ctx, ("type_text", false), plain.clone()).await,
         ToolGate::Allow
     ));
     assert!(
@@ -794,7 +794,7 @@ async fn text_typed_into_a_page_that_carries_a_key_asks() {
     let (provider, asked) = pathing(ApprovalDecision::Deny("never".into()));
     let (ctx, _workspace, classifier) = context(provider, Mode::Auto);
     assert!(matches!(
-        call(&ctx, ("browser_type", false), plain).await,
+        call(&ctx, ("type_text", false), plain).await,
         ToolGate::Allow
     ));
     assert!(asked.lock().unwrap().is_empty());

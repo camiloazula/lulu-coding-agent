@@ -408,6 +408,94 @@ fn members_reaching_gpui() -> Vec<String> {
     reaching
 }
 
+/// What the in-tree browser capability was called, and its surfaces: the
+/// browser is the `lulu-chrome` and `lulu-playwright` plugins now, and nothing
+/// in `sdk/`, `clients/` or `capabilities/` may name the crate, its client, its
+/// settings page, its command or its tools again (milestone 22). The words
+/// "web browser" and the app's open-in-browser helper do not match any of
+/// these.
+const REMOVED_BROWSER_NAMES: &[&str] = &[
+    "capability_browser",
+    "capability-browser",
+    "chromiumoxide",
+    "browser_navigate",
+    "settings_fields::browser",
+    "/browser",
+];
+
+/// The files that may spell a removed name, and why. The live check drives
+/// Playwright's real vendor server, whose tool is called `browser_navigate`:
+/// that is its name, not lulu's.
+const REMOVED_BROWSER_NAMES_ALLOWED: &[&str] = &["capabilities/plugins/tests/live_browsers.rs"];
+
+#[test]
+fn the_in_tree_browser_is_gone_from_the_workspace() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(
+        !root.join("capabilities/browser").exists(),
+        "the browser capability's folder came back"
+    );
+    let this = Path::new(file!());
+    let mut found = Vec::new();
+    for folder in ["sdk", "clients", "capabilities"] {
+        scan_for_removed_names(&root, &root.join(folder), this, &mut found);
+    }
+    assert!(
+        found.is_empty(),
+        "the browser is a plugin (lulu-chrome, lulu-playwright), not part of lulu:\n{}",
+        found.join("\n")
+    );
+}
+
+/// Collect every line under `dir` that spells one of [`REMOVED_BROWSER_NAMES`].
+fn scan_for_removed_names(root: &Path, dir: &Path, this: &Path, found: &mut Vec<String>) {
+    let entries = fs::read_dir(dir).expect("read a workspace folder");
+    for entry in entries {
+        let path = entry.expect("read a folder entry").path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if path.is_dir() {
+            if !matches!(name, "target" | "node_modules" | ".git") {
+                scan_for_removed_names(root, &path, this, found);
+            }
+            continue;
+        }
+        let text_file = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext,
+                    "rs" | "toml" | "md" | "txt" | "json" | "yaml" | "yml" | "lock"
+                )
+            });
+        let relative = path
+            .strip_prefix(root)
+            .expect("under the root")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !text_file
+            || relative.ends_with(&this.to_string_lossy().replace('\\', "/"))
+            || REMOVED_BROWSER_NAMES_ALLOWED.contains(&relative.as_str())
+        {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for (number, line) in text.lines().enumerate() {
+            if let Some(name) = REMOVED_BROWSER_NAMES
+                .iter()
+                .find(|name| line.contains(**name))
+            {
+                found.push(format!("{relative}:{}: `{name}`", number + 1));
+            }
+        }
+    }
+}
+
 #[test]
 fn nothing_in_sdk_implements_capability() {
     let workspace = load_workspace();

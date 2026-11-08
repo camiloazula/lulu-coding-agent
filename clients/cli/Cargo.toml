@@ -24,7 +24,7 @@ agent              = { path = "../../sdk/agent" }
 lulu-sdk           = { path = "../../sdk/lulu-sdk", features = [
     "io", "code", "permission", "compaction", "sanitizer", "redaction",
     "workspace-context", "memory", "grounding", "tool-search", "skills",
-    "browser", "mcp", "vision", "web-fetch",
+    "mcp", "vision", "web-fetch",
     "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
     "plugins",
 ] }
@@ -69,10 +69,6 @@ capability-tool-search   = { path = "../../capabilities/tool-search" }
 capability-skills        = { path = "../../capabilities/skills" }
 capability-mcp           = { path = "../../capabilities/mcp" }
 capability-vision        = { path = "../../capabilities/vision" }
-# Browser control (chromiumoxide → drives the user's installed Chrome). A normal
-# capability: always compiled, toggled at runtime via /capabilities (its tools are
-# deferred, so they cost nothing until loaded via search_tools).
-capability-browser       = { path = "../../capabilities/browser" }
 
 # The OSC 11 background query waits on the terminal with a timeout (`theme`).
 # Already in the tree through crossterm; this only adds its `event` feature.
