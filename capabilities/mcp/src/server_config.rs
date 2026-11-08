@@ -181,6 +181,7 @@ impl ServerConfig {
                 cwd,
                 root,
                 data,
+                guard,
             } => Self::Stdio {
                 command,
                 args,
@@ -191,7 +192,7 @@ impl ServerConfig {
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
                 tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
                 plugin,
-                confine: Some(PluginFolders::new(root, data)),
+                confine: Some(PluginFolders::new(root, data, guard)),
             },
             PluginMcpTransport::Http { url, headers } => Self::Http {
                 url,
@@ -223,12 +224,19 @@ pub(super) struct PluginFolders {
     /// resolves elsewhere, and must not become the boundary it is checked by.
     loaded_root: PathBuf,
     loaded_data: PathBuf,
+    /// Asked as the server spawns: the plugin may have changed since it was
+    /// trusted.
+    pub(super) guard: Option<capabilities_core::SpawnGuard>,
 }
 
 impl PluginFolders {
     /// The folders as they resolve now, at configure time (off the async
     /// thread: the server configs are built in `spawn_blocking`).
-    pub(super) fn new(root: PathBuf, data: PathBuf) -> Self {
+    pub(super) fn new(
+        root: PathBuf,
+        data: PathBuf,
+        guard: Option<capabilities_core::SpawnGuard>,
+    ) -> Self {
         let loaded_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
         let loaded_data = std::fs::canonicalize(&data).unwrap_or_else(|_| data.clone());
         Self {
@@ -236,6 +244,7 @@ impl PluginFolders {
             data,
             loaded_root,
             loaded_data,
+            guard,
         }
     }
 
@@ -243,6 +252,13 @@ impl PluginFolders {
     /// folder exists (§9.1: it exists before the server spawns); else what
     /// the server's status says.
     pub(super) async fn check(&self, command: &str, cwd: Option<&Path>) -> Result<(), String> {
+        if let Some(guard) = self.guard.clone() {
+            // A look at the folder, and a hash when it differs: off the
+            // runtime's workers.
+            tokio::task::spawn_blocking(move || guard.check())
+                .await
+                .map_err(|error| format!("the plugin's trust check failed: {error}"))??;
+        }
         let resolve = |path: PathBuf, what: &'static str| async move {
             tokio::fs::canonicalize(&path).await.map_err(|error| {
                 format!(

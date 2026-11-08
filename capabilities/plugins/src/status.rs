@@ -1,6 +1,7 @@
 //! A plugin's state and the `/status` rows that say it.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 use capabilities_core::StatusRow;
 
@@ -139,4 +140,56 @@ pub fn status_rows(
             StatusRow::new(field, value)
         })
         .collect()
+}
+
+/// The plugins as a table for `/plugins` where no sheet draws them: name,
+/// where it lives, state and hook count, and what it says it is. `filter`
+/// keeps the plugins whose name holds the text.
+#[allow(
+    clippy::implicit_hasher,
+    reason = "the config hands these over as std collections; no caller has another hasher"
+)]
+#[must_use]
+pub fn list_table(
+    found: &[Found],
+    off: &HashSet<String>,
+    pins: &HashMap<String, String>,
+    filter: &str,
+) -> String {
+    let filter = filter.trim().to_lowercase();
+    let shown: Vec<&Found> = found
+        .iter()
+        .filter(|entry| filter.is_empty() || entry.name.to_lowercase().contains(&filter))
+        .collect();
+    if shown.is_empty() {
+        return if found.is_empty() {
+            "No plugins found.".to_owned()
+        } else {
+            format!("No plugin has {filter:?} in its name.")
+        };
+    }
+    let cell = |text: &str| text.replace('|', "\\|").replace('\n', " ");
+    let mut out = String::from(
+        "| Name | Where | State | Hooks | Description |\n| --- | --- | --- | --- | --- |\n",
+    );
+    for entry in shown {
+        let (hooks, about) = match &entry.outcome {
+            Outcome::Loaded(plugin) => (
+                plugin.hook_count().to_string(),
+                plugin.manifest.description.clone().unwrap_or_default(),
+            ),
+            Outcome::Rejected(rejection) => (String::new(), rejection.reason.clone()),
+            Outcome::Shadowed => (String::new(), "a global plugin has this name".to_owned()),
+        };
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} |",
+            cell(&entry.name),
+            cell(&crate::ops::folder_label(&entry.dir, entry.scope)),
+            state_of(entry, off, pins).as_str(),
+            hooks,
+            cell(&about.chars().take(60).collect::<String>()),
+        );
+    }
+    out
 }

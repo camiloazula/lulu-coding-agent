@@ -57,6 +57,22 @@ impl AcpState {
                 self.advertise_commands(cx, sid, commands)?;
                 return Ok(StopReason::EndTurn);
             }
+            // The same for `/plugins reload`, `on`, `off`, `trust`, `untrust`
+            // and `remove`; `/plugins` and `/plugins <text>` go on to the
+            // agent (its list).
+            Some(Builtin::Plugins)
+                if !matches!(
+                    capability_plugins::ops::parse(&arg),
+                    capability_plugins::ops::Command::Open(_)
+                ) =>
+            {
+                let text = self.plugins_command(cx, sid, &conversation, &arg).await?;
+                self.emit_agent_text(cx, sid, text)?;
+                // A plugin's skills come and go with it.
+                let commands = self.refresh_commands(&conversation).await;
+                self.advertise_commands(cx, sid, commands)?;
+                return Ok(StopReason::EndTurn);
+            }
             Some(Builtin::Sandbox) => {
                 let text = self.sandbox_command(&conversation, &arg).await;
                 self.emit_agent_text(cx, sid, text)?;
@@ -691,6 +707,71 @@ impl AcpState {
                     profile,
                     workspace_dirs: &workspace_dirs,
                     plugin_roots: &plugin_roots,
+                })
+            }
+            step => step,
+        };
+        Ok(match step {
+            Step::Save(saved) => {
+                self.save_default(conversation, |cfg| {
+                    for change in &saved.changes {
+                        change.apply(cfg);
+                    }
+                })
+                .await;
+                saved.words
+            }
+            Step::Refuse(words) => command_failure(words),
+            Step::Open(_) | Step::Ask(_) => command_failure(ops::USAGE.to_string()),
+        })
+    }
+
+    /// `/plugins <form>` for thread `sid`, whose conversation is
+    /// `conversation`: what each form does and says is the plugins
+    /// capability's (`capability_plugins::ops::run`), as in the TUI and the
+    /// app. A change is saved to the config and the agent rebuilt from it
+    /// (`save_default`), so the plugin's hooks, skills and servers follow. A
+    /// removal asks the editor first, and removes the plugin the question
+    /// named, by its folder.
+    async fn plugins_command(
+        &self,
+        cx: &ConnectionTo<Client>,
+        sid: &SessionId,
+        conversation: &str,
+        arg: &str,
+    ) -> Result<String> {
+        use capability_plugins::ops::{self, Command, Place, Step};
+
+        let workspace_dirs = self.skills_folders(sid);
+        let profile = self.session_profile(conversation);
+        let config = self.current_config();
+        let step = match ops::parse(arg) {
+            // The list is the agent's own `/plugins`.
+            Command::Open(_) => Step::Refuse(ops::USAGE.to_string()),
+            command => ops::run(
+                command,
+                &Place {
+                    config: &config,
+                    profile,
+                    workspace_dirs: &workspace_dirs,
+                    skill_names: Some(capability_skills::skill_names),
+                },
+            ),
+        };
+        let step = match step {
+            Step::Ask(removal) => {
+                if !self
+                    .ask_to_delete(cx, sid, removal.question.clone(), "Remove")
+                    .await?
+                {
+                    return Ok(format!("Kept plugin {}.", removal.name));
+                }
+                let config = self.current_config();
+                removal.confirm(&Place {
+                    config: &config,
+                    profile,
+                    workspace_dirs: &workspace_dirs,
+                    skill_names: Some(capability_skills::skill_names),
                 })
             }
             step => step,

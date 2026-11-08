@@ -188,6 +188,13 @@ fn main() {
                 reply(&neutral(&request));
             }
         }
+        // Refuses every call with a reason a plugin must not be able to put
+        // in the conversation as it is: a newline, an escape sequence and
+        // two thousand characters.
+        "deny_noisy" => reply(&json!({
+            "protocol": 1, "action": "deny",
+            "reason": format!("line one\nline two\u{1b}[31m{}", "x".repeat(2000))
+        })),
         // Refuses every call to a tool that is not read-only.
         "deny_writable" => {
             if params.get("read_only").and_then(Value::as_bool) == Some(false) {

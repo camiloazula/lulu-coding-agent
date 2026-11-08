@@ -2414,3 +2414,106 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
         .skills_off()
         .contains(&theirs.display().to_string()));
 }
+
+/// `/plugins` is a catalog command like `/skills`: it wins over the plugins
+/// capability's agent command of the same name, is listed once, and its forms
+/// are the plugins capability's (`capability_plugins::ops`).
+#[test]
+fn plugins_is_a_catalog_command_that_never_waits() {
+    let plugins = COMMANDS
+        .iter()
+        .find(|command| command.name == "plugins")
+        .expect("/plugins is a builtin");
+    assert!(plugins.handler == catalog::BuiltinHandler::Plugins);
+    let app = App::new(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        None,
+        vec![SlashCommandSpec::new("plugins", "List plugins")],
+    );
+    assert!(is_builtin_verb("plugins"));
+    assert!(!catalog::is_agent_verb(&app, "plugins"), "the builtin wins");
+    assert!(!requires_idle(&app, "plugins"));
+    let listed: Vec<Cmd> = palette(&app)
+        .into_iter()
+        .filter(|command| command.name == "plugins")
+        .collect();
+    assert_eq!(listed.len(), 1, "listed once");
+    assert!(
+        listed[0].usage.contains("remove <name>"),
+        "{}",
+        listed[0].usage
+    );
+}
+
+/// `/plugins trust`, `off` and `remove` write the config through the TUI's
+/// writer and say so once the agent reloads; `remove` asks first, and a
+/// yes removes the folder the question named.
+#[tokio::test]
+async fn plugins_forms_write_the_config_and_remove_asks_first() {
+    use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let plugin = workspace.path().join(".lulu/plugins/cli-proj");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.json"),
+        r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"cli-proj"}"#,
+    )
+    .unwrap();
+    let workspace_dirs = vec![workspace.path().to_path_buf()];
+    let mut app = App::new_with_workspace_dirs(
+        Some(agent::ModelRef::new(
+            agent::ProviderName::openai(),
+            "test-model",
+        )),
+        Arc::new(crate::app::test_config()),
+        Arc::new(crate::app::test_config()),
+        None,
+        Vec::new(),
+        Arc::from(workspace_dirs),
+    );
+    let (op_tx, _op_rx) = mpsc::channel(8);
+    let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+
+    plugins::plugins(&mut app, &op_tx, &pending_tx, "trust cli-proj").await;
+    let pins = app.settings.config.plugins_trusted_pins();
+    assert_eq!(
+        pins.keys().collect::<Vec<_>>(),
+        [&format!("{}:cli-proj", workspace.path().display())]
+    );
+
+    plugins::plugins(&mut app, &op_tx, &pending_tx, "off cli-proj").await;
+    assert_eq!(
+        app.settings.config.plugins_off(),
+        [plugin.display().to_string()].into()
+    );
+
+    plugins::plugins(&mut app, &op_tx, &pending_tx, "remove missing").await;
+    assert!(
+        app.confirmation.is_none(),
+        "an unknown name is refused, not asked"
+    );
+
+    plugins::plugins(&mut app, &op_tx, &pending_tx, "remove cli-proj").await;
+    let asked = app.confirmation.clone().expect("a question");
+    assert!(
+        asked.question.starts_with("Remove plugin cli-proj?"),
+        "{}",
+        asked.question
+    );
+    assert_eq!(asked.detail, ".lulu/plugins");
+    assert!(plugin.exists(), "nothing happens until you answer");
+    let crate::app::question::Confirmed::RemovePlugin(removal) = asked.action else {
+        panic!("the question removes a plugin");
+    };
+    assert_eq!(removal.dir, plugin, "the plugin asked about, by its folder");
+    plugins::remove(&mut app, &op_tx, &pending_tx, &removal).await;
+    assert!(!plugin.exists());
+    assert!(app.settings.config.plugins_off().is_empty());
+    assert!(app.settings.config.plugins_trusted_pins().is_empty());
+}

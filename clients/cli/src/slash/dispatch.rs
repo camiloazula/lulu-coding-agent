@@ -11,8 +11,8 @@ use crate::panels::SettingsTab;
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::{error_msg, sys_msg};
 use super::{
-    aside, command_parts, compact, context, info, permissions, profile, sandbox, session, skills,
-    status,
+    aside, command_parts, compact, context, info, permissions, plugins, profile, sandbox, session,
+    skills, status,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,12 @@ pub(crate) async fn handle_slash(
     }
 }
 
-async fn run_agent_slash(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, verb: &str, arg: &str) {
+pub(super) async fn run_agent_slash(
+    app: &mut App,
+    op_tx: &mpsc::Sender<AgentOp>,
+    verb: &str,
+    arg: &str,
+) {
     let (reply, response) = tokio::sync::oneshot::channel();
     if op_tx
         .send(AgentOp::Slash {
@@ -125,6 +130,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),
         BuiltinHandler::Skills => skills::skills(app, op_tx, pending_tx, arg).await,
+        BuiltinHandler::Plugins => plugins::plugins(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Sandbox => sandbox::sandbox(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Model => {
             if arg.is_empty() {

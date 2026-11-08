@@ -113,6 +113,10 @@ pub struct Plugin {
     /// a global plugin, an unpinned one, or a folder too large to hash (it
     /// can then never be trusted).
     pub content_hash: Option<String>,
+    /// What a cheap look at the folder saw just before it was hashed, for a
+    /// project plugin the config pins ([`crate::trust::PinWatch`] compares
+    /// against it before a hook runs or a server starts).
+    pub(crate) pin_seen: Option<crate::trust::Fingerprint>,
 }
 
 impl Plugin {

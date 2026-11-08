@@ -13,6 +13,7 @@ pub(crate) mod compact;
 pub(crate) mod context;
 pub(crate) mod info;
 pub(crate) mod permissions;
+pub(crate) mod plugins;
 pub(crate) mod profile;
 pub(crate) mod sandbox;
 pub(crate) mod session;

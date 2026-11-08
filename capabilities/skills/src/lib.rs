@@ -22,7 +22,7 @@ pub use capabilities_core::PluginSkillRoot;
 pub use capability::SkillsCapability;
 pub use config_access::SkillsConfigExt;
 pub use discovery::{
-    discover_for_profile, folders_for_profile, SkillFolder, LULU_GLOBAL_RELATIVE,
+    discover_for_profile, folders_for_profile, skill_names, SkillFolder, LULU_GLOBAL_RELATIVE,
     LULU_PROJECT_RELATIVE, MAX_SKILLS,
 };
 pub use presentation::format_skills_list;

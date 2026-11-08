@@ -63,6 +63,8 @@ pub enum Builtin {
     Mode,
     /// `/model`: Settings › Model.
     Model,
+    /// `/plugins`: the plugins: list, switch, trust, remove, reload.
+    Plugins,
     /// `/profile`: Settings › Profile.
     Profile,
     /// `/provider`: Settings › Providers; alias `/providers`.
@@ -150,7 +152,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Archive,
         Self::Aside,
         Self::Browser,
@@ -167,6 +169,7 @@ impl Builtin {
         Self::Mcp,
         Self::Mode,
         Self::Model,
+        Self::Plugins,
         Self::Profile,
         Self::Provider,
         Self::Resume,
@@ -270,6 +273,10 @@ impl Builtin {
                 "settings",
                 "Every setting, one tab each (the tab last used)",
             ),
+            Self::Plugins => {
+                Entry::new("plugins", "Plugins: turn on or off, trust, remove, reload")
+                    .usage("[text | reload | on | off | trust | untrust | remove <name>]")
+            }
             Self::Skills => Entry::new(
                 "skills",
                 "Agent Skills: turn on or off, trust, add, remove, reload",

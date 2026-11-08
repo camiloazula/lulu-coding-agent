@@ -380,6 +380,7 @@ impl CommandHelpSection {
                 Builtin::Browser
                 | Builtin::Capabilities
                 | Builtin::Mcp
+                | Builtin::Plugins
                 | Builtin::Sandbox
                 | Builtin::Skills,
             ) => Self::Capabilities,

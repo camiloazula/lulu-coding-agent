@@ -394,6 +394,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
     // config pins ([`crate::trust::hash_pinned`]): an unpinned plugin is untrusted
     // whatever its hash, so discovery never reads a whole folder for nothing.
     let content_hash = None;
+    let pin_seen = None;
 
     Outcome::Loaded(Box::new(Plugin {
         name: name.to_owned(),
@@ -409,6 +410,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
         findings,
         other_namespaces,
         content_hash,
+        pin_seen,
     }))
 }
 

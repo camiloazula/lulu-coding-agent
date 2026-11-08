@@ -226,6 +226,9 @@ pub(crate) enum Confirmed {
     /// Remove the skill the question named, by its name and its folder, from
     /// lulu's own folder (`/skills remove`).
     RemoveSkill(capability_skills::ops::Removal),
+    /// Remove the plugin the question named, by its name and its folder, from
+    /// a plugin root (`/plugins remove`).
+    RemovePlugin(lulu_sdk::capabilities::plugins::ops::Removal),
 }
 
 #[cfg(test)]
