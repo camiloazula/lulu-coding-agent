@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "redact-paths",
+  "version": "0.1.0",
+  "description": "Hides the home folder in tool results and refuses rm -rf.",
+  "license": "MIT OR Apache-2.0"
+}

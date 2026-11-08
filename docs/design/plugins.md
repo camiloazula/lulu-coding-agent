@@ -428,8 +428,6 @@ words are data: every reason a plugin gives the model (a `deny`'s, a
 characters taken out (a newline becomes a space) and is cut at 500 characters
 with an ellipsis. What a hook hands back to replace content (an `after_tool`
 result, an `after_finish` answer, `before_request` messages) is not a reason:
-it is the plugin's output by design, and lulu takes it as written. What a hook hands back to replace content (an `after_tool`
-result, an `after_finish` answer, `before_request` messages) is not a reason:
 it is the plugin's output by design, and lulu takes it as written.
 
 ```json
@@ -816,9 +814,9 @@ The index is read strictly and at most 4 MiB of it. An unknown field, a
 refuses the whole index, so a typo never installs the wrong folder. A new
 field needs a new `version`.
 
-`examples/plugins/redact-paths/` (ticket 11) is the example plugin lulu's own
-tests load and run, and `docs/plugins.md` (ticket 11) is the page for people
-who write one.
+`examples/plugins/redact-paths/` is the example plugin lulu's own tests load
+and run, and [`docs/plugins.md`](../plugins.md) is the page for people who
+write one.
 
 ## What other clients would load
 

@@ -1,0 +1,14 @@
+{
+  "protocol": 1,
+  "hooks": {
+    "before_tool": {
+      "command": ["./dev.lulu/bin/hook"],
+      "matcher": "bash",
+      "status_message": "Checking for rm -rf"
+    },
+    "after_tool": {
+      "command": ["./dev.lulu/bin/hook"],
+      "status_message": "Hiding home folders"
+    }
+  }
+}

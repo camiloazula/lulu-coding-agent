@@ -8170,6 +8170,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
 
 [[package]]
+name = "redact-paths-hook"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "async-trait",
+ "capability-io",
+ "capability-permission",
+ "capability-plugins",
+ "futures",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "redaction"
 version = "0.1.0"
 dependencies = [

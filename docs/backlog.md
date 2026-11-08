@@ -884,3 +884,66 @@ What the gate now decides for the file tools beyond the workspace is in
   workspace on load, so a resumed session no longer lists or reverts it.
   *Done when:* the record keeps such a path as trusted when the session's
   own write put it there, or the decision is recorded in sessions.md.
+
+## Left by plugins (epic #713, milestone 21)
+
+How plugins work is in [plugins.md](design/plugins.md); the page for authors is
+[docs/plugins.md](plugins.md).
+
+Not built on purpose:
+
+- **`mode: server`.** One long-lived process per plugin, the same messages
+  newline-delimited over a kept-open pair of pipes, as an MCP server. It is
+  reserved in `hooks.json`: the hook loads, shows as "not supported yet", and a
+  gate in this mode denies every call in its phase. It is the answer to the cost
+  of an interpreter's start on `before_tool` (`docs/plugins.md`, "What it
+  costs"). *From:* #713, decision 3. *Where:* `capabilities/plugins/src/runner.rs`.
+  *Done when:* a plugin's handler runs unchanged in both modes, with a test that
+  a server that dies fails closed.
+- **Per-hook switches.** The switch is per plugin. A user who wants one hook of a
+  plugin off today edits the plugin. *From:* #713, decision 7. *Where:*
+  `capabilities.plugins.off`. *Done when:* a reason is recorded and the sheet
+  shows each hook's switch.
+- **Model-backed hook types, more events, hot reload.** A hook that is itself a
+  model call needs the stateless side-agent path; Claude Code's other events
+  arrive when the `Capability` trait has them; reload goes no further than
+  `/plugins reload`. *From:* #713 "Out of scope".
+- **The hook contract is not proposed upstream.** Nothing in it is lulu's
+  (`protocol`, JSON-RPC 2.0, the fail-safe rule, `plugin/describe`) so it can go
+  to the Agent Plugins TSC once it has shipped. *From:* #713, decision 12.
+
+Left by the reviews:
+
+- **An async hook that checked the shutdown flag just before it was set can
+  start after the kills.** A narrow race. *From:* #718. *Where:*
+  `capabilities/plugins/src/runner.rs`, `capability.rs`. *Done when:* the start and the flag
+  are checked under one lock, with a test.
+- **Credentials for a plugin's MCP server.** None are injected; a user entry of
+  the same full name replaces the plugin's server. *From:* #720. *Done when:* the
+  credential store can hold a key for `<plugin>/<server>`.
+- **A session allow rule keyed by tool name could cover a plugin tool** that
+  took the exposed name of a user server that was down. *From:* #720.
+- **`McpCapability::test_server` reads plugin folders on the async thread.**
+  *From:* #720.
+- **A plugin server's `env` may override `PATH`.** *From:* #720.
+- **The plugins sheet discovers and hashes the pinned plugins three times when
+  it opens**, and each rebuild discovers twice and hashes each pinned project
+  plugin twice (skills asks first). Capped at 64 MiB a plugin. *From:* #719,
+  #722. *Done when:* discovery is cached by folder, if it shows in a profile.
+- **Two hooks running at once can restore the turn's phase word early.**
+  *From:* #722. *Where:* `HookStatus` (`capabilities-core`).
+- **An update is two renames.** A session that discovers in that instant sees the
+  plugin missing; an atomic swap needs `unsafe` or a libc call. *From:* #723.
+- **git's helpers are not killed on the 180 s clone timeout**, only git is.
+  *From:* #723.
+- **Crash leftovers `.install-*` and `.old-*` in a plugin root are never
+  cleaned.** Discovery skips them. *From:* #723.
+- **The real-hook probe cases are tested through the SDK, not through the `lulu`
+  binary**, because `test_hook` is another package's binary. *From:* #723.
+- **A project plugin's `PLUGIN_DATA` is keyed by name alone**, so two
+  workspaces' project plugins of one name share it. *From:* #723.
+- **`install::search` is synchronous.** *From:* #723.
+- **The example plugin's binary is built and copied by hand.** There is no
+  `lulu plugin build`; the README of `examples/plugins/redact-paths` gives the
+  commands, and `lulu plugin add` of the folder copies the crate's sources too.
+  *From:* #724.
