@@ -114,9 +114,24 @@ plugin as their source in the existing sheets and in `/status`.
 - **Skills.** Each on, trusted plugin's `skills/` is one more skill root,
   handed to `capability-skills` as a resource (never a crate dependency). The
   sheet shows the folder as `~/.lulu/plugins/<name>/skills` and the plugin as
-  the source. On a name clash, lulu's own global skills win over a plugin's,
-  and a plugin's win over a project's. Turning a plugin on or off reloads the
-  skills.
+  the source. On a name clash, the global skills a person put in place win
+  over a plugin's: lulu's own (`~/.lulu/skills`) and the profile's
+  (`~/.claude/skills` and the like). So a plugin never shadows a skill the
+  user already has, as it never shadows a server. A plugin's skills win over
+  a project's, whether the plugin is global or the project's own. Between two
+  plugins, the first in folder order wins. Turning a plugin on or off reloads
+  the skills.
+  The plugin's trust covers its skills: they never ask again. `capability-plugins`
+  checks each skill by the same rules `capability-skills` reads it by, and
+  reports one it skips on the plugin's row (a bad frontmatter, a name that is
+  not the folder's, a link, a `SKILL.md` that is not a regular file). A folder
+  with no `SKILL.md`, such as one that only holds skills a level deeper, is not
+  a skill and is not reported. The skills capability asks the plugins for their
+  roots under the config of the rebuild, so a switch or a trust reaches the
+  skills in that same rebuild. Every frontend's skills sheet and `/skills`
+  forms read the same roots from one function,
+  `capability_plugins::session_skill_roots`. It gives none while the plugins
+  capability itself is switched off, since the agent then loads no plugin.
 - **Servers.** Each on, trusted plugin's `mcp.json` adds servers to
   `capability-mcp`, named `<plugin>/<server>`, so a plugin never shadows a
   server the user configured. Their tools are named as every MCP tool is,

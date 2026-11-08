@@ -23,7 +23,7 @@ fn write_project_skill(workspace: &std::path::Path, name: &str, description: &st
 }
 
 fn skills_slash_commands(workspace_dirs: &[std::path::PathBuf]) -> Vec<SlashCommandSpec> {
-    capability_skills::discover_for_profile(agent::config::DEFAULT_PROFILE, workspace_dirs)
+    capability_skills::discover_for_profile(agent::config::DEFAULT_PROFILE, workspace_dirs, &[])
         .into_iter()
         .map(|skill| {
             SlashCommandSpec::new(skill.name, skill.description)

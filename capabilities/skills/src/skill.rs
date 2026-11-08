@@ -1,14 +1,10 @@
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use capabilities_core::skill_md;
 use sha2::{Digest as _, Sha256};
-use thiserror::Error;
 
-pub const MAX_SKILL_BODY_BYTES: usize = 64 * 1024;
-const MAX_NAME_CHARS: usize = 64;
-const MAX_DESCRIPTION_CHARS: usize = 1024;
+pub const MAX_SKILL_BODY_BYTES: usize = skill_md::MAX_SKILL_BODY_BYTES;
 const TRUNCATED_BODY_MARKER: &str = "\n[truncated: skill body exceeds 64KiB]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -30,11 +26,14 @@ impl SkillRoot {
 /// Whose folder a skill was found in: lulu's own (`<lulu home>/skills`, a
 /// workspace's `.lulu/skills`), which lulu reads under every profile and is the
 /// one lulu writes, or a convention's (`.claude/skills`, `.agents/skills`,
-/// `.codex/skills`), another agent's folder lulu only reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// `.codex/skills`), another agent's folder lulu only reads, or a plugin's.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Folder {
     Lulu,
     Convention,
+    /// A plugin's `skills/` folder: the plugin's name. Its skills are as
+    /// trusted as the plugin, and lulu never writes the folder.
+    Plugin(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,34 +51,7 @@ pub struct Skill {
     pub content_hash: String,
 }
 
-#[derive(Debug, Error)]
-pub enum SkillParseError {
-    #[error("SKILL.md must start with YAML frontmatter fence")]
-    MissingFrontmatter,
-    #[error("SKILL.md frontmatter is missing closing fence")]
-    MissingClosingFence,
-    #[error("invalid YAML frontmatter: {0}")]
-    InvalidYaml(#[from] serde_yaml::Error),
-    #[error("skill name is required")]
-    MissingName,
-    #[error("skill description is required")]
-    MissingDescription,
-    #[error("skill name must be 1-64 chars of [a-z0-9-]")]
-    InvalidName,
-    #[error("skill name '{name}' must match directory name '{dir}'")]
-    NameMismatch { name: String, dir: String },
-    #[error("skill directory must have a UTF-8 final component")]
-    MissingDirName,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct Frontmatter {
-    name: Option<String>,
-    description: Option<String>,
-    #[serde(flatten)]
-    extra: BTreeMap<String, serde_yaml::Value>,
-}
+pub(crate) use capabilities_core::skill_md::SkillMdError as SkillParseError;
 
 impl Skill {
     pub fn parse(
@@ -88,56 +60,13 @@ impl Skill {
         root: SkillRoot,
     ) -> Result<Self, SkillParseError> {
         let dir = dir.into();
-        // Normalize CRLF before fence detection so a skill authored on Windows
-        // (or checked out with `core.autocrlf`) still parses — the fence match
-        // is exact. The content hash is taken over the raw bytes below, so this
-        // normalization never affects trust pins.
-        let raw = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-        let Some(rest) = raw.strip_prefix("---\n") else {
-            return Err(SkillParseError::MissingFrontmatter);
-        };
-        let Some((yaml, body)) = rest.split_once("\n---\n") else {
-            return Err(SkillParseError::MissingClosingFence);
-        };
-
-        let frontmatter: Frontmatter = serde_yaml::from_str(yaml)?;
-        if !frontmatter.extra.is_empty() {
-            tracing::debug!(
-                keys = ?frontmatter.extra.keys().collect::<Vec<_>>(),
-                "ignoring unknown skill frontmatter keys"
-            );
-        }
-
-        let name = frontmatter
-            .name
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .ok_or(SkillParseError::MissingName)?;
-        validate_name(&name)?;
-
-        let dir_name = dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or(SkillParseError::MissingDirName)?;
-        if name != dir_name {
-            return Err(SkillParseError::NameMismatch {
-                name,
-                dir: dir_name.to_string(),
-            });
-        }
-
-        let mut description = frontmatter
-            .description
-            .map(|s| sanitize_description(&s))
-            .filter(|s| !s.is_empty())
-            .ok_or(SkillParseError::MissingDescription)?;
-        if description.chars().count() > MAX_DESCRIPTION_CHARS {
-            tracing::warn!(
-                skill = %name,
-                "skill description exceeds {MAX_DESCRIPTION_CHARS} chars; truncating"
-            );
-            description = description.chars().take(MAX_DESCRIPTION_CHARS).collect();
-        }
+        let parsed = skill_md::parse(bytes, dir.file_name().and_then(|name| name.to_str()))?;
+        let skill_md::SkillMd {
+            name,
+            description,
+            body,
+        } = parsed;
+        let body = body.as_str();
 
         let body_truncated = body.len() > MAX_SKILL_BODY_BYTES;
         let body = truncate_body(body);
@@ -153,43 +82,6 @@ impl Skill {
             content_hash,
         })
     }
-}
-
-/// Flatten a description to a single trimmed line. The description is rendered
-/// verbatim into a markdown list item in the system-prompt Skills index, so any
-/// control character (newline, carriage return, tab) is replaced with a space —
-/// otherwise a crafted multi-line description could break out of its list item
-/// and inject headings/instructions into the prompt. Interior whitespace runs
-/// are collapsed so the flattening leaves no ragged gaps.
-fn sanitize_description(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut prev_space = false;
-    for ch in raw.chars() {
-        let ch = if ch.is_control() { ' ' } else { ch };
-        if ch == ' ' {
-            if !prev_space {
-                out.push(' ');
-            }
-            prev_space = true;
-        } else {
-            out.push(ch);
-            prev_space = false;
-        }
-    }
-    out.trim().to_string()
-}
-
-pub(crate) fn validate_name(name: &str) -> Result<(), SkillParseError> {
-    let char_count = name.chars().count();
-    if char_count == 0
-        || char_count > MAX_NAME_CHARS
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-    {
-        return Err(SkillParseError::InvalidName);
-    }
-    Ok(())
 }
 
 fn truncate_body(body: &str) -> String {

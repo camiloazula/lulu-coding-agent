@@ -92,6 +92,10 @@ pub struct Plugin {
     pub gate_refusals: GateRefusals,
     /// `skills/`, when it is a folder inside the plugin.
     pub skills_dir: Option<PathBuf>,
+    /// The skills in `skills/` that passed the skill file's rules, by name.
+    /// Each one that did not is a [`Rung::Skipped`] finding of
+    /// [`Component::Skills`].
+    pub skills: Vec<String>,
     /// `mcp.json`, when it is a file inside the plugin and its `$schema`
     /// version is the manifest's.
     pub mcp_file: Option<PathBuf>,

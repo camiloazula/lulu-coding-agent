@@ -29,6 +29,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window,
 };
+use lulu_sdk::capabilities::plugins::session_skill_roots;
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
@@ -84,8 +85,9 @@ impl Found {
     /// Read the skills and folders `at` finds under `config`.
     #[must_use]
     pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
-        let skills = sheet::entries(config, at.profile, &at.folders);
-        let folders = sheet::folder_rows(at.profile, &at.folders, &skills);
+        let plugin_roots = session_skill_roots(config, &at.folders);
+        let skills = sheet::entries(config, at.profile, &at.folders, &plugin_roots);
+        let folders = sheet::folder_rows(at.profile, &at.folders, &plugin_roots, &skills);
         Self {
             at,
             skills,
@@ -171,12 +173,14 @@ impl SettingsSheet {
             return;
         }
         let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
+        let plugin_roots = session_skill_roots(&config, &at.folders);
         let step = ops::run(
             command,
             &Place {
                 config: &config,
                 profile: at.profile,
                 workspace_dirs: &at.folders,
+                plugin_roots: &plugin_roots,
             },
         );
         self.skills_follow(step, cx);
@@ -191,10 +195,12 @@ impl SettingsSheet {
             return;
         }
         let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
+        let plugin_roots = session_skill_roots(&config, &at.folders);
         let step = removal.confirm(&Place {
             config: &config,
             profile: at.profile,
             workspace_dirs: &at.folders,
+            plugin_roots: &plugin_roots,
         });
         self.skills_follow(step, cx);
     }

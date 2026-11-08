@@ -2,25 +2,37 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use capabilities_core::workspace_fs;
+use capabilities_core::{workspace_fs, PluginSkillRoot};
 use config::{Profile, StorageDirs};
 
 use crate::skill::{Folder, Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 
-pub const MAX_SKILLS: usize = 50;
+pub const MAX_SKILLS: usize = capabilities_core::skill_md::MAX_SKILLS_PER_ROOT;
 
 /// Discover `profile`'s skills in `workspace_dirs` (and the home directory).
 /// Frontends use this to list the skills of the session they show.
 #[must_use]
-pub fn discover_for_profile(profile: Profile, workspace_dirs: &[PathBuf]) -> Vec<Skill> {
-    discover(&roots_for_profile_in(profile, workspace_dirs))
+pub fn discover_for_profile(
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<Skill> {
+    discover(&roots_for_profile_in(profile, workspace_dirs, plugin_roots))
 }
 
 /// Every profile's skills, so each session can read its own profile's.
-pub(crate) fn discover_every_profile(workspace_dirs: &[PathBuf]) -> HashMap<Profile, Vec<Skill>> {
+pub(crate) fn discover_every_profile(
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> HashMap<Profile, Vec<Skill>> {
     Profile::ALL
         .into_iter()
-        .map(|profile| (profile, discover_for_profile(profile, workspace_dirs)))
+        .map(|profile| {
+            (
+                profile,
+                discover_for_profile(profile, workspace_dirs, plugin_roots),
+            )
+        })
         .collect()
 }
 
@@ -47,6 +59,8 @@ pub(crate) struct SkillRootSpec {
     pub folder: Folder,
 }
 
+/// A plugin's skill folder, relative to the plugin.
+pub(crate) const PLUGIN_SKILLS_RELATIVE: &str = "skills";
 /// Lulu's own global skill folder, relative to the Lulu home.
 pub const LULU_GLOBAL_RELATIVE: &str = "skills";
 /// Lulu's own project skill folder, relative to the workspace.
@@ -63,11 +77,15 @@ pub struct SkillFolder {
 }
 
 /// The folders `profile` reads in `workspace_dirs`, in the order discovery
-/// reads them: lulu's global one, the convention's global ones, lulu's
-/// project one, the convention's project ones.
+/// reads them: lulu's global one, the convention's global ones, the plugins'
+/// (`plugin_roots`), lulu's project one, the convention's project ones.
 #[must_use]
-pub fn folders_for_profile(profile: Profile, workspace_dirs: &[PathBuf]) -> Vec<SkillFolder> {
-    roots_for_profile_in(profile, workspace_dirs)
+pub fn folders_for_profile(
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<SkillFolder> {
+    roots_for_profile_in(profile, workspace_dirs, plugin_roots)
         .roots
         .into_iter()
         .map(|root| SkillFolder {
@@ -81,7 +99,20 @@ pub fn folders_for_profile(profile: Profile, workspace_dirs: &[PathBuf]) -> Vec<
 /// The roots `profile` reads. Lulu's own come first in their kind, under
 /// every profile (`Off` included: lulu's folders are not a convention), so a
 /// skill written for lulu wins a name clash over a convention skill.
-pub(crate) fn roots_for_profile_in(profile: Profile, workspace_dirs: &[PathBuf]) -> SkillRoots {
+///
+/// A plugin's folder is a global root, whichever plugin it is: the plugins
+/// capability hands over only the plugins that are trusted, and a plugin's
+/// skills are as trusted as it is. It comes after every global folder a person
+/// fills by hand (lulu's own, then the convention's), so a plugin never
+/// shadows a skill the user already has, as it never shadows a server the user
+/// configured; and before every project folder, so a plugin's skill wins over
+/// a project's. Each is read from the plugin's folder, so a link at `skills` or
+/// above it is not followed.
+pub(crate) fn roots_for_profile_in(
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> SkillRoots {
     let mut roots = vec![SkillRootSpec {
         base: StorageDirs::lulu_home().root().to_path_buf(),
         relative: LULU_GLOBAL_RELATIVE,
@@ -98,6 +129,14 @@ pub(crate) fn roots_for_profile_in(profile: Profile, workspace_dirs: &[PathBuf])
                 folder: Folder::Convention,
             });
         }
+    }
+    for plugin in plugin_roots {
+        roots.push(SkillRootSpec {
+            base: plugin.plugin_dir.clone(),
+            relative: PLUGIN_SKILLS_RELATIVE,
+            kind: SkillRoot::Global,
+            folder: Folder::Plugin(plugin.plugin.clone()),
+        });
     }
     if let Some(project) = workspace_dirs.first().cloned() {
         roots.push(SkillRootSpec {
@@ -122,7 +161,7 @@ pub(crate) fn discover(roots: &SkillRoots) -> Vec<Skill> {
     let mut skills: BTreeMap<String, Skill> = BTreeMap::new();
     for root in &roots.roots {
         for mut skill in discover_root(&root.base, root.relative, root.kind) {
-            skill.folder = root.folder;
+            skill.folder = root.folder.clone();
             insert_skill(&mut skills, skill);
         }
     }
@@ -263,7 +302,7 @@ mod tests {
         write_at(&workspace.path().join(".claude/skills"), "a");
         write_at(&workspace.path().join(".lulu/skills"), "b");
         let dirs = [workspace.path().to_path_buf()];
-        let folders: Vec<(SkillRoot, Folder)> = folders_for_profile(Profile::Off, &dirs)
+        let folders: Vec<(SkillRoot, Folder)> = folders_for_profile(Profile::Off, &dirs, &[])
             .into_iter()
             .map(|folder| (folder.kind, folder.folder))
             .collect();
@@ -274,7 +313,7 @@ mod tests {
                 (SkillRoot::Project, Folder::Lulu)
             ]
         );
-        let found: Vec<(String, Folder)> = discover_for_profile(Profile::Off, &dirs)
+        let found: Vec<(String, Folder)> = discover_for_profile(Profile::Off, &dirs, &[])
             .into_iter()
             .filter(|skill| skill.root == SkillRoot::Project)
             .map(|skill| (skill.name, skill.folder))
@@ -290,13 +329,55 @@ mod tests {
         write_at(&workspace.path().join(".claude/skills"), "same");
         write_at(&workspace.path().join(".lulu/skills"), "same");
         let dirs = [workspace.path().to_path_buf()];
-        let same: Vec<Skill> = discover_for_profile(Profile::Claude, &dirs)
+        let same: Vec<Skill> = discover_for_profile(Profile::Claude, &dirs, &[])
             .into_iter()
             .filter(|skill| skill.name == "same")
             .collect();
         assert_eq!(same.len(), 1);
         assert_eq!(same[0].folder, Folder::Lulu);
         assert!(same[0].dir.ends_with(".lulu/skills/same"));
+    }
+
+    /// A plugin's folder is read after every global folder a person fills
+    /// (lulu's, then the convention's) and before every project folder, so on
+    /// a name clash the user's own global skill wins and the plugin's beats a
+    /// project's. Only paths are compared: nothing of the real home is read.
+    #[test]
+    fn a_plugins_folder_comes_after_the_users_global_folders_and_before_the_projects() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        let plugin = PluginSkillRoot {
+            plugin: "notes".to_string(),
+            plugin_dir: workspace.path().join("plugin"),
+        };
+        let dirs = [workspace.path().to_path_buf()];
+        let folders: Vec<(SkillRoot, Folder)> =
+            folders_for_profile(Profile::Claude, &dirs, std::slice::from_ref(&plugin))
+                .into_iter()
+                .map(|folder| (folder.kind, folder.folder))
+                .collect();
+        let at = folders
+            .iter()
+            .position(|(_, folder)| *folder == Folder::Plugin("notes".to_string()))
+            .unwrap();
+        assert_eq!(folders[0], (SkillRoot::Global, Folder::Lulu));
+        assert!(
+            folders[1..at]
+                .iter()
+                .all(|entry| *entry == (SkillRoot::Global, Folder::Convention)),
+            "{folders:?}"
+        );
+        if std::env::home_dir().is_some() {
+            assert!(
+                at > 1,
+                "the convention's global folders come first: {folders:?}"
+            );
+        }
+        assert!(
+            folders[at + 1..]
+                .iter()
+                .all(|(kind, _)| *kind == SkillRoot::Project),
+            "{folders:?}"
+        );
     }
 
     #[cfg(unix)]

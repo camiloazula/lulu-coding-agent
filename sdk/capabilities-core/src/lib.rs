@@ -16,6 +16,7 @@ mod hooks;
 mod live_setting;
 pub mod memory;
 mod plain_text;
+mod plugin_skill_roots;
 pub mod plugin_wire;
 pub use plugin_wire::{SessionEndReason, SessionSource};
 pub mod process;
@@ -25,6 +26,7 @@ pub mod sandbox;
 mod session_rule;
 mod session_state;
 mod shell;
+pub mod skill_md;
 mod slash;
 pub mod spill;
 mod status;
@@ -63,6 +65,7 @@ pub use memory::{
     TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS,
 };
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
+pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,

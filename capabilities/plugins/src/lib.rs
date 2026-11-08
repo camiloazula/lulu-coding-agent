@@ -16,6 +16,7 @@ pub mod manifest;
 mod mcp;
 mod plugin;
 pub mod runner;
+mod skill_roots;
 mod status;
 mod trust;
 
@@ -35,6 +36,7 @@ pub use runner::{
     describe, run_hook, AsyncProcesses, AsyncStart, Outcome as HookOutcome, ProtocolError, Reason,
     RunContext,
 };
+pub use skill_roots::{session_skill_roots, skill_roots};
 pub use status::{state_of, status_rows, PluginState};
 pub use trust::{content_hash, hash_pinned, switch_key, trust_key};
 

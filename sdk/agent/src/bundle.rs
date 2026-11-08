@@ -956,6 +956,18 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         "history_maintainer",
         history_maintainer_providers.iter().map(|(owner, _)| *owner),
     )?;
+    let plugin_skill_roots_providers: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .plugin_skill_roots()
+                .map(|roots| (capability.name(), roots))
+        })
+        .collect();
+    ensure_singleton_resource(
+        "plugin_skill_roots",
+        plugin_skill_roots_providers.iter().map(|(owner, _)| *owner),
+    )?;
     let session_memory_providers: Vec<_> = loaded_caps
         .iter()
         .filter_map(|capability| {
@@ -1025,7 +1037,12 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .into_iter()
         .next()
         .map(|(_, memory)| memory);
+    let plugin_skill_roots = plugin_skill_roots_providers
+        .into_iter()
+        .next()
+        .map(|(_, roots)| roots);
     let resources = CapabilityResources::new(code_intelligence.clone())
+        .with_plugin_skill_roots(plugin_skill_roots)
         .with_workspace_dirs(workspace_roots.clone())
         .with_session_memory(session_memory.clone())
         .with_storage(opts.storage.clone());

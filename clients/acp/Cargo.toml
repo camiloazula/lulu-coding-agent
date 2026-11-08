@@ -17,6 +17,7 @@ futures = { workspace = true }
 agent-client-protocol = "2.2"
 agent = { path = "../../sdk/agent" }
 capability-permission = { path = "../../capabilities/permission" }
+capability-plugins = { path = "../../capabilities/plugins" }
 capability-sanitizer = { path = "../../capabilities/sanitizer" }
 capability-skills = { path = "../../capabilities/skills" }
 tokio = { workspace = true, features = ["io-std"] }

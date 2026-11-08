@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::SessionMemory;
+use crate::{PluginSkillRoots, SessionMemory};
 
 /// Backend-neutral request for a structural repository map.
 #[derive(Debug, Clone)]
@@ -74,6 +74,7 @@ pub struct CapabilityResources {
     workspace_dirs: Arc<[PathBuf]>,
     session_memory: Option<Arc<dyn SessionMemory>>,
     storage: Option<config::StorageDirs>,
+    plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
 }
 
 impl CapabilityResources {
@@ -84,6 +85,7 @@ impl CapabilityResources {
             workspace_dirs: Arc::from([]),
             session_memory: None,
             storage: None,
+            plugin_skill_roots: None,
         }
     }
 
@@ -107,6 +109,14 @@ impl CapabilityResources {
         self
     }
 
+    /// The plugin skill roots the plugins capability contributes, when it is
+    /// loaded (see [`Capability::plugin_skill_roots`](crate::Capability::plugin_skill_roots)).
+    #[must_use]
+    pub fn with_plugin_skill_roots(mut self, roots: Option<Arc<dyn PluginSkillRoots>>) -> Self {
+        self.plugin_skill_roots = roots;
+        self
+    }
+
     #[must_use]
     pub fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
         self.code_intelligence.clone()
@@ -120,6 +130,12 @@ impl CapabilityResources {
     #[must_use]
     pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
         self.session_memory.clone()
+    }
+
+    /// Where a plugin's skills are, when the plugins capability is loaded.
+    #[must_use]
+    pub fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
+        self.plugin_skill_roots.clone()
     }
 
     /// The agent's storage directories (see [`Self::with_storage`]).

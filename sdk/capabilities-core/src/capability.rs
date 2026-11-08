@@ -3,8 +3,8 @@
 use crate::plugin_wire::{SessionEndReason, SessionSource};
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    OutputVerdict, RequestEdit, SessionMemory, Shell, SlashCmd, SlashCommandSpec, SlashOutcome,
-    StatusRow, ToolGate, WorkingSet,
+    OutputVerdict, PluginSkillRoots, RequestEdit, SessionMemory, Shell, SlashCmd, SlashCommandSpec,
+    SlashOutcome, StatusRow, ToolGate, WorkingSet,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -561,6 +561,14 @@ pub trait Capability: Send + Sync + 'static {
     /// reach it through [`CapabilityResources`] or
     /// [`CapabilityContext::session_memory`].
     fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
+        None
+    }
+
+    /// The skill roots the plugins add, supplied by the plugins capability.
+    /// The skills capability reads them through [`CapabilityResources`] so
+    /// neither crate depends on the other. Bundle assembly rejects a second
+    /// contributor. Default: `None`.
+    fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
         None
     }
 

@@ -15,6 +15,8 @@ use std::sync::Arc;
 use agent::Config;
 use capability_skills::ops::{Place, Removal, Step};
 use capability_skills::sheet::{self, Entry};
+use capability_skills::PluginSkillRoot;
+use lulu_sdk::capabilities::plugins::session_skill_roots;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
@@ -35,8 +37,9 @@ impl SkillsSheet {
         profile: agent::config::Profile,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
-        let found = sheet::entries(cfg, profile, &workspace_dirs);
-        let rows = rows(&found, profile, &workspace_dirs);
+        let plugin_roots = session_skill_roots(cfg, &workspace_dirs);
+        let found = sheet::entries(cfg, profile, &workspace_dirs, &plugin_roots);
+        let rows = rows(&found, profile, &workspace_dirs, &plugin_roots);
         let sheet = Sheet::new("Skills", Scope::Saved, rows)
             .with_note(sheet::NOTE)
             .deleting();
@@ -58,9 +61,14 @@ impl SkillsSheet {
 
     /// Discover the skills again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
-        self.found = sheet::entries(cfg, self.profile, &self.workspace_dirs);
-        self.sheet
-            .set_rows(rows(&self.found, self.profile, &self.workspace_dirs));
+        let plugin_roots = session_skill_roots(cfg, &self.workspace_dirs);
+        self.found = sheet::entries(cfg, self.profile, &self.workspace_dirs, &plugin_roots);
+        self.sheet.set_rows(rows(
+            &self.found,
+            self.profile,
+            &self.workspace_dirs,
+            &plugin_roots,
+        ));
     }
 
     /// Turn the skill of row `id` on or off.
@@ -96,10 +104,12 @@ impl SkillsSheet {
         let Some(entry) = self.found.iter().find(|found| found.id() == id) else {
             return PanelAction::None;
         };
+        let plugin_roots = session_skill_roots(cfg, &self.workspace_dirs);
         let place = Place {
             config: cfg,
             profile: self.profile,
             workspace_dirs: &self.workspace_dirs,
+            plugin_roots: &plugin_roots,
         };
         let step = match Removal::of(entry) {
             Ok(removal) => removal.confirm(&place),
@@ -124,7 +134,12 @@ impl SkillsSheet {
 /// Project skills first, then global ones, each a toggle under its root's
 /// name with its trust and folder as its note; then each folder the session
 /// reads and the reload action, under Folders.
-fn rows(found: &[Entry], profile: agent::config::Profile, workspace_dirs: &[PathBuf]) -> Vec<Row> {
+fn rows(
+    found: &[Entry],
+    profile: agent::config::Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<Row> {
     let mut rows: Vec<Row> = found
         .iter()
         .map(|found| {
@@ -141,7 +156,7 @@ fn rows(found: &[Entry], profile: agent::config::Profile, workspace_dirs: &[Path
         })
         .collect();
     rows.extend(
-        sheet::folder_rows(profile, workspace_dirs, found)
+        sheet::folder_rows(profile, workspace_dirs, plugin_roots, found)
             .iter()
             .map(|folder| {
                 Row::fact(&folder.id(), &folder.label, Some(&folder.words()))
