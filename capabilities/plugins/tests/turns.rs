@@ -1009,3 +1009,195 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
     );
     assert!(!fx.file("a.txt").exists() && !fx.file("docs/x.txt").exists());
 }
+
+// ---------------------------------------------------------------------------
+// What a plugin may say to the model, and a plugin that changes under trust
+// ---------------------------------------------------------------------------
+
+/// A plugin's reason reaches the model as plain words of a bounded length:
+/// no control character, and no more than 500 of them (and an ellipsis).
+#[tokio::test]
+async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
+    // A gate's deny.
+    let fx = Fx::new();
+    fx.plugin("noisy", &json!({ "before_tool": entry(&["deny_noisy"]) }));
+    let model = ScriptedModel::new(vec![
+        call("b1", "bash", &json!({"command": "true"})),
+        text("ok"),
+    ]);
+    let requests = model.requests.clone();
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+    let results = tool_results(&requests.lock().unwrap());
+    let seen = &results[0];
+    assert!(seen.contains("line one line two"), "{seen}");
+    assert!(
+        !seen.chars().any(|c| c.is_control() && c != '\n'),
+        "no control character: {seen:?}"
+    );
+    assert!(seen.chars().count() < 600, "cut: {}", seen.chars().count());
+    assert!(seen.contains('…'), "the cut is shown: {seen}");
+
+    // A before_turn abort: its reason is the error's text.
+    let fx = Fx::new();
+    fx.plugin(
+        "stopper",
+        &json!({ "before_turn": entry(&["abort", "not\ntoday\u{1b}[0m"]) }),
+    );
+    let Err(error) = fx
+        .runner(ScriptedModel::new(vec![]), vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+    else {
+        panic!("the turn must not run");
+    };
+    let error = error.to_string();
+    assert!(error.contains("plugin stopper: not today[0m"), "{error:?}");
+    assert!(
+        !error.contains('\u{1b}') && !error.contains("not\ntoday"),
+        "{error:?}"
+    );
+
+    // A before_finish retry: its feedback is sent to the model.
+    let fx = Fx::new();
+    fx.plugin(
+        "picky",
+        &json!({ "before_finish": entry(&["retry", "say\nmore\u{7}"]) }),
+    );
+    let model = ScriptedModel::new(vec![text("a"), text("b"), text("c"), text("d")]);
+    let requests = model.requests.clone();
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+    let feedback: Vec<String> = requests
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            Part::Text { content: text } if text.contains("say more") => Some(text.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(!feedback.is_empty(), "the feedback reached the model");
+    assert!(
+        feedback.iter().all(|text| !text.contains('\u{7}')),
+        "{feedback:?}"
+    );
+}
+
+/// A capability a rebuild created after the session began was never told it:
+/// its plugins' `session_start` runs once, before their first turn, and not
+/// again when a boundary reached it first.
+#[tokio::test]
+async fn a_capability_created_after_the_boundary_starts_the_session_at_its_first_turn() {
+    let fx = Fx::new();
+    fx.plugin(
+        "watch",
+        &json!({ "session_start": entry(&["record", "start"]) }),
+    );
+
+    // Created by a rebuild: no boundary reached it.
+    let late = fx.capability();
+    late.before_turn(&fx.context()).await.unwrap();
+    late.before_turn(&fx.context()).await.unwrap();
+    let starts = fx.recorded("watch", "start");
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    assert_eq!(starts[0]["params"]["source"], "new");
+
+    // One a boundary reached already starts nothing more at its first turn.
+    let fx = Fx::new();
+    fx.plugin(
+        "watch",
+        &json!({ "session_start": entry(&["record", "start"]) }),
+    );
+    let early = fx.capability();
+    early.reset_session(SessionSource::Resume).await;
+    early.before_turn(&fx.context()).await.unwrap();
+    let starts = fx.recorded("watch", "start");
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    assert_eq!(starts[0]["params"]["source"], "resume");
+}
+
+/// A trusted project plugin whose folder changes between two turns stops
+/// running as trusted from the next turn: no hook runs, its gate is gone as an
+/// untrusted plugin's is, and its rows say untrusted, with no rebuild. The
+/// folder is looked at once a turn, so a change mid-turn counts from the next
+/// turn, and a touch is not a change.
+#[tokio::test]
+async fn a_trusted_plugin_changed_between_turns_stops_running_at_the_next_turn() {
+    use capability_plugins::{content_hash, PluginState, PluginsConfigExt as _};
+    let fx = Fx::new();
+    let dir = fx.plugin_in(
+        &fx.workspace.path().join(".lulu/plugins/proj"),
+        "proj",
+        &json!({ "before_tool": entry(&["record", "gate"]) }),
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_plugin_trust_pin(
+        format!("{}:proj", fx.workspace.path().display()),
+        content_hash(&dir).unwrap(),
+    );
+    let plugins = PluginsCapability::with_storage(fx.dirs());
+    plugins.bind_resources(
+        &CapabilityResources::new(None)
+            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+    );
+    plugins.configure(&cfg);
+    let ctx = fx.context();
+    let ask = || async {
+        plugins
+            .before_tool(&ctx, "bash", false, &mut json!({"command": "true"}))
+            .await
+    };
+    let gates = || fx.recorded("proj", "gate").len();
+
+    // Turn one, unchanged: it runs.
+    plugins.before_turn(&ctx).await.unwrap();
+    ask().await;
+    assert_eq!(gates(), 1);
+
+    // Turn two, after a touch (same bytes, a new modification time): it runs.
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        std::fs::read(dir.join("dev.lulu/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    plugins.before_turn(&ctx).await.unwrap();
+    ask().await;
+    assert_eq!(gates(), 2, "a touch is not a change");
+
+    // A change mid-turn: this turn already looked, so it counts from the next.
+    std::fs::write(dir.join("dev.lulu/extra"), "changed after the scan").unwrap();
+    ask().await;
+    assert_eq!(gates(), 3, "the turn keeps the look it took");
+    assert_eq!(plugins.state_of(&plugins.found()[0]), PluginState::On);
+
+    // Turn three: the look sees the change, and nothing of the plugin runs.
+    plugins.before_turn(&ctx).await.unwrap();
+    ask().await;
+    ask().await;
+    assert_eq!(gates(), 3, "the changed plugin's hook did not run");
+    assert_eq!(
+        plugins.state_of(&plugins.found()[0]),
+        PluginState::Untrusted
+    );
+    let rows = plugins.status_rows(&CapabilityContext::detached());
+    assert!(rows[0].value.starts_with("untrusted"), "{rows:?}");
+
+    // Putting the file back does not bring it back: a scan does (its pin
+    // matches again), and a rescan with the old pin finds it as it was.
+    std::fs::remove_file(dir.join("dev.lulu/extra")).unwrap();
+    plugins.before_turn(&ctx).await.unwrap();
+    ask().await;
+    assert_eq!(gates(), 3);
+    plugins.configure(&cfg);
+    plugins.before_turn(&ctx).await.unwrap();
+    ask().await;
+    assert_eq!(gates(), 4);
+    assert_eq!(plugins.state_of(&plugins.found()[0]), PluginState::On);
+}

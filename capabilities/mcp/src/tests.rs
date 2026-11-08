@@ -1614,7 +1614,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     std::fs::write(outside.join("server"), "x").unwrap();
     symlink(outside.join("server"), root.join("linked")).unwrap();
     symlink(&outside, root.join("away")).unwrap();
-    let folders = PluginFolders::new(root.clone(), data.clone());
+    let folders = PluginFolders::new(root.clone(), data.clone(), None);
     let program = |name: &str| root.join(name).display().to_string();
 
     assert_eq!(folders.check(&program("server"), Some(&root)).await, Ok(()));
@@ -1692,7 +1692,7 @@ async fn a_plugin_folder_swapped_for_a_link_is_not_the_boundary() {
     }
     std::fs::write(root.join("server"), "x").unwrap();
     std::fs::write(elsewhere.join("server"), "x").unwrap();
-    let folders = PluginFolders::new(root.clone(), data.clone());
+    let folders = PluginFolders::new(root.clone(), data.clone(), None);
     let program = root.join("server").display().to_string();
     assert_eq!(folders.check(&program, Some(&root)).await, Ok(()));
 
@@ -1704,6 +1704,43 @@ async fn a_plugin_folder_swapped_for_a_link_is_not_the_boundary() {
             .as_ref()
             .is_err_and(|error| error.contains("no longer the folder that was loaded")),
         "{swapped:?}"
+    );
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// A plugin's guard is asked each time its server is about to spawn, and a
+/// refusal is the server's status: the plugin changed since it was trusted.
+#[tokio::test]
+async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
+    use crate::server_config::PluginFolders;
+    use capabilities_core::SpawnGuard;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let base = scratch_folder("guard");
+    let (root, data) = (base.join("root"), base.join("data"));
+    for folder in [&root, &data] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let changed = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&changed);
+    let folders = PluginFolders::new(
+        root.clone(),
+        data,
+        Some(SpawnGuard::new("pin", move || {
+            if seen.load(Ordering::SeqCst) {
+                Err("the p plugin changed since it was trusted".to_owned())
+            } else {
+                Ok(())
+            }
+        })),
+    );
+    assert_eq!(folders.check("node", Some(&root)).await, Ok(()));
+    changed.store(true, Ordering::SeqCst);
+    let refused = folders.check("node", Some(&root)).await;
+    assert_eq!(
+        refused,
+        Err("the p plugin changed since it was trusted".to_owned())
     );
     std::fs::remove_dir_all(&base).unwrap();
 }

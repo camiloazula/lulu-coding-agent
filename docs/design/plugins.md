@@ -416,7 +416,15 @@ instead ([approvals.md](approvals.md)).
 
 `updated_args` does not parse on a `deny`, nor in `before_tool_egress`: by then
 the call is authorized, and new arguments would run a call nobody authorized.
-A `deny`'s reason is shown to the model as the call's refusal.
+A `deny`'s reason is shown to the model as the call's refusal. A plugin's
+words are data: every reason a plugin gives the model (a `deny`'s, a
+`before_turn` `abort`'s, a `before_finish` `retry`'s feedback) has its control
+characters taken out (a newline becomes a space) and is cut at 500 characters
+with an ellipsis. What a hook hands back to replace content (an `after_tool`
+result, an `after_finish` answer, `before_request` messages) is not a reason:
+it is the plugin's output by design, and lulu takes it as written. What a hook hands back to replace content (an `after_tool`
+result, an `after_finish` answer, `before_request` messages) is not a reason:
+it is the plugin's output by design, and lulu takes it as written.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","call_id":"c-1","name":"bash","read_only":false,"args":{"command":"rm -rf build"}}}
@@ -525,6 +533,12 @@ in-tree capability knows the same thing a plugin does. Loading a saved session
 is the only `resume`: the agent starting, a new session, a reset and `/clear`
 are `new`.
 
+A rebuild that creates the plugins capability anew (it was off and is on, or
+the capability set changed) gives it no boundary: the session began before it
+existed. Its plugins' `session_start` runs once, with source `new`, before the
+capability's first turn. A capability a boundary already reached starts
+nothing more.
+
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_start","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","source":"resume"}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1}}
@@ -585,15 +599,45 @@ A hook runs code, and like an MCP server it runs outside the sandbox
   content; a symbolic link is hashed as the path it holds and never followed. A project skill is pinned the same way
   ([skills trust](../../capabilities/skills/src/trust.rs)). Any change to any
   file in the folder drops the pin: a hook, the manifest, a skill's text, a
-  bundled server's program. The plugin asks again, and the sheet says what
-  changed. `PLUGIN_DATA` is outside the folder, so what a plugin writes there
-  never drops it. Trust can also be given for this session only.
+  bundled server's program. The plugin asks again, and a reload and the row say
+  that it changed (a pin is one hash, so they do not say which file).
+  `PLUGIN_DATA` is outside the folder, so what a plugin writes there never
+  drops it. Trust is for good: there is no grant for one session only, because
+  the servers are shared by every session and a grant that covers a plugin's
+  hooks and skills but not its servers would not be trust in the plugin.
 - **A plugin's skills and servers are as trusted as the plugin.** An untrusted
   plugin contributes neither.
 - **A project plugin cannot shadow a global one.**
 
 Trust, like the switch below, writes config and rescans, so a change reaches
 the next request without a restart.
+
+**The pin is checked again where the plugin's code starts.** A scan (a
+rebuild, `/plugins reload`) hashes the folder of each pinned project plugin.
+Between scans a file can change: a `git checkout`, an editor, or the agent's
+own shell. So a pinned project plugin's folder is looked at again: how many
+entries it holds, how many bytes, and the newest modification time of any
+entry, read from metadata alone and compared with the look taken just before
+the scan's hash. Only a look that differs costs a hash. A hash that is still
+the pin (the files were touched, not changed) takes a new look and the plugin
+runs.
+
+- **Hooks: once a turn.** A look walks the whole folder, so it is not taken
+  before every hook (a plugin with thousands of files would walk them on every
+  tool call). It is taken at the plugin's first hook of each turn (and of a
+  session's start), and its answer stands for the rest of the turn. A change
+  made mid-turn counts from the next turn. A hash that is not the pin drops
+  the plugin's trust: no hook of it runs (its gate is gone, as an untrusted
+  plugin's is), and it reads as untrusted until `/plugins trust` pins the new
+  content or a scan finds the old content back.
+- **Servers: before each spawn.** A stdio server's spawn takes its own look,
+  and a hash that is not the pin stops the spawn (its row says why). It keeps
+  nothing: a later spawn, once the folder is back to what was pinned, goes
+  ahead. A rescan with the same pin leaves a running server alone; a new pin
+  (the plugin trusted to new content) restarts it.
+
+A change between the look and the start still runs once; the next look sees
+it. A global plugin is never pinned and never looked at.
 
 ## The switch and the sheet
 
@@ -623,9 +667,33 @@ frontend maps a plugin to a name or a state itself. A row shows:
   carries ("2 other clients").
 
 Every action goes through `capability_plugins::ops::run`, the one flow every
-frontend calls: `/plugins [reload | on <name> | off <name> | trust <name> |
-untrust <name> | remove <name>]`. `remove` asks first. `off` stops a plugin's
-hooks, skills and servers in one step.
+frontend calls: `/plugins [text | reload | on <name> | off <name> |
+trust <name> | untrust <name> | remove <name>]`. A first word that is not a
+verb is a filter on the list. The terminal, the app and an editor all offer the
+command, and each writes the change to the user's config, rebuilds the agent
+and says the words. `off` stops a plugin's hooks, skills and servers in one
+step.
+
+- `on`, `off`, `trust`, `untrust` and `remove` end with the skills' own words,
+  `Reloaded skills: N added, N removed.`, counted by the skills the session
+  reads before and after the change. The client hands the count over
+  (`capability_skills::skill_names`), so the plugins and skills crates do not
+  depend on each other; without a skills capability the words leave it out.
+- `trust` pins the folder's hash. A global plugin cannot be trusted or
+  untrusted: it always is. A shadowed plugin cannot be switched, and one the
+  loader rejected can be neither trusted nor switched.
+- `remove` asks first and deletes the folder only. It removes a plugin folder
+  that is a real folder directly under a plugin root and nothing else (never
+  the data folder, a link, or a folder outside the roots), and a yes removes
+  the plugin the question named, by its folder, or nothing. `PLUGIN_DATA`
+  stays.
+- `reload` scans the folders again and says how many plugins it found and which
+  trusted project plugins changed since they were trusted.
+- Where no client writes config (a one-shot run), the capability's own
+  `/plugins` lists the plugins and reloads them, and says that the other forms
+  need a client.
+- The app has no plugins page yet: it asks a removal as a notice and takes a
+  second `/plugins remove <name>` for the same plugin as the yes.
 
 While a synchronous hook runs past 300 ms, every frontend shows its
 `status_message` as the live area's phase word, through the phase mechanism

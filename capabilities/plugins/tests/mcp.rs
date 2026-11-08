@@ -429,3 +429,89 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
 }
+
+/// A trusted project plugin's server asks, each time it is about to spawn,
+/// whether the plugin is still what its pin says: a file changed after the
+/// scan (a checkout, an edit) stops the spawn with the words the server's
+/// status shows. A global plugin's server asks nothing.
+#[test]
+fn a_changed_project_plugin_does_not_spawn_its_server() {
+    let fx = Fx::new();
+    let project = fx.plugin(true, "proj", &good());
+    fx.plugin(false, "notes", &good());
+    let mut cfg = config();
+    cfg.set_plugin_trust_pin(
+        format!("{}:proj", fx.workspace.path().display()),
+        content_hash(&project).unwrap(),
+    );
+    fx.plugins.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+    );
+    let servers = capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, &cfg);
+    let guard_of = |plugin: &str| {
+        let server = servers
+            .iter()
+            .find(|server| server.plugin == plugin)
+            .unwrap();
+        let capabilities_core::PluginMcpTransport::Stdio { guard, .. } = &server.transport else {
+            panic!("stdio");
+        };
+        guard.clone()
+    };
+
+    assert!(guard_of("notes").is_none(), "a global plugin is not pinned");
+    let guard = guard_of("proj").expect("a pinned plugin's server is guarded");
+    assert_eq!(guard.check(), Ok(()));
+    // A touch is not a change.
+    let manifest = project.join("plugin.json");
+    std::fs::write(&manifest, std::fs::read(&manifest).unwrap()).unwrap();
+    assert_eq!(guard.check(), Ok(()));
+
+    std::fs::write(project.join("bin/extra"), "changed after the scan").unwrap();
+    let refused = guard.check().unwrap_err();
+    assert!(
+        refused.contains("proj plugin changed since it was trusted")
+            && refused.contains("/plugins trust proj"),
+        "{refused}"
+    );
+    assert!(
+        guard.check().is_err(),
+        "each spawn looks again, and is refused while the folder differs"
+    );
+}
+
+/// A rescan with the same pin hands the MCP capability servers equal to the
+/// ones it runs (their guards compare by the pin), so it restarts nothing; a
+/// plugin trusted to new content has a new pin, and its server is restarted
+/// with the new guard.
+#[test]
+fn a_rescan_keeps_a_guarded_server_and_a_new_pin_replaces_it() {
+    let fx = Fx::new();
+    let project = fx.plugin(true, "proj", &good());
+    let key = format!("{}:proj", fx.workspace.path().display());
+    let mut cfg = config();
+    cfg.set_plugin_trust_pin(key.clone(), content_hash(&project).unwrap());
+    fx.plugins.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+    );
+    let servers =
+        |cfg: &Config| capabilities_core::PluginMcpServers::mcp_servers(&*fx.plugins, cfg);
+    let first = servers(&cfg);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first, servers(&cfg), "the same pin: the same server");
+
+    std::fs::write(project.join("bin/extra"), "new content").unwrap();
+    cfg.set_plugin_trust_pin(key, content_hash(&project).unwrap());
+    let retrusted = servers(&cfg);
+    assert_eq!(retrusted.len(), 1);
+    assert_ne!(first, retrusted, "a new pin: a new server");
+    let capabilities_core::PluginMcpTransport::Stdio {
+        guard: Some(guard), ..
+    } = &retrusted[0].transport
+    else {
+        panic!("a guarded stdio server");
+    };
+    assert_eq!(guard.check(), Ok(()), "the new guard holds the new pin");
+}

@@ -66,7 +66,7 @@ pub use memory::{
     TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS,
 };
 pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
-pub use plugin_mcp_servers::{PluginMcpServer, PluginMcpServers, PluginMcpTransport};
+pub use plugin_mcp_servers::{PluginMcpServer, PluginMcpServers, PluginMcpTransport, SpawnGuard};
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{

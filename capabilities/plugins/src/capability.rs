@@ -12,7 +12,8 @@ use capabilities_core::plugin_wire::{
 };
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, OutputVerdict, PluginMcpServer,
-    PluginMcpServers, PluginSkillRoot, PluginSkillRoots, RequestEdit, StatusRow, ToolGate,
+    PluginMcpServers, PluginSkillRoot, PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome,
+    StatusRow, ToolGate,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -23,8 +24,8 @@ use crate::discovery::{discover, Roots};
 use crate::hooks::HookSpec;
 use crate::plugin::{Found, Plugin};
 use crate::runner::{run_hook, AsyncProcesses, AsyncStart, Outcome, RunContext};
-use crate::status::{state_of, status_rows, PluginState};
-use crate::trust::hash_pinned;
+use crate::status::{list_table, state_of, status_rows, PluginState};
+use crate::trust::{hash_pinned, PinWatch};
 
 /// A plugin that runs: loaded, switched on and trusted. The dispatcher's
 /// order is the order of the list: global before project, then by name.
@@ -32,16 +33,39 @@ struct Active {
     plugin: Plugin,
     /// Its `async` processes, kept across a reload while it stays on.
     processes: Arc<AsyncProcesses>,
+    /// For a project plugin: the check that its folder is still what was
+    /// pinned, made at the plugin's first hook of each turn.
+    watch: Option<Arc<PinWatch>>,
 }
 
 impl Active {
-    /// The entry for `point`, when it is one that runs.
+    /// Whether the plugin may run now: a global plugin always; a project plugin
+    /// while its folder is what its pin says, looked at once a turn (see
+    /// [`PinWatch`]).
+    fn trusted(&self) -> bool {
+        self.watch
+            .as_ref()
+            .is_none_or(|watch| watch.holds_this_turn())
+    }
+
+    /// A turn (or a session) begins: the plugin's next hook looks at its
+    /// folder again.
+    fn next_turn(&self) {
+        if let Some(watch) = &self.watch {
+            watch.next_turn();
+        }
+    }
+
+    /// The entry for `point`, when it is one that runs. The folder is looked
+    /// at only for a plugin that has the entry.
     fn spec(&self, point: HookPoint) -> Option<&HookSpec> {
-        self.plugin
+        let spec = self
+            .plugin
             .hooks
             .entries
             .get(&point)
-            .filter(|spec| spec.runs())
+            .filter(|spec| spec.runs())?;
+        self.trusted().then_some(spec)
     }
 }
 
@@ -67,6 +91,10 @@ struct PluginsState {
     /// Set by `shutdown`: no `async` hook starts after it, so nothing is
     /// started that the kill has already passed.
     closed: AtomicBool,
+    /// Set when a session boundary reached this capability. A capability a
+    /// rebuild created after the boundary has none, and starts the session
+    /// for its plugins at its first turn.
+    started: AtomicBool,
 }
 
 /// The plugins capability: finds Agent Plugins folders and reports them. It
@@ -105,6 +133,12 @@ impl PluginsCapability {
     /// read.
     #[must_use]
     pub fn state_of(&self, found: &Found) -> PluginState {
+        let found = self
+            .found_now()
+            .into_iter()
+            .find(|entry| entry.dir == found.dir)
+            .unwrap_or_else(|| found.clone());
+        let found = &found;
         let off = self
             .state
             .off
@@ -147,6 +181,7 @@ impl PluginsCapability {
             active.push(Active {
                 plugin: plugin.clone(),
                 processes: handle,
+                watch: PinWatch::of(plugin),
             });
         }
         *processes = kept;
@@ -256,6 +291,11 @@ impl PluginsCapability {
         };
         for active in self.active().iter() {
             if let Some(reason) = active.plugin.gate_refusal(phase) {
+                // A project plugin changed since it was trusted runs nothing,
+                // and its gate is gone as an untrusted plugin's is.
+                if !active.trusted() {
+                    continue;
+                }
                 return ToolGate::Deny(reason.to_owned());
             }
             let Some(spec) = active.spec(phase) else {
@@ -287,11 +327,96 @@ impl PluginsCapability {
             if let Some(new_args) = updated {
                 *args = new_args;
             }
-            if matches!(verdict, ToolGate::Deny(_)) {
-                return verdict;
+            if let ToolGate::Deny(reason) = verdict {
+                return ToolGate::Deny(clean_reason(&reason));
             }
         }
         ToolGate::Proceed
+    }
+
+    /// Every running plugin's next hook looks at its folder again.
+    fn next_turn(&self) {
+        for active in self.active().iter() {
+            active.next_turn();
+        }
+    }
+
+    /// Run every plugin's `session_start` hook.
+    async fn session_start(&self, source: SessionSource) {
+        let cwd = self.workspace_cwd();
+        for active in self.active().iter() {
+            let Some(spec) = active.spec(HookPoint::SessionStart) else {
+                continue;
+            };
+            let input = SessionStartIn {
+                protocol: capabilities_core::plugin_wire::Protocol,
+                plugin: active.plugin.name.clone(),
+                cwd: cwd.clone(),
+                source,
+            };
+            let run = self.run_context(active, "");
+            self.observe(active, HookPoint::SessionStart, spec, &run, input)
+                .await;
+        }
+    }
+
+    /// Scan the plugin folders and make `off` and `pins` the switches and
+    /// pins in force. It only reads the file system, and creates the data
+    /// folder of each plugin that is on: no process starts and nothing waits
+    /// on the network. A folder is hashed only when `pins` pin it.
+    fn scan(&self, off: HashSet<String>, pins: HashMap<String, String>) {
+        let mut found = discover(&self.roots());
+        hash_pinned(&mut found, &pins);
+        for entry in &found {
+            let Some(plugin) = entry.plugin() else {
+                continue;
+            };
+            if state_of(entry, &off, &pins) != PluginState::On {
+                continue;
+            }
+            if let Err(error) = plugin.ensure_data_dir() {
+                tracing::warn!(
+                    plugin = %plugin.name,
+                    error = %error,
+                    "cannot create the plugin's data folder"
+                );
+            }
+        }
+        self.publish_active(&found, &off, &pins);
+        *self
+            .state
+            .found
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = found;
+        *self
+            .state
+            .off
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = off;
+        *self
+            .state
+            .pins
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = pins;
+    }
+
+    /// The plugins last scanned, a project plugin whose trust was dropped
+    /// since the scan (its folder changed) shown unhashed, so it reads as
+    /// untrusted everywhere it is shown.
+    fn found_now(&self) -> Vec<Found> {
+        let mut found = self.found();
+        let active = self.active();
+        for entry in &mut found {
+            let dropped = active.iter().any(|a| {
+                a.plugin.dir == entry.dir && a.watch.as_ref().is_some_and(|w| w.dropped())
+            });
+            if dropped {
+                if let crate::plugin::Outcome::Loaded(plugin) = &mut entry.outcome {
+                    plugin.content_hash = None;
+                }
+            }
+        }
+        found
     }
 
     fn roots(&self) -> Roots {
@@ -392,49 +517,61 @@ impl Capability for PluginsCapability {
             .secret_env
             .write()
             .unwrap_or_else(PoisonError::into_inner) = cfg.secret_env_vars();
-        let off = cfg.plugins_off();
-        let pins = cfg.plugins_trusted_pins();
-        let mut found = discover(&self.roots());
-        hash_pinned(&mut found, &pins);
-        for entry in &found {
-            let Some(plugin) = entry.plugin() else {
-                continue;
-            };
-            if state_of(entry, &off, &pins) != PluginState::On {
-                continue;
-            }
-            if let Err(error) = plugin.ensure_data_dir() {
-                tracing::warn!(
-                    plugin = %plugin.name,
-                    error = %error,
-                    "cannot create the plugin's data folder"
-                );
-            }
+        self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
+    }
+
+    fn slash_commands(&self) -> &[SlashCmd] {
+        &PLUGINS_SLASH
+    }
+
+    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+        if verb != "plugins" {
+            return SlashOutcome::Unhandled;
         }
-        self.publish_active(&found, &off, &pins);
-        *self
-            .state
-            .found
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = found;
-        *self
-            .state
-            .off
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = off;
-        *self
-            .state
-            .pins
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = pins;
+        match crate::ops::parse(arg) {
+            crate::ops::Command::Open(filter) => {
+                let off = self
+                    .state
+                    .off
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let pins = self
+                    .state
+                    .pins
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner);
+                SlashOutcome::SysMsg(list_table(&self.found_now(), &off, &pins, &filter))
+            }
+            crate::ops::Command::Reload => {
+                // The switches and pins last configured, on the folders as
+                // they are now. A client that writes the config rebuilds the
+                // agent instead (`ops::run`).
+                let (off, pins) = (
+                    self.state
+                        .off
+                        .read()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone(),
+                    self.state
+                        .pins
+                        .read()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .clone(),
+                );
+                self.scan(off.clone(), pins.clone());
+                let found = self.found_now();
+                let on = found
+                    .iter()
+                    .filter(|entry| state_of(entry, &off, &pins) == PluginState::On)
+                    .count();
+                SlashOutcome::SysMsg(format!("Reloaded plugins: {} found, {on} on.", found.len()))
+            }
+            _ => SlashOutcome::SysMsg(ELSEWHERE.to_owned()),
+        }
     }
 
     fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
-        let found = self
-            .state
-            .found
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let found = self.found_now();
         let off = self
             .state
             .off
@@ -449,21 +586,9 @@ impl Capability for PluginsCapability {
     }
 
     async fn reset_session(&self, source: SessionSource) {
-        let cwd = self.workspace_cwd();
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::SessionStart) else {
-                continue;
-            };
-            let input = SessionStartIn {
-                protocol: capabilities_core::plugin_wire::Protocol,
-                plugin: active.plugin.name.clone(),
-                cwd: cwd.clone(),
-                source,
-            };
-            let run = self.run_context(active, "");
-            self.observe(active, HookPoint::SessionStart, spec, &run, input)
-                .await;
-        }
+        self.state.started.store(true, Ordering::SeqCst);
+        self.next_turn();
+        self.session_start(source).await;
     }
 
     /// Close the door on `async` hooks, kill the ones that run, then run
@@ -511,6 +636,14 @@ impl Capability for PluginsCapability {
     }
 
     async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
+        // Each pinned project plugin's folder is looked at once this turn, at
+        // its first hook: a change made mid-turn counts from the next turn.
+        self.next_turn();
+        // A capability a rebuild created after the session began has not been
+        // told it: its plugins' `session_start` runs before their first turn.
+        if !self.state.started.swap(true, Ordering::SeqCst) {
+            self.session_start(SessionSource::New).await;
+        }
         for active in self.active().iter() {
             let Some(spec) = active.spec(HookPoint::BeforeTurn) else {
                 continue;
@@ -520,9 +653,9 @@ impl Capability for PluginsCapability {
             };
             let run = self.run_context(active, &ctx.session_id);
             match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
-                Outcome::Reply(reply) => reply
-                    .into_result()
-                    .map_err(|reason| format!("plugin {}: {reason}", active.plugin.name))?,
+                Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
+                    format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
+                })?,
                 // A broken hook is a panicking hook: it aborts the turn.
                 Outcome::Failed(_) => {
                     return Err(format!(
@@ -635,8 +768,8 @@ impl Capability for PluginsCapability {
             if let Outcome::Reply(reply) =
                 run_hook::<BeforeFinishReply>(&run, HookPoint::BeforeFinish, spec, input).await
             {
-                if let verdict @ OutputVerdict::Retry(_) = reply.into_verdict() {
-                    return verdict;
+                if let OutputVerdict::Retry(feedback) = reply.into_verdict() {
+                    return OutputVerdict::Retry(clean_reason(&feedback));
                 }
             }
         }
@@ -660,6 +793,47 @@ impl Capability for PluginsCapability {
             }
         }
     }
+}
+
+/// The command every client lists. Its own forms are the clients' (they write
+/// the config and rebuild the agent: `ops::run`); here only the list and a
+/// reload answer, which is all a run with no client of its own has.
+const PLUGINS_SLASH: [SlashCmd; 1] = [SlashCmd {
+    name: "plugins",
+    desc: "List, switch, trust, remove or reload plugins",
+    aliases: &[],
+    input_hint: Some("text | reload | on | off | trust | untrust | remove <name>"),
+    starts_model_turn: false,
+}];
+
+/// What `/plugins` says where it is not a client's own command (a one-shot
+/// run): the forms that change a plugin need a client to write the config.
+const ELSEWHERE: &str = "Usage: /plugins [text | reload]. To turn a plugin on or off, trust \
+     or remove one, use /plugins in lulu's terminal, app or editor session.";
+
+/// The longest reason a plugin may give the model, in characters.
+const MAX_REASON_CHARS: usize = 500;
+
+/// A plugin's reason for a refusal as the model sees it: its control
+/// characters (a newline included) become spaces or are dropped, and it is cut
+/// at [`MAX_REASON_CHARS`]. A plugin's words are data, not a way to put a
+/// screen's worth of text or an escape sequence into the conversation.
+pub(crate) fn clean_reason(reason: &str) -> String {
+    let plain: String = reason
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect();
+    let plain = plain.trim();
+    if plain.chars().count() <= MAX_REASON_CHARS {
+        return plain.to_owned();
+    }
+    let mut cut: String = plain.chars().take(MAX_REASON_CHARS).collect();
+    cut.push('…');
+    cut
 }
 
 /// What a plugin's gate that failed counts as: a refusal that says so and

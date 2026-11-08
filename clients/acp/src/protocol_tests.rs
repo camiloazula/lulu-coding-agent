@@ -4172,6 +4172,84 @@ async fn skills_remove_deletes_a_lulu_skill_once_the_editor_answers_remove() {
     assert_eq!(asked.len(), 1, "one question, for the removal");
 }
 
+/// Write a project plugin `name` (a manifest and nothing else) in `workspace`.
+fn write_project_plugin(workspace: &Path, name: &str) -> PathBuf {
+    let dir = workspace.join(".lulu/plugins").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("plugin.json"),
+        format!(
+            r#"{{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"{name}"}}"#
+        ),
+    )
+    .unwrap();
+    dir
+}
+
+/// `/plugins trust`, `off` and `reload` save the change and rebuild the agent
+/// in the plugins capability's words, as the TUI does; a removal the editor
+/// answers Keep removes nothing; an unknown name and an unknown form are
+/// refused in words.
+#[tokio::test]
+async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
+    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let dir = write_project_plugin(&harness.dir.0, "acp-proj");
+        assert!(dir.exists());
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/plugins trust acp-proj").await?;
+        prompt(&cx, &sid, "/plugins off acp-proj").await?;
+        prompt(&cx, &sid, "/plugins reload").await?;
+        prompt(&cx, &sid, "/plugins remove acp-proj").await?;
+        prompt(&cx, &sid, "/plugins remove missing").await?;
+        prompt(&cx, &sid, "/plugins on").await?;
+        Ok(harness.dir.0.join("config.yaml"))
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("Trusted plugin acp-proj"), "{text}");
+    assert!(text.contains("Plugin acp-proj is off"), "{text}");
+    assert!(text.contains("Reloaded skills: "), "{text}");
+    assert!(text.contains("Reloaded plugins: "), "{text}");
+    assert!(text.contains("Kept plugin acp-proj."), "{text}");
+    assert!(text.contains("No plugin named missing"), "{text}");
+    assert!(text.contains("Usage: /plugins"), "{text}");
+    assert!(harness
+        .dir
+        .0
+        .join(".lulu/plugins/acp-proj/plugin.json")
+        .exists());
+    assert_eq!(
+        harness.seen.lock().unwrap().refreshes,
+        3,
+        "one rebuild a change and one for the reload, none for a kept plugin"
+    );
+    let saved = std::fs::read_to_string(&config_file).expect("the change is saved");
+    assert!(
+        saved.contains("trusted:") && saved.contains("off:"),
+        "{saved}"
+    );
+}
+
+/// `/plugins remove` asks the editor, and Remove deletes the folder and
+/// rebuilds the agent.
+#[tokio::test]
+async fn plugins_remove_deletes_the_folder_once_the_editor_answers_remove() {
+    let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
+        write_project_plugin(&harness.dir.0, "acp-gone");
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/plugins remove acp-gone").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("Removed plugin acp-gone."), "{text}");
+    assert!(!harness.dir.0.join(".lulu/plugins/acp-gone").exists());
+    assert_eq!(harness.seen.lock().unwrap().refreshes, 1);
+    assert_eq!(client.permission_requests.len(), 1, "one question");
+}
+
 /// `/title <words>` names the thread's saved conversation, in the SDK's
 /// words; before anything is saved it says to send a message first.
 #[tokio::test]

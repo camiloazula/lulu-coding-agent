@@ -1567,6 +1567,13 @@ palette:
   words (`capability_skills::ops`); `remove` asks on the skill's row. The
   first design's Skills popover is gone: a skill is managed where the other
   settings are ([app-chrome-proposal.md](app-chrome-proposal.md) §3).
+- **`/plugins [text | form]`** lists the plugins (the agent's own `/plugins`) or
+  carries out a form of `capability_plugins::ops` (`reload`, `on`, `off`,
+  `trust`, `untrust`, `remove <name>`): the change is saved as the default and
+  every running agent rebuilt from it, so the plugin's hooks, skills and
+  servers follow in one step. The window has no plugins page yet, so `remove`
+  asks as a notice and a second `/plugins remove <name>` for the same plugin
+  is the yes.
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
   running turn and answers with `SessionCleared`), and clears the view at
   once: the transcript, the cards, the queue and the pane go, and the session

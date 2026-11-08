@@ -100,6 +100,10 @@ pub struct Workspace {
     pub current: Option<String>,
     /// One-time notices from the start, shown above the conversation.
     pub notices: Vec<String>,
+    /// A plugin's removal asked for a moment ago, waiting on `/plugins remove`
+    /// for the same plugin once more: the window has no plugins page yet to
+    /// ask on.
+    plugin_removal: Option<lulu_sdk::capabilities::plugins::ops::Removal>,
     workspace: PathBuf,
     clock: Clock,
     composer: composer::Composer,
@@ -202,6 +206,7 @@ impl Workspace {
             facts,
             current: None,
             notices: Vec::new(),
+            plugin_removal: None,
             workspace,
             clock: Clock::default(),
             composer,

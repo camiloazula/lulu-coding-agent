@@ -314,10 +314,63 @@ impl Workspace {
         match builtin {
             Builtin::Aside => self.aside_command(arg, cx),
             Builtin::Skills => self.open_skills(arg, cx),
+            Builtin::Plugins => self.plugins_command(arg, cx),
             Builtin::Sandbox => self.sandbox_command(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
             _ => self.run(Act::Command(builtin), window, cx),
+        }
+    }
+
+    /// `/plugins [text | form]`: the list (the agent's own `/plugins`), or a
+    /// form of `capability_plugins::ops` carried out here: a change is saved
+    /// as the default and every running agent rebuilt from it, so the plugin's
+    /// hooks, skills and servers follow in one step. The window has no
+    /// plugins page yet, so a removal is asked as a notice and answered by
+    /// typing the same `/plugins remove <name>` once more.
+    fn plugins_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+        let command = ops::parse(arg);
+        let asked = self.plugin_removal.take();
+        let config = self.facts.config().clone();
+        let at = self.skills_at();
+        let place = Place {
+            config: &config,
+            profile: at.profile,
+            workspace_dirs: &at.folders,
+            skill_names: Some(capability_skills::skill_names),
+        };
+        let step = match (&command, asked) {
+            (Command::Remove(name), Some(removal)) if *name == removal.name => {
+                removal.confirm(&place)
+            }
+            _ => ops::run(command, &place),
+        };
+        match step {
+            Step::Open(text) => self.agent_slash("plugins", &text, cx),
+            Step::Save(saved) => {
+                let changes = saved.changes;
+                self.save_default(
+                    move |cfg| {
+                        for change in &changes {
+                            change.apply(cfg);
+                        }
+                    },
+                    cx,
+                );
+                self.notice(saved.words, cx);
+            }
+            Step::Ask(removal) => {
+                self.notice(
+                    format!(
+                        "{} Run /plugins remove {} again to remove it.",
+                        removal.question, removal.name
+                    ),
+                    cx,
+                );
+                self.plugin_removal = Some(removal);
+            }
+            Step::Refuse(words) => self.notice(words, cx),
         }
     }
 
@@ -555,6 +608,7 @@ impl Workspace {
             // The sheets and acts the terminal has (`sheets.rs`).
             Builtin::Status => self.open_status(window, cx),
             Builtin::Skills => self.open_skills("", cx),
+            Builtin::Plugins => self.plugins_command("", cx),
             Builtin::Clear => self.clear_command(window, cx),
             Builtin::Copy => self.copy_command("", cx),
             // A side question and a retry take no words from a menu: the

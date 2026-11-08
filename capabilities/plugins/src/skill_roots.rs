@@ -6,14 +6,15 @@
 //! depends on the other.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use capabilities_core::{PluginMcpServer, PluginSkillRoot};
+use capabilities_core::{PluginMcpServer, PluginMcpTransport, PluginSkillRoot, SpawnGuard};
 
 use crate::config_access::{PluginsConfigExt as _, CAPABILITY_ID};
 use crate::discovery::{discover, Roots};
 use crate::plugin::Plugin;
 use crate::status::{state_of, PluginState};
-use crate::trust::hash_pinned;
+use crate::trust::{hash_pinned, PinWatch};
 
 /// The plugins under `roots` whose `skills/` folder is a skill root under
 /// `cfg`: loaded, switched on and trusted (a project plugin only when its pin
@@ -86,7 +87,25 @@ pub(crate) fn plugins_with_servers(cfg: &config::Config, roots: &Roots) -> Vec<P
         .filter_map(|entry| entry.plugin())
         .filter(|plugin| !plugin.mcp_servers.is_empty())
         .cloned()
+        .map(guarded)
         .collect()
+}
+
+/// `plugin` with each of its stdio servers asking, as it spawns, whether the
+/// plugin is still what its pin says: a project plugin changed after the scan
+/// (a `git checkout`, an edit) does not start its server as trusted. A global
+/// plugin is not pinned and has nothing to ask.
+fn guarded(mut plugin: Plugin) -> Plugin {
+    let Some(watch) = PinWatch::of(&plugin) else {
+        return plugin;
+    };
+    for server in &mut plugin.mcp_servers {
+        if let PluginMcpTransport::Stdio { guard, .. } = &mut server.transport {
+            let (key, watch) = (watch.pin().to_owned(), Arc::clone(&watch));
+            *guard = Some(SpawnGuard::new(key, move || watch.spawn_check()));
+        }
+    }
+    plugin
 }
 
 /// The plugin servers a frontend lists for a session in `workspace_dirs`

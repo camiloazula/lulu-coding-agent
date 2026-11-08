@@ -57,6 +57,8 @@ pub fn hash_pinned(found: &mut [Found], pins: &HashMap<String, String>) {
         let pinned = trust_key(plugin.scope, &plugin.dir, &plugin.name)
             .is_some_and(|key| pins.contains_key(&key));
         if pinned {
+            // The look comes first: a change after it is the next look's to see.
+            plugin.pin_seen = fingerprint(&plugin.dir);
             plugin.content_hash = content_hash(&plugin.dir);
         }
     }
@@ -156,4 +158,186 @@ fn same_file(listed: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
 #[cfg(not(unix))]
 fn same_file(_listed: &std::fs::Metadata, _opened: &std::fs::Metadata) -> bool {
     true
+}
+
+/// What a cheap look at a folder sees: how many entries it holds, how many
+/// bytes its files hold, and the newest modification time of any entry.
+/// Nothing is read but metadata, so it costs a walk and no more. It is not a
+/// proof: [`content_hash`] is, and is taken whenever the look differs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fingerprint {
+    entries: usize,
+    bytes: u64,
+    newest: Option<std::time::SystemTime>,
+}
+
+/// Look at `dir` (links are not followed). `None` when the folder cannot be
+/// read or holds more entries than [`content_hash`] takes: such a folder
+/// never matches a look taken earlier.
+pub(crate) fn fingerprint(dir: &Path) -> Option<Fingerprint> {
+    let mut seen = Fingerprint {
+        entries: 0,
+        bytes: 0,
+        newest: None,
+    };
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder).ok()? {
+            let path = entry.ok()?.path();
+            let metadata = std::fs::symlink_metadata(&path).ok()?;
+            seen.entries += 1;
+            if seen.entries > MAX_HASHED_ENTRIES {
+                return None;
+            }
+            let kind = metadata.file_type();
+            if kind.is_file() {
+                seen.bytes = seen.bytes.saturating_add(metadata.len());
+            }
+            if let Ok(modified) = metadata.modified() {
+                seen.newest = seen.newest.max(Some(modified));
+            }
+            if kind.is_dir() {
+                stack.push(path);
+            }
+        }
+    }
+    Some(seen)
+}
+
+/// Keeps a trusted project plugin trusted only while its folder is what the
+/// pin says. The pin is checked against the folder when the plugins are
+/// scanned (a rebuild, `/plugins reload`); between scans this guards the two
+/// moments the plugin's code starts: its hooks and a server spawn. Each look
+/// takes a cheap [`Fingerprint`] of the folder and compares it with the one
+/// taken just before the pin was checked. Only when it differs is the folder
+/// hashed again: a hook file or a server's program changed by a `git
+/// checkout`, an editor or the agent's own shell does not keep running as
+/// trusted.
+///
+/// The look costs a walk of the folder, so it is not taken on every hook: the
+/// hooks look once a turn, at the plugin's first hook after
+/// [`Self::next_turn`], and keep the answer for the rest of the turn. A change
+/// made mid-turn counts from the next turn. A hash that is not the pin drops
+/// the hooks' trust for good (a rescan with a pin that matches brings it back).
+/// A server looks before each spawn, and is not dropped for good: a spawn after
+/// the folder is back to what was pinned goes ahead.
+#[derive(Debug)]
+pub struct PinWatch {
+    plugin: String,
+    dir: PathBuf,
+    pin: String,
+    seen: std::sync::Mutex<Option<Fingerprint>>,
+    dropped: std::sync::atomic::AtomicBool,
+    /// Set when a turn begins: the next [`Self::holds_this_turn`] looks.
+    look_due: std::sync::atomic::AtomicBool,
+}
+
+impl PinWatch {
+    /// The watch for `plugin`, when it is a project plugin that matched its
+    /// pin when it was scanned (its hash is taken only then).
+    #[must_use]
+    pub(crate) fn of(plugin: &crate::plugin::Plugin) -> Option<std::sync::Arc<Self>> {
+        if plugin.scope != Scope::Project {
+            return None;
+        }
+        Some(std::sync::Arc::new(Self {
+            plugin: plugin.name.clone(),
+            dir: plugin.dir.clone(),
+            pin: plugin.content_hash.clone()?,
+            seen: std::sync::Mutex::new(plugin.pin_seen.clone()),
+            dropped: std::sync::atomic::AtomicBool::new(false),
+            look_due: std::sync::atomic::AtomicBool::new(true),
+        }))
+    }
+
+    /// The pin the watch keeps: a server's guard compares by it, so a rescan
+    /// with the same pin does not restart the server and a new pin does.
+    #[must_use]
+    pub fn pin(&self) -> &str {
+        &self.pin
+    }
+
+    /// A turn (or a session) begins: the next [`Self::holds_this_turn`] looks
+    /// at the folder again.
+    pub fn next_turn(&self) {
+        self.look_due
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether the plugin's hooks may run: the folder is looked at
+    /// ([`Self::holds`]) the first time this is asked after
+    /// [`Self::next_turn`], and the answer stands until the next turn.
+    #[must_use]
+    pub fn holds_this_turn(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.dropped.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.look_due.swap(false, Ordering::SeqCst) {
+            return self.holds();
+        }
+        true
+    }
+
+    /// Whether the folder is still what was pinned, looked at now. The first
+    /// time it is not, this says so in the log and every later call (and
+    /// [`Self::holds_this_turn`]) is `false`.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.dropped.load(Ordering::SeqCst) {
+            return false;
+        }
+        if self.look() {
+            return true;
+        }
+        tracing::warn!(
+            plugin = %self.plugin,
+            "a trusted project plugin changed since it was trusted: its trust is dropped until it is trusted again"
+        );
+        self.dropped.store(true, Ordering::SeqCst);
+        false
+    }
+
+    /// One look: the folder's fingerprint is the one last seen, or its hash
+    /// is the pin (touched, not changed: the look is taken again).
+    fn look(&self) -> bool {
+        let now = fingerprint(&self.dir);
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if now.is_some() && *seen == now {
+            return true;
+        }
+        if content_hash(&self.dir).as_deref() == Some(self.pin.as_str()) {
+            *seen = now;
+            return true;
+        }
+        false
+    }
+
+    /// Whether [`Self::holds`] found the plugin changed.
+    #[must_use]
+    pub fn dropped(&self) -> bool {
+        self.dropped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Whether a server of the plugin may spawn now, looked at now; the words
+    /// its status gives when not. Not kept: a later spawn, once the folder is
+    /// back to what was pinned, goes ahead.
+    pub(crate) fn spawn_check(&self) -> Result<(), String> {
+        if self.look() {
+            return Ok(());
+        }
+        tracing::warn!(
+            plugin = %self.plugin,
+            "a trusted project plugin changed since it was trusted: its server is not started"
+        );
+        Err(format!(
+            "the {} plugin changed since it was trusted, so its server was not started; \
+             /plugins reload, then /plugins trust {} to trust it again",
+            self.plugin, self.plugin
+        ))
+    }
 }

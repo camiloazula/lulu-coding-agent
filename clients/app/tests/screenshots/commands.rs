@@ -754,6 +754,69 @@ fn archive(mut cx: HeadlessAppContext) {
     });
 }
 
+/// `/plugins` from the composer: `trust` and `off` write the change into the
+/// window's config and say the plugins capability's words, `remove` asks as
+/// a notice and only a second `/plugins remove` for the same plugin removes
+/// the folder, and a name nobody has is refused in words.
+fn plugins(mut cx: HeadlessAppContext) {
+    use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+    let folder = tempfile::tempdir().unwrap();
+    let plugin = folder.path().join(".lulu/plugins/app-proj");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.json"),
+        r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"app-proj"}"#,
+    )
+    .unwrap();
+    let (handle, ws) = window(&mut cx, folder.path().to_path_buf());
+    let say = |cx: &mut HeadlessAppContext, line: &str| {
+        frame(cx, handle);
+        cx.update_window(handle.into(), |_, window, cx| {
+            ws.update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+        })
+        .unwrap();
+        press(cx, handle, "enter");
+    };
+    let last_notice = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| ws.read(cx).notices.last().cloned().unwrap_or_default())
+    };
+
+    say(&mut cx, "/plugins trust app-proj");
+    assert!(last_notice(&mut cx).starts_with("Trusted plugin app-proj"));
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.config().plugins_trusted_pins().len(), 1));
+    say(&mut cx, "/plugins off app-proj");
+    assert!(last_notice(&mut cx).starts_with("Plugin app-proj is off"));
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.config().plugins_off().len(), 1));
+    say(&mut cx, "/plugins remove nobody");
+    assert_eq!(
+        last_notice(&mut cx),
+        "No plugin named nobody; /plugins lists them."
+    );
+
+    // A second command that is not the same removal is no yes: a typo is a
+    // name nobody has, and it takes the question away.
+    say(&mut cx, "/plugins remove app-proj");
+    assert!(last_notice(&mut cx).starts_with("Remove plugin app-proj?"));
+    say(&mut cx, "/plugins remove app-prj");
+    assert_eq!(
+        last_notice(&mut cx),
+        "No plugin named app-prj; /plugins lists them."
+    );
+    say(&mut cx, "/plugins remove app-proj");
+    assert!(
+        last_notice(&mut cx).starts_with("Remove plugin app-proj?"),
+        "asked again: the typo answered nothing"
+    );
+    assert!(plugin.exists(), "nothing is removed by the question");
+    say(&mut cx, "/plugins remove app-proj");
+    assert!(last_notice(&mut cx).starts_with("Removed plugin app-proj."));
+    assert!(!plugin.exists());
+    cx.update(|cx| {
+        let config = ws.read(cx).facts.config().clone();
+        assert!(config.plugins_off().is_empty() && config.plugins_trusted_pins().is_empty());
+    });
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     status(context());
     copy(context());
@@ -762,6 +825,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     clear_behind_a_turn(context());
     clear_with_the_agent_stopped(context());
     archive(context());
+    plugins(context());
 }
 
 /// The four commands against a started agent, in the live flow: `/status`

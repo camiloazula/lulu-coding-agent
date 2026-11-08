@@ -20,6 +20,23 @@ pub fn discover_for_profile(
     discover(&roots_for_profile_in(profile, workspace_dirs, plugin_roots))
 }
 
+/// The names of `profile`'s skills in `workspace_dirs`, the plugins'
+/// `plugin_roots` included: what a client hands the plugins' `/plugins`
+/// forms (`capability_plugins::ops::Place::skill_names`), so they say what
+/// the skills did with the same count as `/skills reload`, and neither crate
+/// depends on the other.
+#[must_use]
+pub fn skill_names(
+    profile: Profile,
+    workspace_dirs: &[PathBuf],
+    plugin_roots: &[PluginSkillRoot],
+) -> Vec<String> {
+    discover_for_profile(profile, workspace_dirs, plugin_roots)
+        .into_iter()
+        .map(|skill| skill.name)
+        .collect()
+}
+
 /// Every profile's skills, so each session can read its own profile's.
 pub(crate) fn discover_every_profile(
     workspace_dirs: &[PathBuf],

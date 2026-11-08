@@ -32,6 +32,10 @@ pub enum PluginMcpTransport {
         /// MCP capability checks both again, links resolved, each time it
         /// spawns the server, since the loader saw the folder earlier.
         data: PathBuf,
+        /// Asked each time the server is about to spawn: an `Err` says why it
+        /// must not (the plugin changed since it was trusted), and is what the
+        /// server's status shows. `None` for a plugin that needs no check.
+        guard: Option<SpawnGuard>,
     },
     /// A streamable-HTTP endpoint: absolute, `https` unless loopback.
     Http {
@@ -40,6 +44,52 @@ pub enum PluginMcpTransport {
         headers: BTreeMap<String, String>,
     },
 }
+
+/// A question asked just before a plugin's stdio server spawns. Two guards
+/// are equal when their keys are, whatever they ask: a rescan that makes a new
+/// guard with the same key (the plugin's pin) does not restart the server,
+/// and a guard with a new key (the plugin trusted to new content) does.
+#[derive(Clone)]
+pub struct SpawnGuard {
+    key: String,
+    check: std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+}
+
+impl SpawnGuard {
+    #[must_use]
+    pub fn new(
+        key: impl Into<String>,
+        check: impl Fn() -> Result<(), String> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            check: std::sync::Arc::new(check),
+        }
+    }
+
+    /// `Ok` when the server may spawn; else why not, in words to show.
+    ///
+    /// # Errors
+    ///
+    /// The plugin may no longer run.
+    pub fn check(&self) -> Result<(), String> {
+        (self.check)()
+    }
+}
+
+impl std::fmt::Debug for SpawnGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SpawnGuard").field(&self.key).finish()
+    }
+}
+
+impl PartialEq for SpawnGuard {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for SpawnGuard {}
 
 /// One server a plugin's `mcp.json` declares and the loader accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
