@@ -718,8 +718,11 @@ ran, and for each hook point either `passed` with the time it took or the step
 that failed with its message. The sheet reads it with no link followed and at
 most 64 KiB. A plugin with no record, a hook with no entry, a file that is not
 a record, and a record that names another folder all read as `not checked`,
-never as passed. Removing a plugin removes its record. An update in place
-keeps it until `check` runs again (`add` runs it).
+never as passed. The record also holds the hash of the plugin's folder
+(`capability_plugins::content_hash`) taken before the probe ran: a plugin
+changed after its check, by an update or an edit, reads as `not checked` until
+`check` runs again (`add` runs it). A record without the hash is no record,
+and a folder that cannot be hashed gets none. Removing a plugin removes its record.
 
 **The phase word.** While a synchronous hook runs past 300 ms, every frontend
 shows its `status_message` (`<plugin> · <hook>` when it has none) as the live
@@ -739,10 +742,79 @@ it into the phase, so no frontend formats it. A word is one line of at most
 | `lulu plugin list` | The discovery rows `/status` shows, with the last check result |
 | `lulu plugin search <words>` | Search the registry's `index.json`: name, version, description, hooks and hook language. It installs nothing |
 | `lulu plugin new <name> [--project]` | Scaffold a conforming plugin: `plugin.json` (`$schema`, `name`, `version` 0.1.0, `description`), an empty `skills/`, an `mcp.json` with no servers, and a `dev.lulu/hooks.json` with no hooks. JSON has no comments, so it prints an example `before_tool` entry in the three command forms above beside the folder. It is the only way to get a hook without a plugin: lulu has no hooks in settings files |
-| `lulu plugin remove <name> [--yes] [--data]` | Ask first, then remove the folder. `PLUGIN_DATA` stays unless `--data` is given. It never removes a folder outside a plugin root |
+| `lulu plugin remove <name> [--yes] [--data]` | Ask first, then remove the folder. `PLUGIN_DATA` stays unless `--data` is given, which deletes only `plugins/data/<name>` and never goes through a link. It never removes a folder outside a plugin root |
 
 Exit codes as `lulu keys forget`: 0 done, 1 refused or not confirmed, 2 bad
 arguments.
+
+How `add` reads its argument:
+
+| Argument | What it is |
+|---|---|
+| `lulu-chrome`, `lulu-chrome@0.2.0` | A registry name, and a release of it |
+| `./my-plugin`, `/path/to/plugin` | A folder, copied. A link inside is refused and a link as the folder itself is not followed. Write `./name` for a folder named like a registry plugin |
+| `https://host/repo.git`, `git@host:path`, a local repository followed by `#` | A git repository, cloned with `git clone --depth 1` |
+| `…#plugins/lulu-chrome` | The plugin's folder in the repository. Without it the repository's root is the plugin, named after the repository |
+| `…#plugins/lulu-chrome@0.2.0` | That plugin's release: the git tag `lulu-chrome/v0.2.0`. A leading `v` in the tag is dropped, and a tag with a `/` in it is used as written |
+
+The plugin is fetched into a hidden folder in the plugin root, checked as the
+loader checks it, and renamed into place, so a failure leaves nothing behind
+and an update never leaves half a plugin. The folder it lands in is the
+plugin's `name`, which must be the folder's own name: a plugin in a repository
+of another name needs `#<plugin>`. A project plugin cannot take the name of a
+global one, which would win over it. Every folder from the home or the
+project down to the plugin root must be a real folder: a link on the way (a
+repository whose `.lulu` points at the home's) refuses the add, so a project
+plugin never lands among the global ones.
+
+**How lulu runs git.** `git clone --depth 1 --no-recurse-submodules`, with
+`--` before the address and nothing that starts with `-` as an address or a
+tag. Only the `file`, `git`, `http`, `https` and `ssh` transports are allowed
+(`GIT_ALLOW_PROTOCOL`), never `ext::`, which runs a command. No hook runs
+(`core.hooksPath=/dev/null`, the user's own included), no `fsmonitor`
+program, and git never asks for a user name or password
+(`GIT_TERMINAL_PROMPT=0`); `HOME`, the SSH agent and credential helpers are
+left alone, so the user's own credentials work. `file` is allowed because a
+local repository is a source the user names, and a registry the user chose may
+point an entry at one on the same machine. A clone that runs past 180 seconds
+is stopped. The size caps of a plugin (20,000 entries, 64 MiB) apply when it is
+copied out of the clone; the clone itself is bounded only by the time.
+
+**The registry's `index.json`** is a file at the root of a git repository (the
+official one is `camiloazula/lulu-coding-agents-plugins`; the setting
+`capabilities.plugins.registry` in the user's config names another, and a
+project config cannot). It is fetched with the user's own git and credentials,
+so a private registry works.
+
+```json
+{
+  "version": 1,
+  "plugins": {
+    "lulu-chrome": {
+      "description": "Drive the user's Chrome through its MCP server.",
+      "repository": "https://github.com/me/plugins.git",
+      "subdir": "plugins/lulu-chrome",
+      "versions": ["0.1.0", "0.2.0"],
+      "hooks": ["before_tool_egress"],
+      "language": "typescript"
+    }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | The index format, `1` |
+| `plugins` | Plugins by name, each a plugin name |
+| `repository` | Where the plugin is. Without it, the registry's own repository |
+| `subdir` | The plugin's folder in that repository. Without it, a plugin in the registry's own repository is in a folder of its name, and one in another repository is that repository's root |
+| `versions` | The releases, each tagged `<name>/v<version>` in that repository. `add <name>` with no tag takes the default branch, and `search` shows the greatest |
+| `description`, `hooks`, `language` | What `search` shows, and the words it matches |
+
+The index is read strictly and at most 4 MiB of it. An unknown field, a
+`subdir` with `..` or a leading `/`, or a `repository` that starts with `-`
+refuses the whole index, so a typo never installs the wrong folder. A new
+field needs a new `version`.
 
 `examples/plugins/redact-paths/` (ticket 11) is the example plugin lulu's own
 tests load and run, and `docs/plugins.md` (ticket 11) is the page for people

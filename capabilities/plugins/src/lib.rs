@@ -13,13 +13,18 @@ pub mod check;
 mod config_access;
 mod discovery;
 pub mod hooks;
+pub mod install;
 pub mod manifest;
 mod mcp;
 pub mod ops;
 mod plugin;
+pub mod probe;
+pub mod registry;
 pub mod runner;
+mod semver;
 pub mod sheet;
 mod skill_roots;
+pub mod source;
 mod status;
 mod trust;
 
@@ -40,6 +45,7 @@ pub use runner::{
     RunContext,
 };
 pub use skill_roots::{mcp_servers, session_mcp_servers, session_skill_roots, skill_roots};
+pub use source::{Source, DEFAULT_REGISTRY};
 pub use status::{list_table, state_of, status_rows, PluginState};
 pub use trust::{content_hash, hash_pinned, switch_key, trust_key, PinWatch};
 

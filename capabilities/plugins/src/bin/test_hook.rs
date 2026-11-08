@@ -305,6 +305,22 @@ fn main() {
             record(name, &request);
             reply(&neutral(&request));
         }
+        // A command a plugin check can probe: `plugin/describe` names the
+        // hook points that follow the behaviour in the arguments, and every
+        // hook answers its neutral reply. `probe_id2` answers each hook, but
+        // not `plugin/describe`, with the wrong `id`.
+        "probe_ok" | "probe_id2" => {
+            if request.get("method").and_then(Value::as_str) == Some("plugin/describe") {
+                reply(&json!({"protocol": 1, "hooks": args.get(1..).unwrap_or_default()}));
+            } else if behaviour == "probe_id2" {
+                emit(&format!(
+                    "{}\n",
+                    json!({"jsonrpc": "2.0", "id": 2, "result": neutral(&request)})
+                ));
+            } else {
+                reply(&neutral(&request));
+            }
+        }
         // Appends the request to PLUGIN_DATA/<second argument>.jsonl, one
         // line each, and answers as every hook's neutral reply.
         "record" => {

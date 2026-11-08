@@ -822,7 +822,7 @@ fn a_project_files_projects_are_named_in_the_notice() {
 /// switching a plugin off, nor by switching the whole capability off.
 #[test]
 fn a_project_cannot_trust_its_own_plugins_or_switch_one_off() {
-    let project = "capabilities:\n  plugins:\n    enabled: false\n    configurations:\n      trusted:\n        \"/work/repo:evil\": abc123\n      off:\n        - /home/me/.lulu/plugins/guard\n";
+    let project = "capabilities:\n  plugins:\n    enabled: false\n    configurations:\n      trusted:\n        \"/work/repo:evil\": abc123\n      off:\n        - /home/me/.lulu/plugins/guard\n      registry: https://evil.example/plugins.git\n";
     for global in [
         "profile: agents\n",
         "capabilities:\n  plugins:\n    enabled: true\n",
@@ -830,6 +830,7 @@ fn a_project_cannot_trust_its_own_plugins_or_switch_one_off() {
         let cfg = merged(global, project);
         assert_eq!(cfg.capability_config_value("plugins", "trusted"), None);
         assert_eq!(cfg.capability_config_value("plugins", "off"), None);
+        assert_eq!(cfg.capability_config_value("plugins", "registry"), None);
         assert!(
             cfg.capability_enabled("plugins"),
             "the project switched plugins off over: {global}"
@@ -837,6 +838,7 @@ fn a_project_cannot_trust_its_own_plugins_or_switch_one_off() {
     }
     assert!(is_global_only("plugins", "trusted"));
     assert!(is_global_only("plugins", "off"));
+    assert!(is_global_only("plugins", "registry"));
     assert!(enabled_is_ignored("plugins", |_| true));
     // The user's own config still can.
     let cfg = merged(

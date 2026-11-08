@@ -413,7 +413,9 @@ fn row(
 /// The parts of a row only a loaded plugin has.
 fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
     entry.description = plugin.manifest.description.clone().unwrap_or_default();
-    let record = CheckRecord::read(&roots.checks_root, &found.switch_key());
+    // A plugin changed since its check reads as not checked.
+    let record = CheckRecord::read(&roots.checks_root, &found.switch_key())
+        .filter(|record| record.holds_for(&found.dir, plugin.content_hash.as_deref()));
     entry.hooks = plugin
         .hooks
         .entries

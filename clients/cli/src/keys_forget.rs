@@ -391,7 +391,7 @@ fn candidates(inputs: &Inputs<'_>, listing: Option<&[String]>) -> (BTreeSet<Prov
     (names, left_alone)
 }
 
-enum Answer {
+pub(crate) enum Answer {
     Yes,
     No,
     /// End of input with nothing said: there is nobody to ask.
@@ -400,7 +400,13 @@ enum Answer {
 
 /// Ask once and read one line: `y` or `yes` (any case) is a yes.
 fn confirmed(input: &mut dyn BufRead, out: &mut dyn Write) -> Answer {
-    let _ = write!(out, "Remove them? [y/N] ");
+    ask(input, out, "Remove them?")
+}
+
+/// Ask `question` with `[y/N]` after it and read one line: `y` or `yes` (any
+/// case) is a yes. The one question every command that deletes asks.
+pub(crate) fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str) -> Answer {
+    let _ = write!(out, "{question} [y/N] ");
     let _ = out.flush();
     let mut line = String::new();
     match input.read_line(&mut line) {
@@ -423,14 +429,14 @@ fn confirmed(input: &mut dyn BufRead, out: &mut dyn Write) -> Answer {
     }
 }
 
-fn say(out: &mut dyn Write, line: &str) {
+pub(crate) fn say(out: &mut dyn Write, line: &str) {
     let _ = writeln!(out, "{line}");
 }
 
 /// `text` safe to print on one line: control and bidi characters dropped (the
 /// service, a path or a keyring error can carry them), a newline or tab turned
 /// into a space.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     crate::sanitize::sanitize_text(text)
         .chars()
         .map(|ch| if matches!(ch, '\n' | '\t') { ' ' } else { ch })

@@ -49,6 +49,12 @@ pub struct CheckRecord {
     pub checked_at: u64,
     /// The result for each hook point probed, by its name (`before_tool`).
     pub hooks: BTreeMap<String, HookCheck>,
+    /// The hash of the plugin's folder when it was checked
+    /// ([`crate::content_hash`]). A plugin whose folder hashes to something
+    /// else (or cannot be hashed) was changed after the check, and reads as
+    /// `not checked`. The field is required: a file without it is no record,
+    /// and a folder that cannot be hashed gets no record at all.
+    pub content_hash: String,
 }
 
 /// What the sheet says of a hook's last check.
@@ -123,6 +129,21 @@ impl CheckRecord {
         }
         let record: Self = serde_json::from_str(&text).ok()?;
         (record.plugin == plugin).then_some(record)
+    }
+
+    /// Whether the record is of the folder `dir` as it is now: the hash it
+    /// holds is the folder's. A folder that cannot be hashed matches no
+    /// record (fail closed). `known` is the folder's hash when the caller
+    /// already has it; otherwise it is taken here.
+    #[must_use]
+    pub fn holds_for(&self, dir: &Path, known: Option<&str>) -> bool {
+        if self.content_hash.is_empty() {
+            return false;
+        }
+        match known {
+            Some(now) => now == self.content_hash,
+            None => crate::trust::content_hash(dir).as_deref() == Some(self.content_hash.as_str()),
+        }
     }
 
     /// What the record says of the hook `point`.
