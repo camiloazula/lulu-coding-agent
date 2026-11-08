@@ -1446,7 +1446,7 @@ async fn permissions_change_the_session_and_save_the_default() {
 }
 
 #[tokio::test]
-async fn invalid_permissions_guidance_includes_cycle() {
+async fn an_unknown_mode_lists_the_three_modes() {
     let mut app = App::new(
         Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
@@ -1459,12 +1459,13 @@ async fn invalid_permissions_guidance_includes_cycle() {
     );
 
     let (op_tx, mut op_rx) = mpsc::channel(1);
-    permissions::mode(&mut app, &op_tx, "unknown").await;
+    permissions::mode(&mut app, &op_tx, "cycle").await;
     assert!(op_rx.try_recv().is_err(), "nothing reaches the agent");
 
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
-        [TurnBlock::Error { text }] if text.contains("manual, auto, bypass, cycle")
+        [TurnBlock::Error { text }]
+            if text.contains("manual, auto, bypass") && !text.contains("bypass, cycle")
     ));
 }
 

@@ -6,10 +6,9 @@ use agent::present::{self, Setting};
 
 use super::super::{
     format_command_help, format_profiles_markdown, markdown_table, merge_command_lists, oneshot,
-    requested_permission_mode, AcpState, AgentOp, Client, ConnectionTo, Mode, PermissionOption,
-    PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest, Result, SessionId,
-    SessionUpdate, SlashOutcome, StopReason, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields,
-    ToolKind,
+    AcpState, AgentOp, Client, ConnectionTo, Mode, PermissionOption, PermissionOptionKind,
+    RequestPermissionOutcome, RequestPermissionRequest, Result, SessionId, SessionUpdate,
+    SlashOutcome, StopReason, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use crate::settings::{EffortRefusal, ThinkingRefusal};
 use crate::turn::Running;
@@ -457,7 +456,7 @@ impl AcpState {
         }
     }
 
-    /// `/mode [mode|cycle]` (alias `/permissions`) for the thread whose
+    /// `/mode [mode]` (alias `/permissions`) for the thread whose
     /// conversation is `conversation`: show its mode, or switch it and save it
     /// as the configured default, as the TUI's does. Returns the text and
     /// whether the mode changed.
@@ -468,7 +467,7 @@ impl AcpState {
             [] => {
                 return (
                     format!(
-                        "{}\n\nUse `/mode manual|auto|bypass|cycle` or the ACP mode selector to change it.",
+                        "{}\n\nUse `/mode manual|auto|bypass` or the ACP mode selector to change it.",
                         markdown_table(
                             &["Field", "Value"],
                             &[vec!["mode".to_string(), current.as_str().to_string()]]
@@ -477,14 +476,13 @@ impl AcpState {
                     false,
                 );
             }
-            [word] => requested_permission_mode(word, current),
+            [word] => Mode::parse(word),
             _ => None,
         };
         let Some(mode) = mode else {
             return (
                 command_failure({
-                    let mut names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
-                    names.push("cycle");
+                    let names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
                     present::unknown_setting(Setting::Mode, &words.join(" "), None, &names)
                 }),
                 false,

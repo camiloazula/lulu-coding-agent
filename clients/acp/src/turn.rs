@@ -1236,18 +1236,6 @@ pub(super) struct PermissionAsk {
     pub(super) findings: Vec<agent::model::RiskFinding>,
 }
 
-pub(super) fn requested_permission_mode(value: &str, current: Mode) -> Option<Mode> {
-    if value.eq_ignore_ascii_case("cycle") {
-        let index = Mode::ALL
-            .iter()
-            .position(|mode| *mode == current)
-            .unwrap_or(0);
-        Some(Mode::ALL[(index + 1) % Mode::ALL.len()])
-    } else {
-        Mode::parse(value)
-    }
-}
-
 pub(super) enum PermissionResolution {
     Client(Result<ApprovalAnswer>),
     Terminal(AgentEvent),

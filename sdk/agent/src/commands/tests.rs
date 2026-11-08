@@ -142,10 +142,7 @@ fn a_spec_carries_the_row() {
     let mode = Builtin::Mode.spec();
     assert_eq!(mode.name, "mode");
     assert_eq!(mode.aliases, ["permissions"]);
-    assert_eq!(
-        mode.input_hint.as_deref(),
-        Some("manual | auto | bypass | cycle")
-    );
+    assert_eq!(mode.input_hint.as_deref(), Some("manual | auto | bypass"));
     assert_eq!(mode.scope, CommandScope::Every);
     assert_eq!(Builtin::Expand.spec().scope, CommandScope::Tui);
     assert_eq!(Builtin::Clear.spec().input_hint, None);
