@@ -257,6 +257,7 @@ fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
         plugin: capability_plugins::switch_key(&fx.dir(false, "alpha")),
         checked_at: 1,
         hooks,
+        content_hash: capability_plugins::content_hash(&fx.dir(false, "alpha")).unwrap(),
     }
     .write(&checks_root())
     .unwrap();
@@ -268,6 +269,20 @@ fn a_hook_line_says_matcher_async_timeout_and_the_last_check() {
             "before_tool · bash|write · 250 ms · passed in 4 ms",
             "after_turn · async · not checked",
         ]
+    );
+    // A plugin changed after its check reads as not checked, and as checked
+    // again once it is back as it was.
+    let note = fx.dir(false, "alpha").join("NOTES.md");
+    std::fs::write(&note, "edited after the check\n").unwrap();
+    assert!(fx
+        .entry(&cfg, "alpha")
+        .hooks
+        .iter()
+        .all(|hook| hook.check == CheckState::NotChecked));
+    std::fs::remove_file(&note).unwrap();
+    assert_eq!(
+        lines(&fx.entry(&cfg, "alpha"))[1],
+        "before_tool · bash|write · 250 ms · passed in 4 ms"
     );
     assert_eq!(
         alpha.hooks[0].status_message.as_deref(),
@@ -446,14 +461,16 @@ fn checks_root() -> PathBuf {
     StorageDirs::lulu_home().plugin_checks_dir()
 }
 
-/// A record that says every hook of `plugin` passed.
-fn passing(plugin: String) -> CheckRecord {
+/// A record that says every hook of `plugin` passed, taken over the folder
+/// `dir` as it is now.
+fn passing(plugin: String, dir: &Path) -> CheckRecord {
     let mut hooks = BTreeMap::new();
     hooks.insert("before_tool".to_owned(), HookCheck::Passed { millis: 9 });
     CheckRecord {
         plugin,
         checked_at: 7,
         hooks,
+        content_hash: capability_plugins::content_hash(dir).unwrap(),
     }
 }
 
@@ -465,7 +482,7 @@ fn the_check_record_round_trips_and_odd_files_read_as_not_checked() {
     let fx = Fx::new();
     full(&fx, false, "alpha");
     let key = capability_plugins::switch_key(&fx.dir(false, "alpha"));
-    let record = passing(key.clone());
+    let record = passing(key.clone(), &fx.dir(false, "alpha"));
     record.write(&checks_root()).unwrap();
     assert_eq!(
         CheckRecord::read(&checks_root(), &key),
@@ -491,10 +508,31 @@ fn the_check_record_round_trips_and_odd_files_read_as_not_checked() {
         None,
         "not a record"
     );
+    // A record with no hash of the folder it was taken over is no record.
+    let mut unhashed = serde_json::to_value(&record).unwrap();
+    unhashed.as_object_mut().unwrap().remove("content_hash");
+    std::fs::write(&file, unhashed.to_string()).unwrap();
+    assert_eq!(
+        CheckRecord::read(&checks_root(), &key),
+        None,
+        "a record without a hash"
+    );
+    // An empty hash holds for no folder.
+    let empty = CheckRecord {
+        content_hash: String::new(),
+        ..record.clone()
+    };
+    assert!(!empty.holds_for(&fx.dir(false, "alpha"), None));
+    assert!(!empty.holds_for(&fx.dir(false, "alpha"), Some("")));
+    assert!(record.holds_for(&fx.dir(false, "alpha"), None));
     // Another plugin's record put under this one's name says nothing of it.
     std::fs::write(
         &file,
-        serde_json::to_string(&passing("/elsewhere/alpha".to_owned())).unwrap(),
+        serde_json::to_string(&passing(
+            "/elsewhere/alpha".to_owned(),
+            &fx.dir(false, "alpha"),
+        ))
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(
@@ -529,14 +567,8 @@ fn a_record_a_plugin_writes_itself_is_not_read() {
     let dir = fx.dir(false, "alpha");
     full(&fx, false, "alpha");
     let key = capability_plugins::switch_key(&dir);
-    let forged = serde_json::to_string(&passing(key.clone())).unwrap();
     let file_name = CheckRecord::file_name(&key);
     let data = StorageDirs::lulu_home().plugins_data_dir("alpha");
-    for place in [&data, &dir] {
-        std::fs::create_dir_all(place).unwrap();
-        std::fs::write(place.join(&file_name), &forged).unwrap();
-        std::fs::write(place.join(".lulu-check.json"), &forged).unwrap();
-    }
     let cfg = Fx::config();
     let gate = |entry: &Entry| {
         entry
@@ -547,9 +579,19 @@ fn a_record_a_plugin_writes_itself_is_not_read() {
             .check
             .clone()
     };
+    // In PLUGIN_DATA, a forged record with the folder's own hash: only where
+    // it lies keeps it from being read.
+    let forged = serde_json::to_string(&passing(key.clone(), &dir)).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join(&file_name), &forged).unwrap();
+    std::fs::write(data.join(".lulu-check.json"), &forged).unwrap();
+    assert_eq!(gate(&fx.entry(&cfg, "alpha")), CheckState::NotChecked);
+    // In the plugin's own folder.
+    std::fs::write(dir.join(&file_name), &forged).unwrap();
+    std::fs::write(dir.join(".lulu-check.json"), &forged).unwrap();
     assert_eq!(gate(&fx.entry(&cfg, "alpha")), CheckState::NotChecked);
 
-    passing(key).write(&checks_root()).unwrap();
+    passing(key, &dir).write(&checks_root()).unwrap();
     assert_eq!(
         gate(&fx.entry(&cfg, "alpha")),
         CheckState::Passed { millis: 9 },
@@ -565,7 +607,7 @@ fn removing_a_plugin_forgets_its_check() {
     let dir = fx.dir(true, "beta");
     full(&fx, true, "beta");
     let key = capability_plugins::switch_key(&dir);
-    passing(key.clone()).write(&checks_root()).unwrap();
+    passing(key.clone(), &dir).write(&checks_root()).unwrap();
     let mut cfg = Fx::config();
     let beta = fx.entry(&cfg, "beta");
     let Step::Ask(removal) = ops::run(beta.remove_command().unwrap(), &fx.place(&cfg)) else {

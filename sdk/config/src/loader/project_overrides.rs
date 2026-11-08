@@ -117,6 +117,8 @@ const NOTICE_NAME: usize = 48;
 ///   repository's own skills are trusted: a project must not trust itself.
 /// - `plugins.trusted`: which of a repository's own plugins are trusted, whose
 ///   hooks run as programs: a project must not trust itself.
+/// - `plugins.registry`: where `lulu plugin add` and `search` fetch the plugin
+///   index from; a project must not point a bare name at its own repository.
 /// - `plugins.off`: which plugins are switched off; a project must not switch
 ///   off a global plugin, whose gates the user put there.
 /// - `web-search-exa.api_key`, `web-search-tavily.api_key`,
@@ -133,6 +135,7 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("mcp", "servers"),
     ("permission", "mode"),
     ("plugins", "off"),
+    ("plugins", "registry"),
     ("plugins", "trusted"),
     ("skills", "trust_project_skills"),
     ("skills", "trusted"),

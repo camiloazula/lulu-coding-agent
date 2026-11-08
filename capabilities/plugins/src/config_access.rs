@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) const CAPABILITY_ID: &str = "plugins";
 const TRUSTED_PINS_KEY: &str = "trusted";
 const OFF_KEY: &str = "off";
+const REGISTRY_KEY: &str = "registry";
 
 /// Plugins-specific configuration access layered over [`config::Config`]'s
 /// generic capability configuration primitives.
@@ -23,6 +24,12 @@ pub trait PluginsConfigExt {
     /// The plugins turned off, by their switch key
     /// ([`crate::trust::switch_key`]); a plugin not named is on.
     fn plugins_off(&self) -> HashSet<String>;
+
+    /// The registry `lulu plugin add` and `search` read:
+    /// `capabilities.plugins.registry`, a git address. `None` when it is not
+    /// set (or is not text), and the compiled-in default applies. A project
+    /// config cannot set it.
+    fn plugins_registry(&self) -> Option<String>;
 
     /// Turn the plugin with switch key `key` on or off. The list keeps its
     /// order and holds a key once; an empty list is removed.
@@ -75,6 +82,14 @@ impl PluginsConfigExt for config::Config {
 
     fn plugins_off(&self) -> HashSet<String> {
         off_keys(self).into_iter().collect()
+    }
+
+    fn plugins_registry(&self) -> Option<String> {
+        self.capability_config_value(CAPABILITY_ID, REGISTRY_KEY)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|address| !address.is_empty())
+            .map(str::to_owned)
     }
 
     fn set_plugin_on(&mut self, key: &str, on: bool) {

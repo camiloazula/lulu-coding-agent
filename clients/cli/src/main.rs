@@ -13,6 +13,7 @@ mod keymap;
 mod keys_forget;
 mod markdown;
 mod panels;
+mod plugin_command;
 #[cfg(test)]
 mod registration;
 mod runtime;
@@ -116,6 +117,14 @@ enum Command {
     /// Manage the provider keys kept in the OS keyring
     #[command(subcommand)]
     Keys(KeysCommand),
+    /// Install and manage plugins
+    ///
+    /// A plugin is a folder of skills, MCP servers and hooks (Agent Plugins
+    /// 1.0.0) in `~/.lulu/plugins/<name>` or a project's `.lulu/plugins`.
+    /// Exits 0 when done, 1 when something was refused or not confirmed, and
+    /// 2 for a wrong invocation.
+    #[command(subcommand)]
+    Plugin(plugin_command::PluginCommand),
 }
 
 #[derive(Subcommand, Debug)]
@@ -211,6 +220,13 @@ impl Cli {
         {
             return Err(Self::mode_conflict(
                 "--one-shot, --session and --model cannot be used with the `keys` subcommand",
+            ));
+        }
+        if matches!(self.command, Some(Command::Plugin(_)))
+            && (self.one_shot.is_some() || self.session.is_some() || self.model.is_some())
+        {
+            return Err(Self::mode_conflict(
+                "--one-shot, --session and --model cannot be used with the `plugin` subcommand",
             ));
         }
         if self.worktree && self.command.is_some() {
@@ -331,6 +347,11 @@ async fn main() -> Result<std::process::ExitCode> {
     if let Err(error) = home::apply(cli.home.as_deref()) {
         eprintln!("lulu: {}", sanitize::sanitize_text(&error));
         return Ok(std::process::ExitCode::from(2));
+    }
+    // `lulu plugin` works on plugin folders and the config alone: no session,
+    // no agent, no worktree.
+    if let Some(Command::Plugin(command)) = &cli.command {
+        return Ok(plugin_command::run(command).await);
     }
     // `--worktree`: the session lives in a worktree of the folder lulu started
     // in, so the process moves there before anything reads the working

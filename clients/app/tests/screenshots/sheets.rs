@@ -954,6 +954,7 @@ fn record_check(dir: &Path) {
         plugin: lulu_sdk::capabilities::plugins::switch_key(dir),
         checked_at: 0,
         hooks,
+        content_hash: lulu_sdk::capabilities::plugins::content_hash(dir).unwrap(),
     }
     .write(&home.join("plugin-checks"))
     .unwrap();

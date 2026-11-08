@@ -85,6 +85,10 @@ pub(crate) mod fixtures {
             ),
             checked_at: 0,
             hooks,
+            content_hash: lulu_sdk::capabilities::plugins::content_hash(
+                &workspace.join(".lulu/plugins/redact-paths"),
+            )
+            .unwrap(),
         }
         .write(&home.join("plugin-checks"))
         .unwrap();
