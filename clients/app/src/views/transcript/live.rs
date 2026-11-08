@@ -19,8 +19,8 @@ use crate::theme::{Slot, Tokens, Type as _};
 use crate::views::Workspace;
 
 /// What the turn is doing, for its line.
-pub(super) struct LiveLine {
-    pub word: &'static str,
+pub(super) struct LiveLine<'a> {
+    pub word: &'a str,
     pub elapsed_ms: u64,
     pub tokens: u32,
     /// How long the word has been the word: the light sweeps from then.
@@ -85,7 +85,7 @@ const GLINT_GAP: usize = 6;
 /// The highlights of the line's word: where the light is `word_ms` after the
 /// word appeared. It enters from the left, crosses and leaves, so a new word
 /// always begins its own sweep. Nothing while a question waits.
-fn sweep(line: &LiveLine, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     if line.waiting {
         return Vec::new();
     }
@@ -98,7 +98,7 @@ fn sweep(line: &LiveLine, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightS
 }
 
 fn live_line(
-    line: &LiveLine,
+    line: &LiveLine<'_>,
     t: &Tokens,
     still: bool,
     tick: u32,
@@ -111,7 +111,7 @@ fn live_line(
         icons::ring(&t, tick)
     };
     let marks = if still { Vec::new() } else { sweep(line, &t) };
-    let word = StyledText::new(line.word).with_highlights(marks);
+    let word = StyledText::new(line.word.to_string()).with_highlights(marks);
     let mut facts = vec![present::whole_seconds(line.elapsed_ms / 1_000)];
     if line.tokens > 0 {
         facts.push(format!(

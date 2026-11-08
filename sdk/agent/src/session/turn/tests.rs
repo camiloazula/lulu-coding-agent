@@ -813,3 +813,44 @@ async fn forwarder_relays_a_tools_progress_between_its_start_and_end() {
     }
     assert_eq!(seen, ["start", "c1 \"one\\n\"", "end"]);
 }
+
+/// A slow hook's word and the end of it are relayed as their own events, in
+/// the order the run said them, around the calls' own.
+#[tokio::test]
+async fn forwarder_relays_a_hooks_word_and_its_end_in_order() {
+    let (run_tx, run_rx) = mpsc::channel(16);
+    let (event_tx, mut event_rx) = mpsc::channel(16);
+    let args = serde_json::json!({ "path": "b" });
+    for event in [
+        RunEvent::HookRunning {
+            label: Some("Checking the call".to_string()),
+        },
+        RunEvent::ToolArgsRewritten {
+            call_id: "c1".to_string(),
+            label: capabilities_core::tool_label("read", &args),
+            args,
+        },
+        RunEvent::HookRunning { label: None },
+    ] {
+        run_tx.send(event).await.expect("forwarder input is open");
+    }
+    drop(run_tx);
+    forward_agent_events(run_rx, event_tx).await;
+
+    let mut seen = Vec::new();
+    while let Some(event) = event_rx.recv().await {
+        seen.push(match event {
+            AgentEvent::HookRunning { label } => format!("hook {label:?}"),
+            AgentEvent::ToolArgsRewritten { call_id, .. } => format!("rewritten {call_id}"),
+            other => panic!("unexpected event: {other:?}"),
+        });
+    }
+    assert_eq!(
+        seen,
+        [
+            "hook Some(\"Checking the call\")",
+            "rewritten c1",
+            "hook None"
+        ]
+    );
+}

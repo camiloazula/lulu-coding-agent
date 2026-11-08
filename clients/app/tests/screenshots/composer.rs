@@ -446,6 +446,7 @@ fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
                 vec![agent::AgentEvent::ApprovalRequest {
                     approval_id: 1,
                     tool_name: "write".to_string(),
+                    label: agent::capabilities_core::tool_label("write", &serde_json::json!({})),
                     args: serde_json::json!({}),
                     call_id: "c".to_string(),
                     session_rule: None,

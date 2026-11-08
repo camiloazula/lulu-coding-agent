@@ -194,6 +194,10 @@ pub(crate) fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
         AgentEvent::ApprovalRequest {
             approval_id,
             tool_name: "bash".to_string(),
+            label: agent::capabilities_core::tool_label(
+                "bash",
+                &json!({"command": "cargo test -p coco-mcp"}),
+            ),
             args: json!({"command": "cargo test -p coco-mcp"}),
             call_id: "c9".to_string(),
             session_rule: Some("cargo test".to_string()),

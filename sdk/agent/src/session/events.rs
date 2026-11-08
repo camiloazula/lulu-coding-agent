@@ -27,7 +27,9 @@ pub enum AgentEvent {
     /// ones that would run and `label` names the call by them; the step shows
     /// these from now on ([`crate::turn`] replaces them). Sent after the
     /// call's `ToolStart` and before the gate asks anyone, though an
-    /// `ApprovalRequest`, which comes straight from the gate, may overtake it.
+    /// `ApprovalRequest`, which comes straight from the gate, may overtake it:
+    /// the request carries the same label and arguments, and the turn renames
+    /// the step from whichever comes first.
     ToolArgsRewritten {
         call_id: String,
         label: model::ToolLabel,
@@ -43,6 +45,14 @@ pub enum AgentEvent {
     /// `ContextUsage` at the latest.
     ToolCalling {
         verb: Option<String>,
+    },
+    /// A capability's hook has run past 300 ms: `label` is the word it gives
+    /// for it (a plugin's `status_message`, else `<plugin> · <hook>`), which
+    /// [`crate::turn`] shows as the live line's phase word until a `None` says
+    /// the hook ended. A frontend that follows `crate::turn` does nothing with
+    /// it; one that does not may show `label` itself.
+    HookRunning {
+        label: Option<String>,
     },
     /// A running tool call has printed `chunk` before it ends: whole lines of
     /// the output so far (`bash` reports its command's, within the tool's
@@ -248,7 +258,14 @@ pub enum AgentEvent {
     ApprovalRequest {
         approval_id: u64,
         tool_name: String,
+        /// The arguments that would run: the ones the gates settled on, a
+        /// rewrite's included.
         args: Value,
+        /// The call by those arguments, as its step names it (§9.6): the
+        /// card's title. A gate's rewrite reaches the frontend apart from
+        /// this request and may come after it, so the request says it
+        /// itself, and [`crate::turn`] renames the step from it.
+        label: model::ToolLabel,
         /// The id of the tool call this approval gates — lets a frontend
         /// correlate the prompt with the exact `ToolStart`/`tool_call` it
         /// already showed, instead of inferring "the most recent one".

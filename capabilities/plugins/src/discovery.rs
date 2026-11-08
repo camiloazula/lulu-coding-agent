@@ -43,6 +43,10 @@ pub struct Roots {
     pub roots: Vec<RootSpec>,
     /// The folder holding every plugin's data: `<home>/plugins/data`.
     pub data_root: PathBuf,
+    /// lulu's own record of each plugin's last check:
+    /// `<home>/plugin-checks` ([`crate::check::CheckRecord`]), out of every
+    /// plugin's reach.
+    pub checks_root: PathBuf,
 }
 
 impl Roots {
@@ -65,6 +69,7 @@ impl Roots {
         Self {
             roots,
             data_root: dirs.plugins_dir().join(DATA_FOLDER),
+            checks_root: dirs.plugin_checks_dir(),
         }
     }
 

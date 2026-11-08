@@ -408,7 +408,13 @@ judges the ones that run ([weak-model-guards.md](weak-model-guards.md)).
 What the user approves is what runs. The second pass decides afresh: an
 `allow` given to the old arguments does not carry over. The permission
 question comes after the pure phase, so it shows the rewritten arguments, and
-the frontend's step is renamed to them (`AgentEvent::ToolArgsRewritten`). A
+the frontend's step is renamed to them (`AgentEvent::ToolArgsRewritten`). The
+question travels apart from the run's events and can arrive before the rename,
+so it says the call itself: `AgentEvent::ApprovalRequest` carries the
+arguments that would run and their label, the card is titled by them, and
+`agent::turn` renames the step from whichever comes first. A card never shows
+a stale title, and the run never waits on a frontend. An editor over ACP gets
+a `tool_call_update` with the new title and the raw input. A
 call the caller already decided in a resumed run, approved as it was or with
 edited arguments, is denied when a gate rewrites it: the decision does not
 cover what would run, and the caller approves the arguments it means to run
@@ -692,12 +698,37 @@ step.
 - Where no client writes config (a one-shot run), the capability's own
   `/plugins` lists the plugins and reloads them, and says that the other forms
   need a client.
-- The app has no plugins page yet: it asks a removal as a notice and takes a
-  second `/plugins remove <name>` for the same plugin as the yes.
+- The terminal draws the rows as the Plugins sheet (`/plugins`), the app as
+  Settings › Plugins, and an editor over ACP gets them as text from
+  `/plugins` and `/plugins <text>`. All three read
+  `capability_plugins::sheet::entries`, and each action is
+  `capability_plugins::ops::run`. The sheet counts a plugin's skills and
+  servers from the loader, and says they are not loaded where the agent does
+  not read them: that is the answer of `session_skill_roots` and
+  `session_mcp_servers`, the one rule the agent follows, so the sheet never
+  decides it a second time.
 
-While a synchronous hook runs past 300 ms, every frontend shows its
-`status_message` as the live area's phase word, through the phase mechanism
-that already exists.
+**The last check.** `lulu plugin check` keeps its result in lulu's own
+storage, `<home>/plugin-checks/` (`StorageDirs::plugin_checks_dir`,
+`capability_plugins::check::CheckRecord`), never in the plugin's folder or its
+`PLUGIN_DATA`: a plugin's hooks may write those, and a plugin must not be able
+to say it passed. Only lulu writes the record. There is one file per plugin,
+named by a hash of the plugin's folder and holding that folder: when the check
+ran, and for each hook point either `passed` with the time it took or the step
+that failed with its message. The sheet reads it with no link followed and at
+most 64 KiB. A plugin with no record, a hook with no entry, a file that is not
+a record, and a record that names another folder all read as `not checked`,
+never as passed. Removing a plugin removes its record. An update in place
+keeps it until `check` runs again (`add` runs it).
+
+**The phase word.** While a synchronous hook runs past 300 ms, every frontend
+shows its `status_message` (`<plugin> · <hook>` when it has none) as the live
+line's word, in place of the turn's own, and the turn's word comes back when
+the hook ends. The capability asks for it: the run loop gives the hook's
+context a `HookStatus`, and `Plugin::hook_label` is the one place the word is
+made. The agent sends it as `AgentEvent::HookRunning` and `agent::turn` turns
+it into the phase, so no frontend formats it. A word is one line of at most
+60 characters. An editor over ACP has no live line and is sent nothing.
 
 ## The `lulu plugin` commands
 

@@ -372,7 +372,7 @@ pub(super) async fn dispatch_panel_action(
             )
             .await;
         }
-        PanelAction::SkillsRefreshWith(message) => {
+        PanelAction::SkillsRefreshWith(message) | PanelAction::PluginsRefresh(message) => {
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(
                 app,

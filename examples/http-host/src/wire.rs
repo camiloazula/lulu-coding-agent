@@ -243,6 +243,8 @@ impl Frame {
             // does (it has no plugins), and a deferred call lists the
             // rewritten ones.
             RunEvent::ToolArgsRewritten { .. } => None,
+            // A hook's live word: this host has no live line.
+            RunEvent::HookRunning { .. } => None,
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

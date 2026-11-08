@@ -20,6 +20,7 @@ mod layout;
 pub(crate) mod mcp;
 pub(crate) mod model;
 pub(crate) mod palette;
+pub(crate) mod plugins;
 pub(crate) mod providers;
 #[cfg(test)]
 pub(crate) mod render_tests;
@@ -37,6 +38,7 @@ pub(crate) use keys::KeysSheet;
 pub(crate) use mcp::McpSheet;
 pub(crate) use model::ModelSheet;
 pub(crate) use palette::PaletteSheet;
+pub(crate) use plugins::PluginsSheet;
 pub(crate) use providers::ProvidersSheet;
 pub(crate) use session::SessionsSheet;
 pub(crate) use settings::{every_row, SettingsContext, SettingsSheet, SettingsTab};

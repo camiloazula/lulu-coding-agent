@@ -390,6 +390,7 @@ async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_argum
                 call_id,
                 label,
                 args,
+                ..
             } => {
                 assert_eq!(call_id, "w1");
                 assert!(label.text().contains("docs/notes.txt"), "{}", label.text());
@@ -1200,4 +1201,140 @@ async fn a_trusted_plugin_changed_between_turns_stops_running_at_the_next_turn()
     ask().await;
     assert_eq!(gates(), 4);
     assert_eq!(plugins.state_of(&plugins.found()[0]), PluginState::On);
+}
+
+/// The words a slow hook gave while a turn ran, in order: `Some(word)` when
+/// it showed, `None` when it was taken back.
+async fn hook_words(fx: &Fx, plugins: &[(&str, Value)]) -> Vec<Option<String>> {
+    for (name, hooks) in plugins {
+        fx.plugin(name, hooks);
+    }
+    let model = ScriptedModel::new(vec![
+        call("b1", "bash", &json!({"command": "true"})),
+        text("done"),
+    ]);
+    let (status, mut words) = capabilities_core::HookStatus::channel();
+    let mut ctx = fx.context();
+    ctx.hook_status = Some(status);
+    fx.runner(model, vec![], &fx.capability())
+        .run(ctx, "run it", &[])
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    while let Ok(word) = words.try_recv() {
+        seen.push(word);
+    }
+    seen
+}
+
+/// A synchronous hook that runs past 300 ms gives its `status_message` as the
+/// word the live area shows, and takes it back when it ends; a hook with none
+/// is called `<plugin> · <hook>`; a quick hook says nothing.
+#[tokio::test]
+async fn a_slow_hook_gives_its_status_message_and_a_quick_one_says_nothing() {
+    let slow = json!({ "before_tool": entry_with(
+        &["slow", "700"],
+        &json!({"status_message": "Checking the call", "timeout_ms": 5000}),
+    ) });
+    let words = hook_words(&Fx::new(), &[("careful", slow)]).await;
+    assert_eq!(
+        words,
+        [Some("Checking the call".to_owned()), None],
+        "shown past 300 ms, taken back when the hook ends"
+    );
+
+    let unnamed = json!({ "before_tool": entry_with(
+        &["slow", "700"],
+        &json!({"timeout_ms": 5000}),
+    ) });
+    let words = hook_words(&Fx::new(), &[("careful", unnamed)]).await;
+    assert_eq!(
+        words,
+        [Some("careful · before_tool".to_owned()), None],
+        "with no status_message the plugin and the hook name it"
+    );
+
+    // A hook killed at its timeout takes its word back too: the gate
+    // fails closed and the word never stays up.
+    let stuck = json!({ "before_tool": entry_with(
+        &["slow", "5000"],
+        &json!({"status_message": "Checking the call", "timeout_ms": 600}),
+    ) });
+    let words = hook_words(&Fx::new(), &[("careful", stuck)]).await;
+    assert_eq!(
+        words,
+        [Some("Checking the call".to_owned()), None],
+        "a timed-out hook ends its word"
+    );
+
+    let quick = json!({ "before_tool": entry_with(
+        &["slow", "20"],
+        &json!({"status_message": "Checking the call"}),
+    ) });
+    assert_eq!(hook_words(&Fx::new(), &[("careful", quick)]).await, []);
+}
+
+/// Through the agent bundle's own turn, as every frontend runs one: a slow
+/// hook's word arrives as `RunEvent::HookRunning` among the turn's events,
+/// and its end after it, so the session layer can show the word as the live
+/// area's phase and take it back.
+#[tokio::test]
+async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("a.txt"), "hello").unwrap();
+    fx.plugin(
+        "careful",
+        &json!({ "before_tool": entry_with(
+            &["slow", "700"],
+            &json!({"status_message": "Checking the call", "timeout_ms": 5000}),
+        ) }),
+    );
+    let io = LocalIo::with_workspace(vec![fx.workspace.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
+    let mut cfg = config::Config::default();
+    cfg.set_profile(config::Profile::Off);
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "a.txt"})),
+        text("done"),
+    ]);
+    let bundle = agent::AgentBuilder::new()
+        .config(cfg)
+        .model_impl(Arc::new(model))
+        .storage(fx.dirs())
+        .capability_arc(Arc::new(io))
+        .capability_arc(fx.capability())
+        .build()
+        .expect("the agent builds");
+
+    let (events, mut seen) = tokio::sync::mpsc::channel(64);
+    let request = agent::TurnRequest {
+        session_id: String::new(),
+        run_id: "run".to_owned(),
+        text: "read it".to_owned(),
+        images: Vec::new(),
+        approval: Arc::new(capabilities_core::DeniedApproval),
+        cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
+        retry: false,
+    };
+    bundle.run_turn(request, Some(events)).await.unwrap();
+
+    let mut order = Vec::new();
+    while let Ok(event) = seen.try_recv() {
+        match event {
+            RunEvent::ToolStart { .. } => order.push("start".to_owned()),
+            RunEvent::HookRunning { label } => order.push(format!("hook {label:?}")),
+            RunEvent::ToolEnd { .. } => order.push("end".to_owned()),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        order,
+        [
+            "start",
+            "hook Some(\"Checking the call\")",
+            "hook None",
+            "end"
+        ]
+    );
 }

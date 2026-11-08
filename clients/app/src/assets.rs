@@ -53,6 +53,7 @@ gpui_kit::assets::icon_assets!(
         FolderPlus,
         BadgeQuestionMark,
         ScrollText,
+        Puzzle,
         CircleChevronLeft,
         CircleChevronRight,
         GitCommitHorizontal,

@@ -29,7 +29,7 @@ use image::RgbaImage;
 /// Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, and the project dialog (`app-project-dialog`, §9.20).
-pub(crate) const BOARDS: [&str; 34] = [
+pub(crate) const BOARDS: [&str; 35] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -51,6 +51,7 @@ pub(crate) const BOARDS: [&str; 34] = [
     "app-palette",
     "app-settings-providers",
     "app-settings-editor",
+    "app-plugins",
     "app-help",
     "app-help-search",
     "app-files",

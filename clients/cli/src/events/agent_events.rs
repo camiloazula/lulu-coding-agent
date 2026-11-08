@@ -102,32 +102,25 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             approval_id,
             tool_name,
             args,
+            // The card names the call as its step row does, by the
+            // arguments that would run: the request says it itself, so a
+            // rewrite still on its way cannot leave the title stale.
+            label,
             session_rule,
             findings,
-            // `call_id` correlates the prompt with the step it gates, whose
-            // label the card's title takes.
             call_id,
         } => {
             // The card waits in the live area: a full-screen detail view
             // would hide it (§9.15).
             app.detail = None;
-            // The card names the call as its step row does: the label the
-            // tool declared, from the `ToolStart` this request follows.
-            let label = app
-                .conversation
-                .transcript
-                .started(&call_id)
-                .map(|started| started.label.clone());
-            let mut prompt = crate::app::ApprovalPrompt::new(
+            let prompt = crate::app::ApprovalPrompt::new(
                 approval_id,
                 tool_name,
                 args,
                 session_rule,
                 &app.composer.fp_root,
-            );
-            if let Some(label) = label {
-                prompt = prompt.with_label(label);
-            }
+            )
+            .with_label(label);
             app.turn.approval_prompt = Some(prompt.with_findings(findings).with_call_id(call_id));
         }
         // The rest is the turn's, and the transcript took it.
@@ -187,6 +180,10 @@ mod tests {
                 AgentEvent::ApprovalRequest {
                     approval_id: 9,
                     tool_name: "bash".to_string(),
+                    label: agent::capabilities_core::tool_label(
+                        "bash",
+                        &serde_json::json!({"command": "cargo test --lib"}),
+                    ),
                     args: serde_json::json!({"command": "cargo test --lib"}),
                     call_id: "c1".to_string(),
                     session_rule: session_rule.clone(),
@@ -203,7 +200,8 @@ mod tests {
     }
 
     /// A step shows the label its `ToolStart` carries, never the tool's id;
-    /// the approval that follows it asks in the same words.
+    /// the approval that follows it asks in the same words (the run names
+    /// the call in both by the label the tool declared).
     #[tokio::test]
     async fn a_step_and_its_approval_read_as_the_label_the_tool_declared() {
         let mut app = test_app();
@@ -232,6 +230,7 @@ mod tests {
             AgentEvent::ApprovalRequest {
                 approval_id: 3,
                 tool_name: "describe_image".to_string(),
+                label: label.clone(),
                 args,
                 call_id: "c1".to_string(),
                 session_rule: None,
@@ -758,6 +757,10 @@ mod tests {
                 approval_id: 3,
                 call_id: "c".to_string(),
                 tool_name: "bash".to_string(),
+                label: agent::capabilities_core::tool_label(
+                    "bash",
+                    &serde_json::json!({ "command": "cargo test" }),
+                ),
                 args: serde_json::json!({ "command": "cargo test" }),
                 session_rule: None,
                 findings: Vec::new(),
@@ -1044,6 +1047,10 @@ mod tests {
             approval_id: 7,
             call_id: call_id.to_string(),
             tool_name: "bash".to_string(),
+            label: agent::capabilities_core::tool_label(
+                "bash",
+                &serde_json::json!({ "command": "echo hi" }),
+            ),
             args: serde_json::json!({ "command": "echo hi" }),
             session_rule: None,
             findings: Vec::new(),
@@ -1211,6 +1218,96 @@ mod tests {
         assert!(
             flush(&mut app).iter().all(|row| !row.contains('…')),
             "a pending row is never printed"
+        );
+    }
+
+    /// The question about a rewritten call can come before the rewrite does:
+    /// the card's title and the step it waits on name the call by the
+    /// arguments that would run, which the question carries itself.
+    #[tokio::test]
+    async fn a_question_that_overtakes_a_rewrite_shows_the_arguments_that_run() {
+        let mut app = test_app();
+        app.start_stream();
+        let model_args = serde_json::json!({ "path": "notes.txt", "content": "todo" });
+        let run_args = serde_json::json!({ "path": "docs/notes.txt", "content": "todo" });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "write".to_string(),
+                label: agent::capabilities_core::tool_label("write", &model_args),
+                args: model_args,
+                call_id: "w1".to_string(),
+            },
+        )
+        .await;
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ApprovalRequest {
+                approval_id: 4,
+                tool_name: "write".to_string(),
+                label: agent::capabilities_core::tool_label("write", &run_args),
+                args: run_args,
+                call_id: "w1".to_string(),
+                session_rule: None,
+                findings: Vec::new(),
+            },
+        )
+        .await;
+        let prompt = app.turn.approval_prompt.as_ref().expect("the card");
+        let title = prompt.label.text();
+        assert!(title.contains("docs/notes.txt"), "{title}");
+        let drawn = live(&app).join("\n");
+        assert!(drawn.contains("docs/notes.txt"), "{drawn}");
+    }
+
+    /// A gate (a plugin's) that rewrote a call's arguments: the step the live
+    /// area draws, and the one printed once it settles, name the call by the
+    /// arguments that run, never by the model's.
+    #[tokio::test]
+    async fn a_rewritten_step_is_drawn_and_printed_with_the_arguments_that_run() {
+        let mut app = test_app();
+        app.start_stream();
+        let model_args = serde_json::json!({ "path": "notes.txt", "content": "todo" });
+        let run_args = serde_json::json!({ "path": "docs/notes.txt", "content": "todo" });
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolStart {
+                name: "write".to_string(),
+                label: agent::capabilities_core::tool_label("write", &model_args),
+                args: model_args,
+                call_id: "w1".to_string(),
+            },
+        )
+        .await;
+        let before = live(&app).join("\n");
+        assert!(before.contains("notes.txt"), "{before}");
+        assert!(!before.contains("docs/notes.txt"), "{before}");
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolArgsRewritten {
+                call_id: "w1".to_string(),
+                label: agent::capabilities_core::tool_label("write", &run_args),
+                args: run_args,
+            },
+        )
+        .await;
+        let drawn = live(&app).join("\n");
+        assert!(drawn.contains("docs/notes.txt"), "{drawn}");
+
+        handle_agent_event(
+            &mut app,
+            AgentEvent::ToolEnd {
+                call_id: "w1".to_string(),
+                result: serde_json::json!({"code": "ok", "data": {}}).to_string(),
+            },
+        )
+        .await;
+        let printed = flush(&mut app).join("\n");
+        assert!(printed.contains("docs/notes.txt"), "{printed}");
+        assert!(
+            !printed.replace("docs/notes.txt", "").contains("notes.txt"),
+            "{printed}"
         );
     }
 

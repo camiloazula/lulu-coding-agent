@@ -246,6 +246,19 @@ impl PluginsCapability {
             .unwrap_or_default()
     }
 
+    /// The word a frontend shows if the hook for `point` of `active` runs
+    /// past 300 ms, up until the returned guard drops: the plugin's
+    /// `status_message`, else `<plugin> · <hook>`
+    /// ([`Plugin::hook_label`](crate::plugin::Plugin::hook_label)). Nothing
+    /// where the run has no frontend to tell.
+    fn word(
+        active: &Active,
+        point: HookPoint,
+        status: Option<&capabilities_core::HookStatus>,
+    ) -> Option<capabilities_core::HookStatusGuard> {
+        status.map(|status| status.running(&active.plugin.hook_label(point)))
+    }
+
     /// Run an observe-only hook: an `async` one is started in the background
     /// (never after `shutdown`) and the reply of a synchronous one is read
     /// and dropped. A failure is logged by the runner and changes nothing.
@@ -255,6 +268,7 @@ impl PluginsCapability {
         point: HookPoint,
         spec: &HookSpec,
         run: &RunContext,
+        status: Option<&capabilities_core::HookStatus>,
         input: impl Serialize + Send,
     ) {
         if spec.is_async {
@@ -267,6 +281,7 @@ impl PluginsCapability {
             }
             let _ = active.processes.start(run, point, spec, input);
         } else {
+            let _word = Self::word(active, point, status);
             let _ = run_hook::<AckReply>(run, point, spec, input).await;
         }
     }
@@ -313,6 +328,7 @@ impl PluginsCapability {
                 args: args.clone(),
             };
             let run = self.run_context(active, &ctx.session_id);
+            let _word = Self::word(active, phase, ctx.hook_status.as_ref());
             let (verdict, updated) = if phase == HookPoint::BeforeTool {
                 match run_hook::<ToolGateReply>(&run, phase, spec, input).await {
                     Outcome::Reply(reply) => reply.into_gate(),
@@ -355,7 +371,7 @@ impl PluginsCapability {
                 source,
             };
             let run = self.run_context(active, "");
-            self.observe(active, HookPoint::SessionStart, spec, &run, input)
+            self.observe(active, HookPoint::SessionStart, spec, &run, None, input)
                 .await;
         }
     }
@@ -652,6 +668,7 @@ impl Capability for PluginsCapability {
                 common: self.common(active, ctx),
             };
             let run = self.run_context(active, &ctx.session_id);
+            let _word = Self::word(active, HookPoint::BeforeTurn, ctx.hook_status.as_ref());
             match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
                 Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
                     format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
@@ -677,8 +694,15 @@ impl Capability for PluginsCapability {
                 common: self.common(active, ctx),
             };
             let run = self.run_context(active, &ctx.session_id);
-            self.observe(active, HookPoint::AfterTurn, spec, &run, input)
-                .await;
+            self.observe(
+                active,
+                HookPoint::AfterTurn,
+                spec,
+                &run,
+                ctx.hook_status.as_ref(),
+                input,
+            )
+            .await;
         }
     }
 
@@ -691,6 +715,7 @@ impl Capability for PluginsCapability {
             };
             let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.dry_run, edit);
             let run = self.run_context(active, &ctx.session_id);
+            let _word = Self::word(active, HookPoint::BeforeRequest, ctx.hook_status.as_ref());
             if let Outcome::Reply(reply) =
                 run_hook::<BeforeRequestReply>(&run, HookPoint::BeforeRequest, spec, input).await
             {
@@ -744,11 +769,19 @@ impl Capability for PluginsCapability {
             };
             let run = self.run_context(active, &ctx.session_id);
             if spec.is_async {
-                self.observe(active, HookPoint::AfterTool, spec, &run, input)
-                    .await;
-            } else if let Outcome::Reply(reply) =
+                self.observe(
+                    active,
+                    HookPoint::AfterTool,
+                    spec,
+                    &run,
+                    ctx.hook_status.as_ref(),
+                    input,
+                )
+                .await;
+            } else if let Outcome::Reply(reply) = {
+                let _word = Self::word(active, HookPoint::AfterTool, ctx.hook_status.as_ref());
                 run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await
-            {
+            } {
                 reply.apply(result);
             }
         }
@@ -764,6 +797,7 @@ impl Capability for PluginsCapability {
                 draft: output.to_owned(),
             };
             let run = self.run_context(active, &ctx.session_id);
+            let _word = Self::word(active, HookPoint::BeforeFinish, ctx.hook_status.as_ref());
             // A failed hook is `Accept`, the in-tree fail-safe.
             if let Outcome::Reply(reply) =
                 run_hook::<BeforeFinishReply>(&run, HookPoint::BeforeFinish, spec, input).await
@@ -786,6 +820,7 @@ impl Capability for PluginsCapability {
                 answer: answer.clone(),
             };
             let run = self.run_context(active, &ctx.session_id);
+            let _word = Self::word(active, HookPoint::AfterFinish, ctx.hook_status.as_ref());
             if let Outcome::Reply(reply) =
                 run_hook::<AfterFinishReply>(&run, HookPoint::AfterFinish, spec, input).await
             {

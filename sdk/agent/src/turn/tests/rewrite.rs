@@ -118,3 +118,35 @@ fn a_rewrite_of_a_call_that_is_not_live_changes_nothing() {
     assert!(app.started("never").is_none());
     assert!(step_of(&app, "never").is_empty());
 }
+
+/// The question about a rewritten call can arrive before the rewrite (it
+/// comes straight from the gate): it carries the arguments that would run and
+/// their label, so the step is renamed from it, and the rewrite that follows
+/// leaves it as it is.
+#[test]
+fn a_question_that_overtakes_the_rewrite_renames_the_step() {
+    let mut app = turn();
+    app.apply(&start_write("w1", "notes.txt"));
+    let args = json!({ "path": "docs/notes.txt", "content": "todo" });
+    app.apply(&AgentEvent::ApprovalRequest {
+        approval_id: 1,
+        tool_name: "write".to_string(),
+        args: args.clone(),
+        label: capabilities_core::tool_label("write", &args),
+        call_id: "w1".to_string(),
+        session_rule: None,
+        findings: Vec::new(),
+    });
+    let shown = step_of(&app, "w1");
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].0.contains("docs/notes.txt"), "{}", shown[0].0);
+    assert_eq!(shown[0].1, &args);
+    let started = app.started("w1").expect("still running");
+    assert!(started.label.text().contains("docs/notes.txt"));
+
+    let (late, _) = rewritten("w1", "docs/notes.txt");
+    app.apply(&late);
+    let shown = step_of(&app, "w1");
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].1, &args);
+}

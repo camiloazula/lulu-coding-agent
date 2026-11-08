@@ -148,6 +148,9 @@ pub(crate) struct Row {
     pub(crate) apart: bool,
     /// A [deleting](Sheet::deleting) sheet does not offer `ctrl+d` on it.
     pub(crate) undeletable: bool,
+    /// Words the filter also finds the row by (the plugin a hook line is
+    /// under), though they are not drawn.
+    pub(crate) keywords: String,
 }
 
 impl Row {
@@ -173,6 +176,7 @@ impl Row {
             quiet: false,
             apart: false,
             undeletable: false,
+            keywords: String::new(),
         }
     }
 
@@ -364,6 +368,12 @@ impl Row {
         self
     }
 
+    /// Let the filter find the row by `words` too.
+    pub(crate) fn keyed(mut self, words: &str) -> Self {
+        self.keywords = words.to_string();
+        self
+    }
+
     const fn focusable(&self) -> bool {
         !matches!(self.kind, RowKind::Locked)
     }
@@ -382,6 +392,7 @@ impl Row {
         [
             self.label.as_str(),
             self.description.as_str(),
+            self.keywords.as_str(),
             self.group.as_deref().unwrap_or_default(),
         ]
         .iter()

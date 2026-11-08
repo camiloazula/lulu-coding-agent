@@ -352,7 +352,7 @@ pub enum Page {
 
 impl Page {
     /// Every section of both sheets: thirteen of Settings, then four of Help.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Settings(sections::Section::Providers),
         Self::Settings(sections::Section::Defaults),
         Self::Settings(sections::Section::Effort),
@@ -360,6 +360,7 @@ impl Page {
         Self::Settings(sections::Section::Profiles),
         Self::Settings(sections::Section::Capabilities),
         Self::Settings(sections::Section::Skills),
+        Self::Settings(sections::Section::Plugins),
         Self::Settings(sections::Section::Mcp),
         Self::Settings(sections::Section::WebSearch),
         Self::Settings(sections::Section::Browser),
@@ -384,6 +385,7 @@ impl Page {
             Self::Settings(S::Profiles) => IconName::UserRound,
             Self::Settings(S::Capabilities) => IconName::Blocks,
             Self::Settings(S::Skills) => IconName::ScrollText,
+            Self::Settings(S::Plugins) => IconName::Puzzle,
             Self::Settings(S::Mcp) => IconName::Plug,
             Self::Settings(S::WebSearch) => IconName::Globe,
             Self::Settings(S::Browser) => IconName::AppWindow,

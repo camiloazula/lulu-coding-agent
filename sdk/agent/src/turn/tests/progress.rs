@@ -156,7 +156,7 @@ fn parallel_calls_keep_their_own_lines() {
 fn a_line_keeps_the_live_word_running() {
     let mut turn = turn();
     turn.apply(&start_bash("c1"));
-    let before = turn.live.phase.label();
+    let before = turn.live.phase.label().to_owned();
     turn.apply(&progress("c1", "x\n"));
     assert_eq!(turn.live.phase.label(), before);
     assert_eq!(before, "Running");

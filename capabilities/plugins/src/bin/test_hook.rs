@@ -173,6 +173,17 @@ fn main() {
             }
             reply(&json!({"protocol": 1}));
         }
+        // Takes the number of milliseconds in the second argument, then
+        // answers neutrally: a hook slow enough to be seen, and fast enough
+        // to finish.
+        "slow" => {
+            let millis = args
+                .get(1)
+                .and_then(|text| text.parse::<u64>().ok())
+                .unwrap_or(0);
+            std::thread::sleep(Duration::from_millis(millis));
+            reply(&neutral(&request));
+        }
         // The behaviours below answer as a plugin would, by the hook the
         // request names (`method`) and the arguments after the behaviour.
         //

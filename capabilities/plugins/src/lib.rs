@@ -9,6 +9,7 @@ use std::sync::Arc;
 use capabilities_core::Capability;
 
 mod capability;
+pub mod check;
 mod config_access;
 mod discovery;
 pub mod hooks;
@@ -17,6 +18,7 @@ mod mcp;
 pub mod ops;
 mod plugin;
 pub mod runner;
+pub mod sheet;
 mod skill_roots;
 mod status;
 mod trust;

@@ -401,6 +401,7 @@ mod macos {
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
             settings::editor(context(), &out, dark);
+            sheets::plugins_board(context(), &out, dark);
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
@@ -509,9 +510,13 @@ mod macos {
         }
         // `-- settings`: the Settings sheet's board and checks, and the sheets'.
         if std::env::args().nth(1).as_deref() == Some("settings") {
+            // The boards that read the Lulu home (the sidebar's sessions, the
+            // plugins) read the scratch one, never the user's own.
+            live::process_home();
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
+                sheets::plugins_board(context(), &out_dir(), dark);
             }
             settings::run(context, &out_dir());
             sheets::run(context, &out_dir());
