@@ -15,6 +15,14 @@ pub(crate) fn check(bytes: &[u8]) -> Result<(), String> {
     let Value::Object(map) = value else {
         return Err("mcp.json is not a JSON object".to_owned());
     };
+    if let Some(unknown) = map
+        .keys()
+        .find(|key| *key != "$schema" && *key != "mcpServers")
+    {
+        return Err(format!(
+            "mcp.json has a field the 1.0.0 MCP schema does not allow ({unknown}): MCP is off for this plugin"
+        ));
+    }
     match map.get("$schema") {
         Some(Value::String(id)) if id == MCP_SCHEMA_ID => {}
         Some(_) => {

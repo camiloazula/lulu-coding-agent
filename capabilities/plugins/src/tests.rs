@@ -702,6 +702,22 @@ fn cases() -> Vec<Case> {
             keeps: Keeps { mcp: false, ..ALL },
         },
         Case {
+            label: "mcp.json with a field the schema does not allow",
+            mutate: |dir| {
+                write(
+                    dir,
+                    "mcp.json",
+                    &json!({"$schema": MCP_SCHEMA_ID, "mcpServers": {}, "servers": {}}).to_string(),
+                );
+            },
+            expect: Expect::Finding(
+                Rung::TypeInvalid,
+                Component::Mcp,
+                "does not allow (servers)",
+            ),
+            keeps: Keeps { mcp: false, ..ALL },
+        },
+        Case {
             label: "extensions ignored whole while it holds dev.lulu",
             mutate: |dir| {
                 replace_manifest(

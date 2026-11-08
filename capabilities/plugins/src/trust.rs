@@ -101,12 +101,22 @@ pub fn content_hash(dir: &Path) -> Option<String> {
             field(&mut hasher, relative);
         } else if kind.is_file() {
             budget = budget.checked_sub(metadata.len())?;
+            // Opened without following a link at any component, and checked
+            // to be the file just listed: a swap for a link between the
+            // listing and the read cannot make the hash cover another file.
+            let file = capabilities_core::workspace_fs::open_file_nofollow(
+                dir,
+                path.strip_prefix(dir).ok()?,
+                "plugin",
+            )
+            .ok()?;
+            let opened = file.metadata().ok()?;
+            if !opened.is_file() || opened.len() != metadata.len() || !same_file(&metadata, &opened)
+            {
+                return None;
+            }
             let mut content = Vec::new();
-            std::fs::File::open(path)
-                .ok()?
-                .take(metadata.len())
-                .read_to_end(&mut content)
-                .ok()?;
+            file.take(metadata.len()).read_to_end(&mut content).ok()?;
             hasher.update(b"f");
             field(&mut hasher, relative);
             field(&mut hasher, &content);
@@ -131,4 +141,19 @@ pub fn content_hash(dir: &Path) -> Option<String> {
 fn field(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update((bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
+}
+
+/// Whether the file opened is the very file the listing saw (same device and
+/// inode): a folder on the way swapped for a link after the listing would
+/// open another file, and the hash must never cover one it did not list.
+#[cfg(unix)]
+fn same_file(listed: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    listed.dev() == opened.dev() && listed.ino() == opened.ino()
+}
+
+/// No stable file identity to compare here; the nofollow open is the guard.
+#[cfg(not(unix))]
+fn same_file(_listed: &std::fs::Metadata, _opened: &std::fs::Metadata) -> bool {
+    true
 }
