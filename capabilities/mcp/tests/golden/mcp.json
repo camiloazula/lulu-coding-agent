@@ -414,12 +414,69 @@
         "server": {
           "description": "Optional configured MCP server id. Omit to list across every server.",
           "type": "string"
+        },
+        "tool": {
+          "description": "Optional tool name as the server reports it. Give it to get that one tool with its input schema; without it the listing has no schemas.",
+          "type": "string"
         }
       },
       "type": "object"
     },
     "result": {
       "$defs": {
+        "ListedTool": {
+          "description": "One tool a server listed.",
+          "properties": {
+            "call_only": {
+              "description": "Present and true when the tool has no `mcp__` wrapper though its server has others: call it with `mcp_call_tool`.",
+              "type": "boolean"
+            },
+            "description": {
+              "description": "What the tool does, in a line.",
+              "type": "string"
+            },
+            "input_schema": {
+              "description": "The tool's input schema, given only when the call named this tool."
+            },
+            "name": {
+              "description": "The tool's name on its server, as `mcp_call_tool` takes it.",
+              "type": "string"
+            },
+            "read_only": {
+              "description": "Present and true when the tool only reads; absent otherwise.",
+              "type": "boolean"
+            },
+            "wrapper": {
+              "description": "The exact name of the tool's loadable `mcp__` wrapper, given only when it is not the server's `wrapper_prefix` followed by `name`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "description"
+          ],
+          "type": "object"
+        },
+        "ServerTools": {
+          "description": "The tools of one server.",
+          "properties": {
+            "tools": {
+              "description": "The server's tools.",
+              "items": {
+                "$ref": "#/$defs/ListedTool"
+              },
+              "type": "array"
+            },
+            "wrapper_prefix": {
+              "description": "Put this before a tool's `name` to get the `mcp__` tool you can call or load with `search_tools`. Absent while the server's tools are not loadable as `mcp__` tools yet; `mcp_call_tool` always works.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tools"
+          ],
+          "type": "object"
+        },
         "ToolCode": {
           "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
@@ -430,11 +487,20 @@
           "type": "string"
         },
         "ToolsByServer": {
-          "description": "The tools each selected MCP server listed.",
+          "description": "The tools each selected MCP server listed, and the servers that failed.",
           "properties": {
+            "failed": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Why each server that did not answer failed, keyed by server id; absent when none failed.",
+              "type": "object"
+            },
             "servers": {
-              "additionalProperties": true,
-              "description": "The tools each selected server listed, keyed by server id.",
+              "additionalProperties": {
+                "$ref": "#/$defs/ServerTools"
+              },
+              "description": "The tools each server that answered listed, keyed by server id.",
               "type": "object"
             }
           },

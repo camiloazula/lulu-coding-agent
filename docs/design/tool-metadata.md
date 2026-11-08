@@ -177,7 +177,10 @@ no separate list of its error lines, which would repeat lines of `output`. The e
 - **The MCP capability's own management tools** (`mcp_list_servers`,
   `mcp_list_tools`, `mcp_call_tool`, and the rest) are not exempt. They are
   `#[tool]` methods with derived arguments and results, and they are in the
-  MCP golden snapshot.
+  MCP golden snapshot. `mcp_list_tools` answers with a line for each tool and
+  no schemas, so a server of thirty tools stays under the offload threshold; a
+  call that names one tool also gets its input schema. A server that fails is
+  named under `failed` and the others are still listed.
 
 ## Results that pass a backend's answer through
 

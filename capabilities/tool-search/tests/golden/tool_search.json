@@ -39,6 +39,13 @@
                 "$ref": "#/$defs/LoadedTool"
               },
               "type": "array"
+            },
+            "not_loaded": {
+              "description": "Tools that matched too, past the most one search loads, best first. Call one by name and it loads, or search with words that name it; absent when every match loaded.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           "required": [

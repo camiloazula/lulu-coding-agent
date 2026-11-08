@@ -9,8 +9,9 @@ use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse}
 use serde_json::json;
 
 use crate::tools::{
-    CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs, McpCallResult, PromptRender,
-    PromptsByServer, ReadResourceArgs, ResourceRead, ResourcesByServer, ServerList, ToolsByServer,
+    CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs, ListToolsArgs, McpCallResult,
+    PromptRender, PromptsByServer, ReadResourceArgs, ResourceRead, ResourcesByServer, ServerList,
+    ToolsByServer,
 };
 
 /// The snapshot, rendered the way every capability's snapshot is.
@@ -37,7 +38,7 @@ fn generated() -> String {
             "result": model_schema::<ToolResponse<ServerList>>(),
         },
         "mcp_list_tools": {
-            "arguments": model_schema::<ListServerItemsArgs>(),
+            "arguments": model_schema::<ListToolsArgs>(),
             "result": model_schema::<ToolResponse<ToolsByServer>>(),
         },
         "mcp_read_resource": {

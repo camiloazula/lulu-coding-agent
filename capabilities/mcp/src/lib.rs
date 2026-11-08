@@ -18,6 +18,7 @@ mod images;
 mod manager;
 mod server_config;
 mod summaries;
+mod tool_listing;
 mod tools;
 mod transport;
 

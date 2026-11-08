@@ -405,3 +405,148 @@ fn discovery_note_names_a_group_on_one_line() {
         "{note}"
     );
 }
+
+/// A plugin's MCP tools carry its server id in their names
+/// (`mcp__lulu-chrome_chrome__navigate_page`); a query that names the plugin or
+/// the server, in any spelling of the separators, finds them, and one that
+/// names none of them does not.
+#[test]
+fn a_plugins_tools_are_found_by_the_plugin_or_server_name() {
+    let entry = |name: &str, description: &str| CatalogEntry {
+        name: name.into(),
+        description: description.into(),
+        listed: true,
+        group: None,
+    };
+    let cat = vec![
+        entry(
+            "mcp__lulu-chrome_chrome__navigate_page",
+            "MCP `lulu-chrome/chrome` tool `navigate_page`: Go to a URL",
+        ),
+        entry(
+            "mcp__lulu-chrome_chrome__take_screenshot",
+            "MCP `lulu-chrome/chrome` tool `take_screenshot`: Take a screenshot",
+        ),
+        entry("web_fetch", "Fetch a URL and return content"),
+        entry("web_search", "Search the web"),
+    ];
+    let names = |query: &str| -> Vec<String> {
+        search_catalog(&cat, query)
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
+    };
+    let chrome = [
+        "mcp__lulu-chrome_chrome__navigate_page",
+        "mcp__lulu-chrome_chrome__take_screenshot",
+    ];
+    assert_eq!(names("chrome browser plugin"), chrome);
+    assert_eq!(names("chrome"), chrome);
+    assert_eq!(names("lulu-chrome/chrome"), chrome);
+    assert_eq!(names("lulu chrome chrome"), chrome);
+    assert_eq!(names("navigate page"), [chrome[0]]);
+    assert_eq!(
+        names("mcp__lulu-chrome_chrome__take_screenshot"),
+        [chrome[1]]
+    );
+    // An exact tool name still finds that tool only.
+    assert_eq!(names("web_fetch"), ["web_fetch"]);
+    assert!(names("firefox plugin").is_empty());
+}
+
+/// A query that names a server matches every tool it has; one search loads only
+/// the best few, so the requests after it do not each carry thirty schemas.
+/// The rest are named, best first, and an empty query still loads them all.
+#[tokio::test]
+async fn a_search_loads_the_best_few_and_names_the_rest() {
+    let cap = ToolSearchCapability;
+    let ctx = CapabilityContext::detached();
+    let browser = |name: &str| {
+        ToolDef::new(
+            format!("mcp__chrome__{name}"),
+            format!("MCP `chrome` tool `{name}`: Acts in the browser"),
+            serde_json::json!({}),
+        )
+        .deferred()
+    };
+    let mut defs = vec![def("read", false)];
+    let names = [
+        "click",
+        "drag",
+        "fill",
+        "hover",
+        "list_pages",
+        "new_page",
+        "press_key",
+        "resize_page",
+        "select_page",
+        "take_snapshot",
+        "upload_file",
+        "navigate_page",
+    ];
+    defs.extend(names.iter().map(|name| browser(name)));
+    let _ = request(&cap, &ctx, &defs).await;
+
+    let resp = cap
+        .search_tools(
+            ctx.clone(),
+            SearchToolsArgs {
+                query: "chrome navigate".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(resp.summary.contains("4 more matched"), "{}", resp.summary);
+    let data = resp.data.unwrap();
+    assert_eq!(data.loaded.len(), MAX_LOADED_PER_SEARCH);
+    assert_eq!(
+        data.loaded[0].name, "mcp__chrome__navigate_page",
+        "the tool both words name comes first"
+    );
+    assert_eq!(data.not_loaded.len(), names.len() - MAX_LOADED_PER_SEARCH);
+    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    assert_eq!(
+        advertised.len(),
+        1 + MAX_LOADED_PER_SEARCH,
+        "{advertised:?}"
+    );
+    for name in &data.not_loaded {
+        assert!(!advertised.contains(name), "{name} was not loaded");
+    }
+
+    // An empty query is a request for all of them.
+    let resp = cap
+        .search_tools(
+            ctx.clone(),
+            SearchToolsArgs {
+                query: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(resp.data.unwrap().not_loaded.is_empty());
+    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    assert_eq!(advertised.len(), defs.len());
+}
+
+/// A word found in a tool's name counts for more than one found only in its
+/// description; equal matches keep the catalog's order.
+#[test]
+fn a_match_in_the_name_ranks_above_one_in_the_description() {
+    let entry = |name: &str, description: &str| CatalogEntry {
+        name: name.into(),
+        description: description.into(),
+        listed: true,
+        group: None,
+    };
+    let cat = vec![
+        entry("history_lookup", "Find an earlier turn and its screenshot"),
+        entry("take_screenshot", "Take a picture of the page"),
+        entry("web_fetch", "Fetch a page"),
+    ];
+    let names: Vec<String> = search_catalog(&cat, "screenshot page")
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["take_screenshot", "history_lookup", "web_fetch"]);
+}

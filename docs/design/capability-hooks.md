@@ -85,6 +85,18 @@ sessions only.
 
 - `configure` is synchronous and must never block on network or process
   startup. It may schedule tracked, generation-guarded background discovery.
+- A capability whose tools are found after `configure` returned (an MCP
+  server's, discovered in the background) says so with `tools_generation`: a
+  value that differs whenever the tools it returns would. The bundle keeps the
+  value it read just before it collected the tools. Before each turn starts
+  (a chat or a retry, never during one) the session compares the two, and if
+  they differ it rebuilds the bundle from the config and model it has, so the
+  request of that turn carries the new tools and the tool-search catalog lists
+  them. The default is `0`: a tool set that never changes costs nothing.
+  The value hashes what the tools are, not how often they were found, so a
+  discovery that finds the same tools again rebuilds nothing. A rebuild
+  changes the start of the request, so the engine's prompt cache starts again
+  once, on the turn that brings the new tools.
 - Use async `reset_session` and `shutdown` for resource teardown, and disarm
   new work before slow awaits.
 - The dispatcher (`agent::CapabilitySet`) logs and cancels a timed-out hook, so

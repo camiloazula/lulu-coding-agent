@@ -86,6 +86,17 @@ impl fmt::Debug for SlashTarget {
     }
 }
 
+/// The combined [`Capability::tools_generation`] of `caps`, in order.
+pub(crate) fn tools_generation_of(caps: &[Arc<dyn Capability>]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for cap in caps {
+        cap.name().hash(&mut hasher);
+        cap.tools_generation().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 impl CapabilitySet {
     #[must_use]
     pub fn len(&self) -> usize {
@@ -102,6 +113,13 @@ impl CapabilitySet {
     /// methods on this type, never through this slice.
     pub(crate) fn as_slice(&self) -> &[Arc<dyn Capability>] {
         &self.caps
+    }
+
+    /// One value for the whole set's tools: it differs whenever any
+    /// capability's [`Capability::tools_generation`] does. Read before the
+    /// tools are collected, it tells later whether the collection is stale.
+    pub(crate) fn tools_generation(&self) -> u64 {
+        tools_generation_of(&self.caps)
     }
 
     /// [`Capability::before_turn`] in registration order. The first `Err` or

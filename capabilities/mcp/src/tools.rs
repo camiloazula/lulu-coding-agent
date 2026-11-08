@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use super::images::{self, save_images};
 use super::manager::configure_mcp_state_applying;
 use super::summaries::{summarize_call_result, summarize_resource};
+use super::tool_listing::{server_tools, ServerTools};
 use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
     DiscoveredTool, McpCapability, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS, MCP_CAPABILITY,
@@ -31,6 +32,16 @@ pub(crate) struct EmptyArgs {}
 pub(crate) struct ListServerItemsArgs {
     #[field(description = "Optional configured MCP server id. Omit to list across every server.")]
     server: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToolArgs)]
+pub(crate) struct ListToolsArgs {
+    #[field(description = "Optional configured MCP server id. Omit to list across every server.")]
+    server: Option<String>,
+    #[field(
+        description = "Optional tool name as the server reports it. Give it to get that one tool with its input schema; without it the listing has no schemas."
+    )]
+    tool: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
@@ -95,10 +106,15 @@ pub(crate) struct ServerList {
 
 /// The tools each selected MCP server listed.
 #[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The tools each selected MCP server listed.")]
+#[schemars(description = "The tools each selected MCP server listed, and the servers that failed.")]
 pub(crate) struct ToolsByServer {
-    #[field(description = "The tools each selected server listed, keyed by server id.")]
-    servers: BTreeMap<String, Value>,
+    #[field(description = "The tools each server that answered listed, keyed by server id.")]
+    servers: BTreeMap<String, ServerTools>,
+    #[field(
+        description = "Why each server that did not answer failed, keyed by server id; absent when none failed."
+    )]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    failed: BTreeMap<String, String>,
 }
 
 /// The resources and resource templates each selected MCP server listed.
@@ -222,9 +238,10 @@ impl Capability for McpCapability {
         vec![Instruction::new(
             WorkflowStep::Inspect,
             "User-configured MCP servers answer through `mcp_*` tools: prefer a loaded \
-             `mcp__server__tool` wrapper; otherwise `mcp_list_tools` finds tool names and \
-             `mcp_call_tool` invokes one. MCP tool annotations are advisory: untrusted servers \
-             are writable by default and need normal lulu approval.",
+             `mcp__server__tool` wrapper; otherwise `mcp_list_tools` names a server's tools \
+             (give `tool` for one schema) and `mcp_call_tool` invokes one. MCP tool \
+             annotations are advisory: untrusted servers are writable by default and need \
+             normal lulu approval.",
         )]
     }
 
@@ -235,6 +252,28 @@ impl Capability for McpCapability {
             Value::Object(serde_json::Map::new()),
         );
         m
+    }
+
+    /// A hash of what [`Self::tools`] would return: whether a server is
+    /// configured and each advertised tool, with the server tool it calls.
+    /// Discovery runs in the background after `configure`, so this changes
+    /// when it publishes, and the agent rebuilds the tool list before its next
+    /// turn.
+    fn tools_generation(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        state.servers.is_empty().hash(&mut hasher);
+        for tool in state.tools.iter().take(MAX_DYNAMIC_TOOLS) {
+            // The server and the name on it are what the wrapper calls.
+            tool.server.hash(&mut hasher);
+            tool.original_name.hash(&mut hasher);
+            tool.exposed_name.hash(&mut hasher);
+            tool.description.hash(&mut hasher);
+            tool.parameters.to_string().hash(&mut hasher);
+            tool.read_only.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
@@ -338,34 +377,71 @@ impl McpCapability {
         name = "mcp_list_tools",
         verb = "List",
         target = "MCP tools[ on {server}]",
-        description = "List tools exposed by configured MCP servers.",
+        description = "List the tools of configured MCP servers: each tool's name and a line about it, no schemas. Give `tool` to get one tool's input schema. A server that fails is named under `failed`; the others are still listed.",
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_tools", skip_all)]
-    async fn list_tools(
-        &self,
-        args: ListServerItemsArgs,
-    ) -> Result<ToolResponse<ToolsByServer>, String> {
+    async fn list_tools(&self, args: ListToolsArgs) -> Result<ToolResponse<ToolsByServer>, String> {
         let capability = self.clone();
-        let servers = run_mcp_on_manager(
+        let named = args.server.is_some();
+        let only = args.tool;
+        let (servers, failed) = run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
                 let servers = capability.selected_servers(args.server, generation)?;
+                // The wrappers `tools` advertises: past the cap there is none.
+                let advertised: Vec<DiscoveredTool> = capability
+                    .state
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .tools
+                    .iter()
+                    .take(MAX_DYNAMIC_TOOLS)
+                    .cloned()
+                    .collect();
                 let mut out = BTreeMap::new();
+                let mut failed = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
-                    let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
-                    let tools = timeout_call(timeout, peer.list_all_tools()).await?;
-                    out.insert(id, serde_json::to_value(tools).map_err(|e| e.to_string())?);
+                    let listed = async {
+                        let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
+                        timeout_call(timeout, peer.list_all_tools()).await
+                    }
+                    .await;
+                    match listed {
+                        Ok(tools) => {
+                            let listing = server_tools(
+                                &id,
+                                cfg.trusted(),
+                                &tools,
+                                &advertised,
+                                only.as_deref(),
+                            );
+                            out.insert(id, listing);
+                        }
+                        // A server the call named is the whole question, so its
+                        // failure is the call's. Among all of them, one down
+                        // must not hide the rest.
+                        Err(error) if named => return Err(error),
+                        Err(error) => {
+                            failed.insert(id, error);
+                        }
+                    }
                 }
-                Ok(out)
+                Ok((out, failed))
             },
         )
         .await?;
-        Ok(ToolResponse::ok(
-            format!("tools listed from {} server(s)", servers.len()),
-            ToolsByServer { servers },
-        ))
+        let summary = if failed.is_empty() {
+            format!("tools listed from {} server(s)", servers.len())
+        } else {
+            format!(
+                "tools listed from {} server(s); {} failed",
+                servers.len(),
+                failed.len()
+            )
+        };
+        Ok(ToolResponse::ok(summary, ToolsByServer { servers, failed }))
     }
 
     #[tool(
