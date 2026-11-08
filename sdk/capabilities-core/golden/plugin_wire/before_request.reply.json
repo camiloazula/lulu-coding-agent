@@ -1,0 +1,209 @@
+{
+  "$defs": {
+    "WireMessage": {
+      "additionalProperties": false,
+      "description": "One message of a request. Unknown fields are refused.",
+      "properties": {
+        "conversation_id": {
+          "description": "The conversation the message belongs to, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/WirePart"
+          },
+          "type": "array"
+        },
+        "role": {
+          "$ref": "#/$defs/WireRole"
+        },
+        "run_id": {
+          "description": "The agent run that appended the message, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "role",
+        "parts"
+      ],
+      "type": "object"
+    },
+    "WirePart": {
+      "description": "One part of a message: the JSON the model layer saves. Unknown fields are refused.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "signature": {
+              "description": "The provider's signature of the thinking, empty when it has none.",
+              "type": "string"
+            },
+            "type": {
+              "const": "thinking",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": true,
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name",
+            "args"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_result",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "description": "Base64 data.",
+              "type": "string"
+            },
+            "media_type": {
+              "type": "string"
+            },
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "media_type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireRole": {
+      "description": "A message's role.",
+      "enum": [
+        "system",
+        "user",
+        "assistant"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reply of `before_request`: every field is optional, and `{\"protocol\":1}`\nchanges nothing. The edits are for this request only.",
+  "properties": {
+    "add_tools": {
+      "description": "Tools to put back that an earlier plugin's `drop_tools` took off this\nrequest. Any other name is ignored.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "append_system_context": {
+      "description": "Goes at the end of the system prompt.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "append_tail_context": {
+      "description": "Joins the last user message under the request context header.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "drop_tools": {
+      "description": "Tools to take off this request, by name.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "messages": {
+      "description": "Replaces the request's messages, the system message included. A\nmessage's `run_id` and `conversation_id` are lulu's stamps: whatever\nthe plugin sends there is cleared.",
+      "items": {
+        "$ref": "#/$defs/WireMessage"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "protocol"
+  ],
+  "title": "BeforeRequestReply",
+  "type": "object"
+}

@@ -1,0 +1,9 @@
+{
+  "cwd": "/home/me/app",
+  "model": "m",
+  "plugin": "redact-paths",
+  "profile": "default",
+  "protocol": 1,
+  "provider": "p",
+  "session_id": "s-1"
+}

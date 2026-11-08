@@ -1,0 +1,42 @@
+{
+  "$defs": {
+    "HookPoint": {
+      "description": "A point in a turn where a plugin's hook runs: the `Capability` trait's\nhooks, less the interactive phase, which no plugin takes part in.",
+      "enum": [
+        "before_turn",
+        "before_request",
+        "before_tool",
+        "before_tool_egress",
+        "after_tool",
+        "before_finish",
+        "after_finish",
+        "after_turn",
+        "session_start",
+        "session_end"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `result` of `plugin/describe`: the protocol a command speaks and the\nhook points it implements.",
+  "properties": {
+    "hooks": {
+      "items": {
+        "$ref": "#/$defs/HookPoint"
+      },
+      "type": "array"
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "protocol",
+    "hooks"
+  ],
+  "title": "DescribeReply",
+  "type": "object"
+}

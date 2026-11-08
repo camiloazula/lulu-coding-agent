@@ -1,0 +1,16 @@
+{
+  "args": {
+    "url": "https://example.com"
+  },
+  "call_id": "c-2",
+  "cwd": "/home/me/app",
+  "model": "m",
+  "name": "web_fetch",
+  "phase": "before_tool_egress",
+  "plugin": "redact-paths",
+  "profile": "default",
+  "protocol": 1,
+  "provider": "p",
+  "read_only": true,
+  "session_id": "s-1"
+}

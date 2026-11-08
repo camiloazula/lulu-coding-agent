@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "HookMethod": {
+      "description": "The `method` of a request: `hook/<hook_point>`, or `plugin/describe`.",
+      "enum": [
+        "hook/before_turn",
+        "hook/before_request",
+        "hook/before_tool",
+        "hook/before_tool_egress",
+        "hook/after_tool",
+        "hook/before_finish",
+        "hook/after_finish",
+        "hook/after_turn",
+        "hook/session_start",
+        "hook/session_end",
+        "plugin/describe"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The one request line lulu writes to a hook program's stdin.",
+  "properties": {
+    "id": {
+      "description": "Always `1`: one request per process.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "type": "string"
+    },
+    "method": {
+      "$ref": "#/$defs/HookMethod"
+    },
+    "params": {
+      "description": "The hook's input type, as JSON."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "method",
+    "params"
+  ],
+  "title": "HookRequest",
+  "type": "object"
+}

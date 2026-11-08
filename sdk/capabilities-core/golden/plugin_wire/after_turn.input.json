@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Input of `after_turn`.",
+  "properties": {
+    "cwd": {
+      "description": "The session's workspace folder. The hook itself runs in the plugin's folder.",
+      "type": "string"
+    },
+    "model": {
+      "description": "The model's name.",
+      "type": "string"
+    },
+    "plugin": {
+      "description": "The plugin's name.",
+      "type": "string"
+    },
+    "profile": {
+      "description": "The profile in use.",
+      "type": "string"
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    },
+    "provider": {
+      "default": null,
+      "description": "The provider's name, or `null` when lulu does not know it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session_id": {
+      "description": "The session.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "protocol",
+    "plugin",
+    "session_id",
+    "cwd",
+    "profile",
+    "model"
+  ],
+  "title": "AfterTurnIn",
+  "type": "object"
+}

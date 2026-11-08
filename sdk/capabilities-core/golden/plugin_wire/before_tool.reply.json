@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Reply of `before_tool`: `proceed` (optionally with new arguments) or `deny`.\nThere is no `allow`: only the permission capability authorizes a call.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "proceed",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        },
+        "updated_args": {
+          "additionalProperties": true,
+          "description": "Replaces the call's whole argument object. It must be an object.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "deny",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Shown to the model as the call's refusal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "protocol",
+        "reason"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "ToolGateReply"
+}

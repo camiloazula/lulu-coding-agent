@@ -1,0 +1,36 @@
+{
+  "cwd": "/home/me/app",
+  "dry_run": false,
+  "messages": [
+    {
+      "parts": [
+        {
+          "content": "You are lulu.",
+          "type": "text"
+        }
+      ],
+      "role": "system"
+    },
+    {
+      "parts": [
+        {
+          "content": "fix the build",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "model": "m",
+  "plugin": "redact-paths",
+  "profile": "default",
+  "protocol": 1,
+  "provider": "p",
+  "session_id": "s-1",
+  "system_context": "Working directory: /home/me/app",
+  "tools": [
+    "read",
+    "write",
+    "bash"
+  ]
+}

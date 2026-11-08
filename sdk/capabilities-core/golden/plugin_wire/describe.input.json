@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `params` of `plugin/describe`.",
+  "properties": {
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "protocol"
+  ],
+  "title": "DescribeIn",
+  "type": "object"
+}
