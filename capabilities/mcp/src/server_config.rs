@@ -105,6 +105,10 @@ pub(super) enum ServerConfig {
         /// added as the server spawns. Never read from a config file.
         #[serde(skip)]
         egress: Option<capabilities_core::EgressProxy>,
+        /// The canonical tools this plugin server serves (the plugin owns
+        /// the names). Never read from a config file.
+        #[serde(skip)]
+        aliases: Vec<capabilities_core::ToolAlias>,
     },
     Http {
         url: String,
@@ -128,6 +132,10 @@ pub(super) enum ServerConfig {
         /// a config file.
         #[serde(skip)]
         plugin: Option<String>,
+        /// The canonical tools this plugin server serves (the plugin owns
+        /// the names). Never read from a config file.
+        #[serde(skip)]
+        aliases: Vec<capabilities_core::ToolAlias>,
     },
 }
 
@@ -187,6 +195,14 @@ impl ServerConfig {
         }
     }
 
+    /// The canonical tools the server serves for its plugin; none for a
+    /// server the user configured.
+    pub(super) fn aliases(&self) -> &[capabilities_core::ToolAlias] {
+        match self {
+            Self::Stdio { aliases, .. } | Self::Http { aliases, .. } => aliases,
+        }
+    }
+
     /// A server a plugin's `mcp.json` declared, as it starts. A plugin's
     /// server is never trusted the way a user can mark one: its read-only
     /// hints are not believed, so every call it serves goes through the
@@ -194,6 +210,7 @@ impl ServerConfig {
     pub(super) fn from_plugin(server: capabilities_core::PluginMcpServer) -> Self {
         use capabilities_core::PluginMcpTransport;
         let plugin = Some(server.plugin);
+        let aliases = server.aliases;
         match server.transport {
             PluginMcpTransport::Stdio {
                 command,
@@ -218,6 +235,7 @@ impl ServerConfig {
                 plugin,
                 confine: Some(PluginFolders::new(root, data, guard)),
                 egress,
+                aliases,
             },
             PluginMcpTransport::Http { url, headers } => Self::Http {
                 url,
@@ -229,6 +247,7 @@ impl ServerConfig {
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
                 tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
                 plugin,
+                aliases,
             },
         }
     }

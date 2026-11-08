@@ -5,12 +5,12 @@ use crate::{
     system_prompt::compose_system_prompt,
 };
 use capabilities_core::plugin_wire::SessionSource;
+use capabilities_core::{CanonicalTool, CapabilityKind, ChangedFile, FileSides};
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
     WorkingSetError,
 };
-use capabilities_core::{ChangedFile, FileSides};
 use config::credentials::CredentialStore;
 use config::{Config, StorageDirs};
 use model::Tool;
@@ -81,6 +81,29 @@ fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BuildAgent
         });
     }
     Ok(())
+}
+
+/// Whether a tool named `name` from a capability of `kind` is withheld so a
+/// canonical name has one handler. `owned` is the names a plugin owns, `None`
+/// without a plugins capability (nothing is withheld then). A name a plugin
+/// owns is served by its alias: the tool of that name from the slot that
+/// serves it in-tree (`web_search` of `Slot("web-search")`) is withheld. A
+/// name no plugin owns is served by that slot: any other capability's tool
+/// of that name (an alias from before the plugin was turned off) is.
+fn withheld_by_ownership(
+    kind: CapabilityKind,
+    name: &str,
+    owned: Option<&[CanonicalTool]>,
+) -> bool {
+    let (Some(owned), Some(tool)) = (owned, CanonicalTool::parse(name)) else {
+        return false;
+    };
+    let in_tree = kind == CapabilityKind::Slot(tool.in_tree_slot());
+    if owned.contains(&tool) {
+        in_tree
+    } else {
+        !in_tree
+    }
 }
 
 fn ensure_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), BuildAgentError> {
@@ -1050,6 +1073,40 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
             .map(|capability| capability.name()),
     )?;
 
+    let tool_claims: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .tool_claims()
+                .map(|claims| (capability.name(), claims))
+        })
+        .collect();
+    ensure_singleton_resource("tool_claims", tool_claims.iter().map(|(owner, _)| *owner))?;
+
+    // Resolve workspace roots once per bundle. The bundle, capability
+    // resources, and request contexts all receive this immutable snapshot, so
+    // concurrent agents cannot overwrite one another's workspace. Fall back
+    // to the process cwd only when no sandbox-style backend reports roots.
+    let workspace_roots = workspace_providers.into_iter().next().map_or_else(
+        || vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))],
+        |(_, roots)| roots,
+    );
+
+    // A canonical name a plugin owns is served by the plugin's alias (the MCP
+    // capability publishes it): the in-tree slot's tool of that name is
+    // withheld, so one handler answers to one name. With no owner the slot's
+    // tool serves the name as before, and an alias still standing from
+    // before (MCP reads its new servers after this, in `configure`) is
+    // withheld instead: a plugin just turned off serves nothing.
+    let owners: Option<Vec<CanonicalTool>> = tool_claims.first().map(|(_, claims)| {
+        let claims = claims.claims(&cfg, &workspace_roots);
+        CanonicalTool::ALL
+            .iter()
+            .copied()
+            .filter(|tool| capabilities_core::owner_of(&claims, *tool).is_some())
+            .collect()
+    });
+
     // Validate every tool before mutating a reused capability through
     // `bind_resources` or `configure`. If candidate assembly fails, the
     // agent keeps its old bundle, whose shared capability Arcs must remain
@@ -1061,6 +1118,9 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     let mut tool_origins: Vec<(String, String)> = vec![];
     for cap in &loaded_caps {
         for tool in cap.tools() {
+            if withheld_by_ownership(cap.kind(), &tool.def.name, owners.as_deref()) {
+                continue;
+            }
             tool_origins.push((tool.def.name.clone(), cap.name().to_string()));
             cap_tools.push(tool);
         }
@@ -1073,14 +1133,6 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     ensure_unique_tool_names(&tool_origins)?;
     ensure_tool_metadata(&cap_tools)?;
 
-    // Resolve workspace roots once per bundle. The bundle, capability
-    // resources, and request contexts all receive this immutable snapshot, so
-    // concurrent agents cannot overwrite one another's workspace. Fall back
-    // to the process cwd only when no sandbox-style backend reports roots.
-    let workspace_roots = workspace_providers.into_iter().next().map_or_else(
-        || vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))],
-        |(_, roots)| roots,
-    );
     let code_intelligence = code_intelligence_providers
         .into_iter()
         .next()
@@ -1200,6 +1252,27 @@ pub enum RereadWhy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One handler per canonical name: an owner's alias withholds the slot's
+    /// tool; with no owner the slot's tool stays and an alias from before
+    /// goes; without a plugins capability nothing is withheld.
+    #[test]
+    fn ownership_decides_which_tool_serves_a_canonical_name() {
+        let slot = CapabilityKind::Slot("web-search");
+        let open = CapabilityKind::Open;
+        let owned = [CanonicalTool::WebSearch];
+        assert!(withheld_by_ownership(slot, "web_search", Some(&owned)));
+        assert!(!withheld_by_ownership(open, "web_search", Some(&owned)));
+        assert!(!withheld_by_ownership(slot, "web_search", Some(&[])));
+        assert!(withheld_by_ownership(open, "web_search", Some(&[])));
+        assert!(!withheld_by_ownership(slot, "instant_answer", Some(&owned)));
+        assert!(!withheld_by_ownership(
+            CapabilityKind::Slot("other"),
+            "web_fetch",
+            Some(&owned)
+        ));
+        assert!(!withheld_by_ownership(open, "web_search", None));
+    }
     use capabilities_core::{
         AstSearchRequest, Capability, CodeIntelligence, DetectLanguagesRequest,
         HistoryMaintenanceContext, HistoryMaintenanceOutcome, RepoMapRequest,

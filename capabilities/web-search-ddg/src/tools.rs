@@ -2,15 +2,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilitySetting, RequestEdit, ToolResponse,
+    Capability, CapabilityContext, CapabilitySetting, RequestEdit, ToolResponse, WebSearchArgs,
 };
 use model::Tool;
 use serde::{Deserialize, Serialize};
 use tool_macro::{tool, ToolArgs};
-use web_search_core::{
-    advertise_result_range, max_results_setting, ResultLimitSlot, WebSearchArgs,
-    CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
-};
+use web_search_core::{max_results_setting, ResultLimitSlot, CONFIG_MAX_RESULTS};
 
 use super::client::{build_client, read_body_capped};
 use super::instant::{map_instant, DdgInstant};
@@ -60,11 +57,10 @@ impl Capability for WebSearchDdgCapability {
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        let mut search = self.web_search_tool();
-        // `configure` runs after this, so the configured default is not known
-        // yet: `before_request` publishes it on every request.
-        advertise_result_range(&mut search.def, MAX_RESULTS, Some(DEFAULT_RESULTS));
-        let mut tools = vec![search, self.instant_answer_tool()];
+        // The contract publishes its range and default; `configure` runs
+        // after this, so a configured default is published by
+        // `before_request` on every request.
+        let mut tools = vec![self.web_search_tool(), self.instant_answer_tool()];
         // One line of the tool-search note names both.
         for tool in &mut tools {
             tool.def.group = Some("search the web with DuckDuckGo");
@@ -89,14 +85,9 @@ pub(crate) struct InstantAnswerArgs {
 }
 
 impl WebSearchDdgCapability {
-    #[tool(
-        name = "web_search",
-        canonical,
-        description = "Search the web for information using DuckDuckGo",
-        read_only,
-        external_content,
-        deferred
-    )]
+    /// The `web_search` contract, the one a plugin's alias of the name is
+    /// published from too: the model sees no difference between the two.
+    #[tool(contract = capabilities_core::WEB_SEARCH)]
     #[tracing::instrument(
         name = "web_search.duckduckgo",
         skip_all,

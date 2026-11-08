@@ -1247,7 +1247,12 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   but a clear, back to the setting's default. Web search
   is one switch there (its note, while it is off, says `Settings › Capabilities
   turns it on` where the TUI says `the Capabilities tab`); **Web search**
-  chooses the provider and holds each one's settings (the key is masked and never read back). **MCP servers** is a
+  chooses the one web search uses, DuckDuckGo or a plugin that declares a
+  `web_search` alias (each with where its claim stands, from
+  `agent::capability_rows::web_search_members`, as the TUI lists them; choosing
+  a plugin turns the other claimants off), says `No web search plugin is
+  installed.` and the `lulu plugin add` line when none does, and holds each
+  provider's settings (the key is masked and never read back). **MCP servers** is a
   list (transport, trust and how each is doing; a server that failed has its
   name in `err` and the faulty glyph (§5) after it in place of the word
   `error`, and no error text: the list stays short) and the

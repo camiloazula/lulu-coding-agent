@@ -17,6 +17,7 @@ fn a_servers_status_becomes_its_link() {
         status: status.to_string(),
         source: None,
         keys: Vec::new(),
+        aliases: Vec::new(),
     };
     let cfg = Config::default();
     let row = server_row(
@@ -192,6 +193,7 @@ fn an_unset_bearer_token_env_var_is_the_servers_error() {
         status: "error: bearer token env `COCO_TOKEN` is not set".to_string(),
         source: None,
         keys: Vec::new(),
+        aliases: Vec::new(),
     };
     let row = server_row("gateway", Some(&status), &gateway_config());
     assert!(row.failed);

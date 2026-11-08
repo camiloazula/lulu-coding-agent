@@ -1,8 +1,13 @@
 //! Core capability abstractions shared across `agent` and every
 //! `capability-*` crate.
 
+// The derives of `tool-macro` name this crate by its path, as every other
+// crate writes it: the contract's own argument type derives `ToolArgs` here.
+extern crate self as capabilities_core;
+
 pub mod attach;
 pub mod budget;
+mod canonical_tool;
 mod capability;
 mod code_fence;
 mod code_intelligence;
@@ -43,6 +48,11 @@ mod turn_markers;
 mod working_set;
 pub mod workspace_fs;
 
+pub use canonical_tool::{
+    advertise_result_range, check_results, decide_claims, is_plain_name, owner_of, CanonicalTool,
+    ClaimState, Claimant, ResultRange, ToolAlias, ToolAliasDeclaration, ToolClaim, ToolClaims,
+    ToolContract, WebSearchArgs, MAX_ALIAS_NAME, MAX_RESULTS_ARG, WEB_SEARCH, WEB_SEARCH_RESULTS,
+};
 pub use capability::{
     check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, Instruction, Position,

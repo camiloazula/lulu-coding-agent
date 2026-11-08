@@ -289,8 +289,9 @@ impl Builtin {
                 .keywords(&["rename", "name"]),
             Self::Websearch => Entry::new(
                 "websearch",
-                "Web search: the provider it uses and each one's key (Integrations tab)",
-            ),
+                "Web search: the plugin or provider it uses, or choose one (Integrations tab)",
+            )
+            .usage("name"),
         }
     }
 

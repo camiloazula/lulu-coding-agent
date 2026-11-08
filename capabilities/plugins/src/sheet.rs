@@ -404,13 +404,14 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
     for server in session_mcp_servers(cfg, workspace_dirs) {
         *servers.entry(server.plugin).or_default() += 1;
     }
+    let claims = crate::tool_claims::claims_of(&found, &off, &pins);
     found
         .iter()
         .map(|entry| {
             let state = state_of(entry, &off, &pins);
             let loaded_servers =
                 servers.get(&entry.name).copied().unwrap_or(0) > 0 && state == PluginState::On;
-            row(
+            let mut row = row(
                 entry,
                 state,
                 &roots,
@@ -418,7 +419,17 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
                 &pins,
                 skill_roots.contains(&entry.dir),
                 loaded_servers,
-            )
+            );
+            // A claim another plugin owns: the name it would serve, and who
+            // serves it instead.
+            let key = entry.switch_key();
+            for (_, claim) in claims.iter().filter(|(of, _)| *of == key) {
+                if let capabilities_core::ClaimState::Shadowed { by } = &claim.state {
+                    row.notes
+                        .push(format!("{}: shadowed by {by}", claim.tool.as_str()));
+                }
+            }
+            row
         })
         .collect()
 }
@@ -570,6 +581,16 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
         })
         .map(|finding| format!("{}: {}", finding.rung.as_str(), finding.message))
         .collect();
+    // A `tools` entry the loader refused is skipped alone, and says why.
+    entry
+        .notes
+        .extend(plugin.hooks.refused_tools.iter().map(|refused| {
+            format!(
+                "{}: {}",
+                crate::plugin::Rung::Skipped.as_str(),
+                refused.words()
+            )
+        }));
 }
 
 /// The line that says how a bundled server starts: its name, then its command

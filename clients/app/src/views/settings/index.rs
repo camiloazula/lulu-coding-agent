@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use agent::capabilities_core::Registry;
 use agent::capability_rows::{
-    build_rows, members_of, setting_fields, slot_members, CapabilityNode, Row as Node,
+    build_rows, members_of, setting_fields, web_search_members, CapabilityNode, Row as Node,
     SettingField, SettingFieldKind, SLOT_DESCRIPTION, WEB_SEARCH,
 };
 use agent::choices::{
@@ -220,7 +220,7 @@ pub fn settings(
     all.extend(plugin_rows(plugins));
     if let Some(registry) = registry {
         all.extend(capability_rows(config, registry));
-        all.extend(member_rows(config, registry));
+        all.extend(member_rows(config, registry, &plugins.at.folders));
     }
     all.retain(|setting| match &setting.show.place {
         Place::Row(spot) => spot.needs.held(config, global),
@@ -577,19 +577,20 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
 }
 
 /// Each Web search member, by name, with what its row says, and the settings
-/// the page draws under it all the time.
-fn member_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
-    let (members, _) = slot_members(config, registry, WEB_SEARCH);
+/// the page draws under it all the time. A plugin that claims `web_search` is
+/// one, for the session in `folders`.
+fn member_rows(
+    config: &Config,
+    registry: &Registry,
+    folders: &[std::path::PathBuf],
+) -> Vec<Setting> {
+    let (members, _) = web_search_members(config, registry, folders);
     let mut rows: Vec<Setting> = members
         .into_iter()
         .enumerate()
         .map(|(at, member)| {
-            Setting::new(
-                Section::WebSearch,
-                member.name,
-                format!("{}  ·  {}", member.description, member.key.words()),
-            )
-            .row(("web-search-provider", at))
+            let said = format!("{}  ·  {}", member.description, member.aside());
+            Setting::new(Section::WebSearch, member.name, said).row(("web-search-provider", at))
         })
         .collect();
     for cap in members_of(&build_rows(config, registry), WEB_SEARCH) {

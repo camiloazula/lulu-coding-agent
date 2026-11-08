@@ -531,6 +531,175 @@ fn the_sandbox_settings_of_the_locked_io_capability_are_set_from_the_page() {
     );
     assert!(change.changed());
     let writable = sandbox::Settings::from_config(&cfg).writable;
-    assert_eq!(writable[0], std::path::PathBuf::from("/opt/scratch"));
+    assert_eq!(writable[0], PathBuf::from("/opt/scratch"));
     assert!(writable[1].ends_with("notes") && writable[1].is_absolute());
+}
+
+/// The plugins' claims, as a plugins capability would give them: each plugin
+/// named in the config's `on` list (a capability setting of the stub) is on.
+struct Claims;
+
+const CLAIMS: &str = "claims-stub";
+
+fn on_plugins(cfg: &Config) -> Vec<String> {
+    cfg.capability_config_str(CLAIMS, "on", "")
+        .split(',')
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+impl ToolClaims for Claims {
+    fn claims(
+        &self,
+        cfg: &Config,
+        _workspace_dirs: &[PathBuf],
+    ) -> Vec<capabilities_core::ToolClaim> {
+        let on = on_plugins(cfg);
+        capabilities_core::decide_claims(["tavily-like", "exa-like"].map(|plugin| {
+            capabilities_core::Claimant {
+                tool: CanonicalTool::WebSearch,
+                plugin: plugin.to_string(),
+                description: format!("{plugin} search"),
+                on: on.iter().any(|name| name == plugin),
+                trusted: true,
+                entry: Ok(()),
+            }
+        }))
+    }
+
+    fn choose(
+        &self,
+        cfg: &mut Config,
+        _workspace_dirs: &[PathBuf],
+        _tool: CanonicalTool,
+        plugin: Option<&str>,
+    ) -> bool {
+        cfg.set_capability_config_str(CLAIMS, "on", plugin.unwrap_or(""));
+        true
+    }
+}
+
+struct ClaimsCap;
+
+impl Capability for ClaimsCap {
+    fn name(&self) -> &'static str {
+        CLAIMS
+    }
+
+    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
+        Some(Arc::new(Claims))
+    }
+}
+
+fn registry_with_claims() -> Registry {
+    let registry = registry();
+    registry.register(|_| Arc::new(ClaimsCap));
+    registry
+}
+
+/// The chooser lists the slot's providers, then each plugin that claims
+/// `web_search`; an owner is the one chosen and web search is on.
+#[test]
+fn the_web_search_choices_add_the_claiming_plugins_and_an_owner_is_chosen() {
+    let registry = registry_with_claims();
+    let mut cfg = Config::default();
+    let (members, on) = web_search_members(&cfg, &registry, &[]);
+    let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "web-search-ddg",
+            "web-search-exa",
+            "plugin:tavily-like",
+            "plugin:exa-like"
+        ]
+    );
+    assert!(on && members[0].chosen, "no owner: the slot's pick");
+    assert_eq!(members[2].aside(), "plugin · off");
+    assert_eq!(members[2].plugin(), Some("tavily-like"));
+    assert_eq!(web_search_no_plugin(&members), None);
+
+    cfg.set_capability_config_str(CLAIMS, "on", "tavily-like");
+    for id in ["web-search-ddg", "web-search-exa"] {
+        cfg.capabilities.entry(id.into()).or_default().enabled = false;
+    }
+    let (members, on) = web_search_members(&cfg, &registry, &[]);
+    assert!(on, "a plugin owns the name: web search is on");
+    let chosen: Vec<&str> = members
+        .iter()
+        .filter(|member| member.chosen)
+        .map(|member| member.id.as_str())
+        .collect();
+    assert_eq!(chosen, ["plugin:tavily-like"]);
+    assert_eq!(members[2].aside(), "plugin");
+    assert_eq!(
+        web_search_member_named(&members, "TAVILY-LIKE").map(|m| m.id.as_str()),
+        Some("plugin:tavily-like")
+    );
+    assert_eq!(
+        web_search_member_named(&members, "duckduckgo").map(|m| m.id.as_str()),
+        Some("web-search-ddg")
+    );
+}
+
+/// `enter` on a plugin hands the choice to the claims; on a provider it takes
+/// the slot and turns every claimant off.
+#[test]
+fn choosing_a_plugin_or_a_provider_switches_the_claimants() {
+    let registry = registry_with_claims();
+    let writer = ConfigWriter::test_sink();
+    let mut cfg = Arc::new(Config::default());
+    let mut global = Arc::clone(&cfg);
+    assert!(choose_web_search(
+        "plugin:exa-like",
+        &registry,
+        &[],
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert_eq!(on_plugins(&cfg), ["exa-like"]);
+    assert_eq!(on_plugins(&global), ["exa-like"], "saved");
+    assert!(choose_web_search(
+        "web-search-exa",
+        &registry,
+        &[],
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+    assert!(on_plugins(&cfg).is_empty(), "every claimant off");
+    assert_eq!(
+        cfg.capability_slots.get(WEB_SEARCH).map(String::as_str),
+        Some("web-search-exa")
+    );
+    assert!(!choose_web_search(
+        "memory",
+        &registry,
+        &[],
+        &mut cfg,
+        &mut global,
+        &writer
+    ));
+}
+
+/// With no plugin that claims `web_search`, the chooser says so plainly and
+/// names the command that adds one.
+#[test]
+fn with_no_search_plugin_the_chooser_says_so_and_how_to_add_one() {
+    let (members, _) = web_search_members(&Config::default(), &registry(), &[]);
+    let words = web_search_no_plugin(&members).unwrap();
+    assert!(
+        words.starts_with("No web search plugin is installed."),
+        "{words}"
+    );
+    assert!(
+        words.contains("`lulu plugin add lulu-duckduckgo`"),
+        "{words}"
+    );
+    assert!(
+        web_search_no_plugin(&[]).is_some(),
+        "with no choice at all too"
+    );
 }

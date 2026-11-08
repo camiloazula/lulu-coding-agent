@@ -88,6 +88,7 @@ pub fn status_rows(
     off: &HashSet<String>,
     pins: &HashMap<String, String>,
 ) -> Vec<StatusRow> {
+    let claims = crate::tool_claims::claims_of(found, off, pins);
     found
         .iter()
         .map(|entry| {
@@ -126,6 +127,22 @@ pub fn status_rows(
                     }
                     if plugin.gate_refusals.any() {
                         parts.push("its gate denies every call".to_owned());
+                    }
+                    // A claim on a canonical name that does not serve it:
+                    // shadowed by the owner, or refused and why.
+                    for (_, claim) in claims
+                        .iter()
+                        .filter(|(_, claim)| claim.plugin == plugin.name)
+                    {
+                        if matches!(
+                            claim.state,
+                            capabilities_core::ClaimState::Shadowed { .. }
+                                | capabilities_core::ClaimState::Refused(_)
+                        ) {
+                            if let Some(words) = claim.state.words() {
+                                parts.push(format!("{}: {words}", claim.tool.as_str()));
+                            }
+                        }
                     }
                     if !plugin.other_namespaces.is_empty() {
                         parts.push(count(

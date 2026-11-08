@@ -74,6 +74,7 @@ pub(crate) fn servers(bytes: &[u8], plugin: &str, root: &Path, data: &Path) -> S
                 plugin: plugin.to_owned(),
                 name: name.clone(),
                 transport,
+                aliases: Vec::new(),
             }),
             Err(why) => out.skipped.push(format!("server {name:?}: {why}")),
         }

@@ -263,6 +263,7 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
         [
             "mcp__notes_local__getenv",
             "mcp__notes_local__lookup",
+            "mcp__notes_local__search_fixture",
             "mcp__notes_local__where"
         ]
     );
@@ -332,7 +333,7 @@ async fn turning_the_plugin_off_closes_its_server_within_two_seconds() {
     fx.settled();
     let pid = pid_in(&fx.data_dir("notes"));
     assert!(alive(pid));
-    assert_eq!(fx.tool_names().len(), 3);
+    assert_eq!(fx.tool_names().len(), 4);
 
     cfg.set_plugin_on(&dir.display().to_string(), false);
     let _bundle = fx.build(&cfg);
@@ -352,7 +353,7 @@ async fn turning_the_plugin_off_closes_its_server_within_two_seconds() {
     cfg.set_plugin_on(&dir.display().to_string(), true);
     let _bundle = fx.build(&cfg);
     fx.settled();
-    assert_eq!(fx.tool_names().len(), 3);
+    assert_eq!(fx.tool_names().len(), 4);
     assert!(alive(pid_in(&fx.data_dir("notes"))));
     fx.mcp
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -381,7 +382,7 @@ async fn a_project_plugins_server_does_not_spawn_until_it_is_trusted() {
     );
     let _bundle = fx.build(&cfg);
     fx.settled();
-    assert_eq!(fx.tool_names().len(), 3);
+    assert_eq!(fx.tool_names().len(), 4);
     let pid = pid_in(&fx.data_dir("proj"));
 
     std::fs::write(dir.join("changed.txt"), "x").unwrap();
@@ -421,6 +422,7 @@ async fn only_the_good_server_loads_and_the_three_others_are_reported() {
         [
             "mcp__mixed_fine__getenv",
             "mcp__mixed_fine__lookup",
+            "mcp__mixed_fine__search_fixture",
             "mcp__mixed_fine__where"
         ],
         "only the good server's tools"
@@ -1025,7 +1027,7 @@ async fn with_the_store_empty_the_row_says_key_missing_and_the_call_never_reache
 
     assert_eq!(
         fx.tool_names().len(),
-        3,
+        4,
         "the server started and listed its tools"
     );
     assert_eq!(

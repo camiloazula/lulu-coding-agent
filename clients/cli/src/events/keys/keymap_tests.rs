@@ -615,6 +615,7 @@ fn integrations() -> crate::panels::integrations::IntegrationsSheet {
             capability_memory::register(),
             capability_mcp::register(),
         )),
+        Arc::from([]),
         &agent::Config::default(),
         &agent::Config::default(),
     )

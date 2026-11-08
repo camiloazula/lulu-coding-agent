@@ -1261,6 +1261,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tool-macro",
  "tracing",
  "url",
 ]
@@ -1403,7 +1404,10 @@ dependencies = [
  "capability-io",
  "capability-mcp",
  "capability-permission",
+ "capability-redaction",
+ "capability-sanitizer",
  "capability-skills",
+ "capability-web-search-ddg",
  "capability-workspace-context",
  "config",
  "futures",
@@ -11436,7 +11440,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tool-macro",
  "tracing",
 ]
 

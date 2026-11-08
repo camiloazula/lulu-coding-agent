@@ -47,6 +47,7 @@ impl App {
                 .and_then(|model| agent::effort_unavailable(&self.settings.config, model)),
             effort: self.effort_level(),
             thinking: self.thinking_state(),
+            workspace_dirs: Arc::clone(&self.settings.workspace_dirs),
         }
     }
 

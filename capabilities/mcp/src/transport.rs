@@ -14,7 +14,7 @@ use rmcp::ServiceExt;
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
 use super::secrets::{Found, ServerKeys, Spawn};
-use super::{DiscoveredTool, ServerConfig, SAFE_ENV_PASSTHROUGH};
+use super::{DiscoveredTool, Inventory, PublishedAlias, ServerConfig, SAFE_ENV_PASSTHROUGH};
 use config::credentials::ExposeSecret as _;
 use config::schema::is_variable_name;
 use tracing::Instrument as _;
@@ -316,7 +316,7 @@ pub(super) async fn refresh_inventory(
     servers: BTreeMap<String, ServerConfig>,
     generation: u64,
     mut cancel: tokio::sync::oneshot::Receiver<()>,
-) -> Option<(Vec<DiscoveredTool>, BTreeMap<String, String>)> {
+) -> Option<Inventory> {
     if !manager.reconcile(&servers, generation).await {
         return None;
     }
@@ -341,7 +341,7 @@ pub(super) async fn refresh_inventory(
     }
 
     let mut tools = Vec::new();
-    let mut errors = BTreeMap::new();
+    let mut inventory = Inventory::default();
     loop {
         tokio::select! {
             biased;
@@ -355,15 +355,21 @@ pub(super) async fn refresh_inventory(
             }
             result = pending.join_next() => {
                 match result {
-                    Some(Ok((_, Ok(mut found)))) => tools.append(&mut found),
+                    Some(Ok((server, Ok(mut found)))) => {
+                        tools.append(&mut found.tools);
+                        inventory.aliases.append(&mut found.aliases);
+                        if !found.notes.is_empty() {
+                            inventory.alias_notes.insert(server, found.notes);
+                        }
+                    }
                     Some(Ok((server, Err(mut error)))) => {
                         // What a server answered can quote its key; the
                         // status row and `mcp_list_servers` show this text.
                         redaction::scrub_text(&mut error);
-                        errors.insert(server, error);
+                        inventory.errors.insert(server, error);
                     }
                     Some(Err(error)) => {
-                        errors.insert(
+                        inventory.errors.insert(
                             "*".to_string(),
                             format!("MCP discovery worker failed: {error}"),
                         );
@@ -374,7 +380,18 @@ pub(super) async fn refresh_inventory(
         }
     }
     order_for_dedupe(&mut tools, &plugin_ids);
-    Some((dedupe_exposed_tool_names(tools), errors))
+    inventory.tools = dedupe_exposed_tool_names(tools);
+    // One owner per name: the plugins capability attached each alias to its
+    // owner's server only; in server order, should two ever arrive.
+    inventory.aliases.sort_by(|a, b| a.server.cmp(&b.server));
+    Some(inventory)
+}
+
+/// What discovery found on one server: its tools, and the aliases it serves.
+struct ServerInventory {
+    tools: Vec<DiscoveredTool>,
+    aliases: Vec<PublishedAlias>,
+    notes: Vec<String>,
 }
 
 /// Discovery finishes in any order. A name two servers would share goes to the
@@ -395,7 +412,7 @@ async fn discover_server_tools(
     server: &str,
     cfg: &ServerConfig,
     generation: u64,
-) -> Result<Vec<DiscoveredTool>, String> {
+) -> Result<ServerInventory, String> {
     let trusted = cfg.trusted();
     let timeout = cfg.startup_timeout();
     // Bound the complete connect + initialize + inventory operation, rather
@@ -410,8 +427,36 @@ async fn discover_server_tools(
         }),
     )
     .await?;
-    Ok(remote_tools
-        .into_iter()
-        .map(|tool| discovered_tool(server, trusted, tool))
-        .collect())
+    // An alias is published only when the server lists the tool it names;
+    // its own tool stays reachable under its `mcp__` name either way.
+    let mut aliases = Vec::new();
+    let mut notes = Vec::new();
+    for alias in cfg.aliases() {
+        let name = alias.canonical.as_str();
+        if remote_tools
+            .iter()
+            .any(|tool| tool.name == alias.tool.as_str())
+        {
+            notes.push(format!("serves {name}"));
+            aliases.push(PublishedAlias {
+                server: server.to_owned(),
+                alias: alias.clone(),
+            });
+        } else {
+            tracing::warn!(
+                mcp.server = server,
+                tool = alias.tool.as_str(),
+                "a plugin's alias names a tool its server does not list; nothing is published"
+            );
+            notes.push(format!("{name}: tool not found: {}", alias.tool));
+        }
+    }
+    Ok(ServerInventory {
+        tools: remote_tools
+            .into_iter()
+            .map(|tool| discovered_tool(server, trusted, tool))
+            .collect(),
+        aliases,
+        notes,
+    })
 }

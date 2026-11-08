@@ -85,6 +85,7 @@ pub(super) fn integrations(cfg: &Config, id: &str) -> ActivePanel {
     let mut page = crate::panels::integrations::IntegrationsSheet::new(
         capability_mcp::register(),
         registry,
+        Arc::from([]),
         cfg,
         cfg,
     );

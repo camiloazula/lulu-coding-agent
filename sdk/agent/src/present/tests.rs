@@ -909,3 +909,19 @@ fn copy_and_clear_say_the_same_words_in_every_frontend() {
         "The local view was cleared, but the agent is unavailable."
     );
 }
+
+#[test]
+fn the_websearch_command_words() {
+    assert_eq!(
+        super::web_search_chosen("lulu-tavily"),
+        "Web search uses lulu-tavily from the next turn."
+    );
+    assert_eq!(
+        super::web_search_already("DuckDuckGo"),
+        "Web search already uses DuckDuckGo."
+    );
+    assert_eq!(
+        super::unknown_web_search(" brave ", &[]),
+        "No web search choice is named brave: there is none."
+    );
+}

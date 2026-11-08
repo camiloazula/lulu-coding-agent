@@ -1,48 +1,33 @@
-//! `web-search-core` — the shared contract and HTTP plumbing for the keyed
-//! `Slot("web-search")` search backends (`capability-web-search-exa`,
-//! `capability-web-search-tavily`, `capability-web-search-langsearch`).
+//! `web-search-core` — what the `Slot("web-search")` search backends share
+//! beyond the contract: the `max_results` setting and the HTTP plumbing of the
+//! keyed ones (`capability-web-search-exa`, `capability-web-search-tavily`,
+//! `capability-web-search-langsearch`).
 //!
-//! Every web backend must expose an identical `web_search(query, max_results)`
-//! tool so that switching the slot pick in `/capabilities` is a drop-in
-//! replacement for the model. [`WebSearchArgs`] is that contract's single
-//! source of truth: backends share the type (and therefore the JSON schema)
-//! instead of coincidentally re-declaring it. The API-key handling and the
-//! capped JSON POST likewise live here once so a fix cannot land in one
-//! backend and silently miss its sibling.
+//! The `web_search(query, max_results)` contract itself (its arguments,
+//! description, flags and result range) lives in `capabilities_core`
+//! ([`capabilities_core::WEB_SEARCH`]), where a plugin's alias of the name is
+//! published from too. The API-key handling and the capped JSON POST live
+//! here once so a fix cannot land in one backend and silently miss its
+//! sibling.
 //!
-//! `DuckDuckGo` uses a different, keyless HTTP stack, but still shares this tool
-//! argument contract so every selectable backend exposes the same schema.
+//! `DuckDuckGo` uses a different, keyless HTTP stack, but shares the result
+//! limit and the contract.
 
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use capabilities_core::CapabilitySetting;
+use capabilities_core::{
+    advertise_result_range, check_results, CapabilitySetting, MAX_RESULTS_ARG, WEB_SEARCH_RESULTS,
+};
 use model::ToolDef;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
-use tool_macro::ToolArgs;
 
-/// Arguments for the `web_search` tool — the shared, load-bearing interface of
-/// every `Slot("web-search")` backend. Field names and `#[field]` descriptions feed
-/// the JSON schema the model sees, so they must not drift between backends.
-#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
-pub struct WebSearchArgs {
-    #[field(description = "Search query.")]
-    pub query: String,
-    #[field(
-        description = "Results to return, within the schema's range; a count outside it is an error."
-    )]
-    pub max_results: Option<u64>,
-}
-
-/// Default result count shared by every backend.
-pub const DEFAULT_RESULTS: u64 = 10;
+/// Default result count shared by every backend: the contract's.
+pub const DEFAULT_RESULTS: u64 = WEB_SEARCH_RESULTS.default;
 pub const CONFIG_API_KEY: &str = "api_key";
 pub const CONFIG_MAX_RESULTS: &str = "max_results";
-
-/// The tool argument the bounds below are published on.
-const MAX_RESULTS_ARG: &str = "max_results";
 
 /// The API-key setting every keyed backend shares.
 pub const API_KEY_SETTING: CapabilitySetting =
@@ -71,42 +56,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Hard ceiling on the response body we'll buffer (M14).
 const MAX_BODY_BYTES: usize = 5 * 1024 * 1024;
-
-/// Accept a requested result count only inside a backend's `1..=max` range.
-/// A count outside it is the model's mistake and is reported, not corrected:
-/// a clamp would hide the limit and the model would ask for it again.
-///
-/// # Errors
-/// The message names the accepted range and the value received.
-pub fn check_results(requested: u64, max: u64) -> Result<u64, String> {
-    if (1..=max).contains(&requested) {
-        Ok(requested)
-    } else {
-        Err(format!(
-            "{MAX_RESULTS_ARG} must be between 1 and {max} (got {requested})"
-        ))
-    }
-}
-
-/// Publish a backend's `max_results` bounds in a tool's input schema, so the
-/// model reads the range and the default instead of finding them by error.
-/// `default` is left out when `None`. A tool whose schema has no
-/// `max_results` property is left untouched.
-pub fn advertise_result_range(def: &mut ToolDef, max: u64, default: Option<u64>) {
-    let Some(property) = def
-        .parameters
-        .pointer_mut(&format!("/properties/{MAX_RESULTS_ARG}"))
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    property.insert("minimum".into(), 1.into());
-    property.insert("maximum".into(), max.into());
-    match default {
-        Some(default) => property.insert("default".into(), default.into()),
-        None => property.remove("default"),
-    };
-}
 
 /// A backend's API-key slot: seeded from the capability config by
 /// `Capability::configure`, with an environment-variable fallback resolved per
@@ -461,22 +410,7 @@ mod retry_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_count_outside_the_range_is_refused_not_corrected() {
-        assert_eq!(check_results(1, 20), Ok(1));
-        assert_eq!(check_results(20, 20), Ok(20));
-        assert_eq!(
-            check_results(0, 20).unwrap_err(),
-            "max_results must be between 1 and 20 (got 0)"
-        );
-        assert_eq!(
-            check_results(21, 20).unwrap_err(),
-            "max_results must be between 1 and 20 (got 21)"
-        );
-        assert_eq!(check_results(100, 100), Ok(100));
-        assert!(check_results(101, 100).is_err());
-    }
+    use capabilities_core::WebSearchArgs;
 
     #[test]
     fn setting_metadata_owns_canonical_keys_and_defaults() {
@@ -594,37 +528,6 @@ mod tests {
 
     fn max_results_property(def: &ToolDef) -> &Value {
         &def.parameters["properties"][MAX_RESULTS_ARG]
-    }
-
-    #[test]
-    fn the_schema_carries_minimum_maximum_and_default() {
-        let mut def = search_def();
-        advertise_result_range(&mut def, 20, Some(10));
-        let property = max_results_property(&def);
-        assert_eq!(property["minimum"], 1);
-        assert_eq!(property["maximum"], 20);
-        assert_eq!(property["default"], 10);
-        assert_eq!(
-            property["description"],
-            "Results to return, within the schema's range; a count outside it is an error."
-        );
-
-        advertise_result_range(&mut def, 100, None);
-        let property = max_results_property(&def);
-        assert_eq!(property["maximum"], 100);
-        assert!(property.get("default").is_none(), "{property}");
-    }
-
-    #[test]
-    fn a_schema_without_the_argument_is_left_alone() {
-        let mut def = ToolDef::new(
-            "instant_answer",
-            "Look up",
-            serde_json::json!({"type": "object", "properties": {"query": {"type": "string"}}}),
-        );
-        let before = def.parameters.clone();
-        advertise_result_range(&mut def, 20, Some(10));
-        assert_eq!(def.parameters, before);
     }
 
     #[test]

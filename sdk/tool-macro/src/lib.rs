@@ -34,7 +34,12 @@
 //! template (`"web: {query}"`), anything else a `model::ToolTarget`
 //! expression (`model::ToolTarget::Path("path")`); no `target`, no target.
 //! A tool with a canonical identity says `canonical` instead and takes
-//! `capabilities_core::ToolIdentity::display`. `read_only`, `external_content`
+//! `capabilities_core::ToolIdentity::display`. A tool that serves one of the
+//! canonical contracts (`web_search`) says `contract =
+//! capabilities_core::WEB_SEARCH` and nothing else of what the model reads:
+//! the contract is its name, description, schema, flags and display, the one
+//! source a plugin's alias of the name is published from too
+//! (`capabilities_core::ToolContract`). `read_only`, `external_content`
 //! and `deferred` are optional flags — `read_only` runs the tool without an
 //! approval prompt; `external_content` has the run loop mark its results as
 //! web text (evidence, never instructions); `deferred` withholds it from the
@@ -103,8 +108,10 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut target = None;
     let mut guards: Vec<proc_macro2::TokenStream> = Vec::new();
     let mut display_only: Vec<String> = Vec::new();
+    let mut contract: Option<Expr> = None;
     for meta in &args {
         match meta {
+            Meta::NameValue(nv) if nv.path.is_ident("contract") => contract = Some(nv.value.clone()),
             Meta::Path(p) if p.is_ident("read_only") => read_only = true,
             Meta::Path(p) if p.is_ident("external_content") => external_content = true,
             Meta::Path(p) if p.is_ident("deferred") => deferred = true,
@@ -185,7 +192,7 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
             other => {
                 return compile_err(
                     other,
-                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `read_only`, `external_content`, `deferred`, `guards(...)`, `display_only(...)`)",
+                    "unknown #[tool] argument (expected `name = \"...\"`, `description = \"...\"`, `verb = \"...\"`, `target = ...`, `canonical`, `contract = ...`, `read_only`, `external_content`, `deferred`, `guards(...)`, `display_only(...)`)",
                 )
             }
         }
@@ -194,15 +201,37 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     let sig = &method.sig;
     let method_ident = sig.ident.clone();
 
-    // name + description are mandatory and must be non-empty.
-    let Some(name) = name.filter(|s| !s.trim().is_empty()) else {
-        return compile_err(sig, "#[tool] requires a non-empty `name = \"...\"`");
-    };
-    let Some(description) = description.filter(|s| !s.trim().is_empty()) else {
-        return compile_err(sig, "#[tool] requires a non-empty `description = \"...\"`");
+    // A contract says everything the model reads and every flag: nothing of
+    // it may be said a second time beside it.
+    if contract.is_some()
+        && (name.is_some()
+            || description.is_some()
+            || verb.is_some()
+            || target.is_some()
+            || canonical
+            || read_only
+            || external_content
+            || deferred)
+    {
+        return compile_err(
+            sig,
+            "#[tool] `contract` gives the name, description, flags and display: give none of them beside it",
+        );
+    }
+    let (name, description) = if contract.is_some() {
+        (String::new(), String::new())
+    } else {
+        // name + description are mandatory and must be non-empty.
+        let Some(name) = name.filter(|s| !s.trim().is_empty()) else {
+            return compile_err(sig, "#[tool] requires a non-empty `name = \"...\"`");
+        };
+        let Some(description) = description.filter(|s| !s.trim().is_empty()) else {
+            return compile_err(sig, "#[tool] requires a non-empty `description = \"...\"`");
+        };
+        (name, description)
     };
     // How a person sees a call: a declared verb, or the canonical identity's.
-    let display_call = match (verb, canonical) {
+    let display_call = match (verb, canonical || contract.is_some()) {
         (Some(verb), false) => {
             let target = target.unwrap_or_else(|| quote!(model::ToolTarget::None));
             quote!(.with_display(model::ToolDisplay::new(#verb, #target)))
@@ -308,6 +337,32 @@ pub fn tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     } else {
         quote!(.display_only([#(#display_only),*]))
     };
+
+    // A canonical tool's contract (`capabilities_core::ToolContract<Args>`)
+    // is the definition and the flags; the type annotation makes a method
+    // whose argument type is not the contract's fail to compile.
+    if let Some(contract) = contract {
+        return quote! {
+            #(#kept_attrs)*
+            #vis #sig #block
+
+            #vis fn #builder_name(&self) -> model::Tool<capabilities_core::CapabilityContext> {
+                #metadata_check
+                let this = (*self).clone();
+                let contract: &capabilities_core::ToolContract<#arg_ty> = &#contract;
+                let def = contract.tool_def() #guards_call #display_only_call;
+                contract.conform(model::Tool::typed(
+                    def,
+                    move |ctx: capabilities_core::CapabilityContext, #arg_name: #arg_ty| {
+                        #ctx_binding
+                        let this = this.clone();
+                        async move { #call }
+                    },
+                ))
+            }
+        }
+        .into();
+    }
 
     quote! {
         #(#kept_attrs)*

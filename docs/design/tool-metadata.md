@@ -152,8 +152,9 @@ Tools that can cap their payload, and what they return when they do:
 | `history_lookup` | more journal matches than it lists | `truncated` |
 | `web_fetch`, `vision` | content or reply capped | `truncated` |
 
-Checked and not capped: `web_search` (ddg, exa, tavily, langsearch: the result
-count is the caller's `max_results`, not a payload cap), `detect_languages`,
+Checked and not capped: `web_search` (ddg, exa, tavily, langsearch, and a
+plugin's alias: the result count is the caller's `max_results`, not a payload
+cap), `detect_languages`,
 the `mcp` management tools (server results pass through whole), and the
 `code` tools (they forward the io backend's envelope unchanged, so they inherit
 its code).
@@ -181,6 +182,26 @@ no separate list of its error lines, which would repeat lines of `output`. The e
   no schemas, so a server of thirty tools stays under the offload threshold; a
   call that names one tool also gets its input schema. A server that fails is
   named under `failed` and the others are still listed.
+
+## Canonical tools
+
+`web_search` is a canonical tool: its arguments, description, flags, display
+and result range are one contract in `capabilities-core`
+(`capabilities_core::WEB_SEARCH`, a `ToolContract<WebSearchArgs>`), and every
+tool of that name is built from it. The in-tree DuckDuckGo tool says
+`#[tool(contract = capabilities_core::WEB_SEARCH)]`, which takes the name,
+description, schema, flags and display from the contract and refuses any of
+them beside it; its argument type must be the contract's or it does not
+compile. A plugin's alias of the name ([plugins.md](plugins.md#canonical-tools))
+is published by the MCP capability with the same definition
+(`CanonicalTool::tool_def`) and flags (`CanonicalTool::conform`), so it is not
+exempt the way an `mcp__` proxy tool is: it carries the contract's metadata,
+pinned by `sdk/capabilities-core/golden/canonical_tools/web_search.json` and
+by the tests that compare both tools with the contract
+(`the_tool_is_the_web_search_contract` in `capability-web-search-ddg`,
+`the_alias_is_the_contract_and_its_call_is_renamed_for_the_server` in
+`capability-plugins`). The keyed in-tree backends (Exa, Tavily, LangSearch)
+keep their own `#[tool]` text and ranges until they are removed.
 
 ## Results that pass a backend's answer through
 

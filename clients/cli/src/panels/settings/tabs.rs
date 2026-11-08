@@ -86,6 +86,9 @@ pub(crate) struct SettingsContext {
     /// The session's thinking state (`on` or `off`) where the engine has an
     /// independent switch, `None` where it has none.
     pub(crate) thinking: Option<String>,
+    /// The session's workspace folders: a project's plugins are among the
+    /// web search choices.
+    pub(crate) workspace_dirs: Arc<[std::path::PathBuf]>,
 }
 
 #[cfg(test)]
@@ -102,6 +105,7 @@ impl SettingsContext {
             effort_unavailable: None,
             effort: "medium".to_string(),
             thinking: None,
+            workspace_dirs: Arc::from([]),
         }
     }
 }
@@ -166,6 +170,7 @@ impl Page {
             SettingsTab::Integrations => Page::Integrations(Box::new(IntegrationsSheet::new(
                 Arc::clone(&context.mcp),
                 Arc::clone(&context.registry),
+                Arc::clone(&context.workspace_dirs),
                 cfg,
                 global_cfg,
             ))),

@@ -215,7 +215,7 @@ async fn websearch_shows_every_provider_of_the_slot() {
         )
     };
 
-    let shown = state(Config::default()).format_web_search();
+    let shown = state(Config::default()).format_web_search(&[]);
     assert!(shown.contains("| web search | on |"), "{shown}");
     assert!(shown.contains("| provider | DuckDuckGo |"), "{shown}");
     assert!(shown.contains("| Exa API key | not set |"), "{shown}");
@@ -224,7 +224,7 @@ async fn websearch_shows_every_provider_of_the_slot() {
     let mut cfg = Config::default();
     cfg.set_capability_slot("web-search", "web-search-exa");
     cfg.set_capability_config_str("web-search-exa", "api_key", "secret");
-    let shown = state(cfg.clone()).format_web_search();
+    let shown = state(cfg.clone()).format_web_search(&[]);
     assert!(shown.contains("| provider | Exa |"), "{shown}");
     assert!(shown.contains("| Exa API key | set |"), "{shown}");
     assert!(!shown.contains("secret |"), "{shown}");
@@ -232,7 +232,7 @@ async fn websearch_shows_every_provider_of_the_slot() {
     for id in ["web-search-ddg", "web-search-exa"] {
         cfg.capabilities.entry(id.into()).or_default().enabled = false;
     }
-    let shown = state(cfg).format_web_search();
+    let shown = state(cfg).format_web_search(&[]);
     assert!(shown.contains("| web search | off |"), "{shown}");
     assert!(shown.contains("| provider | none |"), "{shown}");
 }
@@ -2164,4 +2164,92 @@ async fn a_save_settles_the_global_document() {
     );
     drop(document);
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// A global plugin `name` in the Lulu home `home` whose server `local`
+/// serves `web_search` (the folder is read; nothing is started).
+fn search_plugin(home: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let dir = home.join("plugins").join(name);
+    std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+    let schema = "https://agent-plugins.org/schemas/1.0.0";
+    std::fs::write(
+        dir.join("plugin.json"),
+        serde_json::json!({"$schema": format!("{schema}/plugin.schema.json"), "name": name})
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mcp.json"),
+        serde_json::json!({"$schema": format!("{schema}/mcp.schema.json"),
+            "mcpServers": {"local": {"type": "stdio", "command": "server"}}})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        serde_json::json!({"protocol": 1, "tools": {"web_search": {
+            "server": "local", "tool": "search", "args": {"query": "q"}}}})
+        .to_string(),
+    )
+    .unwrap();
+    dir
+}
+
+/// `/websearch` lists the plugins that claim `web_search` with where each
+/// stands, and `/websearch <name>` chooses one through the agent's flow (the
+/// TUI's `enter`): the chosen plugin is on and the other claimant off.
+#[tokio::test]
+async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
+    use capability_plugins::PluginsConfigExt as _;
+    let home = std::env::temp_dir().join(format!("lulu-acp-websearch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let alpha = search_plugin(&home, "alpha-search");
+    search_plugin(&home, "beta-search");
+    let registry = agent::Registry::new();
+    registry.register(|_| Arc::new(SearchProvider("web-search-ddg", &[])));
+    let plugins: Arc<dyn Capability> = Arc::new(
+        capability_plugins::PluginsCapability::with_storage(agent::StorageDirs::at(&home)),
+    );
+    registry.register(move |_| Arc::clone(&plugins));
+    let (op_tx, _op_rx) = mpsc::channel(4);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let cfg = Config::default();
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg.clone()),
+        GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        test_memory(),
+        Arc::new(registry),
+    );
+    let sid = SessionId::new("websearch");
+
+    let shown = state.websearch_command(&sid, "websearch", "").await;
+    assert!(shown.contains("| provider | alpha-search |"), "{shown}");
+    assert!(shown.contains("| alpha-search | plugin |"), "{shown}");
+    assert!(
+        shown.contains("| beta-search | plugin · shadowed by alpha-search |"),
+        "{shown}"
+    );
+    assert!(!shown.contains("No web search plugin"), "{shown}");
+
+    let said = state
+        .websearch_command(&sid, "websearch", "beta-search")
+        .await;
+    assert_eq!(said, present::web_search_chosen("beta-search"));
+    assert!(state
+        .current_config()
+        .plugins_off()
+        .contains(&alpha.display().to_string()));
+    let again = state
+        .websearch_command(&sid, "websearch", "beta-search")
+        .await;
+    assert_eq!(again, present::web_search_already("beta-search"));
+    let unknown = state.websearch_command(&sid, "websearch", "brave").await;
+    assert!(
+        unknown.contains("No web search choice is named brave"),
+        "{unknown}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
 }

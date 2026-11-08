@@ -386,13 +386,15 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/status`, `/context`, `/clear`, `/compact`, `/skills list`, `/skills reload` | Run by the session layer (`AgentOp::Slash`), their text as the reply (`/status`'s `Limits` and `/context`'s `Plan` table carry the plan rows: `Reply room`, `Thinking allowance`, `Tool result cap`); `/status` has a `changed files` row (`none`, or `2 (1 modified, 1 added)`: the files this session's tools wrote, [sessions.md](sessions.md)), a `keyring` row (`available`, or `unavailable (keys come from the environment)`), a `keyring service` row (the service the keys live in: `lulu-coding-agent:<path of the home>`, or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory`) and a `home` row (the Lulu home: `~/.lulu`, or the folder `--home` / `LULU_HOME` names; `~/…` under the real home) |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
-| `/capabilities`, `/logger`, `/telemetry`, `/websearch`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
+| `/capabilities`, `/logger`, `/telemetry`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
+| `/websearch [name]` | The web search choices as a table (on or off, the one in use, each provider's settings, then each plugin that declares a `web_search` alias and where its claim stands, `agent::capability_rows::web_search_members`), with `No web search plugin is installed.` and the `lulu plugin add` line when none does; with a name, chooses it through the TUI's flow (`agent::capability_rows::web_search_ask`): saved as the default and the agent rebuilt (`Web search uses lulu-tavily from the next turn.`; an unknown name or a plugin that cannot serve is a failure that says why) |
 | `/sandbox`, `/sandbox on`, `off`, `network on\|off`, `secrets on\|off`, `processes on\|off` | Answered by ACP itself in `agent::commands::sandbox`'s words: the bare command says the sandbox's state (`Sandbox: on (Seatbelt) · network on · credentials hidden · signals any process.` and the usage), a form waits for a turn in flight, then saves the switch to the config as the default (global: each session's next turn; another lulu running takes it when it starts again) and the agent is rebuilt from it. No config option: the sandbox is not a session setting ([sandbox.md](sandbox.md)) |
 
 `/expand` is terminal-only and never advertised.
 
-ACP changes no capability setting but the sandbox's (`/sandbox`, above): `/capabilities` and
-`/websearch` only list them, and the editor has no sheet to type one into, so
+ACP changes no capability setting but the sandbox's (`/sandbox`, above) and
+which plugin or provider serves web search (`/websearch <name>`): `/capabilities`
+and `/websearch` list the settings, and the editor has no sheet to type one into, so
 there is no input to refuse. A command that sets one would go through
 `agent::capability_rows::set_setting`, which keeps the stored value on input a
 setting refuses and returns the words to send (`Max results per search must be

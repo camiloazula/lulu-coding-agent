@@ -23,7 +23,8 @@ use instant::{map_instant, DdgInstant};
 use web_search_core::CONFIG_MAX_RESULTS;
 
 const CAPABILITY_NAME: &str = "web-search-ddg";
-const MAX_RESULTS: u64 = 50;
+/// The contract's range: the most `web_search` returns, whoever serves it.
+const MAX_RESULTS: u64 = capabilities_core::WEB_SEARCH_RESULTS.max;
 
 /// A single search result, now wrapped in the shared envelope instead of being
 /// flattened into a free-prose list. Carries the `url` the parser previously
