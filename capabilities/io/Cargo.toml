@@ -49,7 +49,7 @@ ast-grep-language  = "=0.45.2"
 nono               = { workspace = true }
 # Quiets stderr while the sandbox is applied: macOS prints its own refusal
 # there, and the launcher reports every refusal itself.
-nix                = { workspace = true }
+nix                = { workspace = true, features = ["user"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

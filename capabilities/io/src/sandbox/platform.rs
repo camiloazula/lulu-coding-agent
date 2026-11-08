@@ -47,6 +47,15 @@ pub(super) fn signals_scoped() -> bool {
     }
 }
 
+/// The home folder of the account lulu runs as, from the user database, not
+/// `$HOME` (which a tool may set elsewhere).
+pub(super) fn account_home() -> Option<PathBuf> {
+    nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .map(|user| user.dir)
+}
+
 pub(super) fn launcher() -> Option<PathBuf> {
     LAUNCHER.get().cloned()
 }
@@ -208,6 +217,13 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     for dir in &plan.read_dirs {
         caps = caps.allow_path(dir, AccessMode::Read).map_err(fail)?;
     }
+    for file in &plan.read_files {
+        // A file gone since the plan was made (or a link to nothing) is not
+        // read; nono grants only existing paths.
+        if file.exists() {
+            caps = caps.allow_file(file, AccessMode::Read).map_err(fail)?;
+        }
+    }
     for dir in &plan.write_dirs {
         caps = caps.allow_path(dir, AccessMode::ReadWrite).map_err(fail)?;
     }
@@ -245,6 +261,26 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
         for path in &plan.hidden {
             caps = caps
                 .platform_rule(seatbelt_deny("file-read* file-write*", path)?)
+                .map_err(fail)?;
+        }
+        // An approved new file, that path alone (`Plan::grant` left out any
+        // under a protected path).
+        for path in &plan.write_new {
+            caps = caps
+                .platform_rule(format!(
+                    "(allow file-write* (require-all (literal \"{}\") (vnode-type REGULAR-FILE)))",
+                    quoted(path)?
+                ))
+                .map_err(fail)?;
+        }
+        // After the denies, so these win: the files `ssh` reads to check a
+        // server, read-only.
+        for path in &plan.readable {
+            caps = caps
+                .platform_rule(format!(
+                    "(allow file-read* (literal \"{}\"))",
+                    quoted(path)?
+                ))
                 .map_err(fail)?;
         }
         for service in LAUNCHING_SERVICES {

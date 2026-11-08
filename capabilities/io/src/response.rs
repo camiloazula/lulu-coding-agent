@@ -46,6 +46,15 @@ pub(crate) struct BashData {
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inspection_hint: Option<String>,
+    #[field(
+        description = "Present only when the command failed on a permission the OS sandbox it ran \
+                       in refused: what the sandbox lets a command do. Running the same command \
+                       again fails the same way. A write elsewhere needs the user's approval: ask \
+                       for it, naming the path, or change the command to stay inside what is \
+                       allowed."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]

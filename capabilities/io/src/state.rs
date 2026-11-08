@@ -127,6 +127,9 @@ pub(crate) struct BashOutput {
     pub(crate) exit_code: i32,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
+    /// What the sandbox the command ran in allows, in the words a refusal
+    /// shows the model; `None` when it ran outside one.
+    pub(crate) sandbox: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -393,9 +396,13 @@ impl Inner {
         // it applies the plan, then becomes `$SHELL -c …`, so everything
         // below (the pipes, the timeout) is the shell's as before. Windows has
         // no sandbox and runs the shell itself, whatever the settings say.
+        // A grant is for this run alone: taken before anything else, so one
+        // never waits for a later call (an early refusal, the sandbox off).
+        let granted = capabilities_core::sandbox::take_grants(ctx, command);
         let settings = self.sandbox();
         let sandboxed = settings.enabled && crate::sandbox::PLATFORM_HAS_SANDBOX;
         let mut nonce = None;
+        let mut grant_notes: Vec<String> = Vec::new();
         let mut cmd = if sandboxed {
             if let Some(reason) = crate::sandbox::blocked() {
                 return Err(SandboxError::SandboxUnavailable(reason));
@@ -406,11 +413,17 @@ impl Inner {
                 ));
             };
             let input = crate::sandbox::PlanInput::current(&self.workspace, &settings);
-            let plan = crate::sandbox::Plan::new(
+            let mut plan = crate::sandbox::Plan::new(
                 shell.clone(),
                 vec!["-c".to_string(), wrapped.clone()],
                 &input,
             );
+            // What the user approved for this call, this run may write.
+            let homes: Vec<PathBuf> = [input.home.clone(), input.account_home.clone()]
+                .into_iter()
+                .flatten()
+                .collect();
+            grant_notes = plan.grant(&granted, &homes, Some(&launcher));
             if let Some(reason) = plan.refusal(input.home.as_deref(), &launcher) {
                 return Err(SandboxError::SandboxUnavailable(reason));
             }
@@ -435,6 +448,16 @@ impl Inner {
         // model-written `env` or `printenv` would otherwise read straight
         // back into the transcript.
         self.scrub_secrets(&mut cmd);
+        if sandboxed && settings.secrets {
+            for (name, _) in std::env::vars_os() {
+                if name
+                    .to_str()
+                    .is_some_and(crate::sandbox::is_secret_variable)
+                {
+                    cmd.env_remove(&name);
+                }
+            }
+        }
         // Put the shell in its own process group so a timeout can signal the
         // entire tree — backgrounded children included — not just the shell.
         // The launcher makes its own (`setsid`, which a group leader may not
@@ -511,12 +534,20 @@ impl Inner {
         };
 
         let stdout_raw = String::from_utf8_lossy(&stdout_bytes).into_owned();
-        let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
+        let mut stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
         let exit_code = status.code().unwrap_or(-1);
         if let Some(nonce) = &nonce {
             if let Some(reason) = crate::sandbox::launcher_failure(exit_code, &stderr, nonce) {
                 return Err(SandboxError::SandboxUnavailable(reason));
             }
+        }
+        for note in grant_notes {
+            if !stderr.is_empty() && !stderr.ends_with('\n') {
+                stderr.push('\n');
+            }
+            stderr.push_str("[sandbox] ");
+            stderr.push_str(&note);
+            stderr.push('\n');
         }
 
         let mut stdout_lines: Vec<&str> = Vec::new();
@@ -538,6 +569,7 @@ impl Inner {
 
         Ok(BashOutput {
             exit_code,
+            sandbox: sandboxed.then(|| crate::sandbox::allowed_words(&settings)),
             stdout,
             stderr,
         })

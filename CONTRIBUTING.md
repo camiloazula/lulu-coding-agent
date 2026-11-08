@@ -37,6 +37,7 @@ included:
 | `just format-check` | `cargo fmt --all --check` |
 | `just lint` | clippy, `--all-targets --all-features`, zero warnings (`cargo lint` runs the same) |
 | `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted); raise it as coverage lands, never lower it to pass |
+| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied: commands run without a sandbox and `/sandbox` says it is unavailable |
 | `just deny` | the dependency gates in `deny.toml`: permissive licences only, crates.io only, no RustSec advisories |
 | `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
 
@@ -139,8 +140,12 @@ read all three on any host, but nothing on Linux or Windows has been run. A
 `cargo check -p lulu-app` for either target from a Mac stops in the
 dependencies' C build scripts (`aws-lc-sys` and the tree-sitter grammars need a
 cross C compiler; on Windows `gpui-pre`'s `build.rs` also needs `llvm-rc`),
-before the app's own code. What the Linux and Windows machines still have to
-show is in [docs/backlog.md](docs/backlog.md), "Linux and Windows builds".
+before the app's own code. The OS sandbox's Windows path is the one piece of
+Windows lulu does build and test here, as Rust: `just no-sandbox` compiles it
+with `--cfg lulu_no_sandbox` on the Mac ([docs/design/sandbox.md](docs/design/sandbox.md)),
+since a `cargo check` for the Windows target stops in the same C build
+scripts. What the Linux and Windows machines still have to show is in
+[docs/backlog.md](docs/backlog.md), "Linux and Windows builds".
 
 ## Submitting a change
 

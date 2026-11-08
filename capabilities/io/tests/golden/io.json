@@ -35,6 +35,10 @@
               "description": "Stdout, then a `[stderr]` line and the stderr text when the command wrote any. In a test run, passing tests are replaced by a count line. When `truncated` is true it is a head and a tail with the middle omitted: to see the rest, re-run the command through `head`, `tail` or `grep` for the part you need, or write the output to a file and `read` that.",
               "type": "string"
             },
+            "sandbox": {
+              "description": "Present only when the command failed on a permission the OS sandbox it ran in refused: what the sandbox lets a command do. Running the same command again fails the same way. A write elsewhere needs the user's approval: ask for it, naming the path, or change the command to stay inside what is allowed.",
+              "type": "string"
+            },
             "total_bytes": {
               "description": "Full size in bytes of the combined output, before the clamp. Compare it with the length of `output`: when it is larger, the difference is what was omitted, and a narrower command shows it.",
               "minimum": 0,

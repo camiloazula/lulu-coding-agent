@@ -162,8 +162,17 @@ fn one_rust_everywhere() {
     }
 }
 
-/// The recipes `just verify` runs, in order: every gate.
-const VERIFY: &[&str] = &["format-check", "lint", "coverage", "deny", "notices-check"];
+/// The recipes `just verify` runs, in order: every gate. `no-sandbox` is the
+/// one that is not whole-workspace: it builds the platform-without-a-sandbox
+/// path of the crates that hold it (`docs/design/sandbox.md`).
+const VERIFY: &[&str] = &[
+    "format-check",
+    "lint",
+    "coverage",
+    "no-sandbox",
+    "deny",
+    "notices-check",
+];
 
 /// One recipe of a justfile: its name, the recipes it depends on, its body.
 struct Recipe<'a> {
@@ -257,7 +266,7 @@ fn gate_violations(justfile: &str, cargo_config: &str) -> Vec<String> {
 
 #[test]
 fn a_gate_that_leaves_something_out_is_caught() {
-    let fine = "verify: format-check lint coverage deny notices-check\nlint:\n    cargo clippy --workspace --all-targets\ncoverage:\n    cargo llvm-cov clean --profraw-only\n    cargo llvm-cov --no-clean --workspace --fail-under-lines 70\n";
+    let fine = "verify: format-check lint coverage no-sandbox deny notices-check\nlint:\n    cargo clippy --workspace --all-targets\ncoverage:\n    cargo llvm-cov clean --profraw-only\n    cargo llvm-cov --no-clean --workspace --fail-under-lines 70\n";
     let alias = "lint = \"clippy --workspace --all-targets\"\n";
     assert!(
         gate_violations(fine, alias).is_empty(),
@@ -266,7 +275,7 @@ fn a_gate_that_leaves_something_out_is_caught() {
     );
     for (planted, config, why) in [
         (
-            fine.replace(" coverage deny", " deny"),
+            fine.replace(" coverage no-sandbox", " no-sandbox"),
             alias.to_string(),
             "not every gate",
         ),

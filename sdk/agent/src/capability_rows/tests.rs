@@ -490,7 +490,7 @@ fn the_web_search_note_says_where_to_turn_it_on() {
 /// io is locked (always loaded), and its sandbox settings are still the
 /// user's to set from the page: a locked row means no on/off switch, not no
 /// settings. Off is what the io capability then reads.
-#[cfg(unix)]
+#[cfg(all(unix, not(lulu_no_sandbox)))]
 #[test]
 fn the_sandbox_settings_of_the_locked_io_capability_are_set_from_the_page() {
     use capability_io::sandbox;

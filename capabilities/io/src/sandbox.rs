@@ -26,6 +26,13 @@ use serde::{Deserialize, Serialize};
 
 /// The environment variable that carries the [`Plan`] to the launcher. The
 /// launcher removes it before it `exec`s the shell, so no command sees it.
+#[cfg_attr(
+    any(not(unix), lulu_no_sandbox),
+    allow(
+        dead_code,
+        reason = "only the launcher, which this platform has not, reads it"
+    )
+)]
 pub(crate) const PLAN_VAR: &str = "LULU_SANDBOX_PLAN";
 
 /// Set in a sandboxed command's environment to the sandbox's mechanism
@@ -77,7 +84,7 @@ pub fn enter() {
 /// The plan format's version. The launcher refuses a plan of another version
 /// or with a field it does not know: a lulu replaced on disk while a frontend
 /// runs (`cargo install`) must not drop a restriction it cannot read.
-pub(crate) const PLAN_VERSION: u32 = 1;
+pub(crate) const PLAN_VERSION: u32 = 2;
 
 /// What one sandboxed command may do. Built by the io capability for each
 /// command, serialized to the launcher, and turned into nono's capability set
@@ -100,6 +107,9 @@ pub(crate) struct Plan {
     pub(crate) write_dirs: Vec<PathBuf>,
     /// Single files the command may read and write (`/dev/null` on Linux).
     pub(crate) write_files: Vec<PathBuf>,
+    /// Paths not there yet the command may create and write, one each: an
+    /// approved new file (Seatbelt only; Landlock grants its folder).
+    pub(crate) write_new: Vec<PathBuf>,
     /// Paths under a writable folder that stay read-only, there or not: each
     /// source's `.lulu`, the Lulu home, and a repository's `.git/config` and
     /// `.git/hooks`, which lulu's own git and the user's later commit would run
@@ -109,8 +119,20 @@ pub(crate) struct Plan {
     /// Folders under which no `.lulu` folder may be written, at any depth: a
     /// project config in a subfolder is found by a lulu started there.
     pub(crate) no_lulu_below: Vec<PathBuf>,
-    /// Paths the command may not read at all (credentials, ticket #708).
+    /// Files the command may read, beside `read_dirs` (Linux, where hidden
+    /// credentials are what the reads leave out).
+    pub(crate) read_files: Vec<PathBuf>,
+    /// Paths the command may not read at all: credentials (`sandbox_secrets`).
+    /// Seatbelt denies them inside the read of `/`; on Linux the reads are
+    /// the disk without them.
     pub(crate) hidden: Vec<PathBuf>,
+    /// Files inside a hidden folder a command still reads, so `git` over SSH
+    /// works: `~/.ssh/known_hosts` and `~/.ssh/config` (macOS: allowed after
+    /// the deny; Linux: granted one by one).
+    pub(crate) readable: Vec<PathBuf>,
+    /// Why the reads cannot be listed (a Linux home with more entries than a
+    /// ruleset holds), which refuses the command.
+    pub(crate) unlistable: Option<String>,
     pub(crate) network: bool,
     pub(crate) processes: bool,
     /// The Lulu home, for the parent's own checks; not the launcher's.
@@ -123,6 +145,8 @@ pub(crate) struct PlanInput<'a> {
     pub(crate) sources: &'a [PathBuf],
     pub(crate) settings: &'a Settings,
     pub(crate) home: Option<PathBuf>,
+    /// The account's own home (the user database), beside `$HOME`.
+    pub(crate) account_home: Option<PathBuf>,
     pub(crate) lulu_home: Option<PathBuf>,
     pub(crate) temp: PathBuf,
 }
@@ -138,6 +162,7 @@ impl PlanInput<'_> {
             sources,
             settings,
             home: std::env::home_dir(),
+            account_home: platform::account_home(),
             lulu_home: Some(config::StorageDirs::lulu_home().root().to_path_buf()),
             temp: std::env::temp_dir(),
         }
@@ -306,22 +331,37 @@ impl Plan {
         if let Some(lulu_home) = &lulu_home {
             read_only.push(lulu_home.clone());
         }
-        let hidden = if settings.secrets {
+        let (hidden, readable) = if settings.secrets {
             hidden_paths(input)
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
+        };
+        // Landlock grants and never denies, so on Linux the reads are the
+        // disk with the hidden paths left out; Seatbelt reads `/` and denies.
+        let (read_dirs, read_files, unlistable) = if cfg!(target_os = "linux") && !hidden.is_empty()
+        {
+            match reads_without(std::path::Path::new("/"), &hidden, &readable) {
+                Ok((dirs, files)) => (dirs, files, None),
+                Err(reason) => (Vec::new(), Vec::new(), Some(reason)),
+            }
+        } else {
+            (vec![PathBuf::from("/")], Vec::new(), None)
         };
         Self {
             version: PLAN_VERSION,
             nonce: nonce(),
             program,
             args,
-            read_dirs: vec![PathBuf::from("/")],
+            read_dirs,
+            read_files,
             write_dirs,
+            write_new: Vec::new(),
             write_files,
             read_only,
             no_lulu_below: sources,
             hidden,
+            readable,
+            unlistable,
             network: settings.network,
             processes: settings.processes,
             lulu_home,
@@ -367,8 +407,35 @@ impl Plan {
                 }
             }
         }
+        if let Some(reason) = &self.unlistable {
+            return Some(reason.clone());
+        }
+        if !denies_inside {
+            // Landlock's write includes read: a writable folder that holds a
+            // credential would show it.
+            let exposed = self
+                .hidden
+                .iter()
+                .map(|hidden| canonical(hidden))
+                .find(|hidden| {
+                    self.write_dirs
+                        .iter()
+                        .any(|dir| hidden.starts_with(dir) || dir.starts_with(hidden))
+                });
+            if let Some(hidden) = exposed {
+                return Some(format!(
+                    "{} would be readable through a folder the commands may write, which \
+                     Landlock cannot hide; leave it out of the workspace and \
+                     `sandbox_writable`, or turn credential hiding off",
+                    hidden.display()
+                ));
+            }
+        }
         let launcher = canonical(launcher);
-        if self.write_dirs.iter().any(|dir| launcher.starts_with(dir))
+        let writes_launcher = self.write_files.contains(&launcher)
+            || self.write_new.contains(&launcher)
+            || self.write_dirs.iter().any(|dir| launcher.starts_with(dir));
+        if writes_launcher
             && !(denies_inside && self.read_only.iter().any(|dir| launcher.starts_with(dir)))
         {
             return Some(format!(
@@ -379,6 +446,98 @@ impl Plan {
             ));
         }
         None
+    }
+
+    /// Let this run also write what the user approved (`granted`, from the
+    /// permission gate: `capabilities_core::sandbox::take_grants`): a path
+    /// that is there, or the folder of one that is not yet. Never the disk's
+    /// root, the home folder or a folder that holds it, and never a path this
+    /// plan keeps read-only or hidden. Returns a note for each path left out,
+    /// which the run shows, so the user knows why an approved write failed.
+    pub(crate) fn grant(
+        &mut self,
+        granted: &[PathBuf],
+        homes: &[PathBuf],
+        launcher: Option<&std::path::Path>,
+    ) -> Vec<String> {
+        let homes: Vec<PathBuf> = homes.iter().map(|home| canonical(home)).collect();
+        let launcher = launcher.map(canonical);
+        let mut notes = Vec::new();
+        for asked in granted {
+            if !asked.is_absolute() {
+                notes.push(format!("{}: not an absolute path", asked.display()));
+                continue;
+            }
+            // A link a command could have made (this run or an earlier
+            // approved one) would turn the path the user approved into another.
+            if let Some(link) = planted_link(asked) {
+                notes.push(format!(
+                    "{} goes through a link a command could have made ({}), so the sandbox \
+                     did not widen for it",
+                    asked.display(),
+                    link.display()
+                ));
+                continue;
+            }
+            let path = canonical(asked);
+            let (place, exact) = if path.exists() {
+                (Some(path.clone()), true)
+            } else {
+                (
+                    path.parent()
+                        .filter(|parent| parent.is_dir())
+                        .map(canonical),
+                    false,
+                )
+            };
+            let Some(place) = place else {
+                notes.push(format!("{}: its folder is not there", path.display()));
+                continue;
+            };
+            // On macOS a new file is granted alone, so it is the file that must
+            // be clear of what is kept, not the folder it goes in.
+            let granted_alone = !exact && cfg!(target_os = "macos");
+            let what = if granted_alone {
+                place.join(path.file_name().unwrap_or_default())
+            } else {
+                place.clone()
+            };
+            let too_wide =
+                what.parent().is_none() || homes.iter().any(|home| home.starts_with(&what));
+            let protected = self
+                .read_only
+                .iter()
+                .chain(&self.hidden)
+                .any(|kept| what.starts_with(kept) || kept.starts_with(&what))
+                || launcher
+                    .as_ref()
+                    .is_some_and(|launcher| launcher.starts_with(&what));
+            if too_wide || protected {
+                notes.push(format!(
+                    "the sandbox kept {} read-only, approval or not",
+                    what.display()
+                ));
+                continue;
+            }
+            if exact && place.is_dir() {
+                if !self.write_dirs.contains(&place) {
+                    self.write_dirs.push(place);
+                }
+            } else if exact {
+                if !self.write_files.contains(&place) {
+                    self.write_files.push(place);
+                }
+            } else if granted_alone {
+                // Seatbelt names a path that is not there yet: that file alone.
+                if !self.write_new.contains(&what) {
+                    self.write_new.push(what);
+                }
+            } else if !self.write_dirs.contains(&place) {
+                // Landlock grants only what is there: the folder it goes in.
+                self.write_dirs.push(place);
+            }
+        }
+        notes
     }
 
     /// Whether `path` is one this plan lets the command write.
@@ -394,11 +553,269 @@ impl Plan {
     }
 }
 
-/// The credential paths kept from a command when `sandbox_secrets` is on.
-/// Filled by ticket #708; until then the environment scrub is the one
-/// protection, as before.
-fn hidden_paths(_input: &PlanInput<'_>) -> Vec<PathBuf> {
-    Vec::new()
+/// The first link on the way to `path` (the path itself included) that is
+/// not the system's: any link not owned by root, which a command could have
+/// made in this run or in an earlier approved one. The system's own links
+/// (`/tmp`, `/var`, `/etc` on macOS) are root's. A user's own dotfile links
+/// are refused too, which fails safe: the approval runs without the grant.
+fn planted_link(path: &std::path::Path) -> Option<PathBuf> {
+    let mut walked = PathBuf::new();
+    for part in path.components() {
+        walked.push(part);
+        let Ok(meta) = std::fs::symlink_metadata(&walked) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() && !owned_by_root(&meta) {
+            return Some(walked);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn owned_by_root(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    meta.uid() == 0
+}
+
+#[cfg(not(unix))]
+fn owned_by_root(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// Credentials under the home folder a command may not read when
+/// `sandbox_secrets` is on (`docs/design/sandbox.md`, "Credentials"): keys,
+/// tokens and cloud logins. Not `~/.docker` as a whole (its socket lives
+/// there), only its config; not `~/.npmrc`, which holds settings every
+/// `npm install` reads (a token kept there stays readable).
+pub(crate) const HIDDEN_IN_HOME: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".config/gcloud",
+    ".gcloud",
+    ".kube",
+    ".docker/config.json",
+    ".git-credentials",
+    ".netrc",
+    ".config/gh",
+    ".config/hub",
+    ".config/op",
+    ".config/rclone",
+    ".cargo/credentials.toml",
+    ".cargo/credentials",
+    ".pypirc",
+    ".gem/credentials",
+    ".pgpass",
+    ".s3cfg",
+    ".claude/.credentials.json",
+    ".codex/auth.json",
+    ".vault-token",
+    ".terraform.d/credentials.tfrc.json",
+    ".password-store",
+    ".local/share/keyrings",
+    #[cfg(target_os = "macos")]
+    "Library/Keychains",
+];
+
+/// Files inside a hidden folder a command still reads: what `ssh` checks a
+/// server against and how it reaches it, so `git push` over SSH works (the
+/// key itself is the agent's, through `SSH_AUTH_SOCK`).
+pub(crate) const READABLE_IN_HOME: &[&str] =
+    &[".ssh/known_hosts", ".ssh/known_hosts2", ".ssh/config"];
+
+/// The most read rules a Linux plan lists before it refuses: the reads of a
+/// disk without its hidden paths are one per entry beside them.
+const MAX_READ_RULES: usize = 1_000;
+
+/// The hidden paths and the readable files inside them, for `input`'s home,
+/// and the Lulu home, which holds lulu's own keys and sessions.
+fn hidden_paths(input: &PlanInput<'_>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut hidden: Vec<PathBuf> = Vec::new();
+    let mut readable = Vec::new();
+    let push = |hidden: &mut Vec<PathBuf>, path: PathBuf| {
+        // Both spellings: as named, and where a link sends it (Landlock
+        // compares where it lands; `~/.ssh -> /data/keys` must hide the keys).
+        for spelling in [path.clone(), canonical(&path)] {
+            if spelling.is_absolute() && !hidden.contains(&spelling) {
+                hidden.push(spelling);
+            }
+        }
+    };
+    // `$HOME` and the account's own home, which differ under a tool that sets
+    // `HOME` elsewhere: the real keys are the account's.
+    let homes = [input.home.clone(), input.account_home.clone()];
+    for home in homes
+        .into_iter()
+        .flatten()
+        .filter(|home| home.is_absolute())
+    {
+        let home = canonical(&home);
+        for path in HIDDEN_IN_HOME {
+            push(&mut hidden, home.join(path));
+        }
+        for path in READABLE_IN_HOME {
+            let path = home.join(path);
+            // A plain file only: a link named `known_hosts` could point at a key.
+            let plain =
+                std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file());
+            if plain && !readable.contains(&path) {
+                readable.push(path);
+            }
+        }
+    }
+    if let Some(lulu_home) = &input.lulu_home {
+        push(&mut hidden, lulu_home.clone());
+    }
+    (hidden, readable)
+}
+
+/// What a command may read of `root` with `hidden` left out: every folder
+/// and file under it that holds no hidden path, as few as cover it, plus the
+/// `readable` files. A folder that holds one is split into its entries, down
+/// to the hidden path, which is skipped. A folder created later beside a
+/// hidden path is not readable; the spec says so.
+///
+/// # Errors
+/// When the list would pass [`MAX_READ_RULES`].
+pub(crate) fn reads_without(
+    root: &std::path::Path,
+    hidden: &[PathBuf],
+    readable: &[PathBuf],
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    let mut dirs = Vec::new();
+    let mut files: Vec<PathBuf> = readable.to_vec();
+    let mut stack = vec![root.to_path_buf()];
+    // A link back to a folder already walked (`~/me -> ~`) is walked once.
+    let mut walked: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    while let Some(dir) = stack.pop() {
+        if !walked.insert(canonical(&dir)) {
+            continue;
+        }
+        let entries = std::fs::read_dir(&dir)
+            .map_err(|error| format!("the sandbox could not list {} ({error})", dir.display()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // Where the entry lands, a link followed: `/bin -> usr/bin`.
+            let landed = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if hidden.contains(&path) || hidden.contains(&landed) {
+                continue;
+            }
+            let holds_hidden = hidden
+                .iter()
+                .any(|hidden| hidden.starts_with(&path) || hidden.starts_with(&landed));
+            let inside_hidden = hidden.iter().any(|hidden| landed.starts_with(hidden));
+            if inside_hidden {
+                continue;
+            }
+            let file_type = entry.file_type().ok();
+            let is_link = file_type.is_some_and(|kind| kind.is_symlink());
+            let is_dir = if is_link {
+                landed.is_dir()
+            } else {
+                file_type.is_some_and(|kind| kind.is_dir())
+            };
+            if holds_hidden && is_dir {
+                // Walk where it lands, so its entries are named as they are.
+                stack.push(landed);
+            } else if is_dir {
+                dirs.push(path);
+            } else if landed.is_file() {
+                files.push(path);
+            }
+            if dirs.len() + files.len() > MAX_READ_RULES {
+                return Err(format!(
+                    "the folders beside your credentials hold more than {MAX_READ_RULES} \
+                     entries, more than a sandbox lists; turn credential hiding off \
+                     (`/sandbox secrets off`) or move them into a folder"
+                ));
+            }
+        }
+    }
+    Ok((dirs, files))
+}
+
+/// Credential variables a sandboxed command does not see when
+/// `sandbox_secrets` is on, beside the scrub every command gets
+/// (`config::SECRET_ENV_VARS` and the providers' `api_key_env`): the names
+/// nono's own scrub lists, and every `*_API_KEY`.
+pub(crate) const SECRET_ENV_NAMES: &[&str] = &[
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AZURE_CLIENT_SECRET",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GITLAB_TOKEN",
+    "HUGGINGFACE_API_TOKEN",
+    "HF_TOKEN",
+    "NPM_TOKEN",
+    "CARGO_REGISTRY_TOKEN",
+    "VAULT_TOKEN",
+    "OP_SERVICE_ACCOUNT_TOKEN",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+];
+
+/// Whether a sandboxed command with `sandbox_secrets` on is kept from the
+/// variable `name`: a known one, any `*_API_KEY` or `*_API_TOKEN`, and
+/// Terraform's `TF_TOKEN_*`. A build that needs one (`GOOGLE_MAPS_API_KEY`)
+/// runs with credential hiding off.
+#[must_use]
+pub(crate) fn is_secret_variable(name: &str) -> bool {
+    SECRET_ENV_NAMES.contains(&name)
+        || name.ends_with("_API_KEY")
+        || name.ends_with("_API_TOKEN")
+        || name.starts_with("TF_TOKEN_")
+}
+
+/// What a command's failure says when the sandbox refused a permission
+/// (`Operation not permitted`, `Permission denied`, a read-only file system,
+/// a connection the network setting blocks), in its last lines.
+#[must_use]
+pub(crate) fn refused_by_sandbox(output: &str, network: bool) -> bool {
+    const REFUSALS: &[&str] = &[
+        "operation not permitted",
+        "permission denied",
+        "read-only file system",
+        "eperm",
+        "eacces",
+    ];
+    // With the network off, a name that does not resolve is the sandbox too.
+    const OFFLINE: &[&str] = &[
+        "could not resolve host",
+        "nodename nor servname",
+        "temporary failure in name resolution",
+        "network is unreachable",
+    ];
+    output.lines().rev().take(20).any(|line| {
+        let line = line.to_lowercase();
+        // `ssh`'s own refusal of a key is the server's, not the sandbox's.
+        let server = line.contains("(publickey");
+        (!server && REFUSALS.iter().any(|refusal| line.contains(refusal)))
+            || (!network && OFFLINE.iter().any(|offline| line.contains(offline)))
+    })
+}
+
+/// What the sandbox lets a command do, for the model to read beside a
+/// refusal: one sentence, the same every time.
+#[must_use]
+pub(crate) fn allowed_words(settings: &Settings) -> String {
+    let network = if settings.network {
+        "may use the network"
+    } else {
+        "may not use the network"
+    };
+    let credentials = if settings.secrets {
+        "read everything but credentials"
+    } else {
+        "read everything"
+    };
+    format!(
+        "this command ran in the OS sandbox: it may write the workspace, the temp folders and the \
+         build caches, {credentials}, and {network}; it may not write anywhere else. Do not retry \
+         it as it is: ask the user to approve a write elsewhere, naming the path."
+    )
 }
 
 /// The start of the line a failed launcher writes on stderr for `nonce`.
@@ -421,6 +838,13 @@ pub(crate) fn launcher_failure(exit_code: i32, stderr: &str, nonce: &str) -> Opt
 }
 
 /// Why a command did not run when its launcher could not read the plan.
+#[cfg_attr(
+    any(not(unix), lulu_no_sandbox),
+    allow(
+        dead_code,
+        reason = "only the launcher, which this platform has not, reads it"
+    )
+)]
 pub(crate) const UNREAD_PLAN: &str =
     "the launcher could not read its plan: the lulu on disk is another version than the one \
      running; restart lulu";
@@ -449,10 +873,10 @@ pub(crate) fn program() -> Option<PathBuf> {
     platform::launcher()
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(lulu_no_sandbox)))]
 mod platform;
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), lulu_no_sandbox))]
 mod platform {
     //! Windows: no backend. The signatures match the Unix ones so every
     //! caller compiles on both (`just check-windows`).
@@ -474,6 +898,10 @@ mod platform {
 
     pub(super) fn signals_scoped() -> bool {
         false
+    }
+
+    pub(super) fn account_home() -> Option<PathBuf> {
+        None
     }
 
     pub(super) fn launch(_cmd: &mut tokio::process::Command, _plan: &Plan) -> Result<(), String> {

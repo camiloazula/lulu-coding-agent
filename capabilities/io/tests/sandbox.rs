@@ -98,6 +98,14 @@ async fn writes_inside_the_source_and_not_in_home() {
             || output(&refused).contains("Permission denied"),
         "{refused}"
     );
+    // The model is told what the sandbox allows, so it asks instead of
+    // retrying the same line.
+    assert!(
+        refused["data"]["sandbox"]
+            .as_str()
+            .is_some_and(|words| words.contains("may not write anywhere else")),
+        "{refused}"
+    );
     let wrote = target.exists();
     let _ = std::fs::remove_file(&target);
     assert!(!wrote, "the sandbox let a command write $HOME");
@@ -320,6 +328,99 @@ async fn cargo_new_and_build_work_below_a_source() {
     );
 }
 
+/// A home folder of the test's own, outside every folder a plan grants (the
+/// target's tmp, not the system temp), for the case that reads credentials:
+/// the real home's keys are never touched. Set for the case, then put back.
+struct StandInHome {
+    real: Option<std::ffi::OsString>,
+    path: PathBuf,
+}
+
+impl StandInHome {
+    fn new() -> Self {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("sandbox-home-{}", std::process::id()));
+        std::fs::create_dir_all(path.join(".ssh")).unwrap();
+        std::fs::write(path.join(".ssh/id_test"), "PRIVATE KEY\n").unwrap();
+        std::fs::write(path.join(".ssh/known_hosts"), "host key\n").unwrap();
+        std::fs::create_dir_all(path.join("notes")).unwrap();
+        std::fs::write(path.join("notes/todo.txt"), "todo\n").unwrap();
+        let real = std::env::var_os("HOME");
+        // The cases run one at a time and nothing else reads the
+        // environment meanwhile.
+        std::env::set_var("HOME", &path);
+        Self { real, path }
+    }
+}
+
+impl Drop for StandInHome {
+    fn drop(&mut self) {
+        if let Some(real) = &self.real {
+            std::env::set_var("HOME", real);
+        }
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+async fn credentials_are_hidden_and_what_ssh_checks_stays_readable() {
+    if !denies_inside_grants() {
+        return;
+    }
+    let home = StandInHome::new();
+    let session = Session::new();
+    let key = session.run("cat ~/.ssh/id_test; echo rc=$?").await;
+    assert!(!output(&key).contains("PRIVATE KEY"), "{key}");
+    let hosts = session.run("cat ~/.ssh/known_hosts").await;
+    assert_eq!(output(&hosts), "host key", "{hosts}");
+    let notes = session.run("cat ~/notes/todo.txt").await;
+    assert_eq!(
+        output(&notes),
+        "todo",
+        "the rest of the home is readable: {notes}"
+    );
+    std::env::set_var("LULU_SANDBOX_TEST_API_KEY", "secret-value");
+    let env = session.run("env").await;
+    std::env::remove_var("LULU_SANDBOX_TEST_API_KEY");
+    assert!(!output(&env).contains("secret-value"), "{env}");
+    let open = Session::new()
+        .with(sandbox::SECRETS, serde_json::json!(false))
+        .run("cat ~/.ssh/id_test")
+        .await;
+    assert_eq!(output(&open), "PRIVATE KEY", "with the setting off: {open}");
+    drop(home);
+}
+
+async fn an_approved_write_beyond_the_workspace_runs_for_that_call() {
+    if nested() {
+        return;
+    }
+    // Outside every folder a plan grants on its own: the target's tmp.
+    let outside = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("sandbox-grant-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let target = outside.join("report.txt");
+    let mut session = Session::new();
+    let command = format!("echo done > '{}'", target.display());
+    let refused = session.run(&command).await;
+    assert!(!target.exists(), "written without an approval: {refused}");
+
+    session.ctx.tool_call_id = Arc::from("call-approved");
+    capabilities_core::sandbox::grant(
+        &session.ctx,
+        "call-approved",
+        &command,
+        vec![target.clone()],
+    );
+    let allowed = session.run(&command).await;
+    assert_eq!(allowed["data"]["exit"], 0, "{allowed}");
+    assert!(target.exists());
+    std::fs::remove_file(&target).unwrap();
+    // The grant was for that run alone.
+    let again = session.run(&command).await;
+    assert!(!target.exists(), "the grant outlived its run: {again}");
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
 async fn run(name: &str, case: impl std::future::Future<Output = ()>) {
     print!("sandbox::{name} ... ");
     case.await;
@@ -385,6 +486,16 @@ fn main() {
         run(
             "the_child_sees_it_is_sandboxed_and_not_the_plan",
             the_child_sees_it_is_sandboxed_and_not_the_plan(),
+        )
+        .await;
+        run(
+            "credentials_are_hidden_and_what_ssh_checks_stays_readable",
+            credentials_are_hidden_and_what_ssh_checks_stays_readable(),
+        )
+        .await;
+        run(
+            "an_approved_write_beyond_the_workspace_runs_for_that_call",
+            an_approved_write_beyond_the_workspace_runs_for_that_call(),
         )
         .await;
         run(

@@ -469,6 +469,9 @@ the gate's per-mode table is the whole decision, parallel to the shell's:
 
 ### Secrets in what a write puts in a file
 
+(What a running command may *read* of the user's credentials is the OS
+sandbox's: [sandbox.md](sandbox.md), "Credentials".)
+
 A path is not the only thing a `write` or an `edit` carries: its text can
 carry a key into a source file, and nothing used to ask about that. The
 secrets guard (the `secrets` module of the same crate, behind its `secrets`

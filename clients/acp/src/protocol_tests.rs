@@ -4047,7 +4047,7 @@ async fn mode_saves_the_default_under_its_old_name_too() {
 /// `/sandbox` says the sandbox's state (an editor has no Settings sheet),
 /// and `/sandbox network off` saves the switch as the default every
 /// session's next command runs under, in the SDK's words.
-#[cfg(unix)]
+#[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_says_its_state_and_saves_a_switch() {
     let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {

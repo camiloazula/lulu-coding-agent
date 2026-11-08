@@ -291,7 +291,7 @@ async fn no_slash_result_renders_as_a_tool_row() {
 /// `/sandbox` opens Settings › Capabilities on io, whose settings are the
 /// sandbox's switches; a form sets one, saves it as the default and says it
 /// applies to every session (`agent::commands::sandbox`).
-#[cfg(unix)]
+#[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_opens_io_and_a_form_saves_its_switch() {
     use agent::capabilities_core::sandbox::{Settings, CAPABILITY};

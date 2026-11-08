@@ -208,7 +208,16 @@ impl Capability for PermissionCapability {
         // edit is the caller's own words, which no guard has read, so it is
         // judged like a call the model made, and only a finding asks again.
         match &ctx.call_decision {
-            Some(Decision::Approve) => return ToolGate::Allow,
+            Some(Decision::Approve) => {
+                // What the user approved, the sandbox lets this run write.
+                let mode = self.mode(ctx);
+                let risks = policy::judge(ctx, mode, tool_name, read_only, args)
+                    .as_ref()
+                    .map(policy::Judged::risks)
+                    .unwrap_or_default();
+                grant_approved(ctx, tool_name, args, &risks);
+                return ToolGate::Allow;
+            }
             Some(Decision::ApproveWith { .. }) => {
                 return self.judge_edited(ctx, tool_name, read_only, args).await;
             }
@@ -330,14 +339,38 @@ async fn ask_user(
         .approve(tool_name, args, &ctx.tool_call_id, risks)
         .await
     {
-        ApprovalDecision::Allow => ToolGate::Allow,
+        ApprovalDecision::Allow => {
+            grant_approved(ctx, tool_name, args, risks);
+            ToolGate::Allow
+        }
         ApprovalDecision::AllowForSession => {
             session_rules::keep(ctx, tool_name, args, risks);
+            grant_approved(ctx, tool_name, args, risks);
             ToolGate::Allow
         }
         ApprovalDecision::Deny(reason) => ToolGate::Deny(reason),
         ApprovalDecision::Defer => ToolGate::Defer(risks.to_vec()),
     }
+}
+
+/// A `bash` call the user allowed writes the paths its findings name (a
+/// write or a delete beyond the workspace): the OS sandbox lets that one run
+/// write them, or the approval would mean nothing and the kernel would refuse
+/// what the user just allowed (`docs/design/sandbox.md`).
+fn grant_approved(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks: &[RiskFinding]) {
+    if tool_name != "bash" {
+        return;
+    }
+    let cwd = capabilities_core::shell_cwd_now(ctx)
+        .or_else(|| ctx.workspace_dirs.first().cloned())
+        .unwrap_or_default();
+    let home = std::env::home_dir();
+    let paths = capabilities_core::sandbox::approved_paths(risks, &cwd, home.as_deref());
+    let command = args
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    capabilities_core::sandbox::grant(ctx, &ctx.tool_call_id, command, paths);
 }
 
 /// Build the permission capability for the registry.
@@ -1142,6 +1175,38 @@ mod tests {
             gate_run_shell(&ctx, "rm -rf ~").await,
             ToolGate::Deny(_)
         ));
+    }
+
+    /// A `bash` call the user allowed whose findings name a path it writes or
+    /// removes leaves that path granted to the call, for the OS sandbox to let
+    /// that one run write it; a denied call, or another tool, leaves nothing.
+    #[tokio::test]
+    async fn an_allowed_write_beyond_the_workspace_is_granted_to_its_call() {
+        let home = std::env::home_dir().expect("a home");
+        let (provider, asked) = Recording::new(ApprovalDecision::Allow);
+        let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
+        ctx.tool_call_id = Arc::from("call-7");
+        assert!(matches!(
+            gate_bash(&ctx, "echo hi > ~/lulu-grant-test.txt").await,
+            ToolGate::Allow
+        ));
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        let granted =
+            capabilities_core::sandbox::take_grants(&ctx, "echo hi > ~/lulu-grant-test.txt");
+        assert_eq!(
+            granted,
+            vec![home.join("lulu-grant-test.txt")],
+            "{granted:?}"
+        );
+
+        let (provider, _) = Recording::new(ApprovalDecision::Deny("no".into()));
+        let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
+        ctx.tool_call_id = Arc::from("call-8");
+        gate_bash(&ctx, "echo hi > ~/lulu-grant-test.txt").await;
+        assert!(
+            capabilities_core::sandbox::take_grants(&ctx, "echo hi > ~/lulu-grant-test.txt")
+                .is_empty()
+        );
     }
 
     /// `Bypass` never asks. It denies the seven rules where being wrong once

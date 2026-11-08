@@ -14,7 +14,7 @@ use std::process::{Command, Output};
 /// A plan as the io capability writes it: `source` writable, `/` readable.
 fn plan(source: &Path, command: &str) -> String {
     serde_json::json!({
-        "version": 1,
+        "version": 2,
         "nonce": "launcher-test",
         "no_lulu_below": [source],
         "program": "/bin/sh",
@@ -22,8 +22,12 @@ fn plan(source: &Path, command: &str) -> String {
         "read_dirs": ["/"],
         "write_dirs": [source],
         "write_files": [],
+        "write_new": [],
         "read_only": [],
+        "read_files": [],
         "hidden": [],
+        "readable": [],
+        "unlistable": null,
         "network": false,
         "processes": true,
     })
@@ -67,13 +71,13 @@ fn a_plan_of_another_version_runs_nothing() {
     let source = source.path().canonicalize().expect("canonical");
     let mut newer: serde_json::Value =
         serde_json::from_str(&plan(&source, "echo ran")).expect("json");
-    newer["version"] = serde_json::json!(2);
+    newer["version"] = serde_json::json!(3);
     let refused = launch(&newer.to_string(), &source);
     assert_eq!(refused.status.code(), Some(125), "{refused:?}");
     assert!(refused.stdout.is_empty(), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        stderr.contains("launcher-test: the launcher reads plans of version 1"),
+        stderr.contains("launcher-test: the launcher reads plans of version 2"),
         "{stderr}"
     );
 }
