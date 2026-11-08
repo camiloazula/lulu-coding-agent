@@ -468,7 +468,9 @@ fn a_learned_secret_is_scrubbed_wherever_it_appears() {
         scrub(&quoted),
         "the server said: invalid key [redacted:stored_secret] (401)"
     );
-    let mut after = vec![Message::user(quoted)];
+    // The same message the cache already holds (one `Arc`, a cache hit
+    // but for the learned value): only the invalidation scrubs it again.
+    let mut after = before.clone();
     assert!(scrub_messages_cached(&mut after, &mut cache) > 0);
     assert!(
         !after[0].text_content().contains(&value),
