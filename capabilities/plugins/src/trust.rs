@@ -111,7 +111,8 @@ pub fn content_hash(dir: &Path) -> Option<String> {
             )
             .ok()?;
             let opened = file.metadata().ok()?;
-            if !opened.is_file() || opened.len() != metadata.len() {
+            if !opened.is_file() || opened.len() != metadata.len() || !same_file(&metadata, &opened)
+            {
                 return None;
             }
             let mut content = Vec::new();
@@ -140,4 +141,19 @@ pub fn content_hash(dir: &Path) -> Option<String> {
 fn field(hasher: &mut Sha256, bytes: &[u8]) {
     hasher.update((bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
+}
+
+/// Whether the file opened is the very file the listing saw (same device and
+/// inode): a folder on the way swapped for a link after the listing would
+/// open another file, and the hash must never cover one it did not list.
+#[cfg(unix)]
+fn same_file(listed: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    listed.dev() == opened.dev() && listed.ino() == opened.ino()
+}
+
+/// No stable file identity to compare here; the nofollow open is the guard.
+#[cfg(not(unix))]
+fn same_file(_listed: &std::fs::Metadata, _opened: &std::fs::Metadata) -> bool {
+    true
 }
