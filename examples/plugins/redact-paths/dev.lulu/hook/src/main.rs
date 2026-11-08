@@ -228,13 +228,20 @@ fn is_home_at(text: &str, at: usize, len: usize) -> bool {
         .chars()
         .next_back()
         .is_none_or(|before| !(name_char(before) || "/~".contains(before)));
-    // A name may go on with letters, digits, `_`, `-` and `.`; a `.` at its
-    // end is the sentence's (`in /Users/me.`).
-    let name_goes_on = text[at + len..]
-        .split(|c: char| !name_char(c))
-        .next()
-        .is_some_and(|more| !more.trim_end_matches('.').is_empty());
-    starts_a_path && !name_goes_on
+    // The folder ends only where a path or the text plainly does: a `/`, the
+    // end, a space or a delimiter. Any other character goes on with the name
+    // (`/Users/me+shared`, `/Users/me2`), since nearly anything is legal in a
+    // file name; a lone `.` before a space or the end is the sentence's
+    // (`in /Users/me.`).
+    let delimiter = |c: char| c.is_whitespace() || "\"'`),;:]}>|".contains(c);
+    let after = &text[at + len..];
+    let ends_here = match after.chars().next() {
+        None => true,
+        Some(c) if c == '/' || delimiter(c) => true,
+        Some('.') => after[1..].chars().next().is_none_or(delimiter),
+        Some(_) => false,
+    };
+    starts_a_path && ends_here
 }
 
 #[cfg(test)]
@@ -461,6 +468,10 @@ mod tests {
             "/home/me/x",
             "/Users/me2/x",
             "/Users/me.bak/x",
+            "/Users/me+shared/file",
+            "/Users/me.d/x",
+            "/Users/me@work/x",
+            "/Users/me~/x",
             "/Users/me-old",
             "/tmp/Users/me/x",
             "~/Users/me",
