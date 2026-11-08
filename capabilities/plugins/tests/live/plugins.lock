@@ -1,0 +1,5 @@
+# The plugins registry the live parity run installs lulu-chrome from, pinned
+# by git rev as milo-guards is pinned in Cargo.toml. Move `rev` on purpose,
+# after reading what changed in the registry.
+url = https://github.com/camiloazula/lulu-coding-agents-plugins.git
+rev = 9629978248c0e91139d85f8d100dc85f59dce795

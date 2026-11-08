@@ -923,3 +923,37 @@ counted on its row and ignored.
 the `Capability` trait does not have, hot reload beyond `/plugins reload`, and
 loading code into lulu's process in any form (a dynamic library, WASM). A
 plugin cannot replace the loop, the provider or a mandatory capability.
+
+## The browser parity run
+
+`capabilities/plugins/tests/parity_browser.rs` plays one story twice through
+the real run loop with a scripted model: open a local page, read its text,
+take a screenshot, look at it with `describe_image`, open the cloud metadata
+address, and open a local page that redirects there. The first time the tools
+are the in-tree browser's. The second time they are `lulu-chrome`'s, installed
+by `lulu plugin add` from the registry rev pinned in
+`capabilities/plugins/tests/live/plugins.lock`, with the real
+`chrome-devtools-mcp` behind lulu's egress proxy. Both runs must end the same
+way: the page text is read, the screenshot is a PNG that the vision model
+gets, and both blocked navigations are refused with the reason in what the
+model reads.
+
+It needs Node, Chrome and the network, so no gate runs it. It skips, and says
+why, when `LULU_LIVE_PLUGINS` is unset or Node or Chrome is missing. Run it
+by hand:
+
+```text
+LULU_LIVE_PLUGINS=/path/to/lulu-coding-agents-plugins \
+  cargo test -p capability-plugins --test parity_browser -- --nocapture
+```
+
+`LULU_LIVE_PLUGINS=clone` clones the pinned repository with your git
+credentials instead. The registry is always read at the pinned rev, never from
+the working tree. A green hand run is the gate for removing the in-tree
+browser (`capability-browser`), which this test is the last user of.
+
+One quirk is recorded, not fixed: on the machine of the first live runs the
+in-tree browser's `browser_navigate` timed out waiting for the page while the
+page loaded (the next snapshot showed it). The run prints whether the first
+call timed out or answered, and judges "the page opened" by the page text read
+after it.
