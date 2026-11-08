@@ -1614,10 +1614,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     std::fs::write(outside.join("server"), "x").unwrap();
     symlink(outside.join("server"), root.join("linked")).unwrap();
     symlink(&outside, root.join("away")).unwrap();
-    let folders = PluginFolders {
-        root: root.clone(),
-        data: data.clone(),
-    };
+    let folders = PluginFolders::new(root.clone(), data.clone());
     let program = |name: &str| root.join(name).display().to_string();
 
     assert_eq!(folders.check(&program("server"), Some(&root)).await, Ok(()));
@@ -1676,5 +1673,37 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         crate::transport::connect_client(&server, McpManager::new().client_handler()).await;
     let error = started.err().expect("the start is refused");
     assert!(error.contains("data folder"), "{error}");
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// A plugin folder swapped for a link after the server was configured
+/// resolves elsewhere: the check refuses it instead of taking the link's
+/// target as the new boundary, though the program is "inside" that target.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plugin_folder_swapped_for_a_link_is_not_the_boundary() {
+    use crate::server_config::PluginFolders;
+    use std::os::unix::fs::symlink;
+
+    let base = scratch_folder("swapped");
+    let (root, data, elsewhere) = (base.join("root"), base.join("data"), base.join("elsewhere"));
+    for folder in [&root, &data, &elsewhere] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(root.join("server"), "x").unwrap();
+    std::fs::write(elsewhere.join("server"), "x").unwrap();
+    let folders = PluginFolders::new(root.clone(), data.clone());
+    let program = root.join("server").display().to_string();
+    assert_eq!(folders.check(&program, Some(&root)).await, Ok(()));
+
+    std::fs::rename(&root, base.join("loaded")).unwrap();
+    symlink(&elsewhere, &root).unwrap();
+    let swapped = folders.check(&program, Some(&root)).await;
+    assert!(
+        swapped
+            .as_ref()
+            .is_err_and(|error| error.contains("no longer the folder that was loaded")),
+        "{swapped:?}"
+    );
     std::fs::remove_dir_all(&base).unwrap();
 }

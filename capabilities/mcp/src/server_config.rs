@@ -191,7 +191,7 @@ impl ServerConfig {
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
                 tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
                 plugin,
-                confine: Some(PluginFolders { root, data }),
+                confine: Some(PluginFolders::new(root, data)),
             },
             PluginMcpTransport::Http { url, headers } => Self::Http {
                 url,
@@ -218,9 +218,27 @@ impl ServerConfig {
 pub(super) struct PluginFolders {
     pub(super) root: PathBuf,
     pub(super) data: PathBuf,
+    /// Where `root` and `data` resolved when the server was configured: a
+    /// plugin folder (or a folder above it) swapped for a link afterwards
+    /// resolves elsewhere, and must not become the boundary it is checked by.
+    loaded_root: PathBuf,
+    loaded_data: PathBuf,
 }
 
 impl PluginFolders {
+    /// The folders as they resolve now, at configure time (off the async
+    /// thread: the server configs are built in `spawn_blocking`).
+    pub(super) fn new(root: PathBuf, data: PathBuf) -> Self {
+        let loaded_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let loaded_data = std::fs::canonicalize(&data).unwrap_or_else(|_| data.clone());
+        Self {
+            root,
+            data,
+            loaded_root,
+            loaded_data,
+        }
+    }
+
     /// `Ok` when `command` and `cwd` stay where they belong, and the data
     /// folder exists (§9.1: it exists before the server spawns); else what
     /// the server's status says.
@@ -235,6 +253,11 @@ impl PluginFolders {
         };
         let root = resolve(self.root.clone(), "the plugin folder").await?;
         let data = resolve(self.data.clone(), "the plugin data folder").await?;
+        if root != self.loaded_root || data != self.loaded_data {
+            return Err(format!(
+                "the plugin folder of MCP stdio server `{command}` is no longer the folder that was loaded; it was not started"
+            ));
+        }
         if Path::new(command).is_absolute() {
             let program = resolve(PathBuf::from(command), "the program").await?;
             if !program.starts_with(&root) {
