@@ -4,7 +4,7 @@
 //! repository is fetched with the user's own git and credentials, so a private
 //! registry works. The official one is
 //! `camiloazula/lulu-coding-agents-plugins` ([`crate::DEFAULT_REGISTRY`]);
-//! `capabilities.plugins.registry` names another.
+//! `capabilities.plugins.configurations.registry` names another.
 //!
 //! ```json
 //! {

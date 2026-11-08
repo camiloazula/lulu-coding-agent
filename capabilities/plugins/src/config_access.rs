@@ -26,7 +26,7 @@ pub trait PluginsConfigExt {
     fn plugins_off(&self) -> HashSet<String>;
 
     /// The registry `lulu plugin add` and `search` read:
-    /// `capabilities.plugins.registry`, a git address. `None` when it is not
+    /// `capabilities.plugins.configurations.registry`, a git address. `None` when it is not
     /// set (or is not text), and the compiled-in default applies. A project
     /// config cannot set it.
     fn plugins_registry(&self) -> Option<String>;

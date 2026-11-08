@@ -132,9 +132,14 @@ The seam to understand first is **agent -> capabilities**.
   - `plugins` ([plugins.md](plugins.md); registered last): a plugin is an
     Agent Plugins folder of skills, MCP servers and hooks that run as commands
     outside lulu's process, with the in-tree hooks' power and never `allow`.
-    Built so far: discovery, the manifest, the `dev.lulu` hooks declaration, the
-    failure ladder, the config keys and `/status` rows; running a hook is not built yet. The two Agent Plugins schemas are vendored in
+    It also runs the egress proxy a plugin's server can ask for. The two Agent
+    Plugins schemas are vendored in
     `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
+    The rule for what leaves the tree: a capability that is only tools becomes a
+    first-party plugin wrapping a vendor MCP server, behind lulu's egress proxy
+    (browsing is `lulu-chrome` and `lulu-playwright`, in
+    `camiloazula/lulu-coding-agents-plugins`); a capability with hooks or
+    resources stays in-tree.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point. It builds its
   `Registry` with `lulu_sdk::capabilities::registry`, in the one registration
   order every frontend shares. `acp` is the Agent Client Protocol frontend
