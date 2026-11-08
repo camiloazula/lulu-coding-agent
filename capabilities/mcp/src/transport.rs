@@ -281,7 +281,10 @@ pub(super) fn http_transport_config(
 async fn drain_child_stderr(command: String, stderr: tokio::process::ChildStderr) {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+    while let Ok(Some(mut line)) = lines.next_line().await {
+        // A server may print the key lulu set in its environment (a vendor's
+        // "invalid key ..."): the log gets the line scrubbed.
+        redaction::scrub_text(&mut line);
         tracing::debug!(mcp.command = %command, "mcp server stderr: {line}");
     }
 }
@@ -353,7 +356,10 @@ pub(super) async fn refresh_inventory(
             result = pending.join_next() => {
                 match result {
                     Some(Ok((_, Ok(mut found)))) => tools.append(&mut found),
-                    Some(Ok((server, Err(error)))) => {
+                    Some(Ok((server, Err(mut error)))) => {
+                        // What a server answered can quote its key; the
+                        // status row and `mcp_list_servers` show this text.
+                        redaction::scrub_text(&mut error);
                         errors.insert(server, error);
                     }
                     Some(Err(error)) => {

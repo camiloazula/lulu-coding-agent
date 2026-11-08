@@ -324,9 +324,11 @@ provider keys are:
   declares in `secrets`, even when lulu's own environment holds one.
 - **Scrubbed.** Each value read is learned by the redaction engine for the
   rest of the process, so a server that quotes its key in an error, or a tool
-  result that holds it, reaches the model as `[redacted:stored_secret]`. A
-  value shorter than 8 characters is not learned: it is no vendor's key, and
-  scrubbing it everywhere would garble ordinary text.
+  result that holds it, reaches the model as `[redacted:stored_secret]`. The
+  same goes for what the server prints on stderr (lulu's log) and an error it
+  answers at startup (the server's row). A value shorter than 8 characters is
+  not learned: it is no vendor's key, and scrubbing it everywhere would
+  garble ordinary text.
 - **A missing key.** The server starts anyway (the vendors' servers start
   without one and fail per call). Its row in `/status` says `key missing:
   Tavily API key`, and every tool call, resource read and prompt of the
