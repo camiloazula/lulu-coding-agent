@@ -92,7 +92,8 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
             "web-search-ddg",
             "web-search-exa",
             "web-search-tavily",
-            "web-search-langsearch"
+            "web-search-langsearch",
+            "plugins"
         ]
     );
 }
@@ -119,6 +120,7 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
     feature = "web-search-exa",
     feature = "web-search-tavily",
     feature = "web-search-langsearch",
+    feature = "plugins",
 ))]
 #[test]
 fn every_feature_on_loads_every_capability_in_lulus_order() {
@@ -148,6 +150,7 @@ fn every_feature_on_loads_every_capability_in_lulus_order() {
             "mcp",
             "vision",
             "browser",
+            "plugins",
         ]
     );
 }
@@ -352,4 +355,21 @@ fn a_tool_argument_schema_follows_serde_and_the_field_attributes() {
         serde_json::json!(["searchText"]),
         "{schema}"
     );
+}
+
+/// A plugin's hooks run after every in-tree capability's, so `plugins` is the
+/// last registration whatever else is on: pinned for the one build that has
+/// every feature, as the order test above does, and for this build's own
+/// flags.
+#[cfg(feature = "plugins")]
+#[test]
+fn plugins_register_last_whatever_else_is_on() {
+    let order = crate::capabilities::order();
+    assert_eq!(order.last().copied(), Some("plugins"), "{order:?}");
+    assert_eq!(order.iter().filter(|name| **name == "plugins").count(), 1);
+    let built: Vec<String> = crate::capabilities::enabled()
+        .iter()
+        .map(|capability| capability.name().to_owned())
+        .collect();
+    assert_eq!(built.last().map(String::as_str), Some("plugins"));
 }

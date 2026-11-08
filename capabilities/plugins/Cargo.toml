@@ -1,0 +1,29 @@
+[package]
+publish = false
+name = "capability-plugins"
+description = "Discovers Agent Plugins folders and their hooks, and reports them in /status."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core" }
+config            = { path = "../../sdk/config" }
+secure-storage    = { path = "../../sdk/secure-storage" }
+async-trait       = { workspace = true }
+regex             = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+sha2              = { workspace = true }
+thiserror         = { workspace = true }
+tracing           = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio    = { workspace = true, features = ["macros", "rt"] }

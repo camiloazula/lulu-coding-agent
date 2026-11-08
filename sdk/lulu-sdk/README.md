@@ -139,6 +139,7 @@ program, or a model with vision.
 | `web-search-exa` | `web-search-exa` | Web search through Exa (needs its API key). |
 | `web-search-tavily` | `web-search-tavily` | Web search through Tavily (needs its API key). |
 | `web-search-langsearch` | `web-search-langsearch` | Web search through LangSearch (needs its API key). |
+| `plugins` | `plugins` | Plugin folders (`~/.lulu/plugins` and the project's `.lulu/plugins`): their skills, MCP servers and hooks, which run as separate programs. Registered last. |
 
 Turn one on next to the defaults:
 

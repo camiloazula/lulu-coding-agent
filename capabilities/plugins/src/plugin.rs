@@ -1,0 +1,204 @@
+//! A plugin the loader found: what it declares, and every rung of the failure
+//! ladder it landed on.
+
+use std::path::PathBuf;
+
+use capabilities_core::plugin_wire::HookPoint;
+
+use crate::hooks::{GateRefusals, Hooks};
+use crate::manifest::Manifest;
+
+/// Where a plugin lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Scope {
+    /// `~/.lulu/plugins/<name>`: trusted.
+    Global,
+    /// `<workspace>/.lulu/plugins/<name>`: asks before it loads.
+    Project,
+}
+
+impl Scope {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Global => "global",
+            Self::Project => "project",
+        }
+    }
+}
+
+/// The rungs of the spec's failure ladder, from the one that stops the whole
+/// plugin to the one that stops nothing. "Not an error" has no rung: nothing
+/// is recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Rung {
+    /// The plugin is refused: nothing of it is discovered or run.
+    Rejected,
+    /// Something was ignored, and the plugin loads.
+    Reported,
+    /// One component type is off; the others load.
+    TypeInvalid,
+    /// A gate entry was refused: the plugin's gate denies every call in that
+    /// phase.
+    GateClosed,
+    /// One item was skipped; its siblings load.
+    Skipped,
+}
+
+impl Rung {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rejected => "rejected",
+            Self::Reported => "reported",
+            Self::TypeInvalid => "type invalid",
+            Self::GateClosed => "gate closed",
+            Self::Skipped => "skipped",
+        }
+    }
+}
+
+/// What a finding is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Component {
+    Manifest,
+    Skills,
+    Mcp,
+    Hooks,
+    /// Another client's namespace: an `extensions` entry or a folder.
+    Namespace,
+}
+
+/// One thing the loader reported about a plugin that loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub rung: Rung,
+    pub component: Component,
+    pub message: String,
+}
+
+/// A plugin that loaded, on every rung but the first.
+#[derive(Debug, Clone)]
+pub struct Plugin {
+    pub name: String,
+    /// The plugin's folder, `${PLUGIN_ROOT}`.
+    pub dir: PathBuf,
+    pub scope: Scope,
+    pub manifest: Manifest,
+    /// The hooks that loaded and the entries that were refused. Empty when
+    /// the declaration was invalid or there is none.
+    pub hooks: Hooks,
+    /// Per gate phase: set when that gate must deny every call.
+    pub gate_refusals: GateRefusals,
+    /// `skills/`, when it is a folder inside the plugin.
+    pub skills_dir: Option<PathBuf>,
+    /// `mcp.json`, when it is a file inside the plugin and its `$schema`
+    /// version is the manifest's.
+    pub mcp_file: Option<PathBuf>,
+    /// Every report, skip and refusal, in the order the loader met them.
+    pub findings: Vec<Finding>,
+    /// Other clients' namespaces carried: `extensions` entries and top-level
+    /// reverse-domain folders, sorted, once each.
+    pub other_namespaces: Vec<String>,
+    /// The hash of a project plugin the config pins, taken by
+    /// [`crate::trust::hash_pinned`] when the plugins are scanned; `None` for
+    /// a global plugin, an unpinned one, or a folder too large to hash (it
+    /// can then never be trusted).
+    pub content_hash: Option<String>,
+}
+
+impl Plugin {
+    /// The findings on `rung`.
+    pub fn findings_on(&self, rung: Rung) -> impl Iterator<Item = &Finding> {
+        self.findings
+            .iter()
+            .filter(move |finding| finding.rung == rung)
+    }
+
+    /// The refusal that makes `phase` deny, if there is one.
+    #[must_use]
+    pub fn gate_refusal(&self, phase: HookPoint) -> Option<&str> {
+        self.gate_refusals
+            .for_phase(phase)
+            .map(|refusal| refusal.reason.as_str())
+    }
+
+    /// How many hooks it declares (and the loader accepted).
+    #[must_use]
+    pub fn hook_count(&self) -> usize {
+        self.hooks.entries.len()
+    }
+
+    /// `${PLUGIN_ROOT}`.
+    #[must_use]
+    pub fn plugin_root(&self) -> &std::path::Path {
+        self.manifest.plugin_root()
+    }
+
+    /// `${PLUGIN_DATA}`.
+    #[must_use]
+    pub fn plugin_data(&self) -> &std::path::Path {
+        self.manifest.plugin_data()
+    }
+
+    /// Create `${PLUGIN_DATA}` if it is missing. It is never emptied: not by
+    /// a reload, an update or turning the plugin off.
+    ///
+    /// # Errors
+    ///
+    /// The folder cannot be created.
+    pub fn ensure_data_dir(&self) -> std::io::Result<()> {
+        secure_storage::ensure_private_dir(self.plugin_data())
+    }
+}
+
+/// A plugin the loader refused whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejection {
+    pub reason: String,
+}
+
+/// What discovery made of one folder.
+#[derive(Debug, Clone)]
+pub enum Outcome {
+    Loaded(Box<Plugin>),
+    /// Refused whole ([`Rung::Rejected`]).
+    Rejected(Rejection),
+    /// A project plugin whose name a global plugin has: it does nothing.
+    Shadowed,
+}
+
+/// One folder under a plugin root.
+#[derive(Debug, Clone)]
+pub struct Found {
+    /// The folder's name.
+    pub name: String,
+    pub dir: PathBuf,
+    pub scope: Scope,
+    pub outcome: Outcome,
+}
+
+impl Found {
+    /// The loaded plugin, if it loaded.
+    #[must_use]
+    pub fn plugin(&self) -> Option<&Plugin> {
+        match &self.outcome {
+            Outcome::Loaded(plugin) => Some(plugin),
+            _ => None,
+        }
+    }
+
+    /// The key its switch is stored under: its folder, as a skill's is
+    /// ([`crate::trust::switch_key`]).
+    #[must_use]
+    pub fn switch_key(&self) -> String {
+        crate::trust::switch_key(&self.dir)
+    }
+
+    /// The key a project plugin's pin is stored under, `<workspace>:<name>`
+    /// ([`crate::trust::trust_key`]); `None` for a global plugin.
+    #[must_use]
+    pub fn trust_key(&self) -> Option<String> {
+        crate::trust::trust_key(self.scope, &self.dir, &self.name)
+    }
+}

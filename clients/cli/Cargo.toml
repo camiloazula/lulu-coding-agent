@@ -26,6 +26,7 @@ lulu-sdk           = { path = "../../sdk/lulu-sdk", features = [
     "workspace-context", "memory", "grounding", "tool-search", "skills",
     "browser", "mcp", "vision", "web-fetch",
     "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
+    "plugins",
 ] }
 capability-io            = { path = "../../capabilities/io" }
 capability-code          = { path = "../../capabilities/code" }

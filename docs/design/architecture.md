@@ -129,9 +129,12 @@ The seam to understand first is **agent -> capabilities**.
   - `memory` (mandatory; owns session identity, transcripts and the on-disk
     layout; recalls spills and task state per request).
   - `grounding`.
-  - `plugins` (planned, [plugins.md](plugins.md); registered last): a plugin is an
+  - `plugins` ([plugins.md](plugins.md); registered last): a plugin is an
     Agent Plugins folder of skills, MCP servers and hooks that run as commands
     outside lulu's process, with the in-tree hooks' power and never `allow`.
+    Built so far: discovery, the manifest, the `dev.lulu` hooks declaration, the
+    failure ladder, the config keys and `/status` rows; running a hook is not built yet. The two Agent Plugins schemas are vendored in
+    `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point. It builds its
   `Registry` with `lulu_sdk::capabilities::registry`, in the one registration
   order every frontend shares. `acp` is the Agent Client Protocol frontend

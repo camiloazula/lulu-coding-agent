@@ -13,12 +13,12 @@
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
-│    … 8 above                                                                                                         │
-│    code               Structural code search                                                                     on  │
+│    … 9 above                                                                                                         │
 │    tool search        Loads tools when the model needs them                                                      on  │
 │    skills             Agent skills from your skill folders                                                       on  │
 │    mcp                Tools from MCP servers                                                                     on  │
 │    vision             Reads images through a vision model                                                    locked  │
+│    plugins            Skills, MCP servers and hooks from plugin folders                                          on  │
 │                                                                                                                      │
 │ Search and web                                                                                                       │
 │  › web search         One backend at a time, chosen in Integrations                                              on  │

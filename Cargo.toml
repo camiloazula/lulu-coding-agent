@@ -95,6 +95,7 @@ members = [
     "capabilities/compaction",
     "capabilities/workspace-context",
     "capabilities/skills",
+    "capabilities/plugins",
     "capabilities/code",
     "capabilities/browser",
     "capabilities/mcp",

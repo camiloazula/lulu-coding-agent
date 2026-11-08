@@ -60,6 +60,7 @@ lulu-sdk = { path = "../../sdk/lulu-sdk", features = [
     "workspace-context", "memory", "grounding", "tool-search", "skills",
     "browser", "mcp", "vision", "web-fetch",
     "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
+    "plugins",
 ] }
 # The instances the app holds itself (the registry hands out these very ones):
 # memory owns the sessions the sidebar lists; mcp and browser are torn down

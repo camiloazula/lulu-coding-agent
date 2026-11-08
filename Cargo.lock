@@ -1426,6 +1426,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "capability-plugins"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "capabilities-core",
+ "config",
+ "regex",
+ "secure-storage",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "capability-redaction"
 version = "0.1.0"
 dependencies = [
@@ -5716,6 +5734,7 @@ dependencies = [
  "capability-mcp",
  "capability-memory",
  "capability-permission",
+ "capability-plugins",
  "capability-redaction",
  "capability-sanitizer",
  "capability-skills",
