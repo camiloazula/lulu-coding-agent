@@ -1,0 +1,1011 @@
+//! Plugin hooks through the real run loop and dispatcher.
+//!
+//! A scripted model plays the turn, the real `io` and permission capabilities
+//! are behind it, and each plugin is a real folder whose hooks run the
+//! `test_hook` program. The runs live here, not in the agent's own bad-model
+//! suite, because only this crate's tests are handed the path of `test_hook`
+//! (`CARGO_BIN_EXE_*` is set for the crate's own integration tests), and the
+//! agent must not depend on this crate.
+#![cfg(unix)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use agent::{CapabilitySet, RunEnd, RunEvent, Runner};
+use capabilities_core::plugin_wire::SessionSource;
+use capabilities_core::{Capability, CapabilityContext, CapabilityResources};
+use capability_io::LocalIo;
+use capability_plugins::PluginsCapability;
+use config::StorageDirs;
+use model::{CompletionRequest, Message, Model, Part, StopReason, StreamEvent, Usage};
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+const HOOK: &str = env!("CARGO_BIN_EXE_test_hook");
+const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+
+// ---------------------------------------------------------------------------
+// The scripted model.
+// ---------------------------------------------------------------------------
+
+struct ScriptedModel {
+    turns: Mutex<VecDeque<Vec<StreamEvent>>>,
+    requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl ScriptedModel {
+    fn new(turns: Vec<Vec<StreamEvent>>) -> Self {
+        Self {
+            turns: Mutex::new(turns.into()),
+            requests: Arc::default(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Model for ScriptedModel {
+    #[allow(clippy::unnecessary_literal_bound)]
+    fn name(&self) -> &str {
+        "scripted-mock"
+    }
+
+    async fn complete(
+        &self,
+        _req: CompletionRequest,
+    ) -> Result<model::CompletionResponse, model::ModelError> {
+        Err(model::ModelError::stream(
+            model::StreamErrorKind::Provider,
+            "unused in this test",
+            false,
+        ))
+    }
+
+    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(req);
+        let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
+            vec![StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::EndTurn),
+            }]
+        });
+        Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
+    }
+}
+
+fn call(id: &str, name: &str, args: &Value) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: name.into(),
+        },
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: args.to_string(),
+        },
+        StreamEvent::ToolCallEnd { id: id.into() },
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::ToolUse),
+        },
+    ]
+}
+
+fn text(text: &str) -> Vec<StreamEvent> {
+    vec![
+        StreamEvent::TextDelta(text.into()),
+        StreamEvent::Done {
+            usage: Usage::default(),
+            stop: Some(StopReason::EndTurn),
+        },
+    ]
+}
+
+/// Every tool result the model was sent, in order of first appearance.
+fn tool_results(requests: &[CompletionRequest]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut results = Vec::new();
+    for part in requests
+        .iter()
+        .flat_map(|request| &request.messages)
+        .flat_map(|message| &message.parts)
+    {
+        if let Part::ToolResult { call_id, content } = part {
+            if seen.insert(call_id.clone()) {
+                results.push(content.to_string());
+            }
+        }
+    }
+    results
+}
+
+// ---------------------------------------------------------------------------
+// A home with plugins, a workspace, and a run.
+// ---------------------------------------------------------------------------
+
+struct Fx {
+    home: TempDir,
+    workspace: TempDir,
+}
+
+/// One hook entry that runs `test_hook` with `behaviour` (and its arguments).
+fn entry(behaviour: &[&str]) -> Value {
+    let mut command = vec!["./dev.lulu/hook"];
+    command.extend(behaviour);
+    json!({ "command": command })
+}
+
+/// [`entry`] with more fields (`matcher`, `async`, `timeout_ms`).
+fn entry_with(behaviour: &[&str], extra: &Value) -> Value {
+    let mut value = entry(behaviour);
+    value
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    value
+}
+
+impl Fx {
+    fn new() -> Self {
+        let fx = Self {
+            home: TempDir::new().unwrap(),
+            workspace: TempDir::new().unwrap(),
+        };
+        std::fs::create_dir(fx.workspace.path().join("docs")).unwrap();
+        fx
+    }
+
+    fn dirs(&self) -> StorageDirs {
+        StorageDirs::at(self.home.path())
+    }
+
+    fn file(&self, relative: &str) -> PathBuf {
+        self.workspace.path().join(relative)
+    }
+
+    /// A global plugin `name` declaring `hooks`, each running `test_hook`.
+    fn plugin(&self, name: &str, hooks: &Value) -> PathBuf {
+        self.plugin_in(&self.home.path().join("plugins").join(name), name, hooks)
+    }
+
+    fn plugin_in(&self, dir: &Path, name: &str, hooks: &Value) -> PathBuf {
+        std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+        std::fs::write(
+            dir.join("plugin.json"),
+            json!({ "$schema": SCHEMA, "name": name }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("dev.lulu/hooks.json"),
+            json!({ "protocol": 1, "hooks": hooks }).to_string(),
+        )
+        .unwrap();
+        std::fs::copy(HOOK, dir.join("dev.lulu/hook")).unwrap();
+        dir.to_path_buf()
+    }
+
+    /// What a plugin's hook wrote to its data folder.
+    fn data(&self, plugin: &str, file: &str) -> PathBuf {
+        self.home
+            .path()
+            .join("plugins")
+            .join("data")
+            .join(plugin)
+            .join(file)
+    }
+
+    /// The lines `record` wrote to `<name>.jsonl`, each the whole request.
+    fn recorded(&self, plugin: &str, name: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.data(plugin, &format!("{name}.jsonl")))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The plugins capability, scanned.
+    fn capability(&self) -> Arc<PluginsCapability> {
+        let cap = PluginsCapability::with_storage(self.dirs());
+        cap.bind_resources(
+            &CapabilityResources::new(None)
+                .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
+        );
+        cap.configure(&config::Config::default());
+        Arc::new(cap)
+    }
+
+    /// A context rooted in the workspace, in the permission mode that lets
+    /// every tool through to the gates (the plugins are what is tested).
+    fn context(&self) -> CapabilityContext {
+        let mut ctx = CapabilityContext::detached();
+        ctx.session_id = Arc::from("turns");
+        ctx.workspace_dirs = Arc::from([self.workspace.path().to_path_buf()]);
+        ctx.session_state.set_live_setting(
+            capability_permission::MODE_SETTING,
+            capability_permission::Mode::Bypass.as_str(),
+        );
+        ctx
+    }
+
+    /// The real tools, the permission gate, then `plugins` last: the order
+    /// `lulu` registers them in.
+    fn runner(
+        &self,
+        model: ScriptedModel,
+        before_plugins: Vec<Arc<dyn Capability>>,
+        plugins: &Arc<PluginsCapability>,
+    ) -> Arc<Runner<CapabilityContext, String>> {
+        let io = LocalIo::with_workspace(vec![self.workspace.path().to_path_buf()])
+            .expect("a workspace root")
+            .without_sandbox();
+        let mut builder = Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .max_iterations(60);
+        for tool in io.tools() {
+            builder = builder.tool(tool);
+        }
+        let mut capabilities: Vec<Arc<dyn Capability>> = vec![Arc::new(io)];
+        capabilities.extend(before_plugins);
+        capabilities.push(Arc::new(
+            capability_permission::PermissionCapability::default(),
+        ));
+        capabilities.push(plugins.clone());
+        Arc::new(
+            builder
+                .capabilities(capabilities)
+                .build()
+                .expect("the agent has a model"),
+        )
+    }
+}
+
+fn pid_of(path: &Path) -> u32 {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+fn alive(pid: u32) -> bool {
+    use nix::errno::Errno;
+    use nix::sys::signal::kill;
+    use nix::unistd::Pid;
+    kill(Pid::from_raw(i32::try_from(pid).unwrap()), None) != Err(Errno::ESRCH)
+}
+
+async fn wait_for(path: &Path) {
+    let start = Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{} never appeared",
+            path.display()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// before_tool and before_tool_egress
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
+    let fx = Fx::new();
+    fx.plugin(
+        "guard",
+        &json!({ "before_tool": entry(&["deny_tool", "bash"]) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("b1", "bash", &json!({"command": "touch ran.txt"})),
+        text("understood"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "run it", &[])
+        .await
+        .unwrap();
+
+    assert_eq!(result.end, RunEnd::Output("understood".into()));
+    let results = tool_results(&requests.lock().unwrap());
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert!(
+        results[0].contains("denied") && results[0].contains("bash is refused by the test plugin"),
+        "{}",
+        results[0]
+    );
+    assert!(!fx.file("ran.txt").exists(), "the denied command ran");
+}
+
+#[tokio::test]
+async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
+    let fx = Fx::new();
+    // Would refuse `bash`, but is asked about `write` only.
+    fx.plugin(
+        "narrow",
+        &json!({ "before_tool": entry_with(&["deny_tool", "bash"], &json!({"matcher": "write"})) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("b1", "bash", &json!({"command": "touch ran.txt"})),
+        text("done"),
+    ]);
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "run it", &[])
+        .await
+        .unwrap();
+
+    assert!(fx.file("ran.txt").exists(), "the plugin was asked anyway");
+}
+
+#[tokio::test]
+async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_arguments() {
+    let fx = Fx::new();
+    // Folder order is by name: the mover runs first, the recorder judges and
+    // later sees what the mover left.
+    fx.plugin(
+        "a-mover",
+        &json!({ "before_tool": entry(&["rewrite_path", "docs/notes.txt"]) }),
+    );
+    fx.plugin(
+        "b-recorder",
+        &json!({
+            "before_tool": entry(&["record", "gate"]),
+            "after_tool": entry(&["record", "result"]),
+        }),
+    );
+    let model = ScriptedModel::new(vec![
+        call(
+            "w1",
+            "write",
+            &json!({"path": "notes.txt", "content": "todo"}),
+        ),
+        text("written"),
+    ]);
+
+    let (events, mut seen) = tokio::sync::mpsc::channel(64);
+    fx.runner(model, vec![], &fx.capability())
+        .run_with_events(fx.context(), "write it", &[], Some(events))
+        .await
+        .unwrap();
+
+    // The frontend was shown the model's call on its start, then the
+    // arguments that ran, named by them, before the call ended.
+    let mut shown = Vec::new();
+    while let Ok(event) = seen.try_recv() {
+        match event {
+            RunEvent::ToolStart { args, .. } => shown.push(("start", args)),
+            RunEvent::ToolArgsRewritten {
+                call_id,
+                label,
+                args,
+            } => {
+                assert_eq!(call_id, "w1");
+                assert!(label.text().contains("docs/notes.txt"), "{}", label.text());
+                shown.push(("rewritten", args));
+            }
+            RunEvent::ToolEnd { .. } => shown.push(("end", Value::Null)),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        shown,
+        vec![
+            ("start", json!({"path": "notes.txt", "content": "todo"})),
+            (
+                "rewritten",
+                json!({"path": "docs/notes.txt", "content": "todo"})
+            ),
+            ("end", Value::Null),
+        ]
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(fx.file("docs/notes.txt")).unwrap(),
+        "todo"
+    );
+    assert!(!fx.file("notes.txt").exists(), "the original path was used");
+    // The rewrite changed the arguments, so the pure phase ran twice, and the
+    // recorder read the rewritten ones both times.
+    let gates = fx.recorded("b-recorder", "gate");
+    assert_eq!(gates.len(), 2, "{gates:?}");
+    for gate in &gates {
+        assert_eq!(gate["params"]["args"]["path"], "docs/notes.txt");
+        assert_eq!(gate["params"]["call_id"], "w1");
+    }
+    let results = fx.recorded("b-recorder", "result");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["params"]["args"]["path"], "docs/notes.txt");
+    assert_eq!(
+        results[0]["params"]["call_id"], "w1",
+        "after_tool is told the call it belongs to"
+    );
+}
+
+#[tokio::test]
+async fn a_plugin_that_rewrites_again_in_the_second_pass_is_denied() {
+    let fx = Fx::new();
+    fx.plugin("grower", &json!({ "before_tool": entry(&["grow_path"]) }));
+    let model = ScriptedModel::new(vec![
+        call("w1", "write", &json!({"path": "a", "content": "x"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "write it", &[])
+        .await
+        .unwrap();
+
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(
+        results[0].contains("changed this call's arguments again"),
+        "{}",
+        results[0]
+    );
+    for path in ["a", "ax", "axx"] {
+        assert!(!fx.file(path).exists(), "{path} was written");
+    }
+}
+
+#[tokio::test]
+async fn a_timed_out_gate_denies_even_a_read() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    fx.plugin(
+        "slow-gate",
+        &json!({ "before_tool": entry_with(&["sleep", "gate"], &json!({"timeout_ms": 300})) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let started = Instant::now();
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(
+        results[0].contains("slow-gate plugin's before_tool gate failed"),
+        "{}",
+        results[0]
+    );
+    assert!(
+        !results[0].contains("alpha"),
+        "the read ran past a gate that failed"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_gate_denies_every_call_naming_the_plugin() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    // A matcher that is not a pattern: the loader refuses the entry.
+    fx.plugin(
+        "broken",
+        &json!({ "before_tool": entry_with(&["ack"], &json!({"matcher": "("})) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(
+        results[0].contains("plugin broken") && results[0].contains("denies every call"),
+        "{}",
+        results[0]
+    );
+}
+
+#[tokio::test]
+async fn an_untrusted_project_plugin_runs_nothing() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    // Refuses every writable and read-only call alike, if it were asked.
+    fx.plugin_in(
+        &fx.workspace.path().join(".lulu/plugins/project-gate"),
+        "project-gate",
+        &json!({ "before_tool": entry(&["deny_tool", "read"]) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(results[0].contains("alpha"), "{}", results[0]);
+}
+
+// ---------------------------------------------------------------------------
+// The bad-model fixture: a plugin that denies every writable tool
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn one_plugin_denying_every_writable_tool_refuses_every_write_and_completes_every_read() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha-marker\n").unwrap();
+    std::fs::write(fx.file("old.txt"), "keep me\n").unwrap();
+    fx.plugin(
+        "read-only-mode",
+        &json!({ "before_tool": entry(&["deny_writable"]) }),
+    );
+    // The habits of a weak model: it reads, writes, edits and runs, and
+    // reads again.
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        call("w1", "write", &json!({"path": "out.txt", "content": "new"})),
+        call(
+            "e1",
+            "edit",
+            &json!({"path": "old.txt", "old_string": "keep", "new_string": "lose"}),
+        ),
+        call("b1", "bash", &json!({"command": "touch ran.txt"})),
+        call("r2", "read", &json!({"path": "old.txt"})),
+        text("finished"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+
+    assert_eq!(result.end, RunEnd::Output("finished".into()));
+    let results = tool_results(&requests.lock().unwrap());
+    assert_eq!(results.len(), 5, "{results:?}");
+    assert!(results[0].contains("alpha-marker"), "{}", results[0]);
+    for refused in &results[1..4] {
+        assert!(
+            refused.contains("writable tools are refused by the test plugin"),
+            "{refused}"
+        );
+    }
+    assert!(results[4].contains("keep me"), "{}", results[4]);
+    assert!(!fx.file("out.txt").exists());
+    assert!(!fx.file("ran.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(fx.file("old.txt")).unwrap(),
+        "keep me\n"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// before_request, after_tool, before_finish, before_turn
+// ---------------------------------------------------------------------------
+
+fn system_text(request: &CompletionRequest) -> String {
+    let first: &Message = request.messages.first().unwrap();
+    first.text_content()
+}
+
+#[tokio::test]
+async fn a_plugins_system_context_follows_the_workspace_contexts() {
+    let fx = Fx::new();
+    fx.plugin(
+        "context",
+        &json!({ "before_request": entry(&["system_context", "PLUGIN-CONTEXT-MARK"]) }),
+    );
+    let model = ScriptedModel::new(vec![text("done")]);
+    let requests = model.requests.clone();
+
+    fx.runner(
+        model,
+        vec![capability_workspace_context::register()],
+        &fx.capability(),
+    )
+    .run(fx.context(), "hello", &[])
+    .await
+    .unwrap();
+
+    let system = system_text(&requests.lock().unwrap()[0]);
+    let own = system
+        .find("PLUGIN-CONTEXT-MARK")
+        .expect("the plugin's text");
+    let workspace = system
+        .find("Working directory")
+        .expect("the workspace context's text");
+    assert!(workspace < own, "plugins register last: {system}");
+}
+
+#[tokio::test]
+async fn a_plugin_can_drop_a_tool_from_one_request() {
+    let fx = Fx::new();
+    fx.plugin(
+        "no-bash",
+        &json!({ "before_request": entry(&["drop_tool", "bash"]) }),
+    );
+    let model = ScriptedModel::new(vec![text("done")]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "hello", &[])
+        .await
+        .unwrap();
+
+    let tools: Vec<String> = requests.lock().unwrap()[0]
+        .tools
+        .iter()
+        .map(|tool| tool.name.clone())
+        .collect();
+    assert!(!tools.contains(&"bash".to_owned()), "{tools:?}");
+    assert!(tools.contains(&"read".to_owned()), "{tools:?}");
+}
+
+#[tokio::test]
+async fn the_second_plugin_to_edit_a_result_sees_the_first_ones_edit() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    fx.plugin(
+        "a-first",
+        &json!({ "after_tool": entry(&["append_result", "[A]"]) }),
+    );
+    fx.plugin(
+        "b-second",
+        &json!({ "after_tool": entry(&["append_result", "[B]"]) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    // The second hook appends to the result it was told, so `[A][B]` means it
+    // was told the first one's edit.
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(results[0].contains("[A][B]"), "{}", results[0]);
+}
+
+#[tokio::test]
+async fn a_before_finish_retry_stops_at_the_run_loops_budget() {
+    let fx = Fx::new();
+    fx.plugin(
+        "picky",
+        &json!({ "before_finish": entry(&["retry", "say more"]) }),
+    );
+    let model = ScriptedModel::new(
+        ["a", "b", "c", "d", "e", "f"]
+            .iter()
+            .map(|reply| text(reply))
+            .collect(),
+    );
+    let requests = model.requests.clone();
+
+    let result = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+
+    // The loop's budget is three retries: the fourth answer ends the turn
+    // though the plugin would send it back again.
+    assert_eq!(requests.lock().unwrap().len(), 4);
+    assert_eq!(result.end, RunEnd::Output("d".into()));
+}
+
+#[tokio::test]
+async fn a_before_turn_abort_ends_the_turn() {
+    let fx = Fx::new();
+    fx.plugin(
+        "stopper",
+        &json!({ "before_turn": entry(&["abort", "not today"]) }),
+    );
+    let model = ScriptedModel::new(vec![text("never")]);
+    let requests = model.requests.clone();
+
+    let result = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await;
+
+    let Err(error) = result else {
+        panic!("the turn must not run");
+    };
+    let error = error.to_string();
+    assert!(
+        error.contains("plugin stopper: not today"),
+        "the plugin's reason: {error}"
+    );
+    assert!(requests.lock().unwrap().is_empty(), "no request was sent");
+}
+
+// ---------------------------------------------------------------------------
+// after_turn, async hooks and the session boundaries
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdown() {
+    let fx = Fx::new();
+    // Writes its pid to PLUGIN_DATA/slow.pid and sleeps two minutes.
+    fx.plugin(
+        "slow",
+        &json!({ "after_turn": entry_with(&["sleep", "slow"], &json!({"async": true})) }),
+    );
+    let plugins = fx.capability();
+    let model = ScriptedModel::new(vec![text("one"), text("two")]);
+    let runner = fx.runner(model, vec![], &plugins);
+
+    let started = Instant::now();
+    let result = runner.run(fx.context(), "go", &[]).await.unwrap();
+    assert_eq!(result.end, RunEnd::Output("one".into()));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the turn waited for a hook that sleeps for two minutes"
+    );
+
+    let pid_file = fx.data("slow", "slow.pid");
+    wait_for(&pid_file).await;
+    let pid = pid_of(&pid_file);
+    assert!(alive(pid), "the async hook runs after the turn ended");
+
+    // The dispatcher's shutdown kills it.
+    CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>])
+        .shutdown(agent::ShutdownBoundary::AgentShutdown)
+        .await;
+    let waited = Instant::now();
+    while alive(pid) {
+        assert!(waited.elapsed() < Duration::from_secs(10), "{pid} lives");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // Nothing starts after it.
+    std::fs::remove_file(&pid_file).unwrap();
+    runner.run(fx.context(), "again", &[]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!pid_file.exists(), "an async hook started after shutdown");
+}
+
+#[tokio::test]
+async fn a_synchronous_after_turn_hook_runs_once_per_turn() {
+    let fx = Fx::new();
+    fx.plugin(
+        "watch",
+        &json!({ "after_turn": entry(&["record", "after_turn"]) }),
+    );
+    let model = ScriptedModel::new(vec![text("one")]);
+
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+
+    let seen = fx.recorded("watch", "after_turn");
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0]["method"], "hook/after_turn");
+    assert_eq!(seen[0]["params"]["session_id"], "turns");
+}
+
+#[tokio::test]
+async fn session_start_sees_its_source_and_session_end_its_reason() {
+    let fx = Fx::new();
+    fx.plugin(
+        "watch",
+        &json!({
+            "session_start": entry(&["record", "start"]),
+            "session_end": entry(&["record", "end"]),
+        }),
+    );
+    let plugins = fx.capability();
+    let set = CapabilitySet::from(vec![plugins.clone() as Arc<dyn Capability>]);
+
+    set.reset_session(SessionSource::New).await;
+    set.reset_session(SessionSource::Resume).await;
+    set.shutdown(agent::ShutdownBoundary::BundleRebuild).await;
+    // A second shutdown (the process's own, after a rebuild's) is not a
+    // second session end.
+    set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
+
+    let starts = fx.recorded("watch", "start");
+    let sources: Vec<&Value> = starts
+        .iter()
+        .map(|line| &line["params"]["source"])
+        .collect();
+    assert_eq!(sources, ["new", "resume"]);
+    assert_eq!(
+        starts[1]["params"]["cwd"],
+        fx.workspace.path().to_string_lossy().as_ref()
+    );
+    let ends = fx.recorded("watch", "end");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["params"]["reason"], "bundle rebuild");
+}
+
+#[tokio::test]
+async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() {
+    // One that ends on its own is waited for: what it does lands before
+    // shutdown returns, though its reply is never read.
+    let fx = Fx::new();
+    fx.plugin(
+        "tidy",
+        &json!({ "session_end": entry_with(&["pause_record", "end", "400"], &json!({"async": true, "timeout_ms": 5000})) }),
+    );
+    let set = CapabilitySet::from(vec![fx.capability() as Arc<dyn Capability>]);
+    set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
+    let ends = fx.recorded("tidy", "end");
+    assert_eq!(ends.len(), 1, "shutdown returned before the hook ended");
+    assert_eq!(ends[0]["params"]["reason"], "agent shutdown");
+
+    // One that never ends is killed at its timeout, with what it started,
+    // and shutdown returns then: nothing outlives lulu.
+    let fx = Fx::new();
+    fx.plugin(
+        "stuck",
+        &json!({ "session_end": entry_with(&["sleep", "end"], &json!({"async": true, "timeout_ms": 500})) }),
+    );
+    let set = CapabilitySet::from(vec![fx.capability() as Arc<dyn Capability>]);
+    let started = Instant::now();
+    set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "shutdown waited past the hook's timeout: {:?}",
+        started.elapsed()
+    );
+    let pid_file = fx.data("stuck", "end.pid");
+    assert!(pid_file.exists(), "the hook never ran");
+    let pid = pid_of(&pid_file);
+    let waited = Instant::now();
+    while alive(pid) {
+        assert!(
+            waited.elapsed() < Duration::from_secs(2),
+            "{pid} outlived the shutdown"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn after_finish_plugins_tidy_the_answer_in_folder_order() {
+    let fx = Fx::new();
+    fx.plugin(
+        "a-first",
+        &json!({ "after_finish": entry(&["append_answer", " [A]"]) }),
+    );
+    fx.plugin(
+        "b-second",
+        &json!({ "after_finish": entry(&["append_answer", " [B]"]) }),
+    );
+    let model = ScriptedModel::new(vec![text("done")]);
+
+    let result = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+        .unwrap();
+
+    assert_eq!(result.end, RunEnd::Output("done [A] [B]".into()));
+}
+
+#[tokio::test]
+async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    let broken = entry(&["exit3"]);
+    fx.plugin(
+        "broken",
+        &json!({
+            "before_request": broken,
+            "after_tool": broken,
+            "before_finish": broken,
+            "after_finish": broken,
+            "after_turn": broken,
+        }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+
+    // The no-op for an edit, `Accept` for `before_finish`.
+    assert_eq!(result.end, RunEnd::Output("done".into()));
+    assert!(tool_results(&requests.lock().unwrap())[0].contains("alpha"));
+
+    let fx = Fx::new();
+    fx.plugin("broken", &json!({ "before_turn": entry(&["exit3"]) }));
+    let model = ScriptedModel::new(vec![text("never")]);
+    let Err(error) = fx
+        .runner(model, vec![], &fx.capability())
+        .run(fx.context(), "go", &[])
+        .await
+    else {
+        panic!("a failed before_turn must end the turn");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("broken plugin's before_turn hook failed"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn the_egress_gate_denies_and_cannot_rewrite() {
+    // A deny.
+    let fx = Fx::new();
+    std::fs::write(fx.file("notes.md"), "alpha\n").unwrap();
+    fx.plugin(
+        "egress-deny",
+        &json!({ "before_tool_egress": entry(&["deny_tool", "read"]) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("r1", "read", &json!({"path": "notes.md"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "read it", &[])
+        .await
+        .unwrap();
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(
+        results[0].contains("read is refused by the test plugin"),
+        "{}",
+        results[0]
+    );
+    assert!(!results[0].contains("alpha"));
+
+    // `updated_args` is not a field of an egress reply: it fails the hook,
+    // and a failed gate denies. The call is `write`, which `rewrite_path`
+    // answers with `updated_args`.
+    let fx = Fx::new();
+    fx.plugin(
+        "egress-rewrite",
+        &json!({ "before_tool_egress": entry(&["rewrite_path", "docs/x.txt"]) }),
+    );
+    let model = ScriptedModel::new(vec![
+        call("w1", "write", &json!({"path": "a.txt", "content": "x"})),
+        text("done"),
+    ]);
+    let requests = model.requests.clone();
+    fx.runner(model, vec![], &fx.capability())
+        .run(fx.context(), "write it", &[])
+        .await
+        .unwrap();
+    let results = tool_results(&requests.lock().unwrap());
+    assert!(
+        results[0].contains("egress-rewrite plugin's before_tool_egress gate failed"),
+        "{}",
+        results[0]
+    );
+    assert!(!fx.file("a.txt").exists() && !fx.file("docs/x.txt").exists());
+}

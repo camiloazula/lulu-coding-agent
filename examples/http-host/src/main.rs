@@ -155,7 +155,9 @@ async fn main() -> anyhow::Result<()> {
         served = http_host::serve(listener, bundle.clone()) => served?,
         signal = tokio::signal::ctrl_c() => signal?,
     }
-    bundle.shutdown("exit").await;
+    bundle
+        .shutdown(agent::ShutdownBoundary::AgentShutdown)
+        .await;
     drop(temporary);
     Ok(())
 }

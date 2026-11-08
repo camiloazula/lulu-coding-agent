@@ -123,7 +123,9 @@ async fn shutdown_blocks_detached_restart_from_relaunching_chrome() {
     let old_epoch = capability.current_epoch().unwrap();
     let ctx = CapabilityContext::detached();
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 
     assert!(matches!(
         capability.get_page(&ctx, true).await,
@@ -200,7 +202,7 @@ async fn a_reset_in_one_session_does_not_interrupt_a_call_in_another() {
     drop(first);
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        capability.reset_session(),
+        capability.reset_session(capabilities_core::SessionSource::New),
     )
     .await
     .expect("the reset ends while the other session's call is in flight");
@@ -247,7 +249,9 @@ async fn the_last_session_to_let_go_stops_chrome() {
     assert_eq!(sessions(), 2);
 
     drop(first);
-    capability.reset_session().await;
+    capability
+        .reset_session(capabilities_core::SessionSource::New)
+        .await;
     assert_eq!(sessions(), 1, "the other session still holds it");
     assert!(capability.is_running());
     assert_eq!(
@@ -455,14 +459,18 @@ async fn live_a_session_resetting_leaves_the_others_page_and_the_process() {
     assert!(capability.is_running());
 
     drop(first);
-    capability.reset_session().await;
+    capability
+        .reset_session(capabilities_core::SessionSource::New)
+        .await;
 
     assert!(capability.is_running(), "the other session keeps Chrome");
     let page = capability.get_page(&second, false).await.expect("its page");
     assert!(page_text(&page).await.unwrap().contains("two"));
 
     drop(second);
-    capability.reset_session().await;
+    capability
+        .reset_session(capabilities_core::SessionSource::New)
+        .await;
     assert!(!capability.is_running(), "the last one to let go stops it");
 }
 
@@ -602,7 +610,9 @@ async fn live_every_navigation_the_page_makes_is_judged() {
 
     assert_eq!(landed.load(Ordering::SeqCst), 0, "no request went out");
     open("/ok").await.expect("the next navigation works");
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 /// `browser_type` declares that the secrets guard reads the `text` it

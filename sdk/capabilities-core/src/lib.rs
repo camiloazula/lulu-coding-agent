@@ -17,6 +17,7 @@ mod live_setting;
 pub mod memory;
 mod plain_text;
 pub mod plugin_wire;
+pub use plugin_wire::{SessionEndReason, SessionSource};
 pub mod process;
 mod profile;
 mod registry;

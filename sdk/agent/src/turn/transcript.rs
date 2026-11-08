@@ -478,6 +478,15 @@ impl Transcript {
                     applied.started = Some(call_id.clone());
                 }
             }
+            AgentEvent::ToolArgsRewritten {
+                call_id,
+                label,
+                args,
+            } => {
+                if !self.live.settled.contains(call_id) {
+                    self.rewrite_step(call_id, label, args);
+                }
+            }
             AgentEvent::ToolProgress {
                 call_id,
                 chunk,
@@ -787,6 +796,30 @@ impl Transcript {
         if let Some(Block::ToolCall { progress, .. }) = running {
             progress.text.push_str(chunk);
             progress.spent |= spent;
+        }
+    }
+
+    /// A gate rewrote the arguments of `call_id`: the call is named by the
+    /// arguments that would run, wherever it is held (started, announced by
+    /// its permission request, running in the active block or pushed out of
+    /// it). A call that is not live (it ended, or never started) is left.
+    fn rewrite_step(&mut self, call_id: &str, new_label: &ToolLabel, new_args: &Value) {
+        if let Some(started) = self.live.started.get_mut(call_id) {
+            started.label = new_label.clone();
+            started.args = new_args.clone();
+        }
+        if let Some(announced) = self.live.announced.get_mut(call_id) {
+            announced.label = new_label.clone();
+            announced.args = new_args.clone();
+        }
+        let running = self
+            .running_steps
+            .iter_mut()
+            .chain(self.active_block.as_mut())
+            .find(|step| step.is_running_step() && step.call_id() == Some(call_id));
+        if let Some(Block::ToolCall { label, args, .. }) = running {
+            *label = new_label.clone();
+            *args = new_args.clone();
         }
     }
 

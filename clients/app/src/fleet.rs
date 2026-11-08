@@ -48,7 +48,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use agent::capabilities_core::{Capability, CodeIntelligence, SessionMemory};
+use agent::capabilities_core::{Capability, CodeIntelligence, SessionEndReason, SessionMemory};
 use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use tokio::sync::mpsc;
 
@@ -381,9 +381,12 @@ impl Fleet {
         {
             tracing::warn!("a closed agent's browser page did not detach in time");
         }
-        if tokio::time::timeout(SHUTDOWN_LIMIT, memory.shutdown())
-            .await
-            .is_err()
+        if tokio::time::timeout(
+            SHUTDOWN_LIMIT,
+            memory.shutdown(SessionEndReason::AgentShutdown),
+        )
+        .await
+        .is_err()
         {
             tracing::warn!("a closed agent's memory capability did not release in time");
         }
@@ -423,9 +426,12 @@ impl Fleet {
                 .map(|at| mcps.remove(at).1)
         };
         if let Some(mcp) = mcp {
-            if tokio::time::timeout(SHUTDOWN_LIMIT, mcp.shutdown())
-                .await
-                .is_err()
+            if tokio::time::timeout(
+                SHUTDOWN_LIMIT,
+                mcp.shutdown(SessionEndReason::AgentShutdown),
+            )
+            .await
+            .is_err()
             {
                 tracing::warn!("a closed workspace's MCP servers did not stop in time");
             }
@@ -475,9 +481,12 @@ impl Fleet {
         // agent left (all closed, or a Chrome Settings restarted with no
         // session using it) nothing would: the fleet shares it, so it ends it,
         // for good, as quitting does.
-        if tokio::time::timeout(SHUTDOWN_LIMIT, self.browser.shutdown())
-            .await
-            .is_err()
+        if tokio::time::timeout(
+            SHUTDOWN_LIMIT,
+            self.browser.shutdown(SessionEndReason::AgentShutdown),
+        )
+        .await
+        .is_err()
         {
             tracing::warn!("the browser did not stop in time");
         }
@@ -1060,7 +1069,9 @@ mod tests {
         let boundary = Arc::clone(&other);
         bridge
             .block_on_for(Duration::from_secs(10), async move {
-                boundary.reset_session().await;
+                boundary
+                    .reset_session(agent::capabilities_core::SessionSource::New)
+                    .await;
             })
             .unwrap();
         assert_eq!(
@@ -1071,7 +1082,8 @@ mod tests {
         let own = Arc::clone(&one);
         bridge
             .block_on_for(Duration::from_secs(10), async move {
-                own.reset_session().await;
+                own.reset_session(agent::capabilities_core::SessionSource::New)
+                    .await;
             })
             .unwrap();
         assert_eq!(one.unsaved_claims(), 0, "its own boundary does");

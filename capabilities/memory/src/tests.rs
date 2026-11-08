@@ -888,7 +888,8 @@ async fn reset_drops_unsaved_claims() {
     let sidecar = home.path().join(format!(".{id}.reserve"));
     assert!(sidecar.exists());
 
-    cap.reset_session().await;
+    cap.reset_session(capabilities_core::SessionSource::New)
+        .await;
     assert_eq!(cap.unsaved_claims(), 0);
     assert!(!sidecar.exists());
 
@@ -896,7 +897,8 @@ async fn reset_drops_unsaved_claims() {
         .reserve_session_id(Path::new("/tmp/p"))
         .await
         .unwrap();
-    cap.shutdown().await;
+    cap.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
     assert_eq!(cap.unsaved_claims(), 0);
 }
 

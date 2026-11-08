@@ -35,7 +35,14 @@ where
         run_id: &str,
         freshness_basis: capabilities_core::spill::FreshnessBasis,
     ) -> (String, u64) {
-        let context = self.hook_ctx(deps, iteration, usage, run_id);
+        // The call's id rides on the context as the gates had it, so an
+        // `after_tool` hook can match a result to the call it came from.
+        let context = self
+            .hook_ctx(deps, iteration, usage, run_id)
+            .map(|mut context| {
+                context.tool_call_id = std::sync::Arc::from(call_id);
+                context
+            });
         // Web text is evidence, never instructions (#388): marked after every
         // hook, so no capability can drop the notice, and before the journal,
         // the provenance hash and the spill, so all three hold what the model

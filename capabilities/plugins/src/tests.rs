@@ -1896,12 +1896,13 @@ fn an_unconfigured_capability_has_no_rows() {
 }
 
 #[tokio::test]
-async fn shutdown_is_a_no_op() {
+async fn shutdown_without_hooks_changes_nothing() {
     let fx = Fx::new();
     fx.plugin(Scope::Global, "p");
     let cap = fx.capability();
     cap.configure(&config::Config::default());
-    cap.shutdown().await;
+    cap.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
     assert_eq!(cap.found().len(), 1);
 }
 
@@ -2051,5 +2052,28 @@ fn the_keys_are_the_ones_skills_use() {
     assert_eq!(
         cap.state_of(get(&cap.found(), Scope::Global, "same")),
         PluginState::On
+    );
+}
+
+#[test]
+fn a_hook_is_labelled_by_its_status_message_or_by_plugin_and_hook() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "subject");
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        r#"{"protocol":1,"hooks":{
+            "before_tool":{"command":["./dev.lulu/gate"],"status_message":"Checking the call"},
+            "after_turn":{"command":["./dev.lulu/log"]}}}"#,
+    );
+    let found = fx.discover();
+    let plugin = found[0].plugin().unwrap();
+    assert_eq!(
+        plugin.hook_label(HookPoint::BeforeTool),
+        "Checking the call"
+    );
+    assert_eq!(
+        plugin.hook_label(HookPoint::AfterTurn),
+        "subject · after_turn"
     );
 }

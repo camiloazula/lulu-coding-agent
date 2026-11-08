@@ -159,9 +159,9 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `protocol` | The contract's version: `1`. Anything else invalidates the hooks |
 | `hooks` | A map from hook point to its entry. An unknown hook point invalidates the hooks |
 | `command` | The program and its arguments, as a list: `["./dev.lulu/gate"]`, `["python3", "./dev.lulu/gate.py"]`, `["node", "./dev.lulu/gate.js"]`. Never a shell string. `command[0]` is a bare name found on `PATH`, or a `./`-relative path resolved against the plugin folder. A path that resolves outside the folder fails that hook each time it runs, and the row says so. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded in the arguments after `command[0]`, as in an MCP server's `args` |
-| `timeout_ms` | How long a synchronous hook may run. The default is per hook point, below. lulu never waits more than 30 s: a larger value runs as 30 s, and the row says so |
+| `timeout_ms` | How long a synchronous hook may run, or an `async` `session_end` hook. The default is per hook point, below. lulu never waits more than 30 s: a larger value runs as 30 s, and the row says so |
 | `matcher` | Tool hooks only (`before_tool`, `before_tool_egress`, `after_tool`); on any other hook it refuses that hook. `*` or empty is every tool. A value of only letters, digits, `_`, `-`, `,`, `\|` and spaces is an exact name or a `\|`/`,` list (`write\|edit`). Anything else is an unanchored regular expression: `mcp__jira__.*` is every tool of the MCP server `jira`. A bad pattern refuses that hook; a refused gate denies every call in its phase ([the failure ladder](#the-failure-ladder)). A plugin is not asked about a tool its pattern does not match |
-| `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end`. What it started dies with it, as for a synchronous hook |
+| `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end`. An `async` `session_end` hook is the one lulu waits for, up to its `timeout_ms`, because nothing outlives lulu. What it started dies with it, as for a synchronous hook |
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
 
@@ -373,7 +373,15 @@ the whole `before_tool` phase once more, every capability and every plugin, on
 the new arguments. If a gate changes them again in that second pass, the call
 is denied. A gate that read the old arguments, such as read-before-edit, always
 judges the ones that run ([weak-model-guards.md](weak-model-guards.md)).
-Ticket 5 builds this.
+
+What the user approves is what runs. The second pass decides afresh: an
+`allow` given to the old arguments does not carry over. The permission
+question comes after the pure phase, so it shows the rewritten arguments, and
+the frontend's step is renamed to them (`AgentEvent::ToolArgsRewritten`). A
+call the caller already decided in a resumed run, approved as it was or with
+edited arguments, is denied when a gate rewrites it: the decision does not
+cover what would run, and the caller approves the arguments it means to run
+instead ([approvals.md](approvals.md)).
 
 `updated_args` does not parse on a `deny`, nor in `before_tool_egress`: by then
 the call is authorized, and new arguments would run a call nobody authorized.
@@ -481,9 +489,10 @@ starts, starts a new session or loads one. It answers nothing and may be
 | Fail-safe | no change |
 | Default timeout | 5 s |
 
-`reset_session` takes no argument today. Ticket 5 gives it the boundary's
-source, which the session layer already knows, so an in-tree capability is
-told the same thing a plugin is.
+`reset_session` is told the boundary's source, `resume` or `new`, so an
+in-tree capability knows the same thing a plugin does. Loading a saved session
+is the only `resume`: the agent starting, a new session, a reset and `/clear`
+are `new`.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_start","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","source":"resume"}}
@@ -504,8 +513,15 @@ exits, or a rebuild drops the capability. It answers nothing and may be
 | Fail-safe | no change |
 | Default timeout | 5 s |
 
-`shutdown` takes no argument today. Ticket 5 passes it the boundary the
-dispatcher already logs, for in-tree capabilities and plugins alike.
+`shutdown` is told the boundary the dispatcher logs, for in-tree capabilities
+and plugins alike: a rebuild that retires the capability is `bundle rebuild`,
+every other boundary is `agent shutdown`. A capability that is shut down twice
+(a rebuild retires it, then the process ends) runs `session_end` once. An
+`async` `session_end` hook is started after the others are killed, and its
+reply is not read. Nothing outlives lulu, though: the shutdown waits for it
+until it exits or its `timeout_ms` passes, inside the 20 s the dispatcher
+gives the plugins capability, and then kills it with all it started. No other
+`async` hook starts after a shutdown.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_end","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","reason":"agent shutdown"}}

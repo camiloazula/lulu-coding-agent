@@ -115,7 +115,7 @@ impl capabilities_core::Capability for ResetCountingCap {
     fn name(&self) -> &'static str {
         "reset-counting"
     }
-    async fn reset_session(&self) {
+    async fn reset_session(&self, _source: SessionSource) {
         tokio::task::yield_now().await;
         self.resets
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -134,11 +134,11 @@ impl capabilities_core::Capability for PanickingLifecycleCap {
         "panicking-lifecycle"
     }
 
-    async fn reset_session(&self) {
+    async fn reset_session(&self, _source: SessionSource) {
         panic!("reset panic");
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         panic!("shutdown panic");
     }
 }
@@ -154,12 +154,12 @@ impl capabilities_core::Capability for FullLifecycleCountingCap {
         "full-lifecycle-counting"
     }
 
-    async fn reset_session(&self) {
+    async fn reset_session(&self, _source: SessionSource) {
         self.resets
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.shutdowns
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
@@ -171,7 +171,7 @@ impl capabilities_core::Capability for ShutdownCountingCap {
         "shutdown-counting"
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         tokio::task::yield_now().await;
         self.shutdowns
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -265,7 +265,7 @@ impl capabilities_core::Capability for TurnCleanupOrderingCap {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
             self.shutdown_before_cleanup
                 .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -366,7 +366,7 @@ impl capabilities_core::Capability for BlockingTurnCleanupCap {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
             self.shutdown_before_cleanup
                 .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -538,6 +538,80 @@ async fn agent_start_establishes_a_capability_session_boundary() {
     agent_task.await.unwrap();
 
     assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// A capability that records the source of every boundary it is told of.
+struct SourceLogCap(Arc<Mutex<Vec<SessionSource>>>);
+
+#[async_trait::async_trait]
+impl capabilities_core::Capability for SourceLogCap {
+    fn name(&self) -> &'static str {
+        "source-log"
+    }
+    async fn reset_session(&self, source: SessionSource) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(source);
+    }
+}
+
+#[tokio::test]
+async fn only_loading_a_session_is_a_resume_boundary() {
+    let workspace = WorkspaceGuard::new("session-source");
+    let sources = Arc::new(Mutex::new(Vec::new()));
+    let memory = workspace.memory();
+    memory
+        .handle()
+        .save_transcript(
+            "20260926-saved",
+            &[Message::user("hi")],
+            "text-test-model",
+            ".",
+        )
+        .await
+        .unwrap();
+    let agent = test_agent_with_text_model_and_capabilities(
+        "ok",
+        8_192,
+        vec![workspace.path().to_path_buf()],
+        vec![memory, Arc::new(SourceLogCap(sources.clone()))],
+    );
+    let (op_tx, mut event_rx, agent_task) = agent.start();
+
+    let (reply, loaded) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::LoadSession {
+            session_id: "20260926-saved".to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    loaded.await.unwrap().expect("the session loads");
+    op_tx.send(AgentOp::NewSession).await.unwrap();
+    let (reply, reset) = tokio::sync::oneshot::channel();
+    op_tx
+        .send(AgentOp::ResetSession {
+            session_id: "20260926-saved".to_string(),
+            reply,
+        })
+        .await
+        .unwrap();
+    reset.await.unwrap();
+    op_tx.send(AgentOp::Shutdown).await.unwrap();
+    while event_rx.recv().await.is_some() {}
+    agent_task.await.unwrap();
+
+    assert_eq!(
+        *sources.lock().unwrap_or_else(PoisonError::into_inner),
+        vec![
+            SessionSource::New,
+            SessionSource::Resume,
+            SessionSource::New,
+            SessionSource::New
+        ],
+        "the agent starting, a load, a new session, a reset"
+    );
 }
 
 #[tokio::test]
@@ -1041,7 +1115,7 @@ impl capabilities_core::Capability for BlockingConfigureCap {
             .recv();
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.shutdowns
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }

@@ -118,6 +118,15 @@ pub enum RunEvent<O> {
         args: serde_json::Value,
         call_id: String,
     },
+    /// A `before_tool` gate rewrote the arguments of the call `call_id`,
+    /// whose `ToolStart` carried the model's: `args` are the ones the gates
+    /// settled on and that would run, and `label` names the call by them.
+    /// Sent after the call's `ToolStart` and before anyone is asked about it.
+    ToolArgsRewritten {
+        call_id: String,
+        label: model::ToolLabel,
+        args: serde_json::Value,
+    },
     /// The model began writing a call to `name`: its arguments are still
     /// streaming, and `ToolStart` follows only once they are whole and the
     /// call is dispatched (never, when the run discards it). `verb` is the
@@ -472,7 +481,7 @@ pub type RunStream<O> = (
 );
 
 pub(crate) use capability_set::GateOutcome;
-pub use capability_set::{CapabilitySet, CAPABILITY_LIFECYCLE_TIMEOUT};
+pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
 pub(crate) use run_loop::Recovery;

@@ -1755,6 +1755,11 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
             args: serde_json::json!({}),
             call_id: "c1".into(),
         },
+        AgentEvent::ToolArgsRewritten {
+            call_id: "c1".into(),
+            label: agent::capabilities_core::tool_label("read", &serde_json::json!({"path": "b"})),
+            args: serde_json::json!({"path": "b"}),
+        },
         AgentEvent::ToolCalling {
             verb: Some("Edit".into()),
         },
@@ -1853,6 +1858,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::TextDelta { .. } => "TextDelta",
                 AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
                 AgentEvent::ToolStart { .. } => "ToolStart",
+                AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
                 AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
@@ -1924,6 +1930,7 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "TextDelta",
             "ThinkingDelta",
             "ToolStart",
+            "ToolArgsRewritten",
             "ToolEnd",
             "DraftRejected",
             "TurnIncomplete",

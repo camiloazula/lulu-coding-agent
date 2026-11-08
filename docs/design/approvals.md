@@ -261,6 +261,14 @@ plus the unchanged history.
     and nobody could be asked. It is not deferred: the deferral would show the
     caller the same question about the same edit, and the one answer that
     would run it, `Approve`, runs the model's own arguments, not the edit.
+- **A decision covers the arguments it was made on.** A `before_tool` gate
+  (a plugin's, say) may rewrite a call's arguments. The deferred call lists
+  the rewritten ones, and an inline question shows them too, since it is
+  asked after the rewrite. On a resume the gates run again on the model's
+  call, so a rewrite there would run arguments the caller did not decide: a
+  decided call (`Approve` or `ApproveWith`) whose arguments a gate rewrites
+  is denied. A caller that means the listed arguments answers `ApproveWith`
+  with them; a gate that leaves them as they are lets the call run.
 - Never mutate history to record a decision; a resume appends results.
 - A host that keeps no session uses `AgentBundle::stateless_context` (fresh,
   unregistered), never `session_context("")` (kept for the process's life).

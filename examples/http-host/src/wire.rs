@@ -239,6 +239,10 @@ impl Frame {
             // The lines a running command has printed: the `ToolEnd` frame
             // carries the whole result.
             RunEvent::ToolProgress { .. } => None,
+            // A gate rewrote a call's arguments. This host runs no gate that
+            // does (it has no plugins), and a deferred call lists the
+            // rewritten ones.
+            RunEvent::ToolArgsRewritten { .. } => None,
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

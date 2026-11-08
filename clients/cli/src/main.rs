@@ -976,7 +976,9 @@ async fn await_startup_build_cleanup(
         };
         let candidate_cleanup = async {
             if let Some(bundle) = candidate {
-                bundle.shutdown("startup cleanup").await;
+                bundle
+                    .shutdown(agent::ShutdownBoundary::StartupCleanup)
+                    .await;
             }
         };
         tokio::join!(
@@ -1036,7 +1038,7 @@ async fn await_frontend_capability_shutdown(
     // idempotent when the agent already shut the same Arc.
     let handles: Vec<std::sync::Arc<dyn agent::Capability>> = vec![browser.clone(), mcp.clone()];
     agent::CapabilitySet::from(handles)
-        .shutdown("frontend cleanup")
+        .shutdown(agent::ShutdownBoundary::FrontendCleanup)
         .await;
 }
 
@@ -2612,6 +2614,11 @@ mod cli_tests {
                 args: serde_json::json!({}),
                 call_id: "c1".to_string(),
             },
+            AgentEvent::ToolArgsRewritten {
+                call_id: "c1".to_string(),
+                label: registration::label_of("read", &serde_json::json!({"path": "b"})),
+                args: serde_json::json!({"path": "b"}),
+            },
             AgentEvent::ToolCalling {
                 verb: Some("Read".to_string()),
             },
@@ -2712,6 +2719,7 @@ mod cli_tests {
                 AgentEvent::TextDelta { .. } => "TextDelta",
                 AgentEvent::ThinkingDelta { .. } => "ThinkingDelta",
                 AgentEvent::ToolStart { .. } => "ToolStart",
+                AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
                 AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
@@ -2740,7 +2748,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 25, "one of each variant");
+        assert_eq!(names.len(), 26, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

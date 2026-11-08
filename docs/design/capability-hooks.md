@@ -17,6 +17,9 @@ the dispatcher.
 - `after_turn` runs in **reverse** registration order, exactly once on every
   exit path.
 - `reset_session` and `shutdown` run concurrently, each under its own deadline.
+  `reset_session` is told its source (`new`, or `resume` when a saved session
+  loads) and `shutdown` its reason (`bundle rebuild` when a rebuild retires the
+  capability, else `agent shutdown`).
 - A slash verb has one target.
 - A panicking hook is caught and counts as its fail-safe value. For a tool gate
   (`before_tool`, `before_tool_interactive`, `before_tool_egress`) that value is
@@ -37,6 +40,16 @@ is enforced by the control flow, not by registration order.
 A gate answers `Allow`, `Deny`, `Proceed` (abstain), or `Defer` (it needs a
 decision this run cannot obtain). The first `Deny` or `Defer` ends the walk.
 How a deferred call is decided is in [approvals.md](approvals.md).
+
+A `before_tool` gate may rewrite the call's arguments. A gate that ran before
+the rewrite judged the old ones, so when any gate changed them the dispatcher
+runs the whole `before_tool` phase once more, every capability again, on the
+new arguments. A change in that second pass denies the call. The phases after
+it see the arguments the second pass settled on.
+An `Allow` in the first pass does not carry into the second. When the
+arguments changed, the run loop tells the frontend
+(`AgentEvent::ToolArgsRewritten`) before the interactive phase asks anyone,
+and a call the caller already decided (`Approve`, `ApproveWith`) is denied.
 
 ## Per-session state lives in `SessionState`
 

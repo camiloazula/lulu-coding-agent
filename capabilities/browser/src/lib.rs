@@ -804,11 +804,11 @@ impl Capability for BrowserCapability {
     /// Only this session's own: its state, with its page, was dropped by the
     /// bundle just before, so the page is detached here and Chrome stays for
     /// any other session that uses it.
-    async fn reset_session(&self) {
+    async fn reset_session(&self, _source: capabilities_core::SessionSource) {
         self.release_sessions().await;
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         // Close admission before waiting behind a stop/restart. That operation
         // observes `shutdown_requested` before it can publish a fresh epoch,
         // so it cannot finish by launching or re-admitting work while shutdown

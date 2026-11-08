@@ -176,7 +176,7 @@ impl Capability for McpCapability {
         configure_mcp_state(&global, self.manager.clone(), self.state.clone(), false);
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if let Err(error) = self.shutdown_all().await {
             tracing::warn!(%error, "failed to shut down MCP clients");
         }

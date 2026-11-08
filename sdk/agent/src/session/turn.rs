@@ -109,6 +109,19 @@ async fn forward_agent_events(
                     })
                     .await;
             }
+            RunEvent::ToolArgsRewritten {
+                call_id,
+                label,
+                args,
+            } => {
+                let _ = tx
+                    .send(AgentEvent::ToolArgsRewritten {
+                        call_id,
+                        label,
+                        args,
+                    })
+                    .await;
+            }
             // The call's text is the model's too: what the filter holds is
             // let go first, so the answer before the call stays whole.
             RunEvent::ToolCalling { verb } => {

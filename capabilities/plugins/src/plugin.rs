@@ -123,6 +123,17 @@ impl Plugin {
             .map(|refusal| refusal.reason.as_str())
     }
 
+    /// What a frontend shows as the phase word while the hook for `point`
+    /// runs past 300 ms: its `status_message`, else `<plugin> · <hook>`.
+    #[must_use]
+    pub fn hook_label(&self, point: HookPoint) -> String {
+        self.hooks
+            .entries
+            .get(&point)
+            .and_then(|spec| spec.status_message.clone())
+            .unwrap_or_else(|| format!("{} · {}", self.name, point.as_str()))
+    }
+
     /// How many hooks it declares (and the loader accepted).
     #[must_use]
     pub fn hook_count(&self) -> usize {

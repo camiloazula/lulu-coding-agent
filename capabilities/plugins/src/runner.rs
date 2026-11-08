@@ -602,6 +602,18 @@ impl AsyncProcesses {
             let _ = handle.await;
         }
     }
+
+    /// Wait until every process still running has exited or outlived its
+    /// lifetime, and its group is killed. A caller that stops waiting (a
+    /// deadline cancels this future) drops each process's kill switch, which
+    /// kills it at once: nothing is left running.
+    pub async fn wait_all(&self) {
+        let slots = std::mem::take(&mut *self.slots.lock().unwrap_or_else(PoisonError::into_inner));
+        for Slot { kill, handle } in slots {
+            let _ = handle.await;
+            drop(kill);
+        }
+    }
 }
 
 impl Drop for AsyncProcesses {

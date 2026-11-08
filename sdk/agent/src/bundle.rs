@@ -4,6 +4,7 @@ use crate::{
     status_report::StatusReport,
     system_prompt::compose_system_prompt,
 };
+use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
@@ -344,16 +345,20 @@ impl AgentBundle {
     /// [`CapabilitySet::reset_session`]).
     pub async fn reset_session(&self) {
         self.session_states.clear();
-        self.runner.capability_set().reset_session().await;
+        self.runner
+            .capability_set()
+            .reset_session(SessionSource::New)
+            .await;
     }
 
     /// Session boundary for `session_id` alone: its capability state is
     /// dropped, so its live settings are back at their defaults, while every
     /// other session keeps its own; then every capability's `reset_session`
-    /// runs, as in [`Self::reset_session`].
-    pub async fn reset_session_of(&self, session_id: &str) {
+    /// runs, as in [`Self::reset_session`], told `source`: `Resume` when the
+    /// boundary loads a saved session, `New` for every other.
+    pub async fn reset_session_of(&self, session_id: &str, source: SessionSource) {
         self.session_states.remove(session_id);
-        self.runner.capability_set().reset_session().await;
+        self.runner.capability_set().reset_session(source).await;
     }
 
     /// The per-session state registry, handed to a rebuild
@@ -492,13 +497,13 @@ impl AgentBundle {
 
     /// Release every capability's resources, concurrent and bounded (see
     /// [`CapabilitySet::shutdown`]). `boundary` names the reason in the log.
-    pub async fn shutdown(&self, boundary: &'static str) {
+    pub async fn shutdown(&self, boundary: crate::ShutdownBoundary) {
         self.runner.capability_set().shutdown(boundary).await;
     }
 
     /// Release the capabilities this bundle has that `successor` does not
     /// reuse, when `successor` replaces it after a rebuild.
-    pub async fn shutdown_retired(&self, successor: &Self, boundary: &'static str) {
+    pub async fn shutdown_retired(&self, successor: &Self, boundary: crate::ShutdownBoundary) {
         self.runner
             .capability_set()
             .shutdown_retired(successor.runner.capability_set(), boundary)
@@ -1948,7 +1953,9 @@ mod tests {
         assert_eq!(again.workspace_dirs, bundle.workspace_dirs());
 
         // A boundary for another session leaves this one's state alone.
-        bundle.reset_session_of("session-b").await;
+        bundle
+            .reset_session_of("session-b", SessionSource::New)
+            .await;
         assert_eq!(
             *bundle
                 .session_context("session-a")
@@ -1957,7 +1964,9 @@ mod tests {
                 .unwrap(),
             1
         );
-        bundle.reset_session_of("session-a").await;
+        bundle
+            .reset_session_of("session-a", SessionSource::New)
+            .await;
         assert!(bundle
             .session_context("session-a")
             .session_state
