@@ -1,0 +1,198 @@
+//! The hook program the runner's tests run. Never shipped, never a script.
+//!
+//! The behaviour is the first argument, or `LULU_HOOK_BEHAVIOUR` when there is
+//! none. The runner removes every `LULU_*` variable from a hook's environment
+//! on purpose, so the tests pass the behaviour as an argument.
+//!
+//! This is a child of the tests, not a program built on the SDK: it reads no
+//! config and runs no tool, so it does not enter the OS sandbox.
+#![allow(
+    clippy::print_stderr,
+    reason = "a test hook writes its stderr line on purpose"
+)]
+
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let behaviour = args
+        .first()
+        .cloned()
+        .or_else(|| std::env::var("LULU_HOOK_BEHAVIOUR").ok())
+        .unwrap_or_else(|| "ack".to_owned());
+
+    let mut input = String::new();
+    // A behaviour that never reads leaves the request unread; one that reads
+    // late reads it itself.
+    if !matches!(
+        behaviour.as_str(),
+        "never_read" | "sleep_unread" | "write_then_read"
+    ) {
+        let _ = std::io::stdin().lock().read_line(&mut input);
+    }
+    let request: Value = serde_json::from_str(input.trim()).unwrap_or(Value::Null);
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+
+    match behaviour.as_str() {
+        "ack" => reply(&json!({"protocol": 1})),
+        // The input comes back as the result.
+        "echo" => reply(&params),
+        "exit3" => std::process::exit(3),
+        "garbage" => emit("this is not json\n"),
+        "nothing" | "never_read" => {}
+        "two_lines" => {
+            let line = json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1}});
+            emit(&format!("{line}\n{line}\n"));
+        }
+        "id2" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "2.0", "id": 2, "result": {"protocol": 1}})
+        )),
+        "protocol2" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 2}})
+        )),
+        "no_protocol" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"ok": true}})
+        )),
+        "not_jsonrpc" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "1.0", "id": 1, "result": {"protocol": 1}})
+        )),
+        "result_and_error" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1},
+                   "error": {"code": 1, "message": "both"}})
+        )),
+        "neither" => emit(&format!("{}\n", json!({"jsonrpc": "2.0", "id": 1}))),
+        "rpc_error" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "the gate crashed"}})
+        )),
+        "unknown_field" => emit(&format!(
+            "{}\n",
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "surprise": true}})
+        )),
+        "describe" => reply(&json!({"protocol": 1, "hooks": ["before_tool", "after_tool"]})),
+        // More than the runner reads: one endless line.
+        "big" => {
+            let chunk = vec![b'a'; 64 * 1024];
+            let mut out = std::io::stdout().lock();
+            for _ in 0..40 {
+                if out.write_all(&chunk).is_err() {
+                    break;
+                }
+            }
+        }
+        "stderr" => {
+            eprintln!("this is a log line, never a reply");
+            reply(&json!({"protocol": 1}));
+        }
+        // Stderr that looks like a valid reply must not be read as one.
+        "stderr_reply" => {
+            eprintln!(
+                "{}",
+                json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1}})
+            );
+        }
+        "write_data" => {
+            let wrote =
+                data_file("written.txt").and_then(|path| std::fs::write(path, "hello").ok());
+            if wrote.is_some() {
+                reply(&json!({"protocol": 1}));
+            }
+        }
+        // Writes argv, environment and stdin to PLUGIN_DATA/dump.json.
+        "dump" => {
+            let env: serde_json::Map<String, Value> = std::env::vars()
+                .map(|(key, value)| (key, Value::String(value)))
+                .collect();
+            let dump = json!({
+                "argv": std::env::args().collect::<Vec<_>>(),
+                "env": env,
+                "stdin": input,
+                "cwd": std::env::current_dir().ok().map(|dir| dir.display().to_string()),
+            });
+            if let Some(path) = data_file("dump.json") {
+                let _ = std::fs::write(path, dump.to_string());
+            }
+            reply(&json!({"protocol": 1}));
+        }
+        // Writes its pid to PLUGIN_DATA/<name>.pid (the second argument,
+        // `hook` by default) and then outlasts any timeout.
+        "sleep" => {
+            let name = args.get(1).map_or("hook", String::as_str);
+            if let Some(path) = data_file(&format!("{name}.pid")) {
+                let _ = std::fs::write(path, std::process::id().to_string());
+            }
+            std::thread::sleep(Duration::from_secs(120));
+        }
+        // As `sleep`, never reading its request.
+        "sleep_unread" => {
+            let name = args.get(1).map_or("hook", String::as_str);
+            if let Some(path) = data_file(&format!("{name}.pid")) {
+                let _ = std::fs::write(path, std::process::id().to_string());
+            }
+            std::thread::sleep(Duration::from_secs(120));
+        }
+        // Writes 256 KiB of blank lines before it reads its request, then
+        // answers: a runner that writes all of a large request before it
+        // reads anything waits on this one forever.
+        "write_then_read" => {
+            emit(&"\n".repeat(256 * 1024));
+            let _ = std::io::stdin().lock().read_line(&mut input);
+            reply(&json!({"protocol": 1, "read": input.len()}));
+        }
+        // Starts a `sleep` grandchild that shares its stdout, waits until the
+        // grandchild wrote `grandchild.pid`, answers, and exits: the pipe
+        // stays open after it is gone.
+        "orphan" => {
+            let started = std::env::current_exe().ok().and_then(|exe| {
+                std::process::Command::new(exe)
+                    .args(["sleep", "grandchild"])
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                    .ok()
+            });
+            let Some(pid_file) = data_file("grandchild.pid") else {
+                std::process::exit(65);
+            };
+            if started.is_none() {
+                std::process::exit(65);
+            }
+            for _ in 0..500 {
+                if pid_file.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            reply(&json!({"protocol": 1}));
+        }
+        other => {
+            eprintln!("test_hook: unknown behaviour {other:?}");
+            std::process::exit(64);
+        }
+    }
+}
+
+fn data_file(name: &str) -> Option<PathBuf> {
+    std::env::var_os("PLUGIN_DATA").map(|dir| PathBuf::from(dir).join(name))
+}
+
+fn emit(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes());
+    let _ = out.flush();
+}
+
+fn reply(result: &Value) {
+    emit(&format!(
+        "{}\n",
+        json!({"jsonrpc": "2.0", "id": 1, "result": result})
+    ));
+}

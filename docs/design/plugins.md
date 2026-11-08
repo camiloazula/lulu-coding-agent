@@ -159,9 +159,9 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `protocol` | The contract's version: `1`. Anything else invalidates the hooks |
 | `hooks` | A map from hook point to its entry. An unknown hook point invalidates the hooks |
 | `command` | The program and its arguments, as a list: `["./dev.lulu/gate"]`, `["python3", "./dev.lulu/gate.py"]`, `["node", "./dev.lulu/gate.js"]`. Never a shell string. `command[0]` is a bare name found on `PATH`, or a `./`-relative path resolved against the plugin folder. A path that resolves outside the folder fails that hook each time it runs, and the row says so. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded in the arguments after `command[0]`, as in an MCP server's `args` |
-| `timeout_ms` | How long a synchronous hook may run. The default is per hook point, below |
+| `timeout_ms` | How long a synchronous hook may run. The default is per hook point, below. lulu never waits more than 30 s: a larger value runs as 30 s, and the row says so |
 | `matcher` | Tool hooks only (`before_tool`, `before_tool_egress`, `after_tool`); on any other hook it refuses that hook. `*` or empty is every tool. A value of only letters, digits, `_`, `-`, `,`, `\|` and spaces is an exact name or a `\|`/`,` list (`write\|edit`). Anything else is an unanchored regular expression: `mcp__jira__.*` is every tool of the MCP server `jira`. A bad pattern refuses that hook; a refused gate denies every call in its phase ([the failure ladder](#the-failure-ladder)). A plugin is not asked about a tool its pattern does not match |
-| `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end` |
+| `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end`. What it started dies with it, as for a synchronous hook |
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
 
@@ -234,6 +234,13 @@ two are the two shapes a response takes.
 - The response has a `result`, or an `error` with a `code`, a `message` and an
   optional `data`.
 - Every `params` and every `result` carries `"protocol": 1`.
+- The output is read up to 1 MiB. A program that writes more has failed, as
+  one that writes two lines has. Blank lines do not count.
+- lulu writes the request while it reads the output, so a large request
+  cannot stall a program that writes first.
+- When the run ends, lulu kills every process the program started that
+  still runs (on Unix, its process group). A process that keeps the output
+  open keeps the reply open, and the hook times out.
 - The environment is lulu's minus provider keys (`LULU_*` and anything the
   credential store names), plus `LULU_PLUGIN`, `LULU_SESSION`, `LULU_HOOK`,
   `PLUGIN_ROOT` and `PLUGIN_DATA`.

@@ -14,6 +14,7 @@ pub mod hooks;
 pub mod manifest;
 mod mcp;
 mod plugin;
+pub mod runner;
 mod status;
 mod trust;
 
@@ -24,10 +25,15 @@ pub use discovery::{
     MAX_PLUGINS,
 };
 pub use hooks::{
-    GateRefusal, GateRefusals, HookMode, HookSpec, Hooks, HooksError, Matcher, RefusedEntry,
+    GateRefusal, GateRefusals, HookMode, HookNote, HookSpec, Hooks, HooksError, Matcher,
+    RefusedEntry, MAX_TIMEOUT,
 };
 pub use manifest::{Author, Manifest, ManifestError};
 pub use plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
+pub use runner::{
+    describe, run_hook, AsyncProcesses, AsyncStart, Outcome as HookOutcome, ProtocolError, Reason,
+    RunContext,
+};
 pub use status::{state_of, status_rows, PluginState};
 pub use trust::{content_hash, hash_pinned, switch_key, trust_key};
 

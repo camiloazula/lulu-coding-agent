@@ -61,10 +61,17 @@ pub async fn terminate_and_reap(child: &mut tokio::process::Child, process_group
 
 /// Kills a process group when dropped, unless disarmed: a run that is dropped
 /// (a cancel, a timeout) must not leave what its shell started behind.
-struct KillGroupOnDrop(Option<i32>);
+pub struct KillGroupOnDrop(Option<i32>);
 
 impl KillGroupOnDrop {
-    fn disarm(&mut self) {
+    /// Guard the group [`process_group_id`] named; `None` guards nothing.
+    #[must_use]
+    pub const fn new(process_group_id: Option<i32>) -> Self {
+        Self(process_group_id)
+    }
+
+    /// Leave the group alone when this is dropped.
+    pub fn disarm(&mut self) {
         self.0 = None;
     }
 }

@@ -14,7 +14,7 @@ use config::StorageDirs;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use crate::hooks::{parse_hooks, HookMode};
+use crate::hooks::{parse_hooks, HookMode, MAX_TIMEOUT};
 use crate::manifest::{
     is_namespace_like, valid_name, AUTHOR_FIELDS, KNOWN_FIELDS, LULU_NAMESPACE, MAX_NAME_LEN,
     MCP_SCHEMA_ID, REQUIRED_FIELDS, SCHEMA_ID,
@@ -1246,6 +1246,54 @@ fn a_command_that_climbs_out_of_the_folder_loads_and_is_marked() {
     assert!(hooks.entries[&HookPoint::BeforeTurn].command_outside_root);
     assert!(!hooks.entries[&HookPoint::BeforeRequest].command_outside_root);
     assert!(hooks.entries[&HookPoint::AfterTurn].command_outside_root);
+    // Each one that climbs is noted for the row, and only those.
+    let noted: Vec<HookPoint> = hooks.noted.iter().map(|note| note.point).collect();
+    assert_eq!(noted, [HookPoint::BeforeTurn, HookPoint::AfterTurn]);
+    assert!(hooks.noted[0].message.contains("leaves the plugin folder"));
+}
+
+#[test]
+fn a_timeout_above_thirty_seconds_loads_as_thirty_and_the_row_says_so() {
+    let fx = Fx::new();
+    let dir = fx.dir(Scope::Global, "slow");
+    write(&dir, "plugin.json", &manifest_text("slow"));
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        &json!({"protocol": 1, "hooks": {
+            "before_tool": {"command": ["./dev.lulu/gate"], "timeout_ms": 600_000},
+            "after_turn": {"command": ["./dev.lulu/log"], "timeout_ms": 30_000},
+            "before_turn": {"command": ["./../outside"]}
+        }})
+        .to_string(),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "slow");
+    let gate = &plugin.hooks.entries[&HookPoint::BeforeTool];
+    assert_eq!(gate.timeout, MAX_TIMEOUT);
+    assert!(gate.timeout_given);
+    // Exactly the limit is not clamped, and not reported.
+    assert_eq!(
+        plugin.hooks.entries[&HookPoint::AfterTurn].timeout,
+        MAX_TIMEOUT
+    );
+    // The gate still loads and runs: a clamp is not a refusal.
+    assert!(!plugin.gate_refusals.any());
+    let reported: Vec<&str> = plugin
+        .findings_on(Rung::Reported)
+        .filter(|finding| finding.component == Component::Hooks)
+        .map(|finding| finding.message.as_str())
+        .collect();
+    assert_eq!(reported.len(), 2, "{reported:?}");
+    assert!(reported
+        .iter()
+        .any(|message| message.starts_with("before_tool: ")
+            && message.contains("600000")
+            && message.contains("30000")));
+    assert!(reported
+        .iter()
+        .any(|message| message.starts_with("before_turn: ")
+            && message.contains("leaves the plugin folder")));
 }
 
 #[test]

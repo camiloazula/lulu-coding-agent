@@ -23,7 +23,19 @@ serde_json        = { workspace = true }
 sha2              = { workspace = true }
 thiserror         = { workspace = true }
 tracing           = { workspace = true }
+tokio             = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
-tokio    = { workspace = true, features = ["macros", "rt"] }
+tempfile           = "3"
+# The runner log test captures what reaches the warn log.
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { workspace = true }
+
+# The program the runner's tests run as a hook, driven by its first argument.
+[[bin]]
+name = "test_hook"
+path = "src/bin/test_hook.rs"
+test = false
+doc  = false
