@@ -132,6 +132,12 @@ capabilities:
 - A variable named in `bearer_token_env` or `headers_from` that is not set
   fails the connect, and the server's status says which (``error: bearer token
   env `COCO_TOKEN` is not set``) instead of a bare "Auth required".
+- **Images.** A tool that answers with a picture (a png, jpeg, gif or webp
+  block) has it saved in the session's folder, as
+  `.lulu/sessions/<id>/images/<tool>-<n>.<ext>`, and the result names the path;
+  the model passes it to `describe_image`. A picture over 8 MiB is refused with
+  a line and no file. Change the limit, in bytes, with
+  `capabilities.mcp.configurations.max_image_bytes` (up to 64 MiB).
 
 ### Modes
 

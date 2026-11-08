@@ -77,7 +77,15 @@ impl ServerHandler for FixtureServer {
             .and_then(|arguments| arguments.get("message"))
             .and_then(serde_json::Value::as_str)
             == Some("cwd");
-        let result = if failing {
+        let message = request
+            .arguments
+            .as_ref()
+            .and_then(|arguments| arguments.get("message"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let result = if let Some(fixture) = images::fixture_reply(message) {
+            fixture
+        } else if failing {
             CallToolResult::error(vec![ContentBlock::text("fixture-failed")])
         } else if asking_folder {
             let folder = std::env::current_dir().unwrap();
@@ -1744,3 +1752,5 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
     );
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+mod images;

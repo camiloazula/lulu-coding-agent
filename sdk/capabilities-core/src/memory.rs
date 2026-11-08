@@ -235,12 +235,16 @@ pub struct SessionLayout {
     /// session's tools wrote (an index and the content of each file as the
     /// session first saw it), saved so `/resume` keeps the working set.
     pub changes: PathBuf,
+    /// Images a tool returned as pictures, written as `<tool>-<n>.<ext>` so
+    /// `describe_image` can read them (an MCP server's `image` block).
+    pub images: PathBuf,
 }
 
 impl SessionLayout {
     /// The conventional layout: `<sessions_root>/<id>/{tool-cache, artifacts,
-    /// manifest.jsonl, events.jsonl}`. `None` when the id is not a single safe
-    /// path component or `sessions_root` is not a plain relative path.
+    /// manifest.jsonl, events.jsonl, changes, images}`. `None` when the id is
+    /// not a single safe path component or `sessions_root` is not a plain
+    /// relative path.
     #[must_use]
     pub fn under(sessions_root: &Path, session_id: &str) -> Option<Self> {
         let plain = !sessions_root.as_os_str().is_empty()
@@ -258,6 +262,7 @@ impl SessionLayout {
             manifest: root.join("manifest.jsonl"),
             journal: root.join("events.jsonl"),
             changes: root.join("changes"),
+            images: root.join("images"),
             root,
         })
     }
@@ -503,6 +508,7 @@ hands",
             layout.artifacts,
             Path::new(".lulu/sessions/session-9/artifacts")
         );
+        assert_eq!(layout.images, Path::new(".lulu/sessions/session-9/images"));
         assert_eq!(
             layout.manifest,
             Path::new(".lulu/sessions/session-9/manifest.jsonl")

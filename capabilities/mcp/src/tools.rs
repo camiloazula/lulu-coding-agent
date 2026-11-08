@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
@@ -14,6 +15,7 @@ use rmcp::model::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::images::{self, save_images};
 use super::manager::configure_mcp_state_applying;
 use super::summaries::{summarize_call_result, summarize_resource};
 use super::transport::{run_mcp_on_manager, timeout_call};
@@ -175,6 +177,8 @@ impl Capability for McpCapability {
             configure_mcp_state_applying(cfg, cfg, self.manager.clone(), self.state.clone(), false);
             return;
         }
+        self.max_image_bytes
+            .store(images::max_image_bytes(cfg), Ordering::Relaxed);
         let global = config::load_global_config();
         // Publish the configured servers immediately and discover their
         // inventory in the background. A rebuild with unchanged config keeps
@@ -371,10 +375,14 @@ impl McpCapability {
         description = "Call a tool on a configured MCP server. This may mutate external state and normally requires approval."
     )]
     #[tracing::instrument(name = "tool.mcp_call_tool", skip_all, fields(mcp.server = %args.server, mcp.tool = %args.tool))]
-    async fn call_tool(&self, args: CallToolArgs) -> Result<ToolResponse<McpCallResult>, String> {
+    async fn call_tool(
+        &self,
+        ctx: CapabilityContext,
+        args: CallToolArgs,
+    ) -> Result<ToolResponse<McpCallResult>, String> {
         let summary = format!("called {} on {}", args.tool, args.server);
         let data = self
-            .invoke_tool(&args.server, &args.tool, args.arguments)
+            .invoke_tool(&ctx, &args.server, &args.tool, args.arguments)
             .await?;
         // A reply the server marked `isError` is a failed call: the reply still
         // rides in `data`, so the model can read what the tool said.
@@ -553,7 +561,7 @@ impl McpCapability {
             discovered.server.clone(),
             &discovered.original_name,
         ));
-        let tool = Tool::from_def(def, move |_ctx: CapabilityContext, args: Value| {
+        let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
             let this = this.clone();
             let server = server.clone();
             let tool_name = tool_name.clone();
@@ -567,7 +575,7 @@ impl McpCapability {
                         ));
                     }
                 };
-                this.invoke_tool(&server, &tool_name, args)
+                this.invoke_tool(&ctx, &server, &tool_name, args)
                     .await
                     .and_then(|value| {
                         serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
@@ -585,6 +593,7 @@ impl McpCapability {
     /// every deferred `mcp__server__tool` wrapper.
     async fn invoke_tool(
         &self,
+        ctx: &CapabilityContext,
         server: &str,
         tool: &str,
         arguments: JsonObject,
@@ -592,6 +601,8 @@ impl McpCapability {
         let capability = self.clone();
         let server = server.to_string();
         let tool = tool.to_string();
+        let ctx = ctx.clone();
+        let max_image_bytes = self.max_image_bytes.load(Ordering::Relaxed);
         run_mcp_on_manager(
             self.manager.clone(),
             move |manager, generation| async move {
@@ -601,11 +612,12 @@ impl McpCapability {
                     .peer_for_generation(&server, &cfg, generation)
                     .await?;
                 let request =
-                    CallToolRequestParams::new(Cow::Owned(tool)).with_arguments(arguments);
+                    CallToolRequestParams::new(Cow::Owned(tool.clone())).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.call_tool(request)).await?;
+                let images = save_images(&ctx, &tool, &result, max_image_bytes).await;
                 Ok(McpCallResult {
                     server,
-                    result: summarize_call_result(&result),
+                    result: summarize_call_result(&result, &images),
                 })
             },
         )
