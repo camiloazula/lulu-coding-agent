@@ -694,11 +694,18 @@ async fn the_env_form_sets_the_variable_and_nothing_else() {
 async fn a_server_is_not_spawned_unguarded_when_the_proxy_cannot_run() {
     let fx = Fx::new();
     browser_plugin(&fx, "late", &json!([]), Some(json!({"server": "browser"})));
-    // The plugins capability is closed before the server first spawns.
+    // The plugins capability is closed before the server first spawns, and
+    // MCP is handed its servers with no assembly in between (an assembly
+    // binds the plugins capability, which opens it again).
     fx.plugins
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
-    let _bundle = fx.build(&config());
+    fx.mcp.bind_resources(
+        &capabilities_core::CapabilityResources::new(None)
+            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()])
+            .with_plugin_mcp_servers(fx.plugins.plugin_mcp_servers()),
+    );
+    fx.mcp.configure(&config());
     fx.settled();
     let statuses = fx.mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");

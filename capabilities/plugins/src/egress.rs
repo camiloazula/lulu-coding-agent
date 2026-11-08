@@ -28,8 +28,9 @@
 //! network directly; with it off, the kernel refuses every socket, the
 //! proxy's loopback port among them.
 //!
-//! One proxy serves every plugin of an agent, and lives as long as the MCP
-//! servers that use it: [`EgressHub`] starts it with the first server that
+//! One proxy serves every plugin of a plugins capability (every agent that
+//! shares it: the sessions of one folder in the app), and lives as long as the
+//! MCP servers that use it: [`EgressHub`] starts it with the first server that
 //! asks for the address and stops it in `shutdown`.
 
 use std::fmt::Write as _;
@@ -62,7 +63,8 @@ const TUNNEL_DRAIN: Duration = Duration::from_secs(60);
 /// How long `shutdown` waits for the connections to end.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The proxy of one agent: started on demand, closed once.
+/// The proxy of one plugins capability: started on demand, closed by
+/// `shutdown` until the capability is configured again (`reopen`).
 #[derive(Default)]
 pub struct EgressHub {
     running: tokio::sync::Mutex<Option<Running>>,
@@ -86,9 +88,9 @@ impl EgressHub {
         *self.address.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Stop the proxy and its connections, and let none start again. When it
-    /// returns, the port and every tunnel are closed. Called again, it does
-    /// nothing.
+    /// Stop the proxy and its connections, and let none start again until
+    /// `reopen`. When it returns, the port and every tunnel are closed.
+    /// Called again, it does nothing.
     pub async fn shutdown(&self) {
         self.closed.store(true, Ordering::SeqCst);
         let mut running = self.running.lock().await;
@@ -101,6 +103,12 @@ impl EgressHub {
             }
         }
         *self.address.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Let the proxy start again after `shutdown`, when the next server asks:
+    /// the plugins capability was configured again.
+    pub fn reopen(&self) {
+        self.closed.store(false, Ordering::SeqCst);
     }
 }
 

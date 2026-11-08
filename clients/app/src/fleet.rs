@@ -20,6 +20,15 @@
 //!   an MCP capability of its own ([`Fleet::mcp_for`]), with its own servers;
 //!   the sessions of one folder share it. The Settings sheet drives the first
 //!   folder's.
+//! - **Plugins**: the plugins capability hands the MCP capability the
+//!   plugins' servers, a guarded one with the way to the capability's own
+//!   egress proxy. A server whose proxy is another is another server to MCP,
+//!   so one plugins capability per agent would restart every plugin server
+//!   of the folder (a browser plugin's Chrome) at each agent's rebuild. So the
+//!   folder's MCP capability has a plugins capability beside it
+//!   ([`Fleet::plugins_for`]), and the sessions of the folder share both: one
+//!   proxy, one set of servers. What a plugin's hook is told of a session
+//!   comes with each call, from the session's own state.
 //! - **Session memory**: an agent's session boundary drops the claims on ids
 //!   its memory capability reserved and never saved, all of them. Each agent
 //!   has a memory capability of its own over the one store (claims are files in
@@ -34,12 +43,12 @@
 //! TUI's words, once, with the folder's first session ([`Started::notices`]).
 //!
 //! **Closing** ([`Fleet::close`]): an agent's own shutdown tears down every
-//! capability in its bundle, and the MCP capability is shared, so a closed
-//! session's agent is stopped without it: its turn is cancelled, its loop
-//! ends where it stands, and only what the agent owns alone (its memory
-//! capability's claims on ids) is released. The other sessions' MCP servers
-//! keep running. A folder's own MCP capability goes when its workspace is
-//! closed ([`Fleet::forget_folder`]).
+//! capability in its bundle, and the MCP and plugins capabilities are shared,
+//! so a closed session's agent is stopped without it: its turn is cancelled,
+//! its loop ends where it stands, and only what the agent owns alone (its
+//! memory capability's claims on ids) is released. The other sessions' MCP
+//! servers and egress proxy keep running. A folder's own MCP and plugins
+//! capabilities go when its workspace is closed ([`Fleet::forget_folder`]).
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -48,6 +57,7 @@ use std::time::Duration;
 
 use agent::capabilities_core::{Capability, CodeIntelligence, SessionEndReason, SessionMemory};
 use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
+use lulu_sdk::capabilities::plugins::PluginsCapability;
 use tokio::sync::mpsc;
 
 use crate::catalog::Catalog;
@@ -91,8 +101,33 @@ impl std::fmt::Debug for Started {
     }
 }
 
-/// The MCP capability of each folder, by the folder resolved.
-type Mcps = Vec<(PathBuf, Arc<capability_mcp::McpCapability>)>;
+/// What the agents of one folder share: its MCP capability and its plugins
+/// capability, which hands the MCP one the plugins' servers.
+#[derive(Clone)]
+struct Shared {
+    /// The folder, resolved.
+    key: PathBuf,
+    mcp: Arc<capability_mcp::McpCapability>,
+    plugins: Arc<PluginsCapability>,
+}
+
+impl Shared {
+    fn new(key: PathBuf, mcp: Arc<capability_mcp::McpCapability>) -> Self {
+        Self {
+            key,
+            mcp,
+            plugins: Arc::new(PluginsCapability::default()),
+        }
+    }
+
+    /// End both: the MCP servers first, then the plugins' egress proxy, its
+    /// `async` hooks and their `session_end`. A capability an agent already
+    /// ended is ended again for nothing.
+    async fn shutdown(&self) {
+        self.mcp.shutdown(SessionEndReason::AgentShutdown).await;
+        self.plugins.shutdown(SessionEndReason::AgentShutdown).await;
+    }
+}
 
 /// An agent running: its way in, the task that is its loop, and the memory
 /// capability it owns alone.
@@ -134,9 +169,9 @@ impl Drop for Starting {
 pub struct Fleet {
     /// The window's own, for listing, searching and loading.
     memory: Arc<capability_memory::MemoryCapability>,
-    /// One MCP capability for each folder an agent works in, by the folder
-    /// resolved; the first is the Settings sheet's.
-    mcps: Arc<Mutex<Mcps>>,
+    /// What the agents of each folder an agent works in share, by the folder
+    /// resolved; the first folder's MCP capability is the Settings sheet's.
+    folders: Arc<Mutex<Vec<Shared>>>,
     saver: Arc<Saver>,
     storage: StorageDirs,
     /// The folder the app started in, resolved: its project config is the
@@ -172,7 +207,7 @@ impl Fleet {
         saver.set_project_folder(first.clone());
         Self {
             memory,
-            mcps: Arc::new(Mutex::new(vec![(first.clone(), mcp)])),
+            folders: Arc::new(Mutex::new(vec![Shared::new(first.clone(), mcp)])),
             saver,
             storage,
             // The first folder's notices came with the start (`boot`).
@@ -186,13 +221,30 @@ impl Fleet {
     /// The MCP capability of the folder `key` (resolved): the one the folder's
     /// agents share.
     pub fn mcp_for(&self, key: &std::path::Path) -> Arc<capability_mcp::McpCapability> {
-        let mut mcps = self.mcps.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, mcp)) = mcps.iter().find(|(known, _)| known == key) {
-            return Arc::clone(mcp);
+        self.shared_for(key, |shared| Arc::clone(&shared.mcp))
+    }
+
+    /// The plugins capability of the folder `key` (resolved): the one the
+    /// folder's agents share. It hands the folder's MCP capability the
+    /// plugins' servers, a guarded one with the way to its egress proxy, so
+    /// one per agent would hand the shared MCP capability another proxy at
+    /// each agent's rebuild, and it would restart every plugin server of the
+    /// folder (a browser plugin's Chrome among them).
+    pub fn plugins_for(&self, key: &std::path::Path) -> Arc<PluginsCapability> {
+        self.shared_for(key, |shared| Arc::clone(&shared.plugins))
+    }
+
+    /// What `pick` takes from the folder `key`'s shared capabilities, made
+    /// the first time the folder is asked for.
+    fn shared_for<T>(&self, key: &std::path::Path, pick: impl FnOnce(&Shared) -> T) -> T {
+        let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(shared) = folders.iter().find(|shared| shared.key == key) {
+            return pick(shared);
         }
-        let mcp = capability_mcp::register();
-        mcps.push((key.to_path_buf(), Arc::clone(&mcp)));
-        mcp
+        let shared = Shared::new(key.to_path_buf(), capability_mcp::register());
+        let picked = pick(&shared);
+        folders.push(shared);
+        picked
     }
 
     /// The config an agent working in `workspace` (`key` resolved) starts
@@ -262,7 +314,10 @@ impl Fleet {
         let memory = Arc::new(capability_memory::MemoryCapability::in_storage(
             &self.storage,
         ));
-        let shared: [Arc<dyn Capability>; 3] = [memory.clone(), self.mcp_for(&key), Arc::new(io)];
+        // Both from one look, so they are the same folder entry's.
+        let held = self.shared_for(&key, Shared::clone);
+        let shared: [Arc<dyn Capability>; 4] =
+            [memory.clone(), held.mcp, held.plugins, Arc::new(io)];
         let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
         let options = agent::BuildAgentOptions {
             config: Some(config),
@@ -325,8 +380,8 @@ impl Fleet {
     ///
     /// A turn running is cancelled first and waited for (for [`SETTLE_LIMIT`]
     /// at most), then the agent's loop is ended where it stands. The agent's
-    /// own shutdown is not used: it would tear down the MCP
-    /// capability the other sessions run on. What the agent owns alone, its
+    /// own shutdown is not used: it would tear down the MCP and plugins
+    /// capabilities the other sessions run on. What the agent owns alone, its
     /// memory capability's claims on ids it reserved and never saved, is
     /// released. The session itself stays the memory capability's, saved
     /// as it was.
@@ -382,11 +437,11 @@ impl Fleet {
     /// The workspace `key` (resolved) is closed: when it has no agent running
     /// or being started (it may have been opened again while its sessions were
     /// settling), its project config is forgotten, it will be told its notices
-    /// again when it is reopened, and its MCP capability is forgotten and its
-    /// servers stopped, unless it is the first folder's (the Settings sheet
-    /// drives that one).
+    /// again when it is reopened, and its MCP and plugins capabilities are
+    /// forgotten, its servers and egress proxy stopped, unless it is the first
+    /// folder's (the Settings sheet drives that one).
     pub async fn forget_folder(&self, key: &std::path::Path) {
-        let mcp = {
+        let shared = {
             let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
             if registry.agents.iter().any(|running| running.key == key)
                 || registry.starting.iter().any(|starting| starting == key)
@@ -401,20 +456,18 @@ impl Fleet {
             if key == self.first {
                 return;
             }
-            let mut mcps = self.mcps.lock().unwrap_or_else(PoisonError::into_inner);
-            mcps.iter()
-                .position(|(known, _)| known == key)
-                .map(|at| mcps.remove(at).1)
+            let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+            folders
+                .iter()
+                .position(|shared| shared.key == key)
+                .map(|at| folders.remove(at))
         };
-        if let Some(mcp) = mcp {
-            if tokio::time::timeout(
-                SHUTDOWN_LIMIT,
-                mcp.shutdown(SessionEndReason::AgentShutdown),
-            )
-            .await
-            .is_err()
+        if let Some(shared) = shared {
+            if tokio::time::timeout(SHUTDOWN_LIMIT, shared.shutdown())
+                .await
+                .is_err()
             {
-                tracing::warn!("a closed workspace's MCP servers did not stop in time");
+                tracing::warn!("a closed workspace's MCP servers and plugins did not stop in time");
             }
         }
     }
@@ -436,8 +489,8 @@ impl Fleet {
 
     /// Ask every agent started to tear down and wait for them, for
     /// [`SHUTDOWN_LIMIT`] at most each; past it the loop is stopped where it
-    /// is. Then end every folder's MCP capability, for [`SHUTDOWN_LIMIT`] at
-    /// most in all.
+    /// is. Then end every folder's MCP and plugins capabilities, for
+    /// [`SHUTDOWN_LIMIT`] at most in all.
     pub async fn shutdown(&self) {
         // A close in progress saves its cancelled turn and releases its claims
         // first (it is bounded: a turn settles in five seconds at most).
@@ -459,24 +512,20 @@ impl Fleet {
                 abort.abort();
             }
         }
-        // The agents' own shutdown reaches the MCP capabilities they run on,
-        // but a folder with no agent left (every session closed) has nobody to
-        // end its servers, a browser plugin's and its Chrome included: the
-        // fleet holds them, so it ends them, as quitting does. A capability an
-        // agent already ended is ended again for nothing.
-        let mcps: Vec<_> = self
-            .mcps
+        // The agents' own shutdown reaches the MCP and plugins capabilities
+        // they run on, but a folder with no agent left (every session closed)
+        // has nobody to end its servers, a browser plugin's and its Chrome
+        // included, or its egress proxy: the fleet holds them, so it ends them,
+        // as quitting does. A capability an agent already ended is ended again
+        // for nothing.
+        let folders: Vec<Shared> = self
+            .folders
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|(_, mcp)| Arc::clone(mcp))
-            .collect();
-        let ending = futures::future::join_all(
-            mcps.iter()
-                .map(|mcp| mcp.shutdown(SessionEndReason::AgentShutdown)),
-        );
+            .clone();
+        let ending = futures::future::join_all(folders.iter().map(Shared::shutdown));
         if tokio::time::timeout(SHUTDOWN_LIMIT, ending).await.is_err() {
-            tracing::warn!("the MCP servers did not stop in time");
+            tracing::warn!("the MCP servers and plugins did not stop in time");
         }
     }
 }
@@ -521,6 +570,12 @@ mod tests {
         let second = fleet.mcp_for(&key_b);
         assert!(!Arc::ptr_eq(&first, &second), "another folder has its own");
         assert!(Arc::ptr_eq(&second, &fleet.mcp_for(&key_b)));
+        // The plugins capability goes with the folder's MCP one: it hands
+        // that one its servers and their proxy.
+        let plugins = fleet.plugins_for(&key_a);
+        assert!(Arc::ptr_eq(&plugins, &fleet.plugins_for(&key_a)));
+        assert!(!Arc::ptr_eq(&plugins, &fleet.plugins_for(&key_b)));
+        assert_eq!(fleet.folders.lock().unwrap().len(), 2);
     }
 
     /// An agent in a defined project's primary gets every folder of the
@@ -1006,7 +1061,7 @@ mod tests {
         };
         assert_eq!(model().as_deref(), Some("openai:project-model"));
         assert_eq!(
-            fleet.mcps.lock().unwrap().len(),
+            fleet.folders.lock().unwrap().len(),
             2,
             "the worktree has its own"
         );
@@ -1020,7 +1075,11 @@ mod tests {
             Some("openai:fake"),
             "its config is gone"
         );
-        assert_eq!(fleet.mcps.lock().unwrap().len(), 1, "and its MCP servers");
+        assert_eq!(
+            fleet.folders.lock().unwrap().len(),
+            1,
+            "and its MCP servers"
+        );
         bridge
             .block_on_for(limit, async move { fleet.shutdown().await })
             .unwrap();

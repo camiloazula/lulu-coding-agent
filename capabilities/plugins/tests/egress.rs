@@ -391,7 +391,7 @@ async fn connections_past_the_cap_are_turned_away() {
 }
 
 /// The proxy starts once however many servers ask, and `shutdown` closes the
-/// port and its connections, and stops it from starting again.
+/// port and its connections, and stops it from starting again until `reopen`.
 #[tokio::test]
 async fn one_proxy_serves_every_asker_and_shutdown_closes_it() {
     let hub = EgressHub::default();
@@ -426,6 +426,12 @@ async fn one_proxy_serves_every_asker_and_shutdown_closes_it() {
     let again = hub.address().await.unwrap_err();
     assert!(again.contains("shut down"), "{again}");
     // Called again, it does nothing.
+    hub.shutdown().await;
+    // Opened again (the capability configured again), it starts on demand.
+    hub.reopen();
+    assert!(hub.running_at().is_none());
+    let back = hub.address().await.unwrap();
+    assert_eq!(hub.running_at().unwrap().to_string(), back);
     hub.shutdown().await;
 }
 
