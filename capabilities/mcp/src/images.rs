@@ -115,10 +115,9 @@ pub(super) async fn save_images(
     // The type and the size are judged here, before anything is copied: only
     // a block that may be written is handed to the blocking task, so a block
     // far over the cap is never held twice.
-    let blocks: Vec<Block> = images
-        .into_iter()
-        .map(|(mime_type, data)| judge(mime_type, data, max_bytes))
-        .collect();
+    // The cap is per image; a result with many images is also bounded as a
+    // whole, since each block judged ready is copied for the blocking task.
+    let blocks = judge_all(images, max_bytes, MAX_RESULT_BASE64);
     let stem = stem_of(tool);
     let count = blocks.len();
     tokio::task::spawn_blocking(move || store(&workspace, &layout.images, &stem, blocks, max_bytes))
@@ -130,6 +129,10 @@ pub(super) async fn save_images(
         })
 }
 
+/// The most base64 text, over all its image blocks, one result may hand to
+/// the writer: 96 MiB, about 72 MiB of images.
+const MAX_RESULT_BASE64: u64 = 96 * 1024 * 1024;
+
 /// One image block once its type and length are judged.
 enum Block {
     /// May be decoded and written under this extension.
@@ -139,6 +142,27 @@ enum Block {
     },
     /// Refused before it is decoded.
     Refused(ImageOutcome),
+}
+
+/// Judge every image block of one result: each against `max_bytes`, and
+/// all the ready ones together against `max_total` base64 characters.
+fn judge_all(images: Vec<(&str, &str)>, max_bytes: u64, max_total: u64) -> Vec<Block> {
+    let mut copied: u64 = 0;
+    images
+        .into_iter()
+        .map(|(mime_type, data)| match judge(mime_type, data, max_bytes) {
+            Block::Ready { .. } if copied + data.len() as u64 > max_total => {
+                Block::Refused(ImageOutcome::Refused(format!(
+                    "the images of one result are over {max_total} base64 characters together; not saved"
+                )))
+            }
+            ready @ Block::Ready { .. } => {
+                copied += data.len() as u64;
+                ready
+            }
+            refused => refused,
+        })
+        .collect()
 }
 
 fn judge(mime_type: &str, data: &str, max_bytes: u64) -> Block {
@@ -302,6 +326,39 @@ mod tests {
 
     /// A block too long to fit is refused by its length alone: it is never
     /// decoded, so even data that is not base64 at all reads as too big.
+    #[test]
+    fn the_images_of_one_result_are_bounded_together() {
+        // Three blocks each under the cap; the third passes the total.
+        let data = "AAAA".repeat(4);
+        let blocks = judge_all(
+            vec![
+                ("image/png", &data),
+                ("image/png", &data),
+                ("image/png", &data),
+            ],
+            1024,
+            40,
+        );
+        assert!(matches!(blocks[0], Block::Ready { .. }));
+        assert!(matches!(blocks[1], Block::Ready { .. }));
+        assert!(
+            matches!(&blocks[2], Block::Refused(ImageOutcome::Refused(reason)) if reason.contains("together")),
+            "the third is over the total"
+        );
+        // A refused block does not count toward the total.
+        let blocks = judge_all(
+            vec![
+                ("image/svg+xml", &data),
+                ("image/png", &data),
+                ("image/png", &data),
+            ],
+            1024,
+            40,
+        );
+        assert!(matches!(blocks[1], Block::Ready { .. }));
+        assert!(matches!(blocks[2], Block::Ready { .. }));
+    }
+
     #[test]
     fn a_block_too_long_is_refused_before_it_is_decoded() {
         let refused = judge("image/png", &"!".repeat(10_000), 1024);
