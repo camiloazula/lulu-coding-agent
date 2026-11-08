@@ -1,0 +1,30 @@
+[package]
+publish = false
+name = "redact-paths-hook"
+description = "The hook program of the redact-paths example plugin: hides the home folder in tool results and refuses rm -rf."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# A hook speaks JSON and needs nothing of lulu's, as a plugin outside this
+# repository would; the architecture test keeps it so.
+[dependencies]
+serde_json = { workspace = true }
+
+# The tests hold the replies to lulu's own wire types, install the example into
+# a temporary home and run a turn through it.
+[dev-dependencies]
+agent                 = { path = "../../../../../sdk/agent" }
+capability-plugins    = { path = "../../../../../capabilities/plugins" }
+capability-io         = { path = "../../../../../capabilities/io" }
+capability-permission = { path = "../../../../../capabilities/permission" }
+async-trait = { workspace = true }
+futures     = { workspace = true }
+tokio       = { workspace = true }
+tempfile    = "3"

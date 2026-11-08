@@ -1411,8 +1411,7 @@ mod tests {
     /// response) pairs. Every line that opens with `{"jsonrpc"` must parse as
     /// a request or a response, so an example with a typo cannot drop out of
     /// the check, and every request is followed by its response.
-    fn spec_examples() -> Vec<(String, String)> {
-        let page = include_str!("../../../docs/design/plugins.md");
+    fn page_examples(page: &str) -> Vec<(String, String)> {
         let lines: Vec<&str> = page
             .lines()
             .filter(|line| line.starts_with(r#"{"jsonrpc""#))
@@ -1462,7 +1461,19 @@ mod tests {
 
     #[test]
     fn the_spec_pages_examples_parse_and_the_fixtures_are_among_them() {
-        let examples = spec_examples();
+        check_page(include_str!("../../../docs/design/plugins.md"));
+    }
+
+    /// `docs/plugins.md`, the page for plugin authors, is held to the same
+    /// rule: its example lines are what the types write, and it shows each
+    /// hook's fixture, so the page cannot drift from the goldens.
+    #[test]
+    fn the_authors_pages_examples_parse_and_the_fixtures_are_among_them() {
+        check_page(include_str!("../../../docs/plugins.md"));
+    }
+
+    fn check_page(page: &str) {
+        let examples = page_examples(page);
         let mut fixture_shown = BTreeSet::new();
         for (request_line, response_line) in &examples {
             let request: HookRequest = parse(request_line).unwrap();

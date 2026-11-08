@@ -79,3 +79,5 @@ mlflow.db
 # Local working notes — personal, never published.
 /docs/TODO.md
 /update-dependencies.md
+# The example plugin's hook program, built and copied by hand (its README)
+/examples/plugins/redact-paths/dev.lulu/bin/

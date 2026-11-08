@@ -167,6 +167,10 @@ The seam to understand first is **agent -> capabilities**.
   Only its own `just` recipes build it.
 - `examples/http-host` - a stateless host (a turn per `POST /turn` in a fresh
   `AgentBundle::stateless_context`).
+- `examples/plugins/redact-paths` - the example plugin ([plugins.md](plugins.md)).
+  Its hook program, `redact-paths-hook` in `dev.lulu/hook`, depends on no
+  crate of this repository, as a plugin outside it cannot; only its tests use
+  lulu's crates.
 - `lulu-sdk` - the one crate an agent here depends on (see
   `examples/sdk-agent`): curated `agent` re-exports, `#[tool]`, and a feature
   per capability (local ones by default).

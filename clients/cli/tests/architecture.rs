@@ -10,7 +10,8 @@
 //! | `sdk/` | `sdk/` | `capabilities/`, `clients/` |
 //! | `capabilities/` | `sdk/` except `agent`, `providers` and `lulu-sdk`; other capabilities | `agent`, `providers`, `lulu-sdk`, `clients/` |
 //!
-//! `examples/` hosts follow the `clients/` rules. The one client-to-client
+//! `examples/` hosts follow the `clients/` rules; the example plugin's hook
+//! ([`HOOK_EXAMPLE`]) depends on no crate here at all. The one client-to-client
 //! edge is pinned in [`CLIENT_EDGES`]; `sessions`, the transcript file
 //! backend, is a dependency of [`SESSIONS_OWNER`] alone, whatever the
 //! folder. `lulu-sdk` is the umbrella an agent
@@ -74,6 +75,11 @@ const UMBRELLA: &str = "lulu-sdk";
 /// The example agent that proves an agent builds on [`UMBRELLA`] alone.
 const SDK_EXAMPLE: &str = "sdk-agent";
 
+/// The example plugin's hook program (`examples/plugins/redact-paths`): a
+/// tiny binary plugin authors copy, so it is built on no crate of this
+/// repository.
+const HOOK_EXAMPLE: &str = "redact-paths-hook";
+
 /// The desktop app: the one package built on GPUI.
 const APP: &str = "lulu-app";
 
@@ -104,6 +110,23 @@ fn the_sdk_example_depends_on_lulu_sdk_alone() {
         example.deps.iter().collect::<Vec<_>>(),
         [UMBRELLA],
         "`{SDK_EXAMPLE}` must depend on `{UMBRELLA}` and no other crate of this repository"
+    );
+}
+
+#[test]
+fn the_example_plugins_hook_depends_on_no_crate_of_this_repository() {
+    let workspace = load_workspace();
+    let hook = workspace
+        .packages
+        .iter()
+        .find(|p| p.name == HOOK_EXAMPLE)
+        .expect("the example plugin's hook is a workspace member");
+    assert_eq!(hook.folder, Some(Folder::Examples), "{}", hook.dir);
+    assert!(
+        hook.deps.is_empty(),
+        "`{HOOK_EXAMPLE}` depends on {:?}: a hook speaks JSON and needs no crate of this \
+         repository, as a plugin outside it cannot have one (its tests may)",
+        hook.deps
     );
 }
 
