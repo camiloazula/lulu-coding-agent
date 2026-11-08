@@ -513,17 +513,22 @@ names you give). `--service` is refused (exit 2) unless it starts with
 - **Its commands run in an OS sandbox** on macOS (Seatbelt) and Linux
   (Landlock): a command may read the disk and write the workspace, the temp
   folders and the build caches, nothing else, whatever the mode; a sandbox
-  that cannot be applied runs nothing. The network, the credential files,
-  signals to other processes and more writable folders are each a setting
-  under io in Settings › Capabilities, or `/sandbox`:
+  that cannot be applied runs nothing. The sandbox itself, the network, the
+  credential files, signals to other processes and more writable folders are
+  each a setting under io in Settings › Capabilities, or `/sandbox`:
 
   ```yaml
   capabilities:
     io-local:
       configurations:
+        sandbox: false                    # commands run without it
         sandbox_network: false            # no connection from a command
         sandbox_writable: ~/scratch       # more folders it may write
   ```
+
+  `sandbox: false` is the way through on a machine that cannot apply it (a
+  Linux kernel without Landlock, a container under emulation) for a one-shot
+  run, which takes no `/sandbox` command.
 
   A project's config cannot change them, and a `!` command is your own and
   runs outside it. Windows has no sandbox yet. Details:
