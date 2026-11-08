@@ -1153,8 +1153,8 @@ fn the_palette_closes_the_command_list_under_it() {
 
 /// A command whose name starts with the typed letter leads, over those
 /// that only hold it (`/browser`, `/capabilities`): `/e` + `tab` completes
-/// `/effort`, `/s` + `enter` runs `/settings`, and `w` in `ctrl+k` runs
-/// `/websearch`.
+/// `/effort`, `/s` + `enter` runs `/sandbox` (the first of the `s` commands,
+/// as the list is alphabetical), and `w` in `ctrl+k` runs `/websearch`.
 #[test]
 fn one_typed_letter_leads_with_the_command_it_starts() {
     let mut app = test_app();
@@ -1166,7 +1166,7 @@ fn one_typed_letter_leads_with_the_command_it_starts() {
     type_text(&mut app, "/s");
     assert!(matches!(
         press(&mut app, KeyCode::Enter),
-        KeyAction::Submit(command) if command == "/settings"
+        KeyAction::Submit(command) if command == "/sandbox"
     ));
 
     let mut app = palette_app("", &['w']);

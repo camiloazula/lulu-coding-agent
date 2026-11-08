@@ -1237,7 +1237,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
-  settings has a `Settings` button that shows them under its row. A number a
+  settings has a `Settings` button that shows them under its row, a locked one
+  too (io's are the OS sandbox's switches, [sandbox.md](sandbox.md)). A number a
   setting refuses (not a whole number, `0`, above its cap) is a refusal like the
   providers': the box shows the saved value again and the status line says why
   in `err`, in the SDK's words (`Max results per search must be between 1 and
@@ -1435,7 +1436,7 @@ the dialog of §9.20; there is no `/project` (the terminal edits the record in
 
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
-`/browser`, `/websearch`, `/logger`, `/telemetry` and `/skills` open the **Settings
+`/browser`, `/websearch`, `/logger`, `/telemetry`, `/skills` and `/sandbox` open the **Settings
 sheet** on their section: a sheet over the window (`⌘,`, §9.12), sections on the left in four groups, each with its icon (§5) (Model: Providers, Defaults,
 Effort and thinking; Agent: Permissions, Profiles, Capabilities, Skills;
 Integrations: MCP servers, Web search, Browser; App: Editor and

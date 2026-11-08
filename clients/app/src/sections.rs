@@ -113,7 +113,7 @@ impl Section {
     pub const fn opened_by(builtin: Builtin) -> Option<Self> {
         match builtin {
             Builtin::Provider => Some(Self::Providers),
-            Builtin::Capabilities => Some(Self::Capabilities),
+            Builtin::Capabilities | Builtin::Sandbox => Some(Self::Capabilities),
             Builtin::Skills => Some(Self::Skills),
             Builtin::Mcp => Some(Self::Mcp),
             Builtin::Browser => Some(Self::Browser),
@@ -169,6 +169,7 @@ mod tests {
         let opened = |builtin| Section::opened_by(builtin);
         assert_eq!(opened(Builtin::Provider), Some(Section::Providers));
         assert_eq!(opened(Builtin::Capabilities), Some(Section::Capabilities));
+        assert_eq!(opened(Builtin::Sandbox), Some(Section::Capabilities));
         assert_eq!(opened(Builtin::Skills), Some(Section::Skills));
         assert_eq!(opened(Builtin::Mcp), Some(Section::Mcp));
         assert_eq!(opened(Builtin::Browser), Some(Section::Browser));

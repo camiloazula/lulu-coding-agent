@@ -12,6 +12,7 @@ use capabilities_core::{CommandScope, SlashCommandSpec};
 
 pub mod fuzzy;
 pub mod plan;
+pub mod sandbox;
 
 /// A command line split at its first whitespace: the verb and the rest,
 /// trimmed (`"/mode  auto"` is `("/mode", "auto")`).
@@ -70,6 +71,9 @@ pub enum Builtin {
     Resume,
     /// `/retry`: the last question again from scratch.
     Retry,
+    /// `/sandbox`: the OS sandbox under the model's commands, and its
+    /// switches (Settings › Capabilities, io).
+    Sandbox,
     /// `/settings`: Settings, on the tab last shown.
     Settings,
     /// `/skills`: the skills sheet.
@@ -146,7 +150,7 @@ impl Entry {
 
 impl Builtin {
     /// Every builtin once, in the order a list shows them (alphabetical).
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Archive,
         Self::Aside,
         Self::Browser,
@@ -167,6 +171,7 @@ impl Builtin {
         Self::Provider,
         Self::Resume,
         Self::Retry,
+        Self::Sandbox,
         Self::Settings,
         Self::Skills,
         Self::Status,
@@ -251,6 +256,16 @@ impl Builtin {
                 .aliases(&["session", "sessions"]),
             // It starts a model turn, so it waits for the one in flight.
             Self::Retry => Entry::new("retry", "Run the last question again from scratch").waits(),
+            // Global, not per session: the words say so (`commands::sandbox`).
+            Self::Sandbox => Entry::new(
+                "sandbox",
+                "The OS sandbox for shell commands: on, off and its switches (Capabilities tab)",
+            )
+            .usage("[on | off | network on|off | secrets on|off | processes on|off]")
+            .keywords(&["seatbelt", "landlock", "isolation"])
+            // A turn in flight runs under the settings it started with; the
+            // change applies from the next one, so it waits for it to end.
+            .waits(),
             Self::Settings => Entry::new(
                 "settings",
                 "Every setting, one tab each (the tab last used)",

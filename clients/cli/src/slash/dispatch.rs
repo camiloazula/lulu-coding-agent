@@ -11,7 +11,8 @@ use crate::panels::SettingsTab;
 use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
 use super::feedback::{error_msg, sys_msg};
 use super::{
-    aside, command_parts, compact, context, info, permissions, profile, session, skills, status,
+    aside, command_parts, compact, context, info, permissions, profile, sandbox, session, skills,
+    status,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +125,7 @@ async fn dispatch_builtin(
         BuiltinHandler::Logger => info::logger(app),
         BuiltinHandler::Mcp => info::mcp(app),
         BuiltinHandler::Skills => skills::skills(app, op_tx, pending_tx, arg).await,
+        BuiltinHandler::Sandbox => sandbox::sandbox(app, op_tx, pending_tx, arg).await,
         BuiltinHandler::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);

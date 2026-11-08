@@ -57,6 +57,11 @@ impl AcpState {
                 self.advertise_commands(cx, sid, commands)?;
                 return Ok(StopReason::EndTurn);
             }
+            Some(Builtin::Sandbox) => {
+                let text = self.sandbox_command(&conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                return Ok(StopReason::EndTurn);
+            }
             Some(Builtin::Settings) => {
                 self.emit_agent_text(cx, sid, self.settings_table(&conversation))?;
                 return Ok(StopReason::EndTurn);
@@ -629,6 +634,23 @@ impl AcpState {
     /// agent rebuilt from it (`save_default`), so its skills, index and
     /// commands follow. A removal asks the editor first, and removes the skill
     /// the question named, by its folder.
+    /// `/sandbox` (`agent::commands::sandbox`): an editor has no Settings
+    /// sheet, so the bare command says the sandbox's state; a switch is saved
+    /// as the default, which every session's next command runs under.
+    async fn sandbox_command(&self, conversation: &str, arg: &str) -> String {
+        use agent::commands::sandbox::{self, Ask};
+        match sandbox::parse(arg) {
+            Ask::Open => sandbox::state(&self.current_config()),
+            Ask::Set { key, on, said } => {
+                self.save_default(conversation, |cfg| sandbox::apply(cfg, key, on))
+                    .await;
+                said
+            }
+            Ask::Say(words) => words,
+            Ask::Error(words) => command_failure(words),
+        }
+    }
+
     async fn skills_command(
         &self,
         cx: &ConnectionTo<Client>,
