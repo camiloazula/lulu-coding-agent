@@ -101,12 +101,21 @@ pub fn content_hash(dir: &Path) -> Option<String> {
             field(&mut hasher, relative);
         } else if kind.is_file() {
             budget = budget.checked_sub(metadata.len())?;
+            // Opened without following a link at any component, and checked
+            // to be the file just listed: a swap for a link between the
+            // listing and the read cannot make the hash cover another file.
+            let file = capabilities_core::workspace_fs::open_file_nofollow(
+                dir,
+                path.strip_prefix(dir).ok()?,
+                "plugin",
+            )
+            .ok()?;
+            let opened = file.metadata().ok()?;
+            if !opened.is_file() || opened.len() != metadata.len() {
+                return None;
+            }
             let mut content = Vec::new();
-            std::fs::File::open(path)
-                .ok()?
-                .take(metadata.len())
-                .read_to_end(&mut content)
-                .ok()?;
+            file.take(metadata.len()).read_to_end(&mut content).ok()?;
             hasher.update(b"f");
             field(&mut hasher, relative);
             field(&mut hasher, &content);
