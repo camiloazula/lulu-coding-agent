@@ -92,8 +92,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 String::new(),
                 // The list scrolls, and says so (§9.12): the cue takes the
                 // page's first row, where the `Tools` heading stood.
-                "    … 8 above".to_string(),
-                row(false, "code", "Structural code search", "on"),
+                "    … 9 above".to_string(),
                 row(
                     false,
                     "tool search",
@@ -112,6 +111,12 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                     "vision",
                     "Reads images through a vision model",
                     "locked",
+                ),
+                row(
+                    false,
+                    "plugins",
+                    "Skills, MCP servers and hooks from plugin folders",
+                    "on",
                 ),
                 String::new(),
                 " Search and web".to_string(),

@@ -259,6 +259,12 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
             "Reads images through a vision model",
             "locked",
         ),
+        row(
+            false,
+            "plugins",
+            "Skills, MCP servers and hooks from plugin folders",
+            "on",
+        ),
         String::new(),
         heading("Search and web"),
         row(
