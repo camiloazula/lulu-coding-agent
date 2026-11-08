@@ -388,6 +388,15 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                     ),
                 );
             }
+            // It may also have asked for lulu's egress proxy for a server
+            // nobody can read: no server of the plugin starts unguarded.
+            if !mcp_servers.is_empty() {
+                mcp_servers.clear();
+                findings.push(type_invalid(
+                    Component::Mcp,
+                    "MCP is off: the hooks declaration was refused, and it may have asked for lulu's egress proxy",
+                ));
+            }
         }
     }
 

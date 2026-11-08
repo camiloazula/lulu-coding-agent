@@ -848,5 +848,19 @@ fn a_stanza_that_guards_nothing_or_cannot_be_read_is_reported_on_the_row() {
             "{name}: {:?}",
             refused.findings
         );
+        // The refused declaration may have asked for the proxy: none of the
+        // plugin's servers is handed over to start unguarded.
+        assert!(refused.mcp_servers.is_empty(), "{name}: no server");
+        assert!(
+            refused
+                .findings
+                .iter()
+                .any(|finding| finding.rung == Rung::TypeInvalid
+                    && finding.component == Component::Mcp),
+            "{name}: {:?}",
+            refused.findings
+        );
     }
+    // A stanza that only guards nothing leaves the plugin's server alone.
+    assert!(!ghost.mcp_servers.is_empty(), "ghost keeps its server");
 }
