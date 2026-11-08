@@ -396,4 +396,43 @@ mod tests {
             Some("shell-guard")
         );
     }
+
+    /// A part the loader turned off says why beneath its plugin: an
+    /// `egress_proxy` that guards none of its servers turns its MCP off, and
+    /// the note line, drawn as a failure, is the reason the server line is
+    /// gone.
+    #[test]
+    fn a_part_the_loader_turned_off_says_why_beneath_its_plugin() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cfg = three_plugins(workspace.path());
+        std::fs::write(
+            workspace
+                .path()
+                .join(".lulu/plugins/redact-paths/dev.lulu/hooks.json"),
+            r#"{"protocol":1,"hooks":{},"egress_proxy":{"server":"missing"}}"#,
+        )
+        .unwrap();
+        let dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+        let panel = PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs);
+        let beneath: Vec<&Row> = panel
+            .sheet
+            .rows()
+            .iter()
+            .filter(|row| row.id.starts_with("project:redact-paths:"))
+            .collect();
+        assert!(
+            beneath.iter().all(|row| row.label != "  runs"),
+            "no server line"
+        );
+        let note = beneath
+            .iter()
+            .find(|row| row.label == "  note")
+            .expect("a note line");
+        assert!(
+            note.value_words().contains("MCP is off"),
+            "{}",
+            note.value_words()
+        );
+        assert!(note.failed, "drawn as a failure");
+    }
 }
