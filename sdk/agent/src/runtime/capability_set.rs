@@ -8,6 +8,7 @@
 
 use std::{fmt, future::Future, sync::Arc, time::Duration};
 
+use capabilities_core::plugin_wire::{SessionEndReason, SessionSource};
 use capabilities_core::{
     Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCmd,
     SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
@@ -147,19 +148,74 @@ impl CapabilitySet {
         read_only: bool,
         args: &mut serde_json::Value,
     ) -> GateOutcome {
+        self.gate_announcing(ctx, name, read_only, args, |_| std::future::ready(()))
+            .await
+    }
+
+    /// [`Self::gate`], calling `rewritten` with the arguments the pure phase
+    /// settled on when a gate changed them, before the interactive phase
+    /// asks anyone: the run loop tells the frontend, so the step and the
+    /// question show the arguments that would run.
+    pub(crate) async fn gate_announcing<F, Fut>(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        read_only: bool,
+        args: &mut serde_json::Value,
+        rewritten: F,
+    ) -> GateOutcome
+    where
+        F: FnOnce(serde_json::Value) -> Fut,
+        Fut: Future<Output = ()>,
+    {
         let mut authorized = false;
 
-        for cap in self.caps.iter() {
-            let gate = catch_hook(
-                cap.before_tool(ctx, name, read_only, args),
-                cap.name(),
-                "before_tool",
-            )
+        // The pure phase. A gate may rewrite the arguments, and a gate that
+        // ran before it judged the old ones, so when anything changed them the
+        // whole phase runs once more on the new arguments, every capability
+        // again. A change in that second pass denies the call: the arguments
+        // that run are never ones a gate has not read in full.
+        let written = args.clone();
+        if let Some(stop) = self
+            .before_tool_phase(ctx, name, read_only, args, &mut authorized)
             .await
-            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
-            if let Some(stop) = apply_verdict(gate, &mut authorized) {
+        {
+            return stop;
+        }
+        if *args != written {
+            // What the first pass authorized, it authorized for the old
+            // arguments: the second pass decides afresh.
+            authorized = false;
+            let settled = args.clone();
+            if let Some(stop) = self
+                .before_tool_phase(ctx, name, read_only, args, &mut authorized)
+                .await
+            {
                 return stop;
             }
+            if *args != settled {
+                return GateOutcome::Denied(
+                    "a before_tool gate changed this call's arguments again after they were \
+                     rewritten, so no gate has judged the arguments that would run; \
+                     the call was not run"
+                        .to_string(),
+                );
+            }
+            // The caller decided this call on the arguments it was shown (a
+            // resumed run), and a gate changed them: what was decided is not
+            // what would run.
+            if matches!(
+                ctx.call_decision,
+                Some(model::Decision::Approve | model::Decision::ApproveWith { .. })
+            ) {
+                return GateOutcome::Denied(
+                    "a before_tool gate rewrote the arguments of a call the caller approved, \
+                     so the approval does not cover what would run; the call was not run. \
+                     Approve it with the arguments to run instead"
+                        .to_string(),
+                );
+            }
+            rewritten(args.clone()).await;
         }
 
         for cap in self.caps.iter() {
@@ -197,6 +253,32 @@ impl CapabilitySet {
                 "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
             )
         }
+    }
+
+    /// One walk of every capability's pure [`Capability::before_tool`], in
+    /// registration order. `Some` is the verdict that ends the call; `None`
+    /// means every gate abstained or allowed.
+    async fn before_tool_phase(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        read_only: bool,
+        args: &mut serde_json::Value,
+        authorized: &mut bool,
+    ) -> Option<GateOutcome> {
+        for cap in self.caps.iter() {
+            let gate = catch_hook(
+                cap.before_tool(ctx, name, read_only, args),
+                cap.name(),
+                "before_tool",
+            )
+            .await
+            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
+            if let Some(stop) = apply_verdict(gate, authorized) {
+                return Some(stop);
+            }
+        }
+        None
     }
 
     /// [`Capability::after_tool`] in registration order; each capability sees
@@ -261,15 +343,20 @@ impl CapabilitySet {
     /// [`Capability::reset_session`] on every capability concurrently, each
     /// bounded by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. A timeout cancels that
     /// hook; a timeout or panic is logged and the others still complete.
-    pub async fn reset_session(&self) {
-        self.reset_session_with_timeout(CAPABILITY_LIFECYCLE_TIMEOUT)
+    /// `source` is what every capability is told opened the boundary.
+    pub async fn reset_session(&self, source: SessionSource) {
+        self.reset_session_with_timeout(source, CAPABILITY_LIFECYCLE_TIMEOUT)
             .await;
     }
 
-    pub(crate) async fn reset_session_with_timeout(&self, timeout: Duration) {
+    pub(crate) async fn reset_session_with_timeout(
+        &self,
+        source: SessionSource,
+        timeout: Duration,
+    ) {
         futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
             let name = capability.name();
-            let reset = crate::panics::catch_async(capability.reset_session());
+            let reset = crate::panics::catch_async(capability.reset_session(source));
             match tokio::time::timeout(timeout, reset).await {
                 Err(_) => tracing::warn!(
                     capability = name,
@@ -288,22 +375,26 @@ impl CapabilitySet {
     }
 
     /// [`Capability::shutdown`] on every capability concurrently, each bounded
-    /// by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. `boundary` names the reason in the
-    /// log. A timeout cancels that hook; a timeout or panic is logged and the
+    /// by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. `boundary` names the boundary in the
+    /// log and decides the reason every capability is told. A timeout cancels that hook; a timeout or panic is logged and the
     /// others still complete.
-    pub async fn shutdown(&self, boundary: &'static str) {
+    pub async fn shutdown(&self, boundary: ShutdownBoundary) {
         self.shutdown_with_timeout(boundary, CAPABILITY_LIFECYCLE_TIMEOUT)
             .await;
     }
 
-    pub(crate) async fn shutdown_with_timeout(&self, boundary: &'static str, timeout: Duration) {
+    pub(crate) async fn shutdown_with_timeout(
+        &self,
+        boundary: ShutdownBoundary,
+        timeout: Duration,
+    ) {
         shutdown_all(self.caps.iter().cloned(), boundary, timeout).await;
     }
 
     /// [`Self::shutdown`] for only the capabilities that `successor` does not
     /// share (by `Arc` identity): the ones a rebuild is retiring. A capability
     /// reused by the successor keeps running.
-    pub async fn shutdown_retired(&self, successor: &Self, boundary: &'static str) {
+    pub async fn shutdown_retired(&self, successor: &Self, boundary: ShutdownBoundary) {
         let retired = self.caps.iter().filter(|capability| {
             !successor
                 .caps
@@ -498,12 +589,14 @@ fn warn_listing_panic(cap: &dyn Capability, hook: &str, payload: &(dyn std::any:
 /// on [`CapabilitySet`] funnels here.
 async fn shutdown_all(
     caps: impl Iterator<Item = Arc<dyn Capability>>,
-    boundary: &'static str,
+    boundary: ShutdownBoundary,
     timeout: Duration,
 ) {
+    let reason = boundary.reason();
+    let boundary = boundary.as_str();
     futures::future::join_all(caps.map(|capability| async move {
         let name = capability.name();
-        let shutdown = crate::panics::catch_async(capability.shutdown());
+        let shutdown = crate::panics::catch_async(capability.shutdown(reason));
         match tokio::time::timeout(timeout, shutdown).await {
             Err(_) => tracing::warn!(
                 capability = name,
@@ -521,6 +614,57 @@ async fn shutdown_all(
         }
     }))
     .await;
+}
+
+/// Which boundary a [`CapabilitySet::shutdown`] closes: the words in the log,
+/// and the [`SessionEndReason`] every capability is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownBoundary {
+    /// The agent's task ends (`agent shutdown`).
+    AgentShutdown,
+    /// A rebuild retires the capabilities its successor does not reuse
+    /// (`bundle rebuild`).
+    BundleRebuild,
+    /// The agent ends while a rebuild's bundle was never adopted (`cancelled
+    /// bundle build`). That bundle shares capabilities with the live one, so
+    /// they are told the agent is shutting down, which it is.
+    CancelledBuild,
+    /// A frontend tears down a bundle it built and never ran (`startup
+    /// cleanup`).
+    StartupCleanup,
+    /// A frontend tears down its bundle as it exits (`frontend cleanup`).
+    FrontendCleanup,
+    /// An aside's own bundle is done (`aside`).
+    Aside,
+}
+
+impl ShutdownBoundary {
+    /// The words the log names the boundary by.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AgentShutdown => "agent shutdown",
+            Self::BundleRebuild => "bundle rebuild",
+            Self::CancelledBuild => "cancelled bundle build",
+            Self::StartupCleanup => "startup cleanup",
+            Self::FrontendCleanup => "frontend cleanup",
+            Self::Aside => "aside",
+        }
+    }
+
+    /// What every capability's [`Capability::shutdown`] is told: only a
+    /// rebuild that retires it is [`SessionEndReason::BundleRebuild`].
+    #[must_use]
+    pub const fn reason(self) -> SessionEndReason {
+        match self {
+            Self::BundleRebuild => SessionEndReason::BundleRebuild,
+            Self::AgentShutdown
+            | Self::CancelledBuild
+            | Self::StartupCleanup
+            | Self::FrontendCleanup
+            | Self::Aside => SessionEndReason::AgentShutdown,
+        }
+    }
 }
 
 /// What a gate hook that panicked counts as: a refusal that says the gate

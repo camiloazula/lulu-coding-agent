@@ -90,6 +90,9 @@ impl Phase {
             | AgentEvent::Error { .. } => Self::Working,
             // The call waits on the person; the step row says which.
             AgentEvent::ApprovalRequest { .. }
+            // A gate rewrote a call that started: it is still the call
+            // that runs next.
+            | AgentEvent::ToolArgsRewritten { .. }
             // A running command printing says the call is still running, as
             // the call's start did.
             | AgentEvent::ToolProgress { .. }

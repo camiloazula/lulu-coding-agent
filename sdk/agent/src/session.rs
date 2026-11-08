@@ -11,11 +11,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
+use capabilities_core::plugin_wire::SessionSource;
 use model::{ApprovalProvider, ModelRef};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{build_agent, AgentBundle, BuildAgentOptions, RevertError, ShellError};
+use crate::{
+    build_agent, AgentBundle, BuildAgentOptions, RevertError, ShellError, ShutdownBoundary,
+};
 use approval::{ApprovalSenders, InlineApprovalProvider};
 
 mod approval;
@@ -347,7 +350,7 @@ impl Agent {
                     .ok_or_else(|| format!("{label}: candidate tracking failed"))?;
                 let resolved = candidate.model.clone();
                 self.bundle
-                    .shutdown_retired(candidate, "bundle rebuild")
+                    .shutdown_retired(candidate, ShutdownBoundary::BundleRebuild)
                     .await;
                 // The compactor is taken from the bundle's capabilities on
                 // demand and the model is passed per call, so a model swap
@@ -407,7 +410,7 @@ impl Agent {
             // candidate-owned async resources. Retire every candidate before
             // shutting down the live bundle; hooks are idempotent for shared
             // Arcs present in both.
-            candidate.shutdown("cancelled bundle build").await;
+            candidate.shutdown(ShutdownBoundary::CancelledBuild).await;
         }
     }
 
@@ -507,7 +510,7 @@ impl Agent {
         self.settle_cancelled_turn().await;
         self.retire_cancelled_build().await;
         self.stop_model_metadata_preload().await;
-        self.bundle.shutdown("agent shutdown").await;
+        self.bundle.shutdown(ShutdownBoundary::AgentShutdown).await;
     }
 
     async fn run_reactor(
@@ -589,7 +592,9 @@ impl Agent {
                     // transcript by the id they carry.
                     match self.bundle.open_session(&session_id).await {
                         Ok(restored) => {
-                            self.bundle.reset_session_of(&session_id).await;
+                            self.bundle
+                                .reset_session_of(&session_id, SessionSource::Resume)
+                                .await;
                             let _ = event_tx
                                 .send(AgentEvent::SessionReset {
                                     session_id: session_id.clone(),
@@ -605,7 +610,9 @@ impl Agent {
                 }
 
                 AgentOp::ResetSession { session_id, reply } => {
-                    self.bundle.reset_session_of(&session_id).await;
+                    self.bundle
+                        .reset_session_of(&session_id, SessionSource::New)
+                        .await;
                     let _ = event_tx
                         .send(AgentEvent::SessionReset {
                             session_id: session_id.clone(),

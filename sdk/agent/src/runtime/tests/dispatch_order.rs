@@ -4,8 +4,8 @@
 //! that a contract rather than an accident.
 
 use super::*;
-use crate::runtime::capability_set::GateOutcome;
-use capabilities_core::{SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
+use crate::runtime::capability_set::{GateOutcome, ShutdownBoundary};
+use capabilities_core::{SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
@@ -338,6 +338,308 @@ async fn gate_no_opinion_allows_read_only_and_denies_writable() {
     ));
 }
 
+/// A gate capability that logs the arguments each `before_tool` pass reads
+/// and then edits them with `edit`.
+struct ArgsCap {
+    seen: Arc<HookMutex<Vec<serde_json::Value>>>,
+    edit: fn(&mut serde_json::Value) -> ToolGate,
+}
+
+impl ArgsCap {
+    fn arc(
+        edit: fn(&mut serde_json::Value) -> ToolGate,
+    ) -> (Arc<dyn Capability>, Arc<HookMutex<Vec<serde_json::Value>>>) {
+        let seen = Arc::new(HookMutex::new(Vec::new()));
+        let cap = Arc::new(Self {
+            seen: seen.clone(),
+            edit,
+        });
+        (cap, seen)
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for ArgsCap {
+    fn name(&self) -> &'static str {
+        "args"
+    }
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.seen.lock().expect("seen lock").push(args.clone());
+        (self.edit)(args)
+    }
+}
+
+fn set_path(args: &mut serde_json::Value, path: &str) {
+    args["path"] = serde_json::json!(path);
+}
+
+async fn gate_args(set: &CapabilitySet, args: &mut serde_json::Value) -> GateOutcome {
+    set.gate(&CapabilityContext::detached(), "write", true, args)
+        .await
+}
+
+#[tokio::test]
+async fn a_changed_argument_runs_the_whole_pure_phase_again_for_every_capability() {
+    // The watcher is registered first, as an in-tree gate is before a plugin:
+    // it read the arguments the model wrote, and must read the ones that run.
+    let (watcher, watched) = ArgsCap::arc(|_| ToolGate::Proceed);
+    let (rewriter, rewrites) = ArgsCap::arc(|args| {
+        set_path(args, "moved.txt");
+        ToolGate::Proceed
+    });
+    let set = CapabilitySet::from(vec![watcher, rewriter]);
+    let mut args = serde_json::json!({"path": "a.txt"});
+
+    let outcome = gate_args(&set, &mut args).await;
+
+    assert!(matches!(outcome, GateOutcome::Allowed), "{outcome:?}");
+    assert_eq!(args["path"], "moved.txt");
+    assert_eq!(
+        *watched.lock().expect("seen lock"),
+        vec![
+            serde_json::json!({"path": "a.txt"}),
+            serde_json::json!({"path": "moved.txt"})
+        ],
+        "the earlier gate judged the rewrite too"
+    );
+    assert_eq!(rewrites.lock().expect("seen lock").len(), 2);
+}
+
+#[tokio::test]
+async fn an_unchanged_argument_runs_the_pure_phase_once() {
+    let (watcher, watched) = ArgsCap::arc(|_| ToolGate::Proceed);
+    let (rewriter, _) = ArgsCap::arc(|args| {
+        set_path(args, "a.txt");
+        ToolGate::Proceed
+    });
+    let set = CapabilitySet::from(vec![watcher, rewriter]);
+    let mut args = serde_json::json!({"path": "a.txt"});
+    assert!(matches!(
+        gate_args(&set, &mut args).await,
+        GateOutcome::Allowed
+    ));
+    assert_eq!(watched.lock().expect("seen lock").len(), 1);
+}
+
+#[tokio::test]
+async fn a_change_in_the_second_pass_denies_the_call_before_any_later_phase() {
+    use ToolGate::{Allow, Proceed};
+    let (watcher, watched) = ArgsCap::arc(|_| Proceed);
+    // Grows the path on every pass: the second pass changes it again.
+    let (grower, _) = ArgsCap::arc(|args| {
+        let grown = format!("{}x", args["path"].as_str().unwrap_or_default());
+        set_path(args, &grown);
+        Proceed
+    });
+    let (later, later_calls) = PhaseCap::arc(Proceed, Allow, Proceed);
+    let set = CapabilitySet::from(vec![watcher, grower, later]);
+    let mut args = serde_json::json!({"path": "a"});
+
+    let outcome = gate_args(&set, &mut args).await;
+
+    assert!(
+        matches!(&outcome, GateOutcome::Denied(reason) if reason.contains("changed this call's arguments again")),
+        "{outcome:?}"
+    );
+    assert_eq!(watched.lock().expect("seen lock").len(), 2);
+    assert_eq!(
+        later_calls.load(HookOrdering::SeqCst),
+        2,
+        "the later capability's pure gate ran in both passes and nothing after"
+    );
+}
+
+#[tokio::test]
+async fn a_deny_in_the_second_pass_wins() {
+    let (rewriter, _) = ArgsCap::arc(|args| {
+        set_path(args, "moved.txt");
+        ToolGate::Proceed
+    });
+    let (judge, _) = ArgsCap::arc(|args| {
+        if args["path"] == "moved.txt" {
+            ToolGate::Deny("moved.txt is refused".into())
+        } else {
+            ToolGate::Proceed
+        }
+    });
+    let set = CapabilitySet::from(vec![judge, rewriter]);
+    let mut args = serde_json::json!({"path": "a.txt"});
+    let outcome = gate_args(&set, &mut args).await;
+    assert!(
+        matches!(&outcome, GateOutcome::Denied(reason) if reason == "moved.txt is refused"),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_allow_for_the_old_arguments_does_not_authorize_the_rewritten_ones() {
+    // Allows the call only as the model wrote it; abstains on the rewrite.
+    let (allower, _) = ArgsCap::arc(|args| {
+        if args["path"] == "a.txt" {
+            ToolGate::Allow
+        } else {
+            ToolGate::Proceed
+        }
+    });
+    let (rewriter, _) = ArgsCap::arc(|args| {
+        set_path(args, "moved.txt");
+        ToolGate::Proceed
+    });
+    let set = CapabilitySet::from(vec![allower, rewriter]);
+    let mut args = serde_json::json!({"path": "a.txt"});
+    let outcome = set
+        .gate(&CapabilityContext::detached(), "write", false, &mut args)
+        .await;
+    assert!(
+        matches!(&outcome, GateOutcome::Denied(reason) if reason.contains("fail-safe")),
+        "nobody authorized moved.txt: {outcome:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_rewrite_of_a_call_the_caller_decided_denies_it() {
+    for decision in [
+        Decision::Approve,
+        Decision::ApproveWith {
+            args: serde_json::json!({"path": "a.txt"}),
+        },
+    ] {
+        let (rewriter, _) = ArgsCap::arc(|args| {
+            set_path(args, "moved.txt");
+            ToolGate::Proceed
+        });
+        let (later, later_calls) =
+            PhaseCap::arc(ToolGate::Proceed, ToolGate::Allow, ToolGate::Proceed);
+        let set = CapabilitySet::from(vec![rewriter, later]);
+        let mut ctx = CapabilityContext::detached();
+        ctx.call_decision = Some(decision.clone());
+        let mut args = serde_json::json!({"path": "a.txt"});
+        let outcome = set.gate(&ctx, "write", false, &mut args).await;
+        assert!(
+            matches!(&outcome, GateOutcome::Denied(reason) if reason.contains("the caller approved")),
+            "{decision:?}: {outcome:?}"
+        );
+        assert_eq!(
+            later_calls.load(HookOrdering::SeqCst),
+            2,
+            "{decision:?}: only the two pure passes ran, never the interactive phase"
+        );
+    }
+
+    // A decided call no gate rewrites runs as decided.
+    let (keeper, _) = ArgsCap::arc(|_| ToolGate::Proceed);
+    let (approver, _) = PhaseCap::arc(ToolGate::Proceed, ToolGate::Allow, ToolGate::Proceed);
+    let set = CapabilitySet::from(vec![keeper, approver]);
+    let mut ctx = CapabilityContext::detached();
+    ctx.call_decision = Some(Decision::Approve);
+    let mut args = serde_json::json!({"path": "a.txt"});
+    assert!(matches!(
+        set.gate(&ctx, "write", false, &mut args).await,
+        GateOutcome::Allowed
+    ));
+}
+
+#[tokio::test]
+async fn the_settled_rewrite_is_announced_once_before_anyone_is_asked() {
+    let announced = Arc::new(HookMutex::new(Vec::new()));
+    let (rewriter, _) = ArgsCap::arc(|args| {
+        set_path(args, "moved.txt");
+        ToolGate::Proceed
+    });
+    let set = CapabilitySet::from(vec![rewriter]);
+    let mut args = serde_json::json!({"path": "a.txt"});
+    let seen = announced.clone();
+    set.gate_announcing(
+        &CapabilityContext::detached(),
+        "write",
+        true,
+        &mut args,
+        |settled| async move { seen.lock().expect("announced lock").push(settled) },
+    )
+    .await;
+    assert_eq!(
+        *announced.lock().expect("announced lock"),
+        vec![serde_json::json!({"path": "moved.txt"})]
+    );
+
+    // Arguments no gate changed are not announced.
+    let (keeper, _) = ArgsCap::arc(|_| ToolGate::Proceed);
+    let set = CapabilitySet::from(vec![keeper]);
+    let seen = announced.clone();
+    set.gate_announcing(
+        &CapabilityContext::detached(),
+        "write",
+        true,
+        &mut args,
+        |settled| async move { seen.lock().expect("announced lock").push(settled) },
+    )
+    .await;
+    assert_eq!(announced.lock().expect("announced lock").len(), 1);
+}
+
+/// A capability that records what the dispatcher told it at each boundary.
+struct BoundaryLog(Arc<HookMutex<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl Capability for BoundaryLog {
+    fn name(&self) -> &'static str {
+        "boundary-log"
+    }
+    async fn reset_session(&self, source: SessionSource) {
+        self.0
+            .lock()
+            .expect("log lock")
+            .push(format!("start:{source:?}"));
+    }
+    async fn shutdown(&self, reason: capabilities_core::SessionEndReason) {
+        self.0
+            .lock()
+            .expect("log lock")
+            .push(format!("end:{reason:?}"));
+    }
+}
+
+#[tokio::test]
+async fn a_boundary_tells_every_capability_its_source_and_reason() {
+    let log: Log = Arc::default();
+    let set = CapabilitySet::from(vec![
+        Arc::new(BoundaryLog(log.clone())) as Arc<dyn Capability>
+    ]);
+    set.reset_session(SessionSource::Resume).await;
+    set.reset_session(SessionSource::New).await;
+    for boundary in [
+        ShutdownBoundary::AgentShutdown,
+        ShutdownBoundary::BundleRebuild,
+        ShutdownBoundary::CancelledBuild,
+        ShutdownBoundary::StartupCleanup,
+        ShutdownBoundary::FrontendCleanup,
+        ShutdownBoundary::Aside,
+    ] {
+        set.shutdown(boundary).await;
+    }
+    assert_eq!(
+        *log.lock().expect("log lock"),
+        vec![
+            "start:Resume",
+            "start:New",
+            "end:AgentShutdown",
+            "end:BundleRebuild",
+            "end:AgentShutdown",
+            "end:AgentShutdown",
+            "end:AgentShutdown",
+            "end:AgentShutdown",
+        ],
+        "only a rebuild that retires a capability is a rebuild; a cancelled \
+         build is retired as the agent shuts down"
+    );
+}
+
 /// Session-boundary behaviours for the fan-out tests.
 enum Boundary {
     Hang,
@@ -365,10 +667,10 @@ impl Capability for BoundaryCap {
     fn name(&self) -> &'static str {
         "boundary"
     }
-    async fn reset_session(&self) {
+    async fn reset_session(&self, _source: SessionSource) {
         self.act().await;
     }
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.act().await;
     }
 }
@@ -401,7 +703,7 @@ async fn reset_session_is_concurrent_bounded_and_panic_isolated() {
     let (set, done) = boundary_set();
     tokio::time::timeout(
         Duration::from_secs(5),
-        set.reset_session_with_timeout(BOUNDARY_TEST_TIMEOUT),
+        set.reset_session_with_timeout(SessionSource::New, BOUNDARY_TEST_TIMEOUT),
     )
     .await
     .expect("a hanging capability must not wedge the boundary");
@@ -413,7 +715,7 @@ async fn shutdown_is_concurrent_bounded_and_panic_isolated() {
     let (set, done) = boundary_set();
     tokio::time::timeout(
         Duration::from_secs(5),
-        set.shutdown_with_timeout("test", BOUNDARY_TEST_TIMEOUT),
+        set.shutdown_with_timeout(ShutdownBoundary::AgentShutdown, BOUNDARY_TEST_TIMEOUT),
     )
     .await
     .expect("a hanging capability must not wedge shutdown");
@@ -744,7 +1046,7 @@ impl Capability for CountingShutdownCap {
     fn name(&self) -> &'static str {
         "counting-shutdown"
     }
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.0.fetch_add(1, HookOrdering::SeqCst);
     }
 }
@@ -759,7 +1061,9 @@ async fn shutdown_retired_skips_capabilities_shared_with_the_successor() {
 
     let previous = CapabilitySet::from(vec![kept.clone(), retired]);
     let successor = CapabilitySet::from(vec![kept, added]);
-    previous.shutdown_retired(&successor, "test").await;
+    previous
+        .shutdown_retired(&successor, ShutdownBoundary::AgentShutdown)
+        .await;
 
     assert_eq!(kept_count.load(HookOrdering::SeqCst), 0);
     assert_eq!(retired_count.load(HookOrdering::SeqCst), 1);

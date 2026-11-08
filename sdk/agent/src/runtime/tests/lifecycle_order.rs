@@ -314,3 +314,61 @@ async fn before_tool_can_rewrite_args() {
     let got = seen.lock().expect("seen lock").clone();
     assert_eq!(got, Some(serde_json::json!({"injected": true})));
 }
+
+/// `after_tool` is told which call the result came from, as the gates were.
+#[tokio::test]
+async fn after_tool_sees_the_calls_id() {
+    struct IdCap(Arc<HookMutex<Vec<String>>>);
+
+    #[async_trait::async_trait]
+    impl Capability for IdCap {
+        fn name(&self) -> &'static str {
+            "ids"
+        }
+        async fn before_tool(
+            &self,
+            ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.0
+                .lock()
+                .expect("ids lock")
+                .push(format!("gate:{}", ctx.tool_call_id));
+            ToolGate::Proceed
+        }
+        async fn after_tool(
+            &self,
+            ctx: &CapabilityContext,
+            _name: &str,
+            _args: &serde_json::Value,
+            _result: &mut String,
+        ) {
+            self.0
+                .lock()
+                .expect("ids lock")
+                .push(format!("result:{}", ctx.tool_call_id));
+        }
+    }
+
+    let ids = Arc::new(HookMutex::new(Vec::new()));
+    let model = ScriptedModel::new(vec![call_turn("c-7", "do_it", "{}"), text_turn("ok")]);
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(recording_tool(Arc::new(HookMutex::new(None))))
+            .capabilities(vec![Arc::new(IdCap(ids.clone()))])
+            .build()
+            .expect("test agent has a model"),
+    );
+    agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("run should succeed");
+    assert_eq!(
+        *ids.lock().expect("ids lock"),
+        vec!["gate:c-7", "result:c-7"]
+    );
+}

@@ -106,7 +106,7 @@ pub async fn answer(
         .runner
         .run(bundle.stateless_context(), question, history)
         .await;
-    bundle.shutdown("aside").await;
+    bundle.shutdown(crate::ShutdownBoundary::Aside).await;
     let run = run.map_err(|error| format!("The aside could not be answered: {error}"))?;
     match run.end {
         RunEnd::Output(text) => {

@@ -173,6 +173,126 @@ fn main() {
             }
             reply(&json!({"protocol": 1}));
         }
+        // The behaviours below answer as a plugin would, by the hook the
+        // request names (`method`) and the arguments after the behaviour.
+        //
+        // Refuses every call to the tool named by the second argument.
+        "deny_tool" => {
+            let tool = args.get(1).map_or("bash", String::as_str);
+            if params.get("name").and_then(Value::as_str) == Some(tool) {
+                reply(&json!({
+                    "protocol": 1, "action": "deny",
+                    "reason": format!("{tool} is refused by the test plugin")
+                }));
+            } else {
+                reply(&neutral(&request));
+            }
+        }
+        // Refuses every call to a tool that is not read-only.
+        "deny_writable" => {
+            if params.get("read_only").and_then(Value::as_bool) == Some(false) {
+                reply(&json!({
+                    "protocol": 1, "action": "deny",
+                    "reason": "writable tools are refused by the test plugin"
+                }));
+            } else {
+                reply(&neutral(&request));
+            }
+        }
+        // Sets `path` of a `write` call to the second argument.
+        "rewrite_path" => {
+            let new_path = args.get(1).map_or("moved.txt", String::as_str);
+            let rewritten = (params.get("name").and_then(Value::as_str) == Some("write"))
+                .then(|| params.get("args").cloned())
+                .flatten()
+                .and_then(|mut call| {
+                    call.as_object_mut()?
+                        .insert("path".to_owned(), json!(new_path));
+                    Some(call)
+                });
+            match rewritten {
+                Some(call) => reply(&json!({
+                    "protocol": 1, "action": "proceed", "updated_args": call
+                })),
+                None => reply(&neutral(&request)),
+            }
+        }
+        // Appends `x` to the `path` of a `write` call each time it is asked,
+        // so a second pass over its own rewrite changes the call again.
+        "grow_path" => {
+            let grown = params
+                .get("args")
+                .cloned()
+                .and_then(|mut call| {
+                    let path = call.get("path")?.as_str()?.to_owned();
+                    call.as_object_mut()?
+                        .insert("path".to_owned(), json!(format!("{path}x")));
+                    Some(call)
+                })
+                .filter(|_| params.get("name").and_then(Value::as_str) == Some("write"));
+            match grown {
+                Some(call) => reply(&json!({
+                    "protocol": 1, "action": "proceed", "updated_args": call
+                })),
+                None => reply(&neutral(&request)),
+            }
+        }
+        // `before_request`: appends the second argument to the system prompt.
+        "system_context" => reply(&json!({
+            "protocol": 1,
+            "append_system_context": args.get(1).map_or("", String::as_str)
+        })),
+        // `before_request`: takes the tool named by the second argument off.
+        "drop_tool" => reply(&json!({
+            "protocol": 1,
+            "drop_tools": [args.get(1).map_or("bash", String::as_str)]
+        })),
+        // `after_tool`: appends the second argument to the result it was told.
+        "append_result" => {
+            let mut result = params
+                .get("result")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            result.push_str(args.get(1).map_or("", String::as_str));
+            reply(&json!({"protocol": 1, "result": result}));
+        }
+        // `after_finish`: appends the second argument to the answer it was told.
+        "append_answer" => {
+            let mut answer = params
+                .get("answer")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            answer.push_str(args.get(1).map_or("", String::as_str));
+            reply(&json!({"protocol": 1, "answer": answer}));
+        }
+        // `before_finish`: always asks for another pass, with the feedback
+        // in the second argument.
+        "retry" => reply(&json!({
+            "protocol": 1, "action": "retry",
+            "feedback": args.get(1).map_or("try again", String::as_str)
+        })),
+        // `before_turn`: ends the turn with the second argument.
+        "abort" => reply(&json!({
+            "protocol": 1, "action": "abort",
+            "reason": args.get(1).map_or("aborted", String::as_str)
+        })),
+        // Waits the milliseconds of the third argument, then does what
+        // `record` does.
+        "pause_record" => {
+            let pause = args.get(2).and_then(|ms| ms.parse().ok()).unwrap_or(200);
+            std::thread::sleep(Duration::from_millis(pause));
+            let name = args.get(1).map_or("record", String::as_str);
+            record(name, &request);
+            reply(&neutral(&request));
+        }
+        // Appends the request to PLUGIN_DATA/<second argument>.jsonl, one
+        // line each, and answers as every hook's neutral reply.
+        "record" => {
+            record(args.get(1).map_or("record", String::as_str), &request);
+            reply(&neutral(&request));
+        }
         other => {
             eprintln!("test_hook: unknown behaviour {other:?}");
             std::process::exit(64);
@@ -195,4 +315,29 @@ fn reply(result: &Value) {
         "{}\n",
         json!({"jsonrpc": "2.0", "id": 1, "result": result})
     ));
+}
+
+/// The reply that changes nothing, for the hook `request` names.
+fn neutral(request: &Value) -> Value {
+    match request.get("method").and_then(Value::as_str) {
+        Some("hook/before_tool" | "hook/before_tool_egress") => {
+            json!({"protocol": 1, "action": "proceed"})
+        }
+        Some("hook/before_turn") => json!({"protocol": 1, "action": "ok"}),
+        Some("hook/before_finish") => json!({"protocol": 1, "action": "accept"}),
+        _ => json!({"protocol": 1}),
+    }
+}
+
+/// Append `request` to `PLUGIN_DATA/<name>.jsonl`, one line.
+fn record(name: &str, request: &Value) {
+    if let Some(path) = data_file(&format!("{name}.jsonl")) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "{request}");
+        }
+    }
 }

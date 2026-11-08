@@ -175,7 +175,7 @@ pub use model::{
 };
 pub use runtime::{
     first_line, AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
-    RunnerBuildError, TurnIncomplete,
+    RunnerBuildError, ShutdownBoundary, TurnIncomplete,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;

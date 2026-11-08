@@ -1429,9 +1429,15 @@ dependencies = [
 name = "capability-plugins"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "async-trait",
  "capabilities-core",
+ "capability-io",
+ "capability-permission",
+ "capability-workspace-context",
  "config",
+ "futures",
+ "model",
  "nix 0.31.3",
  "regex",
  "secure-storage",

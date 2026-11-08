@@ -598,7 +598,9 @@ async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live
         "the reply is kept: {failed}"
     );
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
     assert!(capability.manager.connection_snapshot().is_empty());
 }
 
@@ -660,7 +662,9 @@ async fn a_stdio_server_starts_in_the_folder_its_capability_is_bound_to() {
             called.contains(&format!("cwd={}", folder.display())),
             "the server started elsewhere: {called}"
         );
-        capability.shutdown().await;
+        capability
+            .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+            .await;
     }
 }
 
@@ -701,7 +705,9 @@ async fn testing_a_server_reports_its_tools_and_leaves_the_session_alone() {
     assert_eq!(report.implementation.as_deref(), Some("lulu-test-mcp 1"));
     assert_eq!(capability.server_statuses(), before);
     assert_eq!(capability.manager.connection_snapshot().len(), kept);
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 /// A server that cannot start fails its test with the error whole, and a
@@ -728,7 +734,9 @@ async fn testing_a_server_that_cannot_start_gives_the_error() {
         missing,
         "MCP server `nope` is not in the config, or MCP is turned off"
     );
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[test]
@@ -807,7 +815,9 @@ async fn explicit_reload_finishes_inventory_before_wrapper_snapshot() {
         .iter()
         .any(|tool| tool.def.name == "mcp__fixture__echo"));
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[tokio::test]
@@ -861,8 +871,12 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
             .refreshing
     );
 
-    capability.shutdown().await;
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 
     assert!(!capability.manager.has_background_refresh());
     assert!(capability.manager.connection_snapshot().is_empty());
@@ -903,7 +917,9 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
             .unwrap_or_else(PoisonError::into_inner)
             .refreshing
     );
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -927,7 +943,9 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
     });
     load_started_rx.await.unwrap();
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
     // Reopen the same stable Arc with an enabled, empty config while the old
     // reload is still suspended in its config loader.
     configure_mcp_state(
@@ -949,7 +967,9 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
         .servers
         .is_empty());
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1017,7 +1037,9 @@ async fn tool_server_snapshot_must_match_its_reserved_generation() {
 
     assert_eq!(error, "MCP operation superseded by lifecycle change");
     assert!(capability.manager.connection_snapshot().is_empty());
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1046,7 +1068,9 @@ async fn caller_cancellation_aborts_a_direct_operation() {
     .expect("cancelled MCP operation remained active");
     assert!(!capability.manager.has_active_operations());
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
     assert!(!capability.manager.has_background_refresh());
 }
 
@@ -1062,9 +1086,12 @@ async fn shutdown_cancels_and_joins_an_active_direct_operation() {
     }));
     started_rx.await.unwrap();
 
-    tokio::time::timeout(Duration::from_secs(2), capability.shutdown())
-        .await
-        .expect("MCP shutdown did not join an active direct operation");
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        capability.shutdown(capabilities_core::SessionEndReason::AgentShutdown),
+    )
+    .await
+    .expect("MCP shutdown did not join an active direct operation");
     let result = caller.await.unwrap();
 
     assert_eq!(
@@ -1144,7 +1171,9 @@ async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
     assert!(successor.await.unwrap().unwrap());
     assert_eq!(capability.manager.connection_snapshot().len(), 1);
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1152,7 +1181,9 @@ async fn default_and_empty_shutdown_keep_the_private_runtime_lazy() {
     let capability = McpCapability::default();
     assert!(!capability.manager.runtime_initialized());
 
-    capability.shutdown().await;
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 
     assert!(!capability.manager.runtime_initialized());
 }

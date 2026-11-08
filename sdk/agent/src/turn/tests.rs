@@ -7,6 +7,7 @@ mod phase;
 mod problems;
 mod progress;
 mod reach;
+mod rewrite;
 mod settling;
 mod status;
 mod steps;

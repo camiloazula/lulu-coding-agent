@@ -22,6 +22,17 @@ pub enum AgentEvent {
         args: Value,
         call_id: String,
     },
+    /// A `before_tool` gate (a plugin's, say) rewrote the arguments of the
+    /// call `call_id`, whose `ToolStart` carried the model's. `args` are the
+    /// ones that would run and `label` names the call by them; the step shows
+    /// these from now on ([`crate::turn`] replaces them). Sent after the
+    /// call's `ToolStart` and before the gate asks anyone, though an
+    /// `ApprovalRequest`, which comes straight from the gate, may overtake it.
+    ToolArgsRewritten {
+        call_id: String,
+        label: model::ToolLabel,
+        args: Value,
+    },
     /// The model began writing a tool call; its arguments are still
     /// streaming. `verb` is the verb the tool declares (design spec §9.6),
     /// `None` when the name is not one of the run's own tools (an MCP tool, a

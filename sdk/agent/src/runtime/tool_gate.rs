@@ -3,8 +3,10 @@ use serde::de::DeserializeOwned;
 
 use model::{Decision, Usage};
 
+use tokio::sync::mpsc;
+
 use super::capability_set::GateOutcome;
-use super::Runner;
+use super::{RunEvent, Runner};
 
 impl<D, O> Runner<D, O>
 where
@@ -32,7 +34,20 @@ where
         args: &mut serde_json::Value,
         run_id: &str,
         decision: Option<&Decision>,
+        tx: &mpsc::Sender<RunEvent<O>>,
     ) -> GateOutcome {
+        // A gate that rewrote the arguments: the frontend, which was shown
+        // the model's on `ToolStart`, is shown the ones that would run before
+        // anyone is asked about them.
+        let announce = |settled: serde_json::Value| async move {
+            let _ = tx
+                .send(RunEvent::ToolArgsRewritten {
+                    call_id: call_id.to_string(),
+                    label: self.tool_label(name, &settled),
+                    args: settled,
+                })
+                .await;
+        };
         let outcome = match self.hook_ctx(deps, iteration, usage, run_id) {
             Some(mut context) => {
                 context.tool_call_id = std::sync::Arc::from(call_id);
@@ -45,7 +60,7 @@ where
                     .map(|t| t.def.guarded.clone())
                     .unwrap_or_default();
                 self.capabilities
-                    .gate(&context, name, read_only, args)
+                    .gate_announcing(&context, name, read_only, args, announce)
                     .await
             }
             None if read_only => GateOutcome::Allowed,

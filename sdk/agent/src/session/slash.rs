@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{HistoryMaintenanceTrigger, SlashCmd, SlashCommandSpec, SlashOutcome};
 use tokio::sync::mpsc;
 
@@ -124,7 +125,9 @@ impl Agent {
                 // would reload and recall the pre-clear conversation. Then
                 // that session's boundary; other sessions keep their state.
                 self.bundle.clear_session(session_id).await?;
-                self.bundle.reset_session_of(session_id).await;
+                self.bundle
+                    .reset_session_of(session_id, SessionSource::New)
+                    .await;
                 let _ = event_tx
                     .send(AgentEvent::SessionReset {
                         session_id: session_id.to_string(),

@@ -29,6 +29,15 @@ tokio             = { workspace = true }
 tempfile           = "3"
 # The runner log test captures what reaches the warn log.
 tracing-subscriber = { workspace = true }
+# The turn tests run a scripted model through the real run loop and
+# dispatcher, with the real tools behind it. None of these depends on this
+# crate, so the layering holds.
+agent                         = { path = "../../sdk/agent" }
+model                         = { path = "../../sdk/model" }
+capability-io                 = { path = "../io" }
+capability-permission         = { path = "../permission" }
+capability-workspace-context  = { path = "../workspace-context" }
+futures                       = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true }

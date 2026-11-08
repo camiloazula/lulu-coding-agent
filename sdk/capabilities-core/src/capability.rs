@@ -1,5 +1,6 @@
 //! Capability contract and metadata validation.
 
+use crate::plugin_wire::{SessionEndReason, SessionSource};
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     OutputVerdict, RequestEdit, SessionMemory, Shell, SlashCmd, SlashCommandSpec, SlashOutcome,
@@ -426,12 +427,12 @@ impl std::error::Error for SettingInputError {}
 /// |---|---|---|---|
 /// | [`before_turn`](Self::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
 /// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
-/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied | `Deny` (the gate failed; the call does not run) |
+/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
-/// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only | no-op |
+/// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`], `shutdown` its [`SessionEndReason`] | no-op |
 /// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
 /// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
 /// | [`status_rows`](Self::status_rows) | registration | concatenated into one `/status` section | no rows |
@@ -492,7 +493,11 @@ pub trait Capability: Send + Sync + 'static {
     /// the boundary proceeds, so implementations must synchronously disarm new
     /// work before any potentially slow await. Default no-op for stateless
     /// capabilities.
-    async fn reset_session(&self) {}
+    ///
+    /// `source` says what opened the boundary: [`SessionSource::Resume`] when
+    /// a saved session is loaded, [`SessionSource::New`] for every other
+    /// boundary (the agent starting, a new or cleared session).
+    async fn reset_session(&self, _source: SessionSource) {}
 
     /// Release long-lived resources owned by this capability. The bundle's
     /// dispatcher calls this when a rebuild removes the capability and again
@@ -503,7 +508,11 @@ pub trait Capability: Send + Sync + 'static {
     /// separate from synchronous [`Capability::configure`] lets subprocess,
     /// browser, and network resources close deterministically without blocking
     /// a bundle construction thread or spawning an untracked cleanup task.
-    async fn shutdown(&self) {}
+    ///
+    /// `reason` says which boundary the dispatcher is closing:
+    /// [`SessionEndReason::BundleRebuild`] when a rebuild retires the
+    /// capability, [`SessionEndReason::AgentShutdown`] for every other.
+    async fn shutdown(&self, _reason: SessionEndReason) {}
 
     /// Guidance contributed to the agent's system prompt, one [`Instruction`]
     /// per workflow step in which the model uses this capability's tools.

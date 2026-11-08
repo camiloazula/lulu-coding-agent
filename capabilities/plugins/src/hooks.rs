@@ -198,7 +198,7 @@ pub struct GateRefusal {
 }
 
 /// The gate phases a plugin can be refused in: `before_tool` and
-/// `before_tool_egress`. Ticket 5's gate reads this and denies.
+/// `before_tool_egress`. The capability's gate reads this and denies.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GateRefusals {
     pub before_tool: Option<GateRefusal>,

@@ -533,6 +533,12 @@ impl AcpState {
                     self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                         .await?;
                 }
+                // A gate rewrote the call's arguments: the turn names its step
+                // by the ones that run, so the step it settles as carries them.
+                // The editor's call keeps the title it was announced with.
+                AgentEvent::ToolArgsRewritten { .. } => {
+                    wire.turn.apply_at(&event, arrived);
+                }
                 AgentEvent::ToolEnd { call_id, result } => {
                     // An end with no start: its status and summary.
                     if wire.turn.started(call_id).is_none() && !wire.turn.is_settled(call_id) {
@@ -1365,6 +1371,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::DraftRejected { .. }
         | AgentEvent::TurnIncomplete { .. }
         | AgentEvent::ToolStart { .. }
+        // A gate rewrote a started call: the step is renamed in the turn.
+        | AgentEvent::ToolArgsRewritten { .. }
         | AgentEvent::ToolEnd { .. }
         // A compaction inside the turn is relayed as its notice.
         | AgentEvent::Compacted { .. }

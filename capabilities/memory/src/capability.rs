@@ -195,7 +195,7 @@ impl Capability for MemoryCapability {
     /// A new episode: claims on ids that were never saved are dropped. The
     /// first boundary also starts a background sweep of old workspace session
     /// directories that have no transcript.
-    async fn reset_session(&self) {
+    async fn reset_session(&self, _source: capabilities_core::SessionSource) {
         let backend = self.inner.handle.backend();
         backend.release_claims();
         if !self.inner.swept.swap(true, Ordering::SeqCst) {
@@ -211,7 +211,7 @@ impl Capability for MemoryCapability {
         }
     }
 
-    async fn shutdown(&self) {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.inner.handle.backend().release_claims();
     }
 

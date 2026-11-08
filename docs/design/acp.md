@@ -47,6 +47,10 @@ words from the tool's label (`Read src/main.rs`, never a tool id), its kind
 from `translate::tool_kind`, status `in_progress`, the arguments as raw
 input. ACP keeps each call's tool, words and start instant.
 
+`ToolArgsRewritten`, a gate (a plugin's) rewriting a call's arguments, is not
+sent yet. ACP's turn renames the step to the arguments that run, but the
+editor's `tool_call` keeps the title and raw input it was announced with.
+
 `ToolProgress`, the lines a running command (`bash`) has printed, is not sent,
 as `UsageUpdate` and `ContextUsage` are not: the editor shows the step once,
 when it ends, with the result (`ToolEnd`), which holds the whole output.
