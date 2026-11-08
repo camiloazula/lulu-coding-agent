@@ -26,7 +26,7 @@ use std::sync::{
 
 use async_trait::async_trait;
 use capabilities_core::SessionRule;
-use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
+use model::{ApprovalDecision, ApprovalProvider, RiskFinding, ToolLabel};
 use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::{mpsc, oneshot};
@@ -36,10 +36,15 @@ use super::ops::ApprovalAnswer;
 
 pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
 
+/// How a question names the call it asks about: the run's own labels, so
+/// the card's title is what the step says (`Runner::tool_label`).
+pub(super) type CallLabels = Arc<dyn Fn(&str, &Value) -> ToolLabel + Send + Sync>;
+
 pub(super) struct InlineApprovalProvider {
     event_tx: mpsc::Sender<AgentEvent>,
     pending: ApprovalSenders,
     next_id: Arc<AtomicU64>,
+    labels: CallLabels,
 }
 
 impl InlineApprovalProvider {
@@ -47,11 +52,13 @@ impl InlineApprovalProvider {
         event_tx: mpsc::Sender<AgentEvent>,
         pending: ApprovalSenders,
         next_id: Arc<AtomicU64>,
+        labels: CallLabels,
     ) -> Self {
         Self {
             event_tx,
             pending,
             next_id,
+            labels,
         }
     }
 }
@@ -81,6 +88,9 @@ impl ApprovalProvider for InlineApprovalProvider {
                 approval_id: id,
                 tool_name: tool_name.to_string(),
                 args: args.clone(),
+                // Named here, by the arguments asked about: a rewrite that
+                // has not reached the frontend yet cannot leave it stale.
+                label: (self.labels)(tool_name, args),
                 call_id: call_id.to_string(),
                 // A call the gate found risky is allowed once only: no rule
                 // covers it, so the question offers none. The one exception
@@ -121,7 +131,12 @@ mod tests {
     ) {
         let (event_tx, event_rx) = mpsc::channel(4);
         let pending = ApprovalSenders::default();
-        let provider = InlineApprovalProvider::new(event_tx, pending.clone(), Arc::default());
+        let provider = InlineApprovalProvider::new(
+            event_tx,
+            pending.clone(),
+            Arc::default(),
+            Arc::new(capabilities_core::tool_label),
+        );
         (Arc::new(provider), event_rx, pending)
     }
 
@@ -234,5 +249,32 @@ mod tests {
         };
         assert_eq!(session_rule, None);
         assert_eq!(findings, [risk]);
+    }
+
+    /// The question names the call itself, by the run's label for the
+    /// arguments it asks about: a rewrite whose event is still on its way
+    /// cannot leave the card's title stale.
+    #[tokio::test]
+    async fn the_question_names_the_call_by_the_arguments_it_asks_about() {
+        let (event_tx, mut events) = mpsc::channel(4);
+        let labels: CallLabels = Arc::new(|name, args| ToolLabel {
+            verb: format!("Run {name}"),
+            target: model::LabelTarget::Text(args["path"].as_str().unwrap_or_default().to_string()),
+        });
+        let provider = Arc::new(InlineApprovalProvider::new(
+            event_tx,
+            ApprovalSenders::default(),
+            Arc::default(),
+            labels,
+        ));
+        tokio::spawn(async move {
+            let args = serde_json::json!({"path": "docs/b.txt"});
+            provider.approve("reader", &args, "c1", &[]).await
+        });
+        let Some(AgentEvent::ApprovalRequest { label, args, .. }) = events.recv().await else {
+            panic!("an approval request");
+        };
+        assert_eq!(args["path"], "docs/b.txt");
+        assert_eq!(label.text(), "Run reader docs/b.txt");
     }
 }

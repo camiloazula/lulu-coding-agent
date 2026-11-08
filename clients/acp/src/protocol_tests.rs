@@ -205,6 +205,11 @@ const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed
 /// cut text (a stall nudge, say).
 const REPEAT_CUT_THEN_TEXT_PROMPT: &str = "the model repeats itself and goes on";
 
+/// A call a gate rewrites before the person is asked: the model's arguments,
+/// then the question (it comes straight from the gate and overtakes the
+/// rewrite, carrying the arguments that run), then the rewrite, then the end.
+const REWRITE_THEN_ASK_PROMPT: &str = "a gate rewrites the call";
+
 /// Text, then a notice the run raises before its gate (a silent prompt cut, an
 /// in-turn compaction), then the gate rejects the text.
 const NOTICE_THEN_REJECTED_PROMPTS: [(&str, &str); 2] = [
@@ -439,6 +444,7 @@ fn scripted_agent(
                     let repeat_cut = text == REPEAT_CUT_PROMPT;
                     let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
                     let repeat_cut_then_text = text == REPEAT_CUT_THEN_TEXT_PROMPT;
+                    let rewrite_then_ask = text == REWRITE_THEN_ASK_PROMPT;
                     let repeat_cut_then_thought = text == REPEAT_CUT_THEN_THOUGHT_PROMPT;
                     let repeat_cut_then_text_rejected =
                         text == REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT;
@@ -502,6 +508,10 @@ fn scripted_agent(
                                 approval_id: 77,
                                 tool_name: "bash".to_string(),
                                 args: json!({ "command": "sleep 60" }),
+                                label: agent::capabilities_core::tool_label(
+                                    "bash",
+                                    &json!({ "command": "sleep 60" }),
+                                ),
                                 call_id: "call_ask".to_string(),
                                 session_rule: None,
                                 findings: Vec::new(),
@@ -538,6 +548,57 @@ fn scripted_agent(
                             },
                             AgentEvent::TextDelta {
                                 data: "Then.".to_string(),
+                            },
+                            AgentEvent::Done {
+                                input_tokens: 1,
+                                output_tokens: 1,
+                            },
+                            AgentEvent::TurnIdle,
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        continue;
+                    }
+                    if rewrite_then_ask {
+                        let model_args = json!({ "path": "a.txt" });
+                        let run_args = json!({ "path": "docs/b.txt" });
+                        for event in [
+                            AgentEvent::ToolStart {
+                                label: agent::capabilities_core::tool_label("read", &model_args),
+                                name: "read".to_string(),
+                                args: model_args,
+                                call_id: "call_rw".to_string(),
+                            },
+                            AgentEvent::ApprovalRequest {
+                                approval_id: 5,
+                                tool_name: "read".to_string(),
+                                label: agent::capabilities_core::tool_label("read", &run_args),
+                                args: run_args.clone(),
+                                call_id: "call_rw".to_string(),
+                                session_rule: None,
+                                findings: Vec::new(),
+                            },
+                            AgentEvent::ToolArgsRewritten {
+                                call_id: "call_rw".to_string(),
+                                label: agent::capabilities_core::tool_label("read", &run_args),
+                                args: run_args,
+                            },
+                        ] {
+                            let _ = event_tx.send(event).await;
+                        }
+                        // The run waits on the answer, as the real one does.
+                        loop {
+                            match op_rx.recv().await {
+                                Some(AgentOp::ApprovalResponse { .. } | AgentOp::Cancel) | None => {
+                                    break
+                                }
+                                Some(_) => {}
+                            }
+                        }
+                        for event in [
+                            AgentEvent::ToolEnd {
+                                call_id: "call_rw".to_string(),
+                                result: "{}".to_string(),
                             },
                             AgentEvent::Done {
                                 input_tokens: 1,
@@ -885,6 +946,7 @@ fn scripted_agent(
                                 approval_id: 7,
                                 tool_name: "bash".to_string(),
                                 session_rule: None,
+                                label: agent::capabilities_core::tool_label("bash", &args),
                                 args: args.clone(),
                                 call_id: "call_slow".to_string(),
                                 findings: Vec::new(),
@@ -1143,6 +1205,7 @@ fn scripted_agent(
                                 tool_name: "bash".to_string(),
                                 session_rule: SessionRule::for_call("bash", &args)
                                     .map(|rule| rule.words().to_string()),
+                                label: agent::capabilities_core::tool_label("bash", &args),
                                 args,
                                 call_id: "call_1".to_string(),
                                 findings: if risky {
@@ -5926,5 +5989,112 @@ async fn effort_is_not_offered_where_lulu_cannot_back_it() {
             .iter()
             .all(|setting| !setting.contains("=effort=")),
         "nothing reaches the agent"
+    );
+}
+
+/// A gate that rewrites a call's arguments reaches the editor: the question
+/// about the call, which may overtake the rewrite, names what would run, and
+/// the rewrite is a `tool_call_update` with the new title and the raw input
+/// that run, before the call ends.
+#[tokio::test]
+async fn a_rewritten_call_is_updated_in_the_editor_with_its_new_title_and_input() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, REWRITE_THEN_ASK_PROMPT).await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let started = client.updates.iter().find_map(|update| match update {
+        SessionUpdate::ToolCall(call) if call.tool_call_id.0.as_ref() == "call_rw" => Some(call),
+        _ => None,
+    });
+    let started = started.expect("the call was announced");
+    assert!(started.title.contains("a.txt"), "{}", started.title);
+    assert_eq!(
+        started.raw_input,
+        Some(json!({ "path": "a.txt" })),
+        "the editor was first told the model's arguments"
+    );
+    let updates: Vec<(String, ToolCallUpdateFields)> = call_ends(&client)
+        .into_iter()
+        .filter(|(id, _)| id == "call_rw")
+        .collect();
+    let request = client.permission_requests.first().expect("the question");
+    let asked = request
+        .tool_call
+        .fields
+        .title
+        .as_deref()
+        .unwrap_or_default();
+    assert!(
+        asked.contains("docs/b.txt"),
+        "the question is never stale: {asked}"
+    );
+    assert_eq!(
+        request.tool_call.fields.raw_input,
+        Some(json!({ "path": "docs/b.txt" }))
+    );
+    let renamed_at = updates
+        .iter()
+        .position(|(_, fields)| fields.raw_input.is_some())
+        .expect("the rewrite is an update");
+    let (_, renamed) = &updates[renamed_at];
+    assert!(
+        renamed
+            .title
+            .as_deref()
+            .is_some_and(|title| title.contains("docs/b.txt")),
+        "{:?}",
+        renamed.title
+    );
+    assert_eq!(renamed.raw_input, Some(json!({ "path": "docs/b.txt" })));
+    assert!(
+        renamed.status.is_none(),
+        "a rename does not end the call: {:?}",
+        renamed.status
+    );
+    assert!(
+        updates[renamed_at + 1..]
+            .iter()
+            .any(|(_, fields)| fields.status.is_some()),
+        "the end of the call is a later update than the rename"
+    );
+}
+
+/// `/plugins` lists the rows the sheets draw, as text: each plugin with its
+/// state in the skills sheet's words, its folder, and its hooks.
+#[tokio::test]
+async fn plugins_lists_the_sheets_rows_and_a_filter_narrows_them() {
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        write_project_plugin(&harness.dir.0, "acp-alpha");
+        write_project_plugin(&harness.dir.0, "acp-beta");
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/plugins").await?;
+        prompt(&cx, &sid, "/plugins beta").await?;
+        prompt(&cx, &sid, "/plugins nothing-like-it").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("### acp-alpha"), "{text}");
+    assert!(text.contains("### acp-beta"), "{text}");
+    assert!(
+        text.contains("Asks before it loads · .lulu/plugins/acp-alpha"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Project plugins ask before they load"),
+        "{text}"
+    );
+    assert!(
+        text.contains("No plugin has \"nothing-like-it\" in its name."),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("### acp-alpha").count(),
+        1,
+        "the filtered list leaves acp-alpha out"
     );
 }

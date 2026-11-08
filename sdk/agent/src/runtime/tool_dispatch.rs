@@ -26,7 +26,7 @@ where
     /// What a person sees of a call of `name` (design spec §9.6): the label
     /// its definition declares, a canonical tool's own, else its name made
     /// readable (a hallucinated tool). Every frontend shows this.
-    pub(super) fn tool_label(&self, name: &str, args: &serde_json::Value) -> ToolLabel {
+    pub(crate) fn tool_label(&self, name: &str, args: &serde_json::Value) -> ToolLabel {
         self.tools
             .iter()
             .find(|tool| tool.def.name == name)

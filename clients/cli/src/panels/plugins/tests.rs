@@ -1,0 +1,378 @@
+//! The Plugins sheet's tests, and the plugins the golden screen lists.
+
+/// The plugins the tests and the golden screen list.
+pub(crate) mod fixtures {
+    use std::path::{Path, PathBuf};
+
+    use agent::Config;
+    use lulu_sdk::capabilities::plugins::check::{CheckRecord, HookCheck};
+    use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+
+    /// A Lulu home that is a scratch folder, not the developer's: the first
+    /// call in the process picks it, and every global plugin and check record
+    /// is read from there.
+    pub(crate) fn scratch_home() -> PathBuf {
+        static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let home = HOME.get_or_init(|| tempfile::tempdir().unwrap());
+        let _ = agent::StorageDirs::set_lulu_home_override(home.path());
+        agent::StorageDirs::lulu_home().root().to_path_buf()
+    }
+
+    fn write(dir: &Path, relative: &str, text: &str) {
+        let path = dir.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// A project plugin `name`: a manifest saying `description`, a skill, and
+    /// `hooks` as `dev.lulu/hooks.json`.
+    fn project_plugin(workspace: &Path, name: &str, description: &str, hooks: &str) {
+        let dir = workspace.join(".lulu/plugins").join(name);
+        write(
+            &dir,
+            "plugin.json",
+            &format!(
+                r#"{{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"{name}","description":"{description}"}}"#
+            ),
+        );
+        write(
+            &dir,
+            "skills/notes/SKILL.md",
+            "---\nname: notes\ndescription: Notes\n---\nBody\n",
+        );
+        write(&dir, "dev.lulu/hooks.json", hooks);
+    }
+
+    /// Three project plugins in three states, in `workspace`: `redact-paths`
+    /// trusted and on (its gate passed its check), `shell-guard` asking before
+    /// it loads, and `turn-log` trusted and switched off. The config
+    /// returned holds the pins and the switch.
+    pub(crate) fn three_plugins(workspace: &Path) -> Config {
+        let home = scratch_home();
+        project_plugin(
+            workspace,
+            "redact-paths",
+            "Keeps absolute paths out of answers",
+            r#"{"protocol":1,"hooks":{
+                "before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write","timeout_ms":500},
+                "after_finish":{"command":["./dev.lulu/redact"],"status_message":"Redacting paths"}}}"#,
+        );
+        project_plugin(
+            workspace,
+            "shell-guard",
+            "Refuses shell commands that reach outside the project",
+            r#"{"protocol":1,"hooks":{
+                "before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash"}}}"#,
+        );
+        project_plugin(
+            workspace,
+            "turn-log",
+            "Writes a line to a log after each turn",
+            r#"{"protocol":1,"hooks":{"after_turn":{"command":["./dev.lulu/log"],"async":true}}}"#,
+        );
+        let mut hooks = std::collections::BTreeMap::new();
+        hooks.insert("before_tool".to_owned(), HookCheck::Passed { millis: 4 });
+        hooks.insert(
+            "after_finish".to_owned(),
+            HookCheck::Failed {
+                step: "Protocol(IdMismatch)".to_owned(),
+                message: "the answer's id was 2".to_owned(),
+            },
+        );
+        CheckRecord {
+            plugin: lulu_sdk::capabilities::plugins::switch_key(
+                &workspace.join(".lulu/plugins/redact-paths"),
+            ),
+            checked_at: 0,
+            hooks,
+        }
+        .write(&home.join("plugin-checks"))
+        .unwrap();
+
+        let mut cfg = Config::default();
+        cfg.set_profile(agent::config::Profile::Off);
+        let dirs = vec![workspace.to_path_buf()];
+        for command in [
+            Command::Trust {
+                name: "redact-paths".into(),
+                trust: true,
+            },
+            Command::Trust {
+                name: "turn-log".into(),
+                trust: true,
+            },
+            Command::Switch {
+                name: "turn-log".into(),
+                on: false,
+            },
+        ] {
+            let place = Place {
+                config: &cfg,
+                profile: agent::config::Profile::Off,
+                workspace_dirs: &dirs,
+                skill_names: None,
+            };
+            let Step::Save(saved) = ops::run(command, &place) else {
+                panic!("the fixture's change is saved");
+            };
+            for change in &saved.changes {
+                change.apply(&mut cfg);
+            }
+        }
+        cfg
+    }
+}
+
+mod tests {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+
+    use super::fixtures::three_plugins;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use agent::config_writer::ConfigWriter;
+    use agent::Config;
+    use lulu_sdk::capabilities::plugins::sheet;
+
+    use crate::panels::plugins::PluginsSheet;
+    use crate::panels::sheet::Row;
+    use crate::panels::sheet::{RowKind, SheetOwner};
+    use crate::panels::PanelAction;
+
+    struct Open {
+        panel: PluginsSheet,
+        cfg: Arc<Config>,
+        global: Arc<Config>,
+        writer: ConfigWriter,
+        workspace: tempfile::TempDir,
+    }
+
+    impl Open {
+        fn new() -> Self {
+            let workspace = tempfile::tempdir().unwrap();
+            let cfg = three_plugins(workspace.path());
+            let dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+            Self {
+                panel: PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs),
+                cfg: Arc::new(cfg),
+                global: Arc::new(Config::default()),
+                writer: ConfigWriter::test_sink(),
+                workspace,
+            }
+        }
+
+        fn press(&mut self, code: KeyCode) -> PanelAction {
+            self.panel.handle_key(
+                KeyEvent::from(code),
+                &mut self.cfg,
+                &mut self.global,
+                &self.writer,
+            )
+        }
+
+        fn ctrl_d(&mut self) -> PanelAction {
+            self.panel.handle_key(
+                KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+                &mut self.cfg,
+                &mut self.global,
+                &self.writer,
+            )
+        }
+
+        fn row(&self, id: &str) -> &Row {
+            self.panel
+                .sheet
+                .rows()
+                .iter()
+                .find(|row| row.id == id)
+                .unwrap_or_else(|| panic!("no row {id}"))
+        }
+    }
+
+    /// Each plugin is a toggle in its state's words, a project one has its
+    /// trust action, and the hooks, refused entries and parts sit beneath.
+    #[test]
+    fn every_plugin_is_a_row_with_its_state_and_its_hooks_beneath() {
+        let open = Open::new();
+        let ids: Vec<&str> = open
+            .panel
+            .sheet
+            .rows()
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "project:redact-paths",
+                "project:redact-paths:0",
+                "project:redact-paths:1",
+                "project:redact-paths:2",
+                "project:shell-guard",
+                "trust:project:shell-guard",
+                "project:shell-guard:0",
+                "project:shell-guard:1",
+                "project:turn-log",
+                "project:turn-log:0",
+                "project:turn-log:1",
+                "reload",
+            ]
+        );
+        assert_eq!(
+            open.row("project:redact-paths").detail,
+            "Trusted: loads without asking · .lulu/plugins"
+        );
+        assert_eq!(
+            open.row("project:shell-guard").detail,
+            "Asks before it loads · .lulu/plugins"
+        );
+        assert_eq!(open.row("project:turn-log").detail, "Off · .lulu/plugins");
+        assert_eq!(
+            open.row("project:redact-paths").kind,
+            RowKind::Toggle { on: true }
+        );
+        assert_eq!(
+            open.row("project:turn-log").kind,
+            RowKind::Toggle { on: false }
+        );
+        assert_eq!(open.row("trust:project:shell-guard").label, "Trust");
+        // A hook line: its matcher, timeout and the last check.
+        assert_eq!(open.row("project:redact-paths:0").label, "  before_tool");
+        assert_eq!(
+            open.row("project:redact-paths:0").value_words(),
+            "bash|write · 500 ms · passed in 4 ms"
+        );
+        assert!(open
+            .row("project:redact-paths:1")
+            .value_words()
+            .contains("failed: Protocol(IdMismatch)"));
+        // A failed check is drawn as a failure; a passed one is not.
+        assert!(open.row("project:redact-paths:1").failed);
+        assert!(!open.row("project:redact-paths:0").failed);
+        assert_eq!(
+            open.row("project:turn-log:0").value_words(),
+            "async · not checked"
+        );
+        assert_eq!(open.row("project:redact-paths:2").value_words(), "1 skill");
+    }
+
+    /// `enter` flips a plugin through `ops::run`: the config takes the switch,
+    /// the sheet reads it again, and the agent is asked to reload with the
+    /// capability's words (which end with the skills' own).
+    #[test]
+    fn enter_turns_a_plugin_off_and_on_in_the_capabilitys_words() {
+        let mut open = Open::new();
+        open.panel.sheet.set_focus("project:redact-paths");
+        let action = open.press(KeyCode::Enter);
+        assert!(
+            matches!(&action, PanelAction::PluginsRefresh(words)
+                if words.starts_with("Plugin redact-paths is off") && words.contains("Reloaded skills: ")),
+            "{action:?}"
+        );
+        assert_eq!(open.cfg.plugins_off().len(), 2);
+        assert_eq!(
+            open.row("project:redact-paths").kind,
+            RowKind::Toggle { on: false }
+        );
+        assert_eq!(
+            open.row("project:redact-paths").detail,
+            "Off · .lulu/plugins"
+        );
+
+        let action = open.press(KeyCode::Enter);
+        assert!(
+            matches!(&action, PanelAction::PluginsRefresh(words)
+                if words.starts_with("Plugin redact-paths is on")),
+            "{action:?}"
+        );
+        assert_eq!(open.cfg.plugins_off().len(), 1, "turn-log stays off");
+    }
+
+    /// The trust action pins an untrusted project plugin and takes the pin
+    /// from a trusted one; the switch is apart from it.
+    #[test]
+    fn the_trust_action_pins_and_unpins() {
+        let mut open = Open::new();
+        assert_eq!(open.cfg.plugins_trusted_pins().len(), 2);
+        open.panel.sheet.set_focus("trust:project:shell-guard");
+        let action = open.press(KeyCode::Enter);
+        assert!(
+            matches!(&action, PanelAction::PluginsRefresh(words)
+                if words.starts_with("Trusted plugin shell-guard")),
+            "{action:?}"
+        );
+        assert_eq!(open.cfg.plugins_trusted_pins().len(), 3);
+        assert_eq!(
+            open.row("project:shell-guard").detail,
+            "Trusted: loads without asking · .lulu/plugins"
+        );
+        assert!(
+            open.panel
+                .sheet
+                .rows()
+                .iter()
+                .all(|row| row.id != "trust:project:shell-guard"),
+            "a trusted plugin is not asked for trust again"
+        );
+    }
+
+    /// `ctrl+d` asks, and a yes removes the plugin's folder and nothing else;
+    /// a row with nothing to remove offers no `ctrl+d`.
+    #[test]
+    fn ctrl_d_removes_a_plugin_folder_after_its_question() {
+        let mut open = Open::new();
+        let folder = open.workspace.path().join(".lulu/plugins/shell-guard");
+        open.panel.sheet.set_focus("project:shell-guard:0");
+        assert!(matches!(open.ctrl_d(), PanelAction::None));
+        assert!(folder.exists(), "a hook line is not a plugin");
+
+        open.panel.sheet.set_focus("project:shell-guard");
+        assert!(matches!(open.ctrl_d(), PanelAction::None));
+        assert!(folder.exists(), "asked first");
+        let action = open.press(KeyCode::Enter);
+        assert!(
+            matches!(&action, PanelAction::PluginsRefresh(words) if words.starts_with("Removed plugin shell-guard.")),
+            "{action:?}"
+        );
+        assert!(!folder.exists());
+        assert!(open
+            .workspace
+            .path()
+            .join(".lulu/plugins/redact-paths")
+            .exists());
+        assert!(open
+            .panel
+            .found
+            .iter()
+            .all(|entry| entry.name != "shell-guard"));
+    }
+
+    /// Reload looks at the folders again and says how many plugins it found.
+    #[test]
+    fn the_reload_row_scans_the_folders_again() {
+        let mut open = Open::new();
+        open.panel.sheet.set_focus(sheet::RELOAD_ID);
+        let action = open.press(KeyCode::Enter);
+        assert!(
+            matches!(&action, PanelAction::PluginsRefresh(words)
+                if words.starts_with("Reloaded plugins: 3 found, 1 on.")),
+            "{action:?}"
+        );
+    }
+
+    /// `/plugins <text>` opens the sheet with `text` in its filter: a
+    /// plugin's name keeps its row and the lines beneath it.
+    #[test]
+    fn an_argument_filters_the_sheet_to_the_plugin_it_names() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cfg = three_plugins(workspace.path());
+        let dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+        let panel = PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs).filtered("guard");
+        assert_eq!(panel.sheet.filter_text(), "guard");
+        assert_eq!(
+            panel.sheet.focused().map(|row| row.label.as_str()),
+            Some("shell-guard")
+        );
+    }
+}

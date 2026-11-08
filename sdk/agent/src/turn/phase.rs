@@ -30,6 +30,10 @@ pub enum Phase {
     Running,
     /// The conversation is being compacted to make room.
     Compacting,
+    /// A capability's hook has run past 300 ms (`AgentEvent::HookRunning`):
+    /// `label` is the word it gave for it (a plugin's `status_message`), and
+    /// `resume` the phase the turn goes back to when the hook ends.
+    Hook { label: String, resume: Box<Phase> },
     /// Anything no event names.
     #[default]
     Working,
@@ -37,7 +41,7 @@ pub enum Phase {
 
 impl Phase {
     /// The live line's word for it, in sentence case like a step's verb.
-    pub const fn label(&self) -> &'static str {
+    pub fn label(&self) -> &str {
         match self {
             Self::Reading => "Reading",
             Self::Thinking => "Thinking",
@@ -45,6 +49,7 @@ impl Phase {
             Self::Calling { .. } => "Calling",
             Self::Running => "Running",
             Self::Compacting => "Compacting",
+            Self::Hook { label, .. } => label,
             Self::Working => "Working",
         }
     }
@@ -55,7 +60,43 @@ impl Phase {
     /// does, so it leaves the phase as it is; a call being written ends with
     /// the next event that is not a gauge, its response's count at the latest.
     pub fn after(self, event: &AgentEvent, tools_running: bool) -> Self {
+        // A hook's word stays up until the hook ends, whatever else is said
+        // meanwhile; its end puts the phase back to what it interrupted.
+        match (event, self) {
+            (AgentEvent::HookRunning { label: Some(label) }, phase) => {
+                let resume = match phase {
+                    Self::Hook { resume, .. } => resume,
+                    other => Box::new(other),
+                };
+                Self::Hook {
+                    label: label.clone(),
+                    resume,
+                }
+            }
+            (AgentEvent::HookRunning { label: None }, Self::Hook { resume, .. }) => *resume,
+            (AgentEvent::HookRunning { label: None }, other) => other,
+            // The run is over (it failed, or it was stopped while the hook
+            // ran, and a stopped run says no end of the hook): no hook runs
+            // after it, so its word goes with it.
+            (AgentEvent::Error { .. } | AgentEvent::TurnIdle, Self::Hook { resume, .. }) => {
+                resume.after_event(event, tools_running)
+            }
+            (_, Self::Hook { label, resume }) => {
+                // The hook is still running: events that say nothing of the
+                // turn's phase leave its word; the turn moves on under it.
+                let moved = resume.after(event, tools_running);
+                Self::Hook {
+                    label,
+                    resume: Box::new(moved),
+                }
+            }
+            (_, other) => other.after_event(event, tools_running),
+        }
+    }
+
+    fn after_event(self, event: &AgentEvent, tools_running: bool) -> Self {
         match event {
+            AgentEvent::HookRunning { .. } => self,
             // Whitespace alone shows nothing: it keeps an answer `Writing`,
             // and otherwise ends what came before (a thought, the read)
             // without proving that text is being written. Seen live: a model

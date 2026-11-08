@@ -304,10 +304,12 @@ impl Agent {
     /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
     /// and pending map.
     fn approval_channel(&self, event_tx: &mpsc::Sender<AgentEvent>) -> Arc<dyn ApprovalProvider> {
+        let runner = Arc::clone(&self.bundle.runner);
         Arc::new(InlineApprovalProvider::new(
             event_tx.clone(),
             self.approval_pending.clone(),
             self.approval_next_id.clone(),
+            Arc::new(move |name, args| runner.tool_label(name, args)),
         ))
     }
 

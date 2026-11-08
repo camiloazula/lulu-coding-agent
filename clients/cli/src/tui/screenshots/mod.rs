@@ -402,6 +402,7 @@ async fn record_tour() -> Vec<Shot> {
     s.agent(AgentEvent::ApprovalRequest {
         approval_id: 1,
         tool_name: "edit".to_string(),
+        label: agent::capabilities_core::tool_label("edit", &json!({ "path": WORKSPACE_FILE })),
         args: json!({ "path": WORKSPACE_FILE }),
         call_id: "call-2".to_string(),
         session_rule: Some("edit".to_string()),

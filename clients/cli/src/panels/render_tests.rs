@@ -1518,6 +1518,66 @@ async fn the_live_line_only_ever_says_working() {
     assert!(!drawn.contains("Finalizing"), "{drawn}");
 }
 
+/// A hook that runs past 300 ms gives the live line its own word (§7): the
+/// plugin's `status_message`, in bold `accent` like any phase word, and the
+/// turn's own word comes back when the hook ends. The agent sends the word
+/// (`AgentEvent::HookRunning`, from a slow fixture hook in the plugins
+/// crate's tests); the TUI formats nothing.
+#[tokio::test]
+async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
+    use crate::events::agent_events::handle_agent_event;
+    let mut app = status_app();
+    app.start_stream();
+    let args = serde_json::json!({ "command": "ls" });
+    handle_agent_event(
+        &mut app,
+        agent::AgentEvent::ToolStart {
+            name: "bash".to_string(),
+            label: agent::capabilities_core::tool_label("bash", &args),
+            args,
+            call_id: "c1".to_string(),
+        },
+    )
+    .await;
+    assert!(draw_live_area(&mut app, 100)
+        .join("\n")
+        .contains(" Running  "));
+
+    for (label, word) in [
+        ("Checking the call", "Checking the call"),
+        ("careful · before_tool", "careful · before_tool"),
+    ] {
+        handle_agent_event(
+            &mut app,
+            agent::AgentEvent::HookRunning {
+                label: Some(label.to_string()),
+            },
+        )
+        .await;
+        app.rest_the_light();
+        let buffer = live_area_buffer(&mut app, 100);
+        let drawn = rows(&buffer).join("\n");
+        assert!(drawn.contains(&format!(" {word}  ")), "{drawn}");
+        assert!(!drawn.contains(" Running  "), "{drawn}");
+        let first = word.chars().next().unwrap().to_string();
+        let cell = word_cells(&buffer, word).remove(0);
+        assert_eq!(cell.symbol(), first);
+        assert_eq!(cell.style().fg, Some(crate::theme::theme().accent));
+        assert!(cell
+            .style()
+            .add_modifier
+            .contains(ratatui::style::Modifier::BOLD));
+
+        handle_agent_event(&mut app, agent::AgentEvent::HookRunning { label: None }).await;
+        let drawn = draw_live_area(&mut app, 100).join("\n");
+        assert!(
+            drawn.contains(" Running  "),
+            "back to the turn's word: {drawn}"
+        );
+        assert!(!drawn.contains(word), "{drawn}");
+    }
+}
+
 /// A queued row keeps the colours of what was typed (§7): the words in
 /// `hint`, a chip in its own colour, and a row cut to the width ends in a
 /// `…` that is the row's, not the chip's.

@@ -66,6 +66,10 @@ pub(crate) enum PanelAction {
     /// [`Self::SkillsRefresh`] saying `message` once the agent has the config
     /// (a skill was removed), instead of `Skills refreshed.`.
     SkillsRefreshWith(String),
+    /// The Plugins sheet changed the config (a switch, a pin, a removal) or
+    /// looked again: reload the agent from it, saying `message` once it has
+    /// the config.
+    PluginsRefresh(String),
     /// Surface a system message while keeping the panel open.
     Message(String),
     /// Close the panel and submit a slash command selected from a picker.

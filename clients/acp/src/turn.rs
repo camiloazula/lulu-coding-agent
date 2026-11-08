@@ -534,10 +534,25 @@ impl AcpState {
                         .await?;
                 }
                 // A gate rewrote the call's arguments: the turn names its step
-                // by the ones that run, so the step it settles as carries them.
-                // The editor's call keeps the title it was announced with.
-                AgentEvent::ToolArgsRewritten { .. } => {
+                // by the ones that run, so the step it settles as carries them,
+                // and the editor's call is updated at once with the title and
+                // the raw input that run, before it is asked about the call.
+                AgentEvent::ToolArgsRewritten {
+                    call_id,
+                    label,
+                    args,
+                } => {
                     wire.turn.apply_at(&event, arrived);
+                    let fields = ToolCallUpdateFields::new()
+                        .title(label.text())
+                        .raw_input(args.clone());
+                    self.chunk_or_cancel_turn(
+                        cx,
+                        sid,
+                        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(call_id.clone(), fields)),
+                        &mut rx,
+                    )
+                    .await?;
                 }
                 AgentEvent::ToolEnd { call_id, result } => {
                     // An end with no start: its status and summary.
@@ -567,6 +582,7 @@ impl AcpState {
                     approval_id,
                     tool_name,
                     args,
+                    label,
                     call_id,
                     session_rule,
                     findings,
@@ -584,24 +600,22 @@ impl AcpState {
                     if wire.turn.started(call_id).is_none()
                         && wire.turn.announced(call_id).is_none()
                     {
-                        let label = agent::capabilities_core::tool_label(tool_name, args);
                         let call = ToolCall::new(call_id.clone(), label.text())
                             .kind(translate::tool_kind(tool_name))
                             .status(ToolCallStatus::Pending)
                             .raw_input(args.clone());
                         wire.turn.announce(
                             call_id,
-                            Unstarted::new(tool_name.clone(), label, args.clone()),
+                            Unstarted::new(tool_name.clone(), label.clone(), args.clone()),
                         );
                         self.chunk_or_cancel_turn(cx, sid, SessionUpdate::ToolCall(call), &mut rx)
                             .await?;
                     }
-                    let title = wire
-                        .turn
-                        .started(call_id)
-                        .map(|call| call.label.text())
-                        .or_else(|| wire.turn.announced(call_id).map(|call| call.label.text()))
-                        .unwrap_or_default();
+                    // The request names the call by the arguments that
+                    // would run, a rewrite still on its way included: the
+                    // step takes them from it, and so does the question.
+                    wire.turn.apply_at(&event, arrived);
+                    let title = label.text();
                     let ask = PermissionAsk {
                         tool_name: tool_name.clone(),
                         title,
@@ -766,6 +780,7 @@ impl AcpState {
                 AgentEvent::UsageUpdate { .. }
                 | AgentEvent::ToolProgress { .. }
                 | AgentEvent::ToolCalling { .. }
+                | AgentEvent::HookRunning { .. }
                 | AgentEvent::ContextUsage { .. }
                 | AgentEvent::SlashCommandsUpdated { .. }
                 | AgentEvent::SessionSaved { .. }
@@ -1396,6 +1411,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // announced, and the run may discard this one before it runs. Its
         // `ToolStart` announces it once it is whole and dispatched.
         AgentEvent::ToolCalling { .. } => false,
+        // A slow hook's word is the live line's phase; ACP has no live line.
+        AgentEvent::HookRunning { .. } => false,
         // Persistence and boundaries: the editor names its own session.
         AgentEvent::SessionSaved { .. } | AgentEvent::SessionCleared => false,
         // The router answers these itself, turn or no turn.

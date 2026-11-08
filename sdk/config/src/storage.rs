@@ -112,6 +112,15 @@ impl StorageDirs {
         self.plugins_dir().join("data").join(name)
     }
 
+    /// lulu's record of each plugin's last `lulu plugin check`:
+    /// `<root>/plugin-checks`. Beside the plugins folder, not in it, so no
+    /// plugin folder and no plugin's `PLUGIN_DATA` (which its hooks may
+    /// write) holds it: only lulu writes what a check found.
+    #[must_use]
+    pub fn plugin_checks_dir(&self) -> PathBuf {
+        self.root.join("plugin-checks")
+    }
+
     /// The user-global config file: `<root>/config.yaml`.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {
@@ -151,6 +160,10 @@ mod tests {
         assert_eq!(
             dirs.plugins_data_dir("redact"),
             Path::new("/tmp/agent/plugins/data/redact")
+        );
+        assert_eq!(
+            dirs.plugin_checks_dir(),
+            Path::new("/tmp/agent/plugin-checks")
         );
     }
 

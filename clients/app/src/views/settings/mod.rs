@@ -14,6 +14,7 @@ mod integrations;
 pub mod jobs;
 pub mod kit;
 mod model_pages;
+pub mod plugins;
 mod providers;
 mod search;
 pub mod skills;
@@ -283,6 +284,33 @@ pub fn open_skills(arg: &str, cx: &mut App) {
     });
 }
 
+/// `/plugins [text | form]`: Settings on Plugins, its search holding `text`,
+/// or a form of `capability_plugins::ops` carried out on the page (a removal
+/// asks on the plugin's row).
+pub fn open_plugins(arg: &str, cx: &mut App) {
+    let command = lulu_sdk::capabilities::plugins::ops::parse(arg);
+    cx.defer(move |cx| {
+        let Some(hub) = cx.try_global::<Hub>() else {
+            tracing::warn!("Settings was asked for before the app started");
+            return;
+        };
+        let integrations = cx.try_global::<Integrations>().cloned();
+        let backend = Backend::of(hub, integrations);
+        let Some(sheet) = open_with(backend, Show::section(Section::Plugins), cx) else {
+            return;
+        };
+        shell::in_main_window(cx, move |window, cx| {
+            sheet.update(cx, |sheet, cx| match command {
+                lulu_sdk::capabilities::plugins::ops::Command::Open(text) if text.is_empty() => {}
+                lulu_sdk::capabilities::plugins::ops::Command::Open(text) => {
+                    sheet.set_search(&text, window, cx);
+                }
+                command => sheet.plugins_command(command, cx),
+            });
+        });
+    });
+}
+
 /// [`open`] over `backend`, at once: a test's sheet has none of the app's.
 pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsSheet>> {
     shell::open_settings(backend, show, cx)
@@ -321,6 +349,7 @@ pub struct SettingsSheet {
     models: model_pages::State,
     integrations: integrations::State,
     skills: skills::State,
+    plugins: plugins::State,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -346,6 +375,7 @@ impl SettingsSheet {
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             skills: skills::State::default(),
+            plugins: plugins::State::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -440,6 +470,7 @@ impl SettingsSheet {
         cx.set_global(now);
         match section {
             Section::Skills => self.skills.forget(),
+            Section::Plugins => self.plugins.forget(),
             Section::Providers => self.enter_providers(cx),
             Section::Defaults => self.enter_defaults(cx),
             Section::Mcp => self.enter_mcp(cx),
@@ -807,6 +838,7 @@ impl Render for SettingsSheet {
         // What Settings › Skills lists and the search finds, read again only
         // when it went stale or the session in front changed.
         let _ = self.skills_found(cx);
+        let _ = self.plugins_found(cx);
         let aim = self.aim.clone();
         // Where the element was is only what this frame says: a page that
         // does not draw it leaves it unplaced.
@@ -821,6 +853,7 @@ impl Render for SettingsSheet {
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),
             Section::Skills => self.skills_page(&t, window, cx),
+            Section::Plugins => self.plugins_page(&t, cx),
             Section::Mcp => self.mcp_page(&t, window, cx),
             Section::WebSearch => self.web_search_page(&t, window, cx),
             Section::Browser => self.browser_page(&t, window, cx),

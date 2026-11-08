@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Plugins   saved to ~/.lulu/config.yaml                                                                     esc close │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ Project                                                                                                              │
+│    redact-paths    Keeps absolute paths out of answers                                                           on  │
+│      before_tool                                                               bash|write · 500 ms · passed in 4 ms  │
+│      after_finish                                        2 s · failed: Protocol(IdMismatch) · the answer's id was 2  │
+│      includes                                                                                               1 skill  │
+│  › shell-guard     Refuses shell commands that reach outside the project                                         on  │
+│    Trust           Load its hooks, skills and servers without asking                                                 │
+│      before_tool                                                                           bash · 1 s · not checked  │
+│      includes                                                                                  1 skill (not loaded)  │
+│    turn-log        Writes a line to a log after each turn                                                       off  │
+│      after_turn                                                                                 async · not checked  │
+│    … 2 more                                                                                                          │
+│                                                                                                                      │
+│ Asks before it loads · .lulu/plugins                                                                                 │
+│                                                                                                                      │
+│ ↑↓ move  ·  enter turn on or off  ·  ctrl+d delete  ·  esc close                                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ● Manual  ·  nemotron-3.5-lightning  ·  Effort: low  ·  Off                                          ▰▰▰▰▰▰▰▰▰▰  47%
+
+
+
+
+
+
+
+
+

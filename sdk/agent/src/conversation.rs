@@ -312,17 +312,46 @@ impl AgentBundle {
         ctx.approval = approval;
         ctx.set_cleanup_tracker(cleanup_tracker);
 
-        let result = self
-            .runner
-            .run_prompt_with_events(
+        // A slow hook's word reaches the frontend as a run event, in the
+        // order it was said, while the run goes on.
+        let mut words = events.as_ref().map(|_| {
+            let (status, words) = capabilities_core::HookStatus::channel();
+            ctx.hook_status = Some(status);
+            words
+        });
+        let result = {
+            let run = self.runner.run_prompt_with_events(
                 ctx,
                 &text,
                 images.clone(),
                 plan.recovery,
                 plan.view.as_deref().unwrap_or(&history),
-                events,
-            )
-            .await?;
+                events.clone(),
+            );
+            tokio::pin!(run);
+            loop {
+                tokio::select! {
+                    result = &mut run => break result,
+                    Some(label) = async {
+                        match words.as_mut() {
+                            Some(words) => words.recv().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        if let Some(events) = &events {
+                            let _ = events.send(RunEvent::HookRunning { label }).await;
+                        }
+                    }
+                }
+            }
+        };
+        // The word a hook took back as the run ended.
+        if let (Some(words), Some(events)) = (words.as_mut(), &events) {
+            while let Ok(label) = words.try_recv() {
+                let _ = events.send(RunEvent::HookRunning { label }).await;
+            }
+        }
+        let result = result?;
         // A turn may compact the saved conversation inside itself (see
         // `runtime::in_turn_compaction`): it is recorded onto what is saved
         // now, not onto the copy loaded before the run. Nothing else writes

@@ -58,14 +58,9 @@ impl AcpState {
                 return Ok(StopReason::EndTurn);
             }
             // The same for `/plugins reload`, `on`, `off`, `trust`, `untrust`
-            // and `remove`; `/plugins` and `/plugins <text>` go on to the
-            // agent (its list).
-            Some(Builtin::Plugins)
-                if !matches!(
-                    capability_plugins::ops::parse(&arg),
-                    capability_plugins::ops::Command::Open(_)
-                ) =>
-            {
+            // and `remove`; `/plugins` and `/plugins <text>` list the rows the
+            // sheets draw (`capability_plugins::sheet`).
+            Some(Builtin::Plugins) => {
                 let text = self.plugins_command(cx, sid, &conversation, &arg).await?;
                 self.emit_agent_text(cx, sid, text)?;
                 // A plugin's skills come and go with it.
@@ -746,8 +741,13 @@ impl AcpState {
         let profile = self.session_profile(conversation);
         let config = self.current_config();
         let step = match ops::parse(arg) {
-            // The list is the agent's own `/plugins`.
-            Command::Open(_) => Step::Refuse(ops::USAGE.to_string()),
+            // The list is the rows every sheet draws, as text.
+            Command::Open(text) => {
+                return Ok(capability_plugins::sheet::listing(
+                    &capability_plugins::sheet::entries(&config, &workspace_dirs),
+                    &text,
+                ));
+            }
             command => ops::run(
                 command,
                 &Place {

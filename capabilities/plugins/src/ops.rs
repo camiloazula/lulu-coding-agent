@@ -230,6 +230,8 @@ impl Removal {
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
             return Step::Refuse(format!("Not removed: {error}."));
         }
+        // What a check found was of the folder that is gone.
+        crate::check::CheckRecord::forget(&roots.checks_root, &entry.switch_key());
         let mut changes = vec![Change::On {
             key: entry.switch_key(),
         }];

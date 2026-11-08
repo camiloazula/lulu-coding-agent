@@ -1763,6 +1763,9 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ToolCalling {
             verb: Some("Edit".into()),
         },
+        AgentEvent::HookRunning {
+            label: Some("Checking the call".into()),
+        },
         AgentEvent::ToolProgress {
             call_id: "c1".into(),
             chunk: "line\n".into(),
@@ -1845,6 +1848,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ApprovalRequest {
             approval_id: 1,
             tool_name: "bash".into(),
+            label: agent::capabilities_core::tool_label("bash", &serde_json::json!({})),
             args: serde_json::json!({}),
             call_id: "c2".into(),
             session_rule: None,
@@ -1860,6 +1864,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::ToolStart { .. } => "ToolStart",
                 AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
+                AgentEvent::HookRunning { .. } => "HookRunning",
                 AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",

@@ -137,6 +137,13 @@ pub enum RunEvent<O> {
     ToolCalling {
         verb: Option<String>,
     },
+    /// A capability's hook is slow: while `label` is `Some`, it names what
+    /// the run is waiting on (a plugin's `status_message`), shown as the
+    /// phase word; `None` says the hook ended. Sent only for a hook that has
+    /// run past 300 ms ([`capabilities_core::HookStatus`]).
+    HookRunning {
+        label: Option<String>,
+    },
     /// A running tool call has produced output (`chunk`, whole lines) before
     /// it ends. Arrives between the call's `ToolStart` and `ToolEnd`, and only
     /// for a tool that reports it (`bash`).

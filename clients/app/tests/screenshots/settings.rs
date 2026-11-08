@@ -2684,6 +2684,13 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
                 folders: Vec::new(),
             },
         ),
+        &settings::plugins::Found::read(
+            &saver.config(),
+            settings::skills::SkillsAt {
+                profile: saver.config().profile(),
+                folders: Vec::new(),
+            },
+        ),
         "~/.lulu",
     );
     let providers: Vec<String> = saver

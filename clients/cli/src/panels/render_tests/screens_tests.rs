@@ -67,6 +67,8 @@ enum Screen {
     /// moved the address they were given for).
     ModelNoKey,
     Providers,
+    /// `/plugins`: three plugins in three states, each with its hooks.
+    Plugins,
     /// A new provider's form, its API key being typed.
     ProviderNew,
     /// An existing provider's form.
@@ -115,7 +117,7 @@ enum Paint {
 }
 
 impl Screen {
-    const ALL: [Screen; 33] = [
+    const ALL: [Screen; 34] = [
         Screen::Welcome,
         Screen::WelcomeProject,
         Screen::Working,
@@ -129,6 +131,7 @@ impl Screen {
         Screen::Model,
         Screen::ModelNoKey,
         Screen::Providers,
+        Screen::Plugins,
         Screen::ProviderNew,
         Screen::ProviderEdit,
         Screen::ProviderSaving,
@@ -166,6 +169,7 @@ impl Screen {
             Screen::Model => "model",
             Screen::ModelNoKey => "model-no-key",
             Screen::Providers => "providers",
+            Screen::Plugins => "plugins",
             Screen::ProviderNew => "provider-new",
             Screen::ProviderEdit => "provider-edit",
             Screen::ProviderSaving => "provider-saving",
@@ -195,6 +199,7 @@ impl Screen {
             Screen::Model
             | Screen::ModelNoKey
             | Screen::Providers
+            | Screen::Plugins
             | Screen::ProviderNew
             | Screen::ProviderEdit
             | Screen::ProviderSaving
@@ -394,6 +399,12 @@ impl Screen {
                 ("API key set", Fg(Text)),
                 ("›", Fg(Accent)),
                 ("Work OpenAI", Bg(Raised)),
+            ],
+            Screen::Plugins => &[
+                ("╭", Fg(Rule)),
+                ("Plugins", Bold(Text)),
+                ("saved to", Fg(Hint)),
+                ("redact-paths", Fg(Text)),
             ],
             Screen::ProviderNew => &[
                 ("╭", Fg(Rule)),
@@ -596,6 +607,22 @@ impl Screen {
                 let mut page = crate::panels::ProvidersSheet::new(&cfg);
                 SheetOwner::sheet_mut(&mut page).set_focus("provider:Work OpenAI");
                 app.panel = crate::panels::ActivePanel::settings(page);
+                terminal(&mut app, Vec::new(), size)
+            }
+            Screen::Plugins => {
+                // Three project plugins: trusted and on, asking, and trusted
+                // and off. Their folders read from the workspace, so the
+                // screen does not hold a temporary path.
+                let workspace = tempfile::tempdir().unwrap();
+                let cfg =
+                    crate::panels::plugins::testing::fixtures::three_plugins(workspace.path());
+                let mut app = after_a_turn(cfg.clone());
+                let dirs: std::sync::Arc<[PathBuf]> =
+                    std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+                let mut page =
+                    crate::panels::PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs);
+                SheetOwner::sheet_mut(&mut page).set_focus("project:shell-guard");
+                app.panel = crate::panels::ActivePanel::Plugins(page);
                 terminal(&mut app, Vec::new(), size)
             }
             Screen::ProviderNew => {

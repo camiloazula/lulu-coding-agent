@@ -487,6 +487,20 @@ impl Transcript {
                     self.rewrite_step(call_id, label, args);
                 }
             }
+            // The question names the call by the arguments that would run,
+            // and may arrive before the rewrite that set them: the step takes
+            // them from whichever comes first (the same label, the same
+            // arguments), so it never shows the model's while it is asked.
+            AgentEvent::ApprovalRequest {
+                call_id,
+                label,
+                args,
+                ..
+            } => {
+                if !self.live.settled.contains(call_id) {
+                    self.rewrite_step(call_id, label, args);
+                }
+            }
             AgentEvent::ToolProgress {
                 call_id,
                 chunk,
@@ -595,7 +609,7 @@ impl Transcript {
             // Not the turn's: the frontend's own business (the context
             // meter belongs to the conversation, not to one turn).
             AgentEvent::ContextUsage { .. }
-            | AgentEvent::ApprovalRequest { .. }
+            | AgentEvent::HookRunning { .. }
             | AgentEvent::SlashCommandsUpdated { .. }
             | AgentEvent::SessionSaved { .. }
             | AgentEvent::SessionCleared

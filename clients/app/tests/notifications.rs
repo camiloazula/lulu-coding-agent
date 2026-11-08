@@ -69,6 +69,10 @@ fn question(approval_id: u64) -> Vec<AgentEvent> {
     vec![AgentEvent::ApprovalRequest {
         approval_id,
         tool_name: "bash".to_string(),
+        label: agent::capabilities_core::tool_label(
+            "bash",
+            &json!({"command": "echo bundle-check"}),
+        ),
         args: json!({"command": "echo bundle-check"}),
         call_id: "c1".to_string(),
         session_rule: Some("echo".to_string()),

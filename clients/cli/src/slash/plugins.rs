@@ -1,4 +1,4 @@
-//! `/plugins`: the plugins' list, or one of the forms that manage a plugin:
+//! `/plugins`: the Plugins sheet, or one of the forms that manage a plugin:
 //! `reload`, `on` and `off <name>`, `trust` and `untrust <name>`, and
 //! `remove <name>` (it asks first). What each does and says is the plugins
 //! capability's (`capability_plugins::ops`), the same in every frontend; this
@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
+use crate::panels;
 
 use super::feedback::error_msg;
 
@@ -24,6 +25,17 @@ fn place(app: &App) -> Place<'_> {
         workspace_dirs: &app.settings.workspace_dirs,
         skill_names: Some(capability_skills::skill_names),
     }
+}
+
+/// `/plugins [text]`: the Plugins sheet, its filter holding `text`, so a
+/// plugin's name lands on its row.
+pub(crate) fn open(app: &mut App, text: &str) {
+    let sheet = panels::PluginsSheet::new(
+        &app.settings.config,
+        app.profile(),
+        app.settings.workspace_dirs.clone(),
+    );
+    app.panel = panels::ActivePanel::Plugins(sheet.filtered(text.trim()));
 }
 
 /// `/plugins` with whatever followed it.
@@ -59,7 +71,7 @@ async fn follow(
     step: Step,
 ) {
     match step {
-        Step::Open(text) => super::dispatch::run_agent_slash(app, op_tx, "plugins", &text).await,
+        Step::Open(text) => open(app, &text),
         Step::Save(saved) => {
             apply_and_reload(app, op_tx, pending_tx, &saved.changes, saved.words).await;
         }

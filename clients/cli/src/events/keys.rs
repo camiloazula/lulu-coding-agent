@@ -525,7 +525,10 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
 }
 
 fn config_mutating_panel(panel: &ActivePanel) -> bool {
-    matches!(panel, ActivePanel::Settings(_) | ActivePanel::Skills(_))
+    matches!(
+        panel,
+        ActivePanel::Settings(_) | ActivePanel::Skills(_) | ActivePanel::Plugins(_)
+    )
 }
 
 /// The file picker's keys (§9.14); typing is handled with the input's.

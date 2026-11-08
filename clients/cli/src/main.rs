@@ -1852,6 +1852,10 @@ mod cli_tests {
             AgentEvent::ApprovalRequest {
                 approval_id: 3,
                 tool_name: "bash".to_string(),
+                label: agent::capabilities_core::tool_label(
+                    "bash",
+                    &serde_json::json!({"command": "cargo test"}),
+                ),
                 args: serde_json::json!({"command": "cargo test"}),
                 call_id: "c1".to_string(),
                 session_rule: Some("cargo test".to_string()),
@@ -2619,6 +2623,9 @@ mod cli_tests {
                 label: registration::label_of("read", &serde_json::json!({"path": "b"})),
                 args: serde_json::json!({"path": "b"}),
             },
+            AgentEvent::HookRunning {
+                label: Some("Checking the call".to_string()),
+            },
             AgentEvent::ToolCalling {
                 verb: Some("Read".to_string()),
             },
@@ -2689,6 +2696,7 @@ mod cli_tests {
             AgentEvent::ApprovalRequest {
                 approval_id: 7,
                 tool_name: "bash".to_string(),
+                label: agent::capabilities_core::tool_label("bash", &serde_json::json!({})),
                 args: serde_json::json!({}),
                 call_id: "c2".to_string(),
                 session_rule: None,
@@ -2721,6 +2729,7 @@ mod cli_tests {
                 AgentEvent::ToolStart { .. } => "ToolStart",
                 AgentEvent::ToolArgsRewritten { .. } => "ToolArgsRewritten",
                 AgentEvent::ToolCalling { .. } => "ToolCalling",
+                AgentEvent::HookRunning { .. } => "HookRunning",
                 AgentEvent::ToolProgress { .. } => "ToolProgress",
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
@@ -2748,7 +2757,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 26, "one of each variant");
+        assert_eq!(names.len(), 27, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

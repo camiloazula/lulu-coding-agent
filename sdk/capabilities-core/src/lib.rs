@@ -20,6 +20,7 @@ mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
 pub use plugin_wire::{SessionEndReason, SessionSource};
+mod hook_status;
 pub mod process;
 mod profile;
 mod registry;
@@ -57,6 +58,7 @@ pub use history_maintenance::{
     CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger,
 };
+pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
 pub use hooks::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_HEADER,
 };

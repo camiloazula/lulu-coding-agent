@@ -30,24 +30,41 @@ struct Rig {
     _other: Option<Entity<Workspace>>,
     shell: Entity<Shell>,
     saver: std::sync::Arc<Saver>,
-    _dir: tempfile::TempDir,
+    _dir: Option<tempfile::TempDir>,
 }
 
 fn rig(cx: &mut HeadlessAppContext) -> Rig {
-    build(cx, false)
+    build(cx, false, None)
+}
+
+/// [`rig`] in a fresh folder named `lulu-coding-agent`, for a board that
+/// shows the workspace's name: the name is the same on every run, and the
+/// folder holds nothing another board saved.
+fn named_rig(cx: &mut HeadlessAppContext) -> Rig {
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("lulu-coding-agent");
+    std::fs::create_dir(&dir).unwrap();
+    build(cx, false, Some((dir, parent)))
 }
 
 /// [`rig`] with a second session beside the first, in front: `⌘1` would
 /// switch to the first, so a chord that leaks through a sheet shows.
 fn rig_of_two(cx: &mut HeadlessAppContext) -> Rig {
-    build(cx, true)
+    build(cx, true, None)
 }
 
-fn build(cx: &mut HeadlessAppContext, two: bool) -> Rig {
-    let dir = tempfile::tempdir().unwrap();
-    let storage = agent::StorageDirs::at(dir.path());
+fn build(
+    cx: &mut HeadlessAppContext,
+    two: bool,
+    fixed: Option<(std::path::PathBuf, tempfile::TempDir)>,
+) -> Rig {
+    let (dir, temp) = fixed.unwrap_or_else(|| {
+        let temp = tempfile::tempdir().unwrap();
+        (temp.path().to_path_buf(), temp)
+    });
+    let storage = agent::StorageDirs::at(&dir);
     let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
-    let (backend, saver) = backend(&board_config(), dir.path());
+    let (backend, saver) = backend(&board_config(), &dir);
     let (op_tx, _ops) = tokio::sync::mpsc::channel(8);
     let link = Link {
         bridge: backend.bridge,
@@ -69,7 +86,7 @@ fn build(cx: &mut HeadlessAppContext, two: bool) -> Rig {
                     Some(link),
                     None,
                     Facts::new(board_config(), None),
-                    dir.path().to_path_buf(),
+                    dir.clone(),
                     window,
                     cx,
                 )
@@ -81,13 +98,13 @@ fn build(cx: &mut HeadlessAppContext, two: bool) -> Rig {
                         Some(second_link),
                         None,
                         Facts::new(board_config(), None),
-                        dir.path().to_path_buf(),
+                        dir.clone(),
                         window,
                         cx,
                     )
                 });
                 shell.update(cx, |shell, cx| {
-                    shell.adopt(other.clone(), dir.path().to_path_buf(), window, cx);
+                    shell.adopt(other.clone(), dir.clone(), window, cx);
                     shell.switch_to(1, window, cx);
                 });
                 other
@@ -103,7 +120,7 @@ fn build(cx: &mut HeadlessAppContext, two: bool) -> Rig {
         _other: other,
         shell,
         saver,
-        _dir: dir,
+        _dir: Some(temp),
     };
     rig.frame(cx);
     rig
@@ -858,9 +875,323 @@ fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     );
 }
 
+/// A project plugin `name` in `folder` with a skill and `hooks` as its
+/// `dev.lulu/hooks.json`.
+fn project_plugin(folder: &Path, name: &str, description: &str, hooks: &str) -> std::path::PathBuf {
+    let dir = folder.join(".lulu/plugins").join(name);
+    std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+    std::fs::create_dir_all(dir.join("skills/notes")).unwrap();
+    std::fs::write(
+        dir.join("plugin.json"),
+        format!(
+            r#"{{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"{name}","description":"{description}"}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("skills/notes/SKILL.md"),
+        "---\nname: notes\ndescription: Notes\n---\nBody\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("dev.lulu/hooks.json"), hooks).unwrap();
+    dir
+}
+
+/// The three plugins of the board and the flows, in the rig's workspace:
+/// `redact-paths` (it will be trusted and on, its gate checked), `shell-guard`
+/// (asks before it loads) and `turn-log` (trusted, then off).
+fn three_plugins(folder: &Path) -> [std::path::PathBuf; 3] {
+    let plugins = [
+        project_plugin(
+            folder,
+            "redact-paths",
+            "Keeps absolute paths out of answers",
+            r#"{"protocol":1,"hooks":{
+                "before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write","timeout_ms":500},
+                "after_finish":{"command":["./dev.lulu/redact"],"status_message":"Redacting paths"}}}"#,
+        ),
+        project_plugin(
+            folder,
+            "shell-guard",
+            "Refuses shell commands that reach outside the project",
+            r#"{"protocol":1,"hooks":{"before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash"}}}"#,
+        ),
+        project_plugin(
+            folder,
+            "turn-log",
+            "Writes a line to a log after each turn",
+            r#"{"protocol":1,"hooks":{"after_turn":{"command":["./dev.lulu/log"],"async":true}}}"#,
+        ),
+    ];
+    record_check(&plugins[0]);
+    plugins
+}
+
+/// A hermetic Lulu home with no global plugin and no check record: the one
+/// the boards share.
+fn plugins_home() -> std::path::PathBuf {
+    let home = super::live::process_home().to_path_buf();
+    std::fs::remove_dir_all(home.join("plugins")).ok();
+    std::fs::remove_dir_all(home.join("plugin-checks")).ok();
+    home
+}
+
+/// lulu's record of a check of the plugin in `dir` (`redact-paths`): its
+/// gate passed and its `after_finish` failed.
+fn record_check(dir: &Path) {
+    use lulu_sdk::capabilities::plugins::check::{CheckRecord, HookCheck};
+    let home = super::live::process_home().to_path_buf();
+    let mut hooks = std::collections::BTreeMap::new();
+    hooks.insert("before_tool".to_owned(), HookCheck::Passed { millis: 4 });
+    hooks.insert(
+        "after_finish".to_owned(),
+        HookCheck::Failed {
+            step: "Protocol(IdMismatch)".to_owned(),
+            message: "the answer's id was 2".to_owned(),
+        },
+    );
+    CheckRecord {
+        plugin: lulu_sdk::capabilities::plugins::switch_key(dir),
+        checked_at: 0,
+        hooks,
+    }
+    .write(&home.join("plugin-checks"))
+    .unwrap();
+}
+
+/// `/plugins` opens Settings on Plugins, where the session's plugins are
+/// managed: Trust pins an untrusted one, a switch turns one off in the config,
+/// `/plugins remove` asks on the plugin's row before its folder goes (Keep
+/// keeps it), `/plugins <text>` searches the sheet, and what the window wrote
+/// is what the plugins capability's rows (the terminal's and the editor's
+/// too) read next.
+fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
+    use lulu_sdk::capabilities::plugins::sheet;
+    use lulu_sdk::capabilities::plugins::{PluginState, PluginsConfigExt as _};
+
+    plugins_home();
+    let rig = rig(&mut cx);
+    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let [redact, guard, turn_log] = three_plugins(&folder);
+    let typed = |cx: &mut HeadlessAppContext, line: &str| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            rig.ws
+                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+        })
+        .unwrap();
+        rig.press(cx, "enter");
+        rig.frame(cx);
+        rig.frame(cx);
+    };
+    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    let click = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
+            .unwrap();
+        rig.frame(cx);
+    };
+    let rows = || sheet::entries(&rig.saver.config(), std::slice::from_ref(&folder));
+
+    typed(&mut cx, "/plugins");
+    assert!(rig.settings_up(&mut cx), "/plugins opens Settings");
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
+        Section::Plugins
+    );
+    // Every project plugin is listed, by name; none of them is trusted yet,
+    // and each has its Remove and Reveal.
+    for at in 0..3 {
+        assert!(found(&mut cx, ("plugin", at)), "plugin {at} is listed");
+        assert!(found(&mut cx, ("plugin-remove", at)), "{at} can be removed");
+        assert!(found(&mut cx, ("plugin-trust", at)), "{at} asks for trust");
+    }
+    assert!(
+        found(&mut cx, ("plugin-hook", 0)),
+        "its first hook is a line under redact-paths"
+    );
+    assert!(rows()
+        .iter()
+        .all(|entry| entry.state == PluginState::Untrusted));
+
+    // Trust pins redact-paths (the first), and the row reads Untrust.
+    click(&mut cx, ("plugin-trust", 0));
+    assert_eq!(rig.saver.config().plugins_trusted_pins().len(), 1);
+    assert_eq!(rows()[0].state, PluginState::On);
+
+    // The switch turns it off in the config, which every frontend reads.
+    click(&mut cx, ("plugin-switch", 0));
+    {
+        let off = rig.saver.config().plugins_off();
+        assert!(off.contains(&redact.display().to_string()), "{off:?}");
+    }
+    assert_eq!(rows()[0].state, PluginState::Off);
+    click(&mut cx, ("plugin-switch", 0));
+    assert!(rig.saver.config().plugins_off().is_empty());
+
+    // `/plugins remove shell-guard` asks on its row: Keep keeps it, Remove
+    // deletes its folder.
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/plugins remove shell-guard");
+    assert!(found(&mut cx, ("plugin-asking", 1)), "asked on the row");
+    assert!(guard.exists(), "nothing happens until you answer");
+    click(&mut cx, ("plugin-remove-keep", 1));
+    assert!(
+        !found(&mut cx, ("plugin-asking", 1)),
+        "Keep ends the question"
+    );
+    assert!(guard.exists());
+    click(&mut cx, ("plugin-remove", 1));
+    assert!(found(&mut cx, ("plugin-asking", 1)), "Remove… asks again");
+    click(&mut cx, ("plugin-remove-yes", 1));
+    assert!(!guard.exists(), "its folder is gone");
+    assert!(turn_log.exists() && redact.exists());
+    assert_eq!(rows().len(), 2);
+
+    // `/plugins <text>` searches the sheet for the plugin it names.
+    // (The first `esc` leaves the sheet's field, the next closes it.)
+    for _ in 0..3 {
+        if !rig.up(&mut cx) {
+            break;
+        }
+        rig.press(&mut cx, "escape");
+    }
+    assert!(!rig.up(&mut cx), "the sheet is closed");
+    typed(&mut cx, "/plugins turn");
+    let hits = cx.update(|cx| settings::current(cx).unwrap().read(cx).found());
+    assert_eq!(
+        hits.first().map(|hit| hit.row.as_str()),
+        Some("turn-log"),
+        "{:?}",
+        hits.iter().map(|hit| &hit.row).collect::<Vec<_>>()
+    );
+}
+
+/// A crowded Plugins page keeps each plugin's lines apart: a dozen plugins
+/// with long descriptions, hooks, a refused entry and findings. Every plugin's
+/// row, its note and its lines follow each other down the page without
+/// overlapping, whatever the window's width.
+fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
+    use super::sidebar::bounds_of;
+
+    plugins_home();
+    for width in [1280., 800.] {
+        let rig = rig(&mut cx);
+        let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+        for n in 0..12 {
+            let hooks = if n % 3 == 0 {
+                // A refused gate: an unknown field.
+                r#"{"protocol":1,"hooks":{"before_tool":{"command":["./dev.lulu/gate"],"nope":1},"after_tool":{"command":["./dev.lulu/x"],"matcher":"mcp_jira/.*"}}}"#
+            } else {
+                r#"{"protocol":1,"hooks":{"before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write|edit|read|text_search|list_files"},"after_turn":{"command":["./dev.lulu/log"],"async":true}}}"#
+            };
+            project_plugin(
+                &folder,
+                &format!("plugin-{n:02}"),
+                "A plugin whose description runs long enough to wrap onto a second line in a narrow window, as people write them",
+                hooks,
+            );
+        }
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.resize(size(px(width), px(820.)));
+        })
+        .unwrap();
+        cx.update(|cx| settings::open_plugins("", cx));
+        rig.frame(&mut cx);
+        rig.frame(&mut cx);
+        let mut previous_bottom = None;
+        for n in 0..12_usize {
+            let row = bounds_of(&mut cx, rig.handle, ("plugin", n));
+            let detail = bounds_of(&mut cx, rig.handle, ("plugin-detail", n));
+            let first = bounds_of(&mut cx, rig.handle, ("plugin-hook", n * 100));
+            assert!(
+                row.bottom() <= detail.top() + px(1.),
+                "{width}: plugin {n}: its note overlaps its row"
+            );
+            assert!(
+                detail.bottom() <= first.top() + px(1.),
+                "{width}: plugin {n}: its first hook line overlaps its note"
+            );
+            if let Some(bottom) = previous_bottom {
+                assert!(
+                    row.top() >= bottom,
+                    "{width}: plugin {n} starts above where the one before it ends"
+                );
+            }
+            // The last line of this plugin: its parts.
+            let parts = bounds_of(&mut cx, rig.handle, ("plugin-parts", n));
+            previous_bottom = Some(parts.bottom());
+        }
+    }
+}
+
+/// The Plugins board: three plugins in three states under Project, each with
+/// its hooks (the matcher, the timeout or the `async` mark, and the result of
+/// its last check), its skills by count and what can be done with it.
+#[allow(
+    clippy::panic,
+    reason = "a board's setup step that fails should fail loudly"
+)]
+pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    plugins_home();
+    let rig = named_rig(&mut cx);
+    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    three_plugins(&folder);
+    // redact-paths trusted and on, shell-guard asking, turn-log trusted and off.
+    for command in [
+        Command::Trust {
+            name: "redact-paths".into(),
+            trust: true,
+        },
+        Command::Trust {
+            name: "turn-log".into(),
+            trust: true,
+        },
+        Command::Switch {
+            name: "turn-log".into(),
+            on: false,
+        },
+    ] {
+        let config = rig.saver.config();
+        let place = Place {
+            config: &config,
+            profile: config.profile(),
+            workspace_dirs: std::slice::from_ref(&folder),
+            skill_names: None,
+        };
+        let Step::Save(saved) = ops::run(command, &place) else {
+            panic!("the board's change is saved");
+        };
+        rig.saver.with_docs(|cfg, global, writer| {
+            agent::config_writer::apply_config_change(cfg, global, writer, |doc| {
+                for change in &saved.changes {
+                    change.apply(doc);
+                }
+            });
+        });
+    }
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let image = cx
+        .capture_screenshot(rig.handle.into())
+        .expect("Metal rendering");
+    super::golden::record(&image, out, &super::golden::named("app-plugins", dark));
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
     the_corner_opens_settings_and_help(context());
     skills_are_managed_in_settings(context());
+    plugins_are_managed_in_settings(context());
+    a_crowded_plugins_page_keeps_its_lines_apart(context());
     cmd_comma_opens_settings_on_the_main_window(context());
     a_sheet_closes_four_ways(context());
     one_sheet_at_a_time(context());

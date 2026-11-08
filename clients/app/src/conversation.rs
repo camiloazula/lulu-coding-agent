@@ -304,48 +304,43 @@ impl Conversation {
                 approval_id,
                 tool_name,
                 args,
+                label,
                 call_id,
                 session_rule,
                 findings,
             } => {
-                // The step it gates is already shown: name it by its label,
-                // never by the tool's id.
+                // The card and the step name the call by the arguments that
+                // would run, never by the tool's id: the request says them
+                // itself, so a rewrite still on its way cannot leave either
+                // stale (the reducer renames the step from it).
                 self.waiting = Some(
-                    self.step_label(call_id)
-                        .unwrap_or_else(|| tool_name.clone()),
+                    format!("{} {}", label.verb, target_words(&label.target))
+                        .trim()
+                        .to_string(),
                 );
-                let mut prompt = Prompt::new(
+                let prompt = Prompt::new(
                     *approval_id,
                     tool_name.clone(),
                     args.clone(),
                     session_rule.clone(),
                     &self.workspace,
                 )
+                .with_label(label.clone())
                 .with_findings(findings.clone())
                 .with_call_id(call_id.clone());
-                if let Some(started) = self.transcript.started(call_id) {
-                    prompt = prompt.with_label(started.label.clone());
-                }
                 self.question = Some(prompt);
+                let now = self.now();
+                self.transcript.apply_at(event, now);
                 return Effect::None;
             }
             // The agent asks before it starts a call it gates: the step the
-            // question is about starting is not the turn moving on.
-            AgentEvent::ToolStart { call_id, label, .. }
+            // question is about starting is not the turn moving on, and the
+            // question already names the call by what would run.
+            AgentEvent::ToolStart { call_id, .. }
                 if self
                     .question
                     .as_ref()
-                    .is_some_and(|q| q.call_id.as_deref() == Some(call_id.as_str())) =>
-            {
-                if let Some(prompt) = &mut self.question {
-                    prompt.label = label.clone();
-                }
-                self.waiting = Some(
-                    format!("{} {}", label.verb, target_words(&label.target))
-                        .trim()
-                        .to_string(),
-                );
-            }
+                    .is_some_and(|q| q.call_id.as_deref() == Some(call_id.as_str())) => {}
             AgentEvent::ToolStart { .. }
             | AgentEvent::ToolEnd { .. }
             | AgentEvent::TurnIdle
@@ -369,22 +364,6 @@ impl Conversation {
             self.ended = true;
         }
         Effect::None
-    }
-
-    /// The step `call_id` names, in words: its verb and its target.
-    fn step_label(&self, call_id: &str) -> Option<String> {
-        let turns = self.transcript.turns();
-        let blocks = &turns.last()?.blocks;
-        blocks.iter().rev().find_map(|block| match block {
-            Block::ToolCall {
-                call_id: id, label, ..
-            } if id == call_id => Some(
-                format!("{} {}", label.verb, target_words(&label.target))
-                    .trim()
-                    .to_string(),
-            ),
-            _ => None,
-        })
     }
 }
 
@@ -499,6 +478,37 @@ mod tests {
         }
     }
 
+    /// The question about reading `path`, named as the run names it.
+    fn ask(call: &str, path: &str) -> AgentEvent {
+        let args = serde_json::json!({ "path": path });
+        AgentEvent::ApprovalRequest {
+            approval_id: 1,
+            tool_name: "read".to_string(),
+            label: agent::capabilities_core::tool_label("read", &args),
+            args,
+            call_id: call.to_string(),
+            session_rule: None,
+            findings: Vec::new(),
+        }
+    }
+
+    /// A gate rewrote the call and its question arrived before the rewrite:
+    /// the card, the waiting words and the step all name the call by the
+    /// arguments that would run.
+    #[test]
+    fn a_question_that_overtakes_a_rewrite_is_never_stale() {
+        let mut conversation = Conversation::default();
+        conversation.begin("q".to_string());
+        conversation.apply(&step("c"));
+        conversation.apply(&ask("c", "docs/lib.rs"));
+        let question = conversation.question.as_ref().expect("asked");
+        assert_eq!(question.label.text(), "Read docs/lib.rs");
+        assert_eq!(conversation.waiting.as_deref(), Some("Read docs/lib.rs"));
+        let started = conversation.transcript.started("c").expect("running");
+        assert_eq!(started.label.text(), "Read docs/lib.rs");
+        assert_eq!(started.args["path"], "docs/lib.rs");
+    }
+
     /// The blocks of the last turn after the person's message.
     fn after_message(conversation: &Conversation) -> Vec<Block> {
         let turns = conversation.turns();
@@ -581,14 +591,7 @@ mod tests {
         let mut conversation = Conversation::default();
         conversation.begin("q".to_string());
         conversation.apply(&step("c"));
-        conversation.apply(&AgentEvent::ApprovalRequest {
-            approval_id: 1,
-            tool_name: "read".to_string(),
-            args: serde_json::json!({}),
-            call_id: "c".to_string(),
-            session_rule: None,
-            findings: Vec::new(),
-        });
+        conversation.apply(&ask("c", "src/lib.rs"));
         assert_eq!(conversation.waiting.as_deref(), Some("Read src/lib.rs"));
         conversation.apply(&AgentEvent::TurnIdle);
         assert_eq!(conversation.waiting, None);
@@ -738,14 +741,7 @@ mod tests {
         let mut conversation = Conversation::default();
         conversation.begin("q".to_string());
         // The real agent asks first, then announces the call.
-        conversation.apply(&AgentEvent::ApprovalRequest {
-            approval_id: 1,
-            tool_name: "read".to_string(),
-            args: serde_json::json!({}),
-            call_id: "c".to_string(),
-            session_rule: None,
-            findings: Vec::new(),
-        });
+        conversation.apply(&ask("c", "src/lib.rs"));
         conversation.apply(&step("c"));
         assert_eq!(
             conversation.question.as_ref().map(|q| q.approval_id),

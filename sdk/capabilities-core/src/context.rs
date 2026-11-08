@@ -1,7 +1,8 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
 use crate::{
-    DeferredApproval, HistoryMaintainer, SessionLayout, SessionMemory, SessionState, ToolProgress,
+    DeferredApproval, HistoryMaintainer, HookStatus, SessionLayout, SessionMemory, SessionState,
+    ToolProgress,
 };
 use model::{
     ApprovalProvider, Decision, EngineProfile, Model, ModelLimits, ProviderName, StopReason, Usage,
@@ -164,6 +165,10 @@ pub struct CapabilityContext {
     /// handler; `None` outside a tool call and for a call made outside the run
     /// loop. A tool that has nothing to report ignores it.
     pub tool_progress: Option<ToolProgress>,
+    /// Where a slow hook says what it is doing: the word the live area shows
+    /// while it runs ([`HookStatus`]). Set by the conversation layer for a
+    /// turn; `None` for a detached context and a run with no frontend.
+    pub hook_status: Option<HookStatus>,
     /// Per-session capability state, kept by the agent bundle under
     /// [`Self::session_id`] and cleared on session boundaries. Detached
     /// contexts get an empty private store.
@@ -213,6 +218,7 @@ impl CapabilityContext {
             call_decision: None,
             call_guarded: Vec::new(),
             tool_progress: None,
+            hook_status: None,
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
             session_memory: None,

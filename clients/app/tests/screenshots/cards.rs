@@ -47,6 +47,7 @@ pub(crate) fn approval(id: u64, call: &str) -> AgentEvent {
     AgentEvent::ApprovalRequest {
         approval_id: id,
         tool_name: "edit".to_string(),
+        label: agent::capabilities_core::tool_label("edit", &args),
         args,
         call_id: call.to_string(),
         session_rule,
@@ -344,6 +345,7 @@ pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: 
             AgentEvent::ApprovalRequest {
                 approval_id: 9,
                 tool_name: "bash".to_string(),
+                label: agent::capabilities_core::tool_label("bash", &json!({ "command": command })),
                 args: json!({ "command": command }),
                 call_id: "c9".to_string(),
                 session_rule: None,
