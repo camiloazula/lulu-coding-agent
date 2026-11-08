@@ -1676,6 +1676,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         tool_timeout_secs: 5,
         plugin: Some("p".to_owned()),
         confine: Some(folders),
+        egress: None,
     };
     let started =
         crate::transport::connect_client(&server, McpManager::new().client_handler()).await;

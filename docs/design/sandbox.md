@@ -360,6 +360,13 @@ than it is:
   `git push` over SSH works). Those can start programs outside the sandbox.
   Turn the network off for a repository you do not trust: nono then blocks
   every socket.
+- **The plugins' egress proxy is on loopback** ([plugins.md](plugins.md#the-egress-proxy)),
+  so with the network on a command can reach it too. That gains it nothing:
+  the proxy allows less than the direct network a command already has. With
+  the network off, the kernel refuses the proxy's port like every other
+  socket (`the_network_setting_cuts_the_network` connects to `127.0.0.1`).
+  A sandbox mode that lets a command reach some loopback ports must never
+  grant the proxy's.
 - **Programs that start others for you are refused on macOS**: Launch
   Services (`open`, `open -a`) and Apple Events (`osascript` telling another
   app to run something), by denying their Mach services. Other Mach services
@@ -395,7 +402,8 @@ Windows' headers.
 
 - Network through a proxy that allows a domain once the user approves it, with
   credentials injected outside the sandbox (nono-proxy; needs nono's
-  supervised mode).
+  supervised mode). It must not grant the plugins' egress proxy's port
+  ([Limits](#limits)).
 - Memory and process ceilings (`ResourceLimits`: Linux cgroups, supervised
   mode).
 - The sandbox under MCP stdio servers and the browser's Chrome.

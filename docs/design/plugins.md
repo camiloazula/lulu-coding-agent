@@ -100,7 +100,7 @@ stops.
 |---|---|---|
 | Reject the plugin | no or unparseable manifest, an unknown `$schema`, a bad `name` or one that differs from the folder, any other schema violation, a manifest resolving outside the plugin, hooks declared both in `dev.lulu/hooks.json` and in `extensions["dev.lulu"].hooks` | Nothing of it is discovered or run. The row says why |
 | Report and ignore | an unknown top-level field, an `extensions` that is not an object, a foreign namespace | The plugin loads. The row lists what was ignored |
-| Invalidate one component type | `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1` or names an unknown hook point; an ignored `extensions` that holds `dev.lulu`; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below |
+| Invalidate one component type | `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1`, names an unknown hook point or holds an `egress_proxy` it cannot read; an ignored `extensions` that holds `dev.lulu`; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below |
 | Fail one gate closed | a `before_tool` or `before_tool_egress` entry the loader refuses: a bad `matcher`, `async` on a gate, a `command` that is not a list of a bare or `./` name, an unknown field; a gate in `mode: server`, which does not run | The entry does not run, and the plugin's gate denies every tool call in that phase, with a reason naming the plugin and the refusal, until the entry is fixed. A broken gate is a panicking gate. The plugin's other hooks, skills and servers load |
 | Skip one item | one bad skill, one bad server entry, one refused entry of any other hook (`matcher` or `async` where the hook does not take it, a bad `command`, an unknown field) | The item is skipped and reported. Its siblings load |
 | Not an error | a fixed location that is missing | Nothing |
@@ -195,11 +195,88 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end`. An `async` `session_end` hook is the one lulu waits for, up to its `timeout_ms`, because nothing outlives lulu. What it started dies with it, as for a synchronous hook |
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
+| `egress_proxy` | Not a hook: a request that one of the plugin's MCP servers reach the network through [lulu's egress proxy](#the-egress-proxy). `{ "server": "<name in mcp.json>" }` adds `--proxy-server=127.0.0.1:<port>` to that server's arguments as it starts. `arg` changes the argument (`"--proxy={proxy}"`; `{proxy}` stands for `127.0.0.1:<port>` and must be in it). `env` instead sets that environment variable to `http://127.0.0.1:<port>` (`{ "server": "chrome", "env": "HTTPS_PROXY" }`); give `arg` or `env`, not both. A stanza lulu cannot read invalidates the whole declaration, since the plugin asked for a guard and running it without one would say otherwise. A stanza that names a server `mcp.json` does not have, or a remote one, guards nothing and is reported on the row |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
 points are the `Capability` trait's hooks, the payloads are JSON, the framing
 is JSON-RPC 2.0, and the fail-safe rule is a plain rule. That is on purpose:
 the contract can be proposed to the Agent Plugins spec once it has shipped.
+
+## The egress proxy
+
+A plugin that opens web pages (a browser, a scraper) can be sent to a host it
+should never reach: a redirect, a clicked link, a frame or a meta refresh can
+point at the cloud metadata service or at a service on the user's network.
+Lulu does not trust the plugin to catch that. It runs a small proxy and tells
+the plugin's server to use it, so every connection the server makes is judged
+by lulu first.
+
+- **One proxy, shared.** The proxy is a listener on `127.0.0.1` with a port the
+  system picks. It starts the first time a server that asked for it is about
+  to spawn, is shared by every plugin of that agent that asks, and stops when
+  the plugins capability shuts down. It lives as long as the MCP servers that
+  use it: the MCP capability and the plugins capability are built together
+  and closed together, so a proxy of a closed agent never outlives its
+  servers. `/status` shows `plugins` with `egress proxy 127.0.0.1:<port>`
+  while it runs.
+- **The port is never written down.** When the MCP capability spawns a
+  server that asked, it asks the plugins capability for the live address,
+  which starts the proxy if need be, and adds the argument (or the variable)
+  to that one spawn. `mcp.json` and the configs hold no port. If the proxy
+  cannot start, the server is not started without it, and its row says why.
+- **The same rules as the in-tree browser.** Each host is judged with the
+  URL rules of `milo-guards`, through the one function the browser tool and
+  `web_fetch` use. The metadata services, link-local and private addresses,
+  `0.0.0.0` and names under `.internal` are refused, however the address is
+  spelled (`2852039166` and `0xa9fea9fe` are `169.254.169.254`). Loopback is
+  allowed by rule when it is spelled as loopback: `localhost`, names under
+  `.localhost`, `127.0.0.1` and `::1`, so a dev server on `localhost:3000`
+  needs no asking. Such a name is never looked up: it goes to `127.0.0.1` or
+  `::1`. Any other name is judged as spelled and then by every address it
+  resolves to, and the proxy connects only to the addresses it judged, never
+  looking the name up again. So a name cannot pass as public and then connect
+  to a private address, and a public name that resolves to this machine is
+  refused too (that is DNS rebinding, not a dev server). A `CONNECT` back to
+  the proxy's own port is refused.
+- **Not a sandbox.** The proxy filters what a plugin's server asks of it. It
+  gives the model's `bash` nothing: with the sandbox's network on, a command
+  reaches the network directly anyway; with it off, the kernel refuses every
+  socket, loopback and the proxy's port included ([sandbox.md](sandbox.md)).
+- **HTTPS: `CONNECT host:port`.** The host and port are judged. If they pass,
+  the answer is `200 Connection Established` and the rest is an opaque tunnel
+  in both directions. Lulu does not decrypt it, holds no certificate and
+  links no TLS library.
+- **Plain HTTP.** A request with a full address (`GET http://host/path`) is
+  judged, then sent on in the usual form with `Connection: close`, one
+  exchange per connection, the body streamed both ways. The `Host` the host
+  sees is the one in the address; the client's is dropped. Chunked request
+  bodies and upgrades are not forwarded (`501`), and a second request
+  pipelined behind the first is dropped, since nobody judged it. A head a
+  server could read as more than lulu read is refused (`400`): a lone line
+  break in a header, a `Content-Length` that is not plain digits or that two
+  headers disagree on.
+- **A refusal is a `403`.** The body says why, for example `lulu blocked the
+  connection to 169.254.169.254:80` and the rule's reason. The plugin's
+  server can show that text, so the model reads it in the tool result. Each
+  verdict is logged at debug.
+- **Bounded.** The request head is capped at 16 KiB and has 10 s to arrive,
+  a connect has 10 s, and at most 64 connections run at once (one more gets
+  `503`). A plain-HTTP exchange lasts 10 minutes at most. A tunnel lasts
+  while both ends use it; once one end has closed, the other has 60 s to
+  finish. `shutdown` closes the port and every tunnel before it returns.
+
+What it does not do:
+
+- It does not read inside an HTTPS tunnel, so it sees hosts, not paths.
+- The `local_address` session rule, which lets a user allow one local host
+  for a session, is not recovered: loopback is allowed by rule instead, and
+  every other local address stays refused. A hook reply that carries findings
+  so that rule could serve plugin tools is a follow-up.
+- Other clients ignore `dev.lulu/`, so the same plugin runs without a proxy
+  there.
+- It guards the servers that ask. A server that ignores the argument it is
+  given, or opens connections some other way, is the server's problem; a
+  plugin README says so under its known limitations.
 
 ## Rules every hook follows
 

@@ -84,6 +84,10 @@ pub(super) enum ServerConfig {
         /// Never read from a config file.
         #[serde(skip)]
         confine: Option<PluginFolders>,
+        /// Lulu's egress proxy for this plugin server: its live address is
+        /// added as the server spawns. Never read from a config file.
+        #[serde(skip)]
+        egress: Option<capabilities_core::EgressProxy>,
     },
     Http {
         url: String,
@@ -182,6 +186,7 @@ impl ServerConfig {
                 root,
                 data,
                 guard,
+                egress,
             } => Self::Stdio {
                 command,
                 args,
@@ -193,6 +198,7 @@ impl ServerConfig {
                 tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
                 plugin,
                 confine: Some(PluginFolders::new(root, data, guard)),
+                egress,
             },
             PluginMcpTransport::Http { url, headers } => Self::Http {
                 url,

@@ -12,6 +12,7 @@ mod capability;
 pub mod check;
 mod config_access;
 mod discovery;
+pub mod egress;
 pub mod hooks;
 pub mod install;
 pub mod manifest;
@@ -35,8 +36,8 @@ pub use discovery::{
     MAX_PLUGINS,
 };
 pub use hooks::{
-    GateRefusal, GateRefusals, HookMode, HookNote, HookSpec, Hooks, HooksError, Matcher,
-    RefusedEntry, MAX_TIMEOUT,
+    EgressStanza, GateRefusal, GateRefusals, HookMode, HookNote, HookSpec, Hooks, HooksError,
+    Matcher, RefusedEntry, MAX_TIMEOUT,
 };
 pub use manifest::{Author, Manifest, ManifestError};
 pub use plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};

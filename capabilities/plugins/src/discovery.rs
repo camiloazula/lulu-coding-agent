@@ -8,9 +8,12 @@ use std::path::{Path, PathBuf};
 
 use capabilities_core::skill_md::{self, MAX_SKILLS_PER_ROOT, MAX_SKILL_BODY_BYTES};
 use capabilities_core::workspace_fs;
+use capabilities_core::{PluginMcpServer, PluginMcpTransport};
 use config::StorageDirs;
 
-use crate::hooks::{is_gate, parse_hooks, parse_hooks_text, GateRefusals, Hooks, GATES};
+use crate::hooks::{
+    is_gate, parse_hooks, parse_hooks_text, EgressStanza, GateRefusals, Hooks, GATES,
+};
 use crate::manifest::{is_namespace_like, Manifest, LULU_NAMESPACE, MAX_MANIFEST_BYTES};
 use crate::mcp;
 use crate::plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
@@ -364,6 +367,15 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                 }
             }
             hooks = loaded;
+            if let Some(stanza) = &hooks.egress_proxy {
+                if let Some(why) = egress_problem(stanza, &mcp_servers) {
+                    findings.push(Finding {
+                        rung: Rung::Skipped,
+                        component: Component::Hooks,
+                        message: format!("egress_proxy: {why}"),
+                    });
+                }
+            }
         }
         Some(Err(why)) => {
             findings.push(type_invalid(Component::Hooks, &why));
@@ -417,6 +429,26 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
         content_hash,
         pin_seen,
     }))
+}
+
+/// Why `stanza` guards nothing, when it does not: it names a server the
+/// plugin's `mcp.json` lacks, or one that is not a program lulu spawns (lulu
+/// adds an argument or a variable to a spawn, and a remote server has none).
+fn egress_problem(stanza: &EgressStanza, servers: &[PluginMcpServer]) -> Option<String> {
+    match servers.iter().find(|server| server.name == stanza.server) {
+        None => Some(format!(
+            "it names the server {:?}, and mcp.json has no such server that loaded",
+            stanza.server
+        )),
+        Some(PluginMcpServer {
+            transport: PluginMcpTransport::Http { .. },
+            ..
+        }) => Some(format!(
+            "the server {:?} is remote, and lulu can only proxy a server it spawns",
+            stanza.server
+        )),
+        Some(_) => None,
+    }
 }
 
 /// Check each immediate child of a plugin's `skills/` by the skill file's

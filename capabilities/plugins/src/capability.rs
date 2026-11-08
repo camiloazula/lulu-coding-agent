@@ -11,9 +11,9 @@ use capabilities_core::plugin_wire::{
     ToolGateIn, ToolGateReply, ToolPhase, TurnCommon,
 };
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, OutputVerdict, PluginMcpServer,
-    PluginMcpServers, PluginSkillRoot, PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome,
-    StatusRow, ToolGate,
+    Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost, OutputVerdict,
+    PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot, PluginSkillRoots,
+    RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolGate,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -95,6 +95,10 @@ struct PluginsState {
     /// rebuild created after the boundary has none, and starts the session
     /// for its plugins at its first turn.
     started: AtomicBool,
+    /// Lulu's egress proxy for the servers plugins ask to have guarded:
+    /// shared by every such plugin, and alive as long as this capability,
+    /// which is as long as the MCP servers it hands over.
+    egress: Arc<crate::egress::EgressHub>,
 }
 
 /// The plugins capability: finds Agent Plugins folders and reports them. It
@@ -469,13 +473,25 @@ impl PluginMcpServers for PluginsCapability {
         // capability's own `configure` (it is configured last). A folder that
         // cannot be made stops the stdio servers at their spawn, which says so
         // on each server's row.
-        for plugin in crate::skill_roots::plugins_with_servers(cfg, &self.roots()) {
+        for mut plugin in crate::skill_roots::plugins_with_servers(cfg, &self.roots()) {
             if let Err(error) = plugin.ensure_data_dir() {
                 tracing::warn!(
                     plugin = %plugin.name,
                     error = %error,
                     "cannot create the plugin's data folder"
                 );
+            }
+            // The server a plugin asked to have guarded gets the way to the
+            // proxy. The proxy itself starts when that server spawns.
+            if let Some(stanza) = plugin.hooks.egress_proxy.clone() {
+                let host: Arc<dyn EgressProxyHost> = self.state.egress.clone();
+                for server in &mut plugin.mcp_servers {
+                    if let PluginMcpTransport::Stdio { egress, .. } = &mut server.transport {
+                        if server.name == stanza.server {
+                            *egress = Some(EgressProxy::new(stanza.how.clone(), Arc::clone(&host)));
+                        }
+                    }
+                }
             }
             servers.extend(plugin.mcp_servers);
         }
@@ -598,7 +614,11 @@ impl Capability for PluginsCapability {
             .pins
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        status_rows(&found, &off, &pins)
+        let mut rows = status_rows(&found, &off, &pins);
+        if let Some(address) = self.state.egress.running_at() {
+            rows.push(StatusRow::new("plugins", format!("egress proxy {address}")));
+        }
+        rows
     }
 
     async fn reset_session(&self, source: SessionSource) {
@@ -612,6 +632,7 @@ impl Capability for PluginsCapability {
     /// timeout and then killed. Called again, it only kills again.
     async fn shutdown(&self, reason: SessionEndReason) {
         let first = !self.state.closed.swap(true, Ordering::SeqCst);
+        self.state.egress.shutdown().await;
         let active = self.active();
         for entry in active.iter() {
             entry.processes.kill_all().await;

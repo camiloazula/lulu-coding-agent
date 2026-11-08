@@ -207,6 +207,7 @@ fn stdio(
         root: root.to_path_buf(),
         data: data.to_path_buf(),
         guard: None,
+        egress: None,
     })
 }
 
