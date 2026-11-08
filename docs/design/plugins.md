@@ -1,0 +1,602 @@
+# Plugins
+
+A plugin adds skills, MCP servers and hooks to lulu without a rebuild. It is a
+folder. lulu reads the folder, runs its hooks as separate programs, and never
+loads the plugin's code into its own process. A plugin that crashes, hangs or
+lies cannot take lulu down, and cannot loosen a gate.
+
+This page is the spec. The decisions behind it, and the alternatives set aside,
+are on the epic, camiloazula/lulu-coding-agent#713 (milestone 21). Nothing
+here is built when this page lands: each ticket of the milestone builds the
+part it names, to this page. The crate is `capability-plugins`
+(`capabilities/plugins`), a capability registered **last** in
+`sdk/lulu-sdk/src/capabilities.rs` ([architecture.md](architecture.md)).
+
+## What a plugin is
+
+A plugin is an [Agent Plugins 1.0.0](https://agent-plugins.org/specification)
+folder. The folder name is the plugin's name.
+
+```text
+redact-paths/
+  plugin.json        the manifest (required)
+  skills/            skills, one folder each, each with a SKILL.md
+  mcp.json           MCP servers
+  dev.lulu/          lulu's extension: the hooks and the programs they run
+    hooks.json
+    gate             a hook program (any language)
+```
+
+Only `plugin.json` is required. Every other part is optional, and a missing
+one is not an error. A plugin with no `dev.lulu/` is a plugin with no hooks.
+
+| Part | What it is | Who loads it |
+|---|---|---|
+| `skills/` | Agent Skills, one level deep | `capability-skills`, as one more skill root |
+| `mcp.json` | MCP servers | `capability-mcp`, as more servers named `<plugin>/<server>` |
+| `dev.lulu/` | Hooks that run as commands | `capability-plugins` |
+
+## Where a plugin lives
+
+| Place | Path | Trust |
+|---|---|---|
+| Global | `~/.lulu/plugins/<name>/`, through `StorageDirs` | trusted |
+| Project | `<workspace>/.lulu/plugins/<name>/` (the first workspace folder) | asks before it loads, [below](#trust) |
+| Data | `~/.lulu/plugins/data/<name>/`, through `StorageDirs` | not a plugin: the plugin's own storage |
+
+These are the places skills use (`~/.lulu/skills`, `.lulu/skills`). The SDK
+picks no location: a client hands `StorageDirs` over, and the paths above are
+what lulu's own client hands it. The Agent Plugins spec leaves the install
+path to the client.
+
+- **The folder is the registry.** Nothing else lists plugins; `ls
+  ~/.lulu/plugins` is the truth. Config holds exceptions only, under
+  `capabilities.plugins` as `capabilities.skills` does: what is off and what
+  is trusted.
+- **A name clash.** The global plugin wins. The project one is listed as
+  shadowed and does nothing.
+- **Symlinks.** Discovery refuses a symlinked plugins folder, plugin folder or
+  manifest, at every path component, as skills do. This is stricter than the
+  spec, which allows a link that stays inside the plugin. A symlinked skill or
+  server path is that one item's failure, not the plugin's.
+- **`${PLUGIN_ROOT}` and `${PLUGIN_DATA}`.** `PLUGIN_ROOT` is the plugin's
+  folder and `PLUGIN_DATA` is its data folder. The data folder is created and
+  writable before any program of the plugin starts. A reload, an update or
+  turning the plugin off never empties it. Removing a plugin keeps it unless
+  the user says to delete it.
+
+## What lulu takes from the spec
+
+Lulu is a *client* in the spec's words. It takes the spec as written and links
+it here instead of restating it.
+
+| Spec | What lulu does with it |
+|---|---|
+| [§4.1](https://agent-plugins.org/specification#41-general-requirements) path containment | Checked at the narrowest boundary: a manifest outside the plugin rejects the plugin, a fixed location outside it invalidates that component type, a `SKILL.md` outside it skips that skill, a `command` or `cwd` outside it invalidates that server |
+| [§5.1](https://agent-plugins.org/specification#51-location-and-loading)–[§5.6](https://agent-plugins.org/specification#56-extensions-field) the manifest | `plugin.json` is validated before anything else of the plugin is looked at: required `$schema` and `name` (the [name rule](https://agent-plugins.org/specification#55-plugin-name-constraints), equal to the folder), optional `version`, `description`, `author`, `license`, `keywords`, `extensions`. An unknown top-level field is reported and ignored; any other violation rejects the plugin |
+| [§6.1](https://agent-plugins.org/specification#61-fixed-locations), [§6.2](https://agent-plugins.org/specification#62-missing-locations) components | Only from the fixed locations. A missing one is not an error. One of the wrong kind invalidates that component type only |
+| [§7](https://agent-plugins.org/specification#7-component-types) component types | A type lulu does not support is ignored |
+| [§7.1](https://agent-plugins.org/specification#71-skills) skills | Immediate child folders with a regular `SKILL.md`, no recursion. An invalid skill is skipped and reported; the rest load |
+| [§7.2](https://agent-plugins.org/specification#72-mcp-servers) MCP | `mcp.json` at the root only; its `$schema` version must equal the manifest's, or MCP is off for that plugin. `stdio` and `streamable-http` run; `sse` is skipped as unsupported. An invalid entry, or a server that fails to start, connect or handshake, is skipped and its siblings load. A `command` is one token: a bare name found on `PATH`, or `./`-relative. `headers` carry no secret: a credential comes from lulu's credential store, as for a server the user configured |
+| [§8.1](https://agent-plugins.org/specification#81-manifest-extension-data), [§8.2](https://agent-plugins.org/specification#82-extension-directories) extensions | Entries and top-level folders of namespaces lulu does not implement are ignored without validation. An `extensions` that is not an object of objects is reported and ignored |
+| [§9.1](https://agent-plugins.org/specification#91-subprocess-environment) environment | `PLUGIN_ROOT` and `PLUGIN_DATA` are set for every plugin process, hooks included |
+| [§9.2](https://agent-plugins.org/specification#92-placeholder-expansion) placeholders | `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded in `args`, `env` values and `cwd`, never in `command`. An `env` named `PLUGIN_ROOT` or `PLUGIN_DATA` invalidates that server |
+| [§10.1](https://agent-plugins.org/specification#101-specification-and-schema-versions) schema versions | lulu recognises the 1.0.0 identifiers and never fetches a schema. Both schemas are vendored under `sdk/capabilities-core/golden/agent_plugins/1.0.0/` (added by ticket 3) |
+| [§10.2](https://agent-plugins.org/specification#102-plugin-versions) version | `version` is how `lulu plugin add` over an installed plugin knows an update is newer |
+| [§11.3](https://agent-plugins.org/specification#113-unsupported-components-and-failures) failure isolation | A failure in a type, an entry or a process never stops independently valid parts from loading. Every failure is reported |
+
+The spec leaves install, the plugin folder, trust, reload and when servers
+start to the client. This page is where lulu decides them.
+
+### The failure ladder
+
+The loader is built to this ladder. The rung a problem falls on decides what
+stops.
+
+| Rung | Examples | What happens |
+|---|---|---|
+| Reject the plugin | no or unparseable manifest, an unknown `$schema`, a bad `name` or one that differs from the folder, any other schema violation, a manifest resolving outside the plugin, hooks declared both in `dev.lulu/hooks.json` and in `extensions["dev.lulu"].hooks` | Nothing of it is discovered or run. The row says why |
+| Report and ignore | an unknown top-level field, an `extensions` that is not an object, a foreign namespace | The plugin loads. The row lists what was ignored |
+| Invalidate one component type | `skills` or `mcp.json` of the wrong kind, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1` or names an unknown hook point; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below |
+| Fail one gate closed | a `before_tool` or `before_tool_egress` entry the loader refuses: a bad `matcher`, `async` on a gate, a `command` that is not a list of a bare or `./` name, an unknown field | The entry does not run, and the plugin's gate denies every tool call in that phase, with a reason naming the plugin and the refusal, until the entry is fixed. A broken gate is a panicking gate. The plugin's other hooks, skills and servers load |
+| Skip one item | one bad skill, one bad server entry, one refused entry of any other hook (`matcher` or `async` where the hook does not take it, a bad `command`, an unknown field) | The item is skipped and reported. Its siblings load |
+| Not an error | a fixed location that is missing | Nothing |
+
+## Skills and servers
+
+A plugin's skills and servers are the spec's, loaded by the capabilities that
+already own them. They follow the plugin's switch and trust, and show the
+plugin as their source in the existing sheets and in `/status`.
+
+- **Skills.** Each on, trusted plugin's `skills/` is one more skill root,
+  handed to `capability-skills` as a resource (never a crate dependency). The
+  sheet shows the folder as `~/.lulu/plugins/<name>/skills` and the plugin as
+  the source. On a name clash, lulu's own global skills win over a plugin's,
+  and a plugin's win over a project's. Turning a plugin on or off reloads the
+  skills.
+- **Servers.** Each on, trusted plugin's `mcp.json` adds servers to
+  `capability-mcp`, named `<plugin>/<server>`, so a plugin never shadows a
+  server the user configured. Their tools are named as every MCP tool is,
+  `mcp__<server>__<tool>` with the name made safe (`/` becomes `_`):
+  `mcp__redact-paths_notes__lookup`. A `stdio` server runs in the plugin's
+  folder unless it gives a `cwd`. A `url` is absolute, and `https` unless it
+  is a loopback address. lulu's default timeouts apply. A plugin's server is
+  not trusted the way a user can mark one (`trusted`): its read-only hints are
+  not believed, so every call it serves goes through the permission gate as a
+  writable one. A server that fails to start marks the plugin's row, never the
+  plugin as a whole. Servers start and stop with the plugin's switch and
+  trust, through the existing rebuild.
+
+## What lulu adds: hooks
+
+The spec defines two component types and leaves everything else to each client
+under a reverse-domain extension namespace. Lulu's is `dev.lulu`. **Hooks are
+lulu's extension**, declared in `dev.lulu/hooks.json`, or inline as
+`plugin.json` → `extensions["dev.lulu"].hooks` with the same shape. A plugin
+with both is rejected. The programs the hooks run live under `dev.lulu/`.
+
+```json
+{
+  "protocol": 1,
+  "hooks": {
+    "before_tool": {
+      "command": ["./dev.lulu/gate"],
+      "matcher": "bash|write",
+      "timeout_ms": 1000,
+      "status_message": "Checking the call"
+    },
+    "after_turn": { "command": ["./dev.lulu/log"], "async": true }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `protocol` | The contract's version: `1`. Anything else invalidates the hooks |
+| `hooks` | A map from hook point to its entry. An unknown hook point invalidates the hooks |
+| `command` | The program and its arguments, as a list: `["./dev.lulu/gate"]`, `["python3", "./dev.lulu/gate.py"]`, `["node", "./dev.lulu/gate.js"]`. Never a shell string. `command[0]` is a bare name found on `PATH`, or a `./`-relative path resolved against the plugin folder. A path that resolves outside the folder fails that hook each time it runs, and the row says so. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded in the arguments after `command[0]`, as in an MCP server's `args` |
+| `timeout_ms` | How long a synchronous hook may run. The default is per hook point, below |
+| `matcher` | Tool hooks only (`before_tool`, `before_tool_egress`, `after_tool`); on any other hook it refuses that hook. `*` or empty is every tool. A value of only letters, digits, `_`, `-`, `,`, `\|` and spaces is an exact name or a `\|`/`,` list (`write\|edit`). Anything else is an unanchored regular expression: `mcp__jira__.*` is every tool of the MCP server `jira`. A bad pattern refuses that hook; a refused gate denies every call in its phase ([the failure ladder](#the-failure-ladder)). A plugin is not asked about a tool its pattern does not match |
+| `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored, it has no timeout, and it is killed at `session_end` |
+| `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
+| `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run |
+
+The hooks are lulu's own, and nothing in the contract is lulu-specific. The
+points are the `Capability` trait's hooks, the payloads are JSON, the framing
+is JSON-RPC 2.0, and the fail-safe rule is a plain rule. That is on purpose:
+the contract can be proposed to the Agent Plugins spec once it has shipped.
+
+## Rules every hook follows
+
+### A hook has the power of the in-tree hook, and no more
+
+Each hook can do what the `Capability` hook of the same name can do at that
+point, and nothing else. A `before_request` hook edits the request through the
+same `RequestEdit` an in-tree capability gets. An `after_tool` hook replaces
+the result. A gate says `proceed` or `deny`.
+
+- **A plugin can never answer `allow`.** A gate's reply has `proceed` and
+  `deny` and nothing else, so a reply that says `allow` or `defer` does not
+  parse. Only the permission capability authorizes a call
+  ([approvals.md](approvals.md)). A plugin can make a call stricter and never
+  grant it.
+- **A plugin never runs in the interactive phase.** `before_tool_interactive`
+  is where the user is asked, and a plugin takes no part in it.
+- **A hook cannot loosen a weak model's guards.** A `before_request` edit is
+  measured against the same context budget (`WindowPlan`) as any capability's,
+  and the retry budget of `before_finish` is the run loop's, shared with the
+  in-tree validators ([weak-model-guards.md](weak-model-guards.md)).
+
+### A broken hook is a panicking hook
+
+No reply, a non-zero exit, a line that is not valid, a reply that breaks the
+contract, or a timeout counts as the hook's **fail-safe value**, the one a
+panic gets in the Hook ordering table: `deny` for a gate, `abort` for
+`before_turn`, no change for an edit, `accept` for `before_finish`. lulu logs
+it once at warn, naming the plugin, the hook and the step that failed. None of
+it reaches the model: for a gate, the model is told only that the plugin's
+gate failed.
+
+Lulu fails closed. Where other tools let the action go ahead when a hook
+fails, a lulu gate that fails denies the call.
+
+### Order
+
+`capability-plugins` is registered after every other capability. Its hooks see
+a request every in-tree capability has already edited, run last in the
+pipelines and first in `after_turn`, which runs in reverse registration order.
+The dispatcher (`agent::CapabilitySet`) fires the plugin capability like any
+other, and the rules in [capability-hooks.md](capability-hooks.md) decide how
+results combine. Among plugins the order is fixed: global before project, then
+by name. A plugin never decides its place or how its result combines.
+
+### The wire
+
+lulu runs the hook's `command` with the plugin's folder as the working
+directory, writes **one JSON-RPC 2.0 request line** on its stdin, closes stdin,
+and reads **one JSON-RPC 2.0 response line** from its stdout. The framing is
+newline-delimited JSON-RPC, as MCP's stdio is: no headers. Logs go to stderr,
+which lulu writes to its debug log. The event never goes on the command line
+and is never shell-expanded. Below, the first line is a request, and the next
+two are the two shapes a response takes.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_finish","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","draft":"Done."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"accept"}}
+{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"the gate crashed"}}
+```
+
+- The request's `method` is `hook/<hook_point>`, and its `id` is `1`.
+- The response has a `result`, or an `error` with a `code`, a `message` and an
+  optional `data`.
+- Every `params` and every `result` carries `"protocol": 1`.
+- The environment is lulu's minus provider keys (`LULU_*` and anything the
+  credential store names), plus `LULU_PLUGIN`, `LULU_SESSION`, `LULU_HOOK`,
+  `PLUGIN_ROOT` and `PLUGIN_DATA`.
+
+A program that cannot start, runs past its timeout or exits non-zero has
+failed. Otherwise lulu checks its output **in this order and stops at the first
+step that fails**, logging that step:
+
+1. The output is exactly one non-empty line.
+2. The line is JSON.
+3. `jsonrpc` is `"2.0"`.
+4. `id` is the `id` that was sent.
+5. Exactly one of `result` and `error` is present.
+6. An `error` fails the hook with its code and message.
+7. `result.protocol` is `1`.
+8. `result` parses into the hook's reply type. Replies refuse unknown fields,
+   and their enums are closed.
+
+### The payloads are derived
+
+Each hook's input and reply is a Rust type in `capabilities-core`
+(`sdk/capabilities-core/src/plugin_wire.rs`) with `serde` and `schemars`. A
+golden-schema test pins the JSON Schema of every type, and **that JSON is the
+plugin API**. `sdk/capabilities-core/golden/plugin_wire/` (added by ticket 2)
+holds one schema per input and per reply, and under `fixtures/` the input each
+hook gets from `lulu plugin check`. When a schema and this page disagree, the
+schema wins and this page is wrong.
+
+Every input of a turn hook starts with these fields, which each table below
+leaves out:
+
+| Field | Meaning |
+|---|---|
+| `protocol` | `1` |
+| `plugin` | the plugin's name |
+| `session_id` | the session |
+| `cwd` | the session's workspace folder (the hook itself runs in the plugin's folder) |
+| `profile` | the profile in use |
+| `model`, `provider` | the model and provider names; `provider` is `null` when lulu does not know it |
+
+`session_start` and `session_end` are told no session, as their in-tree hooks
+are: their input has `protocol`, `plugin` and `cwd` only, and their own field.
+
+## The hooks
+
+One section per hook point. *Combines* is how the dispatcher joins the
+plugins' answers, mirrored from the Hook ordering table on `Capability`. In
+the examples, the first line is the request on stdin and the second the
+response on stdout. An observe-only hook answers `{"protocol":1}`; a reply
+that breaks the contract is only logged.
+
+### before_turn
+
+Runs before the first model request of a turn.
+
+| | |
+|---|---|
+| Input | the common fields |
+| Reply | `{"protocol":1,"action":"ok"}` or `{"protocol":1,"action":"abort","reason":"..."}` |
+| Combines | registration order; the first `abort` ends the turn and later plugins are not started |
+| Fail-safe | `abort` (the in-tree `Err`) |
+| Default timeout | 2 s |
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_turn","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"ok"}}
+```
+
+### before_request
+
+Runs before every model request of a turn. It also runs when lulu only
+measures the next request (the context gauge, `/context`); `dry_run` says so,
+and nothing is sent.
+
+| | |
+|---|---|
+| Input | the common fields, `dry_run`, the request's `messages` (the model's message JSON, the base system prompt first), the `system_context` earlier capabilities appended to the system prompt, and the names of the `tools` it advertises |
+| Reply | `{"protocol":1}` plus any of `append_system_context`, `append_tail_context`, `drop_tools`, `add_tools` and `messages` |
+| Combines | pipeline over one working copy: each plugin sees the edits before it |
+| Fail-safe | no change |
+| Default timeout | 2 s |
+
+- `append_system_context` goes at the end of the system prompt.
+- `append_tail_context` joins the last user message under the request context
+  header, as for an in-tree capability.
+- `drop_tools` takes tools off this request by name.
+- `add_tools` puts back a tool an earlier plugin's `drop_tools` took off this
+  request. Any other name is ignored: a hook cannot add a tool lulu does not
+  advertise, nor one an in-tree capability or the run loop took off.
+- `messages` replaces the request's messages, the system message included.
+
+All of it is a copy for this request and never changes the stored
+conversation. lulu measures the request after every edit, its own included,
+and sheds or refuses it against the `WindowPlan` budget. Messages that break
+tool-call pairing are repaired, or end the turn with an error, as for an
+in-tree edit.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_request","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","dry_run":false,"messages":[{"role":"system","parts":[{"type":"text","content":"You are lulu."}]},{"role":"user","parts":[{"type":"text","content":"fix the build"}]}],"system_context":"Working directory: /home/me/app","tools":["read","write","bash"]}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"append_tail_context":"Prefer small diffs.","drop_tools":["bash"]}}
+```
+
+### before_tool and before_tool_egress
+
+Both phases take the same input. `before_tool` is the pure phase (no prompts,
+no network), before the permission capability asks. `before_tool_egress` runs
+after a read-only call has passed, or a writable call was authorized. The
+phase is in the input and in the method name. A plugin's `matcher` decides
+which tools it is asked about.
+
+| | |
+|---|---|
+| Input | the common fields, `phase` (`before_tool` or `before_tool_egress`), the tool's `name`, its `read_only` flag and its `args` |
+| Reply | `{"protocol":1,"action":"proceed"}` or `{"protocol":1,"action":"deny","reason":"..."}`; in `before_tool` also `{"protocol":1,"action":"proceed","updated_args":{...}}` |
+| Combines | by phase, then registration order; the first `deny` wins and `proceed` abstains |
+| Fail-safe | `deny` |
+| Default timeout | 1 s |
+
+`proceed` with `updated_args` replaces the call's whole argument object, the
+power the in-tree hook has through its `&mut Value`. It must be an object. The
+next plugin's gate, the permission capability and the tool see the new
+arguments, and `after_tool` receives them as the effective arguments. In-tree
+gates of the pure phase have already judged the arguments the model wrote;
+the permission capability judges the new ones.
+
+`updated_args` does not parse on a `deny`, nor in `before_tool_egress`: by then
+the call is authorized, and new arguments would run a call nobody authorized.
+A `deny`'s reason is shown to the model as the call's refusal.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","name":"bash","read_only":false,"args":{"command":"rm -rf build"}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"deny","reason":"rm -rf is refused in this project"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","name":"write","read_only":false,"args":{"path":"notes.txt","content":"todo"}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"proceed","updated_args":{"path":"docs/notes.txt","content":"todo"}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool_egress","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool_egress","name":"web_fetch","read_only":true,"args":{"url":"https://example.com"}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"proceed"}}
+```
+
+### after_tool
+
+Runs on a tool's result before it enters history. It cannot veto: a result is
+changed, not refused. It takes `matcher` and may be `async`.
+
+| | |
+|---|---|
+| Input | the common fields, the tool's `name`, the effective `args` and the `result` text |
+| Reply | `{"protocol":1}` or `{"protocol":1,"result":"..."}`, which replaces the result |
+| Combines | pipeline over the same result: each plugin sees the edits before it |
+| Fail-safe | no change |
+| Default timeout | 2 s |
+
+An `async` hook is observe-only: its reply is never read.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/after_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","name":"bash","args":{"command":"pwd"},"result":"/home/me/app"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"result":"<home>/app"}}
+```
+
+### before_finish
+
+Runs on the model's final answer before the turn may end.
+
+| | |
+|---|---|
+| Input | the common fields and the `draft` answer |
+| Reply | `{"protocol":1,"action":"accept"}` or `{"protocol":1,"action":"retry","feedback":"..."}` |
+| Combines | registration order; the first `retry` wins and later validators are not asked. The run loop's retry budget bounds it, shared with the in-tree validators |
+| Fail-safe | `accept` |
+| Default timeout | 5 s |
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_finish","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","draft":"Done."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"retry","feedback":"Say which files you changed."}}
+```
+
+### after_finish
+
+Tidies the accepted text answer, after every `before_finish`. It cannot veto,
+and a structured answer is data and never reaches it.
+
+| | |
+|---|---|
+| Input | the common fields and the `answer` |
+| Reply | `{"protocol":1}` or `{"protocol":1,"answer":"..."}`, which replaces the answer |
+| Combines | pipeline over the answer |
+| Fail-safe | no change |
+| Default timeout | 2 s |
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/after_finish","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","answer":"Edited /home/me/app/main.rs."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"answer":"Edited <home>/app/main.rs."}}
+```
+
+### after_turn
+
+Runs once on every exit path of a turn: completion, error or cancellation. It
+answers nothing and may be `async`.
+
+| | |
+|---|---|
+| Input | the common fields |
+| Reply | `{"protocol":1}` |
+| Combines | every plugin runs exactly once. `after_turn` runs in reverse registration order, so the plugins run before every in-tree capability |
+| Fail-safe | no change |
+| Default timeout | 5 s |
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/after_turn","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1}}
+```
+
+### session_start
+
+Runs at a session boundary, `Capability::reset_session`: when the agent
+starts, starts a new session or loads one. It answers nothing and may be
+`async`.
+
+| | |
+|---|---|
+| Input | `protocol`, `plugin`, `cwd` and `source`: `resume` when the boundary loads a saved session, `new` for every other |
+| Reply | `{"protocol":1}` |
+| Combines | concurrent with the other capabilities. Every plugin's synchronous `session_start` runs, in plugin order, inside the one 20 s deadline the dispatcher gives the plugins capability; hooks still waiting when it passes are cancelled and logged |
+| Fail-safe | no change |
+| Default timeout | 5 s |
+
+`reset_session` takes no argument today. Ticket 5 gives it the boundary's
+source, which the session layer already knows, so an in-tree capability is
+told the same thing a plugin is.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/session_start","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","source":"resume"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1}}
+```
+
+### session_end
+
+Runs when the plugins capability shuts down, `Capability::shutdown`: when lulu
+exits, or a rebuild drops the capability. It answers nothing and may be
+`async`. Every `async` process of the plugin still running is killed here.
+
+| | |
+|---|---|
+| Input | `protocol`, `plugin`, `cwd` and `reason`, the boundary the dispatcher names (`agent shutdown`, `bundle rebuild`) |
+| Reply | `{"protocol":1}` |
+| Combines | concurrent, bounded as `session_start` is |
+| Fail-safe | no change |
+| Default timeout | 5 s |
+
+`shutdown` takes no argument today. Ticket 5 passes it the boundary the
+dispatcher already logs, for in-tree capabilities and plugins alike.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/session_end","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","reason":"agent shutdown"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1}}
+```
+
+### plugin/describe
+
+One more method, answered by every hook command: which protocol it speaks and
+which hook points it implements. It is not a hook, and lulu never sends it in a
+turn. `lulu plugin check` sends it to each command and requires the answer to
+name exactly the hook points the manifest gives that command.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"plugin/describe","params":{"protocol":1}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"hooks":["before_tool","after_tool"]}}
+```
+
+## Trust
+
+A hook runs code, and like an MCP server it runs outside the sandbox
+([sandbox.md](sandbox.md)), so a project plugin is never loaded on sight.
+
+- **A global plugin is trusted.** The user put it in `~/.lulu/plugins`. It
+  cannot be untrusted.
+- **A project plugin is untrusted until pinned.** It is discovered and listed,
+  and nothing of it runs: no hook, no server, no skill. Trusting it pins one
+  content hash (`capabilities.plugins.trusted`) over every entry under the
+  plugin's folder, each taken by its relative path, in sorted order, and its
+  content; a symbolic link is hashed as the path it holds and never followed. A project skill is pinned the same way
+  ([skills trust](../../capabilities/skills/src/trust.rs)). Any change to any
+  file in the folder drops the pin: a hook, the manifest, a skill's text, a
+  bundled server's program. The plugin asks again, and the sheet says what
+  changed. `PLUGIN_DATA` is outside the folder, so what a plugin writes there
+  never drops it. Trust can also be given for this session only.
+- **A plugin's skills and servers are as trusted as the plugin.** An untrusted
+  plugin contributes neither.
+- **A project plugin cannot shadow a global one.**
+
+Trust, like the switch below, writes config and rescans, so a change reaches
+the next request without a restart.
+
+## The switch and the sheet
+
+`capabilities.plugins.off` lists the plugins that are switched off. An off
+plugin runs no hook, contributes no skill root and starts no server, and keeps
+its folder and its data. The switch is per plugin: there are no per-hook
+switches. A shadowed plugin cannot be switched.
+
+`/plugins` and the Plugins sheet of Settings, in every frontend, list every
+plugin. The rows come from the SDK (`capability_plugins::sheet::entries`); no
+frontend maps a plugin to a name or a state itself. A row shows:
+
+- the name, the description and the folder as a person reads it
+  (`~/.lulu/plugins/<name>`, `.lulu/plugins/<name>`);
+- the state: on, off, untrusted (`Asks before it loads · .lulu/plugins`, the
+  skills sheet's words), shadowed, or unsupported (the loader rejected it, and
+  the row says why);
+- every hook it declares, with its matcher, `async` mark, timeout and the
+  result of its last `check`, and every entry the loader refused, with why: a
+  refused gate reads as denying every call in its phase, a refused other hook
+  as skipped;
+- its skills and servers, by count, and the other clients' namespaces it
+  carries ("2 other clients").
+
+Every action goes through `capability_plugins::ops::run`, the one flow every
+frontend calls: `/plugins [reload | on <name> | off <name> | trust <name> |
+untrust <name> | remove <name>]`. `remove` asks first. `off` stops a plugin's
+hooks, skills and servers in one step.
+
+While a synchronous hook runs past 300 ms, every frontend shows its
+`status_message` as the live area's phase word, through the phase mechanism
+that already exists.
+
+## The `lulu plugin` commands
+
+| Command | What it does |
+|---|---|
+| `lulu plugin add <name \| path \| git-url[#<plugin>[@<tag>]]> [--project] [--force]` | Install a plugin. A bare name is looked up in the official registry's `index.json` (overridable as `capabilities.plugins.registry`), fetched with the user's own git credentials; a path copies a folder; a git URL is cloned by `git clone --depth 1`. The fragment names the plugin folder in a repository that holds several, and `@<tag>` a release tag. It refuses a folder with no valid `plugin.json` or whose name differs from the folder. It will not overwrite an installed plugin unless the new `version` is a greater SemVer (then it updates in place and keeps `PLUGIN_DATA`) or `--force` is given. It prints the plugin's hooks, skills and servers, and for `--project` that it will ask before it loads. It runs `check` before saying it installed: a failed hook exits 1 and leaves the folder, marked failed, for the author to fix |
+| `lulu plugin check <name>` | Validate `plugin.json` and `mcp.json` against the vendored schemas, printing each violation and each field or namespace ignored. Then probe the hooks: `plugin/describe` on every hook command, which must agree with the manifest, then each declared hook with its fixture input. One line per hook: `passed` and the time, or the step that failed (`before_tool: Protocol(IdMismatch)`). The result is kept for the sheet |
+| `lulu plugin list` | The discovery rows `/status` shows, with the last check result |
+| `lulu plugin search <words>` | Search the registry's `index.json`: name, version, description, hooks and hook language. It installs nothing |
+| `lulu plugin new <name> [--project]` | Scaffold a conforming plugin: `plugin.json` (`$schema`, `name`, `version` 0.1.0, `description`), an empty `skills/`, an `mcp.json` with no servers, and a `dev.lulu/hooks.json` with no hooks. JSON has no comments, so it prints an example `before_tool` entry in the three command forms above beside the folder. It is the only way to get a hook without a plugin: lulu has no hooks in settings files |
+| `lulu plugin remove <name> [--yes] [--data]` | Ask first, then remove the folder. `PLUGIN_DATA` stays unless `--data` is given. It never removes a folder outside a plugin root |
+
+Exit codes as `lulu keys forget`: 0 done, 1 refused or not confirmed, 2 bad
+arguments.
+
+`examples/plugins/redact-paths/` (ticket 11) is the example plugin lulu's own
+tests load and run, and `docs/plugins.md` (ticket 11) is the page for people
+who write one.
+
+## What other clients would load
+
+A plugin is one folder, and each client takes what it knows.
+
+| Part | lulu | Another Agent Plugins client (Codex, Cursor, Copilot) |
+|---|---|---|
+| `plugin.json` | yes | yes |
+| `skills/` | yes | yes |
+| `mcp.json` | yes | yes, if it runs MCP servers |
+| `dev.lulu/` | yes | **ignored**: a namespace it does not implement |
+
+So a plugin written for lulu loads in Codex or Cursor with its skills and its
+servers and no hooks. A plugin written for them loads in lulu the same way, as
+a hook-less plugin. Other clients' namespaces in a plugin lulu loads are
+counted on its row and ignored.
+
+## What is not built
+
+`mode: server`, per-hook switches, model-backed hook types, hooks for events
+the `Capability` trait does not have, hot reload beyond `/plugins reload`, and
+loading code into lulu's process in any form (a dynamic library, WASM). A
+plugin cannot replace the loop, the provider or a mandatory capability.

@@ -52,6 +52,9 @@ enforced are in [docs/design/architecture.md](docs/design/architecture.md).
 
 - **Hook order belongs to the dispatcher**, not to a capability, and tests pin
   it. [Capability hooks](docs/design/capability-hooks.md)
+- **A plugin hook can make a call stricter, never grant it**: no `allow`, no
+  interactive phase, and a broken hook is a panicking hook.
+  [Plugins](docs/design/plugins.md)
 - **Per-session state lives in `SessionState`**, never in process statics.
   [Capability hooks](docs/design/capability-hooks.md)
 - **`configure` never waits on the network or a process**; teardown is async and
