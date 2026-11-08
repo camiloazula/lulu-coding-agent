@@ -40,8 +40,16 @@ pub fn text_tokens(s: &str) -> usize {
 }
 
 /// Estimate for a single message part.
+///
+/// A thinking part counts only when it is signed: Anthropic's signed blocks
+/// are the only thinking any transport sends back. The `OpenAI` transport
+/// sends none, and unsigned thinking (every local engine's) goes nowhere, so
+/// counting it made a turn that reasons at length look far larger than the
+/// server's report, until the run took an honest report for a silent cut
+/// (#762).
 pub(crate) fn part_tokens(part: &Part) -> usize {
     let chars = match part {
+        Part::Thinking { signature, .. } if signature.is_empty() => return 0,
         Part::Text { content } | Part::Thinking { content, .. } => content.len(),
         Part::ToolCall { name, args, .. } => {
             name.len() + serde_json::to_string(args).map_or(0, |s| s.len())
@@ -107,6 +115,36 @@ mod tests {
         let short = Message::user("hi");
         let long = Message::user("a".repeat(4000));
         assert!(message_tokens(&long) > message_tokens(&short) * 100);
+    }
+
+    /// Only signed thinking is ever sent (#762): unsigned thinking costs
+    /// nothing, a signed block costs what it holds.
+    #[test]
+    fn only_signed_thinking_is_counted() {
+        let thought = "t".repeat(3_000);
+        let unsigned = Part::Thinking {
+            content: thought.clone().into(),
+            signature: String::new(),
+        };
+        let signed = Part::Thinking {
+            content: thought.into(),
+            signature: "sig".to_string(),
+        };
+        assert_eq!(part_tokens(&unsigned), 0);
+        assert_eq!(part_tokens(&signed), 1_000);
+        let step = Message::new(
+            crate::Role::Assistant,
+            vec![
+                unsigned,
+                Part::Text {
+                    content: "ok".into(),
+                },
+            ],
+        );
+        assert_eq!(
+            message_tokens(&step),
+            message_tokens(&Message::assistant_text("ok"))
+        );
     }
 
     #[test]

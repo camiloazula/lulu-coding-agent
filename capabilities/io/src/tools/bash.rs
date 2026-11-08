@@ -103,14 +103,18 @@ pub(crate) fn timed_out(command: &str, secs: u32) -> ToolResponse<BashData> {
 }
 
 /// The result of a command the sandbox could not be applied to: it did not
-/// run (fail-safe, `docs/design/sandbox.md`). Turning the sandbox off is the
-/// user's decision, so the message names it for them, not as a retry.
+/// run (fail-safe, `docs/design/sandbox.md`). The model reads this, not the
+/// user, so it names what the model can still do and nothing it cannot: a
+/// weak model told about `/sandbox off` typed it as a shell line until the
+/// loop guard ended the turn (#761). Turning the sandbox off is the user's
+/// setting, which `/status` and the README name.
 pub(crate) fn sandbox_unavailable(reason: &str) -> ToolResponse<BashData> {
     ToolResponse::error(
-        "denied: the sandbox could not be applied",
+        "denied: the sandbox could not be applied, so no command can run",
         format!(
-            "denied: the sandbox could not be applied ({reason}), so the command was not run. \
-             `/sandbox off` runs commands without it; that is the user's choice, not a retry."
+            "denied: the sandbox could not be applied ({reason}), so no command can run in this \
+             session. Do not call `bash` again. `read`, `text_search`, `edit` and `write` still \
+             work. If the task needs a command, say so in your answer."
         ),
     )
 }
@@ -326,6 +330,31 @@ mod tests {
         assert!(inspection_hint("cd crates && ls").is_some());
         assert!(inspection_hint("cargo test").is_none());
         assert!(inspection_hint("just verify").is_none());
+    }
+
+    /// The refusal names the tools that still work and never a command the
+    /// model could type as a shell line (#761), and the reason survives the
+    /// detail's trim.
+    #[test]
+    fn a_sandbox_refusal_names_what_still_works_and_no_command() {
+        let reason = "Landlock not available. Requires Linux kernel 5.13+ with Landlock enabled.";
+        let out = sandbox_unavailable(reason);
+        assert_eq!(out.code, ToolCode::Error);
+        let error = out.error.expect("a refusal is an error");
+        assert!(error.contains(reason), "{error}");
+        assert!(error.contains("Do not call `bash` again"), "{error}");
+        assert!(
+            error.contains("`read`, `text_search`, `edit` and `write`"),
+            "{error}"
+        );
+        assert!(
+            error.ends_with("say so in your answer."),
+            "not trimmed: {error}"
+        );
+        for text in [&error, &out.summary] {
+            assert!(!text.contains("/sandbox"), "{text}");
+            assert!(!text.contains("retry"), "{text}");
+        }
     }
 
     #[test]

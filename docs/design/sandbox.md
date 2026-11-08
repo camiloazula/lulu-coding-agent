@@ -339,8 +339,17 @@ Seatbelt refused, no launcher in this program, a workspace or launcher refused
 above. The result is:
 
 ```
-denied: the sandbox could not be applied (<reason>), so the command was not run. `/sandbox off` runs commands without it; that is the user's choice, not a retry.
+denied: the sandbox could not be applied (<reason>), so no command can run in this session. Do not call `bash` again. `read`, `text_search`, `edit` and `write` still work. If the task needs a command, say so in your answer.
 ```
+
+The model reads it, not the user, so it names what the model can still do and
+no command it cannot run. It used to name `/sandbox off`, and in a
+Terminal-Bench trial under qemu emulation (no Landlock syscalls) a weak model
+typed `/sandbox off git status` and the like as shell lines, six times among
+25 refused calls, until the loop guard ended the turn (#761). Turning the
+sandbox off stays the user's setting: `/sandbox`, Settings › Capabilities, or
+`sandbox: false` in the config, the one way for a one-shot run; `/status`
+says when it cannot be applied.
 
 Claude Code's sandbox warns and runs the command without it by default; lulu
 does not. Windows is the one exception, said in its settings, its command and
