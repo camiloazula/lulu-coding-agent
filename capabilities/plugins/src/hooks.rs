@@ -19,6 +19,10 @@ use serde_json::Value;
 pub const PROTOCOL: u32 = 1;
 /// The longest `status_message`, in characters.
 pub const MAX_STATUS_MESSAGE: usize = 60;
+/// The longest a synchronous hook may run, whatever its `timeout_ms` says: a
+/// trusted plugin must not hang a gate for long. A larger `timeout_ms` loads
+/// as this, and the plugin's row says so.
+pub const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most a compiled `matcher` pattern may take, in bytes: a pattern is a
 /// line, and an expression that needs more is not a matcher.
 const MATCHER_SIZE_LIMIT: usize = 1 << 20;
@@ -149,12 +153,21 @@ pub struct RefusedEntry {
     pub reason: String,
 }
 
-/// A hooks declaration that parsed: the entries that loaded and the ones the
-/// loader refused.
+/// Something about an entry that loaded, for the plugin's row: a
+/// `timeout_ms` clamped to [`MAX_TIMEOUT`], a command that leaves the folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookNote {
+    pub point: HookPoint,
+    pub message: String,
+}
+
+/// A hooks declaration that parsed: the entries that loaded, the ones the
+/// loader refused, and what it noted about the ones that loaded.
 #[derive(Debug, Clone, Default)]
 pub struct Hooks {
     pub entries: BTreeMap<HookPoint, HookSpec>,
     pub refused: Vec<RefusedEntry>,
+    pub noted: Vec<HookNote>,
 }
 
 /// Why a whole hooks declaration is invalid: the plugin loads without hooks,
@@ -290,17 +303,23 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     }
     for (point, entry) in points {
         match parse_entry(point, entry) {
-            Ok(spec) => {
+            Ok((spec, notes)) => {
                 hooks.entries.insert(point, spec);
+                hooks
+                    .noted
+                    .extend(notes.into_iter().map(|message| HookNote { point, message }));
             }
             Err(reason) => hooks.refused.push(RefusedEntry { point, reason }),
         }
     }
     hooks.refused.sort_by_key(|refused| refused.point);
+    hooks.noted.sort_by_key(|note| note.point);
     Ok(hooks)
 }
 
-fn parse_entry(point: HookPoint, entry: &Value) -> Result<HookSpec, String> {
+/// Parse one entry: the hook and what the row should say about it, or why it
+/// is refused.
+fn parse_entry(point: HookPoint, entry: &Value) -> Result<(HookSpec, Vec<String>), String> {
     if !entry.is_object() {
         return Err("the entry is not an object".to_owned());
     }
@@ -333,18 +352,37 @@ fn parse_entry(point: HookPoint, entry: &Value) -> Result<HookSpec, String> {
             return Err("status_message must be one line".to_owned());
         }
     }
-    Ok(HookSpec {
+    let mut notes = Vec::new();
+    if command_outside_root {
+        notes.push(format!(
+            "command {:?} leaves the plugin folder, so the hook fails each time it runs",
+            raw.command.first().map_or("", String::as_str)
+        ));
+    }
+    let timeout = match raw.timeout_ms.map(Duration::from_millis) {
+        None => point.default_timeout(),
+        Some(asked) if asked > MAX_TIMEOUT => {
+            notes.push(format!(
+                "timeout_ms {} is above {}, so the hook runs with {}",
+                asked.as_millis(),
+                MAX_TIMEOUT.as_millis(),
+                MAX_TIMEOUT.as_millis()
+            ));
+            MAX_TIMEOUT
+        }
+        Some(asked) => asked,
+    };
+    let spec = HookSpec {
         command: raw.command,
-        timeout: raw
-            .timeout_ms
-            .map_or_else(|| point.default_timeout(), Duration::from_millis),
+        timeout,
         timeout_given: raw.timeout_ms.is_some(),
         matcher,
         is_async: raw.is_async,
         status_message: raw.status_message,
         mode: raw.mode.unwrap_or(HookMode::Command),
         command_outside_root,
-    })
+    };
+    Ok((spec, notes))
 }
 
 /// Check `command`: a non-empty list whose first token is a bare name or a

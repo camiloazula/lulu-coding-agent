@@ -301,6 +301,15 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                     });
                 }
             }
+            // What the loader noted about an entry that loads: a clamped
+            // timeout, a command that leaves the folder.
+            for note in &loaded.noted {
+                findings.push(Finding {
+                    rung: Rung::Reported,
+                    component: Component::Hooks,
+                    message: format!("{}: {}", note.point.as_str(), note.message),
+                });
+            }
             // A `mode: server` hook loads, is listed and does not run. A gate
             // that does not run must not let calls through: it denies.
             for (point, spec) in &loaded.entries {
