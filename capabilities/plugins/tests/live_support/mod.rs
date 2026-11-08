@@ -73,8 +73,10 @@ pub(crate) async fn origin_redirecting_to(target: &str) -> String {
                 let answer = if head.starts_with("GET /hop ") {
                     format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 } else {
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 38\r\nConnection: close\r\n\r\n<html><body>hello local</body></html>"
-                        .to_owned()
+                    {
+                        let body = "<html><body>hello local</body></html>";
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    }
                 };
                 let _ = stream.write_all(answer.as_bytes()).await;
                 let _ = stream.shutdown().await;

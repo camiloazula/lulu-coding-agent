@@ -254,6 +254,7 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         json!({"url": format!("http://{origin}/")}),
     )
     .await;
+    let local_page = with_snapshot(local_page, workspace.path());
     eprintln!("playwright local page: {local_page}");
     if browser_missing(&local_page) {
         eprintln!(
@@ -313,8 +314,14 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         ("direct", metadata.to_owned()),
         ("redirect", format!("http://{origin}/hop")),
     ] {
-        let reply = call(&mcp, navigate_playwright.clone(), json!({"url": url})).await;
-        let snapshot = call(&mcp, snapshot_playwright.clone(), json!({})).await;
+        let reply = with_snapshot(
+            call(&mcp, navigate_playwright.clone(), json!({"url": url})).await,
+            workspace.path(),
+        );
+        let snapshot = with_snapshot(
+            call(&mcp, snapshot_playwright.clone(), json!({})).await,
+            workspace.path(),
+        );
         eprintln!("playwright {what}: {reply}\nsnapshot: {snapshot}");
         assert!(
             refused(&reply) || refused(&snapshot),
@@ -405,4 +412,24 @@ fn the_skip_names_the_pinned_playwright_package() {
     )
     .unwrap();
     assert_eq!(playwright_package(checkout.path()), "@playwright/mcp@9.8.7");
+}
+
+/// Playwright MCP 0.0.84 writes a page's snapshot to a file under its
+/// `--output-dir` and answers with a link to it (`[Snapshot](<path>)`, the
+/// path relative to the workspace root lulu gives it through `roots`):
+/// the answer with that file's text added, so the page's own words can be
+/// checked. An answer with no link, or a file that cannot be read, is
+/// returned as it is.
+fn with_snapshot(text: String, workspace: &Path) -> String {
+    let Some(start) = text.find("[Snapshot](") else {
+        return text;
+    };
+    let rest = &text[start + "[Snapshot](".len()..];
+    let Some(end) = rest.find(')') else {
+        return text;
+    };
+    match std::fs::read_to_string(workspace.join(&rest[..end])) {
+        Ok(body) => format!("{text}\n{body}"),
+        Err(_) => text,
+    }
 }
