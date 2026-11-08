@@ -297,6 +297,18 @@ fn append_raw_stream_in(
 /// span processor so in-flight spans are flushed before the process exits.
 pub struct TelemetryGuard {
     _file_guard: WorkerGuard,
+    /// Why the configured OTLP export is off for this run, as a notice.
+    export_notice: Option<String>,
+}
+
+impl TelemetryGuard {
+    /// The notice a frontend shows when telemetry was configured but its
+    /// exporter could not be built, so this run exports nothing (the log file
+    /// is still written). `None` when export runs or was never configured.
+    #[must_use]
+    pub fn export_notice(&self) -> Option<&str> {
+        self.export_notice.as_deref()
+    }
 }
 
 impl Drop for TelemetryGuard {
@@ -343,9 +355,14 @@ fn shutdown_provider(provider: SdkTracerProvider, timeout: std::time::Duration) 
 /// handles. The subscriber is process-wide, so the first call's directory is
 /// the one used.
 ///
+/// The OTLP export is optional: an exporter that cannot be built (a machine
+/// with no system certificate store, #776) leaves this run without it, says
+/// why in the log and in [`TelemetryGuard::export_notice`], and the run goes
+/// on, as it does when a built exporter's endpoint is down.
+///
 /// # Errors
-/// Returns an error if the log directory can't be created, the OTLP exporter
-/// fails to build, or a subscriber is already installed.
+/// Returns an error if the log directory can't be created or a subscriber is
+/// already installed.
 pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard> {
     let dir = log_dir.to_path_buf();
     secure_storage::ensure_private_dir(&dir)
@@ -360,7 +377,7 @@ pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard> {
         tracing_appender::non_blocking(PrivateDailyAppender::new(dir, retention));
 
     let file_layer = build_file_layer(writer);
-    let (otel_layer, provider) = build_otel_layer(&cfg.telemetry)?;
+    let (otel_layer, provider, export_error) = otel_layer_or_off(&cfg.telemetry);
     *OTEL_PROVIDER.lock().unwrap_or_else(PoisonError::into_inner) = provider;
 
     // `tracing-subscriber` assigns per-layer filter IDs only when the subscriber
@@ -384,9 +401,30 @@ pub fn init(cfg: &Config, log_dir: &Path) -> Result<TelemetryGuard> {
         .try_init()
         .context("installing global tracing subscriber")?;
 
+    // Said once the file layer is up, so the log holds it.
+    if let Some(error) = &export_error {
+        tracing::error!(error = %error, "telemetry export is off for this run");
+    }
     Ok(TelemetryGuard {
         _file_guard: file_guard,
+        export_notice: export_error.as_deref().map(export_off_notice),
     })
+}
+
+/// The OTLP layer for `settings`, or none when its exporter cannot be built:
+/// then also the reason, for the log and the notice.
+fn otel_layer_or_off(
+    settings: &TelemetrySettings,
+) -> (BoxLayer, Option<SdkTracerProvider>, Option<String>) {
+    match build_otel_layer(settings) {
+        Ok((layer, provider)) => (layer, provider, None),
+        Err(error) => (Box::new(Identity::new()), None, Some(format!("{error:#}"))),
+    }
+}
+
+/// What a frontend says when the configured export is off for a run.
+fn export_off_notice(error: &str) -> String {
+    format!("Telemetry export is off for this run ({error}). The log file is still written.")
 }
 
 /// Live-swap the file logger layer to match `settings`. Called by the
@@ -837,6 +875,38 @@ mod tests {
         );
         // We don't call shutdown_provider(p) here because flushing spans to a non-existent
         // endpoint adds unnecessary timeout delays. Simply dropping the provider is sufficient for the test.
+    }
+
+    /// An exporter that cannot be built leaves the run without export and
+    /// says why (#776): it never fails the run. An endpoint that is not a URI
+    /// stands in for a machine with no certificate store, which fails the
+    /// same build.
+    #[test]
+    fn an_exporter_that_cannot_be_built_turns_export_off() {
+        let settings = TelemetrySettings {
+            enabled: Some(true),
+            endpoint: Some("http://not a host/v1/traces".into()),
+            experiment_id: Some("0".into()),
+            capture_payloads: Some(false),
+        };
+        assert!(build_otel_layer(&settings).is_err(), "the build fails");
+        let (_layer, provider, error) = otel_layer_or_off(&settings);
+        assert!(provider.is_none(), "no export this run");
+        let error = error.expect("the reason is kept");
+        assert!(error.contains("building OTLP span exporter"), "{error}");
+        let notice = export_off_notice(&error);
+        assert!(
+            notice.starts_with("Telemetry export is off for this run ("),
+            "{notice}"
+        );
+        assert!(
+            notice.ends_with("The log file is still written."),
+            "{notice}"
+        );
+
+        // Export that builds, or is not configured, says nothing.
+        let (_layer, _provider, error) = otel_layer_or_off(&TelemetrySettings::default());
+        assert!(error.is_none());
     }
 
     #[test]

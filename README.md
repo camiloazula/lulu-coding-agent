@@ -548,7 +548,9 @@ names you give). `--service` is refused (exit 2) unless it starts with
   configured, search queries to the backend you enabled, fetched URLs to
   their hosts, and MCP calls to the servers you added. Nothing else does.
   Telemetry is off until you set an OTLP endpoint, and prompts and tool
-  data are exported only with `capture_payloads` on.
+  data are exported only with `capture_payloads` on. An exporter that cannot
+  start (a machine without a system certificate store, say) never stops a
+  run: lulu says export is off for that run and still writes its log.
 - **What stays on it.** Sessions, spilled tool output and logs live under
   `~/.lulu` and the workspace's `.lulu/`, owner-only. `lulu --home <path>`
   (or `LULU_HOME=<path>`) moves what lives in `~/.lulu` (see the sandbox

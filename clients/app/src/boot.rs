@@ -145,6 +145,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
     notices.extend(project_notices(workspace.clone(), cfg.clone(), global.clone()).await?);
+    notices.extend(telemetry.export_notice().map(str::to_string));
     notices.extend(start_notices(&global));
     let file = agent::config::user_config_path();
     let mut writer = agent::config_writer::ConfigWriter::new(file.clone());
