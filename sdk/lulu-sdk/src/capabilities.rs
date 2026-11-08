@@ -19,6 +19,8 @@
 //!   model is shown. Its answer clean-up needs no position: `after_finish`
 //!   runs only after every `before_finish` (grounding's included) has judged
 //!   the raw answer, whatever the order.
+//! - `plugins` last: a plugin's hooks run after every in-tree capability's, so
+//!   they see the request every one of them has edited (pinned by a test here).
 //! - `web-search-ddg` first among the `web-search` candidates: it is the
 //!   default search backend only because it is registered first, and it is
 //!   the one that works with no API key (offline-first).
@@ -46,6 +48,8 @@ pub use capability_mcp as mcp;
 pub use capability_memory as memory;
 #[cfg(feature = "permission")]
 pub use capability_permission as permission;
+#[cfg(feature = "plugins")]
+pub use capability_plugins as plugins;
 #[cfg(feature = "redaction")]
 pub use capability_redaction as redaction;
 #[cfg(feature = "sanitizer")]
@@ -187,6 +191,14 @@ fn entries() -> Vec<Entry> {
     all.push(Entry {
         name: "browser",
         build: || browser::register(),
+    });
+    // Last, on purpose: a plugin's hooks see the request every other capability
+    // has edited, run last in the pipelines and first in `after_turn` (see the
+    // module docs and `docs/design/plugins.md`).
+    #[cfg(feature = "plugins")]
+    all.push(Entry {
+        name: "plugins",
+        build: plugins::register,
     });
     all
 }

@@ -1,0 +1,1991 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use capabilities_core::plugin_wire::HookPoint;
+use capabilities_core::{Capability, CapabilityContext, CapabilityResources};
+use config::StorageDirs;
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+use crate::hooks::{parse_hooks, HookMode};
+use crate::manifest::{
+    is_namespace_like, valid_name, AUTHOR_FIELDS, KNOWN_FIELDS, LULU_NAMESPACE, MAX_NAME_LEN,
+    MCP_SCHEMA_ID, REQUIRED_FIELDS, SCHEMA_ID,
+};
+use crate::{
+    content_hash, discover, state_of, status_rows, Component, Found, Manifest, ManifestError,
+    Matcher, Outcome, Plugin, PluginState, PluginsCapability, PluginsConfigExt as _, Roots, Rung,
+    Scope,
+};
+
+// ---------------------------------------------------------------------------
+// Fixtures: a Lulu home and a workspace in temp dirs, built from Rust.
+// ---------------------------------------------------------------------------
+
+struct Fx {
+    home: TempDir,
+    workspace: TempDir,
+}
+
+impl Fx {
+    fn new() -> Self {
+        Self {
+            home: TempDir::new().unwrap(),
+            workspace: TempDir::new().unwrap(),
+        }
+    }
+
+    fn dirs(&self) -> StorageDirs {
+        StorageDirs::at(self.home.path())
+    }
+
+    fn roots(&self) -> Roots {
+        Roots::in_storage(&self.dirs(), &[self.workspace.path().to_path_buf()])
+    }
+
+    fn discover(&self) -> Vec<Found> {
+        discover(&self.roots())
+    }
+
+    fn dir(&self, scope: Scope, name: &str) -> PathBuf {
+        match scope {
+            Scope::Global => self.home.path().join("plugins").join(name),
+            Scope::Project => self.workspace.path().join(".lulu/plugins").join(name),
+        }
+    }
+
+    /// A plugin folder holding only a valid manifest.
+    fn plugin(&self, scope: Scope, name: &str) -> PathBuf {
+        let dir = self.dir(scope, name);
+        write(&dir, "plugin.json", &manifest_text(name));
+        dir
+    }
+
+    /// A plugin with a skills folder, an `mcp.json` and two hooks: a gate and
+    /// an `async` `after_turn`.
+    fn full_plugin(&self, scope: Scope, name: &str) -> PathBuf {
+        let dir = self.plugin(scope, name);
+        std::fs::create_dir_all(dir.join("skills/one")).unwrap();
+        write(
+            &dir,
+            "skills/one/SKILL.md",
+            "---\nname: one\ndescription: one\n---\nbody\n",
+        );
+        write(&dir, "mcp.json", &mcp_text());
+        write_hooks(&dir, GATE, LOG);
+        dir
+    }
+
+    fn capability(&self) -> PluginsCapability {
+        let cap = PluginsCapability::with_storage(self.dirs());
+        cap.bind_resources(
+            &CapabilityResources::new(None)
+                .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
+        );
+        cap
+    }
+}
+
+const GATE: &str = r#"{"command":["./dev.lulu/gate"],"matcher":"bash|write"}"#;
+const LOG: &str = r#"{"command":["./dev.lulu/log"],"async":true}"#;
+
+fn manifest_text(name: &str) -> String {
+    json!({ "$schema": SCHEMA_ID, "name": name }).to_string()
+}
+
+fn mcp_text() -> String {
+    json!({ "$schema": MCP_SCHEMA_ID, "mcpServers": {} }).to_string()
+}
+
+fn write(dir: &Path, relative: &str, text: &str) {
+    let path = dir.join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// `dev.lulu/hooks.json` with a `before_tool` and an `after_turn` entry.
+fn write_hooks(dir: &Path, before_tool: &str, after_turn: &str) {
+    write(
+        dir,
+        "dev.lulu/hooks.json",
+        &format!(
+            r#"{{"protocol":1,"hooks":{{"before_tool":{before_tool},"after_turn":{after_turn}}}}}"#
+        ),
+    );
+}
+
+fn get<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a Found {
+    found
+        .iter()
+        .find(|entry| entry.scope == scope && entry.name == name)
+        .unwrap_or_else(|| panic!("no {scope:?} plugin {name}: {:?}", names(found)))
+}
+
+fn names(found: &[Found]) -> Vec<(Scope, &str)> {
+    found
+        .iter()
+        .map(|entry| (entry.scope, entry.name.as_str()))
+        .collect()
+}
+
+fn loaded<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a Plugin {
+    let entry = get(found, scope, name);
+    match &entry.outcome {
+        Outcome::Loaded(plugin) => plugin,
+        other => panic!("{name} did not load: {other:?}"),
+    }
+}
+
+fn rejection<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a str {
+    match &get(found, scope, name).outcome {
+        Outcome::Rejected(rejection) => &rejection.reason,
+        other => panic!("{name} was not rejected: {other:?}"),
+    }
+}
+
+fn plugin_state(found: &Found) -> PluginState {
+    state_of(found, &HashSet::new(), &HashMap::new())
+}
+
+// ---------------------------------------------------------------------------
+// The typed rules agree with the vendored Agent Plugins 1.0.0 schemas.
+// ---------------------------------------------------------------------------
+
+fn schema(file: &str) -> Value {
+    let path = format!(
+        "{}/../../sdk/capabilities-core/golden/agent_plugins/1.0.0/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn keys(value: &Value) -> BTreeSet<String> {
+    value.as_object().unwrap().keys().cloned().collect()
+}
+
+fn strings(value: &Value) -> BTreeSet<String> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn owned(items: &[&str]) -> BTreeSet<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+#[test]
+fn the_typed_manifest_rules_are_the_vendored_schemas() {
+    let plugin = schema("plugin.schema.json");
+    assert_eq!(plugin["$id"], SCHEMA_ID);
+    assert_eq!(plugin["properties"]["$schema"]["const"], SCHEMA_ID);
+    assert_eq!(keys(&plugin["properties"]), owned(&KNOWN_FIELDS));
+    assert_eq!(strings(&plugin["required"]), owned(&REQUIRED_FIELDS));
+    // The schema refuses an unknown field; the spec (§5.2) and lulu report it
+    // and load the plugin. That is the one rule lulu relaxes, on purpose.
+    assert_eq!(plugin["additionalProperties"], false);
+
+    let name = &plugin["properties"]["name"];
+    assert_eq!(name["minLength"], 1);
+    assert_eq!(name["maxLength"], MAX_NAME_LEN);
+    assert_eq!(
+        name["pattern"],
+        r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
+    );
+
+    let author = &plugin["properties"]["author"];
+    assert_eq!(keys(&author["properties"]), owned(&AUTHOR_FIELDS));
+    assert_eq!(author["additionalProperties"], false);
+    assert_eq!(plugin["properties"]["keywords"]["items"]["type"], "string");
+    assert_eq!(
+        plugin["properties"]["extensions"]["additionalProperties"]["type"],
+        "object"
+    );
+    for field in [
+        "version",
+        "description",
+        "homepage",
+        "repository",
+        "license",
+    ] {
+        assert_eq!(plugin["properties"][field]["type"], "string", "{field}");
+    }
+
+    let mcp = schema("mcp.schema.json");
+    assert_eq!(mcp["$id"], MCP_SCHEMA_ID);
+    assert_eq!(mcp["properties"]["$schema"]["const"], MCP_SCHEMA_ID);
+    assert_eq!(strings(&mcp["required"]), owned(&["$schema", "mcpServers"]));
+}
+
+/// The name rule written by hand equals the schema's pattern on every string
+/// over an alphabet that holds each class the pattern tells apart.
+#[test]
+fn the_name_rule_equals_the_schemas_pattern_on_every_short_string() {
+    // The schema's pattern without its look-ahead, and the look-ahead apart.
+    let shape = regex::Regex::new(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$").unwrap();
+    let by_schema = |name: &str| {
+        !name.is_empty()
+            && name.chars().count() <= 64
+            && shape.is_match(name)
+            && !name.contains("--")
+            && !name.contains("..")
+    };
+    let alphabet = ['a', '1', '-', '.', 'A', '_'];
+    let mut checked = 0_usize;
+    let mut frontier = vec![String::new()];
+    for _ in 0..6 {
+        let mut next = Vec::new();
+        for prefix in &frontier {
+            for letter in alphabet {
+                let name = format!("{prefix}{letter}");
+                assert_eq!(valid_name(&name), by_schema(&name), "{name:?}");
+                checked += 1;
+                next.push(name);
+            }
+        }
+        frontier = next;
+    }
+    assert!(checked > 50_000);
+    for name in [
+        "",
+        &"a".repeat(64),
+        &"a".repeat(65),
+        "redact-paths",
+        "a.b-c",
+        "-a",
+        "a-",
+        "a--b",
+        "a..b",
+        "Redact",
+        "a b",
+    ] {
+        assert_eq!(valid_name(name), by_schema(name), "{name:?}");
+    }
+}
+
+#[test]
+fn a_table_of_manifests_is_judged_as_the_schema_judges_it() {
+    #[derive(Debug)]
+    enum Want {
+        Ok,
+        Err(fn(&ManifestError) -> bool),
+    }
+    let ok_fields = json!({
+        "$schema": SCHEMA_ID, "name": "p", "version": "1.2.3", "description": "d",
+        "author": {"name": "n", "email": "e", "url": "u"}, "homepage": "h",
+        "repository": "r", "license": "MIT", "keywords": ["a", "b"],
+        "extensions": {"dev.lulu": {}, "com.example": {"x": 1}}
+    });
+    let table: Vec<(&str, Value, Want)> = vec![
+        ("every field", ok_fields, Want::Ok),
+        (
+            "minimal",
+            json!({"$schema": SCHEMA_ID, "name": "p"}),
+            Want::Ok,
+        ),
+        (
+            "not an object",
+            json!([1]),
+            Want::Err(|e| matches!(e, ManifestError::NotObject)),
+        ),
+        (
+            "no $schema",
+            json!({"name": "p"}),
+            Want::Err(|e| matches!(e, ManifestError::MissingSchema)),
+        ),
+        (
+            "another schema version",
+            json!({"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "p"}),
+            Want::Err(|e| matches!(e, ManifestError::UnknownSchema)),
+        ),
+        (
+            "$schema not a string",
+            json!({"$schema": 1, "name": "p"}),
+            Want::Err(|e| matches!(e, ManifestError::UnknownSchema)),
+        ),
+        (
+            "no name",
+            json!({"$schema": SCHEMA_ID}),
+            Want::Err(|e| matches!(e, ManifestError::MissingName)),
+        ),
+        (
+            "name a number",
+            json!({"$schema": SCHEMA_ID, "name": 3}),
+            Want::Err(|e| matches!(e, ManifestError::NameNotString)),
+        ),
+        (
+            "name with a capital",
+            json!({"$schema": SCHEMA_ID, "name": "P"}),
+            Want::Err(|e| matches!(e, ManifestError::BadName(_))),
+        ),
+        (
+            "name is not the folder",
+            json!({"$schema": SCHEMA_ID, "name": "q"}),
+            Want::Err(|e| matches!(e, ManifestError::NameIsNotFolder { .. })),
+        ),
+        (
+            "version a number",
+            json!({"$schema": SCHEMA_ID, "name": "p", "version": 1}),
+            Want::Err(|e| {
+                matches!(
+                    e,
+                    ManifestError::BadField {
+                        field: "version",
+                        ..
+                    }
+                )
+            }),
+        ),
+        (
+            "keywords not strings",
+            json!({"$schema": SCHEMA_ID, "name": "p", "keywords": [1]}),
+            Want::Err(|e| {
+                matches!(
+                    e,
+                    ManifestError::BadField {
+                        field: "keywords",
+                        ..
+                    }
+                )
+            }),
+        ),
+        (
+            "author a string",
+            json!({"$schema": SCHEMA_ID, "name": "p", "author": "me"}),
+            Want::Err(|e| {
+                matches!(
+                    e,
+                    ManifestError::BadField {
+                        field: "author",
+                        ..
+                    }
+                )
+            }),
+        ),
+        (
+            "author with an unknown field",
+            json!({"$schema": SCHEMA_ID, "name": "p", "author": {"handle": "me"}}),
+            Want::Err(|e| matches!(e, ManifestError::UnknownAuthorField(_))),
+        ),
+        // Reported and ignored, not refused: the one relaxation of the schema.
+        (
+            "unknown top-level field",
+            json!({"$schema": SCHEMA_ID, "name": "p", "color": "red"}),
+            Want::Ok,
+        ),
+        (
+            "extensions a string",
+            json!({"$schema": SCHEMA_ID, "name": "p", "extensions": "x"}),
+            Want::Ok,
+        ),
+        (
+            "extensions of non-objects",
+            json!({"$schema": SCHEMA_ID, "name": "p", "extensions": {"dev.lulu": 1}}),
+            Want::Ok,
+        ),
+    ];
+    for (label, value, want) in table {
+        let root = Path::new("/plugins/p");
+        let got = Manifest::parse(value.to_string().as_bytes(), root, PathBuf::from("/data/p"));
+        match (&got, &want) {
+            (Ok(_), Want::Ok) => {}
+            (Err(error), Want::Err(check)) => assert!(check(error), "{label}: {error}"),
+            _ => panic!("{label}: {got:?} against {want:?}"),
+        }
+    }
+    let parse = |value: Value| {
+        Manifest::parse(
+            value.to_string().as_bytes(),
+            Path::new("/plugins/p"),
+            PathBuf::new(),
+        )
+        .unwrap()
+    };
+    let relaxed = parse(json!({"$schema": SCHEMA_ID, "name": "p", "color": "red"}));
+    assert_eq!(relaxed.unknown_fields, ["color"]);
+    let ignored = parse(json!({"$schema": SCHEMA_ID, "name": "p", "extensions": {"dev.lulu": 1}}));
+    assert!(ignored.extensions_ignored && ignored.extensions.is_empty());
+    let kept = parse(
+        json!({"$schema": SCHEMA_ID, "name": "p", "extensions": {"com.a": {}, "dev.lulu": {}}}),
+    );
+    assert_eq!(kept.foreign_namespaces(), ["com.a"]);
+    assert_eq!(kept.plugin_root(), Path::new("/plugins/p"));
+}
+
+#[test]
+fn a_namespace_is_a_reverse_domain() {
+    for yes in ["com.example.other", "dev.lulu", "io.github-x.y"] {
+        assert!(is_namespace_like(yes), "{yes}");
+    }
+    for no in [
+        "skills",
+        "node_modules",
+        "a..b",
+        ".hidden",
+        "a.",
+        "Com.Example",
+        "dev lulu",
+    ] {
+        assert!(!is_namespace_like(no), "{no}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The matcher
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_matcher_table_pins_the_three_forms() {
+    let table = [
+        ("*", "anything", true),
+        ("", "anything", true),
+        ("  ", "anything", true),
+        ("bash", "bash", true),
+        ("bash", "bashful", false),
+        ("bash", "rebash", false),
+        ("write|edit", "edit", true),
+        ("write|edit", "read", false),
+        ("write, edit", "edit", true),
+        ("write, edit", "write", true),
+        ("write, edit", "bash", false),
+        ("write,edit|read", "read", true),
+        ("^(write|edit)$", "write", true),
+        ("^(write|edit)$", "rewrite", false),
+        // Anything else is unanchored.
+        ("(write|edit)", "rewrite", true),
+        ("mcp__jira__.*", "mcp__jira__search", true),
+        ("mcp__jira__.*", "mcp__github__search", false),
+        ("mcp_jira/.*", "mcp_jira/lookup", true),
+        ("mcp_jira/.*", "mcp_github/lookup", false),
+    ];
+    for (source, tool, expected) in table {
+        let matcher = Matcher::compile(source).unwrap();
+        assert_eq!(matcher.matches(tool), expected, "{source:?} on {tool:?}");
+        assert_eq!(matcher.source(), source);
+    }
+    let error = Matcher::compile("(write").unwrap_err();
+    assert!(error.contains("not a pattern"), "{error}");
+    assert!(Matcher::compile("a{9999999999}").is_err());
+}
+
+// ---------------------------------------------------------------------------
+// The failure ladder: one fixture per rung, the valid siblings loaded.
+// ---------------------------------------------------------------------------
+
+/// What a case must show.
+enum Expect {
+    /// The plugin is refused whole, and the reason holds the text.
+    Rejected(&'static str),
+    /// The plugin loads with one finding on this rung, about this component.
+    Finding(Rung, Component, &'static str),
+    /// The plugin loads and nothing is reported.
+    Clean,
+}
+
+/// Which of a full plugin's parts must still be there.
+#[derive(Clone, Copy)]
+struct Keeps {
+    skills: bool,
+    mcp: bool,
+    gate: bool,
+    log: bool,
+}
+
+const ALL: Keeps = Keeps {
+    skills: true,
+    mcp: true,
+    gate: true,
+    log: true,
+};
+
+struct Case {
+    label: &'static str,
+    mutate: fn(&Path),
+    expect: Expect,
+    keeps: Keeps,
+}
+
+fn replace_manifest(dir: &Path, value: &Value) {
+    write(dir, "plugin.json", &value.to_string());
+}
+
+fn outside_folder() -> &'static Path {
+    static OUTSIDE: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
+    OUTSIDE
+        .get_or_init(|| {
+            let outside = TempDir::new().unwrap();
+            std::fs::create_dir_all(outside.path().join("elsewhere")).unwrap();
+            std::fs::write(outside.path().join("elsewhere.json"), mcp_text()).unwrap();
+            outside
+        })
+        .path()
+}
+
+fn symlink(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(not(unix))]
+    let _ = (target, link);
+}
+
+fn cases() -> Vec<Case> {
+    let none = Keeps {
+        skills: false,
+        mcp: false,
+        gate: false,
+        log: false,
+    };
+    let mut cases = vec![
+        // --- Rejected -------------------------------------------------------
+        Case {
+            label: "no manifest",
+            mutate: |dir| std::fs::remove_file(dir.join("plugin.json")).unwrap(),
+            expect: Expect::Rejected("no plugin.json"),
+            keeps: none,
+        },
+        Case {
+            label: "unparseable manifest",
+            mutate: |dir| write(dir, "plugin.json", "{ not json"),
+            expect: Expect::Rejected("not valid JSON"),
+            keeps: none,
+        },
+        Case {
+            label: "unrecognised $schema",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "subject"}),
+                );
+            },
+            expect: Expect::Rejected("$schema"),
+            keeps: none,
+        },
+        Case {
+            label: "missing $schema",
+            mutate: |dir| replace_manifest(dir, &json!({"name": "subject"})),
+            expect: Expect::Rejected("no $schema"),
+            keeps: none,
+        },
+        Case {
+            label: "invalid name",
+            mutate: |dir| replace_manifest(dir, &json!({"$schema": SCHEMA_ID, "name": "Subject"})),
+            expect: Expect::Rejected("name rule"),
+            keeps: none,
+        },
+        Case {
+            label: "name that is not the folder",
+            mutate: |dir| replace_manifest(dir, &json!({"$schema": SCHEMA_ID, "name": "other"})),
+            expect: Expect::Rejected("is not the folder name"),
+            keeps: none,
+        },
+        Case {
+            label: "another schema violation",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "version": 2}),
+                );
+            },
+            expect: Expect::Rejected("version must be a string"),
+            keeps: none,
+        },
+        Case {
+            label: "hooks declared in both places",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": {
+                        "dev.lulu": {"hooks": {"protocol": 1, "hooks": {}}}}}),
+                );
+            },
+            expect: Expect::Rejected("both"),
+            keeps: none,
+        },
+        // --- Reported and ignored ------------------------------------------
+        Case {
+            label: "unknown top-level field",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "color": "red"}),
+                );
+            },
+            expect: Expect::Finding(Rung::Reported, Component::Manifest, "color"),
+            keeps: ALL,
+        },
+        Case {
+            label: "extensions that is not an object",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": 4}),
+                );
+            },
+            expect: Expect::Finding(Rung::Reported, Component::Manifest, "extensions"),
+            keeps: ALL,
+        },
+        Case {
+            label: "extensions that is not an object of objects",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": {"com.a": "x"}}),
+                );
+            },
+            expect: Expect::Finding(Rung::Reported, Component::Manifest, "extensions"),
+            keeps: ALL,
+        },
+        Case {
+            label: "a foreign namespace entry",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": {"com.other": {"a": 1}}}),
+                );
+            },
+            expect: Expect::Finding(Rung::Reported, Component::Namespace, "com.other"),
+            keeps: ALL,
+        },
+        Case {
+            label: "a foreign namespace folder",
+            mutate: |dir| write(dir, "org.other/file", "x"),
+            expect: Expect::Finding(Rung::Reported, Component::Namespace, "org.other"),
+            keeps: ALL,
+        },
+        // --- One component type invalid ------------------------------------
+        Case {
+            label: "skills is a file",
+            mutate: |dir| {
+                std::fs::remove_dir_all(dir.join("skills")).unwrap();
+                write(dir, "skills", "not a folder");
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Skills, "not a folder"),
+            keeps: Keeps {
+                skills: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "mcp.json is a folder",
+            mutate: |dir| {
+                std::fs::remove_file(dir.join("mcp.json")).unwrap();
+                std::fs::create_dir(dir.join("mcp.json")).unwrap();
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "not a file"),
+            keeps: Keeps { mcp: false, ..ALL },
+        },
+        Case {
+            label: "mcp.json of another spec version",
+            mutate: |dir| {
+                write(
+                    dir,
+                    "mcp.json",
+                    r#"{"$schema":"https://agent-plugins.org/schemas/2.0.0/mcp.schema.json","mcpServers":{}}"#,
+                );
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "MCP is off"),
+            keeps: Keeps { mcp: false, ..ALL },
+        },
+        Case {
+            label: "mcp.json that is not JSON",
+            mutate: |dir| write(dir, "mcp.json", "["),
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "not valid JSON"),
+            keeps: Keeps { mcp: false, ..ALL },
+        },
+        Case {
+            label: "extensions ignored whole while it holds dev.lulu",
+            mutate: |dir| {
+                replace_manifest(
+                    dir,
+                    &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": {
+                        "dev.lulu": {}, "com.a": "not an object"}}),
+                );
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "cannot be read"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "hooks.json that does not parse",
+            mutate: |dir| write(dir, "dev.lulu/hooks.json", "{ nope"),
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "not valid JSON"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "hooks.json of another protocol",
+            mutate: |dir| write(dir, "dev.lulu/hooks.json", r#"{"protocol":2,"hooks":{}}"#),
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "protocol 2"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "hooks.json naming an unknown hook point",
+            mutate: |dir| {
+                write(
+                    dir,
+                    "dev.lulu/hooks.json",
+                    r#"{"protocol":1,"hooks":{"before_tool_interactive":{"command":["x"]},"after_turn":{"command":["y"]}}}"#,
+                );
+            },
+            expect: Expect::Finding(
+                Rung::TypeInvalid,
+                Component::Hooks,
+                "before_tool_interactive",
+            ),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "dev.lulu is a file",
+            mutate: |dir| {
+                std::fs::remove_dir_all(dir.join("dev.lulu")).unwrap();
+                write(dir, "dev.lulu", "x");
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "not a folder"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+    ];
+    // A fixed location that is a link invalidates its type, wherever it
+    // points.
+    #[cfg(unix)]
+    {
+        cases.push(Case {
+            label: "skills resolving outside the plugin",
+            mutate: |dir| {
+                std::fs::remove_dir_all(dir.join("skills")).unwrap();
+                symlink(&outside_folder().join("elsewhere"), &dir.join("skills"));
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Skills, "symbolic link"),
+            keeps: Keeps {
+                skills: false,
+                ..ALL
+            },
+        });
+        cases.push(Case {
+            label: "mcp.json resolving outside the plugin",
+            mutate: |dir| {
+                std::fs::remove_file(dir.join("mcp.json")).unwrap();
+                symlink(
+                    &outside_folder().join("elsewhere.json"),
+                    &dir.join("mcp.json"),
+                );
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "symbolic link"),
+            keeps: Keeps { mcp: false, ..ALL },
+        });
+        cases.push(Case {
+            label: "hooks.json resolving outside the plugin",
+            mutate: |dir| {
+                std::fs::remove_file(dir.join("dev.lulu/hooks.json")).unwrap();
+                symlink(
+                    &outside_folder().join("elsewhere.json"),
+                    &dir.join("dev.lulu/hooks.json"),
+                );
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "symbolic link"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        });
+        cases.push(Case {
+            label: "manifest resolving outside the plugin",
+            mutate: |dir| {
+                std::fs::remove_file(dir.join("plugin.json")).unwrap();
+                let outside = outside_folder().join("manifest-subject.json");
+                std::fs::write(&outside, manifest_text("subject")).unwrap();
+                symlink(&outside, &dir.join("plugin.json"));
+            },
+            expect: Expect::Rejected("plugin.json"),
+            keeps: none,
+        });
+    }
+    // A link that stays inside the plugin is refused too: lulu follows no
+    // link in a plugin (stricter than §4.1, and said on the spec page).
+    #[cfg(unix)]
+    cases.extend([
+        Case {
+            label: "skills linked to a folder inside the plugin",
+            mutate: |dir| {
+                std::fs::rename(dir.join("skills"), dir.join("real-skills")).unwrap();
+                symlink(&dir.join("real-skills"), &dir.join("skills"));
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Skills, "symbolic link"),
+            keeps: Keeps {
+                skills: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "mcp.json linked to a file inside the plugin",
+            mutate: |dir| {
+                std::fs::rename(dir.join("mcp.json"), dir.join("real-mcp.json")).unwrap();
+                symlink(&dir.join("real-mcp.json"), &dir.join("mcp.json"));
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Mcp, "symbolic link"),
+            keeps: Keeps { mcp: false, ..ALL },
+        },
+        Case {
+            label: "hooks.json linked to a file inside the plugin",
+            mutate: |dir| {
+                std::fs::rename(
+                    dir.join("dev.lulu/hooks.json"),
+                    dir.join("dev.lulu/real-hooks.json"),
+                )
+                .unwrap();
+                symlink(
+                    &dir.join("dev.lulu/real-hooks.json"),
+                    &dir.join("dev.lulu/hooks.json"),
+                );
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "symbolic link"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+        Case {
+            label: "dev.lulu linked to a folder inside the plugin",
+            mutate: |dir| {
+                std::fs::rename(dir.join("dev.lulu"), dir.join("real-dev")).unwrap();
+                symlink(&dir.join("real-dev"), &dir.join("dev.lulu"));
+            },
+            expect: Expect::Finding(Rung::TypeInvalid, Component::Hooks, "symbolic link"),
+            keeps: Keeps {
+                gate: false,
+                log: false,
+                ..ALL
+            },
+        },
+    ]);
+    cases.extend([
+        // --- One gate fails closed -----------------------------------------
+        Case {
+            label: "a gate in mode server, which does not run",
+            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"mode":"server"}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "before_tool: mode server"),
+            // Listed, never run.
+            keeps: ALL,
+        },
+        Case {
+            label: "a gate with a bad matcher",
+            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"matcher":"(write"}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "before_tool: matcher"),
+            keeps: Keeps { gate: false, ..ALL },
+        },
+        Case {
+            label: "async on a gate",
+            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"async":true}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "async is not allowed"),
+            keeps: Keeps { gate: false, ..ALL },
+        },
+        Case {
+            label: "a gate whose command is a shell string",
+            mutate: |dir| write_hooks(dir, r#"{"command":"./dev.lulu/gate --strict"}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "shell string"),
+            keeps: Keeps { gate: false, ..ALL },
+        },
+        Case {
+            label: "a gate whose command holds a space",
+            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate --strict"]}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "shell string"),
+            keeps: Keeps { gate: false, ..ALL },
+        },
+        Case {
+            label: "a gate with an unknown field",
+            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/gate"],"tools":"bash"}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "unknown field"),
+            keeps: Keeps { gate: false, ..ALL },
+        },
+        Case {
+            label: "a gate whose command climbs out of the folder by name",
+            mutate: |dir| write_hooks(dir, r#"{"command":["../gate"]}"#, LOG),
+            expect: Expect::Finding(Rung::GateClosed, Component::Hooks, "neither a bare name"),
+            keeps: Keeps { gate: false, ..ALL },
+        },
+        // --- One item skipped ------------------------------------------------
+        Case {
+            label: "an observer in mode server, which does not run",
+            mutate: |dir| write_hooks(dir, GATE, r#"{"command":["./dev.lulu/log"],"mode":"server"}"#),
+            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "after_turn: mode server"),
+            keeps: ALL,
+        },
+        Case {
+            label: "async where the hook does not take it",
+            mutate: |dir| {
+                write(
+                    dir,
+                    "dev.lulu/hooks.json",
+                    &format!(
+                        r#"{{"protocol":1,"hooks":{{"before_tool":{GATE},"after_turn":{LOG},"before_finish":{{"command":["./dev.lulu/f"],"async":true}}}}}}"#
+                    ),
+                );
+            },
+            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "before_finish: async"),
+            keeps: ALL,
+        },
+        Case {
+            label: "a matcher on before_finish",
+            mutate: |dir| {
+                write(
+                    dir,
+                    "dev.lulu/hooks.json",
+                    &format!(
+                        r#"{{"protocol":1,"hooks":{{"before_tool":{GATE},"after_turn":{LOG},"before_finish":{{"command":["./dev.lulu/f"],"matcher":"x"}}}}}}"#
+                    ),
+                );
+            },
+            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "matcher is for tool hooks"),
+            keeps: ALL,
+        },
+        Case {
+            label: "a bad command on an observer",
+            mutate: |dir| write_hooks(dir, GATE, r#"{"command":[]}"#),
+            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "after_turn: command is empty"),
+            keeps: Keeps { log: false, ..ALL },
+        },
+        Case {
+            label: "an unknown field on after_tool",
+            mutate: |dir| {
+                write(
+                    dir,
+                    "dev.lulu/hooks.json",
+                    &format!(
+                        r#"{{"protocol":1,"hooks":{{"before_tool":{GATE},"after_turn":{LOG},"after_tool":{{"command":["./dev.lulu/t"],"retries":3}}}}}}"#
+                    ),
+                );
+            },
+            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "after_tool: unknown field"),
+            keeps: ALL,
+        },
+        Case {
+            label: "a status message that is too long",
+            mutate: |dir| {
+                write_hooks(
+                    dir,
+                    GATE,
+                    &format!(r#"{{"command":["./dev.lulu/log"],"status_message":"{}"}}"#, "x".repeat(61)),
+                );
+            },
+            expect: Expect::Finding(Rung::Skipped, Component::Hooks, "status_message"),
+            keeps: Keeps { log: false, ..ALL },
+        },
+        // --- Not an error ------------------------------------------------------
+        Case {
+            label: "no skills folder",
+            mutate: |dir| std::fs::remove_dir_all(dir.join("skills")).unwrap(),
+            expect: Expect::Clean,
+            keeps: Keeps { skills: false, ..ALL },
+        },
+        Case {
+            label: "no mcp.json",
+            mutate: |dir| std::fs::remove_file(dir.join("mcp.json")).unwrap(),
+            expect: Expect::Clean,
+            keeps: Keeps { mcp: false, ..ALL },
+        },
+        Case {
+            label: "no dev.lulu folder",
+            mutate: |dir| std::fs::remove_dir_all(dir.join("dev.lulu")).unwrap(),
+            expect: Expect::Clean,
+            keeps: Keeps { gate: false, log: false, ..ALL },
+        },
+        Case {
+            label: "a command that does not exist on disk",
+            mutate: |dir| write_hooks(dir, r#"{"command":["./dev.lulu/not-there"]}"#, LOG),
+            expect: Expect::Clean,
+            keeps: ALL,
+        },
+    ]);
+    cases
+}
+
+#[test]
+fn every_rung_of_the_failure_ladder_loads_the_valid_siblings() {
+    for case in cases() {
+        let fx = Fx::new();
+        fx.full_plugin(Scope::Global, "sibling");
+        let dir = fx.full_plugin(Scope::Global, "subject");
+        (case.mutate)(&dir);
+        let found = fx.discover();
+
+        // The sibling plugin is untouched by whatever the subject did.
+        let sibling = loaded(&found, Scope::Global, "sibling");
+        assert!(
+            sibling.findings.is_empty(),
+            "{}: {:?}",
+            case.label,
+            sibling.findings
+        );
+        assert!(
+            sibling.skills_dir.is_some() && sibling.mcp_file.is_some() && sibling.hook_count() == 2,
+            "{}: the sibling plugin did not load whole",
+            case.label
+        );
+
+        match case.expect {
+            Expect::Rejected(text) => {
+                let reason = rejection(&found, Scope::Global, "subject");
+                assert!(reason.contains(text), "{}: {reason}", case.label);
+            }
+            Expect::Finding(rung, component, text) => {
+                let plugin = loaded(&found, Scope::Global, "subject");
+                let hits: Vec<_> = plugin
+                    .findings
+                    .iter()
+                    .filter(|finding| {
+                        finding.rung == rung
+                            && finding.component == component
+                            && finding.message.contains(text)
+                    })
+                    .collect();
+                assert_eq!(hits.len(), 1, "{}: {:?}", case.label, plugin.findings);
+                assert_siblings(&case, plugin);
+            }
+            Expect::Clean => {
+                let plugin = loaded(&found, Scope::Global, "subject");
+                assert!(
+                    plugin.findings.is_empty(),
+                    "{}: {:?}",
+                    case.label,
+                    plugin.findings
+                );
+                assert_siblings(&case, plugin);
+            }
+        }
+    }
+}
+
+/// Every part of the plugin the case does not break is still there.
+fn assert_siblings(case: &Case, plugin: &Plugin) {
+    let label = case.label;
+    assert_eq!(
+        plugin.skills_dir.is_some(),
+        case.keeps.skills,
+        "{label}: skills"
+    );
+    assert_eq!(plugin.mcp_file.is_some(), case.keeps.mcp, "{label}: mcp");
+    assert_eq!(
+        plugin.hooks.entries.contains_key(&HookPoint::BeforeTool),
+        case.keeps.gate,
+        "{label}: before_tool"
+    );
+    assert_eq!(
+        plugin.hooks.entries.contains_key(&HookPoint::AfterTurn),
+        case.keeps.log,
+        "{label}: after_turn"
+    );
+}
+
+#[test]
+fn a_refused_gate_denies_its_phase_and_no_other() {
+    let fx = Fx::new();
+    let dir = fx.full_plugin(Scope::Global, "subject");
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        &format!(
+            r#"{{"protocol":1,"hooks":{{"before_tool":{{"command":["./g"],"matcher":"(x"}},"before_tool_egress":{GATE},"after_turn":{LOG}}}}}"#
+        ),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "subject");
+    let reason = plugin
+        .gate_refusal(HookPoint::BeforeTool)
+        .expect("before_tool is refused");
+    assert!(
+        reason.contains("subject") && reason.contains("matcher"),
+        "{reason}"
+    );
+    assert!(reason.contains("denies every call"), "{reason}");
+    assert_eq!(plugin.gate_refusal(HookPoint::BeforeToolEgress), None);
+    assert_eq!(plugin.gate_refusal(HookPoint::AfterTool), None);
+    assert!(plugin
+        .hooks
+        .entries
+        .contains_key(&HookPoint::BeforeToolEgress));
+    assert!(plugin.hooks.entries.contains_key(&HookPoint::AfterTurn));
+    assert!(!plugin.hooks.entries.contains_key(&HookPoint::BeforeTool));
+}
+
+#[test]
+fn a_refused_hooks_file_denies_both_gate_phases() {
+    let fx = Fx::new();
+    let dir = fx.full_plugin(Scope::Global, "subject");
+    write(&dir, "dev.lulu/hooks.json", "garbage");
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "subject");
+    for phase in [HookPoint::BeforeTool, HookPoint::BeforeToolEgress] {
+        let reason = plugin.gate_refusal(phase).expect("both phases are refused");
+        assert!(
+            reason.contains("subject") && reason.contains("hooks declaration"),
+            "{reason}"
+        );
+    }
+    assert_eq!(plugin.hook_count(), 0);
+}
+
+#[test]
+fn a_refused_inline_declaration_denies_both_gate_phases() {
+    let fx = Fx::new();
+    let dir = fx.dir(Scope::Global, "subject");
+    write(
+        &dir,
+        "plugin.json",
+        &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": {
+            "dev.lulu": {"hooks": {"protocol": 9, "hooks": {}}}}})
+        .to_string(),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "subject");
+    assert!(
+        plugin.gate_refusals.before_tool.is_some()
+            && plugin.gate_refusals.before_tool_egress.is_some()
+    );
+    assert_eq!(plugin.findings_on(Rung::TypeInvalid).count(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+#[test]
+fn hooks_declared_inline_load_as_hooks_declared_in_the_file() {
+    let fx = Fx::new();
+    let dir = fx.dir(Scope::Global, "inline");
+    write(
+        &dir,
+        "plugin.json",
+        &json!({"$schema": SCHEMA_ID, "name": "inline", "extensions": {"dev.lulu": {"hooks": {
+        "protocol": 1,
+        "hooks": {
+            "before_tool": {"command": ["./dev.lulu/gate", "--strict"], "matcher": "mcp__jira__.*",
+                           "timeout_ms": 250, "status_message": "Checking the call"},
+            "session_end": {"command": ["cleanup"], "async": true},
+            "before_finish": {"command": ["./f"], "mode": "server"}
+        }}}}})
+        .to_string(),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "inline");
+    // The one finding: the `mode: server` hook is listed as not supported yet.
+    assert_eq!(plugin.findings.len(), 1, "{:?}", plugin.findings);
+    assert_eq!(plugin.findings[0].rung, Rung::Skipped);
+    assert!(plugin.findings[0].message.contains("not supported yet"));
+    assert!(!plugin.gate_refusals.any());
+    let gate = &plugin.hooks.entries[&HookPoint::BeforeTool];
+    assert_eq!(gate.command, ["./dev.lulu/gate", "--strict"]);
+    assert_eq!(gate.timeout, std::time::Duration::from_millis(250));
+    assert!(gate.timeout_given);
+    assert!(gate.asks_about("mcp__jira__search") && !gate.asks_about("bash"));
+    assert_eq!(gate.status_message.as_deref(), Some("Checking the call"));
+    let end = &plugin.hooks.entries[&HookPoint::SessionEnd];
+    assert!(end.is_async && end.runs() && end.asks_about("anything"));
+    // The default timeout is the hook point's.
+    assert_eq!(end.timeout, HookPoint::SessionEnd.default_timeout());
+    assert!(!end.timeout_given);
+    // A `mode: server` hook loads and does not run.
+    let server = &plugin.hooks.entries[&HookPoint::BeforeFinish];
+    assert_eq!(server.mode, HookMode::Server);
+    assert!(!server.runs());
+    assert_eq!(plugin.hook_count(), 3);
+}
+
+#[test]
+fn a_command_that_climbs_out_of_the_folder_loads_and_is_marked() {
+    let value = json!({"protocol": 1, "hooks": {
+        "before_turn": {"command": ["./../outside"]},
+        "before_request": {"command": ["./a/../b"]},
+        "after_turn": {"command": ["./a/../../c"]}
+    }});
+    let hooks = parse_hooks(&value).unwrap();
+    assert!(hooks.refused.is_empty(), "{:?}", hooks.refused);
+    assert!(hooks.entries[&HookPoint::BeforeTurn].command_outside_root);
+    assert!(!hooks.entries[&HookPoint::BeforeRequest].command_outside_root);
+    assert!(hooks.entries[&HookPoint::AfterTurn].command_outside_root);
+}
+
+#[test]
+fn the_hooks_declaration_is_judged_by_the_spec_page() {
+    // (declaration, is it invalid whole?)
+    let table = [
+        (json!({"protocol": 1}), false),
+        (json!({"protocol": 1, "hooks": {}}), false),
+        (json!({"hooks": {}}), true),
+        (json!({"protocol": "1", "hooks": {}}), true),
+        (json!({"protocol": 1, "hooks": [], }), true),
+        (json!({"protocol": 1, "hooks": {}, "extra": 1}), true),
+        (
+            json!({"protocol": 1, "hooks": {"before_tool_interactive": {"command": ["x"]}}}),
+            true,
+        ),
+        (json!([1]), true),
+    ];
+    for (declaration, invalid) in table {
+        assert_eq!(parse_hooks(&declaration).is_err(), invalid, "{declaration}");
+    }
+    // An entry that is not an object is refused, and does not stop its siblings.
+    let hooks = parse_hooks(
+        &json!({"protocol": 1, "hooks": {"before_turn": 3, "after_turn": {"command": ["x"]}}}),
+    )
+    .unwrap();
+    assert_eq!(hooks.refused.len(), 1);
+    assert!(hooks.entries.contains_key(&HookPoint::AfterTurn));
+    // Every command shape the loader refuses, and the ones it takes.
+    for (command, ok) in [
+        (json!(["gate"]), true),
+        (json!(["./dev.lulu/gate", "a b", "--x"]), true),
+        (json!(["python3", "./dev.lulu/gate.py"]), true),
+        (json!([]), false),
+        (json!([""]), false),
+        (json!(["./"]), false),
+        (json!(["/usr/bin/gate"]), false),
+        (json!(["dev.lulu/gate"]), false),
+        (json!(["../gate"]), false),
+        (json!([".."]), false),
+        (json!(["a\\b"]), false),
+        (json!(["gate\n"]), false),
+        (json!([1]), false),
+        (json!("gate"), false),
+        (json!(null), false),
+    ] {
+        let hooks =
+            parse_hooks(&json!({"protocol": 1, "hooks": {"after_turn": {"command": command}}}))
+                .unwrap();
+        assert_eq!(
+            hooks.entries.contains_key(&HookPoint::AfterTurn),
+            ok,
+            "{command}"
+        );
+        assert_eq!(hooks.refused.is_empty(), ok, "{command}");
+    }
+    // Timeout zero is not a timeout; async on every point.
+    let hooks = parse_hooks(
+        &json!({"protocol": 1, "hooks": {"after_turn": {"command": ["x"], "timeout_ms": 0}}}),
+    )
+    .unwrap();
+    assert_eq!(hooks.refused.len(), 1);
+    for point in HookPoint::ALL {
+        let hooks = parse_hooks(
+            &json!({"protocol": 1, "hooks": {point.as_str(): {"command": ["x"], "async": true}}}),
+        )
+        .unwrap();
+        assert_eq!(
+            hooks.entries.contains_key(&point),
+            point.allows_async(),
+            "{point:?}"
+        );
+        let hooks = parse_hooks(
+            &json!({"protocol": 1, "hooks": {point.as_str(): {"command": ["x"], "matcher": "a"}}}),
+        )
+        .unwrap();
+        assert_eq!(
+            hooks.entries.contains_key(&point),
+            point.is_tool_hook(),
+            "{point:?}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Discovery
+// ---------------------------------------------------------------------------
+
+#[test]
+fn plugins_are_listed_global_before_project_and_by_name() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "zeta");
+    fx.plugin(Scope::Global, "alpha");
+    fx.plugin(Scope::Project, "beta");
+    // Not plugins: hidden, a file, and the data folder.
+    std::fs::create_dir_all(fx.dir(Scope::Global, ".hidden")).unwrap();
+    write(&fx.home.path().join("plugins"), "stray.txt", "x");
+    std::fs::create_dir_all(fx.home.path().join("plugins/data/alpha")).unwrap();
+    let found = fx.discover();
+    assert_eq!(
+        names(&found),
+        [
+            (Scope::Global, "alpha"),
+            (Scope::Global, "zeta"),
+            (Scope::Project, "beta")
+        ]
+    );
+}
+
+#[test]
+fn a_global_plugin_wins_a_name_clash_and_the_project_one_is_shadowed() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "same");
+    // The project's folder is not even read: it holds nothing valid.
+    write(&fx.dir(Scope::Project, "same"), "plugin.json", "garbage");
+    let found = fx.discover();
+    assert!(matches!(
+        get(&found, Scope::Global, "same").outcome,
+        Outcome::Loaded(_)
+    ));
+    let shadow = get(&found, Scope::Project, "same");
+    assert!(matches!(shadow.outcome, Outcome::Shadowed));
+    assert_eq!(plugin_state(shadow), PluginState::Shadowed);
+}
+
+#[test]
+fn a_directory_with_no_manifest_is_listed_as_unsupported() {
+    let fx = Fx::new();
+    std::fs::create_dir_all(fx.dir(Scope::Global, "empty")).unwrap();
+    let found = fx.discover();
+    assert_eq!(rejection(&found, Scope::Global, "empty"), "no plugin.json");
+    assert_eq!(
+        plugin_state(get(&found, Scope::Global, "empty")),
+        PluginState::Unsupported
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_plugin_dir_is_skipped() {
+    let fx = Fx::new();
+    let real = fx.plugin(Scope::Global, "real");
+    std::fs::create_dir_all(fx.workspace.path().join(".lulu/plugins")).unwrap();
+    symlink(&real, &fx.dir(Scope::Global, "linked"));
+    let outside = TempDir::new().unwrap();
+    write(outside.path(), "plugin.json", &manifest_text("hijack"));
+    symlink(outside.path(), &fx.dir(Scope::Project, "hijack"));
+    // The project root exists and holds only a link.
+    assert!(fx.dir(Scope::Project, "hijack").is_symlink());
+    let found = fx.discover();
+    assert_eq!(names(&found), [(Scope::Global, "real")]);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_plugins_root_is_rejected() {
+    let fx = Fx::new();
+    let elsewhere = TempDir::new().unwrap();
+    write(
+        &elsewhere.path().join("plugins/p"),
+        "plugin.json",
+        &manifest_text("p"),
+    );
+    symlink(
+        &elsewhere.path().join("plugins"),
+        &fx.home.path().join("plugins"),
+    );
+    assert!(
+        fx.discover().is_empty(),
+        "a symlinked global root is rejected"
+    );
+
+    // A symlinked `.lulu` above the project root is rejected too.
+    let linked_workspace = TempDir::new().unwrap();
+    write(
+        &elsewhere.path().join("dot-lulu/plugins/q"),
+        "plugin.json",
+        &manifest_text("q"),
+    );
+    symlink(
+        &elsewhere.path().join("dot-lulu"),
+        &linked_workspace.path().join(".lulu"),
+    );
+    let roots = Roots::in_storage(
+        &StorageDirs::at(TempDir::new().unwrap().path()),
+        &[linked_workspace.path().to_path_buf()],
+    );
+    assert!(discover(&roots).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_manifest_rejects_its_plugin_and_not_its_sibling() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "sibling");
+    let dir = fx.dir(Scope::Global, "linked-manifest");
+    std::fs::create_dir_all(&dir).unwrap();
+    let outside = TempDir::new().unwrap();
+    write(outside.path(), "m.json", &manifest_text("linked-manifest"));
+    symlink(&outside.path().join("m.json"), &dir.join("plugin.json"));
+    let found = fx.discover();
+    assert!(rejection(&found, Scope::Global, "linked-manifest").contains("plugin.json"));
+    loaded(&found, Scope::Global, "sibling");
+}
+
+#[test]
+fn a_plugin_with_skills_and_mcp_and_no_dev_lulu_is_a_hook_less_plugin() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "notes");
+    write(
+        &dir,
+        "skills/a/SKILL.md",
+        "---\nname: a\ndescription: a\n---\nb\n",
+    );
+    write(&dir, "mcp.json", &mcp_text());
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "notes");
+    assert_eq!(plugin.hook_count(), 0);
+    assert!(plugin
+        .skills_dir
+        .as_deref()
+        .is_some_and(|skills| skills.ends_with("skills")));
+    assert!(plugin
+        .mcp_file
+        .as_deref()
+        .is_some_and(|mcp| mcp.ends_with("mcp.json")));
+    assert!(!plugin.gate_refusals.any());
+    assert!(plugin.findings.is_empty(), "{:?}", plugin.findings);
+}
+
+#[test]
+fn a_plugin_with_only_another_clients_folder_loads_with_nothing_and_says_so() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "foreign");
+    write(&dir, "com.example.other/run.sh", "x");
+    let cap = fx.capability();
+    cap.configure(&config::Config::default());
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "foreign");
+    assert_eq!(plugin.hook_count(), 0);
+    assert!(plugin.skills_dir.is_none() && plugin.mcp_file.is_none());
+    assert_eq!(plugin.other_namespaces, ["com.example.other"]);
+    assert_eq!(plugin.findings.len(), 1);
+    assert_eq!(plugin.findings[0].rung, Rung::Reported);
+    let rows = cap.status_rows(&CapabilityContext::detached());
+    assert_eq!(rows.len(), 1);
+    assert!(
+        rows[0].value.contains("0 hooks") && rows[0].value.contains("1 other client"),
+        "{:?}",
+        rows[0]
+    );
+}
+
+#[test]
+fn the_extension_namespace_is_lulus_and_each_foreign_one_is_counted_once() {
+    let fx = Fx::new();
+    let dir = fx.dir(Scope::Global, "multi");
+    write(
+        &dir,
+        "plugin.json",
+        &json!({"$schema": SCHEMA_ID, "name": "multi", "extensions": {
+            "com.a": {}, "com.b": {}, "dev.lulu": {}}})
+        .to_string(),
+    );
+    write(&dir, "com.a/x", "x");
+    write(&dir, "dev.lulu/other-file", "x");
+    let found = fx_found(&fx);
+    let plugin = loaded(&found, Scope::Global, "multi");
+    assert_eq!(plugin.other_namespaces, ["com.a", "com.b"]);
+    assert_eq!(LULU_NAMESPACE, "dev.lulu");
+    assert!(!plugin
+        .other_namespaces
+        .iter()
+        .any(|namespace| namespace == "dev.lulu"));
+}
+
+fn fx_found(fx: &Fx) -> Vec<Found> {
+    fx.discover()
+}
+
+#[test]
+fn plugin_root_and_plugin_data_come_from_the_manifest() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "paths");
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "paths");
+    assert_eq!(plugin.plugin_root(), fx.dir(Scope::Global, "paths"));
+    assert_eq!(plugin.plugin_data(), fx.dirs().plugins_data_dir("paths"));
+    assert_eq!(plugin.manifest.plugin_data(), plugin.plugin_data());
+}
+
+// ---------------------------------------------------------------------------
+// Config, trust and the rows
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_config_keys_read_and_write_what_skills_do() {
+    let mut cfg = config::Config::default();
+    assert!(cfg.plugins_off().is_empty() && cfg.plugins_trusted_pins().is_empty());
+    cfg.set_plugin_on("a", false);
+    cfg.set_plugin_on("b", false);
+    cfg.set_plugin_on("a", false);
+    assert_eq!(
+        cfg.plugins_off(),
+        HashSet::from(["a".to_owned(), "b".to_owned()])
+    );
+    cfg.set_plugin_on("a", true);
+    cfg.set_plugin_on("zz", true);
+    assert_eq!(cfg.plugins_off(), HashSet::from(["b".to_owned()]));
+    cfg.set_plugin_on("b", true);
+    assert!(cfg.plugins_off().is_empty());
+    assert!(
+        cfg.capabilities
+            .get("plugins")
+            .is_none_or(|entry| !entry.configurations.contains_key("off")),
+        "an empty off list is removed"
+    );
+
+    cfg.set_plugin_trust_pin("/work:p", "abc");
+    cfg.set_plugin_trust_pin("/work:q", "def");
+    assert_eq!(cfg.plugins_trusted_pins()["/work:p"], "abc");
+    cfg.set_plugin_trust_pin("/work:p", "new");
+    assert_eq!(cfg.plugins_trusted_pins()["/work:p"], "new");
+    cfg.remove_plugin_trust_pin("/work:p");
+    assert_eq!(cfg.plugins_trusted_pins().len(), 1);
+}
+
+#[test]
+fn a_fixture_home_and_a_shadowing_workspace_show_three_rows_in_status() {
+    let fx = Fx::new();
+    fx.full_plugin(Scope::Global, "redact");
+    fx.plugin(Scope::Global, "notes");
+    // The project's `redact` is shadowed by the global one.
+    fx.plugin(Scope::Project, "redact");
+    let cap = fx.capability();
+    cap.configure(&config::Config::default());
+    let rows = cap.status_rows(&CapabilityContext::detached());
+    let rows: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row.field.as_str(), row.value.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("plugin notes", "on · 0 hooks"),
+            ("plugin redact", "on · 2 hooks"),
+            (
+                "plugin redact (project)",
+                "shadowed · a global plugin has this name"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn every_state_has_its_row() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "running");
+    fx.plugin(Scope::Global, "switched-off");
+    write(&fx.dir(Scope::Global, "broken"), "plugin.json", "{");
+    let trusted = fx.plugin(Scope::Project, "trusted");
+    fx.plugin(Scope::Project, "asks");
+    fx.plugin(Scope::Project, "running");
+    let cap = fx.capability();
+    let mut cfg = config::Config::default();
+    cfg.set_plugin_on(
+        &crate::trust::switch_key(&fx.dir(Scope::Global, "switched-off")),
+        false,
+    );
+    cfg.set_plugin_trust_pin(
+        crate::trust::trust_key(Scope::Project, &trusted, "trusted").unwrap(),
+        content_hash(&trusted).unwrap(),
+    );
+    cap.configure(&cfg);
+    let states: Vec<(String, &str)> = cap
+        .found()
+        .iter()
+        .map(|found| (found.name.clone(), cap.state_of(found).as_str()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("broken".to_owned(), "unsupported"),
+            ("running".to_owned(), "on"),
+            ("switched-off".to_owned(), "off"),
+            ("asks".to_owned(), "untrusted"),
+            ("running".to_owned(), "shadowed"),
+            ("trusted".to_owned(), "on"),
+        ]
+    );
+    let rows = cap.status_rows(&CapabilityContext::detached());
+    let value = |field: &str| {
+        rows.iter()
+            .find(|row| row.field == field)
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert!(value("plugin broken").starts_with("unsupported · plugin.json is not valid JSON"));
+    assert_eq!(
+        value("plugin asks (project)"),
+        "untrusted · 0 hooks · asks before it loads"
+    );
+    assert_eq!(value("plugin switched-off"), "off · 0 hooks");
+}
+
+#[test]
+fn changing_a_project_plugins_file_drops_its_pin() {
+    let fx = Fx::new();
+    let dir = fx.full_plugin(Scope::Project, "proj");
+    let key = crate::trust::trust_key(Scope::Project, &dir, "proj").unwrap();
+    let mut cfg = config::Config::default();
+    cfg.set_plugin_trust_pin(key, content_hash(&dir).unwrap());
+    let cap = fx.capability();
+    cap.configure(&cfg);
+    assert_eq!(
+        cap.state_of(get(&cap.found(), Scope::Project, "proj")),
+        PluginState::On
+    );
+    // A hook program changes: the pin no longer holds.
+    write(&dir, "dev.lulu/gate", "changed");
+    cap.configure(&cfg);
+    assert_eq!(
+        cap.state_of(get(&cap.found(), Scope::Project, "proj")),
+        PluginState::Untrusted
+    );
+}
+
+#[test]
+fn a_global_plugin_is_trusted_and_has_no_pin() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "mine");
+    let found = fx.discover();
+    assert!(loaded(&found, Scope::Global, "mine").content_hash.is_none());
+    assert_eq!(
+        plugin_state(get(&found, Scope::Global, "mine")),
+        PluginState::On
+    );
+}
+
+#[test]
+fn the_content_hash_covers_every_entry_and_never_follows_a_link() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "plugin.json", "{}");
+    write(dir.path(), "skills/a/SKILL.md", "one");
+    let first = content_hash(dir.path()).unwrap();
+    assert_eq!(content_hash(dir.path()).unwrap(), first, "stable");
+    // A new file, a changed file and a new empty folder each change it.
+    write(dir.path(), "new", "x");
+    let second = content_hash(dir.path()).unwrap();
+    assert_ne!(second, first);
+    write(dir.path(), "skills/a/SKILL.md", "two");
+    let third = content_hash(dir.path()).unwrap();
+    assert_ne!(third, second);
+    std::fs::create_dir(dir.path().join("empty")).unwrap();
+    assert_ne!(content_hash(dir.path()).unwrap(), third);
+    // A path that moves is a different plugin, though its bytes are the same.
+    let moved = TempDir::new().unwrap();
+    write(moved.path(), "plugin.json", "{}");
+    write(moved.path(), "elsewhere/SKILL.md", "one");
+    assert_ne!(content_hash(moved.path()).unwrap(), first);
+    #[cfg(unix)]
+    {
+        let outside = TempDir::new().unwrap();
+        write(outside.path(), "target", "first");
+        let linked = TempDir::new().unwrap();
+        symlink(&outside.path().join("target"), &linked.path().join("link"));
+        let before = content_hash(linked.path()).unwrap();
+        // The target's content is not hashed: the link is its path text.
+        write(outside.path(), "target", "second");
+        assert_eq!(content_hash(linked.path()).unwrap(), before);
+        std::fs::remove_file(linked.path().join("link")).unwrap();
+        symlink(&outside.path().join("other"), &linked.path().join("link"));
+        assert_ne!(content_hash(linked.path()).unwrap(), before);
+    }
+    assert!(content_hash(&dir.path().join("missing")).is_none());
+}
+
+// ---------------------------------------------------------------------------
+// PLUGIN_DATA and reload
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "keeper");
+    let cap = fx.capability();
+    let cfg = config::Config::default();
+    cap.configure(&cfg);
+    let data = fx.dirs().plugins_data_dir("keeper");
+    assert!(data.is_dir(), "PLUGIN_DATA exists once the plugin is on");
+    write(&data, "state/notes.txt", "kept");
+
+    replace_manifest(
+        &dir,
+        &json!({"$schema": SCHEMA_ID, "name": "keeper", "version": "2.0.0"}),
+    );
+    cap.configure(&cfg);
+    let found = cap.found();
+    assert_eq!(
+        loaded(&found, Scope::Global, "keeper")
+            .manifest
+            .version
+            .as_deref(),
+        Some("2.0.0")
+    );
+    assert_eq!(
+        std::fs::read_to_string(data.join("state/notes.txt")).unwrap(),
+        "kept"
+    );
+
+    // Turning it off, and a manifest that now rejects it, empty nothing either.
+    let mut off = config::Config::default();
+    off.set_plugin_on(&crate::trust::switch_key(&dir), false);
+    cap.configure(&off);
+    write(&dir, "plugin.json", "{");
+    cap.configure(&off);
+    assert!(matches!(
+        get(&cap.found(), Scope::Global, "keeper").outcome,
+        Outcome::Rejected(_)
+    ));
+    assert_eq!(
+        std::fs::read_to_string(data.join("state/notes.txt")).unwrap(),
+        "kept"
+    );
+}
+
+#[test]
+fn plugin_data_is_made_for_a_plugin_that_runs_and_for_no_other() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "runs");
+    fx.plugin(Scope::Global, "off");
+    fx.plugin(Scope::Project, "untrusted");
+    write(&fx.dir(Scope::Global, "bad"), "plugin.json", "{");
+    let cap = fx.capability();
+    let mut cfg = config::Config::default();
+    cfg.set_plugin_on(
+        &crate::trust::switch_key(&fx.dir(Scope::Global, "off")),
+        false,
+    );
+    cap.configure(&cfg);
+    let data = fx.home.path().join("plugins/data");
+    let made: BTreeSet<String> = std::fs::read_dir(&data)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(made, BTreeSet::from(["runs".to_owned()]));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(data.join("runs"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "the data folder is the user's alone");
+    }
+}
+
+#[test]
+fn configure_only_reads_the_file_system() {
+    // A hook command that does not exist, an mcp.json naming a server that
+    // cannot start and a foreign program: configure still returns, because it
+    // starts nothing. (A process spawn or a connection would fail or hang
+    // here.)
+    let fx = Fx::new();
+    let dir = fx.full_plugin(Scope::Global, "inert");
+    write(
+        &dir,
+        "mcp.json",
+        &json!({"$schema": MCP_SCHEMA_ID, "mcpServers": {"s": {"type": "stdio", "command": "definitely-not-a-program"}}})
+            .to_string(),
+    );
+    let cap = fx.capability();
+    cap.configure(&config::Config::default());
+    let found = cap.found();
+    assert!(loaded(&found, Scope::Global, "inert").mcp_file.is_some());
+    assert_eq!(
+        status_rows(&found, &HashSet::new(), &HashMap::new()).len(),
+        1
+    );
+}
+
+#[test]
+fn the_capability_registers_under_its_name_and_is_open() {
+    let cap = crate::register();
+    assert_eq!(cap.name(), "plugins");
+    assert!(matches!(
+        cap.kind(),
+        capabilities_core::CapabilityKind::Open
+    ));
+    assert!(cap.tools().is_empty());
+    assert!(cap.default_config().is_empty());
+}
+
+#[test]
+fn an_unconfigured_capability_has_no_rows() {
+    let cap = PluginsCapability::default();
+    assert!(cap.found().is_empty());
+    assert!(cap.status_rows(&CapabilityContext::detached()).is_empty());
+}
+
+#[tokio::test]
+async fn shutdown_is_a_no_op() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "p");
+    let cap = fx.capability();
+    cap.configure(&config::Config::default());
+    cap.shutdown().await;
+    assert_eq!(cap.found().len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Review follow-ups: every way a gate could go quiet fails closed.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_gate_in_mode_server_denies_its_phase_and_its_row_says_so() {
+    let fx = Fx::new();
+    let dir = fx.full_plugin(Scope::Global, "subject");
+    write_hooks(
+        &dir,
+        r#"{"command":["./dev.lulu/gate"],"mode":"server"}"#,
+        LOG,
+    );
+    let cap = fx.capability();
+    cap.configure(&config::Config::default());
+    let found = cap.found();
+    let plugin = loaded(&found, Scope::Global, "subject");
+    let reason = plugin
+        .gate_refusal(HookPoint::BeforeTool)
+        .expect("a gate that does not run denies");
+    assert!(
+        reason.contains("subject") && reason.contains("mode server"),
+        "{reason}"
+    );
+    assert_eq!(plugin.gate_refusal(HookPoint::BeforeToolEgress), None);
+    assert!(!plugin.hooks.entries[&HookPoint::BeforeTool].runs());
+    let rows = cap.status_rows(&CapabilityContext::detached());
+    assert_eq!(
+        rows[0].value,
+        "on · 2 hooks · 1 not supported yet · its gate denies every call"
+    );
+}
+
+#[test]
+fn an_ignored_extensions_holding_dev_lulu_denies_both_gates() {
+    let fx = Fx::new();
+    let dir = fx.dir(Scope::Global, "subject");
+    // The gate is declared inline, and a sibling namespace that is not an
+    // object makes `extensions` ignored whole: the gate must not go quiet.
+    write(
+        &dir,
+        "plugin.json",
+        &json!({"$schema": SCHEMA_ID, "name": "subject", "extensions": {
+            "dev.lulu": {"hooks": {"protocol": 1, "hooks": {
+                "before_tool": {"command": ["./dev.lulu/gate"]}}}},
+            "com.other": 7}})
+        .to_string(),
+    );
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "subject");
+    assert!(plugin.manifest.extensions_ignored && plugin.manifest.lulu_extension_ignored);
+    for phase in [HookPoint::BeforeTool, HookPoint::BeforeToolEgress] {
+        let reason = plugin.gate_refusal(phase).expect("both phases deny");
+        assert!(reason.contains("dev.lulu"), "{reason}");
+    }
+    assert_eq!(plugin.hook_count(), 0);
+    // An `extensions` that is not an object cannot hold lulu's namespace.
+    let other = Manifest::parse(
+        json!({"$schema": SCHEMA_ID, "name": "p", "extensions": ["dev.lulu"]})
+            .to_string()
+            .as_bytes(),
+        Path::new("/plugins/p"),
+        PathBuf::new(),
+    )
+    .unwrap();
+    assert!(other.extensions_ignored && !other.lulu_extension_ignored);
+}
+
+#[test]
+fn a_command_rooted_after_its_dot_slash_counts_as_outside() {
+    let value = json!({"protocol": 1, "hooks": {
+        "before_turn": {"command": [".//etc/gate"]},
+        "after_turn": {"command": ["././gate"]}
+    }});
+    let hooks = parse_hooks(&value).unwrap();
+    assert!(hooks.refused.is_empty(), "{:?}", hooks.refused);
+    assert!(hooks.entries[&HookPoint::BeforeTurn].command_outside_root);
+    assert!(!hooks.entries[&HookPoint::AfterTurn].command_outside_root);
+}
+
+#[test]
+fn only_a_pinned_project_plugin_is_hashed() {
+    let fx = Fx::new();
+    fx.plugin(Scope::Global, "global");
+    let pinned = fx.plugin(Scope::Project, "pinned");
+    fx.plugin(Scope::Project, "unpinned");
+    let mut cfg = config::Config::default();
+    cfg.set_plugin_trust_pin(
+        crate::trust::trust_key(Scope::Project, &pinned, "pinned").unwrap(),
+        "not-the-hash",
+    );
+    let cap = fx.capability();
+    cap.configure(&cfg);
+    let found = cap.found();
+    assert!(loaded(&found, Scope::Global, "global")
+        .content_hash
+        .is_none());
+    assert!(loaded(&found, Scope::Project, "unpinned")
+        .content_hash
+        .is_none());
+    assert_eq!(
+        loaded(&found, Scope::Project, "pinned")
+            .content_hash
+            .as_deref(),
+        content_hash(&pinned).as_deref()
+    );
+    // A pin that does not match is no trust.
+    assert_eq!(
+        cap.state_of(get(&found, Scope::Project, "pinned")),
+        PluginState::Untrusted
+    );
+}
+
+#[test]
+fn the_keys_are_the_ones_skills_use() {
+    let fx = Fx::new();
+    let global = fx.plugin(Scope::Global, "same");
+    let project = fx.dir(Scope::Project, "same");
+    // Switched by folder, as a skill is: a global and a project plugin of one
+    // name never share a switch.
+    assert_eq!(
+        crate::trust::switch_key(&global),
+        global.display().to_string()
+    );
+    assert_ne!(
+        crate::trust::switch_key(&global),
+        crate::trust::switch_key(&project)
+    );
+    // Pinned by `<workspace>:<name>`, as a project skill is; a global plugin
+    // is never pinned.
+    assert_eq!(
+        crate::trust::trust_key(Scope::Project, &project, "same"),
+        Some(format!("{}:same", fx.workspace.path().display()))
+    );
+    assert_eq!(
+        crate::trust::trust_key(Scope::Global, &global, "same"),
+        None
+    );
+    // The bare name is not a switch key.
+    let mut cfg = config::Config::default();
+    cfg.set_plugin_on("same", false);
+    let cap = fx.capability();
+    cap.configure(&cfg);
+    assert_eq!(
+        cap.state_of(get(&cap.found(), Scope::Global, "same")),
+        PluginState::On
+    );
+}

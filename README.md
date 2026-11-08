@@ -96,6 +96,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `browser` | Drives a local Chrome instance: navigation, snapshots, clicks, typing, screenshots. | Deferred tools; configure with `/browser`. |
 | `skills` | Discovers Agent Skills in lulu's own folders (`~/.lulu/skills`, the workspace's `.lulu/skills`, under every profile) and the session profile's, turns each on or off, and enforces trust when they are used. | Manage with `/skills`: `new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`. |
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
+| `plugins` | Discovers plugin folders (`~/.lulu/plugins`, the workspace's `.lulu/plugins`): an Agent Plugins 1.0.0 `plugin.json` with skills, MCP servers and hooks. A project plugin asks before it loads. | Registered last; listed in `/status`. An opt-in feature of `lulu-sdk`; `lulu` and the app do not enable it yet. Spec: `docs/design/plugins.md`. |
 | `vision` | Sends an image file to the model and returns a description or an answer about it. | `describe_image`; needs a model that accepts images. |
 
 ### MCP servers

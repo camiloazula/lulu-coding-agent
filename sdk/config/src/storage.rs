@@ -97,6 +97,21 @@ impl StorageDirs {
         self.root.join("skills")
     }
 
+    /// The global plugins: `<root>/plugins`, one folder per plugin, beside
+    /// [`Self::skills_dir`].
+    #[must_use]
+    pub fn plugins_dir(&self) -> PathBuf {
+        self.root.join("plugins")
+    }
+
+    /// The plugin `name`'s own storage, `PLUGIN_DATA`:
+    /// `<root>/plugins/data/<name>`. Outside the plugin's folder, so an update
+    /// or a reload never empties it. `name` is a validated plugin name.
+    #[must_use]
+    pub fn plugins_data_dir(&self, name: &str) -> PathBuf {
+        self.plugins_dir().join("data").join(name)
+    }
+
     /// The user-global config file: `<root>/config.yaml`.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {
@@ -132,6 +147,11 @@ mod tests {
         assert_eq!(dirs.config_file(), Path::new("/tmp/agent/config.yaml"));
         assert_eq!(dirs.sessions(), Path::new("/tmp/agent/sessions"));
         assert_eq!(dirs.logs(), Path::new("/tmp/agent/logs"));
+        assert_eq!(dirs.plugins_dir(), Path::new("/tmp/agent/plugins"));
+        assert_eq!(
+            dirs.plugins_data_dir("redact"),
+            Path::new("/tmp/agent/plugins/data/redact")
+        );
     }
 
     #[test]

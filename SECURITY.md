@@ -211,10 +211,12 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   `retention_days`, `enabled`, `level`).
 - Which folders the agent may write: `projects` (a project's folders widen the
   workspace a session works in, so a repository cannot add one).
-- What lulu may do: the `sanitizer`'s `enabled` and `capabilities_active`;
-  every other capability setting, one this version does not know included, such
-  as `browser.chrome` (the program launched as Chrome), `mcp.servers`,
-  `permission.mode`, `skills.trust_project_skills`, `skills.trusted` and the
+- What lulu may do: the `enabled` of `sanitizer` and of `plugins` (switching
+  `plugins` off would remove the gates of your global plugins) and
+  `capabilities_active`; every other capability setting, one this version does
+  not know included, such as `browser.chrome` (the program launched as Chrome),
+  `mcp.servers`, `permission.mode`, `skills.trust_project_skills`,
+  `skills.trusted`, `plugins.trusted`, `plugins.off` and the
   `web-search-exa`, `web-search-tavily` and `web-search-langsearch` `api_key`.
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override

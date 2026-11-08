@@ -56,9 +56,12 @@ path to the client.
 - **A name clash.** The global plugin wins. The project one is listed as
   shadowed and does nothing.
 - **Symlinks.** Discovery refuses a symlinked plugins folder, plugin folder or
-  manifest, at every path component, as skills do. This is stricter than the
-  spec, which allows a link that stays inside the plugin. A symlinked skill or
-  server path is that one item's failure, not the plugin's.
+  manifest, at every path component, as skills do. A fixed location that is a
+  link (`skills/`, `mcp.json`, `dev.lulu/`, `dev.lulu/hooks.json`) turns that
+  component type off, wherever the link points. This is stricter than the
+  spec, which allows a link that stays inside the plugin: lulu follows no link
+  in a plugin. A symlinked skill or server path is that one item's failure,
+  not the plugin's.
 - **`${PLUGIN_ROOT}` and `${PLUGIN_DATA}`.** `PLUGIN_ROOT` is the plugin's
   folder and `PLUGIN_DATA` is its data folder. The data folder is created and
   writable before any program of the plugin starts. A reload, an update or
@@ -72,16 +75,16 @@ it here instead of restating it.
 
 | Spec | What lulu does with it |
 |---|---|
-| [§4.1](https://agent-plugins.org/specification#41-general-requirements) path containment | Checked at the narrowest boundary: a manifest outside the plugin rejects the plugin, a fixed location outside it invalidates that component type, a `SKILL.md` outside it skips that skill, a `command` or `cwd` outside it invalidates that server |
+| [§4.1](https://agent-plugins.org/specification#41-general-requirements) path containment | Checked at the narrowest boundary: a manifest outside the plugin rejects the plugin, a fixed location outside it, or one that is a link, invalidates that component type, a `SKILL.md` outside it skips that skill, a `command` or `cwd` outside it invalidates that server |
 | [§5.1](https://agent-plugins.org/specification#51-location-and-loading)–[§5.6](https://agent-plugins.org/specification#56-extensions-field) the manifest | `plugin.json` is validated before anything else of the plugin is looked at: required `$schema` and `name` (the [name rule](https://agent-plugins.org/specification#55-plugin-name-constraints), equal to the folder), optional `version`, `description`, `author`, `license`, `keywords`, `extensions`. An unknown top-level field is reported and ignored; any other violation rejects the plugin |
 | [§6.1](https://agent-plugins.org/specification#61-fixed-locations), [§6.2](https://agent-plugins.org/specification#62-missing-locations) components | Only from the fixed locations. A missing one is not an error. One of the wrong kind invalidates that component type only |
 | [§7](https://agent-plugins.org/specification#7-component-types) component types | A type lulu does not support is ignored |
 | [§7.1](https://agent-plugins.org/specification#71-skills) skills | Immediate child folders with a regular `SKILL.md`, no recursion. An invalid skill is skipped and reported; the rest load |
 | [§7.2](https://agent-plugins.org/specification#72-mcp-servers) MCP | `mcp.json` at the root only; its `$schema` version must equal the manifest's, or MCP is off for that plugin. `stdio` and `streamable-http` run; `sse` is skipped as unsupported. An invalid entry, or a server that fails to start, connect or handshake, is skipped and its siblings load. A `command` is one token: a bare name found on `PATH`, or `./`-relative. `headers` carry no secret: a credential comes from lulu's credential store, as for a server the user configured |
-| [§8.1](https://agent-plugins.org/specification#81-manifest-extension-data), [§8.2](https://agent-plugins.org/specification#82-extension-directories) extensions | Entries and top-level folders of namespaces lulu does not implement are ignored without validation. An `extensions` that is not an object of objects is reported and ignored |
+| [§8.1](https://agent-plugins.org/specification#81-manifest-extension-data), [§8.2](https://agent-plugins.org/specification#82-extension-directories) extensions | Entries and top-level folders of namespaces lulu does not implement are ignored without validation. An `extensions` that is not an object of objects is reported and ignored; when it holds `dev.lulu`, lulu's hooks cannot be read and are refused, as a `hooks.json` that does not parse is |
 | [§9.1](https://agent-plugins.org/specification#91-subprocess-environment) environment | `PLUGIN_ROOT` and `PLUGIN_DATA` are set for every plugin process, hooks included |
 | [§9.2](https://agent-plugins.org/specification#92-placeholder-expansion) placeholders | `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded in `args`, `env` values and `cwd`, never in `command`. An `env` named `PLUGIN_ROOT` or `PLUGIN_DATA` invalidates that server |
-| [§10.1](https://agent-plugins.org/specification#101-specification-and-schema-versions) schema versions | lulu recognises the 1.0.0 identifiers and never fetches a schema. Both schemas are vendored under `sdk/capabilities-core/golden/agent_plugins/1.0.0/` (added by ticket 3) |
+| [§10.1](https://agent-plugins.org/specification#101-specification-and-schema-versions) schema versions | lulu recognises the 1.0.0 identifiers and never fetches a schema. Both schemas are vendored under `sdk/capabilities-core/golden/agent_plugins/1.0.0/` |
 | [§10.2](https://agent-plugins.org/specification#102-plugin-versions) version | `version` is how `lulu plugin add` over an installed plugin knows an update is newer |
 | [§11.3](https://agent-plugins.org/specification#113-unsupported-components-and-failures) failure isolation | A failure in a type, an entry or a process never stops independently valid parts from loading. Every failure is reported |
 
@@ -97,8 +100,8 @@ stops.
 |---|---|---|
 | Reject the plugin | no or unparseable manifest, an unknown `$schema`, a bad `name` or one that differs from the folder, any other schema violation, a manifest resolving outside the plugin, hooks declared both in `dev.lulu/hooks.json` and in `extensions["dev.lulu"].hooks` | Nothing of it is discovered or run. The row says why |
 | Report and ignore | an unknown top-level field, an `extensions` that is not an object, a foreign namespace | The plugin loads. The row lists what was ignored |
-| Invalidate one component type | `skills` or `mcp.json` of the wrong kind, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1` or names an unknown hook point; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below |
-| Fail one gate closed | a `before_tool` or `before_tool_egress` entry the loader refuses: a bad `matcher`, `async` on a gate, a `command` that is not a list of a bare or `./` name, an unknown field | The entry does not run, and the plugin's gate denies every tool call in that phase, with a reason naming the plugin and the refusal, until the entry is fixed. A broken gate is a panicking gate. The plugin's other hooks, skills and servers load |
+| Invalidate one component type | `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1` or names an unknown hook point; an ignored `extensions` that holds `dev.lulu`; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below |
+| Fail one gate closed | a `before_tool` or `before_tool_egress` entry the loader refuses: a bad `matcher`, `async` on a gate, a `command` that is not a list of a bare or `./` name, an unknown field; a gate in `mode: server`, which does not run | The entry does not run, and the plugin's gate denies every tool call in that phase, with a reason naming the plugin and the refusal, until the entry is fixed. A broken gate is a panicking gate. The plugin's other hooks, skills and servers load |
 | Skip one item | one bad skill, one bad server entry, one refused entry of any other hook (`matcher` or `async` where the hook does not take it, a bad `command`, an unknown field) | The item is skipped and reported. Its siblings load |
 | Not an error | a fixed location that is missing | Nothing |
 
@@ -132,8 +135,9 @@ plugin as their source in the existing sheets and in `/status`.
 The spec defines two component types and leaves everything else to each client
 under a reverse-domain extension namespace. Lulu's is `dev.lulu`. **Hooks are
 lulu's extension**, declared in `dev.lulu/hooks.json`, or inline as
-`plugin.json` → `extensions["dev.lulu"].hooks` with the same shape. A plugin
-with both is rejected. The programs the hooks run live under `dev.lulu/`.
+`plugin.json` → `extensions["dev.lulu"].hooks` with the same shape: the whole
+declaration, `protocol` and `hooks` both, as the file holds it. A plugin with
+both is rejected. The programs the hooks run live under `dev.lulu/`.
 
 ```json
 {
@@ -159,7 +163,7 @@ with both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `matcher` | Tool hooks only (`before_tool`, `before_tool_egress`, `after_tool`); on any other hook it refuses that hook. `*` or empty is every tool. A value of only letters, digits, `_`, `-`, `,`, `\|` and spaces is an exact name or a `\|`/`,` list (`write\|edit`). Anything else is an unanchored regular expression: `mcp__jira__.*` is every tool of the MCP server `jira`. A bad pattern refuses that hook; a refused gate denies every call in its phase ([the failure ladder](#the-failure-ladder)). A plugin is not asked about a tool its pattern does not match |
 | `async` | `true` only on the observe-only hooks (`after_tool`, `after_turn`, `session_start`, `session_end`); elsewhere it refuses that hook. The process is started, tracked and never waited for. Its reply is ignored. At most 8 of one plugin's `async` processes run at once: an event that finds 8 still running is dropped and logged, never queued. Each is killed after 60 s, and every one still running is killed at `session_end` |
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
-| `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run |
+| `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
 points are the `Capability` trait's hooks, the payloads are JSON, the framing
@@ -539,10 +543,14 @@ the next request without a restart.
 
 ## The switch and the sheet
 
-`capabilities.plugins.off` lists the plugins that are switched off. An off
+`capabilities.plugins.off` lists the plugins that are switched off, each by
+its folder, as the skills' list does. An off
 plugin runs no hook, contributes no skill root and starts no server, and keeps
 its folder and its data. The switch is per plugin: there are no per-hook
-switches. A shadowed plugin cannot be switched.
+switches. A shadowed plugin cannot be switched. Only the user's own config
+file switches: a project's `.lulu/config.yaml` can neither trust its plugins,
+switch a plugin off, nor switch the plugins capability off, since that would
+take away a gate the user put there.
 
 `/plugins` and the Plugins sheet of Settings, in every frontend, list every
 plugin. The rows come from the SDK (`capability_plugins::sheet::entries`); no

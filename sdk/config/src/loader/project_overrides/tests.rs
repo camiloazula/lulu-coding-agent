@@ -817,3 +817,31 @@ fn a_project_files_projects_are_named_in_the_notice() {
     );
     assert!(project_keys("profile: agents\n", "projects:\n").is_empty());
 }
+
+/// A project can neither trust its own plugins nor take a gate away: not by
+/// switching a plugin off, nor by switching the whole capability off.
+#[test]
+fn a_project_cannot_trust_its_own_plugins_or_switch_one_off() {
+    let project = "capabilities:\n  plugins:\n    enabled: false\n    configurations:\n      trusted:\n        \"/work/repo:evil\": abc123\n      off:\n        - /home/me/.lulu/plugins/guard\n";
+    for global in [
+        "profile: agents\n",
+        "capabilities:\n  plugins:\n    enabled: true\n",
+    ] {
+        let cfg = merged(global, project);
+        assert_eq!(cfg.capability_config_value("plugins", "trusted"), None);
+        assert_eq!(cfg.capability_config_value("plugins", "off"), None);
+        assert!(
+            cfg.capability_enabled("plugins"),
+            "the project switched plugins off over: {global}"
+        );
+    }
+    assert!(is_global_only("plugins", "trusted"));
+    assert!(is_global_only("plugins", "off"));
+    assert!(enabled_is_ignored("plugins", |_| true));
+    // The user's own config still can.
+    let cfg = merged(
+        "capabilities:\n  plugins:\n    enabled: false\n",
+        "profile: claude\n",
+    );
+    assert!(!cfg.capability_enabled("plugins"));
+}

@@ -1,0 +1,40 @@
+//! Plugins: Agent Plugins 1.0.0 folders of skills, MCP servers and hooks that
+//! run as commands. This crate finds them, validates each by the failure
+//! ladder of `docs/design/plugins.md`, and reports them. Running a hook is a
+//! later step; discovery never starts a process.
+
+use std::sync::Arc;
+
+use capabilities_core::Capability;
+
+mod capability;
+mod config_access;
+mod discovery;
+pub mod hooks;
+pub mod manifest;
+mod mcp;
+mod plugin;
+mod status;
+mod trust;
+
+pub use capability::PluginsCapability;
+pub use config_access::PluginsConfigExt;
+pub use discovery::{
+    discover, RootSpec, Roots, DATA_FOLDER, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE,
+    MAX_PLUGINS,
+};
+pub use hooks::{
+    GateRefusal, GateRefusals, HookMode, HookSpec, Hooks, HooksError, Matcher, RefusedEntry,
+};
+pub use manifest::{Author, Manifest, ManifestError};
+pub use plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
+pub use status::{state_of, status_rows, PluginState};
+pub use trust::{content_hash, hash_pinned, switch_key, trust_key};
+
+#[must_use]
+pub fn register() -> Arc<dyn Capability> {
+    Arc::new(PluginsCapability::default())
+}
+
+#[cfg(test)]
+mod tests;

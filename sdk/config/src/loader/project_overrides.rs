@@ -31,10 +31,12 @@ use crate::schema::{Config, LoggerSettings};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-/// Capabilities whose `enabled` switch is the user's alone: they check what goes
-/// to and comes from the model, and a project must not switch them off. (Any
-/// other capability a project may switch off, never on.)
-pub const GLOBAL_ENABLED: &[&str] = &["sanitizer"];
+/// Capabilities whose `enabled` switch is the user's alone: a project must not
+/// switch them off. `sanitizer` checks what goes to and comes from the model;
+/// `plugins` runs the user's global plugins, whose gates make lulu stricter, so
+/// switching it off would remove a gate the user put there. (Any other
+/// capability a project may switch off, never on.)
+pub const GLOBAL_ENABLED: &[&str] = &["plugins", "sanitizer"];
 
 /// The candidates of every slot with alternatives, as `(slot, candidates)`:
 /// whether each is `enabled` is the user's alone, with one exception (below). With
@@ -113,6 +115,10 @@ const NOTICE_NAME: usize = 48;
 ///   session in `bypass` or `auto`.
 /// - `skills.trust_project_skills`, `skills.trusted`: whether, and which of, a
 ///   repository's own skills are trusted: a project must not trust itself.
+/// - `plugins.trusted`: which of a repository's own plugins are trusted, whose
+///   hooks run as programs: a project must not trust itself.
+/// - `plugins.off`: which plugins are switched off; a project must not switch
+///   off a global plugin, whose gates the user put there.
 /// - `web-search-exa.api_key`, `web-search-tavily.api_key`,
 ///   `web-search-langsearch.api_key`: the account a
 ///   search query is sent under; a project's key would hand the user's queries
@@ -126,6 +132,8 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("io-local", "sandbox_writable"),
     ("mcp", "servers"),
     ("permission", "mode"),
+    ("plugins", "off"),
+    ("plugins", "trusted"),
     ("skills", "trust_project_skills"),
     ("skills", "trusted"),
     ("web-search-exa", "api_key"),
