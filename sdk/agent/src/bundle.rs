@@ -968,6 +968,18 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         "plugin_skill_roots",
         plugin_skill_roots_providers.iter().map(|(owner, _)| *owner),
     )?;
+    let plugin_mcp_servers_providers: Vec<_> = loaded_caps
+        .iter()
+        .filter_map(|capability| {
+            capability
+                .plugin_mcp_servers()
+                .map(|servers| (capability.name(), servers))
+        })
+        .collect();
+    ensure_singleton_resource(
+        "plugin_mcp_servers",
+        plugin_mcp_servers_providers.iter().map(|(owner, _)| *owner),
+    )?;
     let session_memory_providers: Vec<_> = loaded_caps
         .iter()
         .filter_map(|capability| {
@@ -1041,8 +1053,13 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         .into_iter()
         .next()
         .map(|(_, roots)| roots);
+    let plugin_mcp_servers = plugin_mcp_servers_providers
+        .into_iter()
+        .next()
+        .map(|(_, servers)| servers);
     let resources = CapabilityResources::new(code_intelligence.clone())
         .with_plugin_skill_roots(plugin_skill_roots)
+        .with_plugin_mcp_servers(plugin_mcp_servers)
         .with_workspace_dirs(workspace_roots.clone())
         .with_session_memory(session_memory.clone())
         .with_storage(opts.storage.clone());

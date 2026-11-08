@@ -7,10 +7,11 @@
 
 use std::path::PathBuf;
 
-use capabilities_core::PluginSkillRoot;
+use capabilities_core::{PluginMcpServer, PluginSkillRoot};
 
 use crate::config_access::{PluginsConfigExt as _, CAPABILITY_ID};
 use crate::discovery::{discover, Roots};
+use crate::plugin::Plugin;
 use crate::status::{state_of, PluginState};
 use crate::trust::hash_pinned;
 
@@ -57,4 +58,49 @@ pub fn session_skill_roots(
         return Vec::new();
     }
     skill_roots(cfg, &Roots::lulu(workspace_dirs))
+}
+
+/// The servers of the plugins under `roots` that are on and trusted under
+/// `cfg`, as the MCP capability starts them: global plugins before project
+/// ones, each by name. An off, untrusted, shadowed or rejected plugin has
+/// none, and a plugin whose `mcp.json` is invalid has none (its row says
+/// why). Like [`skill_roots`], it scans the folders itself and decides by
+/// [`state_of`], so the answer is right in the rebuild that carries a switch.
+#[must_use]
+pub fn mcp_servers(cfg: &config::Config, roots: &Roots) -> Vec<PluginMcpServer> {
+    plugins_with_servers(cfg, roots)
+        .into_iter()
+        .flat_map(|plugin| plugin.mcp_servers)
+        .collect()
+}
+
+/// The plugins that are on and trusted under `cfg` and have a server to start.
+pub(crate) fn plugins_with_servers(cfg: &config::Config, roots: &Roots) -> Vec<Plugin> {
+    let off = cfg.plugins_off();
+    let pins = cfg.plugins_trusted_pins();
+    let mut found = discover(roots);
+    hash_pinned(&mut found, &pins);
+    found
+        .iter()
+        .filter(|entry| state_of(entry, &off, &pins) == PluginState::On)
+        .filter_map(|entry| entry.plugin())
+        .filter(|plugin| !plugin.mcp_servers.is_empty())
+        .cloned()
+        .collect()
+}
+
+/// The plugin servers a frontend lists for a session in `workspace_dirs`
+/// under `cfg`: the ones the agent starts, and none while `cfg` switches the
+/// plugins capability off. Every frontend calls this one function, or reads
+/// the servers' statuses from the MCP capability, which was handed the same
+/// answer; none builds the list itself.
+#[must_use]
+pub fn session_mcp_servers(
+    cfg: &config::Config,
+    workspace_dirs: &[PathBuf],
+) -> Vec<PluginMcpServer> {
+    if !cfg.capability_enabled(CAPABILITY_ID) {
+        return Vec::new();
+    }
+    mcp_servers(cfg, &Roots::lulu(workspace_dirs))
 }

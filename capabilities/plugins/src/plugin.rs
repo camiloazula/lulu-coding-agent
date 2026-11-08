@@ -99,6 +99,10 @@ pub struct Plugin {
     /// `mcp.json`, when it is a file inside the plugin and its `$schema`
     /// version is the manifest's.
     pub mcp_file: Option<PathBuf>,
+    /// The servers of `mcp.json` that passed the loader, in the order the file lists them.
+    /// Each one that did not is a [`Rung::Skipped`] finding of
+    /// [`Component::Mcp`]. Empty when `mcp.json` is invalid or missing.
+    pub mcp_servers: Vec<capabilities_core::PluginMcpServer>,
     /// Every report, skip and refusal, in the order the loader met them.
     pub findings: Vec<Finding>,
     /// Other clients' namespaces carried: `extensions` entries and top-level

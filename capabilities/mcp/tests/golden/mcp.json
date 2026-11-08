@@ -341,6 +341,10 @@
               "description": "The MCP protocol version the server agreed to, when connected.",
               "type": "string"
             },
+            "source": {
+              "description": "The plugin that declared the server; absent for a server the user configured.",
+              "type": "string"
+            },
             "status": {
               "description": "The server's status: `ok`, `discovering`, or `error: <detail>`.",
               "type": "string"

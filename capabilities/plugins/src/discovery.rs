@@ -215,13 +215,26 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
     let skills = skills_dir.as_ref().map_or_else(Vec::new, |path| {
         check_skills(base, &plugin_relative, path, &mut findings)
     });
+    let mut mcp_servers = Vec::new();
     let mcp_file = match locate(&dir.join("mcp.json")) {
         Location::Missing => None,
         Location::File(path) => match read_component(base, &plugin_relative.join("mcp.json"))
             .map_err(|error| format!("mcp.json cannot be read: {error}"))
-            .and_then(|bytes| mcp::check(&bytes))
+            .and_then(|bytes| mcp::check(&bytes).map(|()| bytes))
         {
-            Ok(()) => Some(path),
+            Ok(bytes) => {
+                let loaded = mcp::servers(&bytes, name, dir, &data_root.join(name));
+                for why in loaded.skipped {
+                    tracing::warn!(plugin = %name, reason = %why, "plugin MCP server skipped");
+                    findings.push(Finding {
+                        rung: Rung::Skipped,
+                        component: Component::Mcp,
+                        message: why,
+                    });
+                }
+                mcp_servers = loaded.accepted;
+                Some(path)
+            }
             Err(why) => {
                 findings.push(type_invalid(Component::Mcp, &why));
                 None
@@ -392,6 +405,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
         skills_dir,
         skills,
         mcp_file,
+        mcp_servers,
         findings,
         other_namespaces,
         content_hash,

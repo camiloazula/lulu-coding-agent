@@ -1446,3 +1446,235 @@ fn the_gate_reads_an_mcp_call_by_the_names_this_capability_gives_its_tools() {
         );
     }
 }
+
+struct StubPlugins(Vec<capabilities_core::PluginMcpServer>);
+
+impl capabilities_core::PluginMcpServers for StubPlugins {
+    fn mcp_servers(&self, _cfg: &config::Config) -> Vec<capabilities_core::PluginMcpServer> {
+        self.0.clone()
+    }
+}
+
+fn plugin_http(plugin: &str, name: &str) -> capabilities_core::PluginMcpServer {
+    capabilities_core::PluginMcpServer {
+        plugin: plugin.to_owned(),
+        name: name.to_owned(),
+        transport: capabilities_core::PluginMcpTransport::Http {
+            url: "https://plugin.example.test/mcp".to_owned(),
+            headers: BTreeMap::new(),
+        },
+    }
+}
+
+/// A plugin's servers join the user's under `<plugin>/<server>`, are never
+/// trusted, and never replace a server the user configured under that name.
+#[test]
+fn a_plugins_server_joins_the_configured_ones_and_never_shadows_one() {
+    let manager = McpManager::new();
+    manager.set_plugin_servers(Some(Arc::new(StubPlugins(vec![
+        plugin_http("acme", "search"),
+        plugin_http("acme", "other"),
+    ]))));
+    let cfg: config::Config = serde_yaml::from_str(
+        r"
+capabilities:
+  mcp:
+    configurations:
+      servers:
+        acme/search:
+          transport: http
+          url: https://user.example.test/mcp
+          trusted: true
+        mine:
+          transport: stdio
+          command: mine
+",
+    )
+    .unwrap();
+    let servers = manager.server_configs(&cfg, &cfg);
+    assert_eq!(
+        servers.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["acme/other", "acme/search", "mine"]
+    );
+    let ServerConfig::Http { url, .. } = &servers["acme/search"] else {
+        panic!("http");
+    };
+    assert_eq!(url, "https://user.example.test/mcp", "the user's wins");
+    assert_eq!(servers["acme/search"].plugin(), None);
+    assert!(servers["acme/search"].trusted());
+    assert_eq!(servers["acme/other"].plugin(), Some("acme"));
+    assert!(
+        !servers["acme/other"].trusted(),
+        "a plugin's server is never trusted"
+    );
+    assert_eq!(servers["mine"].plugin(), None);
+
+    // With MCP switched off there are no servers at all, a plugin's included.
+    let mut off = cfg;
+    off.capabilities.get_mut("mcp").unwrap().enabled = false;
+    assert!(manager.server_configs(&off, &off).is_empty());
+}
+
+/// The discovery of the tools: a user's server gets a contested name before a
+/// plugin's does, whichever finishes first.
+#[test]
+fn a_plugin_server_cannot_take_a_tool_name_a_user_server_has() {
+    let tool = |server: &str| DiscoveredTool {
+        server: server.to_owned(),
+        original_name: "x".to_owned(),
+        exposed_name: "mcp__a_b__x".to_owned(),
+        description: String::new(),
+        parameters: json!({}),
+        read_only: false,
+    };
+    // `a/b` (a plugin's) and `a_b` (the user's) sanitize to the same name.
+    let mut tools = vec![tool("a/b"), tool("a_b")];
+    let plugin_ids: HashSet<String> = HashSet::from(["a/b".to_owned()]);
+    crate::transport::order_for_dedupe(&mut tools, &plugin_ids);
+    let tools = dedupe_exposed_tool_names(tools);
+    assert_eq!(tools[0].server, "a_b");
+    assert_eq!(tools[0].exposed_name, "mcp__a_b__x");
+    assert_eq!(tools[1].exposed_name, "mcp__a_b__x_2");
+}
+
+/// A stdio server's own `cwd` is the folder it starts in, ahead of the
+/// workspace's; one that is gone fails the start and says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stdio_server_starts_in_its_own_cwd_when_it_names_one() {
+    let workspace = scratch_folder("cwd-workspace");
+    let own = scratch_folder("cwd-own");
+    let mut cfg = serde_json::to_value(fixture_config()).unwrap();
+    cfg["capabilities"]["mcp"]["configurations"]["servers"]["fixture"]["cwd"] = json!(own);
+    let cfg: config::Config = serde_json::from_value(cfg).unwrap();
+
+    let capability = McpCapability::default();
+    capability
+        .manager
+        .set_workspace_dirs(Arc::from([workspace.clone()]));
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    assert_eq!(capability.server_statuses()[0].status, "ok");
+    let tools = capability.tools();
+    let call_tool = tools
+        .iter()
+        .find(|tool| tool.def.name == "mcp_call_tool")
+        .unwrap();
+    let called = (call_tool.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "fixture", "tool": FIXTURE_TOOL, "arguments": {"message": "cwd"}}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        called.contains(&format!("cwd={}", own.display())),
+        "{called}"
+    );
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+
+    // Gone: the start fails, saying the server's folder is gone.
+    std::fs::remove_dir_all(&own).unwrap();
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    let status = &capability.server_statuses()[0].status;
+    assert!(
+        status.starts_with("error: the working folder of MCP stdio server"),
+        "{status}"
+    );
+}
+
+/// A plugin's stdio server is checked as it spawns, links resolved: its
+/// program stays in the plugin's folder, its working folder there or in the
+/// data folder, and the data folder exists. The loader refused the links it
+/// saw; these are made after it looked.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
+    use crate::server_config::PluginFolders;
+    use std::os::unix::fs::symlink;
+
+    let base = scratch_folder("confine");
+    let (root, data, outside) = (base.join("root"), base.join("data"), base.join("outside"));
+    for folder in [&root, &data, &outside, &data.join("work")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(root.join("server"), "x").unwrap();
+    std::fs::write(outside.join("server"), "x").unwrap();
+    symlink(outside.join("server"), root.join("linked")).unwrap();
+    symlink(&outside, root.join("away")).unwrap();
+    let folders = PluginFolders {
+        root: root.clone(),
+        data: data.clone(),
+    };
+    let program = |name: &str| root.join(name).display().to_string();
+
+    assert_eq!(folders.check(&program("server"), Some(&root)).await, Ok(()));
+    assert_eq!(
+        folders.check("node", Some(&data.join("work"))).await,
+        Ok(())
+    );
+    let escaped = folders.check(&program("linked"), Some(&root)).await;
+    assert!(
+        escaped
+            .as_ref()
+            .is_err_and(|error| error.contains("resolves outside its plugin")),
+        "{escaped:?}"
+    );
+    let escaped = folders.check("node", Some(&root.join("away"))).await;
+    assert!(
+        escaped
+            .as_ref()
+            .is_err_and(|error| error.contains("working folder")
+                && error.contains("resolves outside its plugin")),
+        "{escaped:?}"
+    );
+
+    // The start refuses it before anything spawns: here the data folder is
+    // gone, and the program is the fixture server, which would answer.
+    std::fs::remove_dir_all(&data).unwrap();
+    let missing = folders.check(&program("server"), Some(&root)).await;
+    assert!(
+        missing
+            .as_ref()
+            .is_err_and(|error| error.contains("data folder")),
+        "{missing:?}"
+    );
+    let fixture = parse_server_configs(&fixture_config())
+        .remove("fixture")
+        .unwrap();
+    let ServerConfig::Stdio {
+        command, args, env, ..
+    } = fixture
+    else {
+        panic!("the fixture is stdio");
+    };
+    let server = ServerConfig::Stdio {
+        command,
+        args,
+        env,
+        env_from: BTreeMap::new(),
+        cwd: Some(root.clone()),
+        trusted: false,
+        startup_timeout_secs: 5,
+        tool_timeout_secs: 5,
+        plugin: Some("p".to_owned()),
+        confine: Some(folders),
+    };
+    let started =
+        crate::transport::connect_client(&server, McpManager::new().client_handler()).await;
+    let error = started.err().expect("the start is refused");
+    assert!(error.contains("data folder"), "{error}");
+    std::fs::remove_dir_all(&base).unwrap();
+}

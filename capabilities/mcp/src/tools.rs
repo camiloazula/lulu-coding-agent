@@ -4,7 +4,8 @@ use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityResources, Instruction, ToolResponse, WorkflowStep,
+    Capability, CapabilityContext, CapabilityResources, Instruction, StatusRow, ToolResponse,
+    WorkflowStep,
 };
 use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
@@ -13,7 +14,7 @@ use rmcp::model::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::manager::configure_mcp_state;
+use super::manager::configure_mcp_state_applying;
 use super::summaries::{summarize_call_result, summarize_resource};
 use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
@@ -76,6 +77,10 @@ pub(crate) struct ServerSummary {
     implementation: Option<String>,
     #[field(description = "The server's status: `ok`, `discovering`, or `error: <detail>`.")]
     status: String,
+    #[field(
+        description = "The plugin that declared the server; absent for a server the user configured."
+    )]
+    source: Option<String>,
 }
 
 /// The configured MCP servers, with their discovery status.
@@ -159,13 +164,15 @@ impl Capability for McpCapability {
 
     fn bind_resources(&self, resources: &CapabilityResources) {
         self.manager.set_workspace_dirs(resources.workspace_dirs());
+        self.manager
+            .set_plugin_servers(resources.plugin_mcp_servers());
     }
 
     fn configure(&self, cfg: &config::Config) {
         if !cfg.capability_enabled(MCP_CAPABILITY) {
             // Clearing state and cancelling discovery are immediate; any MCP
             // client shutdown runs on the capability's background runtime.
-            configure_mcp_state(cfg, self.manager.clone(), self.state.clone(), false);
+            configure_mcp_state_applying(cfg, cfg, self.manager.clone(), self.state.clone(), false);
             return;
         }
         let global = config::load_global_config();
@@ -173,7 +180,28 @@ impl Capability for McpCapability {
         // inventory in the background. A rebuild with unchanged config keeps
         // the completed inventory; `/mcp` reload explicitly waits for a fresh
         // discovery before asking the agent to rebuild again.
-        configure_mcp_state(&global, self.manager.clone(), self.state.clone(), false);
+        configure_mcp_state_applying(
+            cfg,
+            &global,
+            self.manager.clone(),
+            self.state.clone(),
+            false,
+        );
+    }
+
+    /// One row for each server a plugin declared, naming the plugin as its
+    /// source. The servers the user configured are listed by the MCP sheet.
+    fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
+        self.server_statuses()
+            .into_iter()
+            .filter_map(|server| {
+                let plugin = server.source?;
+                Some(StatusRow::new(
+                    format!("mcp {}", server.id),
+                    format!("plugin {plugin} · {} · {}", server.transport, server.status),
+                ))
+            })
+            .collect()
     }
 
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
@@ -270,6 +298,7 @@ impl McpCapability {
             .iter()
             .map(|(id, server)| ServerSummary {
                 id: id.clone(),
+                source: server.plugin().map(str::to_owned),
                 transport: server.transport_name(),
                 trusted: server.trusted(),
                 connected: connected.contains_key(id),

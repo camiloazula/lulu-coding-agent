@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::{PluginSkillRoots, SessionMemory};
+use crate::{PluginMcpServers, PluginSkillRoots, SessionMemory};
 
 /// Backend-neutral request for a structural repository map.
 #[derive(Debug, Clone)]
@@ -75,6 +75,7 @@ pub struct CapabilityResources {
     session_memory: Option<Arc<dyn SessionMemory>>,
     storage: Option<config::StorageDirs>,
     plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
+    plugin_mcp_servers: Option<Arc<dyn PluginMcpServers>>,
 }
 
 impl CapabilityResources {
@@ -86,6 +87,7 @@ impl CapabilityResources {
             session_memory: None,
             storage: None,
             plugin_skill_roots: None,
+            plugin_mcp_servers: None,
         }
     }
 
@@ -117,6 +119,14 @@ impl CapabilityResources {
         self
     }
 
+    /// The plugin MCP servers the plugins capability contributes, when it is
+    /// loaded (see [`Capability::plugin_mcp_servers`](crate::Capability::plugin_mcp_servers)).
+    #[must_use]
+    pub fn with_plugin_mcp_servers(mut self, servers: Option<Arc<dyn PluginMcpServers>>) -> Self {
+        self.plugin_mcp_servers = servers;
+        self
+    }
+
     #[must_use]
     pub fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
         self.code_intelligence.clone()
@@ -136,6 +146,12 @@ impl CapabilityResources {
     #[must_use]
     pub fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
         self.plugin_skill_roots.clone()
+    }
+
+    /// The MCP servers plugins add, when the plugins capability is loaded.
+    #[must_use]
+    pub fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
+        self.plugin_mcp_servers.clone()
     }
 
     /// The agent's storage directories (see [`Self::with_storage`]).
