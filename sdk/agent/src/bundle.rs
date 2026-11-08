@@ -1624,6 +1624,58 @@ mod tests {
         assert_eq!(got, ["first", "second"]);
     }
 
+    /// The secret store the client gave reaches the capabilities, and a
+    /// rebuild (a model or config switch) binds it again: one that dropped it
+    /// would leave every MCP server's key missing from then on.
+    #[test]
+    fn a_rebuild_binds_the_secret_store_again() {
+        struct StoreCap {
+            bound: Arc<Mutex<Vec<bool>>>,
+        }
+        impl Capability for StoreCap {
+            fn name(&self) -> &'static str {
+                "secret-store-test-cap"
+            }
+
+            fn bind_resources(&self, resources: &CapabilityResources) {
+                self.bound
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(resources.credentials().is_some());
+            }
+        }
+
+        let registry = Arc::new(Registry::new());
+        let bound = Arc::new(Mutex::new(Vec::new()));
+        let for_factory = bound.clone();
+        capabilities_core::register_capability(&registry, move |_| {
+            Arc::new(StoreCap {
+                bound: for_factory.clone(),
+            }) as Arc<dyn Capability>
+        });
+        let store: Arc<dyn CredentialStore> = Arc::new(config::credentials::MemoryStore::new());
+        let first = build_agent(BuildAgentOptions {
+            model: Some("openai:test-model".parse().unwrap()),
+            config: Some(Config::default()),
+            registry: Some(registry),
+            secret_store: Some(store),
+            ..BuildAgentOptions::default()
+        })
+        .expect("valid first bundle");
+        let cfg = (*first.config).clone();
+        build_agent(crate::session::support::build_main_agent_options(
+            Some("openai:other-model".parse().unwrap()),
+            cfg,
+            Some(&first),
+        ))
+        .expect("valid rebuilt bundle");
+
+        assert_eq!(
+            *bound.lock().unwrap_or_else(PoisonError::into_inner),
+            [true, true]
+        );
+    }
+
     #[test]
     fn build_agent_binds_typed_resources_before_configuration() {
         struct TestCodeIntelligence;
