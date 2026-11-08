@@ -150,7 +150,7 @@ pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<Drawn>) {
 /// and, when a search aimed at it, given the sensor and (for a heading, a
 /// field or a row) the mark, a bar of `accent` at its left. A choice is not marked: it is chosen or hovered
 /// already.
-fn reach(
+pub(super) fn reach(
     element: Stateful<Div>,
     id: &ElementId,
     part: Part,
@@ -528,6 +528,21 @@ pub fn page(
     heading_text: &str,
     body: Vec<AnyElement>,
 ) -> AnyElement {
+    page_with(
+        scroll,
+        id,
+        title(heading_text.to_string()).into_any_element(),
+        body,
+    )
+}
+
+/// [`page`] under a `header` of its own: the title with buttons beside it.
+pub fn page_with(
+    scroll: &ScrollHandle,
+    id: &'static str,
+    header: AnyElement,
+    body: Vec<AnyElement>,
+) -> AnyElement {
     v_flex()
         .id(id)
         .test_support()
@@ -537,7 +552,7 @@ pub fn page(
         .gap(px(space::L))
         .overflow_y_scroll()
         .track_scroll(scroll)
-        .child(title(heading_text.to_string()))
+        .child(header)
         .children(body)
         .into_any_element()
 }

@@ -347,6 +347,43 @@ pub async fn add(
     })
 }
 
+/// The folder plugins of `scope` live in, made when it is missing: what a
+/// client shows when asked to open the plugins folder.
+///
+/// # Errors
+///
+/// There is no such folder, or it cannot be made; in words to show.
+pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, String> {
+    make_root(roots, scope)
+}
+
+/// Fetch the registry at `registry` and read its index. Blocks while git
+/// runs: a client calls [`fetch_registry`] from async code.
+///
+/// # Errors
+///
+/// The registry cannot be fetched or read; in words to show.
+pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Index, String> {
+    let root = make_root(roots, Scope::Global)?;
+    let staging = Staging::new(&root)?;
+    crate::registry::fetch(registry, &staging.dir.join("registry"))
+}
+
+/// [`fetch_index`] off the async thread: what a window awaits so it never
+/// blocks on a clone.
+///
+/// # Errors
+///
+/// The registry cannot be fetched or read; in words to show.
+pub async fn fetch_registry(
+    registry: String,
+    roots: Roots,
+) -> Result<crate::registry::Index, String> {
+    tokio::task::spawn_blocking(move || fetch_index(&registry, &roots))
+        .await
+        .map_err(|error| format!("the fetch stopped: {error}"))?
+}
+
 /// `lulu plugin search`: fetch the registry at `registry` and return one line
 /// for each plugin whose name, description, hooks or language holds every one
 /// of `words`. Nothing is installed.
@@ -355,9 +392,7 @@ pub async fn add(
 ///
 /// The registry cannot be fetched or read; in words to show.
 pub fn search(registry: &str, words: &[String], roots: &Roots) -> Result<Vec<String>, String> {
-    let root = make_root(roots, Scope::Global)?;
-    let staging = Staging::new(&root)?;
-    let index = crate::registry::fetch(registry, &staging.dir.join("registry"))?;
+    let index = fetch_index(registry, roots)?;
     Ok(index
         .search(words)
         .into_iter()

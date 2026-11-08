@@ -1574,9 +1574,27 @@ palette:
   plugin's hooks, skills and servers follow in one step; `remove` asks on the
   plugin's row.
 - **Settings › Plugins** (the Agent group, after Skills) lists the plugins the
-  session in front finds: under **Project** and **Global**, a switch row per
-  plugin with its description; under it its state in the skills sheet's words
-  and its folder (`Asks before it loads · .lulu/plugins`) with **Trust** or
+  session in front finds and the ones the registry offers. The header has the
+  title, **Refresh** (it looks in the plugin folders again, as `/plugins
+  reload` does, and asks the registry for its index again) and **Add plugin**,
+  a split button. Its face opens the Add panel at the top of the page: one
+  text box (a name from the registry, a folder or a git address), **Global** or
+  **Project** (Project only when the session has a workspace), **Install**
+  (it reads `Installing…` while it runs) and the install's report, the lines of
+  `AddReport` (in `err` when the check failed or nothing was installed). Its
+  chevron opens a menu: **New plugin…** (a name box, then
+  `install::new_plugin`; the new plugin's row opens, with its folder and
+  Reveal: no file manager is started unasked) and **Open plugins folder**. The
+  menu hangs from the split button's bottom right corner, right edges aligned;
+  a click outside it, the chevron again or `esc` closes it. Under **Project** and **Global** (each only when it has a plugin;
+  with none the page says `No plugins yet. Install one from the registry
+  below, or with Add plugin.`) each plugin is a 48 px row: a tile with the
+  name's first letter, tinted by a stable hash of the name over eight theme
+  tokens (`Tokens::tint`); the name with the one state that matters beside it
+  (`Entry::pill`: `Asks before it loads`, `Off`, `Check failed`, `Shadowed`,
+  `Not supported`); its description on one line, ending in an ellipsis; and its
+  switch. The pointer lights the whole row, and a click opens it in place: its
+  state and folder (`Asks before it loads · .lulu/plugins`) with **Trust** or
   **Untrust** (a project plugin), **Reveal** and **Remove…** (which asks on the
   row, Remove or Keep); beneath, one muted line per hook (matcher, timeout or
   `async`, the last check; a failed check and a refused entry in `err`) and
@@ -1584,12 +1602,28 @@ palette:
   it bundles (its command line, read-only, with `${PLUGIN_DATA}` for its data
   folder and whether it runs through lulu's egress proxy), and one muted line
   for each thing the loader found about its skills and servers (`type invalid:
-  MCP is off: …`). Under **Actions**, **Reload**. The
-  rows are `capability_plugins::sheet::entries`; the page maps nothing itself.
-  It follows the settings pages' scale (`Slot`, `Type`, `space`) and its
-  sentence-case headings. A crowded list keeps each plugin's lines apart
-  (`a_crowded_plugins_page_keeps_its_lines_apart`), and the board
-  `app-plugins` shows three plugins in three states.
+  MCP is off: …`). Under **From the registry**, with the registry's name
+  (`camiloazula/lulu-coding-agents-plugins`) at the right of its title, are the
+  registry's plugins that are installed in neither scope: a tile, the name
+  with its latest version, the description and **Install** (global, from the
+  index the page holds; the row then moves up into Installed). The index is
+  fetched off the UI thread (a `git clone` through the person's own
+  credentials: seconds, and it may fail) and kept for the page's life; while
+  it loads the section says `Looking in the registry…`, and when it fails one
+  quiet line says why and that Refresh tries again. An install runs on the
+  bridge and reloads the plugins and the agent when it ends. The rows are
+  `capability_plugins::sheet::entries`, the registry's are
+  `sheet::available`, and the installs are `install::add`; the page maps
+  nothing itself. The app sets `RegistryFeed::Network` when it starts, and a
+  test sets `RegistryFeed::fixed`, so no test reads the network. It follows
+  the settings pages' scale (`Slot`, `Type`, `space`) and its sentence-case
+  headings. A crowded list keeps each plugin's lines apart
+  (`a_crowded_plugins_page_keeps_its_lines_apart`), and the boards
+  `app-plugins` (three project plugins in three states, a global one,
+  `redact-paths` opened, and the registry's rows) and `app-plugins-empty` (no
+  plugin, the registry's rows) show it in both themes. `Chrome::Refresh`
+  (Lucide's `refresh-cw`) is the Refresh button's icon; the plus is
+  `Chrome::NewSession`'s and the chevron `Glyph::Unfolded`'s.
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
   running turn and answers with `SessionCleared`), and clears the view at
   once: the transcript, the cards, the queue and the pane go, and the session
@@ -1656,7 +1690,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Thirty-four boards, sixty-eight references (each board is `app-<name>-dark.png` and
+Thirty-six boards, seventy-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -1681,6 +1715,8 @@ Thirty-four boards, sixty-eight references (each board is `app-<name>-dark.png` 
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the search field over the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
+| Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened: its hooks with their last check, its server, Untrust, Reveal and Remove…), under Global one, and under From the registry the plugins to install, from a fixed index |
+| Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred in the window shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |

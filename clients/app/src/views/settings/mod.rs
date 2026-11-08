@@ -469,7 +469,7 @@ impl SettingsSheet {
         cx.set_global(now);
         match section {
             Section::Skills => self.skills.forget(),
-            Section::Plugins => self.plugins.forget(),
+            Section::Plugins => self.plugins_enter(cx),
             Section::Providers => self.enter_providers(cx),
             Section::Defaults => self.enter_defaults(cx),
             Section::Mcp => self.enter_mcp(cx),
@@ -550,6 +550,18 @@ impl SettingsSheet {
                 if key == skills::NAME_KEY && matches!(event, InputEvent::PressEnter { .. }) {
                     this.create_named(cx);
                     return;
+                }
+                // `enter` in the Plugins page's Add box installs, in its New
+                // box makes the plugin.
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    if key == plugins::ADD_KEY {
+                        this.plugins_install_typed(cx);
+                        return;
+                    }
+                    if key == plugins::NEW_KEY {
+                        this.plugins_create(cx);
+                        return;
+                    }
                 }
                 if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     let text = state.read(cx).value().to_string();
@@ -852,7 +864,7 @@ impl Render for SettingsSheet {
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),
             Section::Skills => self.skills_page(&t, window, cx),
-            Section::Plugins => self.plugins_page(&t, cx),
+            Section::Plugins => self.plugins_page(&t, window, cx),
             Section::Mcp => self.mcp_page(&t, window, cx),
             Section::WebSearch => self.web_search_page(&t, window, cx),
             Section::Editor => self.editor_page(&t, window, cx),
@@ -963,9 +975,12 @@ impl SettingsSheet {
         if self.clear_search(window, cx) {
             return;
         }
-        // The Protocol and Engine lists and the delete questions are drawn
-        // by the sheet, with no keyboard of their own: they go first.
-        if self.providers.menu.take().is_some() {
+        // The Protocol and Engine lists, the Add plugin menu and the delete
+        // questions are drawn by the sheet, with no keyboard of their own:
+        // they go first.
+        if self.providers.menu.take().is_some()
+            || (self.section == Section::Plugins && self.plugins.dismiss())
+        {
             cx.notify();
         } else if self.providers.asking_delete || self.integrations.asking_delete {
             self.providers.asking_delete = false;
