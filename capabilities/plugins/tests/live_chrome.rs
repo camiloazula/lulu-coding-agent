@@ -30,6 +30,8 @@
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
 )]
 
+mod live_support;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,34 +42,11 @@ use capability_io::LocalIo;
 use capability_plugins::install;
 use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
 use config::{Config, Profile, StorageDirs};
-use model::{CompletionRequest, Model};
-use serde_json::{json, Value};
+use live_support::{
+    call, npx_available, origin_redirecting_to, process_arguments, refused_at_proxy, NoModel,
+};
+use serde_json::json;
 use tempfile::TempDir;
-
-struct NoModel;
-
-#[async_trait::async_trait]
-impl Model for NoModel {
-    #[allow(clippy::unnecessary_literal_bound)]
-    fn name(&self) -> &str {
-        "none"
-    }
-
-    async fn complete(
-        &self,
-        _req: CompletionRequest,
-    ) -> Result<model::CompletionResponse, model::ModelError> {
-        Err(model::ModelError::stream(
-            model::StreamErrorKind::Provider,
-            "unused in this test",
-            false,
-        ))
-    }
-
-    fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
-        Box::pin(futures::stream::empty())
-    }
-}
 
 /// The plugins checkout to use, or why the test is skipped.
 fn checkout() -> Result<PathBuf, String> {
@@ -77,60 +56,8 @@ fn checkout() -> Result<PathBuf, String> {
     if !path.join("index.json").is_file() {
         return Err(format!("{} has no index.json", path.display()));
     }
-    let npx = std::process::Command::new("npx")
-        .arg("--version")
-        .output()
-        .map_err(|error| format!("npx is not available: {error}"))?;
-    if !npx.status.success() {
-        return Err("npx --version failed".to_owned());
-    }
+    npx_available()?;
     Ok(path)
-}
-
-/// A plain-HTTP origin on the loopback interface: `/` is a page and `/hop`
-/// redirects to `target`.
-async fn origin_redirecting_to(target: &str) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    let target = target.to_owned();
-    tokio::spawn(async move {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                return;
-            };
-            let target = target.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0_u8; 4096];
-                let read = stream.read(&mut buffer).await.unwrap_or(0);
-                let head = String::from_utf8_lossy(&buffer[..read]).into_owned();
-                let answer = if head.starts_with("GET /hop ") {
-                    format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                } else {
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 38\r\nConnection: close\r\n\r\n<html><body>hello local</body></html>"
-                        .to_owned()
-                };
-                let _ = stream.write_all(answer.as_bytes()).await;
-                let _ = stream.shutdown().await;
-            });
-        }
-    });
-    address
-}
-
-/// Every text block of a tool result, joined.
-fn texts(reply: &str) -> String {
-    let reply: Value = serde_json::from_str(reply).unwrap_or(Value::String(reply.to_owned()));
-    reply["result"]["content"].as_array().map_or_else(
-        || reply.to_string(),
-        |blocks| {
-            blocks
-                .iter()
-                .filter_map(|block| block["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
-        },
-    )
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -241,36 +168,15 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         .and_then(|row| row.value.strip_prefix("egress proxy ").map(str::to_owned))
         .expect("the proxy runs while the server does");
     assert!(proxy.starts_with("127.0.0.1:"), "{proxy}");
-    let processes = std::process::Command::new("ps")
-        .args(["-axo", "args"])
-        .output()
-        .unwrap();
-    let processes = String::from_utf8_lossy(&processes.stdout);
+    let processes = process_arguments();
     let argv = processes
-        .lines()
+        .iter()
         .find(|line| line.contains("chrome-devtools-mcp") && line.contains("--proxy-server="))
         .unwrap_or_else(|| panic!("no chrome-devtools-mcp with --proxy-server in ps"));
     assert!(
         argv.contains(&format!("--proxy-server={proxy}")),
         "{argv} should hold --proxy-server={proxy}"
     );
-
-    let call = |name: String, args: Value| {
-        let mcp = mcp.clone();
-        async move {
-            let tool = mcp
-                .tools()
-                .into_iter()
-                .find(|candidate| candidate.def.name == name)
-                .unwrap();
-            // A failed call is a result too: the server's error text is what
-            // the model would read.
-            match (tool.handler)(CapabilityContext::detached(), args).await {
-                Ok(reply) => texts(&reply),
-                Err(error) => error,
-            }
-        }
-    };
 
     // A navigation straight to the metadata address, and one through a local
     // page that redirects there, never connect. Both are plain http, so the
@@ -279,6 +185,7 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     // timeout, no route to the address) does not pass.
     let origin = origin_redirecting_to("http://169.254.169.254/latest/meta-data/").await;
     let page = call(
+        &mcp,
         tool("new_page"),
         json!({"url": format!("http://{origin}/")}),
     )
@@ -286,7 +193,7 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
     eprintln!("local page: {page}");
     // chrome-devtools-mcp 1.12 routes page tools by `pageId` (the default
     // `--page-id-routing`); `new_page` lists the pages, the new one selected:
-    // `2: hello local (http://127.0.0.1:…/) [selected]`.
+    // `2: http://127.0.0.1:…/ [selected]`.
     let page_id: u64 = page
         .lines()
         .find(|line| line.contains("[selected]"))
@@ -297,24 +204,26 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         page.contains(&origin),
         "the local page did not open: {page}"
     );
-    let refused = |text: &str| text.contains("lulu blocked the connection to 169.254.169.254:80");
+    let refused = |text: &str| refused_at_proxy(text, "169.254.169.254:80");
     let direct = call(
+        &mcp,
         tool("navigate_page"),
         json!({"pageId": page_id, "type": "url", "url": "http://169.254.169.254/latest/meta-data/"}),
     )
     .await;
-    let snapshot = call(tool("take_snapshot"), json!({"pageId": page_id})).await;
+    let snapshot = call(&mcp, tool("take_snapshot"), json!({"pageId": page_id})).await;
     eprintln!("direct: {direct}\nsnapshot: {snapshot}");
     assert!(
         refused(&direct) || refused(&snapshot),
         "the direct navigation was not refused at lulu's proxy: {direct}\n{snapshot}"
     );
     let hop = call(
+        &mcp,
         tool("navigate_page"),
         json!({"pageId": page_id, "type": "url", "url": format!("http://{origin}/hop")}),
     )
     .await;
-    let snapshot = call(tool("take_snapshot"), json!({"pageId": page_id})).await;
+    let snapshot = call(&mcp, tool("take_snapshot"), json!({"pageId": page_id})).await;
     eprintln!("redirect: {hop}\nsnapshot: {snapshot}");
     assert!(
         refused(&hop) || refused(&snapshot),
