@@ -16,6 +16,7 @@ mod hooks;
 mod live_setting;
 pub mod memory;
 mod plain_text;
+pub mod plugin_wire;
 pub mod process;
 mod profile;
 mod registry;

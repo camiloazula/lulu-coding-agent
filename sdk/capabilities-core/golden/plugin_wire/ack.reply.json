@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The reply of an observe-only hook (`after_turn`, `session_start`,\n`session_end`): `{\"protocol\":1}`.",
+  "properties": {
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "protocol"
+  ],
+  "title": "AckReply",
+  "type": "object"
+}

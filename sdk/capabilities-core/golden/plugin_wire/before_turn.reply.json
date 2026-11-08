@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Reply of `before_turn`: `ok`, or `abort` with a reason, which ends the turn.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "ok",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "abort",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Why the turn ends.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "protocol",
+        "reason"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "BeforeTurnReply"
+}

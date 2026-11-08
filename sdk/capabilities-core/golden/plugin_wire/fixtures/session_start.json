@@ -1,0 +1,6 @@
+{
+  "cwd": "/home/me/app",
+  "plugin": "redact-paths",
+  "protocol": 1,
+  "source": "resume"
+}

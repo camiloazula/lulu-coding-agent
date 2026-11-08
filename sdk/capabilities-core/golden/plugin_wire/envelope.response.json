@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "HookFailure": {
+      "additionalProperties": false,
+      "description": "A response that carries an `error`.",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/RpcError"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0",
+          "type": "string"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "type": "object"
+    },
+    "HookSuccess": {
+      "additionalProperties": false,
+      "description": "A response that carries a `result`.",
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0",
+          "type": "string"
+        },
+        "result": {
+          "description": "The hook's reply type, as JSON."
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "RpcError": {
+      "additionalProperties": false,
+      "description": "A JSON-RPC 2.0 error object. Any error fails the hook.",
+      "properties": {
+        "code": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "data": true,
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/HookSuccess"
+    },
+    {
+      "$ref": "#/$defs/HookFailure"
+    }
+  ],
+  "description": "The one response line a hook program writes to stdout: a `result` or an\n`error`, never both and never neither (either fails to parse).",
+  "title": "HookResponse"
+}

@@ -1,0 +1,15 @@
+{
+  "args": {
+    "command": "pwd"
+  },
+  "call_id": "c-1",
+  "cwd": "/home/me/app",
+  "model": "m",
+  "name": "bash",
+  "plugin": "redact-paths",
+  "profile": "default",
+  "protocol": 1,
+  "provider": "p",
+  "result": "/home/me/app",
+  "session_id": "s-1"
+}

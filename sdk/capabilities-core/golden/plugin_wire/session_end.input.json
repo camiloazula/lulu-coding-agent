@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "SessionEndReason": {
+      "description": "The boundary the dispatcher names when it shuts a capability down.",
+      "oneOf": [
+        {
+          "const": "agent shutdown",
+          "description": "lulu exits.",
+          "type": "string"
+        },
+        {
+          "const": "bundle rebuild",
+          "description": "A rebuild drops the capability.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Input of `session_end`. Told no session, as `Capability::shutdown` is.",
+  "properties": {
+    "cwd": {
+      "type": "string"
+    },
+    "plugin": {
+      "type": "string"
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    },
+    "reason": {
+      "$ref": "#/$defs/SessionEndReason"
+    }
+  },
+  "required": [
+    "protocol",
+    "plugin",
+    "cwd",
+    "reason"
+  ],
+  "title": "SessionEndIn",
+  "type": "object"
+}

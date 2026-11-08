@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Reply of `before_finish`: `accept`, or `retry` with feedback for the model.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "accept",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "retry",
+          "type": "string"
+        },
+        "feedback": {
+          "description": "What the model is told before it answers again.",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "protocol",
+        "feedback"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "BeforeFinishReply"
+}

@@ -253,10 +253,12 @@ step that fails**, logging that step:
 Each hook's input and reply is a Rust type in `capabilities-core`
 (`sdk/capabilities-core/src/plugin_wire.rs`) with `serde` and `schemars`. A
 golden-schema test pins the JSON Schema of every type, and **that JSON is the
-plugin API**. `sdk/capabilities-core/golden/plugin_wire/` (added by ticket 2)
-holds one schema per input and per reply, and under `fixtures/` the input each
-hook gets from `lulu plugin check`. When a schema and this page disagree, the
-schema wins and this page is wrong.
+plugin API**. [`sdk/capabilities-core/golden/plugin_wire/`](../../sdk/capabilities-core/golden/plugin_wire)
+holds one schema per input and per reply, the two envelopes, and under
+[`fixtures/`](../../sdk/capabilities-core/golden/plugin_wire/fixtures) the input
+each hook gets from `lulu plugin check`. The first example under each hook below
+is its fixture, and a test keeps the two equal. When a schema and this page
+disagree, the schema wins and this page is wrong.
 
 Every input of a turn hook starts with these fields, which each table below
 leaves out:
@@ -342,7 +344,7 @@ which tools it is asked about.
 
 | | |
 |---|---|
-| Input | the common fields, `phase` (`before_tool` or `before_tool_egress`), the tool's `name`, its `read_only` flag and its `args` |
+| Input | the common fields, `phase` (`before_tool` or `before_tool_egress`), the model's `call_id` for the call, the tool's `name`, its `read_only` flag and its `args` |
 | Reply | `{"protocol":1,"action":"proceed"}` or `{"protocol":1,"action":"deny","reason":"..."}`; in `before_tool` also `{"protocol":1,"action":"proceed","updated_args":{...}}` |
 | Combines | by phase, then registration order; the first `deny` wins and `proceed` abstains |
 | Fail-safe | `deny` |
@@ -351,26 +353,33 @@ which tools it is asked about.
 `proceed` with `updated_args` replaces the call's whole argument object, the
 power the in-tree hook has through its `&mut Value`. It must be an object. The
 next plugin's gate, the permission capability and the tool see the new
-arguments, and `after_tool` receives them as the effective arguments. In-tree
-gates of the pure phase have already judged the arguments the model wrote;
-the permission capability judges the new ones.
+arguments, and `after_tool` receives them as the effective arguments.
+
+**A rewrite never skips an in-tree gate.** Plugins run last, so the in-tree
+gates of the pure phase have already judged the arguments the model wrote. So
+when any `before_tool` gate changes the call's arguments, the dispatcher runs
+the whole `before_tool` phase once more, every capability and every plugin, on
+the new arguments. If a gate changes them again in that second pass, the call
+is denied. A gate that read the old arguments, such as read-before-edit, always
+judges the ones that run ([weak-model-guards.md](weak-model-guards.md)).
+Ticket 5 builds this.
 
 `updated_args` does not parse on a `deny`, nor in `before_tool_egress`: by then
 the call is authorized, and new arguments would run a call nobody authorized.
 A `deny`'s reason is shown to the model as the call's refusal.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","name":"bash","read_only":false,"args":{"command":"rm -rf build"}}}
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","call_id":"c-1","name":"bash","read_only":false,"args":{"command":"rm -rf build"}}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"deny","reason":"rm -rf is refused in this project"}}
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","name":"write","read_only":false,"args":{"path":"notes.txt","content":"todo"}}}
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","call_id":"c-3","name":"write","read_only":false,"args":{"path":"notes.txt","content":"todo"}}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"proceed","updated_args":{"path":"docs/notes.txt","content":"todo"}}}
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"hook/before_tool_egress","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool_egress","name":"web_fetch","read_only":true,"args":{"url":"https://example.com"}}}
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool_egress","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool_egress","call_id":"c-2","name":"web_fetch","read_only":true,"args":{"url":"https://example.com"}}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"proceed"}}
 ```
 
@@ -381,7 +390,7 @@ changed, not refused. It takes `matcher` and may be `async`.
 
 | | |
 |---|---|
-| Input | the common fields, the tool's `name`, the effective `args` and the `result` text |
+| Input | the common fields, the `call_id` its gates were given (so a plugin can match a call to its result), the tool's `name`, the effective `args` and the `result` text |
 | Reply | `{"protocol":1}` or `{"protocol":1,"result":"..."}`, which replaces the result |
 | Combines | pipeline over the same result: each plugin sees the edits before it |
 | Fail-safe | no change |
@@ -390,7 +399,7 @@ changed, not refused. It takes `matcher` and may be `async`.
 An `async` hook is observe-only: its reply is never read.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"hook/after_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","name":"bash","args":{"command":"pwd"},"result":"/home/me/app"}}
+{"jsonrpc":"2.0","id":1,"method":"hook/after_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","call_id":"c-1","name":"bash","args":{"command":"pwd"},"result":"/home/me/app"}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"result":"<home>/app"}}
 ```
 

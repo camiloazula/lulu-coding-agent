@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Reply of `before_tool_egress`: `proceed` or `deny`. Unlike [`ToolGateReply`]\nit has no `updated_args`: by then the call is authorized, and new\narguments would run a call nobody authorized.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "proceed",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "deny",
+          "type": "string"
+        },
+        "protocol": {
+          "const": 1,
+          "description": "The contract's version. Always 1.",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "Shown to the model as the call's refusal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "protocol",
+        "reason"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "EgressGateReply"
+}

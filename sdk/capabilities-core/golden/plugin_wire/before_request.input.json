@@ -1,0 +1,229 @@
+{
+  "$defs": {
+    "WireMessage": {
+      "additionalProperties": false,
+      "description": "One message of a request. Unknown fields are refused.",
+      "properties": {
+        "conversation_id": {
+          "description": "The conversation the message belongs to, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/WirePart"
+          },
+          "type": "array"
+        },
+        "role": {
+          "$ref": "#/$defs/WireRole"
+        },
+        "run_id": {
+          "description": "The agent run that appended the message, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "role",
+        "parts"
+      ],
+      "type": "object"
+    },
+    "WirePart": {
+      "description": "One part of a message: the JSON the model layer saves. Unknown fields are refused.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "signature": {
+              "description": "The provider's signature of the thinking, empty when it has none.",
+              "type": "string"
+            },
+            "type": {
+              "const": "thinking",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "args": true,
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name",
+            "args"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "call_id": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_result",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "description": "Base64 data.",
+              "type": "string"
+            },
+            "media_type": {
+              "type": "string"
+            },
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "media_type",
+            "data"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireRole": {
+      "description": "A message's role.",
+      "enum": [
+        "system",
+        "user",
+        "assistant"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Input of `before_request`.",
+  "properties": {
+    "cwd": {
+      "description": "The session's workspace folder. The hook itself runs in the plugin's folder.",
+      "type": "string"
+    },
+    "dry_run": {
+      "description": "`true` when lulu only measures the next request (the context gauge,\n`/context`): nothing is sent.",
+      "type": "boolean"
+    },
+    "messages": {
+      "description": "The request's messages, the base system prompt first.",
+      "items": {
+        "$ref": "#/$defs/WireMessage"
+      },
+      "type": "array"
+    },
+    "model": {
+      "description": "The model's name.",
+      "type": "string"
+    },
+    "plugin": {
+      "description": "The plugin's name.",
+      "type": "string"
+    },
+    "profile": {
+      "description": "The profile in use.",
+      "type": "string"
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    },
+    "provider": {
+      "default": null,
+      "description": "The provider's name, or `null` when lulu does not know it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session_id": {
+      "description": "The session.",
+      "type": "string"
+    },
+    "system_context": {
+      "description": "The text earlier capabilities appended to the system prompt.",
+      "type": "string"
+    },
+    "tools": {
+      "description": "The names of the tools the request advertises.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "protocol",
+    "plugin",
+    "session_id",
+    "cwd",
+    "profile",
+    "model",
+    "dry_run",
+    "messages",
+    "system_context",
+    "tools"
+  ],
+  "title": "BeforeRequestIn",
+  "type": "object"
+}

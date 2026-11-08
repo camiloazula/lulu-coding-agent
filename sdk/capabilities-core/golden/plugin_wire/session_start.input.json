@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "SessionSource": {
+      "description": "What opened the session boundary.",
+      "oneOf": [
+        {
+          "const": "resume",
+          "description": "A saved session is loaded.",
+          "type": "string"
+        },
+        {
+          "const": "new",
+          "description": "Every other boundary.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Input of `session_start`. Told no session, as `Capability::reset_session` is.",
+  "properties": {
+    "cwd": {
+      "type": "string"
+    },
+    "plugin": {
+      "type": "string"
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    },
+    "source": {
+      "$ref": "#/$defs/SessionSource"
+    }
+  },
+  "required": [
+    "protocol",
+    "plugin",
+    "cwd",
+    "source"
+  ],
+  "title": "SessionStartIn",
+  "type": "object"
+}

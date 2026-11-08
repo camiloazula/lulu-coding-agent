@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reply of `after_tool`: `{\"protocol\":1}`, or a `result` that replaces the\ntool's result.",
+  "properties": {
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    },
+    "result": {
+      "description": "Replaces the result.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "protocol"
+  ],
+  "title": "AfterToolReply",
+  "type": "object"
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reply of `after_finish`: `{\"protocol\":1}`, or an `answer` that replaces the answer.",
+  "properties": {
+    "answer": {
+      "description": "Replaces the answer.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The contract's version. Always 1.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "protocol"
+  ],
+  "title": "AfterFinishReply",
+  "type": "object"
+}
