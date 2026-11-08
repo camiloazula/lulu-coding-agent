@@ -923,6 +923,13 @@ fn three_plugins(folder: &Path) -> [std::path::PathBuf; 3] {
             r#"{"protocol":1,"hooks":{"after_turn":{"command":["./dev.lulu/log"],"async":true}}}"#,
         ),
     ];
+    // `redact-paths` bundles one server, listed as a read-only line.
+    std::fs::write(
+        plugins[0].join("mcp.json"),
+        r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+            "browser":{"type":"stdio","command":"npx","args":["-y","browser-mcp@1.2.0","--user-data-dir=${PLUGIN_DATA}/profile"]}}}"#,
+    )
+    .unwrap();
     record_check(&plugins[0]);
     plugins
 }

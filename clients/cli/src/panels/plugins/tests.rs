@@ -57,6 +57,13 @@ pub(crate) mod fixtures {
                 "before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write","timeout_ms":500},
                 "after_finish":{"command":["./dev.lulu/redact"],"status_message":"Redacting paths"}}}"#,
         );
+        // It bundles one server, which the sheet lists as a read-only line.
+        write(
+            &workspace.join(".lulu/plugins/redact-paths"),
+            "mcp.json",
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+                "browser":{"type":"stdio","command":"npx","args":["-y","browser-mcp@1.2.0","--user-data-dir=${PLUGIN_DATA}/profile"]}}}"#,
+        );
         project_plugin(
             workspace,
             "shell-guard",
@@ -213,6 +220,7 @@ mod tests {
                 "project:redact-paths:0",
                 "project:redact-paths:1",
                 "project:redact-paths:2",
+                "project:redact-paths:3",
                 "project:shell-guard",
                 "trust:project:shell-guard",
                 "project:shell-guard:0",
@@ -258,7 +266,16 @@ mod tests {
             open.row("project:turn-log:0").value_words(),
             "async · not checked"
         );
-        assert_eq!(open.row("project:redact-paths:2").value_words(), "1 skill");
+        // A bundled server is one read-only line: its command line.
+        assert_eq!(open.row("project:redact-paths:2").label, "  runs");
+        assert_eq!(
+            open.row("project:redact-paths:2").value_words(),
+            "browser · npx -y browser-mcp@1.2.0 --user-data-dir=${PLUGIN_DATA}/profile"
+        );
+        assert_eq!(
+            open.row("project:redact-paths:3").value_words(),
+            "1 skill · 1 server"
+        );
     }
 
     /// `enter` flips a plugin through `ops::run`: the config takes the switch,

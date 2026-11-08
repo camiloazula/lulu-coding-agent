@@ -179,6 +179,10 @@ fn rows(found: &[Entry]) -> Vec<Row> {
             );
             key += 1;
         }
+        for line in &entry.server_lines {
+            beneath(&mut rows, key, "  runs", line, false);
+            key += 1;
+        }
         let parts = entry.parts_words();
         if !parts.is_empty() {
             beneath(&mut rows, key, "  includes", &parts, false);

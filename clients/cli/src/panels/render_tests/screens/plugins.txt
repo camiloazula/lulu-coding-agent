@@ -15,14 +15,14 @@
 │    redact-paths    Keeps absolute paths out of answers                                                           on  │
 │      before_tool                                                               bash|write · 500 ms · passed in 4 ms  │
 │      after_finish                                        2 s · failed: Protocol(IdMismatch) · the answer's id was 2  │
-│      includes                                                                                               1 skill  │
+│      runs                                 browser · npx -y browser-mcp@1.2.0 --user-data-dir=${PLUGIN_DATA}/profile  │
+│      includes                                                                                    1 skill · 1 server  │
 │  › shell-guard     Refuses shell commands that reach outside the project                                         on  │
 │    Trust           Load its hooks, skills and servers without asking                                                 │
 │      before_tool                                                                           bash · 1 s · not checked  │
 │      includes                                                                                  1 skill (not loaded)  │
 │    turn-log        Writes a line to a log after each turn                                                       off  │
-│      after_turn                                                                                 async · not checked  │
-│    … 2 more                                                                                                          │
+│    … 3 more                                                                                                          │
 │                                                                                                                      │
 │ Asks before it loads · .lulu/plugins                                                                                 │
 │                                                                                                                      │

@@ -374,6 +374,17 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                         component: Component::Hooks,
                         message: format!("egress_proxy: {why}"),
                     });
+                    // The plugin asked for lulu's proxy and the stanza guards
+                    // nothing (a typo, a remote server): the server it meant
+                    // cannot be told apart, so none of its servers starts
+                    // unguarded.
+                    if !mcp_servers.is_empty() {
+                        mcp_servers.clear();
+                        findings.push(type_invalid(
+                            Component::Mcp,
+                            "MCP is off: the egress_proxy stanza guards none of the plugin's local servers",
+                        ));
+                    }
                 }
             }
         }

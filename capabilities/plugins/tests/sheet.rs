@@ -663,3 +663,62 @@ fn the_listing_says_the_rows_as_text() {
     );
     assert_eq!(sheet::listing(&[], ""), "No plugins found.");
 }
+
+/// A bundled server's command line is one read-only line under the plugin, in
+/// the words `mcp.json` wrote it: the plugin's folders as placeholders, no
+/// environment values, and a note when lulu guards it.
+#[test]
+fn a_bundled_servers_command_line_is_one_read_only_line() {
+    let fx = Fx::new();
+    let dir = fx.dir(false, "browse");
+    manifest(&dir, "browse", "Opens pages");
+    write(
+        &dir,
+        "mcp.json",
+        &json!({
+            "$schema": MCP_SCHEMA,
+            "mcpServers": {
+                "chrome": {
+                    "type": "stdio",
+                    "command": "npx",
+                    "args": ["-y", "chrome-devtools-mcp@1.12.0", "--user-data-dir=${PLUGIN_DATA}/profile"],
+                    "env": { "TOKEN": "never shown" }
+                },
+                "remote": { "type": "streamable-http", "url": "https://example.com/mcp" }
+            }
+        }),
+    );
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        &json!({
+            "protocol": 1,
+            "hooks": {},
+            "egress_proxy": { "server": "chrome", "arg": "--proxy-server={proxy}" }
+        }),
+    );
+    let cfg = Fx::config();
+    let entry = fx.entry(&cfg, "browse");
+    assert_eq!(
+        entry.server_lines,
+        vec![
+            "chrome · npx -y chrome-devtools-mcp@1.12.0 --user-data-dir=${PLUGIN_DATA}/profile \
+                 · through lulu's egress proxy"
+                .to_owned(),
+            "remote · https://example.com/mcp".to_owned(),
+        ],
+        "{:?}",
+        entry.server_lines
+    );
+    let text = sheet::listing(&fx.entries(&cfg), "browse");
+    assert!(
+        text.contains("- runs chrome · npx -y chrome-devtools-mcp@1.12.0"),
+        "{text}"
+    );
+    assert!(!text.contains("never shown"), "{text}");
+
+    // A plugin with no server has no such line.
+    let bare = fx.dir(false, "bare");
+    manifest(&bare, "bare", "Nothing");
+    assert!(fx.entry(&cfg, "bare").server_lines.is_empty());
+}
