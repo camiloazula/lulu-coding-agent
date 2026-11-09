@@ -1242,19 +1242,17 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   too (io's are the OS sandbox's switches, [sandbox.md](sandbox.md)). A number a
   setting refuses (not a whole number, `0`, above its cap) is a refusal like the
   providers': the box shows the saved value again and the status line says why
-  in `err`, in the SDK's words (`Max results per search must be between 1 and
-  20.`, `agent::capability_rows::set_setting`); an empty box is not a refusal
-  but a clear, back to the setting's default. Web search
-  is one switch there (its note, while it is off, says `Settings › Capabilities
-  turns it on` where the TUI says `the Capabilities tab`); **Web search**
-  chooses the one web search uses, DuckDuckGo or a plugin that declares a
+  in `err`, in the SDK's words (the label, then why: `… must be between 1 and 20.`,
+  `agent::capability_rows::set_setting`); an empty box is not a refusal
+  but a clear, back to the setting's default. **Web search**
+  chooses the one web search uses among the plugins that declare a
   `web_search` alias (each with where its claim stands, from
   `agent::capability_rows::web_search_members`, as the TUI lists them; choosing
   a plugin turns the other claimants off), says `No web search plugin is
   installed.` and the `lulu plugin add` line when none does (or, while the
   config switches web search off here, that it does:
-  `agent::capability_rows::web_search_notice`), and holds each
-  provider's settings (the key is masked and never read back). **MCP servers** is a
+  `agent::capability_rows::web_search_notice`), and holds the keys of a
+  plugin's server under its row (masked, never read back). **MCP servers** is a
   list (transport, trust and how each is doing; a server that failed has its
   name in `err` and the faulty glyph (§5) after it in place of the word
   `error`, and no error text: the list stays short) and the
@@ -1468,7 +1466,7 @@ it. The rows a page always draws are one table (`index::statics`) beside the
 pages; the rows that depend on the config are added from its data when the
 sheet searches: each provider and each MCP server by name, each capability by
 name and description, each Web search member, and the settings of a capability
-(open under its row) and of a Web search member (drawn all the time), named for
+(open under its row), named for
 their label with the capability for description and given the setting's own id.
 **A result is listed only if the sheet can land on it now, and landing puts the
 sheet in a state that draws it.** A row only some providers, servers or models

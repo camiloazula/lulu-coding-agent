@@ -240,7 +240,7 @@ is the second lock, for what a script reads without saying so.
 | `.docker/config.json`, `.git-credentials`, `.netrc`, `.config/gh`, `.config/hub`, `.config/op`, `.config/rclone`, `.s3cfg`, `.pgpass` | registry, git, GitHub, 1Password, storage and database logins |
 | `.cargo/credentials.toml`, `.cargo/credentials`, `.pypirc`, `.gem/credentials` | package registry tokens |
 | `.claude/.credentials.json`, `.codex/auth.json` | other coding agents' logins |
-| the Lulu home | lulu's own config (search keys), sessions and logs |
+| the Lulu home | lulu's own config, sessions and logs |
 
 Not `~/.docker` as a whole (Docker's socket lives there) and not `~/.npmrc`,
 which holds settings every `npm install` reads: a token kept there stays

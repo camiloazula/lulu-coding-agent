@@ -388,18 +388,17 @@ under the canonical names with the old ones as aliases, as the TUI does:
 | `/aside <question>` | The side agent's answer (§9.17) |
 | `/capabilities`, `/logger`, `/telemetry`, `/mcp`, `/copy`, `/exit` | Their settings as a table, or what to do in the editor |
 | (config options) | A key an MCP server is owed (a plugin's or a configured server's) is the config option `key:mcp:<server>:<VARIABLE>`: a select whose current value is `set` or `missing` (named in `/status`'s words), with `check` (read the keyring again) and, for a kept key, `forget` (clears it through `KeyBook::edit`); its description says to set the key in a terminal with `lulu keys set "<account>"`. It never takes the key: any other value is refused with nothing written (`Nothing was saved: lulu takes no key through the editor. …`), because a value sent through the editor sits in its protocol log and its own state, and in lulu's log at trace level, before lulu could refuse it, and a picker has no box to type one in. It applies mid-turn; the keyring is read when a thread opens or loads, on `check`, and on `/plugins`, each within 2 s ([plugins.md](plugins.md#where-a-person-sets-a-key)) |
-| `/websearch [name]` | The web search choices as a table (on or off, the one in use, each provider's settings, then each plugin that declares a `web_search` alias and where its claim stands, `agent::capability_rows::web_search_members`), with `No web search plugin is installed.` and the `lulu plugin add` line when none does (or that the config switches web search off here, `agent::capability_rows::web_search_notice`); with a name, chooses it through the TUI's flow (`agent::capability_rows::web_search_ask`): saved as the default and the agent rebuilt (`Web search uses lulu-tavily from the next turn.`; an unknown name or a plugin that cannot serve is a failure that says why) |
+| `/websearch [name]` | The web search choices as a table (on or off, the plugin in use, then each plugin that declares a `web_search` alias and where its claim stands, `agent::capability_rows::web_search_members`), with `No web search plugin is installed.` and the `lulu plugin add` line when none does (or that the config switches web search off here, `agent::capability_rows::web_search_notice`); with a name, chooses it through the TUI's flow (`agent::capability_rows::web_search_ask`): saved as the default and the agent rebuilt (`Web search uses lulu-tavily from the next turn.`; an unknown name or a plugin that cannot serve is a failure that says why) |
 | `/sandbox`, `/sandbox on`, `off`, `network on\|off`, `secrets on\|off`, `processes on\|off` | Answered by ACP itself in `agent::commands::sandbox`'s words: the bare command says the sandbox's state (`Sandbox: on (Seatbelt) · network on · credentials hidden · signals any process.` and the usage), a form waits for a turn in flight, then saves the switch to the config as the default (global: each session's next turn; another lulu running takes it when it starts again) and the agent is rebuilt from it. No config option: the sandbox is not a session setting ([sandbox.md](sandbox.md)) |
 
 `/expand` is terminal-only and never advertised.
 
 ACP changes no capability setting but the sandbox's (`/sandbox`, above) and
-which plugin or provider serves web search (`/websearch <name>`): `/capabilities`
-and `/websearch` list the settings, and the editor has no sheet to type one into, so
-there is no input to refuse. A command that sets one would go through
+which plugin serves web search (`/websearch <name>`): `/capabilities` lists
+the settings, and the editor has no sheet to type one into, so there is no
+input to refuse. A command that sets one would go through
 `agent::capability_rows::set_setting`, which keeps the stored value on input a
-setting refuses and returns the words to send (`Max results per search must be
-between 1 and 20.`); empty input for a number or a switch would clear it, back
+setting refuses and returns the words to send (the setting's label and why it refused); empty input for a number or a switch would clear it, back
 to the default. The TUI and the app use that rule today
 ([tui.md](tui.md) §9.12).
 

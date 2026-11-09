@@ -33,7 +33,7 @@ loop. So LULU does those things first:
   that speaks either protocol, cloud or local, is a provider you add in the
   settings, not a new integration.
 - **Offline is the default path.** The loop, the tools, the sessions and
-  the logs need no network. Search, fetch and MCP are capabilities
+  the logs need no network. Fetch and MCP are capabilities (search is a plugin)
   that degrade to "not loaded" and never block the rest.
 - **A gate you can read.** File edits, shell commands and MCP calls (a
   browser plugin's included) pass an approval gate that fails closed. The
@@ -44,8 +44,8 @@ loop. So LULU does those things first:
   pass scrubs credential patterns from every request before it is
   serialised, and every file the agent writes under your home directory
   or the workspace is owner-only.
-- **Features are capabilities.** Permission, compaction, redaction, search
-  backends, MCP, skills: each is a crate under `capabilities/` that
+- **Features are capabilities.** Permission, compaction, redaction, fetch,
+  MCP, skills: each is a crate under `capabilities/` that
   plugs into the loop in `sdk/` and shows up in `/capabilities`, where it can
   be inspected or switched. The programs you run live in `clients/`; an
   agent of your own is built on `sdk/lulu-sdk` alone (see
@@ -88,10 +88,6 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `memory` | Owns each session: its id, its saved transcript, and its workspace files (spills, artifacts, events journal). Recalls spilled outputs and task state on every request and offers `history_lookup`. | Mandatory. Deleting a session removes its transcript and its workspace directory. |
 | `compaction` | Summarises long conversations when context grows. | Available through `/compact`. |
 | `tool-search` | Keeps deferred tools hidden until the model asks for them. | Reduces the active tool surface. |
-| `web-search-ddg` | DuckDuckGo search backend. | Default `web-search` slot candidate. |
-| `web-search-exa` | Exa search backend. | Requires an Exa API key. |
-| `web-search-tavily` | Tavily search backend. | Requires a Tavily API key. |
-| `web-search-langsearch` | LangSearch search backend. | Requires a LangSearch API key. |
 | `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
 | `skills` | Discovers Agent Skills in lulu's own folders (`~/.lulu/skills`, the workspace's `.lulu/skills`, under every profile) and the session profile's, turns each on or off, and enforces trust when they are used. | Manage with `/skills`: `new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`. |
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
@@ -192,7 +188,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/plugins` | List plugins, turn one on or off, trust or untrust a project plugin, remove one or reload them all. |
-| `/websearch` | Choose the web search provider (DuckDuckGo, Exa, Tavily or LangSearch) and set its API key; `/capabilities` turns web search on or off. |
+| `/websearch` | Choose which search plugin serves `web_search` and set its key (lulu ships no search of its own: add one with `lulu plugin add lulu-duckduckgo`, or `lulu-tavily`, `lulu-exa`, `lulu-brave`). |
 | `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
 
 A line starting with `!` runs as your own shell command, without the
@@ -282,7 +278,7 @@ and sends the key to no address but the one it was typed or saved for.
   process needs (`PATH`, `HOME`, `SHELL`, `LANG`, `LC_*` and the like); another
   is ignored, with a notice. A key from the environment is never sent to another
   provider's endpoint, and credential variables (these, and the search
-  backends' own) are kept out of the environment of every shell command the
+  plugins' own) are kept out of the environment of every shell command the
   agent runs and of Chrome (a `!` command is your own and keeps your
   environment).
 - With no OS keyring (a headless Linux box with no Secret Service, a CI runner,
@@ -545,7 +541,7 @@ names you give). `--service` is refused (exit 2) unless it starts with
   runs outside it. Windows has no sandbox yet. Details:
   [docs/design/sandbox.md](docs/design/sandbox.md).
 - **What leaves the machine.** Requests go to the model endpoint you
-  configured, search queries to the backend you enabled, fetched URLs to
+  configured, search queries to the plugin you installed, fetched URLs to
   their hosts, and MCP calls to the servers you added. Nothing else does.
   Telemetry is off until you set an OTLP endpoint, and prompts and tool
   data are exported only with `capture_payloads` on. An exporter that cannot
@@ -561,8 +557,9 @@ names you give). `--service` is refused (exit 2) unless it starts with
   to `logs/lulu.raw.<date>` under the home, pruned with the logs; it is off by
   default because replies can contain code.
 - **Keys.** Provider keys live in the OS keyring, bound to the address they were
-  entered for, never in `config.yaml` (see Keys above). Search keys live in the
-  config file, owner-only. Credential variables are kept out of the
+  entered for, never in `config.yaml` (see Keys above). A search plugin's key lives in
+  the keyring too (`mcp:<server>:<VARIABLE>`), read when its server starts.
+  Credential variables are kept out of the
   environment of the agent's shell commands and of Chrome (a `!` command is
   your own and keeps your environment). The redaction pass
   scrubs credential patterns from requests; it is pattern based and not a
@@ -575,8 +572,7 @@ names you give). `--service` is refused (exit 2) unless it starts with
   runs, which judges every connection its browser makes (a redirect, a click,
   a frame) by the same rules, but lets loopback through, since developing
   against a local server is the point. An MCP tool's `url`, `uri` and `href`
-  arguments and the address Exa's `find_similar` sends are checked like a
-  fetch's. An `http` provider `base_url` is accepted
+  arguments are checked like a fetch's. An `http` provider `base_url` is accepted
   for loopback and private addresses; elsewhere it needs an explicit
   opt-in.
 - **Workspace content is untrusted.** Project instruction files, skills
@@ -600,17 +596,17 @@ set:
 - a provider's `protocol`, `base_url` and `allow_insecure_http`, and a model's
   sampling (`temperature`, `top_p`, `top_k`, `seed`, the two penalties);
 - a short list of harmless capability settings (memory backend,
-  extra redaction passes, search result counts, a provider's default thinking
-  and effort), and it may switch a capability off, never on (the sanitizer,
-  the search backends and the master switch are yours alone, below).
+  extra redaction passes, a provider's default thinking
+  and effort), and it may switch a capability off, never on (the sanitizer
+  and the master switch are yours alone, below).
 
 Everything else is read from your own config file only; a project's value is
 ignored, and lulu says so at start in a notice that names the file and the
 settings, never a value. That covers `telemetry.*`, the `logger`, which backend
-a slot uses (`capability_slots`), whether a search backend, the sanitizer or
+a slot uses (`capability_slots`), whether the sanitizer or
 the master capabilities switch is on, the
 `system_prompt`, any other capability setting (Chrome's path, MCP servers, the
-permission mode, skill trust, search API keys), a provider's `extra_body`,
+permission mode, skill trust), a provider's `extra_body`,
 `engine`, `effort_levels` and `constrain_tools`, a model's output cap, thinking budget, stop
 sequences and context window, and `api_key_env`.
 
