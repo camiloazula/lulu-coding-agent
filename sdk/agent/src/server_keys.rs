@@ -86,6 +86,33 @@ impl KeyState {
 /// The value of a word-only frontend's option that forgets the key.
 pub const FORGET_WORD: &str = "forget";
 
+/// The value of a word-only frontend's option that reads the key's state
+/// from the store again (after it was set in a terminal).
+pub const CHECK_WORD: &str = "check";
+
+/// Where a frontend that cannot take a key safely sends the person to set
+/// it: `lulu keys set`, which reads it hidden from the terminal. An editor
+/// speaking ACP is one: a value sent through it sits in the editor's protocol
+/// log and its own state, and in lulu's log at trace level, before lulu sees
+/// it.
+#[must_use]
+pub fn set_in_terminal_words(row: &KeyRow) -> String {
+    format!(
+        "Set it in a terminal with `lulu keys set \"{}\"` (it reads the key hidden), then check again.",
+        row.account
+    )
+}
+
+/// What a frontend that takes no key says when one is sent anyway: nothing
+/// was written, and where to set it.
+#[must_use]
+pub fn no_key_here_words(row: &KeyRow) -> String {
+    format!(
+        "Nothing was saved: lulu takes no key through the editor. {}",
+        set_in_terminal_words(row)
+    )
+}
+
 /// One key a server is owed, as a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyRow {

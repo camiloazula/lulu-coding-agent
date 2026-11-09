@@ -9,6 +9,11 @@ use super::{
 /// agent's metadata probe uses, so a dead local server costs seconds, not
 /// a hung session start.
 const LIVE_MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// How long a session start or a check waits for the keyring to say which keys
+/// servers are owed are kept: a keyring that asks the person first never
+/// holds up the editor; its answer lands in the book later.
+const KEY_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 use agent::config::Profile;
 use agent::present;
 use agent::ModelRef;
@@ -28,40 +33,92 @@ impl AcpState {
         self.server_keys.lock().ok().and_then(|held| held.clone())
     }
 
-    /// Read the keys every server declares from the store, so the options
-    /// sent next say `set` or `missing` rather than `checking`.
+    /// Look at the plugins again for the keys their servers declare, then read
+    /// every declared key from the store, so the options sent next say `set`
+    /// or `missing` rather than `checking`. The plugin folders are read off
+    /// the executor, and the keyring is given [`KEY_READ_WAIT`]: a keyring
+    /// that waits on the person never holds up a session's start; a key it
+    /// answers for later says `checking` until then.
     pub(super) async fn read_server_keys(&self) {
-        if let Some(book) = self.server_key_book() {
-            let accounts: Vec<String> = self
-                .server_key_rows()
-                .iter()
-                .map(|row| row.account.clone())
-                .collect();
-            book.refresh(accounts).await;
+        let Some(book) = self.server_key_book() else {
+            return;
+        };
+        let cfg = self.current_config();
+        let dirs = self
+            .workspace_dirs
+            .lock()
+            .map(|held| held.clone())
+            .unwrap_or_default();
+        let scanned = tokio::task::spawn_blocking(move || {
+            let mut servers: Vec<agent::capabilities_core::ServerSecrets> = Vec::new();
+            for secrets in capability_plugins::sheet::entries(&cfg, &dirs)
+                .into_iter()
+                .flat_map(|entry| entry.secrets)
+            {
+                if !servers.iter().any(|held| held.server == secrets.server) {
+                    servers.push(secrets);
+                }
+            }
+            servers
+        })
+        .await;
+        if let (Ok(servers), Ok(mut held)) = (scanned, self.plugin_key_servers.lock()) {
+            *held = servers;
         }
+        let accounts: Vec<String> = self
+            .server_key_rows()
+            .iter()
+            .map(|row| row.account.clone())
+            .collect();
+        let _ = tokio::time::timeout(KEY_READ_WAIT, book.refresh(accounts)).await;
     }
 
-    /// The keys every server declares, the user's own and the plugins': the
-    /// rows the config options show. Empty without a credential store.
+    /// The keys every server declares, the user's own and the plugins' (as
+    /// [`Self::read_server_keys`] last found them): the rows the config
+    /// options show. Empty without a credential store. Reads no folder and no
+    /// keyring: the options are built on every step's usage report.
     fn server_key_rows(&self) -> Vec<agent::server_keys::KeyRow> {
         let Some(book) = self.server_key_book() else {
             return Vec::new();
         };
         let cfg = self.current_config();
         let mut declared = agent::mcp_config::server_secrets(&cfg);
-        let dirs = self
-            .workspace_dirs
-            .lock()
-            .map(|held| held.clone())
-            .unwrap_or_default();
-        for entry in capability_plugins::sheet::entries(&cfg, &dirs) {
-            for secrets in entry.secrets {
+        if let Ok(plugins) = self.plugin_key_servers.lock() {
+            for secrets in plugins.iter() {
                 if !declared.iter().any(|held| held.server == secrets.server) {
-                    declared.push(secrets);
+                    declared.push(secrets.clone());
                 }
             }
         }
         agent::server_keys::key_rows(&declared, &book)
+    }
+
+    /// Put first among each of `entries`' notes, as `/plugins` lists them,
+    /// one per key its servers are owed, in the words `/status` prints (`key
+    /// missing: Tavily API key`): read from the keyring first, within
+    /// [`KEY_READ_WAIT`].
+    pub(super) async fn add_plugin_key_notes(
+        &self,
+        entries: &mut [capability_plugins::sheet::Entry],
+    ) {
+        let Some(book) = self.server_key_book() else {
+            return;
+        };
+        let declared: Vec<_> = entries
+            .iter()
+            .flat_map(|entry| entry.secrets.iter().cloned())
+            .collect();
+        let accounts = agent::server_keys::key_rows(&declared, &book)
+            .into_iter()
+            .map(|row| row.account);
+        let _ = tokio::time::timeout(KEY_READ_WAIT, book.refresh(accounts)).await;
+        for entry in entries {
+            let notes = agent::server_keys::key_rows(&entry.secrets, &book)
+                .iter()
+                .map(agent::server_keys::KeyRow::value_text)
+                .collect::<Vec<_>>();
+            entry.notes.splice(0..0, notes);
+        }
     }
 
     /// Hold the boot's one-time notices for the first reply.
@@ -936,41 +993,47 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
         .collect()
 }
 
-/// What the editor is told a key option does: the key is sent as the value,
-/// and `forget` clears it.
-const KEY_OPTION_HELP: &str =
-    "Send the key itself as the value to set it; send `forget` to clear it. The key is kept in the OS keyring, never shown.";
-
 /// A key an MCP server is owed, as an ACP config option: its current value is
-/// the state in a word (`set`, `missing`), and the choices say it in the
-/// words `/status` prints, with `forget` to clear it. ACP options are
-/// selectors, so setting one sends the key as an unlisted value; it is never
-/// echoed back.
+/// the state in a word (`set`, `missing`), named in the words `/status`
+/// prints, with `check` to read the keyring again and, for a kept key,
+/// `forget` to clear it. The option never takes the key: a value sent through
+/// an editor sits in its protocol log and its own state (an editor may keep a
+/// select's last value and send it again), and in lulu's log at trace level,
+/// before lulu could refuse it; and an editor's picker offers no box to type
+/// one. The description says how to set it in a terminal instead.
 fn key_option(row: &agent::server_keys::KeyRow) -> SessionConfigOption {
-    use agent::server_keys::FORGET_WORD;
+    use agent::server_keys::{set_in_terminal_words, CHECK_WORD, FORGET_WORD};
+    let terminal = set_in_terminal_words(row);
     let description = match row.hint() {
-        Some(hint) => format!("{hint}. {KEY_OPTION_HELP}"),
-        None => KEY_OPTION_HELP.to_string(),
+        Some(hint) => format!("{hint}. {terminal}"),
+        None => terminal,
     };
+    let mut choices = vec![
+        SessionConfigSelectOption::new(row.state.word(), row.value_text()),
+        SessionConfigSelectOption::new(CHECK_WORD, "Check the keyring again"),
+    ];
+    if row.is_set() {
+        choices.push(SessionConfigSelectOption::new(
+            FORGET_WORD,
+            "Forget the key",
+        ));
+    }
     SessionConfigOption::select(
         row.id(),
         format!("{} ({})", row.label(), row.server),
         row.state.word(),
-        vec![
-            SessionConfigSelectOption::new(row.state.word(), row.value_text()),
-            SessionConfigSelectOption::new(FORGET_WORD, "Forget the key"),
-        ],
+        choices,
     )
     .description(description)
 }
 
 impl AcpState {
-    /// `session/set_config_option` on a key option: `forget` clears the entry,
-    /// a state word (an editor sending the value back) changes nothing, and
-    /// anything else is the key, written to the store through the one shared
-    /// op. A refusal is the op's words.
+    /// `session/set_config_option` on a key option: `forget` clears the entry
+    /// through the one shared op, `check` (or a state word, an editor sending
+    /// the value back) reads the keyring again, and anything else is refused
+    /// with nothing written: the option takes no key ([`key_option`]).
     async fn set_server_key(&self, option: &str, value: &str) -> Result<()> {
-        use agent::server_keys::{KeyState, FORGET_WORD};
+        use agent::server_keys::{no_key_here_words, KeyState, CHECK_WORD, FORGET_WORD};
         let Some(book) = self.server_key_book() else {
             return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
         };
@@ -978,11 +1041,14 @@ impl AcpState {
         let Some(row) = agent::server_keys::find_row(&rows, option) else {
             return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
         };
-        if KeyState::from_word(value).is_some() {
+        if value == CHECK_WORD || KeyState::from_word(value).is_some() {
+            let _ = tokio::time::timeout(KEY_READ_WAIT, book.refresh([row.account.clone()])).await;
             return Ok(());
         }
-        let typed = if value == FORGET_WORD { "" } else { value };
-        let said = book.edit(row, typed).await;
+        if value != FORGET_WORD {
+            return Err(Error::invalid_params().data(no_key_here_words(row)));
+        }
+        let said = book.edit(row, "").await;
         if said.failed {
             return Err(Error::invalid_params().data(said.text));
         }

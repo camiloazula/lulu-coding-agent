@@ -62,6 +62,10 @@ impl AcpState {
             Some(Builtin::Plugins) => {
                 let text = self.plugins_command(cx, sid, &conversation, &arg).await?;
                 self.emit_agent_text(cx, sid, text)?;
+                // A plugin added or removed adds or drops the keys its servers are
+                // owed among the config options.
+                self.read_server_keys().await;
+                self.announce_config_options(cx, sid, &conversation)?;
                 // A plugin's skills come and go with it.
                 let commands = self.refresh_commands(&conversation).await;
                 self.advertise_commands(cx, sid, commands)?;
@@ -771,11 +775,12 @@ impl AcpState {
         let config = self.current_config();
         let step = match ops::parse(arg) {
             // The list is the rows every sheet draws, as text.
+            // Each plugin also lists the keys its servers are owed, in the
+            // words `/status` prints: a missing one is said under it.
             Command::Open(text) => {
-                return Ok(capability_plugins::sheet::listing(
-                    &capability_plugins::sheet::entries(&config, &workspace_dirs),
-                    &text,
-                ));
+                let mut entries = capability_plugins::sheet::entries(&config, &workspace_dirs);
+                self.add_plugin_key_notes(&mut entries).await;
+                return Ok(capability_plugins::sheet::listing(&entries, &text));
             }
             command => ops::run(
                 command,

@@ -685,7 +685,9 @@ async fn main() -> Result<std::process::ExitCode> {
                     global_config: std::sync::Arc::new(global_cfg.clone()),
                     startup_notices: key_notices.clone(),
                     workspace_dirs: workspace_dirs.to_vec(),
-                    credentials: Some(std::sync::Arc::clone(&secret_store)),
+                    // The store the TUI and the app write keys to: in memory mode
+                    // it refuses and says why, never a key kept in this process.
+                    credentials: Some(std::sync::Arc::clone(&credentials)),
                 },
                 session_memory.clone(),
                 std::sync::Arc::clone(&registry),

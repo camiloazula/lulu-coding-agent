@@ -78,8 +78,9 @@ pub struct ServeConfig {
     /// `/skills` finds, writes and switches skills, so a form acts on the
     /// skills the agent offers whatever folder the editor opened a thread in.
     pub workspace_dirs: Vec<PathBuf>,
-    /// Where the keys MCP servers are owed are kept: the credential store
-    /// the client opened. With none, the config options list no key.
+    /// Where the keys MCP servers are owed are kept: the store a session
+    /// writes keys to (in memory mode one that refuses and says why). With
+    /// none, the config options list no key.
     pub credentials: Option<Arc<dyn agent::credentials::CredentialStore>>,
 }
 

@@ -1162,7 +1162,11 @@ plugin's own row. Editing writes the credential store through one operation
 person): an empty edit forgets the entry, a key with a space or a line break is
 refused, and the server uses the key from its next call, with no reload. A
 project plugin's key is set by the user like a global one; a project config
-never names a value. In ACP each key is a config option `key:<account>` of the
-session (a select whose current value is `set` or `missing`: send the key
-itself as the value, or `forget`); the key is never echoed back.
+never names a value. ACP never takes a key: each is a config option
+`key:<account>` of the session that says its state (`set` or `missing`), reads
+the keyring again on `check` and clears a kept key on `forget`, and names `lulu
+keys set "<account>"`, which reads the key hidden in a terminal; a value sent
+through an editor would sit in its protocol log and its own state first, so any
+other value is refused with nothing written. `/plugins` in ACP lists each key's
+note under its plugin.
 `mcp_list_servers` carries the same notes as `keys`.
