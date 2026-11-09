@@ -22,6 +22,8 @@ use crate::{DiscoveredTool, McpCapability, ServerConfig, MAX_TOOL_NAME_LEN};
 
 const FIXTURE_ENV: &str = "LULU_MCP_TEST_FIXTURE";
 const FIXTURE_TOOL: &str = "echo";
+/// The file the fixture adds a line to each time it starts, when set.
+const FIXTURE_STARTS_ENV: &str = "LULU_MCP_TEST_FIXTURE_STARTS";
 
 struct FixtureServer;
 
@@ -114,6 +116,16 @@ impl ServerHandler for FixtureServer {
 async fn mcp_fixture_server() {
     if std::env::var(FIXTURE_ENV).as_deref() != Ok("1") {
         return;
+    }
+    // One line per start in the file this names, so a test can count them.
+    if let Some(starts) = std::env::var_os(FIXTURE_STARTS_ENV) {
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(starts)
+            .unwrap();
+        writeln!(file, "start").unwrap();
     }
     let server = FixtureServer.serve(rmcp::transport::stdio()).await.unwrap();
     server.waiting().await.unwrap();

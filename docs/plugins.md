@@ -558,7 +558,9 @@ in the credential store. In the terminal UI and the app, `/plugins` (Settings �
 Plugins) sets it too, and so does Settings › Integrations › Web search for the
 plugin that serves web search; an editor over ACP only says whether it is set
 and names this command. Until a required key is set, a call to the plugin is refused with
-a line that says where to set it. Installing several is fine: the model has one
+a line that says where to set it. A key set, changed or forgotten while lulu
+runs applies from the plugin's next call, which starts its server again.
+Installing several is fine: the model has one
 `web_search`, and `/websearch` (or `/websearch lulu-exa`) chooses which plugin
 serves it. With none installed the model has no web search at all.
 
