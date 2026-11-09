@@ -92,12 +92,17 @@ fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BuildAgent
 /// plugin owns is served by its alias: the tool of that name from the slot
 /// that serves it in-tree (`web_search` of `Slot("web-search")`) is withheld.
 /// A name no plugin owns is served by that slot: any other capability's tool
-/// of that name (an alias from before the plugin was turned off) is.
+/// of that name (an alias from before the plugin was turned off) is. Without
+/// a plugins capability a tool is withheld only so that the slot's, when
+/// `slot_serves` says it offers one, is the name's one handler: an alias
+/// MCP still holds from before the plugins were switched off must not fail
+/// the rebuild on a name collision.
 fn withheld_by_ownership(
     kind: CapabilityKind,
     name: &str,
     owned: Option<&[CanonicalTool]>,
     switched_off: &BTreeSet<CanonicalTool>,
+    slot_serves: &BTreeSet<CanonicalTool>,
 ) -> bool {
     let Some(tool) = CanonicalTool::parse(name) else {
         return false;
@@ -105,14 +110,11 @@ fn withheld_by_ownership(
     if switched_off.contains(&tool) {
         return true;
     }
-    let Some(owned) = owned else {
-        return false;
-    };
     let in_tree = kind == CapabilityKind::Slot(tool.in_tree_slot());
-    if owned.contains(&tool) {
-        in_tree
-    } else {
-        !in_tree
+    match owned {
+        None => !in_tree && slot_serves.contains(&tool),
+        Some(owned) if owned.contains(&tool) => in_tree,
+        Some(_) => !in_tree,
     }
 }
 
@@ -1132,9 +1134,27 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     let tools_generation = crate::runtime::tools_generation_of(&loaded_caps);
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
-    for cap in &loaded_caps {
-        for tool in cap.tools() {
-            if withheld_by_ownership(cap.kind(), &tool.def.name, owners.as_deref(), &switched_off) {
+    let offered: Vec<_> = loaded_caps.iter().map(|cap| (cap, cap.tools())).collect();
+    // The canonical names an in-tree slot offers a tool of, in this assembly.
+    let slot_serves: BTreeSet<CanonicalTool> = offered
+        .iter()
+        .flat_map(|(cap, tools)| {
+            tools.iter().filter_map(move |tool| {
+                CanonicalTool::parse(&tool.def.name).filter(|canonical| {
+                    cap.kind() == CapabilityKind::Slot(canonical.in_tree_slot())
+                })
+            })
+        })
+        .collect();
+    for (cap, tools) in offered {
+        for tool in tools {
+            if withheld_by_ownership(
+                cap.kind(),
+                &tool.def.name,
+                owners.as_deref(),
+                &switched_off,
+                &slot_serves,
+            ) {
                 continue;
             }
             tool_origins.push((tool.def.name.clone(), cap.name().to_string()));
@@ -1278,8 +1298,9 @@ mod tests {
         let open = CapabilityKind::Open;
         let owned = [CanonicalTool::WebSearch];
         let none = BTreeSet::new();
+        let served = BTreeSet::from([CanonicalTool::WebSearch]);
         let check = |kind, name, owned: Option<&[CanonicalTool]>| {
-            withheld_by_ownership(kind, name, owned, &none)
+            withheld_by_ownership(kind, name, owned, &none, &served)
         };
         assert!(check(slot, "web_search", Some(&owned)));
         assert!(!check(open, "web_search", Some(&owned)));
@@ -1291,17 +1312,41 @@ mod tests {
             "web_fetch",
             Some(&owned)
         ));
-        assert!(!check(open, "web_search", None));
+
+        // Without a plugins capability: the slot's tool is the one handler
+        // when it offers one (a stale alias would collide with it), and a
+        // tool of the name stays when no slot offers one, as before.
+        assert!(!check(slot, "web_search", None));
+        assert!(check(open, "web_search", None));
+        assert!(!withheld_by_ownership(
+            open,
+            "web_search",
+            None,
+            &none,
+            &none
+        ));
 
         // Switched off by the config: nobody serves the name, with or
         // without a plugins capability, owner or not.
         let off = BTreeSet::from([CanonicalTool::WebSearch]);
         for kind in [slot, open] {
             for owned in [None, Some(&[][..]), Some(&owned[..])] {
-                assert!(withheld_by_ownership(kind, "web_search", owned, &off));
+                assert!(withheld_by_ownership(
+                    kind,
+                    "web_search",
+                    owned,
+                    &off,
+                    &served
+                ));
             }
         }
-        assert!(!withheld_by_ownership(slot, "instant_answer", None, &off));
+        assert!(!withheld_by_ownership(
+            slot,
+            "instant_answer",
+            None,
+            &off,
+            &served
+        ));
     }
     use capabilities_core::{
         AstSearchRequest, Capability, CodeIntelligence, DetectLanguagesRequest,

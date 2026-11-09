@@ -615,6 +615,29 @@ async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
     fx.shutdown().await;
 }
 
+/// A rebuild without the plugins capability, while MCP still holds the
+/// alias its last discovery published (MCP reads its new servers only after
+/// the tools are collected), does not fail on two `web_search` tools:
+/// `DuckDuckGo`'s serves the name and the stale alias is left out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rebuild_without_the_plugins_capability_keeps_one_web_search() {
+    let fx = Fx::new();
+    fx.plugin("finder", &alias_of("search_fixture"));
+    let _owned = fx.quiet(&config());
+    fx.settled();
+    assert!(fx.mcp_tool("web_search").is_some(), "the alias stands");
+    let without = agent::AgentBuilder::new()
+        .config(config())
+        .model_impl(Arc::new(ScriptedModel::new(Vec::new())))
+        .storage(StorageDirs::at(fx.home.path()))
+        .capability_arc(capability_web_search_ddg::register())
+        .capability_arc(fx.mcp.clone())
+        .build()
+        .expect("no name collision");
+    assert_eq!(named(&without, "web_search").len(), 1);
+    fx.shutdown().await;
+}
+
 /// The chooser says web search is switched off here, and `/websearch
 /// <name>` refuses to choose while it is.
 #[test]
