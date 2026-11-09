@@ -1725,6 +1725,72 @@ async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
     assert!(stubbed(&requests[2]), "after it the old tool output is");
 }
 
+/// A reply that turns into a flood of newlines is stopped as a loop, and the
+/// flood never reaches the conversation (#780): Nemotron on oMLX wrote 163,624
+/// newlines over ten minutes until the length limit, and the run kept them as
+/// text the estimate counted at 54k tokens while the server read none, so
+/// every later report looked like a silent cut and shed the tool output.
+#[tokio::test]
+async fn a_flood_of_newlines_is_stopped_and_never_kept() {
+    let (files, mut turns) = four_reads();
+    // After the first read, a step that is nothing but newlines, as the
+    // trial's was, until the length limit would have ended it.
+    let flood_at = 1;
+    turns.insert(
+        flood_at,
+        vec![
+            StreamEvent::TextDelta("\n".repeat(200_000)),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: Some(StopReason::MaxTokens),
+            },
+        ],
+    );
+    let steps = turns.len();
+    let (dir, ctx) = workspace_of(&files);
+    let model = ScriptedModel::new(turns)
+        .reporting(&(0..8).map(|call| (call, 1.0)).collect::<Vec<_>>())
+        .reporting_the_wire();
+    let requests = model.requests.clone();
+    let (events_tx, mut events_rx) = mpsc::channel(256);
+    let result = runner(model, &dir)
+        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .await
+        .expect("the run ends");
+    assert_eq!(result.end, RunEnd::Output("Read them all.".into()));
+
+    while let Ok(event) = events_rx.try_recv() {
+        assert!(
+            !matches!(event, RunEvent::PromptCut { .. }),
+            "the flood made a cut: {event:?}"
+        );
+    }
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), steps, "every scripted step was asked for");
+    for (n, request) in requests.iter().enumerate() {
+        let longest_blank = request
+            .messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter_map(|part| match part {
+                Part::Text { content } => Some(content),
+                _ => None,
+            })
+            .map(|text| {
+                text.split(|ch: char| !ch.is_whitespace())
+                    .map(str::len)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .max()
+            .unwrap_or(0);
+        assert!(
+            longest_blank < 2_048,
+            "request {n} carries {longest_blank} blank bytes"
+        );
+    }
+}
+
 /// A turn that reasons at length is no cut (#762): its thinking never goes
 /// back to an `OpenAI` server, so a report of what the server received,
 /// however far below the turn's history with its thinking, is honest. Before

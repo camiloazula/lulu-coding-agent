@@ -929,7 +929,8 @@ shape the watch does not read, also below). The same stream check that counts
 thinking also watches the text
 (`runtime::repetition::RepeatWatch`). The unit is a block of lines
 coming round, back to back, with the same lines between its copies each time.
-Three shapes are read. A line of prose of at least 60 non-space characters,
+Three shapes of a block coming round are read, and a fourth of blank space
+(below). A line of prose of at least 60 non-space characters,
 outside a fenced code block and not a table row, said a third time. A block of
 lines each too short to count alone (the smallest block that repeats, in at
 least five different words, no table row) three times running when it says 60
@@ -980,6 +981,19 @@ line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies
 is dropped. What the rule cannot tell is a loop from text the person asked to
 have repeated, said in full that many times.
+
+A fourth shape is not a block coming round: 2 KB of whitespace back to back
+(blank lines, spaces, tabs), in a fence or out of one, outside a tool call
+written as text (#780). In a Terminal-Bench run Nemotron 3.5 Lightning on oMLX
+wrote 163,624 newlines and nothing else, 40,960 tokens over ten minutes of a
+fifteen-minute task, until the length limit; a line of nothing but spaces is
+never searched by the shapes above. The run kept the newlines as text, the
+estimate counted them at 54k tokens, the chat template sent the server none,
+and every later report read as a silent cut that shed all the tool output.
+Cut at the run's start, the reply keeps what it said before it and the flood
+reaches neither the conversation nor the estimate. Code keeps a few blank
+lines and a few dozen spaces of indentation; the repository's markdown and the
+look-alike tests keep the limit honest.
 
 The values (60 characters, the third copy) are conservative choices, not
 fitted to data. The data only guards them: the repository's own markdown (the
