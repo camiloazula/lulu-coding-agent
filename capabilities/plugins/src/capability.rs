@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -11,9 +11,10 @@ use capabilities_core::plugin_wire::{
     ToolGateIn, ToolGateReply, ToolPhase, TurnCommon,
 };
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost, OutputVerdict,
-    PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot, PluginSkillRoots,
-    RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolGate,
+    CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
+    OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot,
+    PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolClaim, ToolClaims,
+    ToolGate,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -86,6 +87,9 @@ struct PluginsState {
     default_profile: RwLock<Option<Profile>>,
     /// What the credential store names, removed from a hook's environment.
     secret_env: RwLock<Vec<String>>,
+    /// The canonical names the config switches off, as the last configure
+    /// read them: no plugin owns one.
+    switched_off: RwLock<BTreeSet<CanonicalTool>>,
     /// Each running plugin's `async` processes, by plugin name.
     processes: Mutex<HashMap<String, Arc<AsyncProcesses>>>,
     /// Set by `shutdown`: no `async` hook starts after it, so nothing is
@@ -462,15 +466,28 @@ impl PluginsCapability {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let given = self
-            .state
-            .resource_storage
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        self.roots_in(&workspace)
+    }
+
+    /// The roots for a session in `workspace`: this capability's storage,
+    /// else the one it was bound to, else Lulu's home.
+    fn roots_in(&self, workspace: &[PathBuf]) -> Roots {
+        self.roots_with(workspace, None)
+    }
+
+    /// [`Self::roots_in`], with `storage` in place of the one it was bound
+    /// to: what bundle assembly will bind, read before it binds.
+    fn roots_with(&self, workspace: &[PathBuf], storage: Option<&StorageDirs>) -> Roots {
+        let given = storage.cloned().or_else(|| {
+            self.state
+                .resource_storage
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        });
         match self.storage.clone().or(given) {
-            Some(dirs) => Roots::in_storage(&dirs, &workspace),
-            None => Roots::lulu(&workspace),
+            Some(dirs) => Roots::in_storage(&dirs, workspace),
+            None => Roots::lulu(workspace),
         }
     }
 }
@@ -481,9 +498,34 @@ impl PluginSkillRoots for PluginsCapability {
     }
 }
 
+impl ToolClaims for PluginsCapability {
+    fn claims(
+        &self,
+        cfg: &config::Config,
+        workspace_dirs: &[PathBuf],
+        storage: Option<&StorageDirs>,
+    ) -> Vec<ToolClaim> {
+        crate::tool_claims::claims(cfg, &self.roots_with(workspace_dirs, storage))
+            .into_iter()
+            .map(|(_, claim)| claim)
+            .collect()
+    }
+
+    fn choose(
+        &self,
+        cfg: &mut config::Config,
+        workspace_dirs: &[PathBuf],
+        tool: CanonicalTool,
+        plugin: Option<&str>,
+    ) -> bool {
+        crate::tool_claims::choose(cfg, &self.roots_in(workspace_dirs), tool, plugin)
+    }
+}
+
 impl PluginMcpServers for PluginsCapability {
     fn mcp_servers(&self, cfg: &config::Config) -> Vec<PluginMcpServer> {
         let mut servers = Vec::new();
+        let claims = crate::tool_claims::claims(cfg, &self.roots());
         // A server runs only once its plugin's data folder exists, and MCP
         // starts it in the background right after this returns, ahead of this
         // capability's own `configure` (it is configured last). A folder that
@@ -508,6 +550,29 @@ impl PluginMcpServers for PluginsCapability {
                         }
                     }
                 }
+            }
+            // The server that serves a canonical name the plugin owns gets
+            // the alias; a shadowed claimant's server gets none.
+            let owned: Vec<CanonicalTool> =
+                crate::tool_claims::owned_by(&claims, &plugin.name).collect();
+            // The tool an alias names for a name the config switches off is
+            // withheld on its server, under every name.
+            let withheld: Vec<(String, String)> = crate::tool_claims::withheld_by(&claims, &plugin)
+                .map(|(server, tool)| (server.to_owned(), tool.to_owned()))
+                .collect();
+            for server in &mut plugin.mcp_servers {
+                server.aliases = plugin
+                    .hooks
+                    .tools
+                    .iter()
+                    .filter(|alias| alias.server == server.name && owned.contains(&alias.canonical))
+                    .cloned()
+                    .collect();
+                server.withheld_tools = withheld
+                    .iter()
+                    .filter(|(of, _)| *of == server.name)
+                    .map(|(_, tool)| tool.clone())
+                    .collect();
             }
             // Each server gets the secrets the plugin declares for it; MCP
             // reads their values from the credential store as it spawns.
@@ -550,6 +615,10 @@ impl Capability for PluginsCapability {
         Some(Arc::new(self.clone()))
     }
 
+    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
+        Some(Arc::new(self.clone()))
+    }
+
     /// Binding a capability that was shut down opens it again (`reopen`): an
     /// assembly binds every capability before it configures any, and MCP, configured first, may spawn a
     /// guarded server that asks the proxy for its address at once.
@@ -586,6 +655,11 @@ impl Capability for PluginsCapability {
             .secret_env
             .write()
             .unwrap_or_else(PoisonError::into_inner) = cfg.secret_env_vars();
+        *self
+            .state
+            .switched_off
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = CanonicalTool::switched_off_in(cfg);
         self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
     }
 
@@ -651,7 +725,23 @@ impl Capability for PluginsCapability {
             .pins
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut rows = status_rows(&found, &off, &pins);
+        let switched_off = self
+            .state
+            .switched_off
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut rows = status_rows(&found, &off, &pins, &switched_off);
+        // Who serves `web_search` while a plugin does; with none, the
+        // in-tree backend does, as the capabilities list says.
+        for (_, claim) in crate::tool_claims::claims_of(&found, &off, &pins, &switched_off) {
+            if claim.state == capabilities_core::ClaimState::Owns {
+                rows.push(StatusRow::new(
+                    crate::tool_claims::status_field(claim.tool),
+                    claim.plugin,
+                ));
+            }
+        }
         if let Some(address) = self.state.egress.running_at() {
             rows.push(StatusRow::new("plugins", format!("egress proxy {address}")));
         }

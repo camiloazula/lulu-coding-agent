@@ -1807,6 +1807,57 @@ impl Frontend {
     }
 }
 
+/// What `/websearch <name>` says once web search uses `name` from the next
+/// turn.
+#[must_use]
+pub fn web_search_chosen(name: &str) -> String {
+    format!("Web search uses {name} from the next turn.")
+}
+
+/// What the web search chooser and `/websearch <name>` say while the config
+/// switches web search off here: a project's `tools: { web_search: {
+/// enabled: false } }`, or one that switched off every search backend.
+#[must_use]
+pub fn web_search_switched_off() -> String {
+    "The config switches web search off here, so neither lulu nor a plugin serves it.".to_string()
+}
+
+/// What `/websearch <name>` says when web search already uses `name`.
+#[must_use]
+pub fn web_search_already(name: &str) -> String {
+    format!("Web search already uses {name}.")
+}
+
+/// What `/websearch <name>` says of a plugin that cannot serve web search
+/// (its alias was refused, or it asks before it loads), with why.
+#[must_use]
+pub fn web_search_refused(member: &crate::capability_rows::Member) -> String {
+    format!(
+        "{} cannot serve web search: {}.",
+        member.name,
+        member.aside()
+    )
+}
+
+/// What `/websearch <text>` says when no choice is named `text`, with the
+/// names there are.
+#[must_use]
+pub fn unknown_web_search(text: &str, members: &[crate::capability_rows::Member]) -> String {
+    let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
+    if names.is_empty() {
+        format!(
+            "No web search choice is named {}: there is none.",
+            text.trim()
+        )
+    } else {
+        format!(
+            "No web search choice is named {}. Choose one of: {}.",
+            text.trim(),
+            names.join(", ")
+        )
+    }
+}
+
 /// Whether `words` name a terminal key: a chord (`ctrl+e`) or a key by its name
 /// (`esc`, `tab`), as a word of its own. The tests that walk a word
 /// table for the app use it.

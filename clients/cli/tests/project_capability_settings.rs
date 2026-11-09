@@ -235,7 +235,7 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     );
     assert_eq!(
         stderr
-            .matches("switches off web-search for this project")
+            .matches("switches off web_search for this project")
             .count(),
         1,
         "{stderr}"
@@ -253,6 +253,19 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     );
     let workspace = root.path().join("repo\u{1b}[31mred");
     let stderr = one_shot(home.path(), &workspace).await;
-    assert!(!stderr.contains("switches off web-search"), "{stderr}");
+    assert!(!stderr.contains("switches off web_search"), "{stderr}");
     assert!(stderr.contains("which lulu ignores"), "{stderr}");
+
+    // The spelling that outlives the search backends: the canonical name.
+    let root = hostile_workspace("tools:\n  web_search:\n    enabled: false\n");
+    let workspace = root.path().join("repo\u{1b}[31mred");
+    let stderr = one_shot(home.path(), &workspace).await;
+    assert_eq!(
+        stderr
+            .matches("switches off web_search for this project, so neither lulu nor a plugin")
+            .count(),
+        1,
+        "{stderr}"
+    );
+    assert!(!stderr.contains("which lulu ignores"), "{stderr}");
 }

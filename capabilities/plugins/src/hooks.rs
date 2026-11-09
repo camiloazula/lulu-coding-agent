@@ -175,6 +175,36 @@ pub struct Hooks {
     /// checked against `mcp.json` by discovery, which refuses the whole
     /// declaration when one names no stdio server it has.
     pub secrets: Vec<capabilities_core::SecretDeclaration>,
+    /// The `tools` stanza's entries that read: each a canonical tool one of
+    /// the plugin's MCP servers serves. Each one's `server` is checked
+    /// against `mcp.json` by discovery, which moves one naming no server it
+    /// has to [`Self::refused_tools`].
+    pub tools: Vec<capabilities_core::ToolAlias>,
+    /// The `tools` entries that cannot be used, and why. Unlike a bad
+    /// `secrets` or `egress_proxy`, a bad alias guards nothing, so it is
+    /// refused alone: the plugin's other parts, its other aliases included,
+    /// load.
+    pub refused_tools: Vec<RefusedTool>,
+}
+
+/// An entry of the `tools` stanza the loader refused: the canonical name it
+/// is under (`tools` itself when the stanza is not an object), and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedTool {
+    pub name: String,
+    pub reason: String,
+}
+
+impl RefusedTool {
+    /// What the plugin's row says: `tools: web_search: <why>`.
+    #[must_use]
+    pub fn words(&self) -> String {
+        if self.name == "tools" {
+            format!("tools: {}", self.reason)
+        } else {
+            format!("tools: {}: {}", self.name, self.reason)
+        }
+    }
 }
 
 /// `egress_proxy` in a hooks declaration: which of the plugin's MCP servers
@@ -303,7 +333,7 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     if let Some(unknown) = map.keys().find(|key| {
         !matches!(
             key.as_str(),
-            "protocol" | "hooks" | "egress_proxy" | "secrets"
+            "protocol" | "hooks" | "egress_proxy" | "secrets" | "tools"
         )
     }) {
         return Err(HooksError::UnknownField(unknown.clone()));
@@ -324,6 +354,11 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     // one would say otherwise.
     if let Some(stanza) = map.get("secrets") {
         hooks.secrets = parse_secrets(stanza).map_err(HooksError::Secrets)?;
+    }
+    // An alias that cannot be read is that entry's failure alone: it asked
+    // for no guard, so nothing runs unguarded without it.
+    if let Some(stanza) = map.get("tools") {
+        parse_tools(stanza, &mut hooks);
     }
     let entries = match map.get("hooks") {
         None => return Ok(hooks),
@@ -428,6 +463,34 @@ fn parse_secrets(value: &Value) -> Result<Vec<capabilities_core::SecretDeclarati
         }
     }
     Ok(declared)
+}
+
+/// Parse `tools`: an object from canonical name to `{ "server", "tool",
+/// "args" }`, each entry checked by [`capabilities_core::ToolAlias::check`].
+/// An entry that fails is refused alone, and a stanza that is not an object
+/// refuses every alias, never the declaration.
+fn parse_tools(value: &Value, hooks: &mut Hooks) {
+    let Value::Object(entries) = value else {
+        hooks.refused_tools.push(RefusedTool {
+            name: "tools".to_owned(),
+            reason: "it is not an object of canonical tool names".to_owned(),
+        });
+        return;
+    };
+    for (name, entry) in entries {
+        match capabilities_core::ToolAlias::check(name, entry) {
+            Ok(alias) => hooks.tools.push(alias),
+            // A name lulu does not know is from the file alone: the row
+            // shows it only quoted and cut, in the reason.
+            Err(reason) => hooks.refused_tools.push(RefusedTool {
+                name: capabilities_core::CanonicalTool::parse(name)
+                    .map_or("tools", capabilities_core::CanonicalTool::as_str)
+                    .to_owned(),
+                // A parser's words can quote the file (an unknown field).
+                reason: capabilities_core::sanitize_text(&reason).into_owned(),
+            }),
+        }
+    }
 }
 
 /// Parse one entry: the hook and what the row should say about it, or why it
@@ -669,5 +732,79 @@ mod egress_tests {
                 "{bad}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+mod tools_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn hooks(tools: &Value) -> Hooks {
+        parse_hooks(&json!({"protocol": 1, "tools": tools})).unwrap()
+    }
+
+    #[test]
+    fn an_alias_reads_with_its_rename_map() {
+        let read = hooks(&json!({
+            "web_search": {"server": "exa", "tool": "web_search_exa",
+                           "args": {"query": "query", "max_results": "numResults"}}
+        }));
+        assert!(read.refused_tools.is_empty(), "{:?}", read.refused_tools);
+        assert_eq!(read.tools.len(), 1);
+        assert_eq!(read.tools[0].tool, "web_search_exa");
+        assert_eq!(read.tools[0].args["max_results"], "numResults");
+    }
+
+    /// A bad entry is refused alone and says why; the declaration, its hooks
+    /// and its other stanzas still load.
+    #[test]
+    fn a_bad_entry_is_refused_alone() {
+        let read = parse_hooks(&json!({
+            "protocol": 1,
+            "secrets": [{"server": "s", "env": "KEY", "label": "Key"}],
+            "tools": {
+                "web_fetch": {"server": "s", "tool": "t", "args": {}},
+                "web_search": {"server": "s", "tool": "t", "args": {"max_results": "n"}}
+            },
+            "hooks": {"after_turn": {"command": ["./dev.lulu/log"]}}
+        }))
+        .unwrap();
+        assert!(read.tools.is_empty());
+        assert_eq!(read.refused_tools.len(), 2);
+        assert!(read.refused_tools[0]
+            .words()
+            .starts_with("tools: \"web_fetch\" is not a canonical tool"));
+        assert!(
+            read.refused_tools[1]
+                .reason
+                .contains("does not map \"query\""),
+            "{:?}",
+            read.refused_tools
+        );
+        assert_eq!(read.secrets.len(), 1);
+        assert_eq!(read.entries.len(), 1);
+
+        let not_an_object = hooks(&json!(["web_search"]));
+        assert_eq!(
+            not_an_object.refused_tools[0].words(),
+            "tools: it is not an object of canonical tool names"
+        );
+
+        // A name from the file reaches the row only quoted and cut.
+        let long = format!("\u{1b}[31m{}", "x".repeat(500));
+        let read = hooks(&json!({ long: {"server": "s", "tool": "t", "args": {}} }));
+        let words = read.refused_tools[0].words();
+        assert!(!words.contains('\u{1b}'), "{words:?}");
+        assert!(words.len() < 200, "{words:?}");
+        let read = hooks(&json!({"web_search":
+            {"server": "s", "tool": "t", "args": {"query": "q"}, "\u{1b}]0;x\u{7}": 1}}));
+        let words = read.refused_tools[0].words();
+        assert!(words.contains("unknown field"), "{words:?}");
+        assert!(!words.contains('\u{1b}'), "{words:?}");
     }
 }

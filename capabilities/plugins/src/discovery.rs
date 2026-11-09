@@ -395,6 +395,29 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                     }
                 }
             }
+            // An alias of a server the plugin does not have serves nothing:
+            // that entry is refused, and the plugin's other parts load.
+            let (kept, unknown): (Vec<_>, Vec<_>) = std::mem::take(&mut hooks.tools)
+                .into_iter()
+                .partition(|alias| mcp_servers.iter().any(|server| server.name == alias.server));
+            hooks.tools = kept;
+            hooks.refused_tools.extend(unknown.into_iter().map(|alias| {
+                crate::hooks::RefusedTool {
+                    name: alias.canonical.as_str().to_owned(),
+                    reason: format!(
+                        "it names the server {:?}, and mcp.json has no such server that loaded",
+                        alias.server
+                    ),
+                }
+            }));
+            for refused in &hooks.refused_tools {
+                tracing::warn!(plugin = %name, reason = %refused.words(), "plugin tool alias refused");
+                findings.push(Finding {
+                    rung: Rung::Skipped,
+                    component: Component::Hooks,
+                    message: refused.words(),
+                });
+            }
         }
         Some(Err(why)) => {
             findings.push(type_invalid(Component::Hooks, &why));

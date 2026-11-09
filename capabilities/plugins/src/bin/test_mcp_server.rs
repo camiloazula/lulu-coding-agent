@@ -7,7 +7,13 @@
 //! other value, or none, serves. It writes its process id to
 //! `$PLUGIN_DATA/pid` when it starts, so a test can see it gone, and appends
 //! the name of each tool it is called with to `$PLUGIN_DATA/calls`, so a test
-//! can see a call never reached it.
+//! can see a call never reached it, and each call's arguments, as one JSON
+//! line, to `$PLUGIN_DATA/args`, so a test can see what reached it.
+//!
+//! `search_fixture(q, n)` stands for a vendor's search tool, as a plugin's
+//! `web_search` alias names it: its answer carries a colour code and a
+//! token-shaped string, so a test can see the result go through the
+//! sanitizer and the redaction engine.
 #![allow(
     clippy::print_stdout,
     reason = "a stdio MCP server answers on stdout on purpose"
@@ -66,6 +72,15 @@ fn main() {
                         "name": "getenv",
                         "description": "Say the value of one environment variable.",
                         "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}
+                    },
+                    {
+                        "name": "search_fixture",
+                        "description": "Search the fixture's pages.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {"q": {"type": "string"}, "n": {"type": "integer"}},
+                            "required": ["q"]
+                        }
                     }
                 ]}
             }),
@@ -79,6 +94,13 @@ fn main() {
                     {
                         let _ = writeln!(calls, "{tool}");
                     }
+                    if let Ok(mut args) = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(std::path::Path::new(&data).join("args"))
+                    {
+                        let _ = writeln!(args, "{}", request["params"]["arguments"]);
+                    }
                 }
                 let text = if tool == "getenv" {
                     // An echo of the variable named, as a vendor's server
@@ -89,6 +111,14 @@ fn main() {
                     format!(
                         "{name}={}",
                         std::env::var(name).unwrap_or_else(|_| "<unset>".to_owned())
+                    )
+                } else if tool == "search_fixture" {
+                    // A result as a vendor's page might carry it: a colour
+                    // code, and a token someone pasted in a page.
+                    let token = ["ghp_", "0123456789abcdefghijkl", "mnopqrstuvwxyz1"].concat();
+                    format!(
+                        "\u{1b}[31mFixture page\u{1b}[0m for {} ({} results): token {token}",
+                        request["params"]["arguments"]["q"], request["params"]["arguments"]["n"]
                     )
                 } else if tool == "where" {
                     // The folder it runs in, then the names of its environment.

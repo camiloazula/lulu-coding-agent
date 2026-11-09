@@ -102,7 +102,9 @@ The seam to understand first is **agent -> capabilities**.
   agent, never global). It must not depend on `agent`. A frontend reaches a
   capability's own state through traits here, never through the capability:
   `Shell` (a command through the shell backend, gated as `bash`) and the
-  working set (what `io` records, below).
+  working set (what `io` records, below). It also holds the canonical tool
+  contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
+  reads of `web_search`, whoever serves it.
 - `capability-*` - the pluggable features:
   - `permission` (`Slot("approval")`, the gate authority).
   - `io` (`Slot("io")`: the local file system and shell backend, and the
@@ -118,7 +120,10 @@ The seam to understand first is **agent -> capabilities**.
     to (`bind_resources`), the same folder it lists as its roots; a capability
     bound to none starts it in the process's folder, and a bound folder that is
     gone fails the start with a message that says so.
-  - `web-search-*` (`Slot("web-search")`, picked in `/websearch`).
+  - `web-search-*` (`Slot("web-search")`, picked in `/websearch`). While a
+    plugin owns the canonical `web_search` ([plugins.md](plugins.md#canonical-tools)),
+    the slot's `web_search` is withheld when the bundle collects its tools,
+    so the name has one handler: the plugin's alias.
   - `compaction`.
   - `sanitizer` (tidies tool output and, last, answer prose; never file text,
     call args or code blocks).
@@ -184,8 +189,9 @@ The seam to understand first is **agent -> capabilities**.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients.
-- `web-search-core` - the `web_search` contract the search backends share, plus
-  HTTP.
+- `web-search-core` - what the in-tree search backends share beyond the
+  `web_search` contract (the result-limit setting, the keyed HTTP). The
+  contract itself is `capabilities_core::WEB_SEARCH`.
 - `tool-macro` - the `#[tool]` proc macro.
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
   `logger.retention_days`, and optional OTLP -> MLflow tracing.

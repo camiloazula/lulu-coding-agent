@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
+use capabilities_core::WebSearchArgs;
 use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse};
 use serde_json::json;
-use web_search_core::WebSearchArgs;
 
 use crate::tools::InstantAnswerArgs;
 use crate::{InstantAnswerData, WebSearchData};

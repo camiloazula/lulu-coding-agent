@@ -1,0 +1,32 @@
+{
+  "deferred": true,
+  "description": "Search the web for information.",
+  "display": "Search web: rust async",
+  "external_content": true,
+  "name": "web_search",
+  "parameters": {
+    "properties": {
+      "max_results": {
+        "default": 10,
+        "description": "Results to return, within the schema's range; a count outside it is an error.",
+        "maximum": 20,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "query": {
+        "description": "Search query.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "query"
+    ],
+    "type": "object"
+  },
+  "read_only": true,
+  "result_range": {
+    "default": 10,
+    "maximum": 20,
+    "minimum": 1
+  }
+}

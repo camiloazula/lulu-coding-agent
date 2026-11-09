@@ -105,6 +105,15 @@ pub(super) enum ServerConfig {
         /// added as the server spawns. Never read from a config file.
         #[serde(skip)]
         egress: Option<capabilities_core::EgressProxy>,
+        /// The canonical tools this plugin server serves (the plugin owns
+        /// the names). Never read from a config file.
+        #[serde(skip)]
+        aliases: Vec<capabilities_core::ToolAlias>,
+        /// The server's tools lulu neither lists nor calls (an alias's tool
+        /// whose canonical name the config switches off). Never read from a
+        /// config file.
+        #[serde(skip)]
+        withheld_tools: Vec<String>,
     },
     Http {
         url: String,
@@ -128,6 +137,15 @@ pub(super) enum ServerConfig {
         /// a config file.
         #[serde(skip)]
         plugin: Option<String>,
+        /// The canonical tools this plugin server serves (the plugin owns
+        /// the names). Never read from a config file.
+        #[serde(skip)]
+        aliases: Vec<capabilities_core::ToolAlias>,
+        /// The server's tools lulu neither lists nor calls (an alias's tool
+        /// whose canonical name the config switches off). Never read from a
+        /// config file.
+        #[serde(skip)]
+        withheld_tools: Vec<String>,
     },
 }
 
@@ -187,6 +205,24 @@ impl ServerConfig {
         }
     }
 
+    /// The canonical tools the server serves for its plugin; none for a
+    /// server the user configured.
+    pub(super) fn aliases(&self) -> &[capabilities_core::ToolAlias] {
+        match self {
+            Self::Stdio { aliases, .. } | Self::Http { aliases, .. } => aliases,
+        }
+    }
+
+    /// Whether lulu withholds the server's tool `tool`: it is neither listed
+    /// to the model nor called, whoever asks (`mcp__…`, `mcp_call_tool`).
+    pub(super) fn withholds(&self, tool: &str) -> bool {
+        match self {
+            Self::Stdio { withheld_tools, .. } | Self::Http { withheld_tools, .. } => {
+                withheld_tools.iter().any(|withheld| withheld == tool)
+            }
+        }
+    }
+
     /// A server a plugin's `mcp.json` declared, as it starts. A plugin's
     /// server is never trusted the way a user can mark one: its read-only
     /// hints are not believed, so every call it serves goes through the
@@ -194,6 +230,8 @@ impl ServerConfig {
     pub(super) fn from_plugin(server: capabilities_core::PluginMcpServer) -> Self {
         use capabilities_core::PluginMcpTransport;
         let plugin = Some(server.plugin);
+        let aliases = server.aliases;
+        let withheld_tools = server.withheld_tools;
         match server.transport {
             PluginMcpTransport::Stdio {
                 command,
@@ -218,6 +256,8 @@ impl ServerConfig {
                 plugin,
                 confine: Some(PluginFolders::new(root, data, guard)),
                 egress,
+                aliases,
+                withheld_tools,
             },
             PluginMcpTransport::Http { url, headers } => Self::Http {
                 url,
@@ -229,6 +269,8 @@ impl ServerConfig {
                 startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
                 tool_timeout_secs: DEFAULT_TOOL_TIMEOUT_SECS,
                 plugin,
+                aliases,
+                withheld_tools,
             },
         }
     }

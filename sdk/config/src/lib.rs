@@ -11,14 +11,15 @@ pub use loader::{
 };
 pub use loader::{
     is_global_only, project_forbids, project_may_set, project_settings, IgnoredProjectSettings,
-    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
+    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS, SLOT_TOOLS,
+    SWITCHABLE_TOOLS,
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use loader::{Ignored, ProjectFile};
 pub use schema::{
     api_key_env_var, is_key_variable_name, AppSettings, Config, DiffPalette, LoggerSettings,
-    Profile, ProjectConfig, TelemetrySettings, ThemeChoice, UiSettings, AGENT_DEFAULT_TEMPERATURE,
-    DEFAULT_EFFORT, DEFAULT_PROFILE, DEFAULT_THINKING, SECRET_ENV_VARS,
+    Profile, ProjectConfig, TelemetrySettings, ThemeChoice, ToolSwitch, UiSettings,
+    AGENT_DEFAULT_TEMPERATURE, DEFAULT_EFFORT, DEFAULT_PROFILE, DEFAULT_THINKING, SECRET_ENV_VARS,
 };
 pub use secure_storage::FileStamp;
 pub use storage::{HomeAlreadySet, StorageDirs};

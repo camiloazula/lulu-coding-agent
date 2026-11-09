@@ -98,5 +98,26 @@ struct DiscoveredTool {
     read_only: bool,
 }
 
+/// A plugin's alias whose tool its server lists: published to the model
+/// under the canonical name, with the contract's text, schema and flags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PublishedAlias {
+    /// The server's id (`<plugin>/<server>`).
+    server: String,
+    alias: capabilities_core::ToolAlias,
+}
+
+/// What one discovery found: the servers' tools, the aliases that serve a
+/// canonical name, what each server's aliases say on its row, and why each
+/// server that failed did.
+#[derive(Debug, Clone, Default)]
+struct Inventory {
+    tools: Vec<DiscoveredTool>,
+    aliases: Vec<PublishedAlias>,
+    /// By server id: `serves web_search`, `web_search: tool not found: <tool>`.
+    alias_notes: std::collections::BTreeMap<String, Vec<String>>,
+    errors: std::collections::BTreeMap<String, String>,
+}
+
 #[cfg(test)]
 mod tests;

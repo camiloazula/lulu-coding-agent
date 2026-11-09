@@ -1,6 +1,8 @@
 //! `/settings` and the commands that open one of its tabs (§10), `/keys`
 //! and `/expand`.
 
+use std::sync::Arc;
+
 use crate::app::App;
 use crate::panels::integrations::MCP;
 use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
@@ -62,7 +64,43 @@ pub(crate) fn mcp(app: &mut App) {
     open(app, SettingsTab::Integrations, Some(MCP));
 }
 
-/// `/websearch`: the web search section, on the provider chosen.
-pub(crate) fn websearch(app: &mut App) {
-    open(app, SettingsTab::Integrations, Some(WEB_SEARCH));
+/// `/websearch`: the web search section, on the one chosen. `/websearch
+/// <name>` chooses one (`agent::capability_rows::web_search_ask`, ACP's flow
+/// too): saved, and the agent reloaded from it.
+pub(crate) async fn websearch(
+    app: &mut App,
+    op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>,
+    pending_tx: &crate::events::pending_reply::PendingReplySender,
+    arg: &str,
+) {
+    use agent::capability_rows::{apply_web_search_choice, web_search_ask, WebSearchAsk};
+    let registry = Arc::clone(&app.settings.capabilities.registry);
+    let folders = Arc::clone(&app.settings.workspace_dirs);
+    match web_search_ask(&app.settings.config, &registry, &folders, arg) {
+        WebSearchAsk::Open => open(app, SettingsTab::Integrations, Some(WEB_SEARCH)),
+        WebSearchAsk::Choose { id, said } => {
+            let settings = &mut app.settings;
+            agent::config_writer::apply_config_change(
+                &mut settings.config,
+                &mut settings.global_config,
+                &settings.config_writer,
+                |cfg| {
+                    apply_web_search_choice(cfg, &registry, &folders, &id);
+                },
+            );
+            let cfg = (*app.settings.config).clone();
+            let _ = crate::events::pending_reply::start_config_reload(
+                app,
+                op_tx,
+                pending_tx,
+                cfg,
+                Some(said),
+                None,
+                Vec::new(),
+            )
+            .await;
+        }
+        WebSearchAsk::Say(words) => super::feedback::sys_msg(app, words),
+        WebSearchAsk::Error(words) => super::feedback::error_msg(app, words),
+    }
 }

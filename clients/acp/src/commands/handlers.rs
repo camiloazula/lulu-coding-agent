@@ -67,6 +67,11 @@ impl AcpState {
                 self.advertise_commands(cx, sid, commands)?;
                 return Ok(StopReason::EndTurn);
             }
+            Some(Builtin::Websearch) => {
+                let text = self.websearch_command(sid, &conversation, &arg).await;
+                self.emit_agent_text(cx, sid, text)?;
+                return Ok(StopReason::EndTurn);
+            }
             Some(Builtin::Sandbox) => {
                 let text = self.sandbox_command(&conversation, &arg).await;
                 self.emit_agent_text(cx, sid, text)?;
@@ -323,7 +328,6 @@ impl AcpState {
             Builtin::Model => Some(self.model_command(arg).await),
             Builtin::Provider => Some(self.format_providers()),
             Builtin::Telemetry => Some(self.format_telemetry()),
-            Builtin::Websearch => Some(self.format_web_search()),
             _ => None,
         }
     }
@@ -645,6 +649,34 @@ impl AcpState {
     /// `/sandbox` (`agent::commands::sandbox`): an editor has no Settings
     /// sheet, so the bare command says the sandbox's state; a switch is saved
     /// as the default, which every session's next command runs under.
+    /// `/websearch [name]`: the choices as a table, or choose the one web
+    /// search uses from the next turn by its name (`DuckDuckGo`,
+    /// `lulu-tavily`), through the agent's one flow
+    /// (`agent::capability_rows::apply_web_search_choice`, the TUI's `enter`):
+    /// saved to the config as the default and the agent rebuilt from it.
+    pub(crate) async fn websearch_command(
+        &self,
+        sid: &SessionId,
+        conversation: &str,
+        arg: &str,
+    ) -> String {
+        use agent::capability_rows::{apply_web_search_choice, web_search_ask, WebSearchAsk};
+        let folders = self.skills_folders(sid);
+        match web_search_ask(&self.current_config(), &self.registry, &folders, arg) {
+            WebSearchAsk::Open => self.format_web_search(&folders),
+            WebSearchAsk::Choose { id, said } => {
+                let registry = Arc::clone(&self.registry);
+                self.save_default(conversation, |cfg| {
+                    apply_web_search_choice(cfg, &registry, &folders, &id);
+                })
+                .await;
+                said
+            }
+            WebSearchAsk::Say(words) => words,
+            WebSearchAsk::Error(words) => command_failure(words),
+        }
+    }
+
     async fn sandbox_command(&self, conversation: &str, arg: &str) -> String {
         use agent::commands::sandbox::{self, Ask};
         match sandbox::parse(arg) {

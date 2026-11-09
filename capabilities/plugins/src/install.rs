@@ -766,7 +766,12 @@ pub fn list_lines(
     if found.is_empty() {
         return vec!["No plugins found.".to_owned()];
     }
-    let rows = crate::status::status_rows(&found, &cfg.plugins_off(), &cfg.plugins_trusted_pins());
+    let rows = crate::status::status_rows(
+        &found,
+        &cfg.plugins_off(),
+        &cfg.plugins_trusted_pins(),
+        &capabilities_core::CanonicalTool::switched_off_in(cfg),
+    );
     let entries = sheet::entries(cfg, workspace_dirs);
     let mut lines = Vec::new();
     for (entry, row) in found.iter().zip(rows) {

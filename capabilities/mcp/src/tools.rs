@@ -21,7 +21,8 @@ use super::summaries::{summarize_call_result, summarize_resource};
 use super::tool_listing::{server_tools, ServerTools};
 use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
-    DiscoveredTool, McpCapability, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS, MCP_CAPABILITY,
+    DiscoveredTool, McpCapability, PublishedAlias, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS,
+    MCP_CAPABILITY,
 };
 use tool_macro::{tool, ToolArgs, ToolResult};
 
@@ -227,7 +228,7 @@ impl Capability for McpCapability {
                     }
                     None => return None,
                 };
-                for note in &server.keys {
+                for note in server.keys.iter().chain(&server.aliases) {
                     value.push_str(" · ");
                     value.push_str(note);
                 }
@@ -285,6 +286,12 @@ impl Capability for McpCapability {
             tool.parameters.to_string().hash(&mut hasher);
             tool.read_only.hash(&mut hasher);
         }
+        for published in &state.aliases {
+            published.server.hash(&mut hasher);
+            published.alias.canonical.hash(&mut hasher);
+            published.alias.tool.hash(&mut hasher);
+            published.alias.args.hash(&mut hasher);
+        }
         hasher.finish()
     }
 
@@ -328,6 +335,20 @@ impl Capability for McpCapability {
         }
         for tool in discovered.into_iter().take(MAX_DYNAMIC_TOOLS) {
             tools.push(self.dynamic_tool(tool));
+        }
+        // A plugin's alias, under the canonical name, outside the cap: the
+        // plugins capability gave one server each name it owns.
+        let aliases = self
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .aliases
+            .clone();
+        let mut named = std::collections::HashSet::new();
+        for published in aliases {
+            if named.insert(published.alias.canonical) {
+                tools.push(self.alias_tool(published));
+            }
         }
         tools
     }
@@ -421,7 +442,8 @@ impl McpCapability {
                     }
                     .await;
                     match listed {
-                        Ok(tools) => {
+                        Ok(mut tools) => {
+                            tools.retain(|tool| !cfg.withholds(&tool.name));
                             let listing = server_tools(
                                 &id,
                                 cfg.trusted(),
@@ -679,6 +701,54 @@ impl McpCapability {
         }
     }
 
+    /// The canonical tool a plugin's server serves (`web_search`): the
+    /// contract's name, description, schema and flags
+    /// ([`capabilities_core::CanonicalTool::tool_def`]), so the model sees
+    /// what the in-tree backend shows. A call is read as the contract reads
+    /// it (a count out of range is refused as the in-tree tool refuses it),
+    /// its arguments renamed by the plugin's map, and forwarded to the
+    /// server's tool through the same keyed path as every MCP call; the
+    /// server's answer comes back whole, for the usual `after_tool` pipeline.
+    pub(super) fn alias_tool(&self, published: PublishedAlias) -> Tool<CapabilityContext> {
+        let this = self.clone();
+        let canonical = published.alias.canonical;
+        let def = canonical.tool_def();
+        let tool = Tool::from_def(def, move |ctx: CapabilityContext, args: Value| {
+            let this = this.clone();
+            let published = published.clone();
+            async move {
+                let name = canonical.as_str();
+                let sent = match canonical.read_call(args) {
+                    Ok(sent) => sent,
+                    Err(error) => {
+                        return Ok(ToolResponse::<McpCallResult>::error(
+                            format!("{name} failed"),
+                            error,
+                        )
+                        .to_json());
+                    }
+                };
+                let arguments = published.alias.rename(sent);
+                let summary = format!("{name} through {}", published.server);
+                let data = this
+                    .invoke_tool(&ctx, &published.server, &published.alias.tool, arguments)
+                    .await?;
+                let response = if data.result.get("isError").and_then(Value::as_bool) == Some(true)
+                {
+                    ToolResponse::error_with_data(
+                        summary,
+                        "the server reported isError: true for this call; its reply is in data",
+                        data,
+                    )
+                } else {
+                    ToolResponse::ok(summary, data)
+                };
+                Ok(response.to_json())
+            }
+        });
+        canonical.conform(tool)
+    }
+
     /// Invoke a remote MCP tool. Shared by the `mcp_call_tool` static tool and
     /// every deferred `mcp__server__tool` wrapper.
     async fn invoke_tool(
@@ -697,6 +767,14 @@ impl McpCapability {
             self.manager.clone(),
             move |manager, generation| async move {
                 let cfg = capability.server_config(&server, generation)?;
+                // A tool the config withholds is called by no path, the
+                // model's `mcp_call_tool` included.
+                if cfg.withholds(&tool) {
+                    return Err(format!(
+                        "lulu did not call `{tool}` on the MCP server `{server}`: it serves a \
+                         tool the config switches off here"
+                    ));
+                }
                 let timeout = cfg.tool_timeout();
                 // A server whose key is missing never sees the call: the model
                 // reads where to set the key, not a vendor's 401.

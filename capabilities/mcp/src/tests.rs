@@ -803,7 +803,7 @@ capabilities:
     assert!(publish_refresh_result(
         &state,
         &current_job,
-        Ok((Vec::new(), BTreeMap::new()))
+        Ok(crate::Inventory::default())
     ));
     assert!(
         !state
@@ -1478,6 +1478,8 @@ fn plugin_http(plugin: &str, name: &str) -> capabilities_core::PluginMcpServer {
             url: "https://plugin.example.test/mcp".to_owned(),
             headers: BTreeMap::new(),
         },
+        aliases: Vec::new(),
+        withheld_tools: Vec::new(),
     }
 }
 
@@ -1685,6 +1687,8 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         plugin: Some("p".to_owned()),
         confine: Some(folders),
         egress: None,
+        aliases: Vec::new(),
+        withheld_tools: Vec::new(),
     };
     let started = crate::transport::connect_client(
         "p/s",

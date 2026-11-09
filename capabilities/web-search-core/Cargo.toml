@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "web-search-core"
-description = "Holds the web_search contract every search backend shares, plus the HTTP plumbing for the keyed ones (Exa, Tavily, LangSearch)."
+description = "Holds what the web-search backends share beyond the web_search contract: the result limit setting and the HTTP plumbing for the keyed ones (Exa, Tavily, LangSearch)."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -15,13 +15,13 @@ workspace = true
 [dependencies]
 capabilities-core = { path = "../../sdk/capabilities-core" }
 model = { path = "../../sdk/model" }
-tool-macro = { path = "../../sdk/tool-macro" }
 config = { path = "../../sdk/config" }
 keyed-http = { path = "../../sdk/keyed-http" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-schemars = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+schemars = { workspace = true }

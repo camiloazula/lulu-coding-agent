@@ -61,6 +61,17 @@ pub const SLOT_BACKENDS: &[(&str, &[&str])] = &[(
     ],
 )];
 
+/// The names a `tools:` entry may switch off: lulu's canonical tools. The
+/// source of the list is `capabilities_core::CanonicalTool`, which this crate
+/// cannot name; a test there keeps the two equal.
+pub const SWITCHABLE_TOOLS: &[&str] = &["web_search"];
+
+/// The canonical tool each [`SLOT_BACKENDS`] slot serves in-tree: a project
+/// that switches the slot off as a whole switches its tool off too, so no
+/// plugin serves it there either. It goes with the slot (#770); the spelling
+/// that stays is `tools: { web_search: { enabled: false } }`.
+pub const SLOT_TOOLS: &[(&str, &str)] = &[("web-search", "web_search")];
+
 /// The candidates of the [`SLOT_BACKENDS`] slot `capability` belongs to.
 fn backend_group(capability: &str) -> Option<&'static [&'static str]> {
     SLOT_BACKENDS
@@ -217,6 +228,27 @@ pub(super) fn keep_project_settings(overlay: &mut Config) {
         }
     }
     overlay.capabilities_active = None;
+}
+
+/// Reduce a project's `tools:` to the canonical tools it switches off, before
+/// it is merged, and record them with the tool of each slot it switched off as
+/// a whole ([`SLOT_TOOLS`]) in [`Config::project_forbidden_tools`]. Switching a
+/// tool off makes lulu stricter, so a project may; an `enabled: true` (which
+/// would undo the user's own switch) or a name lulu does not know is dropped,
+/// and [`project_settings`] names it. Runs after [`keep_project_settings`],
+/// which decides the slots.
+pub(super) fn keep_project_tools(overlay: &mut Config) {
+    overlay
+        .tools
+        .retain(|name, switch| SWITCHABLE_TOOLS.contains(&name.as_str()) && !switch.enabled);
+    let mut forbidden: BTreeSet<String> = overlay.tools.keys().cloned().collect();
+    forbidden.extend(
+        SLOT_TOOLS
+            .iter()
+            .filter(|(slot, _)| overlay.project_forbidden_slots.contains(*slot))
+            .map(|(_, tool)| (*tool).to_string()),
+    );
+    overlay.project_forbidden_tools = forbidden;
 }
 
 /// Remove a project's `capability_slots`, before it is merged: the slot pick is
@@ -416,41 +448,44 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
         keys.push("projects".to_string());
     }
     keys.extend(ignored_slot_keys(doc));
+    keys.extend(ignored_tool_keys(doc, global));
     keys.extend(ignored_logger_keys(doc));
     keys.extend(ignored_provider_keys(doc));
     keys
 }
 
-/// A slot the project config switched off as a whole (it switched off every
-/// candidate, see [`SLOT_BACKENDS`]): web search is off in this project. Not an
-/// ignored setting but a kept one, said once so a user who picked a backend is not
-/// left to wonder why there is no search.
+/// The canonical tools the project config switched off: by `tools: {
+/// web_search: { enabled: false } }`, or by switching off every candidate of
+/// the slot that serves one in-tree ([`SLOT_TOOLS`]). Web search is off in this
+/// project, from lulu's own backend and from every plugin alike. Not an
+/// ignored setting but a kept one, said once so a user who picked a backend or
+/// a plugin is not left to wonder why there is no search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectForbids {
     pub path: PathBuf,
-    /// The slots, as `SLOT_BACKENDS` names them.
-    pub slots: BTreeSet<String>,
+    /// The canonical tools, as the model would call them (`web_search`).
+    pub tools: BTreeSet<String>,
 }
 
 impl ProjectForbids {
-    /// The one-line notice: which file and which slots, never a value. The path
+    /// The one-line notice: which file and which tools, never a value. The path
     /// is from the file system, so a client passes the text through its sanitiser.
     #[must_use]
     pub fn notice_naming(&self, path: &str) -> String {
-        let slots: Vec<&str> = self.slots.iter().map(String::as_str).collect();
+        let tools: Vec<&str> = self.tools.iter().map(String::as_str).collect();
         format!(
-            "{path} switches off {} for this project, so lulu has none here; your own config \
-             is unchanged.",
-            slots.join(", ")
+            "{path} switches off {} for this project, so neither lulu nor a plugin serves it \
+             here; your own config is unchanged.",
+            tools.join(", ")
         )
     }
 }
 
-/// The slots the project config of the working directory switched off as a whole,
-/// or `None`. `merged` is the config the loader built: the answer is the effect it
-/// already decided ([`Config::project_forbidden_slots`]), not a second reading of
-/// the file, so the notice and the effect cannot disagree (a file the two parsers
-/// read differently, such as a repeated key, still gets its notice).
+/// The canonical tools the project config of the working directory switched
+/// off, or `None`. `merged` is the config the loader built: the answer is the
+/// effect it already decided ([`Config::project_forbidden_tools`]), not a second
+/// reading of the file, so the notice and the effect cannot disagree (a file the
+/// two parsers read differently, such as a repeated key, still gets its notice).
 #[must_use]
 pub fn project_forbids(merged: &Config) -> Option<ProjectForbids> {
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -459,8 +494,8 @@ pub fn project_forbids(merged: &Config) -> Option<ProjectForbids> {
 
 /// [`project_forbids`] naming the project config file at `path`.
 pub(super) fn project_forbids_in(merged: &Config, path: PathBuf) -> Option<ProjectForbids> {
-    let slots = merged.project_forbidden_slots.clone();
-    (!slots.is_empty()).then_some(ProjectForbids { path, slots })
+    let tools = merged.project_forbidden_tools.clone();
+    (!tools.is_empty()).then_some(ProjectForbids { path, tools })
 }
 
 /// The slot picks `doc` (a project file) sets, as `capability_slots.<slot>`, by
@@ -474,6 +509,29 @@ fn ignored_slot_keys(doc: &serde_yaml::Value) -> Vec<String> {
         .flatten()
         .filter_map(|(slot, _)| slot.as_str())
         .map(|slot| format!("capability_slots.{slot}"))
+        .collect();
+    set.into_iter().collect()
+}
+
+/// The `tools:` entries `doc` (a project file) sets that lulu ignores
+/// ([`keep_project_tools`]): one for a name lulu does not know, as
+/// `tools.<name>`, and an `enabled: true` over a tool the user's own config
+/// switched off, as `tools.<name>.enabled`. By name; the name is from a file,
+/// so the notice cuts it.
+fn ignored_tool_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
+    let tools = doc.get("tools").and_then(serde_yaml::Value::as_mapping);
+    let set: BTreeSet<String> = tools
+        .into_iter()
+        .flatten()
+        .filter(|(_, entry)| !entry.is_null())
+        .filter_map(|(name, entry)| {
+            let name = name.as_str()?;
+            if !SWITCHABLE_TOOLS.contains(&name) {
+                return Some(format!("tools.{name}"));
+            }
+            let on = entry.get("enabled").and_then(serde_yaml::Value::as_bool) == Some(true);
+            (on && global.tool_switched_off(name)).then(|| format!("tools.{name}.enabled"))
+        })
         .collect();
     set.into_iter().collect()
 }

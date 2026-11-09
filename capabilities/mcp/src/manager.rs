@@ -18,12 +18,18 @@ use super::images::DEFAULT_MAX_IMAGE_BYTES;
 use super::secrets::{Found, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs};
 use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
-use super::{DiscoveredTool, McpCapability, ServerConfig, MCP_CAPABILITY};
+use super::{
+    DiscoveredTool, Inventory, McpCapability, PublishedAlias, ServerConfig, MCP_CAPABILITY,
+};
 
 #[derive(Default, Clone)]
 pub(super) struct McpState {
     pub(super) servers: BTreeMap<String, ServerConfig>,
     pub(super) tools: Vec<DiscoveredTool>,
+    /// The plugins' aliases whose tools their servers list.
+    pub(super) aliases: Vec<PublishedAlias>,
+    /// What each server's aliases say on its row, by server id.
+    pub(super) alias_notes: BTreeMap<String, Vec<String>>,
     pub(super) errors: BTreeMap<String, String>,
     pub(super) generation: u64,
     pub(super) refreshing: bool,
@@ -296,6 +302,8 @@ impl McpManager {
             refreshing: true,
             servers: servers.clone(),
             tools: Vec::new(),
+            aliases: Vec::new(),
+            alias_notes: BTreeMap::new(),
             errors: BTreeMap::new(),
             generation,
         };
@@ -758,6 +766,10 @@ pub struct McpServerStatus {
     /// the credential store (`key set: <label>`, `key missing: <label>`, `no
     /// key (optional): <label>`); empty before it spawned. Never a value.
     pub keys: Vec<String>,
+    /// One note per canonical tool the server serves for its plugin, once
+    /// discovery has listed its tools: `serves web_search`, or `web_search:
+    /// tool not found: <tool>` when it does not list the tool the alias names.
+    pub aliases: Vec<String>,
 }
 
 /// What a test connection to one server found.
@@ -825,6 +837,7 @@ impl McpCapability {
                 trusted: cfg.trusted(),
                 source: cfg.plugin().map(str::to_owned),
                 keys: self.manager.keys.notes(id),
+                aliases: state.alias_notes.get(id).cloned().unwrap_or_default(),
                 connected: connected.contains_key(id),
                 protocol_version: connected
                     .get(id)
@@ -1044,7 +1057,7 @@ async fn refresh_mcp_state(
 pub(super) fn publish_refresh_result(
     state_store: &RwLock<McpState>,
     job: &RefreshJob,
-    result: Result<(Vec<DiscoveredTool>, BTreeMap<String, String>), String>,
+    result: Result<Inventory, String>,
 ) -> bool {
     let mut state = state_store.write().unwrap_or_else(PoisonError::into_inner);
     if state.generation != job.generation || state.servers != job.servers {
@@ -1055,12 +1068,16 @@ pub(super) fn publish_refresh_result(
         return false;
     }
     match result {
-        Ok((tools, errors)) => {
-            state.tools = tools;
-            state.errors = errors;
+        Ok(inventory) => {
+            state.tools = inventory.tools;
+            state.aliases = inventory.aliases;
+            state.alias_notes = inventory.alias_notes;
+            state.errors = inventory.errors;
         }
         Err(error) => {
             state.tools.clear();
+            state.aliases.clear();
+            state.alias_notes.clear();
             state.errors = BTreeMap::from([("*".to_string(), error)]);
         }
     }

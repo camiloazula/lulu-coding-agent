@@ -13,9 +13,11 @@
 
 use std::sync::Arc;
 
+use std::path::PathBuf;
+
 use capabilities_core::{
-    capability_statuses, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
-    CapabilitySettingKind, CapabilityStatus, Registry,
+    capability_statuses, owner_of, CanonicalTool, Capability, CapabilityGroup, CapabilityKind,
+    CapabilitySetting, CapabilitySettingKind, CapabilityStatus, ClaimState, Registry, ToolClaims,
 };
 use config::Config;
 
@@ -245,6 +247,30 @@ pub struct Member {
     pub key: KeyState,
     /// Whether it has settings for `ctrl+e` to open.
     pub has_settings: bool,
+    /// A plugin that declares a `web_search` alias: where its claim stands.
+    /// `None` for a provider of the slot.
+    pub claim: Option<ClaimState>,
+}
+
+impl Member {
+    /// What the row says on its right: a provider's key (`no key needed`,
+    /// `not set`), or that a plugin serves it and where its claim stands
+    /// (`plugin`, `plugin · off`, `plugin · shadowed by lulu-exa`).
+    #[must_use]
+    pub fn aside(&self) -> String {
+        match &self.claim {
+            None => self.key.words(),
+            Some(state) => state
+                .words()
+                .map_or_else(|| "plugin".to_string(), |words| format!("plugin · {words}")),
+        }
+    }
+
+    /// The plugin this member is, when it is one.
+    #[must_use]
+    pub fn plugin(&self) -> Option<&str> {
+        self.id.strip_prefix(PLUGIN_MEMBER)
+    }
 }
 
 /// The members of `slot` the registry holds, as the Capabilities tab sorts
@@ -296,6 +322,7 @@ pub fn slot_members(cfg: &Config, registry: &Registry, slot: &str) -> (Vec<Membe
                 name: cap.name,
                 description: cap.description,
                 key,
+                claim: None,
             }
         })
         .collect();
@@ -586,6 +613,220 @@ pub fn choose_member(
         if on {
             c.capabilities.entry(id.to_string()).or_default().enabled = true;
         }
+    });
+    true
+}
+
+/// The id prefix of a web search member that is a plugin: `plugin:<name>`.
+pub const PLUGIN_MEMBER: &str = "plugin:";
+
+/// The plugins' claims on the canonical names, from the capability that
+/// keeps them (the plugins capability), when the registry holds one.
+fn tool_claims(cfg: &Config, registry: &Registry) -> Option<Arc<dyn ToolClaims>> {
+    capability_statuses(cfg, registry)
+        .iter()
+        .find_map(|status| status.capability().tool_claims())
+}
+
+/// The choices of `/websearch` (Settings › Integrations › Web search) for a
+/// session in `workspace_dirs`: the providers of the `web-search` slot while
+/// lulu still has in-tree backends, then every installed plugin that declares
+/// a `web_search` alias, and whether web search is on. The in-tree part is
+/// the first line and the owner override below it: removing the backends
+/// (#770) deletes those and leaves the plugins' list. While a plugin owns `web_search` it is the one chosen and
+/// web search is on, whatever the slot says (the slot's tool is withheld);
+/// with no owner the slot's pick is, as before. Every frontend lists these.
+#[must_use]
+pub fn web_search_members(
+    cfg: &Config,
+    registry: &Registry,
+    workspace_dirs: &[PathBuf],
+) -> (Vec<Member>, bool) {
+    let (mut members, mut on) = slot_members(cfg, registry, WEB_SEARCH);
+    let claims: Vec<_> = tool_claims(cfg, registry)
+        .map(|provider| provider.claims(cfg, workspace_dirs, None))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|claim| claim.tool == CanonicalTool::WebSearch)
+        .collect();
+    if owner_of(&claims, CanonicalTool::WebSearch).is_some() {
+        for member in &mut members {
+            member.chosen = false;
+        }
+        on = true;
+    }
+    // Switched off by the config (a project that forbids web search): nothing
+    // serves it, whatever the slot or a plugin says.
+    let switched_off = CanonicalTool::WebSearch.switched_off(cfg);
+    if switched_off {
+        for member in &mut members {
+            member.chosen = false;
+        }
+        on = false;
+    }
+    members.extend(claims.into_iter().map(|claim| Member {
+        id: format!("{PLUGIN_MEMBER}{}", claim.plugin),
+        chosen: claim.state == ClaimState::Owns,
+        name: claim.plugin,
+        description: claim.description,
+        key: KeyState::NotNeeded,
+        // Its key row is the plugin's own (Settings › Integrations ›
+        // <plugin>), not a capability setting.
+        has_settings: false,
+        claim: Some(claim.state),
+    }));
+    (members, on)
+}
+
+/// The search plugins of lulu's registry, the first the one to start with:
+/// what the chooser names when no web search plugin is installed.
+pub const WEB_SEARCH_PLUGINS: &[&str] =
+    &["lulu-duckduckgo", "lulu-tavily", "lulu-exa", "lulu-brave"];
+
+/// What the web search chooser says when no installed plugin declares a
+/// `web_search` alias: that plainly, and the command that adds one. `None`
+/// when one does. Every frontend shows it under the choices.
+#[must_use]
+pub fn web_search_no_plugin(members: &[Member]) -> Option<String> {
+    if members.iter().any(|member| member.plugin().is_some()) {
+        return None;
+    }
+    let (first, rest) = WEB_SEARCH_PLUGINS.split_first()?;
+    Some(format!(
+        "No web search plugin is installed. Add one with `lulu plugin add {first}` (or {}).",
+        rest.join(", ")
+    ))
+}
+
+/// What the web search chooser says under its choices, the same in every
+/// frontend: that the config switches web search off here (a project that
+/// forbids it), else that no search plugin is installed
+/// ([`web_search_no_plugin`]), else nothing.
+#[must_use]
+pub fn web_search_notice(cfg: &Config, members: &[Member]) -> Option<String> {
+    if CanonicalTool::WebSearch.switched_off(cfg) {
+        return Some(crate::present::web_search_switched_off());
+    }
+    web_search_no_plugin(members)
+}
+
+/// The member of `members` that `text` names: its id, or its name without
+/// regard to case (`duckduckgo`, `lulu-tavily`).
+#[must_use]
+pub fn web_search_member_named<'a>(members: &'a [Member], text: &str) -> Option<&'a Member> {
+    let text = text.trim();
+    members
+        .iter()
+        .find(|member| member.id == text)
+        .or_else(|| {
+            members
+                .iter()
+                .find(|member| member.name.eq_ignore_ascii_case(text))
+        })
+        .or_else(|| {
+            members
+                .iter()
+                .find(|member| member.plugin().is_some_and(|plugin| plugin == text))
+        })
+}
+
+/// Make member `id` of [`web_search_members`] the one web search uses, in
+/// `c`: a plugin is turned on and every other plugin that claims
+/// `web_search` off; a provider of the slot takes the slot (and is turned on
+/// while web search is on), and every claiming plugin is turned off, since a
+/// plugin that owns the name would serve it instead. Whether `id` could be
+/// chosen.
+pub fn apply_web_search_choice(
+    c: &mut Config,
+    registry: &Registry,
+    workspace_dirs: &[PathBuf],
+    id: &str,
+) -> bool {
+    let claims = tool_claims(c, registry);
+    if let Some(plugin) = id.strip_prefix(PLUGIN_MEMBER) {
+        return claims.is_some_and(|claims| {
+            claims.choose(c, workspace_dirs, CanonicalTool::WebSearch, Some(plugin))
+        });
+    }
+    let (members, on) = slot_members(c, registry, WEB_SEARCH);
+    if !members.iter().any(|member| member.id == id) {
+        return false;
+    }
+    c.set_capability_slot(WEB_SEARCH, id);
+    if on {
+        c.capabilities.entry(id.to_string()).or_default().enabled = true;
+    }
+    if let Some(claims) = claims {
+        claims.choose(c, workspace_dirs, CanonicalTool::WebSearch, None);
+    }
+    true
+}
+
+/// What `/websearch [name]` asks for, the same in every frontend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebSearchAsk {
+    /// No name: show the choices (the TUI's and the app's Integrations ›
+    /// Web search, ACP's table).
+    Open,
+    /// Choose member `id` with [`apply_web_search_choice`], save it, rebuild,
+    /// and say `said`.
+    Choose { id: String, said: String },
+    /// Nothing to change: say this.
+    Say(String),
+    /// The name is no choice, or one that cannot serve: say this as a failure.
+    Error(String),
+}
+
+/// Read `/websearch [name]` against the choices of [`web_search_members`].
+#[must_use]
+pub fn web_search_ask(
+    cfg: &Config,
+    registry: &Registry,
+    workspace_dirs: &[PathBuf],
+    arg: &str,
+) -> WebSearchAsk {
+    if arg.trim().is_empty() {
+        return WebSearchAsk::Open;
+    }
+    // Nothing chosen here would serve: the config switches web search off.
+    if CanonicalTool::WebSearch.switched_off(cfg) {
+        return WebSearchAsk::Error(crate::present::web_search_switched_off());
+    }
+    let (members, on) = web_search_members(cfg, registry, workspace_dirs);
+    let Some(member) = web_search_member_named(&members, arg) else {
+        return WebSearchAsk::Error(crate::present::unknown_web_search(arg, &members));
+    };
+    if member.chosen && on {
+        return WebSearchAsk::Say(crate::present::web_search_already(&member.name));
+    }
+    let mut probe = cfg.clone();
+    if !apply_web_search_choice(&mut probe, registry, workspace_dirs, &member.id) {
+        return WebSearchAsk::Error(crate::present::web_search_refused(member));
+    }
+    WebSearchAsk::Choose {
+        id: member.id.clone(),
+        said: crate::present::web_search_chosen(&member.name),
+    }
+}
+
+/// [`apply_web_search_choice`], saved: `enter` on a web search row. Whether
+/// `id` is a member that could be chosen; the frontend reloads the agent
+/// when it is.
+pub fn choose_web_search(
+    id: &str,
+    registry: &Registry,
+    workspace_dirs: &[PathBuf],
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> bool {
+    // Judged once, on the config in force: the save applies the same choice.
+    let mut probe = (**cfg).clone();
+    if !apply_web_search_choice(&mut probe, registry, workspace_dirs, id) {
+        return false;
+    }
+    apply_config_change(cfg, global_cfg, writer, |c| {
+        apply_web_search_choice(c, registry, workspace_dirs, id);
     });
     true
 }

@@ -1,5 +1,6 @@
 use super::*;
-use web_search_core::{WebSearchArgs, DEFAULT_RESULTS};
+use capabilities_core::WebSearchArgs;
+use web_search_core::DEFAULT_RESULTS;
 
 #[test]
 fn tool_metadata_is_complete() {
@@ -240,4 +241,23 @@ fn filters_sponsored_results_and_keeps_url() {
             "https://real.example/".to_string()
         )]
     );
+}
+
+/// The in-tree `web_search` is the contract a plugin's alias is published
+/// from: the same name, description, schema, range and flags, so the model
+/// sees no difference between them.
+#[test]
+fn the_tool_is_the_web_search_contract() {
+    use capabilities_core::{CanonicalTool, Capability};
+    let tools = WebSearchDdgCapability::default().tools();
+    let search = tools
+        .iter()
+        .find(|tool| tool.def.name == "web_search")
+        .unwrap();
+    let contract = CanonicalTool::WebSearch.tool_def();
+    assert_eq!(search.def.description, contract.description);
+    assert_eq!(search.def.parameters, contract.parameters);
+    assert_eq!(search.def.deferred, contract.deferred);
+    assert_eq!(search.def.display, contract.display);
+    assert!(search.read_only && search.external_content);
 }

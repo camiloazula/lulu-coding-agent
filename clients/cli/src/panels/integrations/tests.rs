@@ -2,6 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
 use crate::panels::sheet::RowKind;
+use agent::capability_rows::slot_members;
 
 fn registry() -> Arc<Registry> {
     Arc::new(crate::registration::capability_registry(
@@ -11,7 +12,13 @@ fn registry() -> Arc<Registry> {
 }
 
 fn page(cfg: &Config) -> IntegrationsSheet {
-    IntegrationsSheet::new(capability_mcp::register(), registry(), cfg, cfg)
+    IntegrationsSheet::new(
+        capability_mcp::register(),
+        registry(),
+        Arc::from([]),
+        cfg,
+        cfg,
+    )
 }
 
 /// `code` pressed on the page, as the settings sheet hands keys over.
@@ -83,7 +90,13 @@ fn the_page_links_every_integration_and_lists_the_providers() {
     assert_eq!(rows[2].aside, "not set");
     assert_eq!(rows[1].value_words(), "in use · no key needed");
     // A registry without the providers lists none of them.
-    let bare = IntegrationsSheet::new(capability_mcp::register(), Arc::default(), &cfg, &cfg);
+    let bare = IntegrationsSheet::new(
+        capability_mcp::register(),
+        Arc::default(),
+        Arc::from([]),
+        &cfg,
+        &cfg,
+    );
     assert_eq!(ids(&bare), [MCP]);
 }
 
@@ -103,7 +116,13 @@ fn a_provider_the_registry_gains_is_a_row() {
     let registry = registry();
     registry.register(|_| Arc::new(Brave));
     let cfg = Config::default();
-    let page = IntegrationsSheet::new(capability_mcp::register(), registry, &cfg, &cfg);
+    let page = IntegrationsSheet::new(
+        capability_mcp::register(),
+        registry,
+        Arc::from([]),
+        &cfg,
+        &cfg,
+    );
     let brave = page
         .sheet()
         .rows()
@@ -306,5 +325,125 @@ fn a_providers_setting_opens_its_settings_focused() {
     assert_eq!(
         page.sheet().focused().map(|row| row.id.as_str()),
         Some("set:web-search-exa/max_results")
+    );
+}
+
+/// A global plugin `name` under `home` whose server `local` serves
+/// `web_search` (discovery reads the folder; nothing is started).
+fn search_plugin(home: &std::path::Path, name: &str) -> PathBuf {
+    let dir = home.join("plugins").join(name);
+    std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+    let schema = "https://agent-plugins.org/schemas/1.0.0";
+    std::fs::write(
+        dir.join("plugin.json"),
+        serde_json::json!({"$schema": format!("{schema}/plugin.schema.json"), "name": name})
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mcp.json"),
+        serde_json::json!({"$schema": format!("{schema}/mcp.schema.json"),
+            "mcpServers": {"local": {"type": "stdio", "command": "server"}}})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        serde_json::json!({"protocol": 1, "tools": {"web_search": {
+            "server": "local", "tool": "search", "args": {"query": "q"}}}})
+        .to_string(),
+    )
+    .unwrap();
+    dir
+}
+
+/// `/websearch` lists the plugins that claim `web_search` after the
+/// providers, the owner chosen and the other shadowed; `enter` on the other
+/// turns it on and the owner off.
+#[test]
+fn the_page_lists_the_search_plugins_and_enter_switches_them() {
+    use lulu_sdk::capabilities::plugins::{PluginsCapability, PluginsConfigExt as _};
+    let home = tempfile::TempDir::new().unwrap();
+    let alpha = search_plugin(home.path(), "alpha-search");
+    let beta = search_plugin(home.path(), "beta-search");
+    let registry = Registry::new();
+    registry.register(|_| lulu_sdk::capabilities::web_search_ddg::register());
+    let plugins: Arc<dyn agent::capabilities_core::Capability> = Arc::new(
+        PluginsCapability::with_storage(agent::StorageDirs::at(home.path())),
+    );
+    registry.register(move |_| Arc::clone(&plugins));
+    let mut cfg = Arc::new(Config::default());
+    let mut page = IntegrationsSheet::new(
+        capability_mcp::register(),
+        Arc::new(registry),
+        Arc::from([]),
+        &cfg,
+        &cfg,
+    );
+    assert_eq!(
+        ids(&page),
+        [MCP, DDG, "plugin:alpha-search", "plugin:beta-search"]
+    );
+    assert_eq!(kind_of(&page, DDG), RowKind::Choice { chosen: false });
+    assert_eq!(
+        kind_of(&page, "plugin:alpha-search"),
+        RowKind::Choice { chosen: true }
+    );
+    let beta_row = page
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == "plugin:beta-search")
+        .unwrap()
+        .clone();
+    assert_eq!(beta_row.aside, "plugin · shadowed by alpha-search");
+    assert!(!beta_row.detail.contains("No web search plugin"));
+
+    page.sheet_mut().set_focus("plugin:beta-search");
+    assert!(matches!(
+        press(&mut page, &mut cfg, KeyCode::Enter),
+        PanelAction::ReloadConfig
+    ));
+    assert!(cfg.plugins_off().contains(&alpha.display().to_string()));
+    assert!(!cfg.plugins_off().contains(&beta.display().to_string()));
+    assert_eq!(
+        kind_of(&page, "plugin:beta-search"),
+        RowKind::Choice { chosen: true }
+    );
+
+    page.sheet_mut().set_focus(DDG);
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    assert!(cfg.plugins_off().contains(&beta.display().to_string()));
+    assert_eq!(kind_of(&page, DDG), RowKind::Choice { chosen: true });
+}
+
+/// With no plugin that claims `web_search`, the rows say so and name the
+/// command that adds one.
+#[test]
+fn with_no_search_plugin_the_page_says_how_to_add_one() {
+    let cfg = Config::default();
+    let page = IntegrationsSheet::new(
+        capability_mcp::register(),
+        {
+            let registry = Registry::new();
+            registry.register(|_| lulu_sdk::capabilities::web_search_ddg::register());
+            Arc::new(registry)
+        },
+        Arc::from([]),
+        &cfg,
+        &cfg,
+    );
+    let row = page
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == DDG)
+        .unwrap();
+    assert!(
+        row.detail.contains(
+            "No web search plugin is installed. Add one with `lulu plugin add lulu-duckduckgo`"
+        ),
+        "{}",
+        row.detail
     );
 }

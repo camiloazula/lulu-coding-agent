@@ -203,7 +203,9 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   `enabled` switch of the web search backends (with no pick, the first one that
   is on wins, so switching DuckDuckGo off would hand your queries to the next;
   a project that switches off every one forbids web search for itself, which is
-  kept and said once at start, and one that switches off fewer is ignored);
+  kept and said once at start, and one that switches off fewer is ignored; a
+  project may also forbid it by name, `tools: { web_search: { enabled: false }
+  }`, and either way no plugin's `web_search` serves it there either);
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).
 - Which folders the agent may write: `projects` (a project's folders widen the

@@ -191,6 +191,15 @@ pub struct PluginMcpServer {
     /// The server's name inside the plugin's `mcpServers`.
     pub name: String,
     pub transport: PluginMcpTransport,
+    /// The canonical tools this server serves for the plugin, from its
+    /// `tools` stanza: only the names the plugin owns (the plugins capability
+    /// decides ownership), so a shadowed claimant's server carries none.
+    pub aliases: Vec<crate::ToolAlias>,
+    /// This server's tools lulu neither lists nor calls: the tool an alias
+    /// names when the config switches its canonical name off
+    /// ([`crate::CanonicalTool::switched_off`]), so the search a project
+    /// forbade is not reachable under the server's own name either.
+    pub withheld_tools: Vec<String>,
 }
 
 impl PluginMcpServer {

@@ -14,7 +14,30 @@ pub(crate) fn capability_registry(
     memory: Arc<dyn Capability>,
     mcp: Arc<dyn Capability>,
 ) -> Registry {
-    lulu_sdk::capabilities::registry([memory, mcp])
+    #[cfg(not(test))]
+    {
+        lulu_sdk::capabilities::registry([memory, mcp])
+    }
+    // A test's registry reads plugins from an empty folder of its own, never
+    // the developer's Lulu home: an installed search plugin there would be a
+    // web search choice in every list a test checks.
+    #[cfg(test)]
+    {
+        lulu_sdk::capabilities::registry([memory, mcp, test_plugins()])
+    }
+}
+
+/// The plugins capability every test registry shares: on an empty storage
+/// folder made once per process.
+#[cfg(test)]
+pub(crate) fn test_plugins() -> Arc<dyn Capability> {
+    static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let home = HOME.get_or_init(|| tempfile::tempdir().expect("a scratch folder"));
+    Arc::new(
+        lulu_sdk::capabilities::plugins::PluginsCapability::with_storage(agent::StorageDirs::at(
+            home.path(),
+        )),
+    )
 }
 
 /// The definition of every tool the binary registers, built once: what a

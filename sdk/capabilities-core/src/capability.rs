@@ -580,6 +580,14 @@ pub trait Capability: Send + Sync + 'static {
         None
     }
 
+    /// The plugins' claims on the canonical tool names, supplied by the
+    /// plugins capability: bundle assembly withholds the in-tree tool of a
+    /// name a plugin owns, and `/websearch` lists and switches the claimants,
+    /// without either depending on that crate. Default: `None`.
+    fn tool_claims(&self) -> Option<Arc<dyn crate::ToolClaims>> {
+        None
+    }
+
     /// Inject typed resources collected from the complete loaded capability
     /// set. Called during bundle assembly before [`Capability::configure`].
     /// Stateless capabilities can keep the default no-op.

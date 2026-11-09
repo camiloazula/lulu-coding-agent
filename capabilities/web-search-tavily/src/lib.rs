@@ -18,6 +18,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use capabilities_core::{advertise_result_range, WebSearchArgs};
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilitySetting, RequestEdit, ToolResponse,
 };
@@ -25,8 +26,8 @@ use model::Tool;
 use serde::{Deserialize, Serialize};
 use tool_macro::{tool, ToolResult};
 use web_search_core::{
-    advertise_result_range, max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot,
-    WebSearchArgs, API_KEY_SETTING, CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
+    max_results_setting, post_json, ApiKeySlot, Auth, ResultLimitSlot, API_KEY_SETTING,
+    CONFIG_API_KEY, CONFIG_MAX_RESULTS, DEFAULT_RESULTS,
 };
 
 const CAPABILITY_NAME: &str = "web-search-tavily";

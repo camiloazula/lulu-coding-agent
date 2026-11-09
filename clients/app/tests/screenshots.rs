@@ -501,6 +501,10 @@ mod macos {
         // One run at a time on the boards' fixed folder; held to the end.
         let _turn = golden::lock();
         golden::guards();
+        // Every board and flow reads the scratch Lulu home, never the
+        // user's own: a plugin installed there (a search plugin is a choice
+        // on the Web search page) would change what the boards draw.
+        live::process_home();
         // `cargo test -p lulu-app --test screenshots -- bless`: render the
         // boards again and write the references that changed.
         if std::env::args().nth(1).as_deref() == Some("bless") {

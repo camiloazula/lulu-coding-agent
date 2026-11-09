@@ -1,6 +1,6 @@
 //! A plugin's state and the `/status` rows that say it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use capabilities_core::StatusRow;
@@ -87,7 +87,9 @@ pub fn status_rows(
     found: &[Found],
     off: &HashSet<String>,
     pins: &HashMap<String, String>,
+    switched_off: &BTreeSet<capabilities_core::CanonicalTool>,
 ) -> Vec<StatusRow> {
+    let claims = crate::tool_claims::claims_of(found, off, pins, switched_off);
     found
         .iter()
         .map(|entry| {
@@ -126,6 +128,23 @@ pub fn status_rows(
                     }
                     if plugin.gate_refusals.any() {
                         parts.push("its gate denies every call".to_owned());
+                    }
+                    // A claim on a canonical name that does not serve it:
+                    // shadowed by the owner, or refused and why.
+                    for (_, claim) in claims
+                        .iter()
+                        .filter(|(_, claim)| claim.plugin == plugin.name)
+                    {
+                        if matches!(
+                            claim.state,
+                            capabilities_core::ClaimState::Shadowed { .. }
+                                | capabilities_core::ClaimState::Refused(_)
+                                | capabilities_core::ClaimState::SwitchedOff
+                        ) {
+                            if let Some(words) = claim.state.words() {
+                                parts.push(format!("{}: {words}", claim.tool.as_str()));
+                            }
+                        }
                     }
                     if !plugin.other_namespaces.is_empty() {
                         parts.push(count(

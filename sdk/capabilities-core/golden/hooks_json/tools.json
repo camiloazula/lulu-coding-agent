@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "ToolAliasDeclaration": {
+      "additionalProperties": false,
+      "description": "One entry of the `tools` stanza of a plugin's `dev.lulu/hooks.json`: which\ntool of which of the plugin's MCP servers serves the canonical name the\nentry is under, and how the canonical arguments are named there.",
+      "properties": {
+        "args": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The canonical arguments, each mapped to the name the server's tool\ngives it: `{ \"query\": \"query\", \"max_results\": \"numResults\" }`. Every\nrequired canonical argument is mapped; one left out of the map is not\nsent to the server.",
+          "type": "object"
+        },
+        "server": {
+          "description": "The name of a server in the plugin's `mcp.json`.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The name of the tool that server lists, such as `tavily_search`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "server",
+        "tool",
+        "args"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": {
+    "$ref": "#/$defs/ToolAliasDeclaration"
+  },
+  "description": "The `tools` stanza: each canonical tool lulu knows (`web_search`) mapped to\nthe tool of one of the plugin's MCP servers that serves it.",
+  "propertyNames": {
+    "enum": [
+      "web_search"
+    ]
+  },
+  "title": "tools",
+  "type": "object"
+}

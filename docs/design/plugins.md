@@ -102,7 +102,7 @@ stops.
 | Report and ignore | an unknown top-level field, an `extensions` that is not an object, a foreign namespace | The plugin loads. The row lists what was ignored |
 | Invalidate one component type | `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or resolving outside the plugin; a `hooks.json` that does not parse, has a `protocol` other than `1`, names an unknown hook point or holds an `egress_proxy` it cannot read; a `secrets` stanza it cannot read or that names no stdio server of the plugin's `mcp.json`; an ignored `extensions` that holds `dev.lulu`; an `mcp.json` of another spec version | That type is off. The plugin's other types load. A refused hooks declaration may have held gates nobody can read, so the plugin's gate then denies every tool call in both gate phases, as a refused gate entry does below; and since it may have asked for lulu's egress proxy, the plugin's MCP servers are off too, so none starts unguarded |
 | Fail one gate closed | a `before_tool` or `before_tool_egress` entry the loader refuses: a bad `matcher`, `async` on a gate, a `command` that is not a list of a bare or `./` name, an unknown field; a gate in `mode: server`, which does not run | The entry does not run, and the plugin's gate denies every tool call in that phase, with a reason naming the plugin and the refusal, until the entry is fixed. A broken gate is a panicking gate. The plugin's other hooks, skills and servers load |
-| Skip one item | one bad skill, one bad server entry, one refused entry of any other hook (`matcher` or `async` where the hook does not take it, a bad `command`, an unknown field) | The item is skipped and reported. Its siblings load |
+| Skip one item | one bad skill, one bad server entry, one refused entry of any other hook (`matcher` or `async` where the hook does not take it, a bad `command`, an unknown field), one `tools` entry lulu cannot use (or a `tools` that is not an object, which skips every alias) | The item is skipped and reported. Its siblings load |
 | Not an error | a fixed location that is missing | Nothing |
 
 ## Skills and servers
@@ -196,6 +196,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `status_message` | One short line, 60 characters at most: the phase word a frontend shows while this hook runs past 300 ms. Without one the frontend shows `<plugin> · <hook>` |
 | `mode` | `command`, the default: one process per event. `server`, one long-lived process per plugin, is **reserved**: the hook loads, is listed as "not supported yet", and does not run. A gate that does not run denies every call in its phase, as a refused gate does |
 | `egress_proxy` | Not a hook: a request that one of the plugin's MCP servers reach the network through [lulu's egress proxy](#the-egress-proxy). `{ "server": "<name in mcp.json>" }` adds `--proxy-server=127.0.0.1:<port>` to that server's arguments as it starts. `arg` changes the argument (`"--proxy={proxy}"`; `{proxy}` stands for `127.0.0.1:<port>` and must be in it). `env` instead sets that environment variable to `http://127.0.0.1:<port>` (`{ "server": "chrome", "env": "HTTPS_PROXY" }`); give `arg` or `env`, not both. A stanza lulu cannot read invalidates the whole declaration, since the plugin asked for a guard and running it without one would say otherwise. A stanza that names a server `mcp.json` does not have, or a remote one, guards nothing: it is reported on the row, and since lulu cannot tell which server was meant, none of the plugin's servers starts |
+| `tools` | Not a hook: the [canonical tools](#canonical-tools) the plugin's MCP servers serve, an object from canonical name to `{ "server": "<name in mcp.json>", "tool": "<the server's tool>", "args": { "<canonical arg>": "<server arg>" } }`: `{ "web_search": { "server": "exa", "tool": "web_search_exa", "args": { "query": "query", "max_results": "numResults" } } }`. The names are lulu's closed list (`web_search` only). `server`, `tool` and each `args` value are plain names (letters, digits, `_`, `-`, `.`, 64 at most); `args` maps every required canonical argument and nothing the contract lacks, each to its own server argument. An entry that breaks a rule, or names a server `mcp.json` has not loaded, is refused alone and the row says why: the plugin's other parts load, since an alias asks for no guard |
 | `secrets` | Not a hook: the keys the plugin's MCP servers are owed from [lulu's credential store](#secrets), a list of `{ "server": "<name in mcp.json>", "env": "TAVILY_API_KEY", "label": "Tavily API key", "url": "https://app.tavily.com" }`. `server` is a `stdio` server of `mcp.json`; `env` is a variable name of capital letters, digits and `_` (never `PLUGIN_ROOT`, `PLUGIN_DATA`, one a process needs to run such as `PATH`, or one `mcp.json` already sets for that server); `label` is one line of 60 characters at most; `url`, optional and `https` only, is where the person gets the key; `"optional": true` says the server works without it. lulu sets the variable from the store as the server starts. A stanza lulu cannot read, or one naming a server `mcp.json` lacks, invalidates the whole declaration, since a plugin that asked for a key and ran without one would say otherwise |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
@@ -360,6 +361,102 @@ provider keys are:
 The stanza's schema is vendored as
 `sdk/capabilities-core/golden/hooks_json/secrets.json`, derived from the type
 lulu reads it into, so the two cannot drift.
+
+## Canonical tools
+
+A vendor's server names its search tool its own way (`tavily_search`,
+`web_search_exa`, `brave_web_search`) and gives it its own schema. The model
+must keep seeing one `web_search(query, max_results)` whichever backend is on,
+so prompts, the tool-search note and the evidence notice do not change per
+plugin. A plugin's `tools` stanza exposes one of its servers' tools under a
+canonical name, and lulu publishes it with the canonical contract.
+
+- **The contract.** The names are a closed list in `capabilities-core`
+  (`CanonicalTool`), `web_search` only for now, each with its contract
+  (`capabilities_core::WEB_SEARCH`): the description `Search the web for
+  information.`, the arguments `query` (required, a string) and `max_results`
+  (an integer), read-only, external content (the run loop puts the evidence
+  notice on each result), deferred, shown as `Search web: <query>`, and the
+  result range `1` to `20`, `10` by default, published in the schema (twenty
+  is the most each wrapped vendor takes: Brave's `count` is 1–20, Tavily's
+  `max_results` stops at 20). The in-tree DuckDuckGo tool is built from the
+  same contract (`#[tool(contract = capabilities_core::WEB_SEARCH)]`), so the
+  two cannot differ. Its snapshot is
+  `sdk/capabilities-core/golden/canonical_tools/web_search.json`.
+- **Published.** When the plugin's server connects and lists its tools, an
+  alias whose `tool` the server lists is published as the canonical tool, the
+  contract's name, description, schema and flags, and the MCP capability's
+  `tools_generation` changes as for any tool it finds. A server that does not
+  list the tool publishes nothing for the alias, and its row says `web_search:
+  tool not found: <tool>`; one that does says `serves web_search`. The
+  server's own tools stay reachable under `mcp__<plugin>_<server>__<tool>`,
+  deferred, the aliased one included.
+- **Called.** A call is read as the contract reads it (a loose `"5"` becomes
+  `5`, a count outside the range is refused with the in-tree tool's words and
+  never reaches the server), each argument the model sent is renamed by the
+  map, one the map does not name is left out, and none is added or defaulted.
+  An argument the contract does not have (`freshness`, say) is dropped before
+  the call, as the in-tree tool ignores it: the map can only rename the
+  contract's arguments, so nothing else reaches the server through the alias.
+  It goes to the server's tool through the same keyed path as every MCP call
+  (a missing key refuses it, [Secrets](#secrets)), and the server's answer
+  comes back whole, in the usual envelope, through the usual `after_tool`
+  pipeline: sanitizer, redaction, grounding, the plugins' own hooks.
+- **One owner.** Exactly one on, trusted plugin owns a name. Of the plugins
+  that are on and trusted and whose entry is valid, the first in plugin order
+  (global before project, then by name) owns it; each later one's row says
+  `web_search: shadowed by <plugin>`, and its server publishes nothing for the
+  name. The decision is made once, in `capability_plugins::tool_claims`, and
+  handed out as `capabilities_core::ToolClaims`: to the MCP capability (only
+  the owner's server carries the alias), to bundle assembly and to
+  `/websearch`. While a plugin owns `web_search`, `/status` has a row `web
+  search: <plugin>`.
+- **The in-tree tool steps aside.** While a plugin owns `web_search`, the
+  in-tree `web-search` slot's `web_search` is withheld when the bundle collects
+  its tools, so the name has one handler; DuckDuckGo's other tool stays. It is
+  withheld as soon as the plugin owns the name, before its server is up: a
+  person who chose a vendor's search never has a query sent to another. With
+  no owner the slot's tool serves the name as before, and an alias left from
+  before a plugin was turned off is withheld until MCP has read its servers
+  again. The ticket placed this in `before_request`; a name has one handler in
+  the registry, so it is decided where the tools are collected instead.
+- **Switched off, served by nobody.** A config that switches the name off
+  serves it from nowhere: a project's `.lulu/config.yaml` with `tools: {
+  web_search: { enabled: false } }` (the user's own file may say it too), or,
+  while lulu has its in-tree backends, a project that switches off every one
+  of them (`config::SLOT_TOOLS` ties the `web-search` slot to `web_search`).
+  The bundle then collects no tool of that name from any capability, no
+  plugin owns it (each claimant that would serve it says `web_search: switched
+  off by the config` on its row, and `/status` has no `web search` row), and
+  the server tool each claimant's alias names is withheld on its server under
+  every name: it is not listed as `mcp__…`, not in `mcp_list_tools`, and
+  `mcp_call_tool` refuses it before the server sees it (the server's row says
+  `<tool> withheld: switched off by the config`; its other tools stay). The
+  start of a session says so once (`<file> switches off web_search for this
+  project, so neither lulu nor a plugin serves it here; …`), and `/websearch`
+  says it instead of choosing. The canonical spelling is the one that stays
+  when the in-tree backends and their slot are removed (#770).
+- **`/websearch` chooses.** Settings › Integrations › Web search, in every
+  frontend, lists DuckDuckGo (while lulu has its in-tree backend) and every
+  installed plugin that declares a `web_search` alias, each with where its
+  claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`,
+  `plugin · asks before it loads`, or why its entry was refused), from one
+  function, `agent::capability_rows::web_search_members`. `enter` on a plugin
+  turns it on and the other claimants off; `enter` on DuckDuckGo turns every
+  claimant off, since it is what remains. `/websearch <name>` does the same
+  from the command line in the terminal and in an editor
+  (`agent::capability_rows::web_search_ask`). With no plugin that claims the
+  name the section says `No web search plugin is installed.` and the `lulu
+  plugin add` line (`agent::capability_rows::web_search_notice`, which says
+  web search is switched off here first, when it is). The app's
+  `/websearch <name>` chooses through the same `web_search_ask`.
+  `capability_slots.web-search` stays until the in-tree
+  backends are removed; while a plugin owns the name the slot's pick does not
+  matter.
+
+The stanza's schema is vendored as
+`sdk/capabilities-core/golden/hooks_json/tools.json`, derived from the type
+lulu reads each entry into.
 
 ## Rules every hook follows
 

@@ -46,6 +46,15 @@ fn bool_true() -> bool {
     true
 }
 
+/// A canonical tool switched on or off by its name, under `tools:`
+/// (`tools: { web_search: { enabled: false } }`): off, the tool is served by
+/// nobody, neither an in-tree backend nor a plugin that aliases the name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolSwitch {
+    #[serde(default = "bool_true")]
+    pub enabled: bool,
+}
+
 impl Default for CapabilityEntry {
     fn default() -> Self {
         Self {
@@ -151,6 +160,13 @@ pub struct Config {
     /// from or written to a file.
     #[serde(skip)]
     pub project_forbidden_slots: BTreeSet<String>,
+    /// The canonical tools (`web_search`) a PROJECT config file switched off,
+    /// by `tools: { web_search: { enabled: false } }` or by switching off a
+    /// slot that serves one (`SLOT_TOOLS`): nobody serves such a tool in that
+    /// project, neither an in-tree backend nor a plugin's alias. Set only by
+    /// the project merge, for the notice; never read from or written to a file.
+    #[serde(skip)]
+    pub project_forbidden_tools: BTreeSet<String>,
     #[serde(default)]
     pub logger: LoggerSettings,
     // `deserialize_with` handles the legacy `telemetry: <bool>` form; the
@@ -176,6 +192,13 @@ pub struct Config {
     /// capability was registered first for that slot.
     #[serde(default)]
     pub capability_slots: HashMap<String, String>,
+    /// The canonical tools switched off by name (`tools: { web_search: {
+    /// enabled: false } }`), whoever would serve them: lulu's own backend or a
+    /// plugin that aliases the name. Either file may switch one off; a
+    /// project's file never switches one back on (the merge keeps only its
+    /// `enabled: false` entries for names lulu knows). Omitted when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, ToolSwitch>,
     /// Text that REPLACES lulu's built-in instruction list. Only the user's own
     /// config file sets it (a project's `instructions` is
     /// [`Config::project_instructions`] instead).
@@ -231,6 +254,15 @@ where
 }
 
 impl Config {
+    /// Whether the canonical tool `name` (`web_search`) is switched off: by
+    /// either file's `tools:` or by a project that switched off the slot that
+    /// serves it. Off, no capability serves it, whoever would.
+    #[must_use]
+    pub fn tool_switched_off(&self, name: &str) -> bool {
+        self.project_forbidden_tools.contains(name)
+            || self.tools.get(name).is_some_and(|switch| !switch.enabled)
+    }
+
     /// Hold `key` as this provider's key for this process, or forget it with
     /// `None`. Touches no keyring and no file.
     pub fn set_resolved_key(&mut self, provider: &ProviderName, key: Option<SecretString>) {

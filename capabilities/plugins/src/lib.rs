@@ -27,6 +27,7 @@ pub mod sheet;
 mod skill_roots;
 pub mod source;
 mod status;
+pub mod tool_claims;
 mod trust;
 
 pub use capability::PluginsCapability;
@@ -37,7 +38,7 @@ pub use discovery::{
 };
 pub use hooks::{
     EgressStanza, GateRefusal, GateRefusals, HookMode, HookNote, HookSpec, Hooks, HooksError,
-    Matcher, RefusedEntry, MAX_TIMEOUT,
+    Matcher, RefusedEntry, RefusedTool, MAX_TIMEOUT,
 };
 pub use manifest::{Author, Manifest, ManifestError};
 pub use plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};

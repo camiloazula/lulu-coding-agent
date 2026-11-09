@@ -6,8 +6,8 @@
 
 use agent::capabilities_core::CapabilityGroup;
 use agent::capability_rows::{
-    self, build_rows, choose_member, members_of, setting_fields, slot_members, slot_on,
-    toggle_capability, toggle_slot, web_search_note, CapabilityNode, GroupState, Row,
+    self, build_rows, choose_web_search, members_of, setting_fields, slot_on, toggle_capability,
+    toggle_slot, web_search_members, web_search_note, CapabilityNode, GroupState, Row,
     SettingChange, SettingFieldKind, WEB_SEARCH,
 };
 use agent::mcp_config::{self, Field, ServerFormKind, ServerState, ServerStatus, TestStanding};
@@ -470,7 +470,9 @@ impl SettingsSheet {
             );
         };
         let config = self.backend.saver.config();
-        let (members, on) = slot_members(&config, &integ.registry, WEB_SEARCH);
+        // A project's plugins that claim `web_search` are choices too.
+        let folders = self.skills_at(cx).folders;
+        let (members, on) = web_search_members(&config, &integ.registry, &folders);
         let nodes = build_rows(&config, &integ.registry);
         let mut body = vec![
             kit::note(
@@ -486,13 +488,17 @@ impl SettingsSheet {
                 t,
             ),
         ];
+        if let Some(words) = capability_rows::web_search_notice(&config, &members) {
+            body.push(kit::note("web-search-no-plugin", words, Tone::Hint, t));
+        }
         for (at, member) in members.iter().enumerate() {
             let id = member.id.clone();
             let integ = integ.clone();
+            let folders = folders.clone();
             body.push(kit::choice(
                 ("web-search-provider", at),
                 &member.name,
-                &format!("{}  ·  {}", member.description, member.key.words()),
+                &format!("{}  ·  {}", member.description, member.aside()),
                 member.chosen,
                 t,
                 cx.listener(move |settings, _, _, cx| {
@@ -501,7 +507,7 @@ impl SettingsSheet {
                     }
                     let saver = settings.backend.saver.clone();
                     let chosen = saver.with_docs(|cfg, global, writer| {
-                        choose_member(WEB_SEARCH, &id, &integ.registry, cfg, global, writer)
+                        choose_web_search(&id, &integ.registry, &folders, cfg, global, writer)
                     });
                     if chosen {
                         settings.saved(None, Vec::new(), cx);

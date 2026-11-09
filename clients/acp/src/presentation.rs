@@ -35,31 +35,32 @@ impl AcpState {
         markdown_table(&["Capability", "Group", "State", "Description"], &rows)
     }
 
-    /// `/websearch`: whether web search is on, the provider it uses, and
-    /// the settings of every provider of the slot the registry holds (one
-    /// command for the slot, never one per provider).
-    pub(super) fn format_web_search(&self) -> String {
+    /// `/websearch`: whether web search is on, the one it uses, and every
+    /// choice there is (`agent::capability_rows::web_search_members`, as the
+    /// TUI's Settings › Integrations › Web search lists them): the settings
+    /// of every provider of the slot the registry holds (one command for the
+    /// slot, never one per provider), then each plugin that claims
+    /// `web_search` and where its claim stands. `/websearch <name>` chooses.
+    pub(super) fn format_web_search(&self, workspace_dirs: &[std::path::PathBuf]) -> String {
         let cfg = self.current_config();
-        let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
-        let providers: Vec<&CapabilityStatus> = statuses
-            .iter()
-            .filter(|status| status.capability().kind() == CapabilityKind::Slot(WEB_SEARCH))
-            .collect();
-        let in_use = providers.iter().find(|status| status.selected());
+        let (members, on) =
+            agent::capability_rows::web_search_members(&cfg, &self.registry, workspace_dirs);
+        let in_use = members.iter().find(|member| member.chosen && on);
         let mut rows = vec![
             vec![
                 "web search".to_string(),
-                if in_use.is_some() { "on" } else { "off" }.to_string(),
+                if on { "on" } else { "off" }.to_string(),
             ],
             vec![
                 "provider".to_string(),
-                in_use.map_or_else(
-                    || "none".to_string(),
-                    |status| status.capability().display_name().to_string(),
-                ),
+                in_use.map_or_else(|| "none".to_string(), |member| member.name.clone()),
             ],
         ];
-        for status in providers {
+        let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
+        for status in statuses
+            .iter()
+            .filter(|status| status.capability().kind() == CapabilityKind::Slot(WEB_SEARCH))
+        {
             let provider = status.capability().display_name().to_string();
             rows.extend(
                 capability_setting_rows(&cfg, status.capability().as_ref())
@@ -70,10 +71,18 @@ impl AcpState {
                     }),
             );
         }
-        format!(
-            "{}\n\nChoose the provider and set its key in the TUI with /websearch.",
-            markdown_table(&["Setting", "Value"], &rows)
-        )
+        for member in members.iter().filter(|member| member.plugin().is_some()) {
+            rows.push(vec![member.name.clone(), member.aside()]);
+        }
+        let mut said = markdown_table(&["Setting", "Value"], &rows);
+        if let Some(words) = agent::capability_rows::web_search_notice(&cfg, &members) {
+            said.push_str("\n\n");
+            said.push_str(&words);
+        }
+        said.push_str(
+            "\n\nChoose one with /websearch <name>; set a provider's key in the TUI with /websearch.",
+        );
+        said
     }
 
     /// `/provider`: the configured providers, read-only (an editor has no
