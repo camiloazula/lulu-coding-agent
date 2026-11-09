@@ -593,10 +593,68 @@ fn the_old_search_backend_settings_are_ignored_like_any_unknown_key() {
     }
     .notice();
     assert!(!notice.contains("theirs"), "{notice}");
-    // A project file naming the old backends only to switch them off is
-    // harmless: it names no setting and says nothing.
-    let off = "capabilities:\n  web-search-ddg:\n    enabled: false\n";
-    assert!(project_keys("profile: agents\n", off).is_empty());
+    // Their settings forbid nothing: only an `enabled: false` does (below).
+    assert!(cfg.project_forbidden_tools.is_empty());
+}
+
+/// A project that forbade web search the old way, by switching off the search
+/// backends lulu once shipped (#310), still forbids it (#770): any one of them
+/// switched off switches `web_search` off as a whole, kept and said once like
+/// the canonical spelling, never an ignored setting. The user's own file is
+/// not read this way, a backend left on forbids nothing, and nothing is ever
+/// switched on.
+#[test]
+fn a_project_that_switches_a_retired_search_backend_off_forbids_web_search() {
+    for (backend, tool) in RETIRED_SEARCH_BACKENDS {
+        assert!(SWITCHABLE_TOOLS.contains(tool), "{tool}");
+        let off = format!("capabilities:\n  {backend}:\n    enabled: false\n");
+        for global in [
+            "profile: agents\n",
+            "tools:\n  web_search:\n    enabled: true\n",
+        ] {
+            let cfg = merged(global, &off);
+            assert!(cfg.tool_switched_off("web_search"), "{off} over {global}");
+            assert_eq!(
+                cfg.project_forbidden_tools.iter().collect::<Vec<_>>(),
+                ["web_search"],
+                "{off}"
+            );
+            assert!(project_keys(global, &off).is_empty(), "{off}");
+            let forbids = project_forbids_in(&cfg, "p".into()).expect("said");
+            assert!(
+                forbids
+                    .notice_naming("p")
+                    .starts_with("p switches off web_search for this project"),
+                "{forbids:?}"
+            );
+        }
+    }
+    // All of them, as #310 asked, is the same one switch.
+    let all = "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  web-search-langsearch:\n    enabled: false\n";
+    assert_eq!(
+        merged("profile: agents\n", all)
+            .project_forbidden_tools
+            .iter()
+            .collect::<Vec<_>>(),
+        ["web_search"]
+    );
+    // Left on, or named for a setting only: nothing is forbidden.
+    for on in [
+        "capabilities:\n  web-search-ddg:\n    enabled: true\n",
+        "capabilities:\n  web-search-exa:\n    configurations:\n      max_results: 3\n",
+        "capabilities:\n  web-fetch:\n    enabled: false\n",
+    ] {
+        let cfg = merged("profile: agents\n", on);
+        assert!(!cfg.tool_switched_off("web_search"), "{on}");
+        assert_eq!(project_forbids_in(&cfg, "p".into()), None, "{on}");
+    }
+    // The user's own file switching one off is the user's business: it
+    // forbids nothing for a project, and the merged config serves search.
+    let cfg = merged(
+        "capabilities:\n  web-search-ddg:\n    enabled: false\n",
+        "profile: claude\n",
+    );
+    assert!(!cfg.tool_switched_off("web_search"));
 }
 
 /// A project forbids web search by its canonical name too, the one way to

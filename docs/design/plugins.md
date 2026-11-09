@@ -431,9 +431,15 @@ canonical name, and lulu publishes it with the canonical contract.
   `mcp_call_tool` refuses it before the server sees it (the server's row says
   `<tool> withheld: switched off by the config`; its other tools stay). The
   start of a session says so once (`<file> switches off web_search for this
-  project, so neither lulu nor a plugin serves it here; …`), and `/websearch`
-  says it instead of choosing. A project can switch the name off by this
-  spelling only.
+  project, so no plugin serves it here; …`), and `/websearch`
+  says it instead of choosing. The spelling of before `tools:` (#310) still
+  counts as a deny: a project file that switches off one of the search
+  backends lulu once shipped (`capabilities: { web-search-ddg: { enabled:
+  false } }`, or `-exa`, `-tavily`, `-langsearch`) switches `web_search` off
+  the same way and gets the same notice, because a project that forbade web
+  search must not get a plugin's search once the backends are gone; a deny
+  only makes lulu stricter, so reading it is no shim. Nothing else of the
+  old settings does anything.
 - **`/websearch` chooses.** Settings › Integrations › Web search, in every
   frontend, lists every installed plugin that declares a `web_search` alias, each with where its
   claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`,
@@ -442,13 +448,14 @@ canonical name, and lulu publishes it with the canonical contract.
   turns it on and the other claimants off. `/websearch <name>` does the same
   from the command line in the terminal and in an editor
   (`agent::capability_rows::web_search_ask`). With no plugin that claims the
-  name the section says `No web search plugin is installed.` and the `lulu
+  name the section says `Lulu has no web search of its own.` and the `lulu
   plugin add` line (`agent::capability_rows::web_search_notice`, which says
   web search is switched off here first, when it is). The app's
   `/websearch <name>` chooses through the same `web_search_ask`.
   There is no `web-search` slot and no `capability_slots.web-search` setting:
   an old one in a config file is read like any key lulu does not know (a
-  project's is named in the ignored-settings notice).
+  project's is named in the ignored-settings notice), except the switch-off
+  of an old backend, which forbids web search (above).
 - **Parity.** What lulu offered with its own DuckDuckGo backend, the registry's
   `lulu-duckduckgo` offers: with no search plugin the request carries no
   `web_search`, and with the plugin installed it carries the contract's tool.

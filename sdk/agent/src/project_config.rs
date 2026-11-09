@@ -244,8 +244,8 @@ mod tests {
         assert!(
             read.notices.iter().any(|notice| notice
                 == &format!(
-                    "{path} switches off web_search for this project, so neither lulu nor a \
-                     plugin serves it here; your own config is unchanged."
+                    "{path} switches off web_search for this project, so no plugin serves it \
+                     here; your own config is unchanged."
                 )),
             "{:?}",
             read.notices

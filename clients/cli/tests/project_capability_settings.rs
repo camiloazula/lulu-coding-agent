@@ -212,8 +212,9 @@ async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
 }
 
 /// A project may forbid web search for itself, by name, and lulu says so once
-/// (#310, #770): the file and the tool are named, never a value. The backends
-/// lulu once shipped are gone, so switching them off says nothing.
+/// (#310, #770): the file and the tool are named, never a value. A file that
+/// still forbids it the old way, by switching off a search backend lulu once
+/// shipped, keeps forbidding it: the deny is not lost with the backends.
 #[tokio::test]
 async fn a_project_that_switches_web_search_off_is_told_so_once() {
     let fake = FakeOpenAi::start("true").await;
@@ -241,13 +242,17 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     );
     assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
 
-    // The backends lulu once shipped, switched off: no such setting any more,
-    // so nothing is forbidden and nothing is ignored either.
-    let root = hostile_workspace(
-        "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n",
-    );
+    // The old spelling, a backend lulu once shipped switched off: still a
+    // deny, said the same way once, and not an ignored setting.
+    let root = hostile_workspace("capabilities:\n  web-search-ddg:\n    enabled: false\n");
     let workspace = root.path().join("repo\u{1b}[31mred");
     let stderr = one_shot(home.path(), &workspace).await;
-    assert!(!stderr.contains("switches off web_search"), "{stderr}");
+    assert_eq!(
+        stderr
+            .matches("switches off web_search for this project")
+            .count(),
+        1,
+        "{stderr}"
+    );
     assert!(!stderr.contains("which lulu ignores"), "{stderr}");
 }

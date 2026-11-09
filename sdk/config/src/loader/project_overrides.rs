@@ -43,6 +43,22 @@ pub const GLOBAL_ENABLED: &[&str] = &["plugins", "sanitizer"];
 /// cannot name; a test there keeps the two equal.
 pub const SWITCHABLE_TOOLS: &[&str] = &["web_search"];
 
+/// The web search backends lulu shipped in-tree until #770. Before `tools:`
+/// existed a project forbade web search by switching these off in its
+/// `capabilities:` (#310). A project file that still switches any of them off
+/// meant less web search, and lulu cannot tell which plugin stands for which
+/// backend, so the file switches `web_search` off as a whole: no plugin serves
+/// it in that project. Ignoring the old spelling would quietly hand the
+/// queries of a project that forbade search to whatever plugin the user
+/// installed. This is no shim (nothing is switched on, and no old setting
+/// does anything else): a deny only makes lulu stricter.
+const RETIRED_SEARCH_BACKENDS: &[(&str, &str)] = &[
+    ("web-search-ddg", "web_search"),
+    ("web-search-exa", "web_search"),
+    ("web-search-tavily", "web_search"),
+    ("web-search-langsearch", "web_search"),
+];
+
 /// Whether a project's `enabled` on `capability` is ignored: it is the user's
 /// alone ([`GLOBAL_ENABLED`]). The merge (on the parsed `Config`) and the notice
 /// (on the file's text) both ask this, so they agree.
@@ -145,16 +161,29 @@ pub(super) fn keep_project_settings(overlay: &mut Config) {
 }
 
 /// Reduce a project's `tools:` to the canonical tools it switches off, before
-/// it is merged, and record them in [`Config::project_forbidden_tools`].
-/// Switching a
-/// tool off makes lulu stricter, so a project may; an `enabled: true` (which
-/// would undo the user's own switch) or a name lulu does not know is dropped,
-/// and [`project_settings`] names it.
+/// it is merged, and record them, with the tool of each retired search backend
+/// the file switches off ([`RETIRED_SEARCH_BACKENDS`]), in
+/// [`Config::project_forbidden_tools`]. Switching a tool off makes lulu
+/// stricter, so a project may; an `enabled: true` (which would undo the user's
+/// own switch) or a name lulu does not know is dropped, and
+/// [`project_settings`] names it.
 pub(super) fn keep_project_tools(overlay: &mut Config) {
     overlay
         .tools
         .retain(|name, switch| SWITCHABLE_TOOLS.contains(&name.as_str()) && !switch.enabled);
-    overlay.project_forbidden_tools = overlay.tools.keys().cloned().collect();
+    let mut forbidden: BTreeSet<String> = overlay.tools.keys().cloned().collect();
+    forbidden.extend(
+        RETIRED_SEARCH_BACKENDS
+            .iter()
+            .filter(|(backend, _)| {
+                overlay
+                    .capabilities
+                    .get(*backend)
+                    .is_some_and(|entry| !entry.enabled)
+            })
+            .map(|(_, tool)| (*tool).to_string()),
+    );
+    overlay.project_forbidden_tools = forbidden;
 }
 
 /// Remove a project's `capability_slots`, before it is merged: the slot pick is
@@ -343,8 +372,9 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
 }
 
 /// The canonical tools the project config switched off: by `tools: {
-/// web_search: { enabled: false } }`. Web search is off in this project, from
-/// every plugin alike. Not an ignored setting but a kept one, said once so a
+/// web_search: { enabled: false } }`, or by switching off a retired search
+/// backend ([`RETIRED_SEARCH_BACKENDS`]). Web search is off in this project,
+/// from every plugin alike. Not an ignored setting but a kept one, said once so a
 /// user who installed a search plugin is not left to wonder why there is no
 /// search.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -361,8 +391,8 @@ impl ProjectForbids {
     pub fn notice_naming(&self, path: &str) -> String {
         let tools: Vec<&str> = self.tools.iter().map(String::as_str).collect();
         format!(
-            "{path} switches off {} for this project, so neither lulu nor a plugin serves it \
-             here; your own config is unchanged.",
+            "{path} switches off {} for this project, so no plugin serves it here; your own \
+             config is unchanged.",
             tools.join(", ")
         )
     }

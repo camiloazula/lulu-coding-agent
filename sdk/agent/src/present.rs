@@ -1807,7 +1807,7 @@ pub fn web_search_chosen(name: &str) -> String {
 /// enabled: false } }`.
 #[must_use]
 pub fn web_search_switched_off() -> String {
-    "The config switches web search off here, so neither lulu nor a plugin serves it.".to_string()
+    "The config switches web search off here, so no plugin serves it.".to_string()
 }
 
 /// What `/websearch <name>` says when web search already uses `name`.

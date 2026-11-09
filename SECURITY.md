@@ -201,8 +201,9 @@ and `redaction.phone`, a provider's default
   commands run, `web-fetch` who sees every URL); which plugin serves web
   search (the plugins are yours, installed and switched in your own config); a
   project may only forbid web search for itself, by name, `tools: {
-  web_search: { enabled: false } }`, which is kept and said once at start, and
-  then no plugin's `web_search` serves it there either;
+  web_search: { enabled: false } }` (or by switching off a search backend lulu
+  once shipped, the spelling of before), which is kept and said once at start,
+  and then no plugin's `web_search` serves it there either;
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).
 - Which folders the agent may write: `projects` (a project's folders widen the

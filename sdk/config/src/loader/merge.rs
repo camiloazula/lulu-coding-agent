@@ -57,7 +57,8 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
         ..overlay
     };
     keep_project_settings(&mut overlay);
-    // After the settings: a slot switched off as a whole switches its tool off.
+    // After the settings, which keep the `enabled` of a retired search backend:
+    // one switched off switches web search off.
     keep_project_tools(&mut overlay);
     keep_project_slots(&mut overlay);
     keep_project_logger(&mut overlay);
