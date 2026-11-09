@@ -437,12 +437,11 @@ fn the_palette_finds_each_configured_provider() {
     );
 }
 
-/// The Settings group finds each web search provider's rows by its name:
-/// its row in the Integrations tab's web search section, with its key's
-/// state, and its settings. `enter` on a setting opens the provider's
-/// settings with it focused.
+/// The Settings group finds the web search section by its words: with no
+/// search plugin installed its one row says so, and `enter` on it opens the
+/// Integrations tab with that row focused.
 #[test]
-fn the_palette_finds_each_web_search_providers_rows() {
+fn the_palette_finds_the_web_search_section() {
     let cfg = Config::default();
     let context = SettingsContext {
         registry: Arc::new(crate::registration::capability_registry(
@@ -452,34 +451,25 @@ fn the_palette_finds_each_web_search_providers_rows() {
         ..SettingsContext::for_test()
     };
     let entries = setting_entries(crate::panels::every_row(&context, &cfg, &cfg));
-    let rows = matching(&entries, "tavily");
-    assert_eq!(
-        labels(&rows),
-        [
-            "Integrations › Tavily",
-            "Integrations › Tavily › API key",
-            "Integrations › Tavily › Max results per search"
-        ]
-    );
-    assert_eq!(rows[0].value_words(), "not set");
-    let rows = matching(&entries, "exa");
-    assert_eq!(labels(&rows)[0], "Integrations › Exa");
-    let rows = matching(&entries, "duckduckgo");
-    assert_eq!(rows[0].value_words(), "in use · no key needed");
+    let rows = matching(&entries, "search plugins");
+    assert_eq!(labels(&rows), ["Integrations › Search plugins"]);
+    assert_eq!(rows[0].value_words(), "none installed");
+    // No provider of lulu's own is listed.
+    for provider in ["duckduckgo", "tavily", "langsearch"] {
+        assert!(matching(&entries, provider).is_empty(), "{provider}");
+    }
 
     let mut palette = PaletteSheet::new(entries);
-    type_text(&mut palette, "tavily");
-    press(&mut palette, KeyCode::Down);
-    assert_eq!(focused(&palette), "Integrations › Tavily › API key");
+    type_text(&mut palette, "search plugins");
+    assert_eq!(focused(&palette), "Integrations › Search plugins");
     let action = press(&mut palette, KeyCode::Enter);
     let PanelAction::OpenSettings { tab, row } = action else {
         panic!("{action:?}");
     };
     assert_eq!(tab, SettingsTab::Integrations);
     let settings = crate::panels::SettingsSheet::open(context, tab, Some(&row), &cfg, &cfg);
-    assert_eq!(settings.sheet().title(), "Tavily");
     assert_eq!(
         settings.sheet().focused().map(|row| row.id.as_str()),
-        Some("set:web-search-tavily/api_key")
+        Some("web-search-none")
     );
 }

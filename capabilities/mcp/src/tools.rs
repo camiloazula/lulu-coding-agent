@@ -710,8 +710,8 @@ impl McpCapability {
     /// The canonical tool a plugin's server serves (`web_search`): the
     /// contract's name, description, schema and flags
     /// ([`capabilities_core::CanonicalTool::tool_def`]), so the model sees
-    /// what the in-tree backend shows. A call is read as the contract reads
-    /// it (a count out of range is refused as the in-tree tool refuses it),
+    /// the same tool whichever plugin serves it. A call is read as the contract
+    /// reads it (a count out of range is refused),
     /// its arguments renamed by the plugin's map, and forwarded to the
     /// server's tool through the same keyed path as every MCP call; the
     /// server's answer comes back whole, for the usual `after_tool` pipeline.

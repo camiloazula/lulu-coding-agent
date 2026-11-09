@@ -46,10 +46,10 @@ const WORDINGS: [&str; 3] = ["continue", "?", "go on"];
 const COPIED: [&str; 6] = [
     "Cargo.toml",
     "clients/acp",
-    "capabilities/web-search-core",
-    "capabilities/web-search-ddg",
-    "capabilities/web-search-exa",
-    "capabilities/web-search-tavily",
+    "capabilities/web-fetch",
+    "capabilities/vision",
+    "capabilities/tool-search",
+    "capabilities/skills",
 ];
 
 /// A throwaway workspace holding [`COPIED`].

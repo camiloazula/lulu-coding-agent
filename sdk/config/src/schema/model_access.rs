@@ -3,13 +3,15 @@ use secrecy::{ExposeSecret, SecretString};
 
 use super::Config;
 
-/// Every environment variable lulu reads a credential from. The single list
+/// Every fixed environment variable a credential may sit in. The single list
 /// the shell tool scrubs from a child's environment, so a model-run `env`
-/// cannot read the provider or search keys back. Extend it when a new
+/// cannot read the provider or search plugin keys back. Extend it when a new
 /// key-bearing variable is introduced.
 ///
 /// The variables the legacy provider names fall back to (see
-/// [`api_key_env_var`]) and the search keys. The variable a provider's
+/// [`api_key_env_var`]) and the variables the search plugins read their key
+/// from (lulu reads none of them, but a person who exports one for a plugin
+/// must not have the model read it back through `env`). The variable a provider's
 /// `api_key_env` names is user data and not in this list: the shell tool
 /// scrubs [`Config::secret_env_vars`], which adds those.
 pub const SECRET_ENV_VARS: &[&str] = &[
@@ -17,7 +19,7 @@ pub const SECRET_ENV_VARS: &[&str] = &[
     "OPENAI_API_KEY",
     "EXA_API_KEY",
     "TAVILY_API_KEY",
-    "LANGSEARCH_API_KEY",
+    "BRAVE_API_KEY",
 ];
 
 /// Whether `name` is a plausible environment variable name: ASCII letters,

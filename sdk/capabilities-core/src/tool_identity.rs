@@ -685,11 +685,9 @@ mod tests {
         assert!(fetches_url("web_fetch"));
         for name in [
             "open_page",
-            "find_similar",
             "web_search",
             "page_snapshot",
             "mcp_call_tool",
-            "find_similar_pages",
             "",
         ] {
             assert!(!fetches_url(name), "{name}");

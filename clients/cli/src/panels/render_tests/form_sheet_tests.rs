@@ -825,7 +825,7 @@ fn draw_terminal(app: &mut crate::app::App) -> (Vec<String>, Option<Position>) {
 #[test]
 fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
     type Open = fn() -> (Config, ActivePanel, Vec<KeyEvent>);
-    let forms: [(&str, Open); 6] = [
+    let forms: [(&str, Open); 5] = [
         ("telemetry", || {
             let cfg = model_cfg();
             let panel = ActivePanel::settings(telemetry_sheet(&cfg));
@@ -858,15 +858,6 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
             sheet.sheet_mut().set_focus("settings");
             let enter = KeyEvent::from(KeyCode::Enter);
             (cfg, ActivePanel::settings(sheet), vec![enter])
-        }),
-        ("web search settings", || {
-            let cfg = model_cfg();
-            let enter = KeyEvent::from(KeyCode::Enter);
-            (
-                cfg.clone(),
-                integrations(&cfg, "web-search-exa"),
-                vec![enter],
-            )
         }),
     ];
     for (name, open) in forms {

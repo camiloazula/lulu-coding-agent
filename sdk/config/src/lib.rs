@@ -11,8 +11,7 @@ pub use loader::{
 };
 pub use loader::{
     is_global_only, project_forbids, project_may_set, project_settings, IgnoredProjectSettings,
-    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS, SLOT_TOOLS,
-    SWITCHABLE_TOOLS,
+    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SWITCHABLE_TOOLS,
 };
 pub use loader::{project_telemetry, IgnoredProjectTelemetry};
 pub use loader::{Ignored, ProjectFile};

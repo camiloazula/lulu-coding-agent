@@ -1,5 +1,4 @@
 use agent::capabilities_core::{CapabilityGroup, CapabilitySetting};
-use agent::capability_rows::{setting_of, slot_members, KeyState};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::*;
@@ -14,7 +13,7 @@ impl Capability for SlotCap {
     }
 
     fn kind(&self) -> CapabilityKind {
-        CapabilityKind::Slot("web-search")
+        CapabilityKind::Slot("store")
     }
 }
 
@@ -40,7 +39,7 @@ const KEYLESS_SETTINGS: &[CapabilitySetting] = &[CapabilitySetting::positive_int
     10,
 )];
 
-/// A web-search backend with settings.
+/// A store backend with settings.
 struct Backend(&'static str, &'static [CapabilitySetting]);
 
 impl Capability for Backend {
@@ -49,7 +48,7 @@ impl Capability for Backend {
     }
 
     fn kind(&self) -> CapabilityKind {
-        CapabilityKind::Slot("web-search")
+        CapabilityKind::Slot("store")
     }
 
     fn description(&self) -> &'static str {
@@ -58,8 +57,8 @@ impl Capability for Backend {
 
     fn display_name(&self) -> &'static str {
         match self.0 {
-            "web-search-ddg" => "DuckDuckGo",
-            "web-search-exa" => "Exa",
+            "store-a" => "Store A",
+            "store-b" => "Store B",
             other => other,
         }
     }
@@ -82,12 +81,12 @@ impl Capability for OpenCap {
     }
 }
 
-/// Two web-search backends (one keyed, one not), a mandatory capability
+/// Two store backends (one keyed, one not), a mandatory capability
 /// and an open one.
 fn registry() -> Arc<Registry> {
     let registry = Registry::new();
-    registry.register(|_| Arc::new(Backend("web-search-ddg", KEYLESS_SETTINGS)));
-    registry.register(|_| Arc::new(Backend("web-search-exa", KEYED_SETTINGS)));
+    registry.register(|_| Arc::new(Backend("store-a", KEYLESS_SETTINGS)));
+    registry.register(|_| Arc::new(Backend("store-b", KEYED_SETTINGS)));
     registry.register(|_| Arc::new(MandatoryCap("memory")));
     registry.register(|_| Arc::new(OpenCap("viewer")));
     Arc::new(registry)
@@ -106,6 +105,11 @@ fn node(id: &str) -> CapabilityNode {
         settings: &[],
         values: Vec::new(),
     }
+}
+
+/// The sub-screen of capability `id`, its first setting focused.
+fn settings_of(cfg: &Config, registry: Arc<Registry>, id: &str) -> CapabilitiesSheet {
+    CapabilitiesSheet::opened(cfg, registry, id)
 }
 
 /// Drive `sheet` with `keys`; the last answer.
@@ -162,21 +166,19 @@ fn toggles_say_on_off_or_locked() {
 #[test]
 fn disabled_configured_slot_is_not_effectively_selected() {
     let mut cfg = Config::default();
-    cfg.set_capability_slot("web-search", "web-search-exa");
+    cfg.set_capability_slot("store", "store-b");
     cfg.capabilities
-        .entry("web-search-exa".into())
+        .entry("store-b".into())
         .or_default()
         .enabled = false;
 
-    let caps: Vec<Arc<dyn Capability>> = vec![
-        Arc::new(SlotCap("web-search-ddg")),
-        Arc::new(SlotCap("web-search-exa")),
-    ];
+    let caps: Vec<Arc<dyn Capability>> =
+        vec![Arc::new(SlotCap("store-a")), Arc::new(SlotCap("store-b"))];
 
     let statuses = capability_statuses_from(&cfg, &caps);
     let exa = statuses
         .iter()
-        .find(|status| status.capability().name() == "web-search-exa")
+        .find(|status| status.capability().name() == "store-b")
         .expect("Exa status exists");
     assert!(!exa.enabled());
     assert!(!exa.selected());
@@ -231,7 +233,7 @@ fn the_list_groups_capabilities_by_their_own_group() {
             ("memory", Some("Tools"), ""),
             ("viewer", Some("Tools"), ""),
             (
-                "web search",
+                "store",
                 Some("Search and web"),
                 "One backend at a time, chosen in Integrations"
             ),
@@ -245,18 +247,17 @@ fn the_list_groups_capabilities_by_their_own_group() {
 #[test]
 fn the_list_shows_a_slot_as_one_toggle() {
     let sheet = CapabilitiesSheet::new(&Config::default(), registry());
-    assert_eq!(
-        kind_of(&sheet, "slot:web-search"),
-        &RowKind::Toggle { on: true }
-    );
+    assert_eq!(kind_of(&sheet, "slot:store"), &RowKind::Toggle { on: true });
     assert_eq!(kind_of(&sheet, "cap:memory"), &RowKind::Locked);
     assert_eq!(kind_of(&sheet, "cap:viewer"), &RowKind::Toggle { on: true });
-    assert!(sheet
-        .sheet()
-        .rows()
-        .iter()
-        .all(|row| !row.id.starts_with("cap:web-search")
-            && !matches!(row.kind, RowKind::Choice { .. })));
+    assert!(
+        sheet
+            .sheet()
+            .rows()
+            .iter()
+            .all(|row| !row.id.starts_with("cap:store")
+                && !matches!(row.kind, RowKind::Choice { .. }))
+    );
 }
 
 /// `enter` on the slot turns every provider off, then every one on again,
@@ -265,37 +266,35 @@ fn the_list_shows_a_slot_as_one_toggle() {
 #[test]
 fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
     let mut chosen = Config::default();
-    chosen.set_capability_slot("web-search", "web-search-exa");
+    chosen.set_capability_slot("store", "store-b");
     let mut cfg = Arc::new(chosen);
     let mut sheet = CapabilitiesSheet::new(&cfg, registry());
-    sheet.sheet_mut().set_focus("slot:web-search");
+    sheet.sheet_mut().set_focus("slot:store");
     let enter = key(KeyCode::Enter);
     let in_use = |cfg: &Config| {
-        let (members, on) = slot_members(cfg, &registry(), "web-search");
-        let chosen = members
-            .into_iter()
-            .find(|member| member.chosen)
-            .map(|member| member.id);
-        (on, chosen)
+        let on = ["store-a", "store-b"]
+            .iter()
+            .any(|id| cfg.capability_enabled(id));
+        (on, cfg.capability_slots().get("store").cloned())
     };
-    assert_eq!(in_use(&cfg), (true, Some("web-search-exa".to_string())));
+    assert_eq!(in_use(&cfg), (true, Some("store-b".to_string())));
 
     assert!(matches!(
         drive(&mut sheet, &mut cfg, &[enter]),
         PanelAction::ReloadConfig
     ));
     assert_eq!(
-        kind_of(&sheet, "slot:web-search"),
+        kind_of(&sheet, "slot:store"),
         &RowKind::Toggle { on: false }
     );
-    assert!(!cfg.capabilities["web-search-exa"].enabled);
-    assert!(!cfg.capabilities["web-search-ddg"].enabled);
-    assert_eq!(in_use(&cfg), (false, Some("web-search-exa".to_string())));
+    assert!(!cfg.capabilities["store-b"].enabled);
+    assert!(!cfg.capabilities["store-a"].enabled);
+    assert_eq!(in_use(&cfg), (false, Some("store-b".to_string())));
 
     assert!(sheet.sub.is_none(), "no sub-screen");
     assert_eq!(
         sheet.sheet().focused().map(|row| row.id.as_str()),
-        Some("slot:web-search"),
+        Some("slot:store"),
         "the focus stays on the toggle"
     );
 
@@ -305,66 +304,28 @@ fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
         PanelAction::None
     ));
     assert_eq!(sheet.sheet().filter_text(), " ");
-    assert_eq!(in_use(&cfg), (false, Some("web-search-exa".to_string())));
+    assert_eq!(in_use(&cfg), (false, Some("store-b".to_string())));
     drive(&mut sheet, &mut cfg, &[key(KeyCode::Backspace)]);
 
     drive(&mut sheet, &mut cfg, &[enter]);
+    assert_eq!(kind_of(&sheet, "slot:store"), &RowKind::Toggle { on: true });
+    assert_eq!(in_use(&cfg), (true, Some("store-b".to_string())));
     assert_eq!(
-        kind_of(&sheet, "slot:web-search"),
-        &RowKind::Toggle { on: true }
-    );
-    assert_eq!(in_use(&cfg), (true, Some("web-search-exa".to_string())));
-    assert_eq!(
-        cfg.capability_slots().get("web-search").map(String::as_str),
-        Some("web-search-exa"),
+        cfg.capability_slots().get("store").map(String::as_str),
+        Some("store-b"),
         "the config format is the slot's own"
     );
 }
 
-/// The slot's members as the integrations page lists them: every provider,
-/// sorted, the one in use chosen, each key's state; while the slot is off
-/// the chosen one is the one turning it on brings back (the first
-/// registered, when none is configured).
+/// A capability's sub-screen holds its switch, then its settings under its
+/// name; a keyless one has only its result limit, shown with its default.
+/// `esc` is back, never close.
 #[test]
-fn slot_members_list_every_provider_with_its_key() {
-    let (members, on) = slot_members(&Config::default(), &registry(), "web-search");
-    assert!(on);
-    let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
-    assert_eq!(ids, ["web-search-ddg", "web-search-exa"]);
-    assert!(members[0].chosen && !members[1].chosen);
-    assert_eq!(members[0].key, KeyState::NotNeeded);
-    assert_eq!(members[1].key, KeyState::NotSet);
-    assert!(members.iter().all(|member| member.has_settings));
-    assert_eq!(members[0].name, "DuckDuckGo");
-
-    let mut cfg = Config::default();
-    cfg.set_capability_config_str("web-search-exa", "api_key", "secret");
-    for id in ["web-search-ddg", "web-search-exa"] {
-        cfg.capabilities.entry(id.into()).or_default().enabled = false;
-    }
-    let (members, on) = slot_members(&cfg, &registry(), "web-search");
-    assert!(!on);
-    assert_eq!(members[1].key, KeyState::Set);
-    assert!(members[0].chosen, "the first registered comes back");
-    cfg.set_capability_slot("web-search", "web-search-exa");
-    let (members, _) = slot_members(&cfg, &registry(), "web-search");
-    assert!(members[1].chosen && !members[0].chosen);
-
-    assert_eq!(KeyState::NotNeeded.words(), "no key needed");
-    assert_eq!(KeyState::Set.words(), "••••••••  set");
-    assert_eq!(KeyState::NotSet.words(), "not set");
-    assert!(slot_members(&cfg, &registry(), "io").0.is_empty());
-}
-
-/// A provider's settings open on the first: only its settings, under its
-/// name, with no group heading; a keyless provider has only its result
-/// limit, shown with its default. `esc` is back, never close.
-#[test]
-fn a_providers_settings_open_on_the_first() {
+fn a_capabilitys_settings_open_under_its_switch() {
     let cfg = Config::default();
-    let sheet = CapabilitiesSheet::settings_of(&cfg, registry(), "web-search-exa");
-    assert_eq!(focused(&sheet), "set:web-search-exa/api_key");
-    assert_eq!(sheet.sheet().title(), "Exa");
+    let sheet = settings_of(&cfg, registry(), "store-b");
+    assert_eq!(focused(&sheet), "set:store-b/api_key");
+    assert_eq!(sheet.sheet().title(), "Store B");
     let ids: Vec<&str> = sheet
         .sheet()
         .rows()
@@ -374,41 +335,29 @@ fn a_providers_settings_open_on_the_first() {
     assert_eq!(
         ids,
         [
-            "set:web-search-exa/api_key",
-            "set:web-search-exa/max_results"
+            "cap:store-b",
+            "set:store-b/api_key",
+            "set:store-b/max_results"
         ]
     );
     let hints = sheet.sheet().keymap();
     assert!(hints.binding(crate::keymap::Action::Back).is_some());
     assert_eq!(hints.binding(crate::keymap::Action::Close), None);
 
-    let sheet = CapabilitiesSheet::settings_of(&cfg, registry(), "web-search-ddg");
-    assert_eq!(focused(&sheet), "set:web-search-ddg/max_results");
-    let ddg = sheet.sheet().rows();
-    assert_eq!(ddg.len(), 1);
-    assert_eq!(ddg[0].group, None);
-    assert_eq!(ddg[0].label, "Max results per search");
-    assert!(crate::format::is_label(&ddg[0].label));
+    let sheet = settings_of(&cfg, registry(), "store-a");
+    assert_eq!(focused(&sheet), "set:store-a/max_results");
+    let rows = sheet.sheet().rows();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].group.as_deref(), Some("Store A settings"));
+    assert_eq!(rows[1].label, "Max results per search");
+    assert!(crate::format::is_label(&rows[1].label));
     assert_eq!(
-        ddg[0].kind,
+        rows[1].kind,
         RowKind::Value {
             value: None,
             unset: "10  default".into()
         }
     );
-
-    // The palette lists them under the provider's name.
-    let rows = slot_settings_rows(&cfg, &registry(), "web-search");
-    let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
-    assert_eq!(
-        labels,
-        [
-            "DuckDuckGo › Max results per search",
-            "Exa › API key",
-            "Exa › Max results per search"
-        ]
-    );
-    assert_eq!(setting_of(&rows[1].id), Some(("web-search-exa", "api_key")));
 }
 
 /// A number saved through the field editor is normalized; an empty field
@@ -417,7 +366,7 @@ fn a_providers_settings_open_on_the_first() {
 #[test]
 fn a_setting_saves_through_the_field_editor() {
     let mut cfg = Arc::new(Config::default());
-    let mut sheet = CapabilitiesSheet::settings_of(&cfg, registry(), "web-search-ddg");
+    let mut sheet = settings_of(&cfg, registry(), "store-a");
     let mut keys = vec![key(KeyCode::Enter)];
     keys.extend("15".chars().map(|ch| key(KeyCode::Char(ch))));
     keys.push(key(KeyCode::Enter));
@@ -426,12 +375,10 @@ fn a_setting_saves_through_the_field_editor() {
         PanelAction::ReloadConfig
     ));
     assert_eq!(
-        cfg.capability_config_value("web-search-ddg", "max_results"),
+        cfg.capability_config_value("store-a", "max_results"),
         Some(&serde_json::json!(15))
     );
-    sheet
-        .sheet_mut()
-        .set_focus("set:web-search-ddg/max_results");
+    sheet.sheet_mut().set_focus("set:store-a/max_results");
     for bad in ["0", "many"] {
         let mut keys = vec![
             key(KeyCode::Enter),
@@ -447,13 +394,11 @@ fn a_setting_saves_through_the_field_editor() {
             "Max results per search must be a whole number from 1."
         );
         assert_eq!(
-            cfg.capability_config_value("web-search-ddg", "max_results"),
+            cfg.capability_config_value("store-a", "max_results"),
             Some(&serde_json::json!(15)),
             "{bad} kept the saved value"
         );
-        sheet
-            .sheet_mut()
-            .set_focus("set:web-search-ddg/max_results");
+        sheet.sheet_mut().set_focus("set:store-a/max_results");
     }
     let keys = [
         key(KeyCode::Enter),
@@ -464,10 +409,7 @@ fn a_setting_saves_through_the_field_editor() {
         drive(&mut sheet, &mut cfg, &keys),
         PanelAction::ReloadConfig
     ));
-    assert_eq!(
-        cfg.capability_config_value("web-search-ddg", "max_results"),
-        None
-    );
+    assert_eq!(cfg.capability_config_value("store-a", "max_results"), None);
 }
 
 #[test]
@@ -488,12 +430,9 @@ fn typed_setting_normalizes_positive_integers_or_resets() {
 #[test]
 fn paste_appends_into_active_field_without_saving() {
     let mut cfg = Arc::new(Config::default());
-    let mut sheet = CapabilitiesSheet::settings_of(&cfg, registry(), "web-search-exa");
+    let mut sheet = settings_of(&cfg, registry(), "store-b");
     sheet.sheet_mut().paste("pasted-exa-key");
-    assert_eq!(
-        cfg.capability_config_value("web-search-exa", "api_key"),
-        None
-    );
+    assert_eq!(cfg.capability_config_value("store-b", "api_key"), None);
     let debug = format!("{sheet:?}");
     assert!(!debug.contains("pasted-exa-key"), "{debug}");
     assert!(!format!("{:?}", sheet.sheet().rows()).contains("pasted-exa-key"));
@@ -503,7 +442,7 @@ fn paste_appends_into_active_field_without_saving() {
         .binding(crate::keymap::Action::SaveField)
         .is_none());
 
-    let mut sheet = CapabilitiesSheet::settings_of(&cfg, registry(), "web-search-exa");
+    let mut sheet = settings_of(&cfg, registry(), "store-b");
     drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
     sheet.sheet_mut().paste("exa-");
     sheet.sheet_mut().paste("key\n");
@@ -512,13 +451,10 @@ fn paste_appends_into_active_field_without_saving() {
         .keymap()
         .binding(crate::keymap::Action::SaveField)
         .is_some());
-    assert_eq!(
-        cfg.capability_config_value("web-search-exa", "api_key"),
-        None
-    );
+    assert_eq!(cfg.capability_config_value("store-b", "api_key"), None);
     drive(&mut sheet, &mut cfg, &[key(KeyCode::Enter)]);
     assert_eq!(
-        cfg.capability_config_value("web-search-exa", "api_key"),
+        cfg.capability_config_value("store-b", "api_key"),
         Some(&serde_json::json!("exa-key"))
     );
 }
@@ -528,12 +464,12 @@ fn paste_appends_into_active_field_without_saving() {
 #[test]
 fn sensitive_values_and_edit_buffers_are_redacted_from_panel_state_debug() {
     let mut cfg = Config::default();
-    cfg.set_capability_config_str("web-search-exa", "api_key", "super-secret-key");
+    cfg.set_capability_config_str("store-b", "api_key", "super-secret-key");
     let mut cfg = Arc::new(cfg);
-    let mut sheet = CapabilitiesSheet::settings_of(&cfg, registry(), "web-search-exa");
+    let mut sheet = settings_of(&cfg, registry(), "store-b");
 
     assert_eq!(
-        kind_of(&sheet, "set:web-search-exa/api_key"),
+        kind_of(&sheet, "set:store-b/api_key"),
         &RowKind::Value {
             value: None,
             unset: "••••••••  set".into()

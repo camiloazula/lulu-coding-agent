@@ -43,9 +43,7 @@ capability-skills             = { path = "../skills" }
 capability-workspace-context  = { path = "../workspace-context" }
 futures                       = { workspace = true }
 redaction                     = { path = "../../sdk/redaction" }
-# The web_search alias tests: the in-tree backend whose tool an owner
-# withholds, and the after_tool pipeline the alias's result goes through.
-capability-web-search-ddg     = { path = "../web-search-ddg" }
+# The web_search alias tests run the after_tool pipeline over the alias's result.
 capability-sanitizer          = { path = "../sanitizer" }
 capability-redaction          = { path = "../redaction" }
 

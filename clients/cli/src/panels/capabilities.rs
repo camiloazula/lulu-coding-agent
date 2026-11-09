@@ -4,11 +4,9 @@
 //! - A capability that cannot be turned off is `locked`.
 //! - Any other is a toggle, unless it has settings: then it is a link, and
 //!   its sub-screen holds its toggle and its settings.
-//! - Capabilities that share a slot (the web search providers) are one
-//!   toggle that turns the slot on or off. Which one it uses, and each
-//!   one's settings, live in one section of the integrations page
-//!   ([`agent::capability_rows::slot_members`],
-//!   [`CapabilitiesSheet::settings_of`]).
+//! - Capabilities that share a slot are one toggle that turns the slot on or
+//!   off (none do today: the web search choices are plugins, on the
+//!   integrations page).
 //!
 //! The rows and the changes are the SDK's (`agent::capability_rows`), the
 //! same the app's window uses. A change rebuilds the agent (`ReloadConfig`)
@@ -17,9 +15,9 @@
 use std::sync::Arc;
 
 use agent::capability_rows::{
-    self, build_rows, cap_id, find_capability, members_of, setting_fields, slot_id, slot_on,
-    CapabilityNode, GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind,
-    CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
+    self, build_rows, cap_id, find_capability, setting_fields, slot_id, slot_on, CapabilityNode,
+    GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind, CAPABILITY, SETTING,
+    SLOT, SLOT_DESCRIPTION,
 };
 use agent::config_writer::ConfigWriter;
 use agent::Config;
@@ -37,9 +35,6 @@ use agent::capabilities_core::{capability_statuses_from, Capability, CapabilityK
 enum Opened {
     /// One capability with settings, by id: its switch and its settings.
     Capability(String),
-    /// A slot member's settings alone, by id (a web search provider's,
-    /// opened from the integrations page).
-    Settings(String),
 }
 
 #[derive(Debug)]
@@ -66,12 +61,21 @@ impl CapabilitiesSheet {
         }
     }
 
-    /// Only the settings of slot member `id` (a web search provider), its
-    /// first setting focused: what `ctrl+e` on a provider of the
-    /// integrations page opens.
-    pub(crate) fn settings_of(cfg: &Config, registry: Arc<Registry>, id: &str) -> Self {
+    /// The sub-screen of capability `id`, open over the list, its first
+    /// setting focused.
+    #[cfg(test)]
+    pub(crate) fn opened(cfg: &Config, registry: Arc<Registry>, id: &str) -> Self {
         let mut sheet = Self::new(cfg, registry);
-        sheet.open(Opened::Settings(id.to_string()));
+        sheet.open(Opened::Capability(id.to_string()));
+        let first = sheet
+            .sheet()
+            .rows()
+            .iter()
+            .find(|row| row.id.starts_with(SETTING))
+            .map(|row| row.id.clone());
+        if let Some(first) = first {
+            sheet.sheet_mut().set_focus(&first);
+        }
         sheet
     }
 
@@ -94,10 +98,6 @@ impl CapabilitiesSheet {
                     rows.extend(settings_rows(cap));
                     (cap.name.clone(), rows)
                 }
-                None => (id.clone(), Vec::new()),
-            },
-            Opened::Settings(id) => match self.find(id) {
-                Some(cap) => (cap.name.clone(), provider_settings_rows(cap)),
                 None => (id.clone(), Vec::new()),
             },
         }
@@ -134,23 +134,6 @@ impl CapabilitiesSheet {
             other => self.changed(other.changed(), cfg),
         }
     }
-}
-
-/// The settings of every member of `slot`, as the palette lists them
-/// (§9.13): each under its member's name (`Exa › API key`), so the
-/// name finds them, its id the one [`CapabilitiesSheet::settings_of`]
-/// focuses.
-pub(crate) fn slot_settings_rows(cfg: &Config, registry: &Registry, slot: &str) -> Vec<Row> {
-    let trail = crate::glyph::Glyph::Focus.as_str();
-    members_of(&build_rows(cfg, registry), slot)
-        .iter()
-        .flat_map(|cap| {
-            provider_settings_rows(cap).into_iter().map(|row| Row {
-                label: format!("{} {trail} {}", cap.name, row.label),
-                ..row
-            })
-        })
-        .collect()
 }
 
 /// The list, under each capability's group (§9.12, the settings mockup): a
@@ -244,15 +227,6 @@ fn setting_row(field: SettingField) -> Row {
             Unset::Default(Some(&default)),
         ),
     }
-}
-
-/// A slot member's settings on its own sub-screen, under its title: no
-/// group heading.
-fn provider_settings_rows(cap: &CapabilityNode) -> Vec<Row> {
-    settings_rows(cap)
-        .into_iter()
-        .map(|row| Row { group: None, ..row })
-        .collect()
 }
 
 impl SheetOwner for CapabilitiesSheet {

@@ -1,6 +1,6 @@
-use agent::capabilities_core::{Capability, CapabilityGroup, CapabilityKind, CapabilityStatus};
+use agent::capabilities_core::{CapabilityGroup, CapabilityStatus};
 
-use super::{AcpState, Config};
+use super::AcpState;
 
 impl AcpState {
     pub(super) fn current_model_label(&self) -> String {
@@ -37,10 +37,9 @@ impl AcpState {
 
     /// `/websearch`: whether web search is on, the one it uses, and every
     /// choice there is (`agent::capability_rows::web_search_members`, as the
-    /// TUI's Settings › Integrations › Web search lists them): the settings
-    /// of every provider of the slot the registry holds (one command for the
-    /// slot, never one per provider), then each plugin that claims
-    /// `web_search` and where its claim stands. `/websearch <name>` chooses.
+    /// TUI's Settings › Integrations › Web search lists them): each plugin that
+    /// claims `web_search` and where its claim stands (one command for web
+    /// search, never one per plugin). `/websearch <name>` chooses.
     pub(super) fn format_web_search(&self, workspace_dirs: &[std::path::PathBuf]) -> String {
         let cfg = self.current_config();
         let (members, on) =
@@ -52,25 +51,10 @@ impl AcpState {
                 if on { "on" } else { "off" }.to_string(),
             ],
             vec![
-                "provider".to_string(),
+                "plugin".to_string(),
                 in_use.map_or_else(|| "none".to_string(), |member| member.name.clone()),
             ],
         ];
-        let statuses = agent::capabilities_core::capability_statuses(&cfg, &self.registry);
-        for status in statuses
-            .iter()
-            .filter(|status| status.capability().kind() == CapabilityKind::Slot(WEB_SEARCH))
-        {
-            let provider = status.capability().display_name().to_string();
-            rows.extend(
-                capability_setting_rows(&cfg, status.capability().as_ref())
-                    .into_iter()
-                    .map(|mut row| {
-                        row[0] = format!("{provider} {}", row[0]);
-                        row
-                    }),
-            );
-        }
         for member in members.iter().filter(|member| member.plugin().is_some()) {
             rows.push(vec![member.name.clone(), member.aside()]);
         }
@@ -79,9 +63,7 @@ impl AcpState {
             said.push_str("\n\n");
             said.push_str(&words);
         }
-        said.push_str(
-            "\n\nChoose one with /websearch <name>; set a provider's key in the TUI with /websearch.",
-        );
+        said.push_str("\n\nChoose one with /websearch <name>.");
         said
     }
 
@@ -203,9 +185,6 @@ pub(super) fn format_profiles_markdown(current: agent::config::Profile) -> Strin
     markdown_table(&["Profile", "State", "Description"], &rows)
 }
 
-/// The slot whose providers `/websearch` shows.
-const WEB_SEARCH: &str = "web-search";
-
 pub(super) fn capability_state_label(status: &CapabilityStatus) -> &'static str {
     if !status.active() {
         "off"
@@ -216,29 +195,6 @@ pub(super) fn capability_state_label(status: &CapabilityStatus) -> &'static str 
     } else {
         "on"
     }
-}
-
-pub(super) fn capability_setting_rows(cfg: &Config, cap: &dyn Capability) -> Vec<Vec<String>> {
-    cap.settings()
-        .iter()
-        .map(|setting| {
-            let configured = cfg
-                .capability_config_value(cap.name(), setting.key())
-                .and_then(|value| setting.value_text(value));
-            let value = if setting.sensitive() {
-                if configured.as_deref().is_some_and(|value| !value.is_empty()) {
-                    "set".to_string()
-                } else {
-                    "not set".to_string()
-                }
-            } else {
-                configured
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| format!("default ({})", setting.default().display()))
-            };
-            vec![setting.label().to_string(), value]
-        })
-        .collect()
 }
 
 pub(super) fn empty_label<'a>(value: &'a str, fallback: &'a str) -> &'a str {

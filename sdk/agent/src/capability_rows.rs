@@ -22,7 +22,6 @@ use capabilities_core::{
 use config::Config;
 
 use crate::config_writer::{apply_config_change, ConfigWriter};
-use crate::present::{Frontend, Unset};
 
 /// One capability as the page shows it.
 #[derive(Debug, Clone)]
@@ -212,63 +211,35 @@ pub fn slot_on(members: &[CapabilityNode]) -> bool {
     members.iter().any(|cap| cap.selected)
 }
 
-/// Whether a provider needs an API key, and whether it has one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyState {
-    NotNeeded,
-    Set,
-    NotSet,
-}
-
-impl KeyState {
-    /// The §8 words for it: `no key needed`, `••••••••  set`, `not set`.
-    #[must_use]
-    pub fn words(self) -> String {
-        match self {
-            KeyState::NotNeeded => Unset::NoKeyNeeded,
-            KeyState::Set => Unset::Secret,
-            KeyState::NotSet => Unset::NotSet,
-        }
-        .render()
-    }
-}
-
-/// A member of a slot, as the integrations page lists it (a web search
-/// provider).
+/// A choice of the web search chooser: an installed plugin that declares a
+/// `web_search` alias.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// The one the slot uses: the member holding it, or, while the slot is
-    /// off, the one that holds it when it is turned on.
+    /// The one web search uses: the plugin that owns `web_search`.
     pub chosen: bool,
-    /// Its secret setting (the API key), if it has one.
-    pub key: KeyState,
-    /// Whether it has settings for `ctrl+e` to open: a provider's
-    /// capability settings, or the key rows of a plugin's server.
+    /// Whether it has settings for `ctrl+e` to open: the key rows of its
+    /// server.
     pub has_settings: bool,
-    /// The keys the server of a plugin's `web_search` alias is owed from the
+    /// The keys the server of the plugin's `web_search` alias is owed from the
     /// credential store, when it declares any: `ctrl+e` opens their rows
-    /// (`crate::server_keys`). `None` for a provider of the slot.
+    /// (`crate::server_keys`).
     pub keys: Option<capabilities_core::ServerSecrets>,
-    /// A plugin that declares a `web_search` alias: where its claim stands.
-    /// `None` for a provider of the slot.
-    pub claim: Option<ClaimState>,
+    /// Where the plugin's claim on `web_search` stands.
+    pub claim: ClaimState,
 }
 
 impl Member {
-    /// What the row says on its right: a provider's key (`no key needed`,
-    /// `not set`), or that a plugin serves it and where its claim stands
-    /// (`plugin`, `plugin · off`, `plugin · shadowed by lulu-exa`).
+    /// What the row says on its right: that a plugin serves it and where its
+    /// claim stands (`plugin`, `plugin · off`, `plugin · shadowed by
+    /// lulu-other`).
     #[must_use]
     pub fn aside(&self) -> String {
-        match &self.claim {
-            None => self.key.words(),
-            Some(state) => state
-                .words()
-                .map_or_else(|| "plugin".to_string(), |words| format!("plugin · {words}")),
-        }
+        self.claim
+            .words()
+            .map_or_else(|| "plugin".to_string(), |words| format!("plugin · {words}"))
     }
 
     /// The plugin this member is, when it is one.
@@ -276,63 +247,6 @@ impl Member {
     pub fn plugin(&self) -> Option<&str> {
         self.id.strip_prefix(PLUGIN_MEMBER)
     }
-}
-
-/// The members of `slot` the registry holds, as the Capabilities tab sorts
-/// them, and whether the slot is on. A provider the registry gains is
-/// listed with no change here.
-#[must_use]
-pub fn slot_members(cfg: &Config, registry: &Registry, slot: &str) -> (Vec<Member>, bool) {
-    let caps = members_of(&build_rows(cfg, registry), slot);
-    let on = slot_on(&caps);
-    let chosen = if on {
-        caps.iter()
-            .find(|cap| cap.selected)
-            .map(|cap| cap.id.clone())
-    } else {
-        // Off, the slot holds none: the one it would hold with every
-        // member on is the one turning it on brings back.
-        let mut every_on = cfg.clone();
-        for cap in &caps {
-            every_on
-                .capabilities
-                .entry(cap.id.clone())
-                .or_default()
-                .enabled = true;
-        }
-        members_of(&build_rows(&every_on, registry), slot)
-            .into_iter()
-            .find(|cap| cap.selected)
-            .map(|cap| cap.id)
-    };
-    let members = caps
-        .into_iter()
-        .map(|cap| {
-            let key = cap
-                .settings
-                .iter()
-                .zip(&cap.values)
-                .find(|(setting, _)| setting.sensitive())
-                .map_or(KeyState::NotNeeded, |(_, stored)| {
-                    if stored.is_some() {
-                        KeyState::Set
-                    } else {
-                        KeyState::NotSet
-                    }
-                });
-            Member {
-                chosen: chosen.as_deref() == Some(cap.id.as_str()),
-                has_settings: !cap.settings.is_empty(),
-                id: cap.id,
-                name: cap.name,
-                description: cap.description,
-                key,
-                claim: None,
-                keys: None,
-            }
-        })
-        .collect();
-    (members, on)
 }
 
 /// The capabilities of `slot` among `nodes`: a group's members, or the one
@@ -519,8 +433,8 @@ pub enum SettingChange {
     Set,
     /// Empty input removed the stored value: the declared default applies.
     Reset,
-    /// The setting refused the input: the words to show (`Max results per
-    /// search must be between 1 and 20.`). The config is untouched.
+    /// The setting refused the input: the words to show (the setting's
+    /// label and why it refused). The config is untouched.
     Rejected(String),
     /// No such capability or setting.
     NotFound,
@@ -579,48 +493,14 @@ pub fn set_setting(
     change
 }
 
-/// The slot whose members are the web search providers.
-pub const WEB_SEARCH: &str = "web-search";
 /// The web search section's heading.
 pub const WEB_SEARCH_GROUP: &str = "Web search";
 
-/// What the web search providers say under them: one at a time while it is
-/// on, and where to turn it on while it is off.
+/// What the web search chooser says under the plugins while one serves web
+/// search; with none on, [`web_search_notice`] speaks instead.
 #[must_use]
-pub fn web_search_note(on: bool, words: Frontend) -> String {
-    if on {
-        "Web search uses one provider at a time, from the next turn.".to_string()
-    } else {
-        format!(
-            "Web search is off: {} turns it on.",
-            words.capabilities_place()
-        )
-    }
-}
-
-/// Choose `id` as the member `slot` uses, from the next turn. While the slot is
-/// on, the member is turned on too, so it takes the slot; while it is off, it
-/// stays off, and the member is the one turning it on brings. Whether `id` is a
-/// member of the slot.
-pub fn choose_member(
-    slot: &str,
-    id: &str,
-    registry: &Registry,
-    cfg: &mut Arc<Config>,
-    global_cfg: &mut Arc<Config>,
-    writer: &ConfigWriter,
-) -> bool {
-    let (members, on) = slot_members(cfg, registry, slot);
-    if !members.iter().any(|member| member.id == id) {
-        return false;
-    }
-    apply_config_change(cfg, global_cfg, writer, |c| {
-        c.set_capability_slot(slot, id);
-        if on {
-            c.capabilities.entry(id.to_string()).or_default().enabled = true;
-        }
-    });
-    true
+pub fn web_search_note(on: bool) -> Option<String> {
+    on.then(|| "Web search uses one plugin at a time, from the next turn.".to_string())
 }
 
 /// The id prefix of a web search member that is a plugin: `plugin:<name>`.
@@ -635,53 +515,36 @@ fn tool_claims(cfg: &Config, registry: &Registry) -> Option<Arc<dyn ToolClaims>>
 }
 
 /// The choices of `/websearch` (Settings › Integrations › Web search) for a
-/// session in `workspace_dirs`: the providers of the `web-search` slot while
-/// lulu still has in-tree backends, then every installed plugin that declares
-/// a `web_search` alias, and whether web search is on. The in-tree part is
-/// the first line and the owner override below it: removing the backends
-/// (#770) deletes those and leaves the plugins' list. While a plugin owns `web_search` it is the one chosen and
-/// web search is on, whatever the slot says (the slot's tool is withheld);
-/// with no owner the slot's pick is, as before. Every frontend lists these.
+/// session in `workspace_dirs`: every installed plugin that declares a
+/// `web_search` alias, and whether web search is on (a plugin owns the name).
+/// Every frontend lists these.
 #[must_use]
 pub fn web_search_members(
     cfg: &Config,
     registry: &Registry,
     workspace_dirs: &[PathBuf],
 ) -> (Vec<Member>, bool) {
-    let (mut members, mut on) = slot_members(cfg, registry, WEB_SEARCH);
     let claims: Vec<_> = tool_claims(cfg, registry)
         .map(|provider| provider.claims(cfg, workspace_dirs, None))
         .unwrap_or_default()
         .into_iter()
         .filter(|claim| claim.tool == CanonicalTool::WebSearch)
         .collect();
-    if owner_of(&claims, CanonicalTool::WebSearch).is_some() {
-        for member in &mut members {
-            member.chosen = false;
-        }
-        on = true;
-    }
-    // Switched off by the config (a project that forbids web search): nothing
-    // serves it, whatever the slot or a plugin says.
-    let switched_off = CanonicalTool::WebSearch.switched_off(cfg);
-    if switched_off {
-        for member in &mut members {
-            member.chosen = false;
-        }
-        on = false;
-    }
-    members.extend(claims.into_iter().map(|claim| Member {
-        id: format!("{PLUGIN_MEMBER}{}", claim.plugin),
-        chosen: claim.state == ClaimState::Owns,
-        name: claim.plugin,
-        description: claim.description,
-        key: KeyState::NotNeeded,
-        // Its key rows are the alias server's own (Settings › Integrations ›
-        // MCP servers › <plugin>/<server>), not a capability setting.
-        has_settings: claim.keys.is_some(),
-        keys: claim.keys,
-        claim: Some(claim.state),
-    }));
+    let on = owner_of(&claims, CanonicalTool::WebSearch).is_some();
+    let members = claims
+        .into_iter()
+        .map(|claim| Member {
+            id: format!("{PLUGIN_MEMBER}{}", claim.plugin),
+            chosen: claim.state == ClaimState::Owns,
+            name: claim.plugin,
+            description: claim.description,
+            // Its key rows are the alias server's own (Settings › Integrations ›
+            // MCP servers › <plugin>/<server>), not a capability setting.
+            has_settings: claim.keys.is_some(),
+            keys: claim.keys,
+            claim: claim.state,
+        })
+        .collect();
     (members, on)
 }
 
@@ -738,35 +601,20 @@ pub fn web_search_member_named<'a>(members: &'a [Member], text: &str) -> Option<
 }
 
 /// Make member `id` of [`web_search_members`] the one web search uses, in
-/// `c`: a plugin is turned on and every other plugin that claims
-/// `web_search` off; a provider of the slot takes the slot (and is turned on
-/// while web search is on), and every claiming plugin is turned off, since a
-/// plugin that owns the name would serve it instead. Whether `id` could be
-/// chosen.
+/// `c`: the plugin is turned on and every other plugin that claims
+/// `web_search` off. Whether `id` could be chosen.
 pub fn apply_web_search_choice(
     c: &mut Config,
     registry: &Registry,
     workspace_dirs: &[PathBuf],
     id: &str,
 ) -> bool {
-    let claims = tool_claims(c, registry);
-    if let Some(plugin) = id.strip_prefix(PLUGIN_MEMBER) {
-        return claims.is_some_and(|claims| {
-            claims.choose(c, workspace_dirs, CanonicalTool::WebSearch, Some(plugin))
-        });
-    }
-    let (members, on) = slot_members(c, registry, WEB_SEARCH);
-    if !members.iter().any(|member| member.id == id) {
+    let Some(plugin) = id.strip_prefix(PLUGIN_MEMBER) else {
         return false;
-    }
-    c.set_capability_slot(WEB_SEARCH, id);
-    if on {
-        c.capabilities.entry(id.to_string()).or_default().enabled = true;
-    }
-    if let Some(claims) = claims {
-        claims.choose(c, workspace_dirs, CanonicalTool::WebSearch, None);
-    }
-    true
+    };
+    tool_claims(c, registry).is_some_and(|claims| {
+        claims.choose(c, workspace_dirs, CanonicalTool::WebSearch, Some(plugin))
+    })
 }
 
 /// What `/websearch [name]` asks for, the same in every frontend.

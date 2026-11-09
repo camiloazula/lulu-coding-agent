@@ -134,16 +134,12 @@ program, or a model with vision.
 | `mcp` | `mcp` | Tools from MCP servers (its server list still comes from the Lulu home's `config.yaml`, `~/.lulu` by default). |
 | `vision` | `vision` | Image analysis through a vision-capable model. |
 | `web-fetch` | `web-fetch-direct` | Fetches a URL, behind an SSRF gate. |
-| `web-search-ddg` | `web-search-ddg` | Web search through DuckDuckGo, no key needed; the default search backend when enabled. |
-| `web-search-exa` | `web-search-exa` | Web search through Exa (needs its API key). |
-| `web-search-tavily` | `web-search-tavily` | Web search through Tavily (needs its API key). |
-| `web-search-langsearch` | `web-search-langsearch` | Web search through LangSearch (needs its API key). |
 | `plugins` | `plugins` | Plugin folders (`~/.lulu/plugins` and the project's `.lulu/plugins`): their skills, MCP servers and hooks, which run as separate programs. Registered last. |
 
 Turn one on next to the defaults:
 
 ```toml
-lulu-sdk = { path = "../../sdk/lulu-sdk", features = ["web-fetch", "web-search-ddg"] }
+lulu-sdk = { path = "../../sdk/lulu-sdk", features = ["web-fetch", "vision"] }
 ```
 
 or choose exactly the set with `default-features = false`.

@@ -38,9 +38,9 @@
 //!   says anything: each argument with the guard for what it holds, a path
 //!   read or written, an address, a command or text that leaves the
 //!   machine, every finding on one question. `web_fetch`
-//!   and Exa's `find_similar` declare their `url`, `describe_image` its
+//!   declares its `url`, `describe_image` its
 //!   `path` (read).
-//! - a `web_fetch` or Exa `find_similar` call is judged by
+//! - a `web_fetch` call is judged by
 //!   the URL guard before the read-only shortcut, and so is an MCP tool call's
 //!   `url`, `uri` or `href` string argument: an address with a finding asks in
 //!   `Manual` and `Auto`, with the findings on the question, and runs in
@@ -427,7 +427,7 @@ mod tests {
         use model::GuardedArg;
         let mut ctx = ctx.clone();
         ctx.call_guarded = match tool {
-            "web_fetch" | "mcp__pages__open" | "find_similar" => vec![GuardedArg::address("url")],
+            "web_fetch" | "mcp__pages__open" => vec![GuardedArg::address("url")],
             "describe_image" => vec![GuardedArg::path_read("path")],
             "type_text" => vec![GuardedArg::text("text")],
             _ => Vec::new(),

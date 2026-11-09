@@ -152,10 +152,13 @@ fn snapshot(app: &App) -> String {
 /// close the sheet. The typed text stays throughout.
 #[test]
 fn esc_leaves_a_sub_screen_one_level_at_a_time() {
-    let mut page = integrations();
-    page.focus("web-search-exa", &agent::Config::default());
+    let cfg = agent::Config::default();
+    let registry = Arc::new(crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+    ));
+    let page = CapabilitiesSheet::opened(&cfg, registry, "io-local");
     let mut app = with_panel(ActivePanel::settings(page), &[]);
-    handle_key(&mut app, ctrl('e'));
     app.composer.input_buf = "draft".to_string();
     let title = |app: &App| match app.panel.sheet() {
         Some(sheet) => {
@@ -164,9 +167,13 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
         }
         None => "closed".to_string(),
     };
-    let key = "set:web-search-exa/api_key";
-    assert_eq!(title(&app), key, "the provider's settings");
-    // Edit its key.
+    app.panel
+        .sheet_mut()
+        .expect("a sheet")
+        .set_focus("set:io-local/sandbox_writable");
+    let key = "cap:io-local";
+    assert_eq!(title(&app), key, "the capability's settings");
+    // Edit a setting.
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.panel
@@ -183,10 +190,17 @@ fn esc_leaves_a_sub_screen_one_level_at_a_time() {
         "the edit is cancelled, the sub-screen stays"
     );
     press(&mut app, KeyCode::Esc);
-    assert_eq!(title(&app), "mcp", "back to the list");
+    assert_eq!(
+        app.panel
+            .sheet()
+            .map(|sheet| sheet.title().to_string())
+            .as_deref(),
+        Some("Settings"),
+        "back to the list"
+    );
     assert!(matches!(
         app.panel.settings_tab(),
-        Some(SettingsTab::Integrations)
+        Some(SettingsTab::Capabilities)
     ));
     press(&mut app, KeyCode::Esc);
     assert!(matches!(app.panel, ActivePanel::None));
@@ -597,17 +611,8 @@ fn two_commands() -> KeysSheet {
     KeysSheet::new(&[command("status"), command("clear")])
 }
 
-/// The real capabilities: a slot to open, toggles and locked rows.
-fn capabilities() -> CapabilitiesSheet {
-    let registry = crate::registration::capability_registry(
-        capability_memory::register(),
-        capability_mcp::register(),
-    );
-    CapabilitiesSheet::new(&agent::Config::default(), Arc::new(registry))
-}
-
-/// Settings › Integrations on the real registry: the web search providers
-/// are there.
+/// Settings › Integrations on the real registry: with no search plugin
+/// installed, the web search section says so.
 fn integrations() -> crate::panels::integrations::IntegrationsSheet {
     crate::panels::integrations::IntegrationsSheet::new(
         capability_mcp::register(),
@@ -619,6 +624,15 @@ fn integrations() -> crate::panels::integrations::IntegrationsSheet {
         &agent::Config::default(),
         &agent::Config::default(),
     )
+}
+
+/// The real capabilities: a slot to open, toggles and locked rows.
+fn capabilities() -> CapabilitiesSheet {
+    let registry = crate::registration::capability_registry(
+        capability_memory::register(),
+        capability_mcp::register(),
+    );
+    CapabilitiesSheet::new(&agent::Config::default(), Arc::new(registry))
 }
 
 /// `app` after `ctrl+d` on its open sheet.
@@ -1005,13 +1019,6 @@ fn states() -> Vec<Setup> {
             let mut page = integrations();
             page.focus("web-search", &agent::Config::default());
             with_panel(ActivePanel::settings(page), &[])
-        }),
-        ("sheet: integrations, a provider's settings", || {
-            let mut page = integrations();
-            page.focus("web-search-tavily", &agent::Config::default());
-            let mut app = with_panel(ActivePanel::settings(page), &[]);
-            handle_key(&mut app, ctrl('e'));
-            app
         }),
         ("sheet: telemetry", || {
             with_panel(telemetry(), &[KeyCode::Down, KeyCode::Down])

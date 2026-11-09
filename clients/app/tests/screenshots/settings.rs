@@ -2064,8 +2064,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
     assert!(has_keyboard(&mut cx, handle, &settings, "i.mcp.token"));
     assert!(landed_in(&mut cx, handle, &settings, "mcp-form"));
 
-    // A capability by its name, and a Web search member by its name: each is
-    // marked on its page and in view.
+    // A capability by its name is marked on its page and in view.
     let config = saver.config();
     let nodes = agent::capability_rows::build_rows(&config, &registry);
     let capability = nodes
@@ -2084,73 +2083,6 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         &capability,
     );
     assert!(landed_in(&mut cx, handle, &settings, "capabilities"));
-    let (members, _) = agent::capability_rows::slot_members(
-        &config,
-        &registry,
-        agent::capability_rows::WEB_SEARCH,
-    );
-    let member = members
-        .first()
-        .expect("web search has members")
-        .name
-        .clone();
-    go_to(
-        &mut cx,
-        handle,
-        &settings,
-        &member,
-        Section::WebSearch,
-        &member,
-    );
-    assert!(landed_in(&mut cx, handle, &settings, "web-search"));
-
-    // A setting of a Web search member: `api key` is found under Web search
-    // for each member that has one, and landing on it puts its box in view,
-    // with the keyboard.
-    let show = go_to(
-        &mut cx,
-        handle,
-        &settings,
-        "api key",
-        Section::WebSearch,
-        "API key",
-    );
-    assert!(landed_in(&mut cx, handle, &settings, "web-search"));
-    let settings::Place::Row(spot) = show.place else {
-        panic!("a row");
-    };
-    let key = spot.field.expect("the key has a box");
-    assert!(
-        key.starts_with("i.set:web-search-"),
-        "a member's own setting: {key}"
-    );
-    assert!(has_keyboard(&mut cx, handle, &settings, &key));
-    // Each member's setting has an id of its own.
-    cx.update_window(handle.into(), |_, window, cx| {
-        settings.update(cx, |settings, cx| {
-            settings.set_search("api key", window, cx);
-        });
-    })
-    .unwrap();
-    let rows = cx.update(|cx| settings.read(cx).found());
-    let ids: Vec<_> = rows
-        .iter()
-        .filter(|hit| hit.section == Section::WebSearch && hit.row == "API key")
-        .filter_map(|hit| match &hit.show.place {
-            settings::Place::Row(spot) => Some(spot.id.clone()),
-            settings::Place::Top | settings::Place::Provider(_) | settings::Place::Server(_) => {
-                None
-            }
-        })
-        .collect();
-    assert!(ids.len() >= 2, "several members have a key: {ids:?}");
-    assert!(
-        ids.iter()
-            .enumerate()
-            .all(|(at, id)| ids[at + 1..].iter().all(|other| other != id)),
-        "each has an id of its own: {ids:?}"
-    );
-
     // A setting of a capability that is not a slot's: landing on it opens the
     // capability's settings under its row (closed until now) and puts its box
     // in view, with the keyboard; a switch of them is marked and in view.
@@ -2731,7 +2663,12 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
             frame(&mut cx, handle);
             drawn.extend(kit::recording(|| frame(&mut cx, handle)).1);
         }
-        assert!(!drawn.is_empty(), "{section:?} drew nothing");
+        // Web search lists the installed search plugins; with none (as here)
+        // it draws only the note that says so.
+        assert!(
+            !drawn.is_empty() || section == Section::WebSearch,
+            "{section:?} drew nothing"
+        );
         // Everything drawn that a search can take you to is in the index.
         for part in &drawn {
             let named = |setting: &index::Setting, spot: &index::Spot| {

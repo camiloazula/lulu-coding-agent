@@ -833,8 +833,7 @@ impl Capability for PluginsCapability {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let mut rows = status_rows(&found, &off, &pins, &switched_off);
-        // Who serves `web_search` while a plugin does; with none, the
-        // in-tree backend does, as the capabilities list says.
+        // Who serves `web_search` while a plugin does; with none, nobody does.
         for (_, claim) in crate::tool_claims::claims_of(&found, &off, &pins, &switched_off) {
             if claim.state == capabilities_core::ClaimState::Owns {
                 rows.push(StatusRow::new(

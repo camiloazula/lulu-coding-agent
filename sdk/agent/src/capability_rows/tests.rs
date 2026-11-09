@@ -1,5 +1,4 @@
 use super::*;
-use crate::present::Frontend;
 
 struct Backend(&'static str, &'static [CapabilitySetting]);
 
@@ -9,13 +8,13 @@ impl Capability for Backend {
     }
 
     fn kind(&self) -> CapabilityKind {
-        CapabilityKind::Slot("web-search")
+        CapabilityKind::Slot("store")
     }
 
     fn display_name(&self) -> &'static str {
         match self.0 {
-            "web-search-ddg" => "DuckDuckGo",
-            "web-search-exa" => "Exa",
+            "store-a" => "Store A",
+            "store-b" => "Store B",
             other => other,
         }
     }
@@ -69,8 +68,8 @@ const PLAIN: &[CapabilitySetting] = &[
 
 fn registry() -> Registry {
     let registry = Registry::new();
-    registry.register(|_| Arc::new(Backend("web-search-ddg", KEYLESS)));
-    registry.register(|_| Arc::new(Backend("web-search-exa", KEYED)));
+    registry.register(|_| Arc::new(Backend("store-a", KEYLESS)));
+    registry.register(|_| Arc::new(Backend("store-b", KEYED)));
     registry.register(|_| Arc::new(Mandatory("memory")));
     registry.register(|_| Arc::new(Open("viewer", PLAIN)));
     registry
@@ -93,14 +92,11 @@ fn the_rows_are_ordered_by_group_with_a_slot_as_one_group() {
         })
         .collect();
     let position = |what: &str| shape.iter().position(|entry| entry == what).unwrap();
-    assert!(position("group web-search") < position("1 web-search-ddg"));
-    assert_eq!(
-        position("1 web-search-ddg") + 1,
-        position("1 web-search-exa")
-    );
+    assert!(position("group store") < position("1 store-a"));
+    assert_eq!(position("1 store-a") + 1, position("1 store-b"));
     assert!(shape.contains(&"0 memory".to_string()));
     assert!(shape.contains(&"0 viewer".to_string()));
-    assert_eq!(slot_label("web-search"), "web search");
+    assert_eq!(slot_label("web-store"), "web store");
 }
 
 #[test]
@@ -118,47 +114,20 @@ fn a_mandatory_capability_is_locked_and_a_slot_of_them_is_locked() {
 #[test]
 fn a_secret_is_held_only_as_set() {
     let mut cfg = Config::default();
-    cfg.set_capability_config_str("web-search-exa", "api_key", "sk-secret");
+    cfg.set_capability_config_str("store-b", "api_key", "sk-secret");
     let rows = build_rows(&cfg, &registry());
-    let exa = find_capability(&rows, "web-search-exa").unwrap();
+    let exa = find_capability(&rows, "store-b").unwrap();
     assert_eq!(exa.values[0].as_deref(), Some(SECRET_SET));
     assert!(!format!("{rows:?}").contains("sk-secret"));
 }
 
 #[test]
-fn slot_members_list_every_provider_with_its_key() {
-    let (members, on) = slot_members(&Config::default(), &registry(), "web-search");
-    assert!(on);
-    let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
-    assert_eq!(ids, ["web-search-ddg", "web-search-exa"]);
-    assert!(members[0].chosen && !members[1].chosen);
-    assert_eq!(members[0].key, KeyState::NotNeeded);
-    assert_eq!(members[1].key, KeyState::NotSet);
-    assert_eq!(members[0].name, "DuckDuckGo");
-
-    let mut cfg = Config::default();
-    cfg.set_capability_config_str("web-search-exa", "api_key", "secret");
-    for id in ["web-search-ddg", "web-search-exa"] {
-        cfg.capabilities.entry(id.into()).or_default().enabled = false;
-    }
-    let (members, on) = slot_members(&cfg, &registry(), "web-search");
-    assert!(!on);
-    assert_eq!(members[1].key, KeyState::Set);
-    assert!(members[0].chosen, "the first registered comes back");
-
-    assert_eq!(KeyState::NotNeeded.words(), "no key needed");
-    assert_eq!(KeyState::Set.words(), "••••••••  set");
-    assert_eq!(KeyState::NotSet.words(), "not set");
-    assert!(slot_members(&cfg, &registry(), "io").0.is_empty());
-}
-
-#[test]
 fn row_ids_name_what_they_are_about() {
     assert_eq!(cap_id("viewer"), "cap:viewer");
-    assert_eq!(slot_id("web-search"), "slot:web-search");
-    let id = setting_id("web-search-exa", "api_key");
-    assert_eq!(id, "set:web-search-exa/api_key");
-    assert_eq!(setting_of(&id), Some(("web-search-exa", "api_key")));
+    assert_eq!(slot_id("store"), "slot:store");
+    let id = setting_id("store-b", "api_key");
+    assert_eq!(id, "set:store-b/api_key");
+    assert_eq!(setting_of(&id), Some(("store-b", "api_key")));
     assert_eq!(setting_of("cap:viewer"), None);
 }
 
@@ -213,27 +182,15 @@ fn the_slot_toggle_turns_every_member_off_and_on() {
     let mut global = Arc::clone(&cfg);
     cfg = {
         let mut chosen = (*cfg).clone();
-        chosen.set_capability_slot("web-search", "web-search-exa");
+        chosen.set_capability_slot("store", "store-b");
         Arc::new(chosen)
     };
     let rows = build_rows(&cfg, &registry());
-    assert!(toggle_slot(
-        &rows,
-        "web-search",
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    assert!(!enabled(&cfg, "web-search-ddg") && !enabled(&cfg, "web-search-exa"));
+    assert!(toggle_slot(&rows, "store", &mut cfg, &mut global, &writer));
+    assert!(!enabled(&cfg, "store-a") && !enabled(&cfg, "store-b"));
     let rows = build_rows(&cfg, &registry());
-    assert!(toggle_slot(
-        &rows,
-        "web-search",
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    assert!(enabled(&cfg, "web-search-ddg") && enabled(&cfg, "web-search-exa"));
+    assert!(toggle_slot(&rows, "store", &mut cfg, &mut global, &writer));
+    assert!(enabled(&cfg, "store-a") && enabled(&cfg, "store-b"));
     assert!(!toggle_slot(&rows, "io", &mut cfg, &mut global, &writer));
 }
 
@@ -243,14 +200,14 @@ fn a_setting_is_saved_normalized_or_reset() {
     let mut cfg = Arc::new(Config::default());
     let mut global = Arc::clone(&cfg);
     let rows = build_rows(&cfg, &registry());
-    let id = setting_id("web-search-ddg", "max_results");
+    let id = setting_id("store-a", "max_results");
 
     assert_eq!(
         set_setting(&rows, &id, Some(" 15 "), &mut cfg, &mut global, &writer),
         SettingChange::Set
     );
     assert_eq!(
-        cfg.capability_config_value("web-search-ddg", "max_results"),
+        cfg.capability_config_value("store-a", "max_results"),
         Some(&serde_json::json!(15))
     );
     // Empty input is a deliberate clear, not a refusal.
@@ -258,10 +215,7 @@ fn a_setting_is_saved_normalized_or_reset() {
         set_setting(&rows, &id, Some("  "), &mut cfg, &mut global, &writer),
         SettingChange::Reset
     );
-    assert_eq!(
-        cfg.capability_config_value("web-search-ddg", "max_results"),
-        None
-    );
+    assert_eq!(cfg.capability_config_value("store-a", "max_results"), None);
     assert_eq!(
         set_setting(
             &rows,
@@ -287,9 +241,9 @@ fn a_rejected_input_keeps_the_stored_value_and_says_why() {
     let mut cfg = Arc::new(Config::default());
     let mut global = Arc::clone(&cfg);
     let rows = build_rows(&cfg, &registry());
-    let id = setting_id("web-search-ddg", "max_results");
+    let id = setting_id("store-a", "max_results");
     let stored = |cfg: &Config| {
-        cfg.capability_config_value("web-search-ddg", "max_results")
+        cfg.capability_config_value("store-a", "max_results")
             .cloned()
     };
 
@@ -304,7 +258,7 @@ fn a_rejected_input_keeps_the_stored_value_and_says_why() {
         );
         assert_eq!(stored(&cfg), Some(serde_json::json!(7)), "{bad} kept it");
         assert_eq!(
-            global.capability_config_value("web-search-ddg", "max_results"),
+            global.capability_config_value("store-a", "max_results"),
             Some(&serde_json::json!(7)),
             "{bad} kept it on disk"
         );
@@ -404,7 +358,7 @@ fn the_setting_fields_describe_each_setting() {
 
     cfg.set_capability_config_str("viewer", "headless", "false");
     cfg.set_capability_config_str("viewer", "chrome", "/usr/bin/chrome");
-    cfg.set_capability_config_str("web-search-exa", "api_key", "sk-secret");
+    cfg.set_capability_config_str("store-b", "api_key", "sk-secret");
     let rows = build_rows(&cfg, &registry());
     let fields = setting_fields(find_capability(&rows, "viewer").unwrap());
     assert_eq!(fields[0].kind, SettingFieldKind::Boolean { on: false });
@@ -415,76 +369,20 @@ fn the_setting_fields_describe_each_setting() {
             default: "auto-detect".to_string()
         }
     );
-    let exa = setting_fields(find_capability(&rows, "web-search-exa").unwrap());
+    let exa = setting_fields(find_capability(&rows, "store-b").unwrap());
     assert_eq!(exa[0].kind, SettingFieldKind::Secret { set: true });
     assert!(!format!("{exa:?}").contains("sk-secret"));
-    let ddg = setting_fields(find_capability(&rows, "web-search-ddg").unwrap());
+    let ddg = setting_fields(find_capability(&rows, "store-a").unwrap());
     assert_eq!(ddg.len(), 1);
     assert_eq!(ddg[0].label, "Max results per search");
 }
 
 #[test]
-fn choosing_a_member_takes_the_slot_and_turns_it_on_only_while_the_slot_is_on() {
-    let registry = registry();
-    let writer = ConfigWriter::test_sink();
-    // The slot is on: the member chosen takes it and is turned on.
-    let mut cfg = Arc::new(Config::default());
-    let mut global = Arc::clone(&cfg);
-    assert!(choose_member(
-        WEB_SEARCH,
-        "web-search-exa",
-        &registry,
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    assert_eq!(
-        cfg.capability_slots.get(WEB_SEARCH).map(String::as_str),
-        Some("web-search-exa")
-    );
-    let (members, on) = slot_members(&cfg, &registry, WEB_SEARCH);
-    assert!(on);
-    assert!(members
-        .iter()
-        .any(|member| member.chosen && member.id == "web-search-exa"));
-    // A name that is no member of the slot changes nothing.
-    assert!(!choose_member(
-        WEB_SEARCH,
-        "memory",
-        &registry,
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    // The slot is off: the member is chosen and stays off.
-    let mut off = Config::default();
-    for id in ["web-search-ddg", "web-search-exa"] {
-        off.capabilities.entry(id.to_string()).or_default().enabled = false;
-    }
-    let (mut cfg, mut global) = (Arc::new(off.clone()), Arc::new(off));
-    assert!(choose_member(
-        WEB_SEARCH,
-        "web-search-exa",
-        &registry,
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    assert!(!enabled(&cfg, "web-search-exa"));
-    assert_eq!(
-        cfg.capability_slots.get(WEB_SEARCH).map(String::as_str),
-        Some("web-search-exa")
-    );
-}
-
-#[test]
-fn the_web_search_note_says_where_to_turn_it_on() {
-    assert_eq!(
-        web_search_note(false, Frontend::App),
-        "Web search is off: Settings \u{203a} Capabilities turns it on."
-    );
-    assert!(web_search_note(true, Frontend::Tui).contains("one provider at a time"));
-    assert!(web_search_note(false, Frontend::Tui).contains("the Capabilities tab"));
+fn the_web_search_note_appears_only_while_a_plugin_serves_it() {
+    assert!(web_search_note(true)
+        .unwrap()
+        .contains("one plugin at a time"));
+    assert_eq!(web_search_note(false), None);
 }
 
 /// io is locked (always loaded), and its sandbox settings are still the
@@ -557,7 +455,7 @@ impl ToolClaims for Claims {
         _storage: Option<&config::StorageDirs>,
     ) -> Vec<capabilities_core::ToolClaim> {
         let on = on_plugins(cfg);
-        capabilities_core::decide_claims(["tavily-like", "exa-like"].map(|plugin| {
+        capabilities_core::decide_claims(["keyed-like", "plain-like"].map(|plugin| {
             capabilities_core::Claimant {
                 tool: CanonicalTool::WebSearch,
                 plugin: plugin.to_string(),
@@ -568,10 +466,10 @@ impl ToolClaims for Claims {
                 keys: capabilities_core::ServerSecrets::of_plugin(
                     plugin,
                     "search",
-                    (plugin == "tavily-like").then(|| capabilities_core::SecretFromStore {
-                        env: "TAVILY_API_KEY".to_string(),
-                        label: "Tavily API key".to_string(),
-                        url: Some("https://app.tavily.com".to_string()),
+                    (plugin == "keyed-like").then(|| capabilities_core::SecretFromStore {
+                        env: "SEARCH_API_KEY".to_string(),
+                        label: "Search API key".to_string(),
+                        url: Some("https://keys.example.com".to_string()),
                         optional: false,
                     }),
                 ),
@@ -609,40 +507,30 @@ fn registry_with_claims() -> Registry {
     registry
 }
 
-/// The chooser lists the slot's providers, then each plugin that claims
-/// `web_search`; an owner is the one chosen and web search is on.
+/// The chooser lists each plugin that claims `web_search`; an owner is the one
+/// chosen and web search is on.
 #[test]
-fn the_web_search_choices_add_the_claiming_plugins_and_an_owner_is_chosen() {
+fn the_web_search_choices_are_the_claiming_plugins_and_an_owner_is_chosen() {
     let registry = registry_with_claims();
     let mut cfg = Config::default();
     let (members, on) = web_search_members(&cfg, &registry, &[]);
     let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
-    assert_eq!(
-        ids,
-        [
-            "web-search-ddg",
-            "web-search-exa",
-            "plugin:tavily-like",
-            "plugin:exa-like"
-        ]
-    );
-    assert!(on && members[0].chosen, "no owner: the slot's pick");
-    assert_eq!(members[2].aside(), "plugin · off");
+    assert_eq!(ids, ["plugin:keyed-like", "plugin:plain-like"]);
+    assert!(!on, "no owner: web search is off");
+    assert!(members.iter().all(|member| !member.chosen));
+    assert_eq!(members[0].aside(), "plugin · off");
     // A plugin whose alias server declares a key has settings for ctrl+e;
-    // one that declares none, and a provider of the slot, do not use these.
-    assert!(members[2].has_settings && members[2].keys.is_some());
-    assert!(!members[3].has_settings && members[3].keys.is_none());
+    // one that declares none does not.
+    assert!(members[0].has_settings && members[0].keys.is_some());
+    assert!(!members[1].has_settings && members[1].keys.is_none());
     assert_eq!(
-        members[2].keys.as_ref().map(|keys| keys.server.as_str()),
-        Some("tavily-like/search")
+        members[0].keys.as_ref().map(|keys| keys.server.as_str()),
+        Some("keyed-like/search")
     );
-    assert_eq!(members[2].plugin(), Some("tavily-like"));
+    assert_eq!(members[0].plugin(), Some("keyed-like"));
     assert_eq!(web_search_no_plugin(&members), None);
 
-    cfg.set_capability_config_str(CLAIMS, "on", "tavily-like");
-    for id in ["web-search-ddg", "web-search-exa"] {
-        cfg.capabilities.entry(id.into()).or_default().enabled = false;
-    }
+    cfg.set_capability_config_str(CLAIMS, "on", "keyed-like");
     let (members, on) = web_search_members(&cfg, &registry, &[]);
     assert!(on, "a plugin owns the name: web search is on");
     let chosen: Vec<&str> = members
@@ -650,64 +538,52 @@ fn the_web_search_choices_add_the_claiming_plugins_and_an_owner_is_chosen() {
         .filter(|member| member.chosen)
         .map(|member| member.id.as_str())
         .collect();
-    assert_eq!(chosen, ["plugin:tavily-like"]);
-    assert_eq!(members[2].aside(), "plugin");
+    assert_eq!(chosen, ["plugin:keyed-like"]);
+    assert_eq!(members[0].aside(), "plugin");
     assert_eq!(
-        web_search_member_named(&members, "TAVILY-LIKE").map(|m| m.id.as_str()),
-        Some("plugin:tavily-like")
+        web_search_member_named(&members, "KEYED-LIKE").map(|m| m.id.as_str()),
+        Some("plugin:keyed-like")
     );
-    assert_eq!(
-        web_search_member_named(&members, "duckduckgo").map(|m| m.id.as_str()),
-        Some("web-search-ddg")
-    );
+    assert!(web_search_member_named(&members, "store-a").is_none());
 }
 
-/// `enter` on a plugin hands the choice to the claims; on a provider it takes
-/// the slot and turns every claimant off.
+/// `enter` on a plugin hands the choice to the claims; anything that is not a
+/// plugin member is no choice.
 #[test]
-fn choosing_a_plugin_or_a_provider_switches_the_claimants() {
+fn choosing_a_plugin_switches_the_claimants() {
     let registry = registry_with_claims();
     let writer = ConfigWriter::test_sink();
     let mut cfg = Arc::new(Config::default());
     let mut global = Arc::clone(&cfg);
     assert!(choose_web_search(
-        "plugin:exa-like",
+        "plugin:plain-like",
         &registry,
         &[],
         &mut cfg,
         &mut global,
         &writer
     ));
-    assert_eq!(on_plugins(&cfg), ["exa-like"]);
-    assert_eq!(on_plugins(&global), ["exa-like"], "saved");
-    assert!(choose_web_search(
-        "web-search-exa",
-        &registry,
-        &[],
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
-    assert!(on_plugins(&cfg).is_empty(), "every claimant off");
-    assert_eq!(
-        cfg.capability_slots.get(WEB_SEARCH).map(String::as_str),
-        Some("web-search-exa")
-    );
-    assert!(!choose_web_search(
-        "memory",
-        &registry,
-        &[],
-        &mut cfg,
-        &mut global,
-        &writer
-    ));
+    assert_eq!(on_plugins(&cfg), ["plain-like"]);
+    assert_eq!(on_plugins(&global), ["plain-like"], "saved");
+    for no_choice in ["memory", "store-b"] {
+        assert!(!choose_web_search(
+            no_choice,
+            &registry,
+            &[],
+            &mut cfg,
+            &mut global,
+            &writer
+        ));
+    }
+    assert_eq!(on_plugins(&cfg), ["plain-like"], "nothing changed");
 }
 
 /// With no plugin that claims `web_search`, the chooser says so plainly and
 /// names the command that adds one.
 #[test]
 fn with_no_search_plugin_the_chooser_says_so_and_how_to_add_one() {
-    let (members, _) = web_search_members(&Config::default(), &registry(), &[]);
+    let (members, on) = web_search_members(&Config::default(), &registry(), &[]);
+    assert!(members.is_empty() && !on, "no claims provider at all");
     let words = web_search_no_plugin(&members).unwrap();
     assert!(
         words.starts_with("No web search plugin is installed."),
@@ -716,9 +592,5 @@ fn with_no_search_plugin_the_chooser_says_so_and_how_to_add_one() {
     assert!(
         words.contains("`lulu plugin add lulu-duckduckgo`"),
         "{words}"
-    );
-    assert!(
-        web_search_no_plugin(&[]).is_some(),
-        "with no choice at all too"
     );
 }

@@ -6,12 +6,11 @@
 
 use agent::capabilities_core::CapabilityGroup;
 use agent::capability_rows::{
-    self, build_rows, choose_web_search, members_of, setting_fields, slot_on, toggle_capability,
-    toggle_slot, web_search_members, web_search_note, CapabilityNode, GroupState, Row,
-    SettingChange, SettingFieldKind, WEB_SEARCH,
+    self, build_rows, choose_web_search, setting_fields, slot_on, toggle_capability, toggle_slot,
+    web_search_members, web_search_note, CapabilityNode, GroupState, Row, SettingChange,
+    SettingFieldKind,
 };
 use agent::mcp_config::{self, Field, ServerFormKind, ServerState, ServerStatus, TestStanding};
-use agent::present::Frontend;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
@@ -477,21 +476,10 @@ impl SettingsSheet {
         // A project's plugins that claim `web_search` are choices too.
         let folders = self.skills_at(cx).folders;
         let (members, on) = web_search_members(&config, &integ.registry, &folders);
-        let nodes = build_rows(&config, &integ.registry);
-        let mut body = vec![
-            kit::note(
-                "web-search-note",
-                web_search_note(on, Frontend::App),
-                Tone::Muted,
-                t,
-            ),
-            kit::note(
-                "web-search-switch",
-                "Turn web search on or off in Capabilities.",
-                Tone::Hint,
-                t,
-            ),
-        ];
+        let mut body = Vec::new();
+        if let Some(words) = web_search_note(on) {
+            body.push(kit::note("web-search-note", words, Tone::Muted, t));
+        }
         if let Some(words) = capability_rows::web_search_notice(&config, &members) {
             body.push(kit::note("web-search-no-plugin", words, Tone::Hint, t));
         }
@@ -528,19 +516,6 @@ impl SettingsSheet {
                         .child(v_flex().gap(px(10.)).children(fields))
                         .into_any_element(),
                 );
-            } else if member.has_settings {
-                if let Some(cap) = members_of(&nodes, WEB_SEARCH)
-                    .into_iter()
-                    .find(|cap| cap.id == member.id)
-                {
-                    let rows = self.setting_rows(&cap, t, window, cx);
-                    body.push(
-                        div()
-                            .pl(px(32.))
-                            .child(kit::rows(rows, t))
-                            .into_any_element(),
-                    );
-                }
             }
         }
         kit::page(&self.scroll, "web-search", "Web search", body)

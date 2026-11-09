@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::app::App;
 use crate::panels::integrations::MCP;
+use crate::panels::integrations::WEB_SEARCH;
 use crate::panels::{self, ActivePanel, SettingsSheet, SettingsTab};
-use agent::capability_rows::WEB_SEARCH;
 
 /// `/keys` (`/help`, `?` on an empty input): every key and command.
 pub(crate) fn keys(app: &mut App) {

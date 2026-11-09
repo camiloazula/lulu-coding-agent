@@ -5,7 +5,7 @@ use crate::{
     system_prompt::compose_system_prompt,
 };
 use capabilities_core::plugin_wire::SessionSource;
-use capabilities_core::{CanonicalTool, CapabilityKind, ChangedFile, FileSides};
+use capabilities_core::{CanonicalTool, ChangedFile, FileSides};
 use capabilities_core::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
@@ -84,38 +84,23 @@ fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BuildAgent
     Ok(())
 }
 
-/// Whether a tool named `name` from a capability of `kind` is withheld so a
-/// canonical name has one handler, or none. A name the config switches off
-/// (`switched_off`: a project that forbids web search) is served by nobody:
-/// every tool of that name is withheld, whoever offers it. Otherwise `owned`
-/// is the names a plugin owns, `None` without a plugins capability. A name a
-/// plugin owns is served by its alias: the tool of that name from the slot
-/// that serves it in-tree (`web_search` of `Slot("web-search")`) is withheld.
-/// A name no plugin owns is served by that slot: any other capability's tool
-/// of that name (an alias from before the plugin was turned off) is. Without
-/// a plugins capability a tool is withheld only so that the slot's, when
-/// `slot_serves` says it offers one, is the name's one handler: an alias
-/// MCP still holds from before the plugins were switched off must not fail
-/// the rebuild on a name collision.
+/// Whether a tool named `name` is withheld so a canonical name has one handler,
+/// or none. A name the config switches off (`switched_off`: a project that
+/// forbids web search) is served by nobody: every tool of that name is
+/// withheld, whoever offers it. Otherwise `owned` is the names a plugin owns,
+/// `None` without a plugins capability: a canonical name is served by the
+/// owner's alias alone, so with no owner no tool of that name stands, and an
+/// alias MCP still holds from before the plugin was turned off (or the plugins
+/// capability switched off) is withheld, never a name collision in the rebuild.
 fn withheld_by_ownership(
-    kind: CapabilityKind,
     name: &str,
     owned: Option<&[CanonicalTool]>,
     switched_off: &BTreeSet<CanonicalTool>,
-    slot_serves: &BTreeSet<CanonicalTool>,
 ) -> bool {
     let Some(tool) = CanonicalTool::parse(name) else {
         return false;
     };
-    if switched_off.contains(&tool) {
-        return true;
-    }
-    let in_tree = kind == CapabilityKind::Slot(tool.in_tree_slot());
-    match owned {
-        None => !in_tree && slot_serves.contains(&tool),
-        Some(owned) if owned.contains(&tool) => in_tree,
-        Some(_) => !in_tree,
-    }
+    switched_off.contains(&tool) || !owned.is_some_and(|owned| owned.contains(&tool))
 }
 
 fn ensure_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), BuildAgentError> {
@@ -1105,11 +1090,9 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     );
 
     // A canonical name a plugin owns is served by the plugin's alias (the MCP
-    // capability publishes it): the in-tree slot's tool of that name is
-    // withheld, so one handler answers to one name. With no owner the slot's
-    // tool serves the name as before, and an alias still standing from
-    // before (MCP reads its new servers after this, in `configure`) is
-    // withheld instead: a plugin just turned off serves nothing.
+    // capability publishes it). With no owner no tool of that name stands: an
+    // alias still standing from before (MCP reads its new servers after this,
+    // in `configure`) is withheld, so a plugin just turned off serves nothing.
     // Read where the plugins capability will look once bound to this
     // agent's storage, so the owner here is the one MCP is handed.
     let owners: Option<Vec<CanonicalTool>> = tool_claims.first().map(|(_, claims)| {
@@ -1135,26 +1118,9 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
     let offered: Vec<_> = loaded_caps.iter().map(|cap| (cap, cap.tools())).collect();
-    // The canonical names an in-tree slot offers a tool of, in this assembly.
-    let slot_serves: BTreeSet<CanonicalTool> = offered
-        .iter()
-        .flat_map(|(cap, tools)| {
-            tools.iter().filter_map(move |tool| {
-                CanonicalTool::parse(&tool.def.name).filter(|canonical| {
-                    cap.kind() == CapabilityKind::Slot(canonical.in_tree_slot())
-                })
-            })
-        })
-        .collect();
     for (cap, tools) in offered {
         for tool in tools {
-            if withheld_by_ownership(
-                cap.kind(),
-                &tool.def.name,
-                owners.as_deref(),
-                &switched_off,
-                &slot_serves,
-            ) {
+            if withheld_by_ownership(&tool.def.name, owners.as_deref(), &switched_off) {
                 continue;
             }
             tool_origins.push((tool.def.name.clone(), cap.name().to_string()));
@@ -1289,64 +1255,29 @@ pub enum RereadWhy {
 mod tests {
     use super::*;
 
-    /// One handler per canonical name: an owner's alias withholds the slot's
-    /// tool; with no owner the slot's tool stays and an alias from before
-    /// goes; without a plugins capability nothing is withheld.
+    /// One handler per canonical name, or none: an owner's alias serves it; with
+    /// no owner (or no plugins capability) an alias from before is withheld, so
+    /// there is no `web_search` and no name collision.
     #[test]
     fn ownership_decides_which_tool_serves_a_canonical_name() {
-        let slot = CapabilityKind::Slot("web-search");
-        let open = CapabilityKind::Open;
         let owned = [CanonicalTool::WebSearch];
         let none = BTreeSet::new();
-        let served = BTreeSet::from([CanonicalTool::WebSearch]);
-        let check = |kind, name, owned: Option<&[CanonicalTool]>| {
-            withheld_by_ownership(kind, name, owned, &none, &served)
-        };
-        assert!(check(slot, "web_search", Some(&owned)));
-        assert!(!check(open, "web_search", Some(&owned)));
-        assert!(!check(slot, "web_search", Some(&[])));
-        assert!(check(open, "web_search", Some(&[])));
-        assert!(!check(slot, "instant_answer", Some(&owned)));
-        assert!(!check(
-            CapabilityKind::Slot("other"),
-            "web_fetch",
-            Some(&owned)
-        ));
-
-        // Without a plugins capability: the slot's tool is the one handler
-        // when it offers one (a stale alias would collide with it), and a
-        // tool of the name stays when no slot offers one, as before.
-        assert!(!check(slot, "web_search", None));
-        assert!(check(open, "web_search", None));
-        assert!(!withheld_by_ownership(
-            open,
-            "web_search",
-            None,
-            &none,
-            &none
-        ));
+        let check =
+            |name, owned: Option<&[CanonicalTool]>| withheld_by_ownership(name, owned, &none);
+        assert!(!check("web_search", Some(&owned)));
+        assert!(check("web_search", Some(&[])));
+        assert!(check("web_search", None));
+        // A name that is not canonical is never withheld here.
+        assert!(!check("web_fetch", Some(&owned)));
+        assert!(!check("web_fetch", None));
 
         // Switched off by the config: nobody serves the name, with or
         // without a plugins capability, owner or not.
         let off = BTreeSet::from([CanonicalTool::WebSearch]);
-        for kind in [slot, open] {
-            for owned in [None, Some(&[][..]), Some(&owned[..])] {
-                assert!(withheld_by_ownership(
-                    kind,
-                    "web_search",
-                    owned,
-                    &off,
-                    &served
-                ));
-            }
+        for owned in [None, Some(&[][..]), Some(&owned[..])] {
+            assert!(withheld_by_ownership("web_search", owned, &off));
         }
-        assert!(!withheld_by_ownership(
-            slot,
-            "instant_answer",
-            None,
-            &off,
-            &served
-        ));
+        assert!(!withheld_by_ownership("web_fetch", None, &off));
     }
     use capabilities_core::{
         AstSearchRequest, Capability, CodeIntelligence, DetectLanguagesRequest,

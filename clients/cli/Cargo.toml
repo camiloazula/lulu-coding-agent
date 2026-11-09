@@ -25,7 +25,6 @@ lulu-sdk           = { path = "../../sdk/lulu-sdk", features = [
     "io", "code", "permission", "compaction", "sanitizer", "redaction",
     "workspace-context", "memory", "grounding", "tool-search", "skills",
     "mcp", "vision", "web-fetch",
-    "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
     "plugins",
 ] }
 capability-io            = { path = "../../capabilities/io" }
@@ -60,10 +59,6 @@ capability-sanitizer     = { path = "../../capabilities/sanitizer" }
 capability-workspace-context = { path = "../../capabilities/workspace-context" }
 capability-memory        = { path = "../../capabilities/memory" }
 capability-grounding     = { path = "../../capabilities/grounding" }
-capability-web-search-ddg = { path = "../../capabilities/web-search-ddg" }
-capability-web-search-exa = { path = "../../capabilities/web-search-exa" }
-capability-web-search-langsearch = { path = "../../capabilities/web-search-langsearch" }
-capability-web-search-tavily = { path = "../../capabilities/web-search-tavily" }
 capability-web-fetch     = { path = "../../capabilities/web-fetch" }
 capability-tool-search   = { path = "../../capabilities/tool-search" }
 capability-skills        = { path = "../../capabilities/skills" }

@@ -455,8 +455,8 @@ pub trait Capability: Send + Sync + 'static {
     }
 
     /// The short name frontends show for it (`io`, `web fetch`): lower
-    /// case, words apart, a provider's own name as it spells it
-    /// (`DuckDuckGo`). Its [`name`](Self::name) by default. Frontends take
+    /// case, words apart, a product's own name as it spells it
+    /// (`GitHub`). Its [`name`](Self::name) by default. Frontends take
     /// it from here and never map a capability's id to a name themselves.
     fn display_name(&self) -> &str {
         self.name()
@@ -581,8 +581,8 @@ pub trait Capability: Send + Sync + 'static {
     }
 
     /// The plugins' claims on the canonical tool names, supplied by the
-    /// plugins capability: bundle assembly withholds the in-tree tool of a
-    /// name a plugin owns, and `/websearch` lists and switches the claimants,
+    /// plugins capability: bundle assembly withholds any tool of a
+    /// canonical name no plugin owns, and `/websearch` lists and switches the claimants,
     /// without either depending on that crate. Default: `None`.
     fn tool_claims(&self) -> Option<Arc<dyn crate::ToolClaims>> {
         None

@@ -53,8 +53,6 @@ pub enum Unset<'a> {
     NotSet,
     /// A secret that is set: its mask, then `set`.
     Secret,
-    /// A key a provider does without (a web search provider's).
-    NoKeyNeeded,
     /// A key that cannot be kept: the OS keyring is unavailable.
     KeyringUnavailable,
     /// A key being written to the OS keyring right now (the write is off the
@@ -72,7 +70,6 @@ impl Unset<'_> {
             Unset::Default(Some(value)) => format!("{value}  default"),
             Unset::NotSet => "not set".to_string(),
             Unset::Secret => format!("{SECRET_MASK}  set"),
-            Unset::NoKeyNeeded => "no key needed".to_string(),
             Unset::KeyringUnavailable => "keyring unavailable".to_string(),
             Unset::Saving => "saving…".to_string(),
         }
@@ -1796,15 +1793,6 @@ impl Frontend {
             Self::App => "the Model popover",
         }
     }
-
-    /// What turns web search on, in a sentence that starts with it.
-    #[must_use]
-    pub const fn capabilities_place(self) -> &'static str {
-        match self {
-            Self::Tui => "the Capabilities tab",
-            Self::App => "Settings \u{203a} Capabilities",
-        }
-    }
 }
 
 /// What `/websearch <name>` says once web search uses `name` from the next
@@ -1816,7 +1804,7 @@ pub fn web_search_chosen(name: &str) -> String {
 
 /// What the web search chooser and `/websearch <name>` say while the config
 /// switches web search off here: a project's `tools: { web_search: {
-/// enabled: false } }`, or one that switched off every search backend.
+/// enabled: false } }`.
 #[must_use]
 pub fn web_search_switched_off() -> String {
     "The config switches web search off here, so neither lulu nor a plugin serves it.".to_string()

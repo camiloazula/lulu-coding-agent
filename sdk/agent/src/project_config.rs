@@ -142,7 +142,7 @@ mod tests {
     fn what_a_project_may_not_set_is_ignored_and_said_in_the_tuis_words() {
         let dir = folder_with(
             "telemetry: {endpoint: 'http://example.test'}\n\
-             capabilities: {web-search-exa: {configurations: {api_key: theirs}}}\n",
+             capabilities: {io-local: {configurations: {sandbox: false}}}\n",
         );
         let read = read_folder(dir.path(), &global());
         let path = path_text(&dir.path().join(".lulu/config.yaml"));
@@ -156,9 +156,10 @@ mod tests {
             read.notices
         );
         assert!(
-            read.notices.iter().any(|notice| notice
-                .contains("sets capabilities.web-search-exa.api_key")
-                && notice.contains("a project may set only harmless settings")),
+            read.notices.iter().any(
+                |notice| notice.contains("sets capabilities.io-local.sandbox")
+                    && notice.contains("a project may set only harmless settings")
+            ),
             "{:?}",
             read.notices
         );
@@ -233,12 +234,8 @@ mod tests {
 
     #[test]
     fn a_project_that_switches_off_web_search_says_so_and_it_is_kept() {
-        let off = ["ddg", "exa", "tavily", "langsearch"]
-            .map(|backend| format!("web-search-{backend}: {{enabled: false}}"))
-            .join(", ");
-        let dir = folder_with(&format!("capabilities: {{{off}}}\n"));
+        let dir = folder_with("tools: {web_search: {enabled: false}}\n");
         let read = read_folder(dir.path(), &global());
-        assert!(read.config.project_forbidden_slots.contains("web-search"));
         assert!(
             read.config.tool_switched_off("web_search"),
             "no plugin serves it either"

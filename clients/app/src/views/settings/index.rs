@@ -21,8 +21,8 @@ use std::collections::HashMap;
 
 use agent::capabilities_core::Registry;
 use agent::capability_rows::{
-    build_rows, members_of, setting_fields, web_search_members, CapabilityNode, Row as Node,
-    SettingField, SettingFieldKind, SLOT_DESCRIPTION, WEB_SEARCH,
+    build_rows, setting_fields, web_search_members, CapabilityNode, Row as Node, SettingField,
+    SettingFieldKind, SLOT_DESCRIPTION,
 };
 use agent::choices::{
     self, EFFORT_DESCRIPTION, EFFORT_GROUP, THINKING_DESCRIPTION, THINKING_GROUP,
@@ -249,7 +249,7 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
         Appearance, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions, Plugins,
-        Profiles, Providers, Skills, WebSearch,
+        Profiles, Providers, Skills,
     };
     let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
@@ -353,13 +353,6 @@ pub fn statics(home: &str) -> Vec<Setting> {
     ];
     all.extend(mcp_form_rows());
     all.extend([
-        Setting::new(
-            WebSearch,
-            "Provider",
-            "The provider it uses and each one's key",
-        )
-        .row(("web-search-provider", 0usize))
-        .listed(nothing),
         Setting::new(
             Editor,
             "Editor",
@@ -576,8 +569,7 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
     rows
 }
 
-/// Each Web search member, by name, with what its row says, and the settings
-/// the page draws under it all the time. A plugin that claims `web_search` is
+/// Each Web search member, by name, with what its row says. A plugin that claims `web_search` is
 /// one, for the session in `folders`.
 fn member_rows(
     config: &Config,
@@ -585,22 +577,18 @@ fn member_rows(
     folders: &[std::path::PathBuf],
 ) -> Vec<Setting> {
     let (members, _) = web_search_members(config, registry, folders);
-    let mut rows: Vec<Setting> = members
+    members
         .into_iter()
         .enumerate()
         .map(|(at, member)| {
             let said = format!("{}  ·  {}", member.description, member.aside());
             Setting::new(Section::WebSearch, member.name, said).row(("web-search-provider", at))
         })
-        .collect();
-    for cap in members_of(&build_rows(config, registry), WEB_SEARCH) {
-        rows.extend(setting_rows(Section::WebSearch, &cap));
-    }
-    rows
+        .collect()
 }
 
 /// The id a capability setting's row or field has on the page: the setting's
-/// own (`set:web-search-tavily/api_key`), stable whichever row comes first.
+/// own (`set:io-local/sandbox`), stable whichever row comes first.
 #[must_use]
 pub fn setting_element(field: &SettingField) -> ElementId {
     ElementId::from(field.id.clone())

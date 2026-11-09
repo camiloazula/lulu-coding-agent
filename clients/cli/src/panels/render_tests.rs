@@ -129,11 +129,11 @@ fn the_capabilities_panel_says_when_the_registry_is_empty() {
     );
 }
 
-/// The real registry: web search is one toggle on the Capabilities tab,
-/// lined up with the other capabilities; no provider has a row there (they
-/// are Integrations' rows, `settings_tests.rs`).
+/// The real registry: lulu ships no web search, so the Capabilities tab has
+/// no web search row and no provider's name (the choices are plugins, on
+/// Integrations, `settings_tests.rs`).
 #[test]
-fn the_capabilities_panel_shows_web_search_as_one_toggle() {
+fn the_capabilities_panel_has_no_web_search_row() {
     let cfg = Config::default();
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
@@ -143,27 +143,20 @@ fn the_capabilities_panel_shows_web_search_as_one_toggle() {
     let rows = draw_sized(110, 40, |frame, area| {
         panel.sheet().render(frame, area, true);
     });
-    let column = |rows: &[String], text: &str| {
-        rows.iter()
-            .find_map(|row| row.find(text).map(|at| row[..at].chars().count()))
-            .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
-    };
-    let web = rows
-        .iter()
-        .find(|row| row.contains("web search"))
-        .unwrap_or_else(|| panic!("{rows:#?}"));
-    assert!(web.ends_with(" on  │"), "{web}");
     assert!(
-        web.contains("One backend at a time, chosen in Integrations"),
-        "{web}"
-    );
-    assert_eq!(
-        column(&rows, "web search"),
-        column(&rows, "web fetch"),
+        rows.iter().any(|row| row.contains("web fetch")),
         "{rows:#?}"
     );
-    for provider in ["DuckDuckGo", "Exa", "Tavily", "LangSearch", "●", "○"] {
-        assert!(!rows.iter().any(|row| row.contains(provider)), "{rows:#?}");
+    for absent in [
+        "web search",
+        "DuckDuckGo",
+        "Exa",
+        "Tavily",
+        "LangSearch",
+        "●",
+        "○",
+    ] {
+        assert!(!rows.iter().any(|row| row.contains(absent)), "{rows:#?}");
     }
 }
 
@@ -265,12 +258,6 @@ fn the_capabilities_tab_groups_capabilities_under_their_own_names() {
         ),
         String::new(),
         heading("Search and web"),
-        row(
-            false,
-            "web search",
-            "One backend at a time, chosen in Integrations",
-            "on",
-        ),
         row(false, "web fetch", "Reads pages the model links to", "on"),
     ];
     // The title, a blank row, the filter and its rule, a blank row.
@@ -416,13 +403,11 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
                 .sheet()
                 .render(frame, area, true);
         }),
-        // The list sheets, and a sub-screen editing a secret.
+        // The list sheets, and a sub-screen editing a value.
         Box::new(|frame, area| {
-            let mut sheet = CapabilitiesSheet::settings_of(
-                &cfg,
-                std::sync::Arc::clone(&registry),
-                "web-search-exa",
-            );
+            let mut sheet =
+                CapabilitiesSheet::opened(&cfg, std::sync::Arc::clone(&registry), "io-local");
+            sheet.sheet_mut().set_focus("set:io-local/sandbox");
             sheet
                 .sheet_mut()
                 .handle_key(crossterm::event::KeyEvent::from(

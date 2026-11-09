@@ -104,8 +104,6 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         providers_deleted_elsewhere: _,
         // Set below, from the overlay's own `model`.
         model_in_project_config: _,
-        // Only the project merge sets it (`keep_project_settings`).
-        project_forbidden_slots,
         // Only the project merge sets it (`keep_project_tools`).
         project_forbidden_tools,
     } = overlay;
@@ -144,7 +142,6 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         base.projects = projects;
     }
 
-    base.project_forbidden_slots.extend(project_forbidden_slots);
     base.project_forbidden_tools.extend(project_forbidden_tools);
     // A project overlay holds only switch-offs (`keep_project_tools`), so it
     // never switches back on what the user switched off.

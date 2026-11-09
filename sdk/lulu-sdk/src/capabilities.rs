@@ -4,8 +4,7 @@
 //! holds one itself.
 //!
 //! [`enabled`] builds them in Lulu's registration order, which is behaviour:
-//! it is the order the ordered hooks run in, and a slot with no configured
-//! pick falls back to its first candidate. [`registry`] registers the same
+//! it is the order the ordered hooks run in. [`registry`] registers the same
 //! order for a frontend that discovers its capabilities from a config
 //! (`lulu` and the app do; this is the one list). The order has three
 //! dependencies, pinned by the tests of `lulu` and of this crate:
@@ -21,9 +20,6 @@
 //!   the raw answer, whatever the order.
 //! - `plugins` last: a plugin's hooks run after every in-tree capability's, so
 //!   they see the request every one of them has edited (pinned by a test here).
-//! - `web-search-ddg` first among the `web-search` candidates: it is the
-//!   default search backend only because it is registered first, and it is
-//!   the one that works with no API key (offline-first).
 //!
 //! The `redaction` engine also runs as a final request-boundary pass inside
 //! the agent, independent of this list.
@@ -60,14 +56,6 @@ pub use capability_tool_search as tool_search;
 pub use capability_vision as vision;
 #[cfg(feature = "web-fetch")]
 pub use capability_web_fetch as web_fetch;
-#[cfg(feature = "web-search-ddg")]
-pub use capability_web_search_ddg as web_search_ddg;
-#[cfg(feature = "web-search-exa")]
-pub use capability_web_search_exa as web_search_exa;
-#[cfg(feature = "web-search-langsearch")]
-pub use capability_web_search_langsearch as web_search_langsearch;
-#[cfg(feature = "web-search-tavily")]
-pub use capability_web_search_tavily as web_search_tavily;
 #[cfg(feature = "workspace-context")]
 pub use capability_workspace_context as workspace_context;
 
@@ -134,28 +122,6 @@ fn entries() -> Vec<Entry> {
     all.push(Entry {
         name: "grounding",
         build: grounding::register,
-    });
-    // The first web-search candidate is the default pick: see the module
-    // docs.
-    #[cfg(feature = "web-search-ddg")]
-    all.push(Entry {
-        name: "web-search-ddg",
-        build: web_search_ddg::register,
-    });
-    #[cfg(feature = "web-search-exa")]
-    all.push(Entry {
-        name: "web-search-exa",
-        build: web_search_exa::register,
-    });
-    #[cfg(feature = "web-search-tavily")]
-    all.push(Entry {
-        name: "web-search-tavily",
-        build: web_search_tavily::register,
-    });
-    #[cfg(feature = "web-search-langsearch")]
-    all.push(Entry {
-        name: "web-search-langsearch",
-        build: web_search_langsearch::register,
     });
     #[cfg(feature = "web-fetch")]
     all.push(Entry {
