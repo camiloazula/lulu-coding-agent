@@ -270,3 +270,65 @@ fn a_threaded_book_answers_through_the_future() {
     assert_eq!(book.state(&row.account), KeyState::Set);
     assert!(store.get(&row.account).unwrap().is_some());
 }
+
+/// A store whose first write panics, then keeps what it is given.
+struct PanicsOnce {
+    panicked: std::sync::atomic::AtomicBool,
+    kept: MemoryStore,
+}
+
+impl CredentialStore for PanicsOnce {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<SecretString>, config::credentials::CredentialError> {
+        self.kept.get(account)
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        secret: &SecretString,
+    ) -> Result<(), config::credentials::CredentialError> {
+        assert!(
+            self.panicked.swap(true, Ordering::SeqCst),
+            "the keyring blew up"
+        );
+        self.kept.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), config::credentials::CredentialError> {
+        self.kept.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A write that never ends (the keyring call panicked) is reported as failed
+/// and lets the key go: the row says what it said before, not `saving` for
+/// ever, and the next edit is not refused as still running.
+#[test]
+fn a_write_that_panics_is_a_failure_and_the_next_edit_is_not_refused() {
+    for threaded in [false, true] {
+        let store: Arc<PanicsOnce> = Arc::new(PanicsOnce {
+            panicked: std::sync::atomic::AtomicBool::new(false),
+            kept: MemoryStore::new(),
+        });
+        let book = if threaded {
+            KeyBook::new(store.clone())
+        } else {
+            KeyBook::inline(store.clone())
+        };
+        let row = key_rows(&[plugin_server()], &book).remove(0);
+        block(book.refresh([row.account.clone()]));
+        let said = block(book.edit(&row, VALUE));
+        assert!(said.failed, "{said:?}");
+        assert!(!said.text.contains(VALUE));
+        assert_eq!(book.state(&row.account), KeyState::Missing, "{threaded}");
+        let said = block(book.edit(&row, VALUE));
+        assert!(!said.failed, "{said:?}");
+        assert_eq!(book.state(&row.account), KeyState::Set);
+    }
+}

@@ -372,7 +372,7 @@ impl KeyBook {
 
     fn read_accounts(&self, accounts: Vec<String>) -> Done {
         let book = self.clone();
-        self.run("lulu-key-read", move || {
+        self.run("lulu-key-read", accounts.clone(), move || {
             let store = Arc::clone(&book.inner.store);
             let answers: Vec<(String, KeyState)> = accounts
                 .iter()
@@ -422,7 +422,7 @@ impl KeyBook {
             return busy(&label);
         }
         let book = self.clone();
-        self.run("lulu-key-write", move || {
+        self.run("lulu-key-write", vec![account.clone()], move || {
             let result = book.inner.store.set(&account, &value);
             let said = match result {
                 Ok(()) => {
@@ -449,7 +449,7 @@ impl KeyBook {
             return busy(&label);
         }
         let book = self.clone();
-        self.run("lulu-key-forget", move || {
+        self.run("lulu-key-forget", vec![account.clone()], move || {
             let said = match book.inner.store.delete(&account) {
                 Ok(()) => {
                     book.finish(&account, KeyState::Missing);
@@ -494,27 +494,56 @@ impl KeyBook {
         }
     }
 
+    /// Let go of `accounts` a read or a write held without an answer: the
+    /// rows say what the book knew before, and the next edit is not refused
+    /// as still running.
+    fn release(&self, accounts: &[String]) {
+        {
+            let mut state = self.lock();
+            for account in accounts {
+                state.working.remove(account);
+                state.reading.remove(account);
+            }
+        }
+        self.changed();
+    }
+
     /// Run `work` on a thread of its own (the keyring can wait as long as the
     /// person does; not Tokio's blocking pool, which the runtime waits for
-    /// when it drops), or here for an inline book.
-    fn run(&self, name: &str, work: impl FnOnce() -> Said + Send + 'static) -> Done {
+    /// when it drops), or here for an inline book. When the work never ends
+    /// (it panicked, or its thread could not be started), the `accounts` it
+    /// held are let go ([`Self::release`]).
+    fn run(
+        &self,
+        name: &str,
+        accounts: Vec<String>,
+        work: impl FnOnce() -> Said + Send + 'static,
+    ) -> Done {
+        let book = self.clone();
+        let held = accounts.clone();
+        let guarded = move || {
+            crate::panics::catch(work).unwrap_or_else(|_| {
+                book.release(&held);
+                Said::refused("The keyring call failed unexpectedly.".to_string())
+            })
+        };
         if self.inner.inline {
-            return Done(DoneInner::Now(Some(work())));
+            return Done(DoneInner::Now(Some(guarded())));
         }
         let (tx, rx) = tokio::sync::oneshot::channel();
         let spawned = std::thread::Builder::new()
             .name(name.to_string())
             .spawn(move || {
-                let said = crate::panics::catch(work).unwrap_or_else(|_| {
-                    Said::refused("The keyring call failed unexpectedly.".to_string())
-                });
-                let _ = tx.send(said);
+                let _ = tx.send(guarded());
             });
         match spawned {
             Ok(_) => Done(DoneInner::Later(rx)),
-            Err(error) => Done(DoneInner::Now(Some(Said::refused(format!(
-                "The keyring call could not be started: {error}."
-            ))))),
+            Err(error) => {
+                self.release(&accounts);
+                Done(DoneInner::Now(Some(Said::refused(format!(
+                    "The keyring call could not be started: {error}."
+                )))))
+            }
         }
     }
 }
