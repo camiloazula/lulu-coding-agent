@@ -369,7 +369,7 @@ fn the_page_lists_the_search_plugins_and_enter_switches_them() {
     let registry = Registry::new();
     registry.register(|_| lulu_sdk::capabilities::web_search_ddg::register());
     let plugins: Arc<dyn agent::capabilities_core::Capability> = Arc::new(
-        PluginsCapability::with_storage(agent::StorageDirs::at(home.path())),
+        PluginsCapability::with_storage(agent::StorageDirs::at(home.path())).without_sandbox(),
     );
     registry.register(move |_| Arc::clone(&plugins));
     let mut cfg = Arc::new(Config::default());

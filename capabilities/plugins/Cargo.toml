@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 capabilities-core = { path = "../../sdk/capabilities-core" }
+capability-io     = { path = "../io" }
 config            = { path = "../../sdk/config" }
 secure-storage    = { path = "../../sdk/secure-storage" }
 milo-guards       = { workspace = true }
@@ -36,7 +37,6 @@ tracing-subscriber = { workspace = true }
 # crate, so the layering holds.
 agent                         = { path = "../../sdk/agent" }
 model                         = { path = "../../sdk/model" }
-capability-io                 = { path = "../io" }
 capability-permission         = { path = "../permission" }
 capability-mcp                = { path = "../mcp" }
 capability-skills             = { path = "../skills" }
@@ -73,3 +73,9 @@ name = "test_browser_server"
 path = "src/bin/test_browser_server.rs"
 test = false
 doc  = false
+
+# What a plugin's programs can reach in the OS sandbox, run for real: its own
+# `main`, which is the sandbox's launcher, as lulu's programs are.
+[[test]]
+name    = "sandbox"
+harness = false

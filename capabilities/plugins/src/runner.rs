@@ -11,9 +11,10 @@
 //! never awaited, at most [`MAX_ASYNC`] at once, each killed after
 //! [`ASYNC_LIFETIME`].
 //!
-//! Hooks run outside the model's OS sandbox, as an MCP server does
-//! (`capability-mcp` spawns its servers the same plain way): a plugin is code
-//! the user installed, not a command the model chose.
+//! Hooks run in the OS sandbox (`docs/design/sandbox.md`, "Plugins") when
+//! [`RunContext::sandbox`] says so: through the io capability's launcher,
+//! reading the plugin's folder, writing its data folder, with no network. A
+//! sandbox that cannot be applied runs nothing, and the hook fails safe.
 //!
 //! Each hook process leads a process group of its own, and the whole group is
 //! killed when the run ends, however it ends: a program that started another
@@ -37,6 +38,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+
+use capability_io::sandbox::{is_secret_variable, Launch, ProgramAccess};
 
 use crate::hooks::HookSpec;
 pub use crate::hooks::MAX_TIMEOUT;
@@ -79,6 +82,10 @@ pub enum Reason {
     /// in the debug log.
     #[error("the program could not start")]
     Spawn,
+    /// The OS sandbox is on and could not be applied, so the program did
+    /// not start (`docs/design/sandbox.md`, "When it cannot be applied").
+    #[error("the sandbox could not be applied: {0}")]
+    Sandbox(String),
     /// It ran past its timeout and was killed.
     #[error("the hook timed out")]
     Timeout,
@@ -144,6 +151,11 @@ pub struct RunContext {
     /// The variables the credential store names (`Config::secret_env_vars`),
     /// removed from the environment on top of `config::SECRET_ENV_VARS`.
     pub secret_env: Vec<String>,
+    /// The OS sandbox's settings, under which every hook runs
+    /// (`docs/design/sandbox.md`, "Plugins"); `None` runs it as it is, on a
+    /// host that isolates its programs itself (a test binary, which cannot
+    /// be the sandbox's launcher).
+    pub sandbox: Option<capabilities_core::sandbox::Settings>,
 }
 
 /// The argument list with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expanded in
@@ -207,32 +219,98 @@ fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, String> {
 struct Prepared {
     command: Command,
     line: String,
+    /// The launcher that starts it in the sandbox, when one does.
+    launch: Option<Launch>,
+}
+
+/// Why a hook was not started: the program (the detail goes to the debug
+/// log), or the sandbox, which says why at warn.
+enum NotStarted {
+    Program(String),
+    Sandbox(String),
+}
+
+impl NotStarted {
+    /// Log why, and the hook's fail-safe reason.
+    fn reason(self, ctx: &RunContext, method: &str) -> Reason {
+        match self {
+            Self::Program(why) => {
+                tracing::debug!(plugin = %ctx.plugin, hook = %method, "not started: {why}");
+                Reason::Spawn
+            }
+            Self::Sandbox(why) => {
+                tracing::warn!(plugin = %ctx.plugin, hook = %method, "not started: the sandbox could not be applied ({why})");
+                Reason::Sandbox(bounded(&why))
+            }
+        }
+    }
 }
 
 /// Build the command: the data folder made, the program resolved, the
-/// arguments expanded, the environment scrubbed and set.
+/// arguments expanded, the environment scrubbed and set; in the sandbox, the
+/// launcher with the plan, set last.
 fn prepare(
     ctx: &RunContext,
     method: &str,
     spec: &HookSpec,
     request: &HookRequest,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, NotStarted> {
     // Owner-only, as `Plugin::ensure_data_dir` makes it: a plugin may keep
     // its own secrets there.
     secure_storage::ensure_private_dir(&ctx.data_dir)
-        .map_err(|error| format!("the data folder cannot be made: {error}"))?;
-    let program = resolve_program(spec, &ctx.dir)?;
-    let mut command = Command::new(program);
+        .map_err(|error| NotStarted::Program(format!("the data folder cannot be made: {error}")))?;
+    let program = resolve_program(spec, &ctx.dir).map_err(NotStarted::Program)?;
+    let args = expand_args(&spec.command, &ctx.dir, &ctx.data_dir);
+    // A hook reads its plugin's folder, writes its data folder, and has no
+    // network: the in-tree hook's power, and nothing a gate needs more of.
+    let launch = match &ctx.sandbox {
+        Some(settings) => {
+            let program = program.to_str().ok_or_else(|| {
+                NotStarted::Program(format!("{} is not UTF-8", program.to_string_lossy()))
+            })?;
+            let access = ProgramAccess {
+                reads: vec![ctx.dir.clone()],
+                writes: vec![ctx.data_dir.clone()],
+                network: false,
+                cache: Some(ctx.data_dir.join(".cache")),
+            };
+            Launch::program(program, &args, &access, settings).map_err(NotStarted::Sandbox)?
+        }
+        None => None,
+    };
+    // The launcher takes no arguments: its plan names the hook's.
+    let mut command = if let Some(launch) = &launch {
+        Command::new(launch.launcher())
+    } else {
+        let mut command = Command::new(program);
+        command.args(args);
+        command
+    };
     command
-        .args(expand_args(&spec.command, &ctx.dir, &ctx.data_dir))
         .current_dir(&ctx.dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    own_process_group(&mut command);
+    // The launcher leads a session of its own (`setsid`, which a group
+    // leader may not call), whose group is its pid all the same.
+    if launch.is_none() {
+        own_process_group(&mut command);
+    }
     for name in scrubbed_names(std::env::vars_os().map(|(name, _)| name), &ctx.secret_env) {
         command.env_remove(name);
+    }
+    if ctx
+        .sandbox
+        .as_ref()
+        .is_some_and(|settings| settings.secrets)
+        && launch.is_some()
+    {
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(is_secret_variable) {
+                command.env_remove(&name);
+            }
+        }
     }
     command
         .env("LULU_PLUGIN", &ctx.plugin)
@@ -240,14 +318,28 @@ fn prepare(
         .env("LULU_HOOK", method)
         .env("PLUGIN_ROOT", &ctx.dir)
         .env("PLUGIN_DATA", &ctx.data_dir);
+    if let Some(launch) = &launch {
+        launch.arm(&mut command);
+    }
     let mut line = request.to_line();
     line.push('\n');
-    Ok(Prepared { command, line })
+    Ok(Prepared {
+        command,
+        line,
+        launch,
+    })
 }
 
 /// Read what `reader` holds into the debug log, a chunk at a time so one
-/// endless line cannot grow without bound. Ends when the pipe closes.
-async fn drain_to_log<R: AsyncRead + Unpin>(mut reader: R, plugin: String, hook: String) {
+/// endless line cannot grow without bound. Ends when the pipe closes. The
+/// launcher's refusal of `launch`'s plan, marked with a nonce the hook never
+/// sees, goes to the warn log instead: the hook did not run.
+async fn drain_to_log<R: AsyncRead + Unpin>(
+    mut reader: R,
+    plugin: String,
+    hook: String,
+    launch: Option<Launch>,
+) {
     let mut buffer = [0_u8; 4096];
     loop {
         match reader.read(&mut buffer).await {
@@ -255,6 +347,10 @@ async fn drain_to_log<R: AsyncRead + Unpin>(mut reader: R, plugin: String, hook:
             Ok(read) => {
                 let text = String::from_utf8_lossy(&buffer[..read]);
                 for line in text.lines().filter(|line| !line.trim().is_empty()) {
+                    if let Some(why) = launch.as_ref().and_then(|launch| launch.failure(line)) {
+                        tracing::warn!(plugin = %plugin, hook = %hook, "plugin hook not started: the sandbox could not be applied ({why})");
+                        continue;
+                    }
                     tracing::debug!(plugin = %plugin, hook = %hook, "plugin hook output: {line}");
                 }
             }
@@ -400,7 +496,11 @@ async fn execute<R: DeserializeOwned>(
     prepared: Prepared,
     timeout: Duration,
 ) -> Outcome<R> {
-    let Prepared { mut command, line } = prepared;
+    let Prepared {
+        mut command,
+        line,
+        launch,
+    } = prepared;
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -413,7 +513,12 @@ async fn execute<R: DeserializeOwned>(
     // ends the child itself.
     let mut guard = KillGroupOnDrop::new(group);
     if let Some(stderr) = child.stderr.take() {
-        tokio::spawn(drain_to_log(stderr, ctx.plugin.clone(), method.to_owned()));
+        tokio::spawn(drain_to_log(
+            stderr,
+            ctx.plugin.clone(),
+            method.to_owned(),
+            launch,
+        ));
     }
     let result = tokio::time::timeout(timeout, converse(&mut child, line))
         .await
@@ -447,10 +552,7 @@ async fn run_request<R: DeserializeOwned>(
 ) -> Outcome<R> {
     let outcome = match prepare(ctx, method, spec, &request) {
         Ok(prepared) => execute(ctx, method, prepared, spec.timeout.min(MAX_TIMEOUT)).await,
-        Err(why) => {
-            tracing::debug!(plugin = %ctx.plugin, hook = %method, "not started: {why}");
-            Outcome::Failed(Reason::Spawn)
-        }
+        Err(why) => Outcome::Failed(why.reason(ctx, method)),
     };
     log_failure(ctx, method, &outcome);
     outcome
@@ -568,13 +670,14 @@ impl AsyncProcesses {
         let request = HookRequest::for_hook(point, params);
         let prepared = match prepare(ctx, method, spec, &request) {
             Ok(prepared) => prepared,
-            Err(why) => {
-                tracing::debug!(plugin = %ctx.plugin, hook = %method, "not started: {why}");
-                return failed(Reason::Spawn);
-            }
+            Err(why) => return failed(why.reason(ctx, method)),
         };
-        let Prepared { mut command, line } = prepared;
-        let child = match command.spawn() {
+        let Prepared {
+            mut command,
+            line,
+            launch,
+        } = prepared;
+        let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => {
                 tracing::debug!(plugin = %ctx.plugin, hook = %method, "spawn failed: {error}");
@@ -586,6 +689,11 @@ impl AsyncProcesses {
         let guard = KillGroupOnDrop::new(process_group_id(&child));
         let (kill, killed) = oneshot::channel();
         let (plugin, hook) = (ctx.plugin.clone(), method.to_owned());
+        // Stderr is read from the start, where a launcher that refused its
+        // plan says why.
+        if let Some(stderr) = child.stderr.take() {
+            tokio::spawn(drain_to_log(stderr, plugin.clone(), hook.clone(), launch));
+        }
         let handle = tokio::spawn(async move {
             supervise(child, guard, line, &plugin, &hook, lifetime, killed).await;
         });
@@ -646,11 +754,14 @@ async fn supervise(
     killed: oneshot::Receiver<()>,
 ) {
     let group = process_group_id(&child);
+    // Stderr was taken by the start, which reads the launcher's refusal.
     if let Some(stdout) = child.stdout.take() {
-        tokio::spawn(drain_to_log(stdout, plugin.to_owned(), hook.to_owned()));
-    }
-    if let Some(stderr) = child.stderr.take() {
-        tokio::spawn(drain_to_log(stderr, plugin.to_owned(), hook.to_owned()));
+        tokio::spawn(drain_to_log(
+            stdout,
+            plugin.to_owned(),
+            hook.to_owned(),
+            None,
+        ));
     }
     let stdin = child.stdin.take();
     let run = async {

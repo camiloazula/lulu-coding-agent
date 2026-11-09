@@ -110,13 +110,14 @@ impl Fx {
             Scope::Global,
             false,
             &[],
+            None,
         )
         .await
         .unwrap()
     }
 
     fn capability(&self) -> Arc<PluginsCapability> {
-        let cap = PluginsCapability::with_storage(StorageDirs::at(&self.home));
+        let cap = PluginsCapability::with_storage(StorageDirs::at(&self.home)).without_sandbox();
         cap.bind_resources(
             &CapabilityResources::new(None).with_workspace_dirs(vec![self.workspace.clone()]),
         );

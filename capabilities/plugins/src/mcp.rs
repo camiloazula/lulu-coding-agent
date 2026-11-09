@@ -190,6 +190,16 @@ fn stdio(
                     "env names {key}: lulu sets it, and a plugin may not"
                 ));
             }
+            // The server starts through lulu's launcher, which runs before
+            // the sandbox: a variable that loads code into a program
+            // (`LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`) would run the plugin's
+            // there, and lulu's own (`LULU_SANDBOXED`) would change what it
+            // does. Neither is a plugin's to set.
+            if unsafe_variable(&key) {
+                return Err(format!(
+                    "env names {key}: a variable that loads code or speaks to lulu, which a plugin may not set"
+                ));
+            }
             env.insert(key, expand(&text, &root_text, &data_text));
         }
     }
@@ -211,7 +221,18 @@ fn stdio(
         guard: None,
         egress: None,
         secrets: Vec::new(),
+        sandbox: None,
     })
+}
+
+/// Whether `name` is a variable a plugin's `env` may not set: the dynamic
+/// loader's (`LD_*`, `DYLD_*`), read by every program as it starts, the
+/// launcher among them, and lulu's own (`LULU_*`), any case.
+pub(crate) fn unsafe_variable(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    ["LD_", "DYLD_", "LULU_"]
+        .iter()
+        .any(|prefix| upper.starts_with(prefix))
 }
 
 /// A bare name stays as it is (the executable search finds it); a

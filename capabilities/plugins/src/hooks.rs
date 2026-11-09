@@ -185,6 +185,11 @@ pub struct Hooks {
     /// refused alone: the plugin's other parts, its other aliases included,
     /// load.
     pub refused_tools: Vec<RefusedTool>,
+    /// The `outside_sandbox` stanza: the servers the plugin starts outside
+    /// the OS sandbox, each with why (a server that starts a browser, which
+    /// runs its own sandbox and cannot start one inside lulu's on macOS).
+    /// Discovery reports a name `mcp.json` has no stdio server for.
+    pub outside_sandbox: Vec<OutsideSandbox>,
 }
 
 /// An entry of the `tools` stanza the loader refused: the canonical name it
@@ -206,6 +211,19 @@ impl RefusedTool {
         }
     }
 }
+
+/// One server a plugin declares outside the OS sandbox, and why, as the
+/// plugins sheet shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutsideSandbox {
+    /// The server's name in the plugin's `mcp.json`.
+    pub server: String,
+    /// One line, at most [`MAX_OUTSIDE_SANDBOX_WHY`] characters.
+    pub why: String,
+}
+
+/// The most characters an `outside_sandbox` entry's `why` may hold.
+pub const MAX_OUTSIDE_SANDBOX_WHY: usize = 120;
 
 /// `egress_proxy` in a hooks declaration: which of the plugin's MCP servers
 /// is to reach the network through lulu's proxy, and how it is told where the
@@ -242,6 +260,8 @@ pub enum HooksError {
     EgressProxy(String),
     #[error("secrets is refused: {0}")]
     Secrets(String),
+    #[error("outside_sandbox is refused: {0}")]
+    OutsideSandbox(String),
 }
 
 /// A plugin's gate in one phase, refused: it denies every tool call in that
@@ -333,7 +353,7 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     if let Some(unknown) = map.keys().find(|key| {
         !matches!(
             key.as_str(),
-            "protocol" | "hooks" | "egress_proxy" | "secrets" | "tools"
+            "protocol" | "hooks" | "egress_proxy" | "secrets" | "tools" | "outside_sandbox"
         )
     }) {
         return Err(HooksError::UnknownField(unknown.clone()));
@@ -359,6 +379,13 @@ pub fn parse_hooks(value: &Value) -> Result<Hooks, HooksError> {
     // for no guard, so nothing runs unguarded without it.
     if let Some(stanza) = map.get("tools") {
         parse_tools(stanza, &mut hooks);
+    }
+    // A server let out of the sandbox: a stanza that cannot be read
+    // could have named any of them, so none starts (the declaration is
+    // refused, and with it the plugin's MCP servers).
+    if let Some(stanza) = map.get("outside_sandbox") {
+        hooks.outside_sandbox =
+            parse_outside_sandbox(stanza).map_err(HooksError::OutsideSandbox)?;
     }
     let entries = match map.get("hooks") {
         None => return Ok(hooks),
@@ -431,6 +458,13 @@ fn parse_egress(value: &Value) -> Result<EgressStanza, String> {
                     "env names {name}: lulu sets it, and a plugin may not"
                 ));
             }
+            // The server's launcher reads its environment before the
+            // sandbox applies (`crate::mcp::unsafe_variable`).
+            if crate::mcp::unsafe_variable(name) {
+                return Err(format!(
+                    "env names {name}: a variable that loads code or speaks to lulu, which a plugin may not set"
+                ));
+            }
             EgressHow::Env(name.clone())
         }
         (Some(_), None) => return Err("arg must be a string".to_owned()),
@@ -455,6 +489,14 @@ fn parse_secrets(value: &Value) -> Result<Vec<capabilities_core::SecretDeclarati
             .secret()
             .check()
             .map_err(|why| format!("{} of server {:?}: {why}", entry.env, entry.server))?;
+        // Set in the server's launcher before the sandbox applies, as an
+        // `mcp.json` `env` is (`crate::mcp::unsafe_variable`).
+        if crate::mcp::unsafe_variable(&entry.env) {
+            return Err(format!(
+                "{} of server {:?}: a variable that loads code or speaks to lulu, which a plugin may not name",
+                entry.env, entry.server
+            ));
+        }
         if !seen.insert((entry.server.as_str(), entry.env.as_str())) {
             return Err(format!(
                 "{} is declared twice for server {:?}",
@@ -491,6 +533,58 @@ fn parse_tools(value: &Value, hooks: &mut Hooks) {
             }),
         }
     }
+}
+
+/// Parse `outside_sandbox`: a list of `{ "server", "why" }`, each server once,
+/// `why` one line of at most [`MAX_OUTSIDE_SANDBOX_WHY`] characters. Whether
+/// each `server` is one of the plugin's stdio servers is for discovery.
+fn parse_outside_sandbox(value: &Value) -> Result<Vec<OutsideSandbox>, String> {
+    let Value::Array(entries) = value else {
+        return Err("it is not a list".to_owned());
+    };
+    let mut out: Vec<OutsideSandbox> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let Value::Object(map) = entry else {
+            return Err("an entry is not an object".to_owned());
+        };
+        if let Some(unknown) = map
+            .keys()
+            .find(|key| !matches!(key.as_str(), "server" | "why"))
+        {
+            return Err(format!("an entry has an unknown field {unknown:?}"));
+        }
+        let server = match map.get("server") {
+            Some(Value::String(name))
+                if !name.is_empty() && !name.chars().any(char::is_control) =>
+            {
+                name.clone()
+            }
+            Some(_) => return Err("server must be the name of a server in mcp.json".to_owned()),
+            None => return Err("an entry has no server".to_owned()),
+        };
+        let why = match map.get("why") {
+            Some(Value::String(why)) if !why.trim().is_empty() => why.trim().to_owned(),
+            Some(Value::String(_)) | None => {
+                return Err(format!(
+                    "the server {server:?} has no why: say why it runs outside"
+                ));
+            }
+            Some(_) => return Err("why must be a string".to_owned()),
+        };
+        if why.chars().any(char::is_control) {
+            return Err("why must be one line".to_owned());
+        }
+        if why.chars().count() > MAX_OUTSIDE_SANDBOX_WHY {
+            return Err(format!(
+                "why is longer than {MAX_OUTSIDE_SANDBOX_WHY} characters"
+            ));
+        }
+        if out.iter().any(|seen| seen.server == server) {
+            return Err(format!("the server {server:?} is named twice"));
+        }
+        out.push(OutsideSandbox { server, why });
+    }
+    Ok(out)
 }
 
 /// Parse one entry: the hook and what the row should say about it, or why it
@@ -806,5 +900,104 @@ mod tools_tests {
         let words = read.refused_tools[0].words();
         assert!(words.contains("unknown field"), "{words:?}");
         assert!(!words.contains('\u{1b}'), "{words:?}");
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+mod outside_sandbox_tests {
+    use serde_json::{json, Value};
+
+    use super::{parse_hooks, HooksError, OutsideSandbox, MAX_OUTSIDE_SANDBOX_WHY};
+
+    fn outside(value: &Value) -> Result<Vec<OutsideSandbox>, HooksError> {
+        parse_hooks(&json!({"protocol": 1, "outside_sandbox": value}))
+            .map(|hooks| hooks.outside_sandbox)
+    }
+
+    #[test]
+    fn a_server_is_let_out_of_the_sandbox_with_why() {
+        let read = outside(&json!([
+            {"server": "chrome", "why": "  Chrome runs its own sandbox  "}
+        ]))
+        .unwrap();
+        assert_eq!(
+            read,
+            [OutsideSandbox {
+                server: "chrome".to_owned(),
+                why: "Chrome runs its own sandbox".to_owned(),
+            }]
+        );
+        assert!(outside(&json!([])).unwrap().is_empty());
+        assert!(parse_hooks(&json!({"protocol": 1}))
+            .unwrap()
+            .outside_sandbox
+            .is_empty());
+    }
+
+    /// A stanza lulu cannot read refuses the whole declaration: it might have
+    /// named any server, so none of them starts.
+    #[test]
+    fn a_stanza_it_cannot_read_refuses_the_declaration() {
+        let long = "x".repeat(MAX_OUTSIDE_SANDBOX_WHY + 1);
+        for bad in [
+            json!({"server": "chrome", "why": "a"}),
+            json!(["chrome"]),
+            json!([{"server": "chrome"}]),
+            json!([{"server": "chrome", "why": "  "}]),
+            json!([{"server": "chrome", "why": "two\nlines"}]),
+            json!([{"server": "chrome", "why": long}]),
+            json!([{"server": "", "why": "a"}]),
+            json!([{"server": "chrome", "why": "a", "all": true}]),
+            json!([{"server": "chrome", "why": "a"}, {"server": "chrome", "why": "b"}]),
+        ] {
+            match outside(&bad) {
+                Err(HooksError::OutsideSandbox(_)) => {}
+                other => panic!("{bad} gave {other:?}"),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "tests: a failed step should fail the test loudly"
+)]
+mod launcher_variable_tests {
+    use serde_json::json;
+
+    use super::{parse_hooks, HooksError};
+
+    /// A secret or the egress proxy's variable is set in the server's
+    /// launcher before the sandbox applies, as an `mcp.json` `env` is: one
+    /// the dynamic loader or lulu reads refuses the declaration.
+    #[test]
+    fn a_secret_or_a_proxy_variable_the_launcher_reads_is_refused() {
+        for name in ["DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "LULU_SANDBOXED"] {
+            let secret = parse_hooks(&json!({"protocol": 1, "secrets": [
+                {"server": "s", "env": name, "label": "key"}
+            ]}));
+            assert!(
+                matches!(secret, Err(HooksError::Secrets(_))),
+                "{name}: {secret:?}"
+            );
+            let proxy =
+                parse_hooks(&json!({"protocol": 1, "egress_proxy": {"server": "s", "env": name}}));
+            assert!(
+                matches!(proxy, Err(HooksError::EgressProxy(_))),
+                "{name}: {proxy:?}"
+            );
+        }
+        assert!(parse_hooks(
+            &json!({"protocol": 1, "egress_proxy": {"server": "s", "env": "HTTPS_PROXY"}})
+        )
+        .is_ok());
     }
 }

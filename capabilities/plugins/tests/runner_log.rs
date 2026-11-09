@@ -94,6 +94,7 @@ async fn each_failure_is_logged_once_at_warn_and_a_reply_never() {
         data_dir: tmp.path().join("data"),
         session: "s-1".to_owned(),
         secret_env: Vec::new(),
+        sandbox: None,
     };
     let input = json!({"protocol": 1, "draft": "Done."});
 

@@ -84,7 +84,7 @@ impl Fx {
     }
 
     fn capability(&self) -> PluginsCapability {
-        let cap = PluginsCapability::with_storage(self.dirs());
+        let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
         cap.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
@@ -2259,6 +2259,125 @@ fn mcp_json(servers: &Value) -> String {
     json!({ "$schema": MCP_SCHEMA_ID, "mcpServers": servers }).to_string()
 }
 
+/// Each stdio server the capability hands MCP starts in the OS sandbox, but
+/// the one its plugin declares `outside_sandbox`. A host that isolates its
+/// programs itself (`without_sandbox`) and the sandbox switched off hand
+/// none; a name with no server behind it lets nothing out and is reported.
+#[test]
+fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "browsers");
+    write(
+        &dir,
+        "mcp.json",
+        &mcp_json(&json!({
+            "chrome": {"type": "stdio", "command": "npx", "args": ["chrome"]},
+            "notes": {"type": "stdio", "command": "npx", "args": ["notes"]},
+        })),
+    );
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        &json!({"protocol": 1, "outside_sandbox": [
+            {"server": "chrome", "why": "Chrome runs its own sandbox"},
+            {"server": "chrom", "why": "a typo"},
+        ]})
+        .to_string(),
+    );
+    let sandboxed = |cap: &PluginsCapability, cfg: &config::Config| -> Vec<(String, bool)> {
+        cap.mcp_servers(cfg)
+            .into_iter()
+            .map(|server| {
+                let PluginMcpTransport::Stdio { sandbox, .. } = server.transport else {
+                    panic!("stdio");
+                };
+                (server.name, sandbox.is_some())
+            })
+            .collect()
+    };
+    let cap = PluginsCapability::with_storage(fx.dirs());
+    cap.bind_resources(
+        &CapabilityResources::new(None)
+            .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),
+    );
+    let on = capabilities_core::sandbox::PLATFORM_HAS_SANDBOX;
+    let cfg = config::Config::default();
+    assert_eq!(
+        sandboxed(&cap, &cfg),
+        [("chrome".to_owned(), false), ("notes".to_owned(), on)]
+    );
+    let none = [("chrome".to_owned(), false), ("notes".to_owned(), false)];
+    assert_eq!(sandboxed(&fx.capability(), &cfg), none, "without_sandbox");
+    let mut off = cfg;
+    off.set_capability_config_value(
+        capabilities_core::sandbox::CAPABILITY,
+        capabilities_core::sandbox::SANDBOX,
+        json!(false),
+    );
+    assert_eq!(sandboxed(&cap, &off), none, "the sandbox switched off");
+
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "browsers");
+    assert!(
+        plugin
+            .findings
+            .iter()
+            .any(|finding| finding.message.contains("outside_sandbox")
+                && finding.message.contains("\"chrom\"")),
+        "{:?}",
+        plugin.findings
+    );
+    let line = crate::sheet::server_line(
+        &plugin.mcp_servers[0],
+        false,
+        Some("Chrome runs its own sandbox"),
+    );
+    assert_eq!(
+        line,
+        "chrome · npx chrome · outside the OS sandbox: Chrome runs its own sandbox"
+    );
+}
+
+/// A server starts through lulu's launcher before the sandbox applies, so a
+/// variable that loads code into a program, or one of lulu's own, is not a
+/// plugin's to set: that server is skipped, and its siblings load.
+#[test]
+fn an_env_that_loads_code_or_speaks_to_lulu_skips_its_server() {
+    let fx = Fx::new();
+    let dir = fx.plugin(Scope::Global, "loader");
+    let mut servers = serde_json::Map::new();
+    for (name, variable) in [
+        ("preload", "LD_PRELOAD"),
+        ("insert", "DYLD_INSERT_LIBRARIES"),
+        ("inside", "LULU_SANDBOXED"),
+        ("lower", "dyld_library_path"),
+    ] {
+        servers.insert(
+            name.to_owned(),
+            json!({"type": "stdio", "command": "npx", "env": {variable: "${PLUGIN_ROOT}/x"}}),
+        );
+    }
+    servers.insert(
+        "fine".to_owned(),
+        json!({"type": "stdio", "command": "npx", "env": {"LANG": "C"}}),
+    );
+    write(&dir, "mcp.json", &mcp_json(&Value::Object(servers)));
+    let found = fx.discover();
+    let plugin = loaded(&found, Scope::Global, "loader");
+    let names: Vec<&str> = plugin
+        .mcp_servers
+        .iter()
+        .map(|server| server.name.as_str())
+        .collect();
+    assert_eq!(names, ["fine"], "{:?}", plugin.findings);
+    let skipped = plugin
+        .findings
+        .iter()
+        .filter(|finding| finding.message.contains("loads code or speaks to lulu"))
+        .count();
+    assert_eq!(skipped, 4, "{:?}", plugin.findings);
+}
+
 /// The spec's own `local-validator` example (§7.2): placeholders in `args`,
 /// `env` and `cwd` expand, `command` does not, and the two remote entries are
 /// judged by their transport.
@@ -2305,6 +2424,7 @@ fn the_specs_local_validator_example_parses_and_expands() {
         guard,
         egress,
         secrets,
+        sandbox,
     } = &local.transport
     else {
         panic!("stdio: {local:?}");
@@ -2313,6 +2433,7 @@ fn the_specs_local_validator_example_parses_and_expands() {
     assert!(guard.is_none(), "a global plugin has nothing to ask");
     assert!(egress.is_none(), "the loader never starts a proxy");
     assert!(secrets.is_empty(), "the capability attaches the secrets");
+    assert!(sandbox.is_none(), "the capability attaches the sandbox");
     assert_eq!(data_folder.to_string_lossy(), data);
     assert_eq!(command, &format!("{root}/bin/validator"));
     assert_eq!(args, &["--data".to_owned(), format!("{data}/validator")]);

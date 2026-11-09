@@ -1689,6 +1689,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         egress: None,
         aliases: Vec::new(),
         withheld_tools: Vec::new(),
+        sandbox: None,
     };
     let started = crate::transport::connect_client(
         "p/s",

@@ -55,6 +55,9 @@ pub struct AddReport {
     pub skills: Vec<String>,
     /// Servers by their `<plugin>/<server>` name.
     pub servers: Vec<String>,
+    /// The servers its `outside_sandbox` lets out of the OS sandbox, each as
+    /// `<plugin>/<server>: <why>`: said at install, as on the sheet.
+    pub outside_sandbox: Vec<String>,
     /// What the check found: the schema half always, the probe for a global
     /// plugin.
     pub check: Report,
@@ -98,6 +101,9 @@ impl AddReport {
         lines.push(parts_line("hooks", &self.hooks));
         lines.push(parts_line("skills", &self.skills));
         lines.push(parts_line("servers", &self.servers));
+        for outside in &self.outside_sandbox {
+            lines.push(format!("Runs outside the OS sandbox: {outside}"));
+        }
         if self.scope == Scope::Project {
             lines.push(format!(
                 "{} is a project plugin: it asks before it loads, and nothing of it has run. \
@@ -215,6 +221,7 @@ pub async fn add(
     scope: Scope,
     force: bool,
     secret_env: &[String],
+    sandbox: Option<&capabilities_core::sandbox::Settings>,
 ) -> Result<AddReport, String> {
     let root = make_root(roots, scope)?;
     let staging = Staging::new(&root)?;
@@ -314,7 +321,7 @@ pub async fn add(
         return Err(format!("{name} was installed but cannot be found again"));
     };
     let run_hooks = scope == Scope::Global;
-    let check = probe::check(&found, roots, run_hooks, secret_env).await;
+    let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
     let Outcome::Loaded(plugin) = &found.outcome else {
         return Err(format!("{name} was installed but cannot be loaded"));
     };
@@ -342,6 +349,18 @@ pub async fn add(
             .mcp_servers
             .iter()
             .map(capabilities_core::PluginMcpServer::id)
+            .collect(),
+        outside_sandbox: plugin
+            .hooks
+            .outside_sandbox
+            .iter()
+            .filter(|declared| {
+                plugin
+                    .mcp_servers
+                    .iter()
+                    .any(|server| server.name == declared.server)
+            })
+            .map(|declared| format!("{}/{}: {}", plugin.name, declared.server, declared.why))
             .collect(),
         check,
     })

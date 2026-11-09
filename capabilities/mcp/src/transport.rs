@@ -41,6 +41,7 @@ pub(super) async fn connect_client(
             cwd,
             confine,
             egress,
+            sandbox,
             ..
         } => {
             // The folder the server declared, else the workspace's.
@@ -72,6 +73,15 @@ pub(super) async fn connect_client(
                 })?;
                 egress.apply(&address, &mut args, &mut env);
             }
+            // A plugin's server starts in the OS sandbox, with the command
+            // line it starts with (the proxy's argument included). A sandbox
+            // that cannot be applied starts nothing.
+            let launched = match sandbox {
+                Some(sandbox) => sandbox.start(command, &args).map_err(|why| {
+                    format!("MCP stdio server `{command}` was not started: the sandbox could not be applied ({why})")
+                })?,
+                None => None,
+            };
             // The secrets the server is owed, from the credential store: set
             // in this child's environment and nowhere else. The span names
             // the variables, never a value.
@@ -96,8 +106,15 @@ pub(super) async fn connect_client(
                 .await;
             let entered = span.enter();
             let (args, env) = (&args, &env);
-            let cmd = tokio::process::Command::new(command).configure(|cmd| {
-                cmd.args(args);
+            let program = launched.as_ref().map_or_else(
+                || std::ffi::OsString::from(command),
+                |launched| launched.program.clone().into_os_string(),
+            );
+            let cmd = tokio::process::Command::new(program).configure(|cmd| {
+                // The launcher takes no arguments: its plan names the server's.
+                if launched.is_none() {
+                    cmd.args(args);
+                }
                 if let Some(folder) = &folder {
                     cmd.current_dir(folder);
                 }
@@ -123,6 +140,12 @@ pub(super) async fn connect_client(
                 for (key, value) in &stored {
                     cmd.env(key, value.expose_secret());
                 }
+                // The plan, after every other change to the environment.
+                if let Some(launched) = &launched {
+                    for (key, value) in &launched.env {
+                        cmd.env(key, value);
+                    }
+                }
             });
             // Spawn through the builder, NOT `TokioChildProcess::new`: rmcp's
             // builder defaults child stderr to `Stdio::inherit()` and overrides
@@ -137,11 +160,38 @@ pub(super) async fn connect_client(
                 .map_err(|e| format!("failed to start MCP stdio server `{command}`: {e}"))?;
             drop(stored);
             drop(entered);
-            if let Some(stderr) = stderr {
-                tokio::spawn(drain_child_stderr(command.clone(), stderr));
+            let refusal = Arc::new(std::sync::Mutex::new(None));
+            let draining = stderr.map(|stderr| {
+                tokio::spawn(drain_child_stderr(
+                    command.clone(),
+                    stderr,
+                    launched.clone(),
+                    Arc::clone(&refusal),
+                ))
+            });
+            match handler.serve(transport).await {
+                Ok(client) => Ok((client, found)),
+                Err(error) => {
+                    // A launcher that refused the plan wrote why and exited,
+                    // which ends the handshake: say the launcher's reason, not
+                    // the closed connection. Its line is read within a moment.
+                    if launched.is_some() {
+                        if let Some(draining) = draining {
+                            let _ = tokio::time::timeout(Duration::from_secs(1), draining).await;
+                        }
+                    }
+                    let refused = refusal
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take();
+                    Err(refused.map_or_else(
+                        || error.to_string(),
+                        |why| {
+                            format!("MCP stdio server `{command}` did not start: the sandbox could not be applied ({why})")
+                        },
+                    ))
+                }
             }
-            let client = handler.serve(transport).await.map_err(|e| e.to_string())?;
-            Ok((client, found))
         }
         ServerConfig::Http {
             url,
@@ -278,10 +328,27 @@ pub(super) fn http_transport_config(
 /// tracing at debug level. This keeps server diagnostics available (in the log,
 /// never on the TUI) and prevents the child from blocking on a full, unread
 /// stderr pipe. Ends when the child closes stderr (i.e. exits).
-async fn drain_child_stderr(command: String, stderr: tokio::process::ChildStderr) {
+async fn drain_child_stderr(
+    command: String,
+    stderr: tokio::process::ChildStderr,
+    launched: Option<capabilities_core::SandboxedSpawn>,
+    refusal: Arc<std::sync::Mutex<Option<String>>>,
+) {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(stderr).lines();
     while let Ok(Some(mut line)) = lines.next_line().await {
+        // The launcher's own refusal, marked with a nonce the server never
+        // sees: kept for the server's status and logged as a failure.
+        if let Some(why) = launched
+            .as_ref()
+            .and_then(|launched| launched.failure(&line))
+        {
+            tracing::warn!(mcp.command = %command, "mcp server not sandboxed, not started: {why}");
+            *refusal
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(why.to_owned());
+            continue;
+        }
         // A server may print the key lulu set in its environment (a vendor's
         // "invalid key ..."): the log gets the line scrubbed.
         redaction::scrub_text(&mut line);

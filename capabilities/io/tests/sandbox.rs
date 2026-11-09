@@ -390,6 +390,140 @@ async fn credentials_are_hidden_and_what_ssh_checks_stays_readable() {
     drop(home);
 }
 
+/// Run `script` as a plugin's program would start, through
+/// [`sandbox::Launch`], with `access`: stdout and stderr together.
+async fn run_program(
+    script: &str,
+    access: &sandbox::ProgramAccess,
+    env: &[(&str, &Path)],
+) -> String {
+    let args = vec!["-c".to_string(), script.to_string()];
+    let launch = sandbox::Launch::program("/bin/sh", &args, access, &sandbox::Settings::default())
+        .unwrap()
+        .expect("the sandbox is on here");
+    let mut cmd = tokio::process::Command::new(launch.launcher());
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for (name, value) in env {
+        cmd.env(name, value);
+    }
+    launch.arm(&mut cmd);
+    let out = cmd.output().await.unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        launch
+            .failure(text.lines().next().unwrap_or_default())
+            .is_none(),
+        "the launcher refused: {text}"
+    );
+    text
+}
+
+async fn a_plugin_program_reaches_its_own_folders_and_nothing_else_of_lulus() {
+    if !denies_inside_grants() || nested() {
+        return;
+    }
+    let home = StandInHome::new();
+    let lulu = home.path.join(".lulu");
+    let root = lulu.join("plugins/demo");
+    let data = lulu.join("plugins/data/demo");
+    let other = lulu.join("plugins/data/other");
+    for dir in [&root, &data, &other] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(root.join("gate.txt"), "gate\n").unwrap();
+    std::fs::write(other.join("token"), "other-token\n").unwrap();
+    std::fs::write(lulu.join("config.yaml"), "lulu-config\n").unwrap();
+    let access = sandbox::ProgramAccess {
+        reads: vec![root.clone()],
+        writes: vec![data.clone()],
+        network: false,
+        cache: Some(data.join(".cache")),
+    };
+    let env = [
+        ("ROOT", root.as_path()),
+        ("DATA", data.as_path()),
+        ("LULU", lulu.as_path()),
+    ];
+    let out = run_program(
+        "cd \"$ROOT\" && cat gate.txt; \
+         realpath \"$ROOT/gate.txt\" >/dev/null && echo resolved; \
+         if command -v node >/dev/null; then node -e 'require(\"fs\").realpathSync(process.env.ROOT + \"/gate.txt\")' && echo node-resolved; else echo node-resolved no-node; fi; \
+         ls \"$LULU/plugins\" && echo listed-lulu; \
+         echo w > \"$DATA/out\" && echo wrote-data; \
+         cat \"$LULU/plugins/data/other/token\"; \
+         cat \"$LULU/config.yaml\"; \
+         cat ~/.ssh/id_test; \
+         touch ~/escape && echo wrote-home; \
+         echo x > \"$ROOT/planted\" && echo wrote-root; \
+         mkdir -p \"$npm_config_cache\" && touch \"$npm_config_cache/x\" && echo wrote-cache; \
+         case \"$npm_config_cache\" in \"$DATA\"/*) echo cache-in-data;; esac; \
+         mv \"$DATA\" \"$DATA.moved\" && echo moved-data; \
+         cat ~/notes/todo.txt",
+        &access,
+        &env,
+    )
+    .await;
+    assert!(out.contains("gate"), "its own folder: {out}");
+    assert!(
+        out.contains("wrote-cache") && out.contains("cache-in-data"),
+        "its own caches: {out}"
+    );
+    assert!(
+        !out.contains("moved-data") && data.is_dir(),
+        "the data folder itself stays where it is: {out}"
+    );
+    // A program that resolves its own path (Node does) looks at each folder
+    // on the way; listing them stays refused.
+    assert!(out.contains("\nresolved"), "{out}");
+    assert!(out.contains("node-resolved"), "Node's own realpath: {out}");
+    assert!(
+        !out.contains("listed-lulu"),
+        "the Lulu home's folders listed: {out}"
+    );
+    assert!(
+        out.contains("wrote-data") && data.join("out").exists(),
+        "{out}"
+    );
+    assert!(!out.contains("other-token"), "another plugin's data: {out}");
+    assert!(!out.contains("lulu-config"), "lulu's config: {out}");
+    assert!(!out.contains("PRIVATE KEY"), "a credential: {out}");
+    assert!(
+        !out.contains("wrote-home") && !home.path.join("escape").exists(),
+        "{out}"
+    );
+    assert!(
+        !out.contains("wrote-root") && !root.join("planted").exists(),
+        "{out}"
+    );
+    assert!(
+        out.contains("todo"),
+        "the rest of the home is readable: {out}"
+    );
+    // A hook has no network; a server is given it.
+    let probe =
+        "command -v nc >/dev/null || { echo no-nc; exit 0; }; nc -v -z -w 2 127.0.0.1 9 2>&1; true";
+    let offline = run_program(probe, &access, &[]).await;
+    if !offline.contains("no-nc") {
+        assert!(offline.contains("Operation not permitted"), "{offline}");
+        let online = run_program(
+            probe,
+            &sandbox::ProgramAccess {
+                network: true,
+                ..access
+            },
+            &[],
+        )
+        .await;
+        assert!(!online.contains("Operation not permitted"), "{online}");
+    }
+    drop(home);
+}
+
 async fn an_approved_write_beyond_the_workspace_runs_for_that_call() {
     if nested() {
         return;
@@ -491,6 +625,11 @@ fn main() {
         run(
             "credentials_are_hidden_and_what_ssh_checks_stays_readable",
             credentials_are_hidden_and_what_ssh_checks_stays_readable(),
+        )
+        .await;
+        run(
+            "a_plugin_program_reaches_its_own_folders_and_nothing_else_of_lulus",
+            a_plugin_program_reaches_its_own_folders_and_nothing_else_of_lulus(),
         )
         .await;
         run(

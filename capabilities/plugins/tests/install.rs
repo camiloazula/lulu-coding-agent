@@ -118,6 +118,7 @@ impl Fx {
             scope,
             force,
             &[],
+            None,
         )
         .await
     }
@@ -281,7 +282,7 @@ async fn a_project_plugin_is_installed_without_running_any_of_its_code() {
     let wary = found.iter().find(|entry| entry.name == "wary").unwrap();
     assert!(probe::needs_trust(wary, &HashMap::new()));
     // The schema half alone runs without asking.
-    let schema = probe::check(wary, &fx.roots, false, &[]).await;
+    let schema = probe::check(wary, &fx.roots, false, &[], None).await;
     assert!(!schema.probed);
     assert!(!fx.roots.data_root.join("wary").join("written.txt").exists());
 }
@@ -417,7 +418,7 @@ async fn a_new_plugin_is_conforming_and_passes_check_with_no_hooks() {
     assert_eq!(hooks, json!({"protocol": 1, "hooks": {}}));
 
     let found = find(&fx, "fresh");
-    let report = probe::check(&found, &fx.roots, true, &[]).await;
+    let report = probe::check(&found, &fx.roots, true, &[], None).await;
     assert!(!report.failed(), "{:#?}", report.lines());
     assert!(report.probed);
     assert!(report.hooks.is_empty());
@@ -461,4 +462,41 @@ fn find(fx: &Fx, name: &str) -> Found {
         .into_iter()
         .find(|entry| entry.name == name)
         .unwrap()
+}
+
+/// A plugin that lets a server out of the OS sandbox says so as it is
+/// installed, with its why, as the sheet does: the user sees it before the
+/// server ever starts.
+#[tokio::test]
+async fn an_install_says_which_server_runs_outside_the_sandbox() {
+    let fx = Fx::new();
+    let dir = fx.source("browser", "1.0.0", &json!({}));
+    std::fs::write(
+        dir.join("mcp.json"),
+        json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {"chrome": {"type": "stdio", "command": "npx", "args": ["chrome"]}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        json!({"protocol": 1, "hooks": {}, "outside_sandbox": [
+            {"server": "chrome", "why": "Chrome runs its own sandbox"}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let report = fx.add(&dir, Scope::Global, false).await.unwrap();
+    assert_eq!(
+        report.outside_sandbox,
+        ["browser/chrome: Chrome runs its own sandbox"]
+    );
+    assert!(
+        report.lines().iter().any(|line| line
+            == "Runs outside the OS sandbox: browser/chrome: Chrome runs its own sandbox"),
+        "{:?}",
+        report.lines()
+    );
 }

@@ -84,7 +84,7 @@ pub fn enter() {
 /// The plan format's version. The launcher refuses a plan of another version
 /// or with a field it does not know: a lulu replaced on disk while a frontend
 /// runs (`cargo install`) must not drop a restriction it cannot read.
-pub(crate) const PLAN_VERSION: u32 = 2;
+pub(crate) const PLAN_VERSION: u32 = 3;
 
 /// What one sandboxed command may do. Built by the io capability for each
 /// command, serialized to the launcher, and turned into nono's capability set
@@ -130,8 +130,16 @@ pub(crate) struct Plan {
     /// works: `~/.ssh/known_hosts` and `~/.ssh/config` (macOS: allowed after
     /// the deny; Linux: granted one by one).
     pub(crate) readable: Vec<PathBuf>,
-    /// Why the reads cannot be listed (a Linux home with more entries than a
-    /// ruleset holds), which refuses the command.
+    /// Folders a plugin's program reads although a hidden folder holds them:
+    /// the plugin's own folder under the Lulu home. Granted after the denies
+    /// (Seatbelt: the last matching rule wins; Landlock: a grant of its own).
+    pub(crate) reopen_read: Vec<PathBuf>,
+    /// Folders a plugin's program reads and writes although a hidden folder
+    /// holds them: its data folder, `PLUGIN_DATA`.
+    pub(crate) reopen_write: Vec<PathBuf>,
+    /// Why the plan cannot be applied as built, which refuses the command:
+    /// the reads cannot be listed (a Linux home with more entries than a
+    /// ruleset holds), or a plugin's folder to open again is a link.
     pub(crate) unlistable: Option<String>,
     pub(crate) network: bool,
     pub(crate) processes: bool,
@@ -361,9 +369,157 @@ impl Plan {
             no_lulu_below: sources,
             hidden,
             readable,
+            reopen_read: Vec::new(),
+            reopen_write: Vec::new(),
             unlistable,
             network: settings.network,
             processes: settings.processes,
+            lulu_home,
+        }
+    }
+
+    /// The plan for a plugin's program, `program args…` (a hook, an MCP stdio
+    /// server): it reads the disk but the credentials (`sandbox_secrets`) and
+    /// the Lulu home, which holds every plugin's data and lulu's sessions, so
+    /// it is hidden whatever the setting says; it writes the temp folders and
+    /// the build caches (`npx` and `uvx` start servers from them). On top,
+    /// `access` names the plugin's own folder to read and its data folder to
+    /// write, and whether it may use the network. It writes no workspace and
+    /// signals only its own processes. `sandbox_network`, `sandbox_processes`
+    /// and `sandbox_writable` are the model's commands' settings, not its.
+    pub(crate) fn for_program(
+        program: String,
+        args: Vec<String>,
+        input: &PlanInput<'_>,
+        access: &ProgramAccess,
+    ) -> Self {
+        let mut write_dirs: Vec<PathBuf> = Vec::new();
+        let push_dir = |dirs: &mut Vec<PathBuf>, path: PathBuf| {
+            if path.is_dir() && !dirs.contains(&path) {
+                dirs.push(path);
+            }
+        };
+        // Not the build caches a command writes: a server that could write
+        // `~/.npm` could change what `npx` later starts outside the sandbox
+        // (a server declared `outside_sandbox`, the user's own). Its caches
+        // go in its data folder instead ([`ProgramAccess::cache`]).
+        push_dir(&mut write_dirs, input.temp.clone());
+        for dir in SYSTEM_WRITE_DIRS {
+            push_dir(&mut write_dirs, PathBuf::from(dir));
+        }
+        let write_files = SYSTEM_WRITE_FILES
+            .iter()
+            .map(PathBuf::from)
+            .filter(|path| path.exists())
+            .collect();
+        let lulu_home = input
+            .lulu_home
+            .as_ref()
+            .map(|lulu_home| canonical(lulu_home));
+        let (mut hidden, readable) = if input.settings.secrets {
+            hidden_paths(input)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        // The Lulu home in use, and `~/.lulu` when `--home` named another:
+        // both hold sessions and plugin data.
+        let lulu_homes = [
+            input.lulu_home.clone(),
+            input.home.as_ref().map(|home| home.join(".lulu")),
+        ];
+        for lulu_home in lulu_homes.iter().flatten() {
+            for spelling in [lulu_home.clone(), canonical(lulu_home)] {
+                if spelling.is_absolute() && !hidden.contains(&spelling) {
+                    hidden.push(spelling);
+                }
+            }
+        }
+        let (read_dirs, read_files, unlistable) = if cfg!(target_os = "linux") {
+            match reads_without(std::path::Path::new("/"), &hidden, &readable) {
+                Ok((dirs, files)) => (dirs, files, None),
+                Err(reason) => (Vec::new(), Vec::new(), Some(reason)),
+            }
+        } else {
+            (vec![PathBuf::from("/")], Vec::new(), None)
+        };
+        // A folder to open again is one that is there, below the Lulu home or
+        // beside every hidden path: never the disk's root, a folder that holds
+        // the home, the Lulu home or a credential, nor one inside a credential.
+        let homes: Vec<PathBuf> = [input.home.as_ref(), input.account_home.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|home| canonical(home))
+            .collect();
+        let credentials: Vec<&PathBuf> = hidden
+            .iter()
+            .filter(|path| {
+                lulu_home
+                    .as_ref()
+                    .is_none_or(|lulu_home| *path != lulu_home && !lulu_home.starts_with(path))
+                    && input.lulu_home.as_ref().is_none_or(|named| *path != named)
+            })
+            .collect();
+        // A program may write its data folder, so it could put a link in the
+        // folder's place: the next plan would open where the link points.
+        // A folder that is a link, or that resolves anywhere but where its
+        // parent does, refuses the plan.
+        let mut moved: Option<String> = None;
+        let mut existing = |paths: &[PathBuf]| -> Vec<PathBuf> {
+            let mut out: Vec<PathBuf> = Vec::new();
+            for given in paths.iter().filter(|path| path.is_absolute()) {
+                let Ok(meta) = std::fs::symlink_metadata(given) else {
+                    continue;
+                };
+                let in_place = given
+                    .parent()
+                    .zip(given.file_name())
+                    .is_some_and(|(parent, name)| canonical(parent).join(name) == canonical(given));
+                if meta.file_type().is_symlink() || !meta.is_dir() || !in_place {
+                    moved.get_or_insert_with(|| {
+                        format!(
+                            "{} is not a folder of its own (a link, or a file), so the sandbox \
+                             will not open it; remove it and lulu makes it again",
+                            given.display()
+                        )
+                    });
+                    continue;
+                }
+                let path = canonical(given);
+                let too_wide = path.parent().is_none()
+                    || homes.iter().any(|home| home.starts_with(&path))
+                    || lulu_home
+                        .as_ref()
+                        .is_some_and(|lulu_home| lulu_home.starts_with(&path));
+                let credential = credentials
+                    .iter()
+                    .any(|hidden| hidden.starts_with(&path) || path.starts_with(hidden));
+                if !too_wide && !credential && !out.contains(&path) {
+                    out.push(path);
+                }
+            }
+            out
+        };
+        let (reopen_read, reopen_write) = (existing(&access.reads), existing(&access.writes));
+        let unlistable = unlistable.or(moved);
+        Self {
+            version: PLAN_VERSION,
+            nonce: nonce(),
+            program,
+            args,
+            read_dirs,
+            read_files,
+            write_dirs,
+            write_new: Vec::new(),
+            write_files,
+            read_only: Vec::new(),
+            no_lulu_below: Vec::new(),
+            hidden,
+            readable,
+            reopen_read,
+            reopen_write,
+            unlistable,
+            network: access.network,
+            processes: false,
             lulu_home,
         }
     }
@@ -434,7 +590,11 @@ impl Plan {
         let launcher = canonical(launcher);
         let writes_launcher = self.write_files.contains(&launcher)
             || self.write_new.contains(&launcher)
-            || self.write_dirs.iter().any(|dir| launcher.starts_with(dir));
+            || self
+                .write_dirs
+                .iter()
+                .chain(&self.reopen_write)
+                .any(|dir| launcher.starts_with(dir));
         if writes_launcher
             && !(denies_inside && self.read_only.iter().any(|dir| launcher.starts_with(dir)))
         {
@@ -547,9 +707,29 @@ impl Plan {
             path.strip_prefix(source)
                 .is_ok_and(|rest| rest.components().any(|part| part.as_os_str() == ".lulu"))
         });
-        self.write_dirs.iter().any(|dir| path.starts_with(dir))
-            && !self.read_only.iter().any(|dir| path.starts_with(dir))
-            && !lulu_below
+        let reopened = self.reopen_write.iter().any(|dir| path.starts_with(dir));
+        reopened
+            || (self.write_dirs.iter().any(|dir| path.starts_with(dir))
+                && !self.read_only.iter().any(|dir| path.starts_with(dir))
+                && !self.hidden.iter().any(|dir| path.starts_with(dir))
+                && !lulu_below)
+    }
+
+    /// Whether `path` is one this plan lets the command read.
+    #[cfg(test)]
+    pub(crate) fn reads(&self, path: &std::path::Path) -> bool {
+        let reopened = self
+            .reopen_read
+            .iter()
+            .chain(&self.reopen_write)
+            .any(|dir| path.starts_with(dir));
+        reopened
+            || (self
+                .read_dirs
+                .iter()
+                .chain(&self.write_dirs)
+                .any(|dir| path.starts_with(dir))
+                && !self.hidden.iter().any(|dir| path.starts_with(dir)))
     }
 }
 
@@ -762,7 +942,7 @@ pub(crate) const SECRET_ENV_NAMES: &[&str] = &[
 /// Terraform's `TF_TOKEN_*`. A build that needs one (`GOOGLE_MAPS_API_KEY`)
 /// runs with credential hiding off.
 #[must_use]
-pub(crate) fn is_secret_variable(name: &str) -> bool {
+pub fn is_secret_variable(name: &str) -> bool {
     SECRET_ENV_NAMES.contains(&name)
         || name.ends_with("_API_KEY")
         || name.ends_with("_API_TOKEN")
@@ -871,6 +1051,156 @@ pub(crate) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(
 /// The program a sandboxed run starts: the launcher.
 pub(crate) fn program() -> Option<PathBuf> {
     platform::launcher()
+}
+
+/// What a plugin's program may reach beyond what every one of them may
+/// ([`Launch::program`]): the plugin's own folder, which it reads, its data
+/// folder, which it writes, and the network.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgramAccess {
+    /// Folders it reads, though a hidden one holds them: the plugin's folder.
+    pub reads: Vec<PathBuf>,
+    /// Folders it reads and writes, though a hidden one holds them: the
+    /// plugin's data folder.
+    pub writes: Vec<PathBuf>,
+    /// Whether it may use the network at all.
+    pub network: bool,
+    /// Where its build tools keep their caches (`npx`, `uvx`, `pip`, XDG):
+    /// a folder in one of `writes`, made as it starts. A program writes no
+    /// cache another program reads, so none can change what `npx` starts
+    /// for another plugin, in the sandbox or out of it.
+    pub cache: Option<PathBuf>,
+}
+
+/// The variables that point a program's build tools at [`ProgramAccess::cache`],
+/// each to a folder of its own there.
+const CACHE_VARS: &[(&str, &str)] = &[
+    ("XDG_CACHE_HOME", "xdg"),
+    ("npm_config_cache", "npm"),
+    ("UV_CACHE_DIR", "uv"),
+    ("UV_PYTHON_INSTALL_DIR", "uv-python"),
+    ("PIP_CACHE_DIR", "pip"),
+];
+
+/// A program a plugin runs, started in the OS sandbox: the launcher, handed a
+/// plan it applies before it becomes the program (`docs/design/sandbox.md`,
+/// "Plugins"). The caller starts [`Self::launcher`] with no arguments (the
+/// plan names the program and its arguments), sets the working directory,
+/// the pipes and the environment as for the program itself, and calls
+/// [`Self::arm`] last.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    launcher: PathBuf,
+    plan: String,
+    nonce: String,
+    cache: Option<PathBuf>,
+}
+
+impl Launch {
+    /// How `program args…` starts under `settings`: `Ok(None)` runs it as it
+    /// is (the sandbox is off, or the platform has none, Windows); `Err` says
+    /// why it must not run at all, as a refused `bash` command does (no
+    /// launcher in this program, a kernel without the sandbox, a launcher
+    /// the program could write). Fail-safe: never a bare start in its place.
+    ///
+    /// # Errors
+    ///
+    /// The sandbox is on and cannot be applied.
+    pub fn program(
+        program: &str,
+        args: &[String],
+        access: &ProgramAccess,
+        settings: &Settings,
+    ) -> Result<Option<Self>, String> {
+        if !settings.enabled || !PLATFORM_HAS_SANDBOX {
+            return Ok(None);
+        }
+        if let Some(reason) = blocked() {
+            return Err(reason);
+        }
+        let launcher = platform::launcher()
+            .ok_or_else(|| "this program has no sandbox launcher".to_string())?;
+        let input = PlanInput::current(&[], settings);
+        let plan = Plan::for_program(program.to_string(), args.to_vec(), &input, access);
+        if let Some(reason) = plan.refusal(input.home.as_deref(), &launcher) {
+            return Err(reason);
+        }
+        let json = serde_json::to_string(&plan).map_err(|error| error.to_string())?;
+        // Only in a folder the plan opened to write, and made now (nono
+        // grants what is there); one anywhere else gets no cache variables.
+        let cache = access.cache.as_ref().filter(|cache| {
+            cache.parent().is_some_and(|parent| {
+                plan.reopen_write
+                    .iter()
+                    .any(|dir| canonical(parent).starts_with(dir))
+            })
+        });
+        if let Some(cache) = cache {
+            std::fs::create_dir_all(cache).map_err(|error| {
+                format!(
+                    "the cache folder {} cannot be made ({error})",
+                    cache.display()
+                )
+            })?;
+        }
+        Ok(Some(Self {
+            launcher,
+            plan: json,
+            nonce: plan.nonce,
+            cache: cache.cloned(),
+        }))
+    }
+
+    /// The program to start: the launcher.
+    #[must_use]
+    pub fn launcher(&self) -> &std::path::Path {
+        &self.launcher
+    }
+
+    /// The variables to set in the launcher's environment, last of all (an
+    /// `env_clear` after them would drop the plan): the plan, the cache
+    /// folders ([`ProgramAccess::cache`]), and whether lulu itself runs in a
+    /// sandbox (lulu working on lulu), which the launcher reads to run inside
+    /// it.
+    #[must_use]
+    pub fn env(&self) -> Vec<(String, String)> {
+        let mut env = vec![(PLAN_VAR.to_string(), self.plan.clone())];
+        if let Some(cache) = &self.cache {
+            for (name, folder) in CACHE_VARS {
+                env.push((
+                    (*name).to_string(),
+                    cache.join(folder).to_string_lossy().into_owned(),
+                ));
+            }
+        }
+        if let Some(inside) = std::env::var_os(INSIDE_VAR) {
+            env.push((
+                INSIDE_VAR.to_string(),
+                inside.to_string_lossy().into_owned(),
+            ));
+        }
+        env
+    }
+
+    /// Set [`Self::env`] on `cmd`.
+    pub fn arm(&self, cmd: &mut tokio::process::Command) {
+        for (name, value) in self.env() {
+            cmd.env(name, value);
+        }
+    }
+
+    /// What a line on stderr starts with when the launcher could not apply
+    /// the plan; the reason follows it. The program never sees the nonce.
+    #[must_use]
+    pub fn failure_mark(&self) -> String {
+        failure_mark(&self.nonce)
+    }
+
+    /// The reason in `line`, when it is the launcher's refusal of this plan.
+    #[must_use]
+    pub fn failure<'a>(&self, line: &'a str) -> Option<&'a str> {
+        line.strip_prefix(&self.failure_mark()).map(str::trim)
+    }
 }
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]

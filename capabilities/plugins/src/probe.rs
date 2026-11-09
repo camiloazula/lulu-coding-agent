@@ -163,8 +163,16 @@ pub fn needs_trust(found: &Found, pins: &HashMap<String, String>) -> bool {
 }
 
 /// Check `found`: the schema half, and when `run_hooks` the probe, whose
-/// result is kept in `roots.checks_root` for the sheet.
-pub async fn check(found: &Found, roots: &Roots, run_hooks: bool, secret_env: &[String]) -> Report {
+/// result is kept in `roots.checks_root` for the sheet. The hooks run in the
+/// OS sandbox under `sandbox`, as they run in a session; `None` runs them as
+/// they are (a test binary, which cannot be the sandbox's launcher).
+pub async fn check(
+    found: &Found,
+    roots: &Roots,
+    run_hooks: bool,
+    secret_env: &[String],
+    sandbox: Option<&capabilities_core::sandbox::Settings>,
+) -> Report {
     let mut report = schema_report(found);
     let Outcome::Loaded(plugin) = &found.outcome else {
         return report;
@@ -182,7 +190,7 @@ pub async fn check(found: &Found, roots: &Roots, run_hooks: bool, secret_env: &[
     }
     // Any older record is of a folder that hashed; this one does not, so the
     // sheet reads it as not checked whatever that record says.
-    probe(&mut report, plugin, secret_env).await;
+    probe(&mut report, plugin, secret_env, sandbox).await;
     if let Some(hash) = hash {
         let record = CheckRecord {
             plugin: found.switch_key(),
@@ -210,7 +218,12 @@ fn now_seconds() -> u64 {
 }
 
 /// Run the probe half over `plugin` into `report`.
-async fn probe(report: &mut Report, plugin: &Plugin, secret_env: &[String]) {
+async fn probe(
+    report: &mut Report,
+    plugin: &Plugin,
+    secret_env: &[String],
+    sandbox: Option<&capabilities_core::sandbox::Settings>,
+) {
     report.probed = true;
     let ctx = RunContext {
         plugin: plugin.name.clone(),
@@ -218,6 +231,7 @@ async fn probe(report: &mut Report, plugin: &Plugin, secret_env: &[String]) {
         data_dir: plugin.plugin_data().to_path_buf(),
         session: "check".to_owned(),
         secret_env: plugin.secret_env(secret_env),
+        sandbox: sandbox.cloned(),
     };
     let mut by_command: BTreeMap<&[String], Vec<HookPoint>> = BTreeMap::new();
     for (point, spec) in &plugin.hooks.entries {

@@ -1,7 +1,8 @@
 # The sandbox
 
-The model's shell commands run in an OS sandbox: Seatbelt on macOS, Landlock
-on Linux, through the [`nono`](https://crates.io/crates/nono) crate. The kernel
+The model's shell commands, and the programs plugins run (their hooks and
+their MCP stdio servers, [Plugins](#plugins)), run in an OS sandbox: Seatbelt
+on macOS, Landlock on Linux, through the [`nono`](https://crates.io/crates/nono) crate. The kernel
 refuses a file a command may not write, whatever the command line said, and
 with the network off, any connection. What it does not stop is listed under
 [Limits](#limits). Windows has no sandbox yet ([Platforms](#platforms)).
@@ -23,9 +24,12 @@ epic, camiloazula/lulu-coding-agent#704.
 |---|---|
 | The model's `bash` call | yes |
 | A frontend's shell run (`AgentOp::RunShell`: the app's review-pane commit) | yes: it is a `bash` call |
+| A plugin's hook (`dev.lulu/hooks.json`), `lulu plugin check`'s probe of it included | yes, with no network ([Plugins](#plugins)) |
+| A plugin's MCP stdio server | yes, with the network ([Plugins](#plugins)) |
+| A plugin's server its plugin declares `outside_sandbox` (a browser plugin's, which starts Chrome) | no: Chrome runs its own sandbox, and macOS does not start one inside another; the plugins sheet says so on the server's line |
+| An MCP stdio server the user's config names (`capabilities.mcp.configurations.servers`) | no: the user's own command line, as `!cmd` is |
 | The user's `!cmd` | no: the user's own command and the ungated escape hatch ([approvals.md](approvals.md), "Fail-safe") |
 | ACP's `!cmd` in the editor's own terminal | no: the editor's process, outside lulu's reach |
-| MCP stdio servers, and a browser plugin's Chrome | no (not yet: [Left for later](#left-for-later)) |
 
 ## How it is applied
 
@@ -144,6 +148,83 @@ outside the sandbox (`cargo install`, a toolchain), which is the user's call
 (`!cmd`). A toolchain `rust-toolchain.toml` asks for and you do not have is
 installed with `!rustup toolchain install`.
 
+## Plugins
+
+A plugin is code the user installed (or trusted, for a project's), and its
+folder is hashed and checked before it runs ([plugins.md](plugins.md#trust)).
+What that folder starts is not trusted the same way: an MCP server fetched by
+`npx` at start, a server that reads pages, a hook in any language. So each
+program a plugin runs starts in the sandbox, through the same launcher as a
+`bash` command (`capability_io::sandbox::Launch`, a plan built by
+`Plan::for_program`), and may reach:
+
+| | Hook | MCP stdio server |
+|---|---|---|
+| Read | everywhere, but the credentials (`sandbox_secrets`), the Lulu home and `~/.lulu` | the same |
+| Read, though the Lulu home holds it | its plugin's folder | the same |
+| Read and write | what its data folder (`PLUGIN_DATA`) holds, the temp folders, `/dev` (macOS) or its device files (Linux) | the same |
+| Its caches | `PLUGIN_DATA/.cache`, named by `XDG_CACHE_HOME`, `npm_config_cache`, `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR` and `PIP_CACHE_DIR` | the same |
+| Network | none (on Linux: no TCP, from Landlock ABI 4) | all of it |
+| Signals | its own processes (on Linux from Landlock 6, kernel 6.12) | the same |
+
+- **The Lulu home is hidden from every plugin program, whatever
+  `sandbox_secrets` says**, and so is `~/.lulu` when `--home` names another.
+  They hold every plugin's data folder (where a plugin may keep its own keys),
+  lulu's sessions and its config. A plugin's own two folders are opened
+  again inside it: on macOS by allows written after the deny, on Linux by
+  grants of their own. Its other folders cannot be listed.
+- **The data folder itself stays put.** A program writes what the folder
+  holds, never the folder: on macOS a deny of the folder's own node, after
+  the allow, keeps it from being removed or replaced (a `chmod` of the folder
+  itself fails too; lulu makes it owner-only). A folder to open again
+  that is a link, or that resolves anywhere but under its parent, refuses
+  the plan, so a link planted in its place never opens where it points.
+- **No shared build cache.** A command writes `~/.npm` and `~/.cache`
+  ([Folders a build writes](#folders-a-build-writes)); a plugin program does
+  not, since one that could would change what `npx` or `uvx` later starts for
+  another plugin, a server declared out of the sandbox among them. Its tools
+  keep their caches in its own data folder instead, so each plugin fetches
+  its server once, for itself.
+- **No workspace is written.** A hook has the power of the in-tree hook
+  ([plugins.md](plugins.md#a-hook-has-the-power-of-the-in-tree-hook-and-no-more)),
+  which changes a turn through its reply, never on disk; a server changes the
+  workspace through the tool calls the permission gate sees.
+- **A hook has no network.** A gate needs none to answer; a server is the
+  plugin's way to reach a service. `sandbox_network`, `sandbox_processes` and
+  `sandbox_writable` are the model's commands' settings and do not apply to a
+  plugin; `sandbox` and `sandbox_secrets` do.
+- **Nothing reaches the launcher from the plugin.** A server starts through
+  lulu's launcher, which runs before the sandbox applies, with the
+  environment `mcp.json` gives the server. So `mcp.json`'s `env` may not name
+  a variable the dynamic loader reads (`LD_*`, `DYLD_*`), which would run the
+  plugin's code in the launcher, or one of lulu's (`LULU_*`): that server is
+  skipped, with the reason on the plugin's row. A hook's environment is
+  lulu's own, scrubbed.
+- **Out by declaration only.** A plugin may list a stdio server in its
+  `outside_sandbox` stanza, with one line saying why
+  ([plugins.md](plugins.md#what-lulu-adds-hooks)): the first-party browser
+  plugins do, because Chrome runs its own sandbox, and macOS refuses to start
+  one inside another (Chrome's GPU process exits and Chrome with it, measured
+  2026-11-09 under an outer profile that allows everything). Turning Chrome's
+  own sandbox off instead would trade the stronger guard against hostile
+  pages for a weaker one. The stanza is in the plugin's folder, which the
+  trust check covers; `lulu plugin add` says each server it names, with its
+  why, and so does the server's line in Settings › Plugins. A hook can never
+  be declared out.
+- **Fail-safe.** With the sandbox on, a hook it cannot be applied to does not
+  run, and fails as a broken hook does (a gate denies); a server does not
+  start, and its status says why. The launcher's own refusal is told from the
+  program's output by the plan's nonce, as for a command.
+- **lulu inside lulu.** A lulu started by a sandboxed command runs its plugins'
+  programs under the outer command's sandbox, as it runs its own commands
+  ([lulu inside lulu](#lulu-inside-lulu)): there a hook has what that command
+  has, the network and the workspace included.
+- **Tests.** A test binary cannot be the launcher, so a test builds the
+  plugins capability with `PluginsCapability::without_sandbox()`, as it
+  builds io with `LocalIo::without_sandbox()`. What a plugin program can and
+  cannot reach is run for real in `capabilities/io/tests/sandbox.rs` and
+  `capabilities/plugins/tests/sandbox.rs`.
+
 ## Credentials
 
 With `sandbox_secrets` on (the default), a command may not read the user's
@@ -206,9 +287,9 @@ Settings sheet) and set by `/sandbox` ([The command](#the-command)):
 
 | Key | Label | Default | What nono does |
 |---|---|---|---|
-| `sandbox` | Sandbox | on | off runs commands without a sandbox |
+| `sandbox` | Sandbox | on | off runs commands, and the programs plugins run, without a sandbox |
 | `sandbox_network` | Network | on | on is `NetworkMode::AllowAll`; off is `Blocked`: no connection, no DNS, no listening socket (`Operation not permitted`) |
-| `sandbox_secrets` | Hide credentials | on | the credential files are unreadable ([Credentials](#credentials)) |
+| `sandbox_secrets` | Hide credentials | on | the credential files are unreadable ([Credentials](#credentials)), to commands and to the programs plugins run |
 | `sandbox_processes` | Signal other processes | on | on is `SignalMode::AllowAll` and `ProcessInfoMode::AllowAll`: `kill` of a dev server started earlier; off is `Isolated`: a command signals only its own processes. Listing other processes (`pgrep`) is not limited on macOS; on Linux signal scoping needs Landlock 6 (kernel 6.12), and on an older kernel `/status` says off signals any process all the same |
 | `sandbox_writable` | Also writable | empty | more folders a command may write, absolute, one per line, comma-separated or a YAML list (`~/` is the home folder). A relative path, a missing folder, the disk's root, the home folder or a folder that holds it or the Lulu home is left out (a sandbox that may write it protects nothing), and `/status` says so (`sandbox skips`) |
 
@@ -415,4 +496,12 @@ Windows' headers.
   ([Limits](#limits)).
 - Memory and process ceilings (`ResourceLimits`: Linux cgroups, supervised
   mode).
-- The sandbox under MCP stdio servers and a browser plugin's Chrome.
+- A plugin server that asked for the egress proxy with no other network
+  (`NetworkMode::ProxyOnly`), so the proxy is a boundary and not a filter the
+  server opts into. It needs the server's own fetches (`npx` downloading it)
+  and a browser's DevTools port on loopback to go through or around it first.
+- A browser plugin's server in the sandbox, with Chrome's own sandbox kept:
+  macOS refuses a second Seatbelt profile, so it waits on a way to run Chrome
+  beside the sandbox rather than inside it.
+- An MCP stdio server the user's config names, which runs as the user's own
+  command: a way for that config to ask for the sandbox.
