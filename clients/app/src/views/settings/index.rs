@@ -249,7 +249,7 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
         Appearance, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions, Plugins,
-        Profiles, Providers, Skills,
+        Profiles, Providers, Skills, WebSearch,
     };
     let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
@@ -353,6 +353,12 @@ pub fn statics(home: &str) -> Vec<Setting> {
     ];
     all.extend(mcp_form_rows());
     all.extend([
+        Setting::new(
+            WebSearch,
+            "Search plugin",
+            "Which plugin serves web search, and its key",
+        )
+        .listed(nothing),
         Setting::new(
             Editor,
             "Editor",
