@@ -229,8 +229,8 @@ nothing. Re-add each piece to its file in the release PR.
 
   - One flat tool-using agent loop with a terminal UI, and every feature a
     pluggable capability: permission gating, workspace IO and shell, code
-    maps and AST search, web search (DuckDuckGo, Exa, Tavily, LangSearch)
-    and fetch behind an SSRF gate, thinking and reasoning effort,
+    maps and AST search, fetch behind an SSRF gate, plugins (browsing and
+    web search are first-party plugins), thinking and reasoning effort,
     context compaction, secret redaction, vision, session context,
     grounding, Agent Skills, MCP servers and deferred tool loading.
   - Providers are named by you (any number, over the `anthropic-compatible`
@@ -861,50 +861,74 @@ What the gate now decides for the file tools beyond the workspace is in
   *Done when:* the record keeps such a path as trusted when the session's
   own write put it there, or the decision is recorded in sessions.md.
 
-## First-party plugins (epic #726, milestone 22)
+## Web search as plugins (epic #763, milestone 23)
 
-Browsing left the tree as `lulu-chrome` and `lulu-playwright`
-([plugins.md](plugins.md#first-party-plugins)). The rule: a capability that is
-only tools can become a plugin wrapping a vendor MCP server; one with hooks or
-resources stays. These are the next candidates. Nothing here is started.
+Browsing left the tree as `lulu-chrome` and `lulu-playwright` (epic #726), and
+web search as `lulu-duckduckgo`, `lulu-tavily`, `lulu-exa` and `lulu-brave`
+([plugins.md](design/plugins.md#first-party-plugins)). Lulu ships no search
+provider. What is left:
 
-- **`web-fetch`.** *Server to evaluate:* the reference `fetch` server
-  (`mcp-server-fetch` on PyPI, MIT, run with `uvx`; checked 2026-11-08). It
-  needs Python and `uv` on the user's side. *What lulu must keep, because
-  `capabilities/web-fetch` enforces it today:* only `http` and `https`; local
-  hostnames and private, loopback, link-local and cloud-metadata addresses
-  refused; every resolved address checked and the connection pinned to the
-  checked ones (no DNS rebinding); every redirect hop checked again (at most 5);
-  a body cap (8 MiB) and a text cap (50,000 characters), with truncation
-  reported; binary content refused; a 30 s timeout. The server fetches from
-  its own process. It takes a proxy (`--proxy-url`, or `HTTPS_PROXY`), so
-  `egress_proxy` could point it at lulu's proxy. Two gaps remain. The proxy
-  allows loopback by rule and `web_fetch` refuses it, so the move needs a proxy
-  rule that refuses loopback for this server. And the proxy sees hosts, not
-  bodies, so the caps and the binary refusal would be the server's to keep.
-  *Also lost:* the Chrome-fingerprint transport that gets past Cloudflare.
-- **`web-search-*`.** One plugin per backend. Exa, Tavily and LangSearch need
-  a key; DuckDuckGo needs none. *Servers to evaluate* (they exist, MIT, checked
-  on npm 2026-11-08): `tavily-mcp` (Tavily) and `exa-mcp-server` (Exa, which
-  also offers a hosted server at `https://mcp.exa.ai/mcp`, anonymous with rate
-  limits). LangSearch and DuckDuckGo: to be evaluated, no vendor server was
-  checked. Brave has one too (`@brave/brave-search-mcp-server`), but lulu has
-  no Brave backend today. *What lulu must keep:* the one `web_search(query, max_results)` contract, so the model sees
-  the same tool whichever backend is on (today the `web-search` slot picks it;
-  with plugins the choice is which plugin is on); the API key never in
-  `mcp.json`, a log or the transcript (today a secret setting or an environment
-  variable, resolved per call; a registry plugin may name no secret); the key
-  sent only to its own host, with redirects followed only within that host; a
-  5 MiB body cap, a 15 s request timeout, and retries only on server errors
-  within that budget; and the URL guard on Exa's `find_similar` address.
-  Redaction and the secrets guard keep running on every plugin tool result,
-  since they are in-tree.
-- **Open points.** A plugin cannot hold a secret today, so a keyed search plugin
-  waits for the credential store to hold a key for `<plugin>/<server>` (see
-  "Credentials for a plugin's MCP server" below). A vendor server names its
-  own tools (`mcp__<plugin>_<server>__<tool>`), so keeping one `web_search`
-  tool needs a way to expose a plugin tool under that name. `/websearch` would
-  list plugins instead of slot backends.
+Decided, so the question is not asked again:
+
+- **`web-fetch` stays in lulu.** Its SSRF policy (only `http` and `https`,
+  local and metadata addresses refused, every resolved address checked and the
+  connection pinned to the checked ones, every redirect hop checked again, a
+  body and a text cap, binary refused) is code lulu enforces itself. The
+  egress proxy sees hosts, not bodies, so the caps and the binary refusal
+  would be a vendor server's to keep, and the proxy allows loopback by rule
+  where `web_fetch` refuses it. *From:* #726, #763.
+- **`vision` and `code` stay.** `code` binds `io`'s code-intelligence
+  resource. `vision` overrides only `tools`, but its tool makes its own model
+  call, and a plugin has no model access and gets no provider key. *From:*
+  #763.
+- **LangSearch is dropped.** No vendor server was checked. If anyone wants it,
+  it is a plugin by the same pattern. *From:* #763.
+- **`instant_answer` and `find_similar` are gone with no replacement.** Exa's
+  server has no `find_similar` tool any more, and DuckDuckGo's instant answer
+  was lulu's own. *From:* #770.
+- **With no search plugin the model has no web search.** There is no fallback
+  and no `web-search` slot. *From:* #763.
+- **The alias carries the contract's read-only flag, so a search asks for no
+  approval**, whichever plugin serves it. On purpose. *From:* #766.
+
+Open:
+
+- **Live checks of the four search plugins, by hand** (#767, #768, #769,
+  #775): a real search through each, a host the proxy refuses, a missing key
+  (and Tavily with none, which must still search). The offline half is
+  `capabilities/plugins/tests/parity_search_plugin.rs`. #781's sandbox has not
+  been run live with a search plugin's `npx` or `uvx` server. *Done when:*
+  each plugin's search is run once through the real run loop, and the result
+  is recorded in plugins.md.
+- **Tavily's hosted remote.** Tavily offers a server over HTTP with a Bearer
+  header. It could be a `streamable-http` server of `lulu-tavily` once a
+  plugin's `secrets` can name a remote server: today a secret is refused for
+  one (lulu sets a secret only in a server it spawns,
+  `capabilities/plugins/src/discovery.rs`), and only a user's own server's
+  `bearer_token_env` reads the credential store. *From:* #767.
+- **Key edits wait for the turn in the TUI's MCP sheet.** That sheet, and the
+  Keys form `ctrl+e` opens, is read-only while a turn runs (`edits_mcp`); the
+  Plugins sheet and ACP apply a key mid-turn. *From:* #765. *Where:*
+  `clients/cli`, the MCP sheet. *Done when:* a key edit is allowed mid-turn
+  there, as it is in the Plugins sheet.
+- **Keys are not in the settings search index** of the app. *From:* #765.
+  *Where:* `clients/app/src/views/settings/index.rs`. *Done when:* searching a
+  key's label (`Exa API key`) finds its row.
+- **ACP's protocol tests read the real `~/.lulu` global plugins**, as the
+  `/plugins` ones always did. *From:* #765. *Where:*
+  `clients/acp/src/protocol_tests.rs`. *Done when:* they run against a scratch
+  home.
+- **The slot-group UI has no live slot.** Single-candidate slots (`approval`,
+  `io`, `web-fetch`) show no chooser; the machinery (`Row::Group`,
+  `toggle_slot`, `members_of`) is kept for a host that registers a second
+  candidate and is driven by a fake slot in tests. *From:* #770. *Done when:*
+  a slot gains an alternative, or the machinery goes.
+- **A host capability's own `web_search` never serves.** With no plugin owning
+  the name the bundle withholds it; with an owner it is kept, and once the
+  owner's server publishes the alias the rebuild fails on the name collision
+  (`ToolNameCollision`). Nothing in lulu offers one today. *From:* #770. *Where:* `sdk/agent/src/bundle.rs`,
+  `withheld_by_ownership`. *Done when:* a host's tool of a canonical name is
+  withheld whoever owns the name, or claims it like a plugin, with a test.
 
 ## Left by plugins (epic #713, milestone 21)
 
@@ -939,9 +963,6 @@ Left by the reviews:
   start after the kills.** A narrow race. *From:* #718. *Where:*
   `capabilities/plugins/src/runner.rs`, `capability.rs`. *Done when:* the start and the flag
   are checked under one lock, with a test.
-- **Credentials for a plugin's MCP server.** None are injected; a user entry of
-  the same full name replaces the plugin's server. *From:* #720. *Done when:* the
-  credential store can hold a key for `<plugin>/<server>`.
 - **A session allow rule keyed by tool name could cover a plugin tool** that
   took the exposed name of a user server that was down. *From:* #720.
 - **`McpCapability::test_server` reads plugin folders on the async thread.**
