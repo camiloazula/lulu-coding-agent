@@ -212,7 +212,7 @@ impl Fx {
 
     /// The plugins capability, scanned.
     fn capability(&self) -> Arc<PluginsCapability> {
-        let cap = PluginsCapability::with_storage(self.dirs());
+        let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
         cap.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
@@ -1175,7 +1175,7 @@ async fn a_trusted_plugin_changed_between_turns_stops_running_at_the_next_turn()
         format!("{}:proj", fx.workspace.path().display()),
         content_hash(&dir).unwrap(),
     );
-    let plugins = PluginsCapability::with_storage(fx.dirs());
+    let plugins = PluginsCapability::with_storage(fx.dirs()).without_sandbox();
     plugins.bind_resources(
         &CapabilityResources::new(None)
             .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()]),

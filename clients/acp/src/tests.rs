@@ -2208,7 +2208,8 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
     let registry = agent::Registry::new();
     registry.register(|_| Arc::new(SearchProvider("web-search-ddg", &[])));
     let plugins: Arc<dyn Capability> = Arc::new(
-        capability_plugins::PluginsCapability::with_storage(agent::StorageDirs::at(&home)),
+        capability_plugins::PluginsCapability::with_storage(agent::StorageDirs::at(&home))
+            .without_sandbox(),
     );
     registry.register(move |_| Arc::clone(&plugins));
     let (op_tx, _op_rx) = mpsc::channel(4);

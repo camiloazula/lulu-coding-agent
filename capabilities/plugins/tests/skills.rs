@@ -111,9 +111,10 @@ impl Fx {
             .without_sandbox();
         Self {
             _turn: turn,
-            plugins: Arc::new(PluginsCapability::with_storage(StorageDirs::at(
-                home.path(),
-            ))),
+            // A test binary cannot be the sandbox's launcher.
+            plugins: Arc::new(
+                PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox(),
+            ),
             skills: Arc::new(SkillsCapability::default()),
             io: Arc::new(io),
             home,

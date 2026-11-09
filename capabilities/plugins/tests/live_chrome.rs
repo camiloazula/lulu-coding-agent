@@ -95,6 +95,7 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         Scope::Global,
         false,
         &[],
+        None,
     )
     .await
     .expect("lulu-chrome installs from the registry");
@@ -111,9 +112,10 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         .expect("a workspace root")
         .without_sandbox();
     let mcp = capability_mcp::register();
-    let plugins = Arc::new(PluginsCapability::with_storage(StorageDirs::at(
-        home.path(),
-    )));
+    // A test binary cannot be the sandbox's launcher; the plugin declares its
+    // server outside the sandbox all the same (`outside_sandbox`).
+    let plugins =
+        Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
     let _bundle: AgentBundle = agent::AgentBuilder::new()
         .config(cfg)
         .model_impl(Arc::new(NoModel))

@@ -375,6 +375,17 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                 }
             }
             hooks = loaded;
+            // A name that is no stdio server of the plugin lets nothing out
+            // of the sandbox: the server it meant (a typo) starts inside it.
+            for declared in &hooks.outside_sandbox {
+                if let Some(why) = outside_sandbox_problem(&declared.server, &mcp_servers) {
+                    findings.push(Finding {
+                        rung: Rung::Skipped,
+                        component: Component::Hooks,
+                        message: format!("outside_sandbox: {why}"),
+                    });
+                }
+            }
             if let Some(stanza) = &hooks.egress_proxy {
                 if let Some(why) = egress_problem(stanza, &mcp_servers) {
                     findings.push(Finding {
@@ -519,6 +530,24 @@ fn secrets_problem(hooks: &Hooks, servers: &[PluginMcpServer]) -> Option<String>
             }),
         }
     })
+}
+
+/// Why an `outside_sandbox` entry for `server` lets nothing out, when it does
+/// not: the plugin's `mcp.json` has no such server, or it is remote (lulu
+/// sandboxes only a program it starts).
+fn outside_sandbox_problem(server: &str, servers: &[PluginMcpServer]) -> Option<String> {
+    match servers.iter().find(|found| found.name == server) {
+        None => Some(format!(
+            "it names the server {server:?}, and mcp.json has no such server that loaded"
+        )),
+        Some(PluginMcpServer {
+            transport: PluginMcpTransport::Http { .. },
+            ..
+        }) => Some(format!(
+            "the server {server:?} is remote, and lulu sandboxes only a server it starts"
+        )),
+        Some(_) => None,
+    }
 }
 
 /// Why `stanza` guards nothing, when it does not: it names a server the

@@ -577,7 +577,15 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
     entry.server_lines = plugin
         .mcp_servers
         .iter()
-        .map(|server| server_line(server, guarded == Some(server.name.as_str())))
+        .map(|server| {
+            let outside = plugin
+                .hooks
+                .outside_sandbox
+                .iter()
+                .find(|declared| declared.server == server.name)
+                .map(|declared| declared.why.as_str());
+            server_line(server, guarded == Some(server.name.as_str()), outside)
+        })
         .collect();
     entry.other_clients = plugin.other_namespaces.len();
     entry.notes = plugin
@@ -606,10 +614,11 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
 /// The line that says how a bundled server starts: its name, then its command
 /// line as `mcp.json` wrote it (the plugin's folders as `${PLUGIN_ROOT}` and
 /// `${PLUGIN_DATA}`), and that lulu guards it when `guarded`: the plugin's
-/// `egress_proxy` names it.
+/// `egress_proxy` names it, and that it runs outside the OS sandbox, and why,
+/// when `outside` (the plugin's `outside_sandbox` names it).
 /// Environment values are not shown. A remote server shows its address.
 #[must_use]
-pub fn server_line(server: &PluginMcpServer, guarded: bool) -> String {
+pub fn server_line(server: &PluginMcpServer, guarded: bool, outside: Option<&str>) -> String {
     match &server.transport {
         PluginMcpTransport::Stdio {
             command,
@@ -631,6 +640,10 @@ pub fn server_line(server: &PluginMcpServer, guarded: bool) -> String {
             }
             if guarded {
                 line.push_str(" · through lulu's egress proxy");
+            }
+            if let Some(why) = outside {
+                line.push_str(" · outside the OS sandbox: ");
+                line.push_str(why);
             }
             line
         }

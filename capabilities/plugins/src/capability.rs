@@ -90,6 +90,9 @@ struct PluginsState {
     /// The canonical names the config switches off, as the last configure
     /// read them: no plugin owns one.
     switched_off: RwLock<BTreeSet<CanonicalTool>>,
+    /// The OS sandbox's settings (the io capability's), as the last
+    /// `configure` read them; the defaults (the sandbox on) before it.
+    sandbox: RwLock<Option<capabilities_core::sandbox::Settings>>,
     /// Each running plugin's `async` processes, by plugin name.
     processes: Mutex<HashMap<String, Arc<AsyncProcesses>>>,
     /// Set by `shutdown`: no `async` hook starts after it, so nothing is
@@ -117,6 +120,9 @@ pub struct PluginsCapability {
     /// Where plugins live, when a client names it here; else the storage the
     /// agent was built with, else Lulu's home.
     storage: Option<StorageDirs>,
+    /// Set by [`Self::without_sandbox`]: this host isolates its programs
+    /// itself, and the plugins' programs run as they are.
+    unsandboxed: bool,
 }
 
 impl PluginsCapability {
@@ -126,7 +132,34 @@ impl PluginsCapability {
         Self {
             state: Arc::default(),
             storage: Some(dirs),
+            unsandboxed: false,
         }
+    }
+
+    /// The same capability, its plugins' programs (hooks, MCP stdio servers)
+    /// started as they are, outside the OS sandbox: for a host that isolates
+    /// them itself (a container, a test binary, which cannot be the
+    /// sandbox's launcher), as `LocalIo::without_sandbox` is for commands.
+    #[must_use]
+    pub fn without_sandbox(mut self) -> Self {
+        self.unsandboxed = true;
+        self
+    }
+
+    /// The sandbox settings a plugin's program runs under, or `None` to run
+    /// it as it is.
+    fn sandbox(&self) -> Option<capabilities_core::sandbox::Settings> {
+        if self.unsandboxed {
+            return None;
+        }
+        Some(
+            self.state
+                .sandbox
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .unwrap_or_default(),
+        )
     }
 
     /// Every plugin the last scan found, in the order the dispatcher runs them:
@@ -244,6 +277,7 @@ impl PluginsCapability {
                     .read()
                     .unwrap_or_else(PoisonError::into_inner),
             ),
+            sandbox: self.sandbox(),
         }
     }
 
@@ -587,10 +621,71 @@ impl PluginMcpServers for PluginsCapability {
                         .collect();
                 }
             }
+            // Each stdio server starts in the OS sandbox, but one the plugin
+            // declared outside it (a browser, which runs its own). The
+            // settings are `cfg`'s: MCP spawns ahead of this capability's own
+            // `configure`.
+            let sandbox = (!self.unsandboxed)
+                .then(|| capabilities_core::sandbox::Settings::from_config(cfg))
+                .filter(|settings| {
+                    settings.enabled && capabilities_core::sandbox::PLATFORM_HAS_SANDBOX
+                });
+            for server in &mut plugin.mcp_servers {
+                let outside = plugin
+                    .hooks
+                    .outside_sandbox
+                    .iter()
+                    .any(|declared| declared.server == server.name);
+                if let PluginMcpTransport::Stdio {
+                    root,
+                    data,
+                    sandbox: slot,
+                    ..
+                } = &mut server.transport
+                {
+                    if let (Some(settings), false) = (&sandbox, outside) {
+                        *slot = Some(spawn_sandbox(settings.clone(), root.clone(), data.clone()));
+                    }
+                }
+            }
             servers.extend(plugin.mcp_servers);
         }
         servers
     }
+}
+
+/// How a plugin's stdio server in `root`, with its data in `data`, starts in
+/// the OS sandbox under `settings`: it reads its folder, writes its data
+/// folder and may use the network (a server reaches its service; the egress
+/// proxy filters a browser's). The key changes with what the plan reads from
+/// the settings, so a change of them restarts the server.
+fn spawn_sandbox(
+    settings: capabilities_core::sandbox::Settings,
+    root: PathBuf,
+    data: PathBuf,
+) -> capabilities_core::SpawnSandbox {
+    let key = format!(
+        "sandbox credentials {}",
+        if settings.secrets {
+            "hidden"
+        } else {
+            "readable"
+        }
+    );
+    let access = capability_io::sandbox::ProgramAccess {
+        reads: vec![root],
+        cache: Some(data.join(".cache")),
+        writes: vec![data],
+        network: true,
+    };
+    capabilities_core::SpawnSandbox::new(key, move |command, args| {
+        let launch = capability_io::sandbox::Launch::program(command, args, &access, &settings)?;
+        Ok(launch.map(|launch| capabilities_core::SandboxedSpawn {
+            program: launch.launcher().to_path_buf(),
+            env: launch.env(),
+            failure_mark: launch.failure_mark(),
+        }))
+    })
 }
 
 #[async_trait]
@@ -660,6 +755,12 @@ impl Capability for PluginsCapability {
             .switched_off
             .write()
             .unwrap_or_else(PoisonError::into_inner) = CanonicalTool::switched_off_in(cfg);
+        *self
+            .state
+            .sandbox
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) =
+            Some(capabilities_core::sandbox::Settings::from_config(cfg));
         self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
     }
 

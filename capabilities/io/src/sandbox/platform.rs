@@ -142,7 +142,7 @@ fn apply_and_exec(plan: &Plan) -> String {
         .env_remove(PLAN_VAR)
         .env(INSIDE_VAR, mechanism)
         .exec();
-    format!("the sandboxed shell could not start ({error})")
+    format!("{} could not start in the sandbox ({error})", plan.program)
 }
 
 fn apply(caps: &CapabilitySet) -> Result<(), String> {
@@ -230,6 +230,15 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     for file in &plan.write_files {
         caps = caps.allow_file(file, AccessMode::ReadWrite).map_err(fail)?;
     }
+    // A plugin's own folders, under the hidden Lulu home. Landlock grants
+    // them as any folder; on macOS the allows after the denies below are what
+    // let them through.
+    for dir in &plan.reopen_read {
+        caps = caps.allow_path(dir, AccessMode::Read).map_err(fail)?;
+    }
+    for dir in &plan.reopen_write {
+        caps = caps.allow_path(dir, AccessMode::ReadWrite).map_err(fail)?;
+    }
     caps = if plan.network {
         caps.set_network_mode(nono::NetworkMode::AllowAll)
     } else {
@@ -283,6 +292,33 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
                 ))
                 .map_err(fail)?;
         }
+        // After the denies, so these win: a plugin's folder (read) and its
+        // data folder (read and write). The folders on the way to them stay
+        // unlistable; nono's own rules let a program look at each one, so a
+        // path resolves (`realpath`, Node's).
+        for (dirs, operations) in [
+            (&plan.reopen_read, "file-read*"),
+            (&plan.reopen_write, "file-read* file-write*"),
+        ] {
+            for dir in dirs {
+                caps = caps
+                    .platform_rule(seatbelt_allow(operations, dir)?)
+                    .map_err(fail)?;
+            }
+        }
+        // The data folder itself stays where it is: a program that could
+        // remove it could put a link in its place, which the next plan
+        // would open. Its entries are written as above.
+        for dir in &plan.reopen_write {
+            for spelling in spellings(dir) {
+                caps = caps
+                    .platform_rule(format!(
+                        "(deny file-write* (literal \"{}\"))",
+                        quoted(&spelling)?
+                    ))
+                    .map_err(fail)?;
+            }
+        }
         for service in LAUNCHING_SERVICES {
             caps = caps
                 .platform_rule(format!("(deny mach-lookup (global-name \"{service}\"))"))
@@ -328,6 +364,16 @@ fn seatbelt_deny(operations: &str, path: &Path) -> Result<String, String> {
         .map(|spelling| quoted(spelling).map(|text| format!("(subpath \"{text}\")")))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("(deny {operations} {})", filters.join(" ")))
+}
+
+/// `(allow <operations> (subpath "<path>") …)` for each spelling of `path`.
+#[cfg(target_os = "macos")]
+fn seatbelt_allow(operations: &str, path: &Path) -> Result<String, String> {
+    let filters = spellings(path)
+        .iter()
+        .map(|spelling| quoted(spelling).map(|text| format!("(subpath \"{text}\")")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("(allow {operations} {})", filters.join(" ")))
 }
 
 /// `(deny file-write* (regex …))` of every `.lulu` at any depth under

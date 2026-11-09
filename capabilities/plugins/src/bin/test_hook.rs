@@ -79,6 +79,19 @@ fn main() {
             json!({"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "surprise": true}})
         )),
         "describe" => reply(&json!({"protocol": 1, "hooks": ["before_tool", "after_tool"]})),
+        // The sandbox's cases: write the file named next, or connect to the
+        // address named next; acknowledge when it could, exit 7 or 8 when not.
+        "write" => match args.get(1).map(|path| std::fs::write(path, "hook\n")) {
+            Some(Ok(())) => reply(&json!({"protocol": 1})),
+            _ => std::process::exit(7),
+        },
+        "connect" => match args
+            .get(1)
+            .map(|address| std::net::TcpStream::connect(address.as_str()))
+        {
+            Some(Ok(_)) => reply(&json!({"protocol": 1})),
+            _ => std::process::exit(8),
+        },
         // More than the runner reads: one endless line.
         "big" => {
             let chunk = vec![b'a'; 64 * 1024];

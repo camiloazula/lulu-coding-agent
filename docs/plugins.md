@@ -32,6 +32,11 @@ A plugin cannot:
 - **Run inside lulu.** There is no dynamic library, no WASM, and no way to
   replace the loop, the model provider or a built-in capability.
 - **Run with the model's secrets.** A hook's environment has no provider keys.
+- **Reach past its own folders.** Hooks and MCP servers run in lulu's OS
+  sandbox, when it is on: they read your disk but not your keys and logins
+  or lulu's own folder, they write their data folder (`PLUGIN_DATA`) and the
+  temp folders, and a hook has no network. A server that starts a browser
+  can be let out ([below](#every-host-is-judged-by-lulu)).
 - **Run unasked from a project.** A plugin that comes with a project does
   nothing until the user trusts it.
 
@@ -116,7 +121,10 @@ Skills live in `skills/<name>/SKILL.md`, one folder deep. A broken skill is
 skipped and the rest load. Servers live in `mcp.json`: `stdio` and
 `streamable-http` servers run, `sse` is skipped. A server's tools are named
 `mcp__<plugin>_<server>__<tool>`, and every call goes through the permission
-gate as if it could write. The full rules are in
+gate as if it could write. A server's `env` may not set a variable the
+dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's (`LULU_*`), and its
+`npx` or `uvx` keeps its downloads in the plugin's data folder, not in your
+home's caches. The full rules are in
 [design/plugins.md](design/plugins.md#skills-and-servers).
 
 A server that needs a key never gets it from a file. Name the variable it
@@ -448,8 +456,8 @@ Default timeouts: 1 s for the two tool gates, 2 s for `before_turn`,
 
 ## Trust
 
-A hook runs code outside the sandbox, so a project's plugin is never loaded on
-sight.
+A hook runs code, and the sandbox does not judge what it is asked or what it
+answers, so a project's plugin is never loaded on sight.
 
 - A **global** plugin is trusted, because you put it in `~/.lulu/plugins`.
 - A **project** plugin is listed and does nothing (no hook, no server, no skill)
@@ -589,6 +597,18 @@ Loopback (`localhost`, `127.0.0.1`) is allowed on purpose, so the browser can
 open your local dev server. Every other local address is refused. Other
 clients ignore `dev.lulu/`, so there the browser runs unproxied.
 
+The same file lets the server out of lulu's OS sandbox, because Chrome runs
+its own and macOS cannot start one inside another:
+
+```json
+"outside_sandbox": [
+  { "server": "chrome", "why": "Chrome runs its own sandbox, which macOS cannot start inside lulu's" }
+]
+```
+
+Every other server and every hook runs in the sandbox. `why` is one line,
+shown in Settings › Plugins on that server's line.
+
 ### Licences
 
 Both servers are Apache-2.0, and `npx` fetches them: nothing is bundled into
@@ -614,7 +634,8 @@ configuration. Run `lulu plugin check my-chrome` when you are done. The tools
 are now named `mcp__my-chrome_chrome__<tool>`.
 
 Keep what guards the browser. Keep the `egress_proxy` stanza, or your copy
-runs unguarded. Keep the flags the plugin's README lists under "What is
+runs unguarded. Keep `outside_sandbox` too: without it the server starts in
+lulu's sandbox, and on macOS Chrome does not start there. Keep the flags the plugin's README lists under "What is
 guarded". In `lulu-chrome`, `--proxy-bypass-list=<-loopback>` is one of them:
 without it, Chrome sends loopback and link-local addresses, the cloud metadata
 address among them, around the proxy. Never add a host to a proxy bypass list:

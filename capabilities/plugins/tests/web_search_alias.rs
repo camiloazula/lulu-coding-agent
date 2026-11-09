@@ -150,9 +150,10 @@ impl Fx {
         let home = TempDir::new().unwrap();
         Self {
             _turn: turn,
-            plugins: Arc::new(PluginsCapability::with_storage(StorageDirs::at(
-                home.path(),
-            ))),
+            // A test binary cannot be the sandbox's launcher.
+            plugins: Arc::new(
+                PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox(),
+            ),
             mcp: capability_mcp::register(),
             home,
             workspace: TempDir::new().unwrap(),
@@ -601,7 +602,7 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
     let mut fx = Fx::new();
-    fx.plugins = Arc::new(PluginsCapability::default());
+    fx.plugins = Arc::new(PluginsCapability::default().without_sandbox());
     fx.plugin("finder", &alias_of("search_fixture"));
     assert_ne!(lulu_home(), fx.home.path(), "the Lulu home holds no plugin");
     let first = fx.quiet(&config());

@@ -39,6 +39,7 @@ impl Fx {
             data_dir: tmp.path().join("plugins").join("data").join("probe"),
             session: "s-1".to_owned(),
             secret_env: Vec::new(),
+            sandbox: None,
         };
         Self { _tmp: tmp, ctx }
     }
@@ -101,9 +102,11 @@ fn pid_of(path: &Path) -> u32 {
         .unwrap()
 }
 
+/// Wait for the pid file at `path` and its text: a file is there before what
+/// is written to it, so a read that saw it appear could find it empty.
 async fn wait_for(path: &Path) {
     let start = Instant::now();
-    while !path.exists() {
+    while std::fs::read_to_string(path).map_or(true, |text| text.trim().parse::<u32>().is_err()) {
         assert!(
             start.elapsed() < Duration::from_secs(20),
             "{} never appeared",
@@ -579,4 +582,34 @@ async fn an_async_hook_that_cannot_start_fails_and_takes_no_slot() {
     );
     assert_eq!(started, AsyncStart::Failed(Reason::Spawn));
     assert_eq!(set.running(), 0);
+}
+
+/// With the sandbox on and no launcher in this program (a test binary is
+/// never one), a hook does not run in its place: it fails safe, and says the
+/// sandbox is why. With the sandbox off it runs as it is.
+#[tokio::test]
+async fn a_hook_the_sandbox_cannot_be_applied_to_does_not_run() {
+    let mut fx = Fx::new();
+    let marker = fx.ctx.data_dir.join("ran");
+    let hook = spec(
+        &[HOOK, "write", marker.to_str().unwrap()],
+        Duration::from_secs(10),
+    );
+    fx.ctx.sandbox = Some(capability_io::sandbox::Settings::default());
+    if capability_io::sandbox::PLATFORM_HAS_SANDBOX {
+        match failed(run(&fx, &hook).await) {
+            Reason::Sandbox(why) => assert!(why.contains("launcher"), "{why}"),
+            other => panic!("expected the sandbox's refusal, got {other:?}"),
+        }
+        assert!(!marker.exists(), "the hook ran without its sandbox");
+    }
+    fx.ctx.sandbox = Some(capability_io::sandbox::Settings {
+        enabled: false,
+        ..capability_io::sandbox::Settings::default()
+    });
+    assert!(matches!(run(&fx, &hook).await, HookOutcome::Reply(_)));
+    assert!(
+        marker.exists(),
+        "with the sandbox off the hook runs as it is"
+    );
 }

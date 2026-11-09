@@ -469,8 +469,19 @@ impl SettingsSheet {
         let config = self.backend.saver.config();
         let roots = Roots::lulu(&self.skills_at(cx).folders);
         let (registry, secret_env) = (self.registry_url(), config.secret_env_vars());
+        // Its hooks are probed in the sandbox, as they run in a session.
+        let sandbox = lulu_sdk::capabilities::io::sandbox::Settings::from_config(&config);
         let work = self.backend.bridge.run(async move {
-            install::add(&source, &registry, &roots, scope, false, &secret_env).await
+            install::add(
+                &source,
+                &registry,
+                &roots,
+                scope,
+                false,
+                &secret_env,
+                Some(&sandbox),
+            )
+            .await
         });
         self.plugins.installing = Some(what);
         self.plugins.report = None;

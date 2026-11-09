@@ -114,6 +114,11 @@ pub(super) enum ServerConfig {
         /// config file.
         #[serde(skip)]
         withheld_tools: Vec<String>,
+        /// How a plugin server starts in the OS sandbox; `None` starts it as
+        /// it is (a server the user configured is the user's own command).
+        /// Never read from a config file.
+        #[serde(skip)]
+        sandbox: Option<capabilities_core::SpawnSandbox>,
     },
     Http {
         url: String,
@@ -243,6 +248,7 @@ impl ServerConfig {
                 guard,
                 egress,
                 secrets,
+                sandbox,
             } => Self::Stdio {
                 command,
                 args,
@@ -258,6 +264,7 @@ impl ServerConfig {
                 egress,
                 aliases,
                 withheld_tools,
+                sandbox,
             },
             PluginMcpTransport::Http { url, headers } => Self::Http {
                 url,

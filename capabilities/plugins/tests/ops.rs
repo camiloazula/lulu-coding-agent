@@ -114,9 +114,9 @@ impl Fx {
         Self {
             _turn: turn,
             dirs: vec![workspace.path().to_path_buf()],
-            plugins: Arc::new(PluginsCapability::with_storage(
-                StorageDirs::at(lulu_home()),
-            )),
+            plugins: Arc::new(
+                PluginsCapability::with_storage(StorageDirs::at(lulu_home())).without_sandbox(),
+            ),
             skills: Arc::new(SkillsCapability::default()),
             mcp: capability_mcp::register(),
             io: Arc::new(io),

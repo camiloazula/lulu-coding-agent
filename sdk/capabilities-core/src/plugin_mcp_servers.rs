@@ -49,6 +49,11 @@ pub enum PluginMcpTransport {
         /// server: each is read from the credential store as the server
         /// spawns and set in its environment, never written anywhere.
         secrets: Vec<SecretFromStore>,
+        /// How the server starts in the OS sandbox, asked as it spawns.
+        /// `None` starts it as it is: the plugin declared it outside the
+        /// sandbox (`outside_sandbox`), the sandbox is off, or this host
+        /// isolates its programs itself.
+        sandbox: Option<SpawnSandbox>,
     },
     /// A streamable-HTTP endpoint: absolute, `https` unless loopback.
     Http {
@@ -103,6 +108,87 @@ impl PartialEq for SpawnGuard {
 }
 
 impl Eq for SpawnGuard {}
+
+/// How a plugin's stdio server starts in the OS sandbox
+/// (`docs/design/sandbox.md`, "Plugins"). The plugins capability builds it
+/// (it applies the sandbox through the io capability's launcher); the MCP
+/// capability asks it as the server spawns, with the command line the server
+/// starts with (the egress proxy's argument included), so neither depends on
+/// the other. Two are equal when their keys are: a rescan under the same
+/// settings does not restart the server, and a change of the settings does.
+#[derive(Clone)]
+pub struct SpawnSandbox {
+    key: String,
+    #[allow(
+        clippy::type_complexity,
+        reason = "one closure, named once: a trait for it would only move the signature"
+    )]
+    start: std::sync::Arc<
+        dyn Fn(&str, &[String]) -> Result<Option<SandboxedSpawn>, String> + Send + Sync,
+    >,
+}
+
+/// What a server starts as in the sandbox: the launcher, with no arguments
+/// of its own (its plan names the program and its arguments).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SandboxedSpawn {
+    /// The program to start in the server's place.
+    pub program: PathBuf,
+    /// Variables to set last, after every other change to the environment:
+    /// an `env_clear` after them would drop the plan.
+    pub env: Vec<(String, String)>,
+    /// What a line on stderr starts with when the launcher could not apply
+    /// the sandbox; the reason follows it.
+    pub failure_mark: String,
+}
+
+impl SandboxedSpawn {
+    /// The reason in `line`, when it is the launcher's refusal.
+    #[must_use]
+    pub fn failure<'a>(&self, line: &'a str) -> Option<&'a str> {
+        line.strip_prefix(&self.failure_mark).map(str::trim)
+    }
+}
+
+impl SpawnSandbox {
+    #[must_use]
+    pub fn new(
+        key: impl Into<String>,
+        start: impl Fn(&str, &[String]) -> Result<Option<SandboxedSpawn>, String>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            start: std::sync::Arc::new(start),
+        }
+    }
+
+    /// How `command args…` starts: in the sandbox, or `None` as it is.
+    ///
+    /// # Errors
+    ///
+    /// The sandbox is on and cannot be applied: the server must not start,
+    /// and the reason is what its status shows.
+    pub fn start(&self, command: &str, args: &[String]) -> Result<Option<SandboxedSpawn>, String> {
+        (self.start)(command, args)
+    }
+}
+
+impl std::fmt::Debug for SpawnSandbox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SpawnSandbox").field(&self.key).finish()
+    }
+}
+
+impl PartialEq for SpawnSandbox {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for SpawnSandbox {}
 
 /// Where lulu's egress proxy for plugins listens. The plugins capability
 /// implements it; the MCP capability asks for the address as a server spawns,

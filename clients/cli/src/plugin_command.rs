@@ -222,6 +222,7 @@ async fn add(
         scope_of(project),
         force,
         &secret_env,
+        Some(&capability_io::sandbox::Settings::from_config(&env.config)),
     )
     .await
     {
@@ -280,7 +281,14 @@ async fn check(
             return 1;
         }
     }
-    let report = probe::check(&found, &env.roots, true, &secret_env).await;
+    let report = probe::check(
+        &found,
+        &env.roots,
+        true,
+        &secret_env,
+        Some(&capability_io::sandbox::Settings::from_config(&env.config)),
+    )
+    .await;
     for line in report.lines() {
         say(out, &shown(&line));
     }
