@@ -154,7 +154,7 @@ async fn websearch_says_when_no_plugin_is_installed() {
     assert!(shown.contains("| plugin | none |"), "{shown}");
     assert!(
         shown.contains(
-            "No web search plugin is installed. Add one with `lulu plugin add lulu-duckduckgo`"
+            "Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-duckduckgo`"
         ),
         "{shown}"
     );
@@ -2156,7 +2156,10 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
         shown.contains("| beta-search | plugin · shadowed by alpha-search |"),
         "{shown}"
     );
-    assert!(!shown.contains("No web search plugin"), "{shown}");
+    assert!(
+        !shown.contains("Lulu has no web search of its own"),
+        "{shown}"
+    );
 
     let said = state
         .websearch_command(&sid, "websearch", "beta-search")

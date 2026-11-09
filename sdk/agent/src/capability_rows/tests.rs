@@ -219,7 +219,7 @@ fn a_setting_is_saved_normalized_or_reset() {
     assert_eq!(
         set_setting(
             &rows,
-            "set:web-search-ddg/nope",
+            "set:store-c/nope",
             Some("1"),
             &mut cfg,
             &mut global,
@@ -586,7 +586,7 @@ fn with_no_search_plugin_the_chooser_says_so_and_how_to_add_one() {
     assert!(members.is_empty() && !on, "no claims provider at all");
     let words = web_search_no_plugin(&members).unwrap();
     assert!(
-        words.starts_with("No web search plugin is installed."),
+        words.starts_with("Lulu has no web search of its own. Add a plugin with"),
         "{words}"
     );
     assert!(

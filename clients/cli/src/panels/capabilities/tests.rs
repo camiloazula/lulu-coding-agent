@@ -176,13 +176,13 @@ fn disabled_configured_slot_is_not_effectively_selected() {
         vec![Arc::new(SlotCap("store-a")), Arc::new(SlotCap("store-b"))];
 
     let statuses = capability_statuses_from(&cfg, &caps);
-    let exa = statuses
+    let store_b = statuses
         .iter()
         .find(|status| status.capability().name() == "store-b")
-        .expect("Exa status exists");
-    assert!(!exa.enabled());
-    assert!(!exa.selected());
-    assert!(!exa.active());
+        .expect("store-b has a status");
+    assert!(!store_b.enabled());
+    assert!(!store_b.selected());
+    assert!(!store_b.active());
 }
 
 #[test]
@@ -235,14 +235,14 @@ fn the_list_groups_capabilities_by_their_own_group() {
             (
                 "store",
                 Some("Search and web"),
-                "One backend at a time, chosen in Integrations"
+                "One backend at a time, picked in your config"
             ),
         ]
     );
 }
 
 /// The list: the slot is one toggle, `on` while a provider holds it (the
-/// provider is chosen in Integrations, never here), a mandatory capability
+/// provider is the config's pick, never chosen here), a mandatory capability
 /// is locked, an open one a toggle; no provider has a row of its own.
 #[test]
 fn the_list_shows_a_slot_as_one_toggle() {
@@ -264,7 +264,7 @@ fn the_list_shows_a_slot_as_one_toggle() {
 /// the provider chosen keeping the slot: off, and on with that provider,
 /// as the config said before. It opens nothing; `space` toggles nothing.
 #[test]
-fn the_slot_toggle_turns_web_search_off_and_on_with_its_provider() {
+fn the_slot_toggle_turns_its_backends_off_and_on_with_its_provider() {
     let mut chosen = Config::default();
     chosen.set_capability_slot("store", "store-b");
     let mut cfg = Arc::new(chosen);

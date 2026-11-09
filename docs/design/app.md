@@ -1248,8 +1248,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   chooses the one web search uses among the plugins that declare a
   `web_search` alias (each with where its claim stands, from
   `agent::capability_rows::web_search_members`, as the TUI lists them; choosing
-  a plugin turns the other claimants off), says `No web search plugin is
-  installed.` and the `lulu plugin add` line when none does (or, while the
+  a plugin turns the other claimants off), says `Lulu has no web search of
+  its own.` and the `lulu plugin add` line when no plugin does (or, while the
   config switches web search off here, that it does:
   `agent::capability_rows::web_search_notice`), and holds the keys of a
   plugin's server under its row (masked, never read back). **MCP servers** is a

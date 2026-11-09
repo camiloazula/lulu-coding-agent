@@ -488,8 +488,7 @@ async fn main() -> Result<std::process::ExitCode> {
     // defines slot fallbacks and peer hook order, and three dependencies on
     // it are pinned by `lulu_sdk::capabilities`'s docs and `registration`'s tests: the sanitizer cleans a tool
     // result, then redaction masks it, before grounding records it as
-    // evidence (all in `after_tool`), and `web-search-ddg` is the default
-    // `web-search` pick because it is the first candidate registered.
+    // evidence (all in `after_tool`).
     // Mandatory redaction also runs as a final request-boundary pass,
     // independent of this list.
     //

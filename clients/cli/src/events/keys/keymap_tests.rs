@@ -626,7 +626,7 @@ fn integrations() -> crate::panels::integrations::IntegrationsSheet {
     )
 }
 
-/// The real capabilities: a slot to open, toggles and locked rows.
+/// The real capabilities: links to settings, toggles and locked rows.
 fn capabilities() -> CapabilitiesSheet {
     let registry = crate::registration::capability_registry(
         capability_memory::register(),
@@ -1000,9 +1000,9 @@ fn states() -> Vec<Setup> {
         ("sheet: capabilities", || {
             with_panel(ActivePanel::settings(capabilities()), &[])
         }),
-        ("sheet: capabilities, web search", || {
+        ("sheet: capabilities, one with settings", || {
             let mut sheet = capabilities();
-            crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("slot:web-search");
+            crate::panels::sheet::SheetOwner::sheet_mut(&mut sheet).set_focus("cap:io-local");
             with_panel(ActivePanel::settings(sheet), &[])
         }),
         ("sheet: keys", || {

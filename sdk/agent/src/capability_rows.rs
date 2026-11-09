@@ -53,9 +53,11 @@ pub enum GroupState {
 /// One renderable row in the capability tree.
 #[derive(Debug, Clone)]
 pub enum Row {
-    /// A slot with alternatives (web search): one switch for its members.
+    /// A slot with alternatives (none of lulu's own has one; a host that
+    /// registers a second `io` or `web-fetch` gets it): one switch for its
+    /// members.
     Group {
-        /// The slot's id (`web-search`).
+        /// The slot's id (`web-fetch`).
         slot: &'static str,
         label: String,
         group: CapabilityGroup,
@@ -294,8 +296,10 @@ pub fn slot_id(slot: &str) -> String {
 }
 
 /// What a slot's one switch says it is: its members are its backends, one
-/// at a time, chosen on the integrations page.
-pub const SLOT_DESCRIPTION: &str = "One backend at a time, chosen in Integrations";
+/// at a time, the one `capability_slots` in the user's config picks (or the
+/// first one on). No page chooses it: lulu's own slots have one member each,
+/// and only a host that registers a second gets this switch.
+pub const SLOT_DESCRIPTION: &str = "One backend at a time, picked in your config";
 
 /// The boolean setting's value now, its default when unset.
 #[must_use]
@@ -563,7 +567,7 @@ pub fn web_search_no_plugin(members: &[Member]) -> Option<String> {
     }
     let (first, rest) = WEB_SEARCH_PLUGINS.split_first()?;
     Some(format!(
-        "No web search plugin is installed. Add one with `lulu plugin add {first}` (or {}).",
+        "Lulu has no web search of its own. Add a plugin with `lulu plugin add {first}` (or {}).",
         rest.join(", ")
     ))
 }

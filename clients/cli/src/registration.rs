@@ -501,10 +501,10 @@ mod tests {
         let global = dir.path().join("global.yaml");
         let project = dir.path().join("project.yaml");
         let all: Vec<&str> = candidates.values().flatten().copied().collect();
-        for global_text in ["capability_slots:
-  web-fetch: web-fetch-direct
-"]
-        {
+        for global_text in [
+            "profile: agents\n",
+            "capability_slots:\n  web-fetch: web-fetch-direct\n",
+        ] {
             std::fs::write(&global, global_text).expect("the global config");
             let users = agent::config::load_config_files(&global, None).expect("global loads");
             let before = slot_winners(&users, &caps);

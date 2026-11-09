@@ -74,7 +74,7 @@ fn the_page_links_every_integration_and_says_when_no_search_plugin_is_installed(
     assert!(
         rows[1]
             .detail
-            .starts_with("No web search plugin is installed.")
+            .starts_with("Lulu has no web search of its own. Add a plugin with")
             && rows[1].detail.contains("`lulu plugin add lulu-duckduckgo`"),
         "{}",
         rows[1].detail
@@ -258,7 +258,9 @@ fn the_page_lists_the_search_plugins_and_enter_switches_them() {
         .unwrap()
         .clone();
     assert_eq!(beta_row.aside, "plugin · shadowed by alpha-search");
-    assert!(!beta_row.detail.contains("No web search plugin"));
+    assert!(!beta_row
+        .detail
+        .contains("Lulu has no web search of its own"));
 
     page.sheet_mut().set_focus("plugin:beta-search");
     assert!(matches!(
