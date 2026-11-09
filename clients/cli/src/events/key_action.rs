@@ -321,6 +321,7 @@ pub(super) async fn dispatch_panel_action(
             .await;
         }
         PanelAction::WriteKey(job) => pending_reply::start_key_write(app, pending_tx, *job),
+        PanelAction::ServerKey(done) => pending_reply::start_server_key(pending_tx, done),
         PanelAction::SkillsRefresh => {
             let cfg = (*app.settings.config).clone();
             let _ = pending_reply::start_config_reload(

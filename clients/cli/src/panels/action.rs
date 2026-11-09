@@ -70,6 +70,10 @@ pub(crate) enum PanelAction {
     /// looked again: reload the agent from it, saying `message` once it has
     /// the config.
     PluginsRefresh(String),
+    /// A key an MCP server is owed was edited (`agent::server_keys`): the
+    /// keyring is written on a thread of its own; the loop says what it
+    /// answered.
+    ServerKey(agent::server_keys::Done),
     /// Surface a system message while keeping the panel open.
     Message(String),
     /// Close the panel and submit a slash command selected from a picker.

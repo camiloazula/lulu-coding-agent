@@ -15,6 +15,55 @@ use agent::ModelRef;
 use capability_permission::PermissionConfigExt;
 
 impl AcpState {
+    /// Keep the keys MCP servers are owed in `book`: the config options then
+    /// list one for each key a server declares.
+    pub(crate) fn set_server_keys(&self, book: agent::server_keys::KeyBook) {
+        if let Ok(mut held) = self.server_keys.lock() {
+            *held = Some(book);
+        }
+    }
+
+    /// The book of server keys, when the boot gave ACP a credential store.
+    fn server_key_book(&self) -> Option<agent::server_keys::KeyBook> {
+        self.server_keys.lock().ok().and_then(|held| held.clone())
+    }
+
+    /// Read the keys every server declares from the store, so the options
+    /// sent next say `set` or `missing` rather than `checking`.
+    pub(super) async fn read_server_keys(&self) {
+        if let Some(book) = self.server_key_book() {
+            let accounts: Vec<String> = self
+                .server_key_rows()
+                .iter()
+                .map(|row| row.account.clone())
+                .collect();
+            book.refresh(accounts).await;
+        }
+    }
+
+    /// The keys every server declares, the user's own and the plugins': the
+    /// rows the config options show. Empty without a credential store.
+    fn server_key_rows(&self) -> Vec<agent::server_keys::KeyRow> {
+        let Some(book) = self.server_key_book() else {
+            return Vec::new();
+        };
+        let cfg = self.current_config();
+        let mut declared = agent::mcp_config::server_secrets(&cfg);
+        let dirs = self
+            .workspace_dirs
+            .lock()
+            .map(|held| held.clone())
+            .unwrap_or_default();
+        for entry in capability_plugins::sheet::entries(&cfg, &dirs) {
+            for secrets in entry.secrets {
+                if !declared.iter().any(|held| held.server == secrets.server) {
+                    declared.push(secrets);
+                }
+            }
+        }
+        agent::server_keys::key_rows(&declared, &book)
+    }
+
     /// Hold the boot's one-time notices for the first reply.
     pub(crate) fn set_workspace_dirs(&self, dirs: Vec<std::path::PathBuf>) {
         if let Ok(mut held) = self.workspace_dirs.lock() {
@@ -191,6 +240,7 @@ impl AcpState {
             .description("Agent convention profile for instructions and skills".to_string()),
         );
 
+        options.extend(self.server_key_rows().iter().map(key_option));
         options
     }
 
@@ -358,6 +408,9 @@ impl AcpState {
                 }
                 Err(EffortRefusal::Agent(error)) => return Err(util::internal_error(error)),
             },
+            key if key.starts_with(agent::server_keys::KEY_ROW) => {
+                self.set_server_key(key, &value).await?;
+            }
             _ => {
                 return Err(Error::invalid_params().data(format!("unknown config option `{id}`")));
             }
@@ -881,4 +934,58 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
         .iter()
         .map(|option| option.id.0.to_string())
         .collect()
+}
+
+/// What the editor is told a key option does: the key is sent as the value,
+/// and `forget` clears it.
+const KEY_OPTION_HELP: &str =
+    "Send the key itself as the value to set it; send `forget` to clear it. The key is kept in the OS keyring, never shown.";
+
+/// A key an MCP server is owed, as an ACP config option: its current value is
+/// the state in a word (`set`, `missing`), and the choices say it in the
+/// words `/status` prints, with `forget` to clear it. ACP options are
+/// selectors, so setting one sends the key as an unlisted value; it is never
+/// echoed back.
+fn key_option(row: &agent::server_keys::KeyRow) -> SessionConfigOption {
+    use agent::server_keys::FORGET_WORD;
+    let description = match row.hint() {
+        Some(hint) => format!("{hint}. {KEY_OPTION_HELP}"),
+        None => KEY_OPTION_HELP.to_string(),
+    };
+    SessionConfigOption::select(
+        row.id(),
+        format!("{} ({})", row.label(), row.server),
+        row.state.word(),
+        vec![
+            SessionConfigSelectOption::new(row.state.word(), row.value_text()),
+            SessionConfigSelectOption::new(FORGET_WORD, "Forget the key"),
+        ],
+    )
+    .description(description)
+}
+
+impl AcpState {
+    /// `session/set_config_option` on a key option: `forget` clears the entry,
+    /// a state word (an editor sending the value back) changes nothing, and
+    /// anything else is the key, written to the store through the one shared
+    /// op. A refusal is the op's words.
+    async fn set_server_key(&self, option: &str, value: &str) -> Result<()> {
+        use agent::server_keys::{KeyState, FORGET_WORD};
+        let Some(book) = self.server_key_book() else {
+            return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
+        };
+        let rows = self.server_key_rows();
+        let Some(row) = agent::server_keys::find_row(&rows, option) else {
+            return Err(Error::invalid_params().data(format!("unknown config option `{option}`")));
+        };
+        if KeyState::from_word(value).is_some() {
+            return Ok(());
+        }
+        let typed = if value == FORGET_WORD { "" } else { value };
+        let said = book.edit(row, typed).await;
+        if said.failed {
+            return Err(Error::invalid_params().data(said.text));
+        }
+        Ok(())
+    }
 }

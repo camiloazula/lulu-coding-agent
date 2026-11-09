@@ -337,6 +337,13 @@
               "description": "The server's self-reported implementation name, when connected.",
               "type": "string"
             },
+            "keys": {
+              "description": "What the server's keys from the credential store are: one note each (`key set: Tavily API key`, `key missing: ...`, `no key (optional): ...`), never the key; absent when it declares none or has not started.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "protocol_version": {
               "description": "The MCP protocol version the server agreed to, when connected.",
               "type": "string"

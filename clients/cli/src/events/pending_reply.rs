@@ -12,7 +12,7 @@ pub(crate) use complete::handle_pending_reply;
 pub(crate) use key_write::start_key_write;
 pub(crate) use start::{
     start_aside, start_compact, start_config_reload, start_context_report, start_mcp_reload,
-    start_model_change, start_session_load,
+    start_model_change, start_server_key, start_session_load,
 };
 
 pub(crate) type PendingReplySender = mpsc::UnboundedSender<PendingReplyEvent>;
@@ -74,6 +74,13 @@ pub(super) enum PendingReplyPayload {
     Aside {
         result: Result<String, String>,
     },
+    /// The credential store answered, or a key an MCP server is owed was
+    /// written or forgotten (`agent::server_keys`): the sheets read the new
+    /// state from the book; `said` is what to tell the person, when there is
+    /// something to. It takes no pending slot.
+    ServerKeys {
+        said: Option<agent::server_keys::Said>,
+    },
 }
 
 type ReplyResult<T> = Result<T, &'static str>;
@@ -129,6 +136,13 @@ impl PendingReplyEvent {
         )
     }
 
+    /// The credential store changed what it holds for a server's key, or a
+    /// write of one ended: wake the loop so the open sheet draws it, saying
+    /// what the write said.
+    pub(crate) fn server_keys(said: Option<agent::server_keys::Said>) -> Self {
+        Self::new(0, PendingReplyPayload::ServerKeys { said })
+    }
+
     fn generation(&self) -> u64 {
         self.generation
     }
@@ -146,7 +160,9 @@ impl PendingReplyEvent {
             PendingReplyPayload::ContextReport { .. } => PendingAgentReplyKind::ContextReport,
             PendingReplyPayload::ProviderKey { .. } => PendingAgentReplyKind::ProviderKey,
             PendingReplyPayload::ConfigRead { .. } => PendingAgentReplyKind::ConfigRead,
-            PendingReplyPayload::Aside { .. } => return None,
+            PendingReplyPayload::Aside { .. } | PendingReplyPayload::ServerKeys { .. } => {
+                return None
+            }
         })
     }
 }

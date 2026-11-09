@@ -467,6 +467,9 @@ pub struct ToolClaim {
     /// What the plugin's manifest says it is.
     pub description: String,
     pub state: ClaimState,
+    /// The keys the alias server is owed from the credential store, when it
+    /// declares any: what `ctrl+e` on the plugin in `/websearch` opens.
+    pub keys: Option<crate::ServerSecrets>,
 }
 
 /// The plugins' claims on the canonical names, from the plugins capability
@@ -537,6 +540,7 @@ pub fn decide_claims(claimants: impl IntoIterator<Item = Claimant>) -> Vec<ToolC
                 plugin: claimant.plugin,
                 description: claimant.description,
                 state,
+                keys: claimant.keys,
             }
         })
         .collect()
@@ -572,6 +576,8 @@ pub struct Claimant {
     pub trusted: bool,
     /// The entry checked, or why it cannot be used.
     pub entry: Result<(), String>,
+    /// The keys the alias server is owed from the credential store.
+    pub keys: Option<crate::ServerSecrets>,
 }
 
 impl ClaimState {
@@ -820,6 +826,7 @@ mod tests {
             on,
             trusted,
             entry,
+            keys: None,
         }
     }
 

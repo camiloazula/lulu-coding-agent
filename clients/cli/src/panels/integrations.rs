@@ -25,12 +25,14 @@ use agent::{Config, Registry};
 use super::capabilities::slot_settings_rows;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::{CapabilitiesSheet, McpSheet, PanelAction};
+use agent::capabilities_core::ServerSecrets;
 use agent::capability_rows::{
     choose_web_search, setting_of, web_search_members, web_search_note, web_search_notice, Member,
-    WEB_SEARCH, WEB_SEARCH_GROUP,
+    PLUGIN_MEMBER, WEB_SEARCH, WEB_SEARCH_GROUP,
 };
 use agent::config_writer::ConfigWriter;
 use agent::present::Frontend;
+use agent::server_keys::KeyBook;
 
 /// The rows' ids: `/mcp` opens on its. A provider's row is
 /// its capability's id.
@@ -40,6 +42,10 @@ pub(crate) const MCP: &str = "mcp";
 #[derive(Debug)]
 enum Open {
     Mcp(Box<McpSheet>),
+    /// The keys a plugin's server is owed, opened from the plugin's row in
+    /// Web search (`ctrl+e`): the MCP sheet on that server's form, so `esc`
+    /// comes straight back to the page.
+    Keys(Box<McpSheet>),
     /// A web search provider's settings.
     Provider(Box<CapabilitiesSheet>),
 }
@@ -47,14 +53,14 @@ enum Open {
 impl Open {
     fn owner(&self) -> &dyn SheetOwner {
         match self {
-            Open::Mcp(sheet) => &**sheet,
+            Open::Mcp(sheet) | Open::Keys(sheet) => &**sheet,
             Open::Provider(sheet) => &**sheet,
         }
     }
 
     fn owner_mut(&mut self) -> &mut dyn SheetOwner {
         match self {
-            Open::Mcp(sheet) => &mut **sheet,
+            Open::Mcp(sheet) | Open::Keys(sheet) => &mut **sheet,
             Open::Provider(sheet) => &mut **sheet,
         }
     }
@@ -68,6 +74,10 @@ pub(crate) struct IntegrationsSheet {
     workspace_dirs: Arc<[PathBuf]>,
     list: Sheet,
     open: Option<Open>,
+    /// Where the keys servers are owed are kept; none for a sheet built bare.
+    keys: Option<KeyBook>,
+    /// The servers plugins bundle that are owed keys.
+    plugin_servers: Vec<ServerSecrets>,
 }
 
 impl IntegrationsSheet {
@@ -92,13 +102,23 @@ impl IntegrationsSheet {
             workspace_dirs,
             list,
             open: None,
+            keys: None,
+            plugin_servers: Vec::new(),
         }
+    }
+
+    /// The sheet with the keys servers are owed read from `keys`, and the
+    /// servers plugins bundle that are owed some.
+    pub(crate) fn with_keys(mut self, keys: KeyBook, plugin_servers: Vec<ServerSecrets>) -> Self {
+        self.keys = Some(keys);
+        self.plugin_servers = plugin_servers;
+        self
     }
 
     /// Whether the MCP sheet is open: the run loop keeps it read-only while
     /// a turn runs.
     pub(crate) const fn edits_mcp(&self) -> bool {
-        matches!(self.open, Some(Open::Mcp(_)))
+        matches!(self.open, Some(Open::Mcp(_) | Open::Keys(_)))
     }
 
     /// The rows the palette lists for this tab (§9.13): the page's, then
@@ -130,10 +150,38 @@ impl IntegrationsSheet {
     /// Open the integration of row `id`.
     fn open(&mut self, id: &str, global_cfg: &Config) {
         let open = match id {
-            MCP => Open::Mcp(Box::new(McpSheet::new(Arc::clone(&self.mcp), global_cfg))),
+            MCP => Open::Mcp(Box::new(self.mcp_sheet(global_cfg))),
             _ => return,
         };
         self.show(open);
+    }
+
+    /// The MCP sheet, with the keys servers are owed when this page has them.
+    fn mcp_sheet(&self, global_cfg: &Config) -> McpSheet {
+        let sheet = McpSheet::new(Arc::clone(&self.mcp), global_cfg);
+        match &self.keys {
+            Some(keys) => sheet.with_keys(keys.clone(), self.plugin_servers.clone(), global_cfg),
+            None => sheet,
+        }
+    }
+
+    /// `ctrl+e` on a plugin in Web search: the keys its alias server is owed,
+    /// the first one focused. Nothing for a plugin that declares none.
+    fn open_plugin_keys(&mut self, id: &str, cfg: &Config, global_cfg: &Config) {
+        let (members, _) = web_search_members(cfg, &self.registry, &self.workspace_dirs);
+        let Some(keys) = members
+            .iter()
+            .find(|member| member.id == id)
+            .and_then(|member| member.keys.clone())
+        else {
+            return;
+        };
+        let mut sheet = McpSheet::new(Arc::clone(&self.mcp), global_cfg);
+        if let Some(book) = &self.keys {
+            sheet = sheet.with_keys(book.clone(), vec![keys.clone()], global_cfg);
+        }
+        sheet.open_keys_of(&keys.server, global_cfg);
+        self.show(Open::Keys(Box::new(sheet)));
     }
 
     /// Open the settings of the web search provider `id`, if it has any.
@@ -283,7 +331,11 @@ impl SheetOwner for IntegrationsSheet {
             (None, SheetEvent::Choose(row)) => self.choose(&row, cfg, global_cfg, writer),
             (None, SheetEvent::Details) => {
                 if let Some(id) = self.list.focused().map(|row| row.id.clone()) {
-                    self.open_provider(&id, cfg);
+                    if id.starts_with(PLUGIN_MEMBER) {
+                        self.open_plugin_keys(&id, cfg, global_cfg);
+                    } else {
+                        self.open_provider(&id, cfg);
+                    }
                 }
                 PanelAction::None
             }

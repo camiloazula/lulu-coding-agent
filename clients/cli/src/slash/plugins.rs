@@ -34,7 +34,8 @@ pub(crate) fn open(app: &mut App, text: &str) {
         &app.settings.config,
         app.profile(),
         app.settings.workspace_dirs.clone(),
-    );
+    )
+    .with_keys(app.settings.config_writer.server_keys().clone());
     app.panel = panels::ActivePanel::Plugins(sheet.filtered(text.trim()));
 }
 

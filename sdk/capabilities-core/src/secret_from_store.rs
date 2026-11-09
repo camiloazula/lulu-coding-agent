@@ -71,6 +71,67 @@ pub struct SecretDeclaration {
     pub optional: bool,
 }
 
+/// The secrets one MCP server is owed, with the server they are for: what a
+/// frontend lists as key rows ([`SecretFromStore::account`] names where each
+/// is kept).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerSecrets {
+    /// The server's id among the configured servers: `<plugin>/<server>` for
+    /// a plugin's, the user's own name for one they configured.
+    pub server: String,
+    /// The plugin that declares the server, when one does.
+    pub plugin: Option<String>,
+    /// The secrets that can be used (each passed [`SecretFromStore::check`]),
+    /// in the order they are declared.
+    pub secrets: Vec<SecretFromStore>,
+}
+
+impl ServerSecrets {
+    /// The secrets of the server `server` of `plugin`; `None` when it has
+    /// none that can be used.
+    #[must_use]
+    pub fn of_plugin(
+        plugin: &str,
+        server: &str,
+        secrets: impl IntoIterator<Item = SecretFromStore>,
+    ) -> Option<Self> {
+        Self::collect(
+            format!("{plugin}/{server}"),
+            Some(plugin.to_owned()),
+            secrets,
+        )
+    }
+
+    /// The secrets of a server the user configured, read from the `secrets`
+    /// list of its configuration; `None` when it has none that can be used.
+    #[must_use]
+    pub fn of_config(server: &str, configuration: &serde_json::Value) -> Option<Self> {
+        let list = configuration.get("secrets")?.as_array()?;
+        Self::collect(
+            server.to_owned(),
+            None,
+            list.iter()
+                .filter_map(|entry| serde_json::from_value::<SecretFromStore>(entry.clone()).ok()),
+        )
+    }
+
+    fn collect(
+        server: String,
+        plugin: Option<String>,
+        secrets: impl IntoIterator<Item = SecretFromStore>,
+    ) -> Option<Self> {
+        let secrets: Vec<SecretFromStore> = secrets
+            .into_iter()
+            .filter(|secret| secret.check().is_ok())
+            .collect();
+        (!secrets.is_empty()).then_some(Self {
+            server,
+            plugin,
+            secrets,
+        })
+    }
+}
+
 impl SecretDeclaration {
     /// The secret, without the server it is for.
     #[must_use]
@@ -149,6 +210,16 @@ impl SecretFromStore {
     #[must_use]
     pub fn account(&self, server: &str) -> String {
         config::credentials::mcp_server_account(server, &self.env)
+    }
+
+    /// Where to get the secret, as the hint beside its field: `Get a key at
+    /// app.tavily.com` for the address `https://app.tavily.com/home`. `None`
+    /// when no address is declared, or it has no host.
+    #[must_use]
+    pub fn hint(&self) -> Option<String> {
+        let parsed = url::Url::parse(self.url.as_deref()?).ok()?;
+        let host = parsed.host_str()?;
+        Some(format!("Get a key at {host}"))
     }
 
     /// What a row says of this secret: `key set: <label>` when a value is

@@ -245,8 +245,13 @@ pub struct Member {
     pub chosen: bool,
     /// Its secret setting (the API key), if it has one.
     pub key: KeyState,
-    /// Whether it has settings for `ctrl+e` to open.
+    /// Whether it has settings for `ctrl+e` to open: a provider's
+    /// capability settings, or the key rows of a plugin's server.
     pub has_settings: bool,
+    /// The keys the server of a plugin's `web_search` alias is owed from the
+    /// credential store, when it declares any: `ctrl+e` opens their rows
+    /// (`crate::server_keys`). `None` for a provider of the slot.
+    pub keys: Option<capabilities_core::ServerSecrets>,
     /// A plugin that declares a `web_search` alias: where its claim stands.
     /// `None` for a provider of the slot.
     pub claim: Option<ClaimState>,
@@ -323,6 +328,7 @@ pub fn slot_members(cfg: &Config, registry: &Registry, slot: &str) -> (Vec<Membe
                 description: cap.description,
                 key,
                 claim: None,
+                keys: None,
             }
         })
         .collect();
@@ -670,9 +676,10 @@ pub fn web_search_members(
         name: claim.plugin,
         description: claim.description,
         key: KeyState::NotNeeded,
-        // Its key row is the plugin's own (Settings › Integrations ›
-        // <plugin>), not a capability setting.
-        has_settings: false,
+        // Its key rows are the alias server's own (Settings › Integrations ›
+        // MCP servers › <plugin>/<server>), not a capability setting.
+        has_settings: claim.keys.is_some(),
+        keys: claim.keys,
         claim: Some(claim.state),
     }));
     (members, on)

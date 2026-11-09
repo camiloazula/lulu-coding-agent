@@ -848,6 +848,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     commands_open_their_section(context());
     an_http_servers_bearer_token_is_masked_and_saved(context());
     a_failed_server_is_marked_and_its_form_shows_and_tests_it(context(), out);
+    a_servers_key_is_a_masked_box_that_saves_and_forgets(context());
     a_refused_setting_keeps_its_value_and_says_why(context());
 }
 
@@ -2792,4 +2793,95 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
             }
         }
     }
+}
+
+/// A key a server the user configured is owed is a masked box on the server's
+/// form, over the note `/status` prints: it is saved to the keyring when the
+/// box is left, the box empties (the key is never shown), the note reads
+/// `key set` and **Forget** clears the entry. The key is in no box, note,
+/// status line or file.
+pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: HeadlessAppContext) {
+    use agent::credentials::CredentialStore as _;
+    const VALUE: &str = "mine-0123456789abcdef-THE-KEY";
+    const ACCOUNT: &str = "mcp:mine:MINE_KEY";
+    const BOX: &str = "i.key:mcp:mine:MINE_KEY";
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = board_config();
+    cfg.capabilities.insert(
+        "mcp".to_string(),
+        agent::config::schema::CapabilityEntry {
+            enabled: true,
+            configurations: [(
+                "servers".to_string(),
+                serde_json::json!({"mine": {"transport": "stdio", "command": "my-server",
+                    "secrets": [{"env": "MINE_KEY", "label": "Mine key",
+                                 "url": "https://example.com/keys"}]}}),
+            )]
+            .into_iter()
+            .collect(),
+        },
+    );
+    let store = Arc::new(MemoryStore::new());
+    let (backend, saver) = backend_keeping(&cfg, dir.path(), store.clone());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(
+        placeholder_of(&mut cx, &settings, BOX),
+        "key missing: Mine key"
+    );
+    assert_eq!(value_of(&mut cx, &settings, BOX), "");
+
+    type_into(&mut cx, handle, &settings, BOX, VALUE);
+    wait_until(&mut cx, "the key to be written", |_| {
+        store.get(ACCOUNT).is_ok_and(|held| held.is_some())
+    });
+    frame(&mut cx, handle);
+    assert_eq!(
+        agent::credentials::ExposeSecret::expose_secret(&store.get(ACCOUNT).unwrap().unwrap()),
+        VALUE
+    );
+    assert_eq!(
+        value_of(&mut cx, &settings, BOX),
+        "",
+        "a key is never shown"
+    );
+    assert_eq!(placeholder_of(&mut cx, &settings, BOX), "key set: Mine key");
+    let said = cx.update(|cx| settings.read(cx).status().cloned());
+    assert_eq!(
+        said.map(|(_, words)| words),
+        Some(agent::server_keys::saved_words("Mine key"))
+    );
+
+    // Forget clears the entry.
+    scroll_to_the_end(&mut cx, handle, "mcp-form");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(
+            (
+                gpui_kit::ElementId::from("server-key-forget"),
+                "key:mcp:mine:MINE_KEY".to_string(),
+            ),
+            cx,
+        );
+    })
+    .unwrap();
+    wait_until(&mut cx, "the key to be forgotten", |_| {
+        store.get(ACCOUNT).is_ok_and(|held| held.is_none())
+    });
+    frame(&mut cx, handle);
+    assert_eq!(
+        placeholder_of(&mut cx, &settings, BOX),
+        "key missing: Mine key"
+    );
+
+    // Nothing the window drew or wrote holds the key.
+    saver.flush().unwrap();
+    let file = std::fs::read_to_string(dir.path().join("config.yaml")).unwrap_or_default();
+    assert!(!file.contains(VALUE), "{file}");
+    let said = cx.update(|cx| settings.read(cx).status().cloned());
+    assert!(!format!("{said:?}").contains(VALUE));
 }

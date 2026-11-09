@@ -435,4 +435,136 @@ mod tests {
         );
         assert!(note.failed, "drawn as a failure");
     }
+
+    /// A project plugin `keyed-plugin` whose server is owed a key.
+    fn keyed_plugin(workspace: &std::path::Path) {
+        super::fixtures::scratch_home();
+        let dir = workspace.join(".lulu/plugins/keyed-plugin");
+        std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+        let schema = "https://agent-plugins.org/schemas/1.0.0";
+        std::fs::write(
+            dir.join("plugin.json"),
+            format!(r#"{{"$schema":"{schema}/plugin.schema.json","name":"keyed-plugin"}}"#),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("mcp.json"),
+            format!(
+                r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
+                    "local":{{"type":"stdio","command":"server"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("dev.lulu/hooks.json"),
+            r#"{"protocol":1,"secrets":[{"server":"local","env":"SEARCH_API_KEY",
+                "label":"Search API key","url":"https://example.com/keys"}]}"#,
+        )
+        .unwrap();
+    }
+
+    /// A plugin whose server is owed a key lists it under the plugin as a
+    /// masked row, says a missing one on the plugin's own row in the words
+    /// `/status` prints, saves it through the shared op, forgets it on an
+    /// empty `enter`, and leaves on `esc`. The key is on no row.
+    #[tokio::test]
+    async fn a_plugins_key_is_a_masked_row_that_saves_clears_and_leaves() {
+        use agent::credentials::{CredentialStore as _, ExposeSecret as _, MemoryStore};
+        const VALUE: &str = "srch-0123456789abcdef-THE-KEY";
+        const ACCOUNT: &str = "mcp:keyed-plugin/local:SEARCH_API_KEY";
+        let workspace = tempfile::tempdir().unwrap();
+        keyed_plugin(workspace.path());
+        let store = Arc::new(MemoryStore::new());
+        let book = agent::server_keys::KeyBook::inline(store.clone());
+        let dirs: Arc<[PathBuf]> = Arc::from(vec![workspace.path().to_path_buf()]);
+        let cfg = Config::default();
+        let panel =
+            PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs).with_keys(book.clone());
+        let mut open = Open {
+            panel,
+            cfg: Arc::new(cfg),
+            global: Arc::new(Config::default()),
+            writer: ConfigWriter::test_sink(),
+            workspace,
+        };
+        let ids: Vec<&str> = open
+            .panel
+            .sheet
+            .rows()
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(
+            &ids[..3],
+            [
+                "project:keyed-plugin",
+                "trust:project:keyed-plugin",
+                &format!("key:{ACCOUNT}")
+            ],
+            "the key sits under the plugin and its trust action: {ids:?}"
+        );
+        let key_id = format!("key:{ACCOUNT}");
+        assert_eq!(open.row(&key_id).label, "  Search API key");
+        assert!(open.row(&key_id).secret && open.row(&key_id).failed);
+        assert_eq!(open.row(&key_id).detail, "Get a key at example.com");
+        assert_eq!(
+            open.row(&key_id).value_words(),
+            "key missing: Search API key"
+        );
+        assert!(
+            open.row("project:keyed-plugin")
+                .detail
+                .ends_with(" · key missing: Search API key"),
+            "{}",
+            open.row("project:keyed-plugin").detail
+        );
+
+        // `esc` in the editor leaves with nothing written.
+        open.panel.sheet.set_focus(&key_id);
+        open.press(KeyCode::Enter);
+        for ch in VALUE.chars() {
+            open.press(KeyCode::Char(ch));
+        }
+        assert!(!format!("{:?}", open.panel).contains(VALUE));
+        assert!(matches!(open.press(KeyCode::Esc), PanelAction::None));
+        assert!(store.get(ACCOUNT).unwrap().is_none());
+
+        // `enter` saves.
+        open.press(KeyCode::Enter);
+        for ch in VALUE.chars() {
+            open.press(KeyCode::Char(ch));
+        }
+        let PanelAction::ServerKey(done) = open.press(KeyCode::Enter) else {
+            panic!("a key edit is the shared op");
+        };
+        assert!(!done.await.failed);
+        assert_eq!(store.get(ACCOUNT).unwrap().unwrap().expose_secret(), VALUE);
+        SheetOwner::refresh(&mut open.panel, &open.cfg, &open.global);
+        assert_eq!(open.row(&key_id).value_words(), "key set: Search API key");
+        assert!(!open.row(&key_id).failed);
+        assert!(
+            !open
+                .row("project:keyed-plugin")
+                .detail
+                .contains("key missing"),
+            "{}",
+            open.row("project:keyed-plugin").detail
+        );
+        assert!(!format!("{:?}", open.panel).contains(VALUE));
+
+        // An empty `enter` forgets it.
+        open.panel.sheet.set_focus(&key_id);
+        open.press(KeyCode::Enter);
+        let PanelAction::ServerKey(done) = open.press(KeyCode::Enter) else {
+            panic!("clearing is the shared op");
+        };
+        assert_eq!(done.await.text, "Forgot Search API key.");
+        assert!(store.get(ACCOUNT).unwrap().is_none());
+        SheetOwner::refresh(&mut open.panel, &open.cfg, &open.global);
+        assert_eq!(
+            open.row(&key_id).value_words(),
+            "key missing: Search API key"
+        );
+        assert!(open.workspace.path().exists());
+    }
 }

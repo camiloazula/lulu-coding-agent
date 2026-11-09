@@ -6098,3 +6098,117 @@ async fn plugins_lists_the_sheets_rows_and_a_filter_narrows_them() {
         "the filtered list leaves acp-alpha out"
     );
 }
+
+/// A key an MCP server is owed is a setting of the server in the config
+/// options: the option lists its state in the words `/status` prints, setting
+/// it sends the key as the value and writes the store, `forget` clears it. The
+/// key itself is in no option, before or after, and a refused value changes
+/// nothing.
+#[tokio::test]
+async fn a_servers_key_is_a_config_option_that_sets_and_forgets() {
+    use agent::credentials::{CredentialStore as _, ExposeSecret as _, MemoryStore};
+    use agent::server_keys::KeyBook;
+    const VALUE: &str = "srch-0123456789abcdef-THE-KEY";
+    const OPTION: &str = "key:mcp:mine:MINE_KEY";
+    let mut cfg = Config::default();
+    cfg.capabilities.insert(
+        "mcp".to_string(),
+        agent::config::schema::CapabilityEntry {
+            enabled: true,
+            configurations: [(
+                "servers".to_string(),
+                serde_json::json!({"mine": {"transport": "stdio", "command": "my-server",
+                    "secrets": [{"env": "MINE_KEY", "label": "Mine key",
+                                 "url": "https://example.com/keys"}]}}),
+            )]
+            .into_iter()
+            .collect(),
+        },
+    );
+    let store = Arc::new(MemoryStore::new());
+    let kept = store.clone();
+    let ((opened, set, held, forgot, refused), _) = run_with(
+        cfg,
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness.state.set_server_keys(KeyBook::new(store.clone()));
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let sid = session.session_id;
+            let opened = session.config_options.unwrap_or_default();
+            let set = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    VALUE,
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            let held = store
+                .get("mcp:mine:MINE_KEY")
+                .unwrap()
+                .map(|value| value.expose_secret().to_string());
+            let refused = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    "has a space",
+                ))
+                .block_task()
+                .await
+                .is_err();
+            let forgot = cx
+                .send_request(SetSessionConfigOptionRequest::new(sid, OPTION, "forget"))
+                .block_task()
+                .await?
+                .config_options;
+            Ok((opened, set, held, forgot, refused))
+        },
+    )
+    .await;
+
+    let word = |options: &[SessionConfigOption]| option_value(options, OPTION);
+    assert_eq!(word(&opened), "missing");
+    assert_eq!(word(&set), "set");
+    assert_eq!(word(&forgot), "missing");
+    assert!(refused, "a key with a space is refused");
+
+    let option = opened
+        .iter()
+        .find(|option| option.id.0.as_ref() == OPTION)
+        .unwrap();
+    let wire = serde_json::to_value(option).unwrap();
+    assert_eq!(wire["name"], "Mine key (mine)");
+    assert!(wire["description"]
+        .as_str()
+        .unwrap()
+        .starts_with("Get a key at example.com."));
+    let choices = select_choices(&opened, OPTION);
+    assert_eq!(
+        choices,
+        [
+            ("missing".to_string(), "key missing: Mine key".to_string()),
+            ("forget".to_string(), "Forget the key".to_string())
+        ]
+    );
+    assert_eq!(
+        select_choices(&set, OPTION)[0].1,
+        "key set: Mine key",
+        "the choices say it in /status's words"
+    );
+    for options in [&opened, &set, &forgot] {
+        let everything = serde_json::to_string(options).unwrap();
+        assert!(!everything.contains(VALUE) && !everything.contains("0123456789abcdef"));
+    }
+    // It reached the store while set, and not after `forget` or the refusal.
+    assert_eq!(held.as_deref(), Some(VALUE));
+    assert!(kept.get("mcp:mine:MINE_KEY").unwrap().is_none());
+}

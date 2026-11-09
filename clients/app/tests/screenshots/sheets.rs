@@ -1509,6 +1509,84 @@ pub(crate) fn plugins_empty_board(mut cx: HeadlessAppContext, out: &Path, dark: 
     );
 }
 
+/// A global plugin `name` whose server `local` is owed a key: `env` is the
+/// variable, `label` what the key is called and `url` where to get it.
+fn keyed_plugin(name: &str, description: &str, env: &str, label: &str, url: &str) {
+    global_plugin(name, description);
+    let dir = super::live::process_home().join("plugins").join(name);
+    let schema = "https://agent-plugins.org/schemas/1.0.0";
+    std::fs::write(
+        dir.join("mcp.json"),
+        format!(
+            r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
+                "local":{{"type":"stdio","command":"npx","args":["-y","some-mcp.0.0"]}}}}}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        format!(
+            r#"{{"protocol":1,"secrets":[{{"server":"local","env":"{env}","label":"{label}","url":"{url}"}}]}}"#
+        ),
+    )
+    .unwrap();
+}
+
+/// The Plugins board with keys: two plugins whose servers are owed one, both
+/// opened. `lulu-exa` has its key kept (the note says `key set`, with
+/// **Forget** beside it), `lulu-tavily` has none (its row says `key missing`
+/// too, in `err`, and its box says where to get one). The key is on neither.
+pub(crate) fn plugins_keys_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    use agent::credentials::SecretString;
+
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    plugins_home();
+    keyed_plugin(
+        "lulu-exa",
+        "Search the web with Exa's own MCP server",
+        "EXA_API_KEY",
+        "Exa API key",
+        "https://dashboard.exa.ai/api-keys",
+    );
+    keyed_plugin(
+        "lulu-tavily",
+        "Search the web with Tavily's own MCP server",
+        "TAVILY_API_KEY",
+        "Tavily API key",
+        "https://app.tavily.com",
+    );
+    registry_says(
+        &mut cx,
+        Ok(lulu_sdk::capabilities::plugins::registry::Index::default()),
+    );
+    let rig = named_rig(&mut cx);
+    rig.saver
+        .credentials()
+        .set(
+            "mcp:lulu-exa/local:EXA_API_KEY",
+            &SecretString::from("exa-board-key-0123456789".to_string()),
+        )
+        .unwrap();
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    for at in 0..2_u32 {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            window.click(("plugin", at), cx);
+        })
+        .unwrap();
+        rig.frame(&mut cx);
+    }
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let image = cx
+        .capture_screenshot(rig.handle.into())
+        .expect("Metal rendering");
+    super::golden::record(&image, out, &super::golden::named("app-plugins-keys", dark));
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
     the_corner_opens_settings_and_help(context());
     skills_are_managed_in_settings(context());

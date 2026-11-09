@@ -366,6 +366,12 @@ impl Saver {
         (*self.docs().global).clone()
     }
 
+    /// The keys MCP servers are owed from the credential store, over the same
+    /// store (`agent::server_keys`).
+    pub fn server_keys(&self) -> agent::server_keys::KeyBook {
+        self.writer.server_keys().clone()
+    }
+
     /// Where provider keys are kept: what a key write runs against, off the
     /// window's thread.
     pub fn credentials(&self) -> Arc<dyn CredentialStore> {

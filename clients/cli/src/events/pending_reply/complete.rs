@@ -39,6 +39,12 @@ async fn complete(
         // nothing, so its answer lands on the card whatever else is waiting.
         if let PendingReplyPayload::Aside { result } = event.payload {
             app.settle_aside(generation, result);
+        } else if let PendingReplyPayload::ServerKeys { said: Some(said) } = event.payload {
+            if said.failed {
+                error_msg(app, said.text);
+            } else {
+                sys_msg(app, said.text);
+            }
         }
         return;
     };
@@ -246,7 +252,8 @@ async fn complete(
         PendingReplyPayload::McpDiscovery { .. }
         | PendingReplyPayload::ProviderKey { .. }
         | PendingReplyPayload::ConfigRead { .. }
-        | PendingReplyPayload::Aside { .. } => {}
+        | PendingReplyPayload::Aside { .. }
+        | PendingReplyPayload::ServerKeys { .. } => {}
     }
 }
 

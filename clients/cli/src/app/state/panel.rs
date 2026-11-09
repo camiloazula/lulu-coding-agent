@@ -48,6 +48,7 @@ impl App {
             effort: self.effort_level(),
             thinking: self.thinking_state(),
             workspace_dirs: Arc::clone(&self.settings.workspace_dirs),
+            keys: Some(self.settings.config_writer.server_keys().clone()),
         }
     }
 

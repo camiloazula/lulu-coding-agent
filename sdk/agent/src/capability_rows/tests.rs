@@ -565,6 +565,16 @@ impl ToolClaims for Claims {
                 on: on.iter().any(|name| name == plugin),
                 trusted: true,
                 entry: Ok(()),
+                keys: capabilities_core::ServerSecrets::of_plugin(
+                    plugin,
+                    "search",
+                    (plugin == "tavily-like").then(|| capabilities_core::SecretFromStore {
+                        env: "TAVILY_API_KEY".to_string(),
+                        label: "Tavily API key".to_string(),
+                        url: Some("https://app.tavily.com".to_string()),
+                        optional: false,
+                    }),
+                ),
             }
         }))
     }
@@ -618,6 +628,14 @@ fn the_web_search_choices_add_the_claiming_plugins_and_an_owner_is_chosen() {
     );
     assert!(on && members[0].chosen, "no owner: the slot's pick");
     assert_eq!(members[2].aside(), "plugin · off");
+    // A plugin whose alias server declares a key has settings for ctrl+e;
+    // one that declares none, and a provider of the slot, do not use these.
+    assert!(members[2].has_settings && members[2].keys.is_some());
+    assert!(!members[3].has_settings && members[3].keys.is_none());
+    assert_eq!(
+        members[2].keys.as_ref().map(|keys| keys.server.as_str()),
+        Some("tavily-like/search")
+    );
     assert_eq!(members[2].plugin(), Some("tavily-like"));
     assert_eq!(web_search_no_plugin(&members), None);
 

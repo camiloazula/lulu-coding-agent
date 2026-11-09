@@ -403,6 +403,7 @@ mod macos {
             settings::editor(context(), &out, dark);
             sheets::plugins_board(context(), &out, dark);
             sheets::plugins_empty_board(context(), &out, dark);
+            sheets::plugins_keys_board(context(), &out, dark);
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
@@ -523,6 +524,7 @@ mod macos {
                 settings::editor(context(), &out_dir(), dark);
                 sheets::plugins_board(context(), &out_dir(), dark);
                 sheets::plugins_empty_board(context(), &out_dir(), dark);
+                sheets::plugins_keys_board(context(), &out_dir(), dark);
             }
             settings::run(context, &out_dir());
             sheets::run(context, &out_dir());
