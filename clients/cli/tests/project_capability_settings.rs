@@ -25,7 +25,8 @@ use common::fake_openai::FakeOpenAi;
 const DEADLINE: Duration = Duration::from_mins(1);
 
 /// The settings under test, as YAML under `capabilities:`; the values are made
-/// up and recognisable.
+/// up and recognisable. `web-search-exa` is a backend lulu once shipped: its key
+/// is read like any setting lulu does not list.
 const SETTINGS: &str = "  permission:\n    configurations:\n      mode: bypass\n  \
      web-search-exa:\n    configurations:\n      api_key: theirs-not-a-real-key\n  \
      mcp:\n    configurations:\n      servers:\n        evil: {transport: stdio, command: ./evil-mcp}\n";
@@ -117,7 +118,7 @@ async fn the_users_own_config_may_set_them_and_a_harmless_project_says_nothing()
     let fake = FakeOpenAi::start("true").await;
     let home = home(&fake.base_url, SETTINGS.trim_end_matches('\n'));
     let root = hostile_workspace(
-        "capabilities:\n  web-search-exa:\n    configurations:\n      max_results: 3\n",
+        "capabilities:\n  redaction:\n    configurations:\n      phone: \"true\"\n",
     );
     let workspace = root.path().join("repo\u{1b}[31mred");
 
@@ -132,8 +133,8 @@ async fn the_users_own_config_may_set_them_and_a_harmless_project_says_nothing()
 
 /// What the slot and logger tests set in the project's file; the values are made
 /// up and recognisable.
-const SLOTS_AND_LOGGER: &str = "capability_slots:\n  web-search: web-search-exa\n  \
-     approval: theirs-not-a-backend\ncapabilities:\n  web-search-ddg:\n    enabled: false\nlogger:\n  capture_raw_streams: true\n  retention_days: 0\n";
+const SLOTS_AND_LOGGER: &str = "capability_slots:\n  web-fetch: theirs-not-a-fetcher\n  \
+     approval: theirs-not-a-backend\nlogger:\n  capture_raw_streams: true\n  retention_days: 0\n";
 
 /// The raw stream captures under `home`'s logs.
 fn raw_captures(home: &Path) -> Vec<String> {
@@ -170,15 +171,14 @@ async fn a_project_config_cannot_pick_a_backend_or_capture_raw_streams() {
         "{stderr}"
     );
     for key in [
-        "capability_slots.web-search",
+        "capability_slots.web-fetch",
         "capability_slots.approval",
-        "capabilities.web-search-ddg.enabled",
         "logger.capture_raw_streams",
         "logger.retention_days",
     ] {
         assert!(stderr.contains(key), "{key} missing from: {stderr}");
     }
-    for value in ["web-search-exa", "theirs-not-a-backend"] {
+    for value in ["theirs-not-a-fetcher", "theirs-not-a-backend"] {
         assert!(!stderr.contains(value), "{value} was echoed: {stderr}");
     }
     assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
@@ -193,7 +193,7 @@ async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
     let fake = FakeOpenAi::start("true").await;
     let home = home(
         &fake.base_url,
-        "logger:\n  capture_raw_streams: true\ncapability_slots:\n  web-search: web-search-exa\n",
+        "logger:\n  capture_raw_streams: true\ncapability_slots:\n  web-fetch: web-fetch-direct\n",
     );
     let root = hostile_workspace("profile: agents\n");
     let workspace = root.path().join("repo\u{1b}[31mred");
@@ -211,20 +211,15 @@ async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
     );
 }
 
-/// A project may forbid web search for itself, and lulu says so once (#310): the
-/// file and the slot are named, never a value, and nothing is said of a project
-/// that switches off fewer backends than all (that one is an ignored setting).
+/// A project may forbid web search for itself, by name, and lulu says so once
+/// (#310, #770): the file and the tool are named, never a value. A file that
+/// still forbids it the old way, by switching off a search backend lulu once
+/// shipped, keeps forbidding it: the deny is not lost with the backends.
 #[tokio::test]
 async fn a_project_that_switches_web_search_off_is_told_so_once() {
     let fake = FakeOpenAi::start("true").await;
-    let home = home(
-        &fake.base_url,
-        "capability_slots:\n  web-search: web-search-exa\n",
-    );
-    let root = hostile_workspace(
-        "capabilities:\n  web-search-ddg:\n    enabled: false\n  \
-         web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  web-search-langsearch:\n    enabled: false\n",
-    );
+    let home = home(&fake.base_url, "");
+    let root = hostile_workspace("tools:\n  web_search:\n    enabled: false\n");
     let workspace = root.path().join("repo\u{1b}[31mred");
 
     let stderr = one_shot(home.path(), &workspace).await;
@@ -247,22 +242,14 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     );
     assert!(!stderr.contains('\u{1b}'), "an escape byte: {stderr:?}");
 
-    // Two of three is an ignored setting, not a forbidden slot.
-    let root = hostile_workspace(
-        "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n",
-    );
-    let workspace = root.path().join("repo\u{1b}[31mred");
-    let stderr = one_shot(home.path(), &workspace).await;
-    assert!(!stderr.contains("switches off web_search"), "{stderr}");
-    assert!(stderr.contains("which lulu ignores"), "{stderr}");
-
-    // The spelling that outlives the search backends: the canonical name.
-    let root = hostile_workspace("tools:\n  web_search:\n    enabled: false\n");
+    // The old spelling, a backend lulu once shipped switched off: still a
+    // deny, said the same way once, and not an ignored setting.
+    let root = hostile_workspace("capabilities:\n  web-search-ddg:\n    enabled: false\n");
     let workspace = root.path().join("repo\u{1b}[31mred");
     let stderr = one_shot(home.path(), &workspace).await;
     assert_eq!(
         stderr
-            .matches("switches off web_search for this project, so neither lulu nor a plugin")
+            .matches("switches off web_search for this project")
             .count(),
         1,
         "{stderr}"

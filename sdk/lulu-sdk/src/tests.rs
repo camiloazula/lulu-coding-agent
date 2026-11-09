@@ -55,7 +55,7 @@ fn listed_under<'a>(readme: &'a str, heading: &str) -> Vec<&'a str> {
 #[test]
 fn the_readme_lists_every_feature_under_its_default() {
     let (flags, default) = features();
-    assert!(flags.len() >= 18, "{flags:?}");
+    assert!(flags.len() >= 15, "{flags:?}");
     let readme = include_str!("../README.md");
     let on = listed_under(readme, "### On by default");
     let opt_in = listed_under(readme, "### Opt-in");
@@ -82,19 +82,7 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
         .filter(|flag| !default.contains(flag))
         .map(String::as_str)
         .collect();
-    assert_eq!(
-        opt_in,
-        [
-            "mcp",
-            "vision",
-            "web-fetch",
-            "web-search-ddg",
-            "web-search-exa",
-            "web-search-tavily",
-            "web-search-langsearch",
-            "plugins"
-        ]
-    );
+    assert_eq!(opt_in, ["mcp", "vision", "web-fetch", "plugins"]);
 }
 
 /// Every capability, in the order every frontend registers them
@@ -114,10 +102,6 @@ fn the_opt_in_flags_are_the_ones_that_reach_outside_the_machine() {
     feature = "mcp",
     feature = "vision",
     feature = "web-fetch",
-    feature = "web-search-ddg",
-    feature = "web-search-exa",
-    feature = "web-search-tavily",
-    feature = "web-search-langsearch",
     feature = "plugins",
 ))]
 #[test]
@@ -138,10 +122,6 @@ fn every_feature_on_loads_every_capability_in_lulus_order() {
             "workspace-context",
             "memory",
             "grounding",
-            "web-search-ddg",
-            "web-search-exa",
-            "web-search-tavily",
-            "web-search-langsearch",
             "web-fetch-direct",
             "tool-search",
             "skills",
@@ -282,17 +262,9 @@ async fn a_tool_declared_through_the_prelude_joins_the_default_capabilities() {
         .storage_dir(storage.path())
         .build()
         .expect("the agent builds");
-    // Every enabled capability loads, except the search backends that lose
-    // the one `web-search` slot to the first.
+    // Every enabled capability loads.
     let enabled = crate::capabilities::enabled();
-    let searches = enabled
-        .iter()
-        .filter(|capability| capability.name().starts_with("web-search-"))
-        .count();
-    assert_eq!(
-        bundle.capability_count(),
-        enabled.len() - searches.saturating_sub(1)
-    );
+    assert_eq!(bundle.capability_count(), enabled.len());
     let tools: Vec<String> = bundle
         .runner
         .tool_defs()

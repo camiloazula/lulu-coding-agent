@@ -654,8 +654,8 @@ impl AcpState {
     /// sheet, so the bare command says the sandbox's state; a switch is saved
     /// as the default, which every session's next command runs under.
     /// `/websearch [name]`: the choices as a table, or choose the one web
-    /// search uses from the next turn by its name (`DuckDuckGo`,
-    /// `lulu-tavily`), through the agent's one flow
+    /// search uses from the next turn by its name (`lulu-tavily`),
+    /// through the agent's one flow
     /// (`agent::capability_rows::apply_web_search_choice`, the TUI's `enter`):
     /// saved to the config as the default and the agent rebuilt from it.
     pub(crate) async fn websearch_command(

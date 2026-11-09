@@ -107,11 +107,11 @@ async fn any_other_tool_result_is_left_alone() {
     assert!(!body.contains("\"notice\""), "{body}");
 }
 
-/// A tool that declares external content is marked whatever its name: the
-/// `DuckDuckGo` backend's `instant_answer`, Exa's `find_similar`, a host's own.
+/// A tool that declares external content is marked whatever its name: a
+/// host's own, or a plugin's server tool under a name lulu never heard of.
 #[tokio::test]
 async fn a_tool_that_declares_external_content_is_marked_whatever_its_name() {
-    let body = result_of(hostile("instant_answer").external_content()).await;
+    let body = result_of(hostile("lookup_headlines").external_content()).await;
     assert!(body.contains(EXTERNAL_CONTENT_NOTICE), "{body}");
 }
 

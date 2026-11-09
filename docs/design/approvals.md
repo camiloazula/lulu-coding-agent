@@ -600,7 +600,7 @@ Known limits of lulu's own files:
 So the URL guard (the `url` module of the same crate; its own design is that
 repository's `docs/design/url.md`) reads the address in the call's `url`
 argument **before** the read-only shortcut, for these tools: `web_fetch`
-and Exa's `find_similar` (below), and, by a key match, an MCP
+(below), and, by a key match, an MCP
 tool's address arguments (below). Each tool declares that the guard reads
 its `url` (`#[tool(guards(address = "url"))]`, see
 [Declared arguments](#declared-arguments)); `capabilities_core::fetches_url`
@@ -724,7 +724,7 @@ judged by the same URL guard.
   (`Judged::Args`, the same variant an MCP call's key-matched arguments
   use); a declared path, address or command the call does not carry is
   `unreadable`. The gate holds no list of tool names for this: a capability
-  declares, and its own tests pin the declaration. `web_fetch` and Exa's `find_similar` declare their `url`, `describe_image`
+  declares, and its own tests pin the declaration. `web_fetch` declares its `url`, `describe_image`
   its `path`.
 - **`describe_image`.** It reads any path on the machine, not only the
   workspace, and sends the bytes to the model's provider, so it declares its
@@ -733,10 +733,3 @@ judged by the same URL guard.
   classifier would otherwise decide in Auto. A path with no finding is
   decided as the tool is: it is not read-only, so Manual asks, Auto consults
   the classifier and Bypass runs it. A call with no `path` is `unreadable`.
-- **Exa's `find_similar`.** Its `url` argument is sent to Exa, which fetches
-  it on its servers, so it is not a local fetch; what matters is a password
-  inside it, which would leave the machine. It is judged like a fetch (the
-  `credentials` rule is the one that applies; a local address there asks too,
-  which is acceptable): a finding asks in Manual and Auto and runs in Bypass.
-  The tool is `find_similar` and its argument `url`, matched by name in
-  `fetches_url`.

@@ -122,9 +122,8 @@ down, which is the proof it moved rather than changed.
   place: the model list and the key lines (`KeyNotUsed::line`,
   `Frontend::no_api_key`) take the frontend that asks, the TUI's `ctrl+e` and
   the app's nothing but `Update lulu first.`, since its `fix in Providers` row
-  is the action; `model_place` and `capabilities_place` name the TUI's tab or
-  the app's popover and Settings section, and the delete-provider and
-  web-search notes take them. A slash command that does the same in both
+  is the action; `model_place` names the TUI's tab or
+  the app's popover and Settings section, and the delete-provider note takes it. A slash command that does the same in both
   (`/provider`, which enters a key) is the one word in the notices; `/model` is
   not, so no notice sends someone there for a key.
 

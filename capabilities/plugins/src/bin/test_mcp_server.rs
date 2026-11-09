@@ -3,8 +3,11 @@
 //!
 //! It speaks the stdio transport by hand: newline-delimited JSON-RPC, the
 //! `initialize` handshake, `tools/list` and `tools/call`. The first argument
-//! is the behaviour: `exit` stops at once (a server that fails to start); any
-//! other value, or none, serves. It writes its process id to
+//! is the behaviour: `exit` stops at once (a server that fails to start);
+//! `search` serves only the one tool of a search server, `search(query,
+//! max_results)`, the shape a search plugin's `web_search` alias names (so the
+//! parity test can check an alias against a real plugin's declaration without
+//! starting the vendor's package); any other value, or none, serves. It writes its process id to
 //! `$PLUGIN_DATA/pid` when it starts, so a test can see it gone, and appends
 //! the name of each tool it is called with to `$PLUGIN_DATA/calls`, so a test
 //! can see a call never reached it, and each call's arguments, as one JSON
@@ -24,9 +27,11 @@ use std::io::{BufRead, Write};
 use serde_json::{json, Value};
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("exit") {
+    let behaviour = std::env::args().nth(1);
+    if behaviour.as_deref() == Some("exit") {
         std::process::exit(1);
     }
+    let search_server = behaviour.as_deref() == Some("search");
     if let Some(data) = std::env::var_os("PLUGIN_DATA") {
         let _ = std::fs::write(
             std::path::Path::new(&data).join("pid"),
@@ -52,6 +57,22 @@ fn main() {
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "lulu-test-plugin-mcp", "version": "1"}
                 }
+            }),
+            Some("tools/list") if search_server => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"tools": [{
+                    "name": "search",
+                    "description": "Search the web.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "query": {"type": "string"},
+                            "max_results": {"type": "integer", "default": 10}
+                        },
+                        "required": ["query"]
+                    }
+                }]}
             }),
             Some("tools/list") => json!({
                 "jsonrpc": "2.0",
@@ -111,6 +132,12 @@ fn main() {
                     format!(
                         "{name}={}",
                         std::env::var(name).unwrap_or_else(|_| "<unset>".to_owned())
+                    )
+                } else if tool == "search" {
+                    format!(
+                        "Search result for {} ({} results)",
+                        request["params"]["arguments"]["query"],
+                        request["params"]["arguments"]["max_results"]
                     )
                 } else if tool == "search_fixture" {
                     // A result as a vendor's page might carry it: a colour

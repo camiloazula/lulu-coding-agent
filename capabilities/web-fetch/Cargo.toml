@@ -25,9 +25,8 @@ regex             = { workspace = true }
 tracing           = { workspace = true }
 tokio             = { workspace = true }
 thiserror         = { workspace = true }
-# Browser-fingerprint-impersonating HTTP client. We use it here for the
-# same reason `capability-web-search-ddg` does: vanilla `reqwest`/`rustls`
-# gets challenged by Cloudflare and friends on the TLS handshake. primp
+# Browser-fingerprint-impersonating HTTP client. We use it here because vanilla
+# `reqwest`/`rustls` gets challenged by Cloudflare and friends on the TLS handshake. primp
 # presents a real-browser ClientHello so most URLs Just Work.
 primp             = "2"
 # HTML → markdown. Apache-2.0 pure-Rust converter; we strip script/

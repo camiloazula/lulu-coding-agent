@@ -380,9 +380,9 @@ canonical name, and lulu publishes it with the canonical contract.
   notice on each result), deferred, shown as `Search web: <query>`, and the
   result range `1` to `20`, `10` by default, published in the schema (twenty
   is the most each wrapped vendor takes: Brave's `count` is 1–20, Tavily's
-  `max_results` stops at 20). The in-tree DuckDuckGo tool is built from the
-  same contract (`#[tool(contract = capabilities_core::WEB_SEARCH)]`), so the
-  two cannot differ. Its snapshot is
+  `max_results` stops at 20). Lulu ships no search of its own: `web_search`
+  exists only while a plugin serves it, and every plugin's alias is published
+  from this one contract, so two plugins cannot differ. Its snapshot is
   `sdk/capabilities-core/golden/canonical_tools/web_search.json`.
 - **Published.** When the plugin's server connects and lists its tools, an
   alias whose `tool` the server lists is published as the canonical tool, the
@@ -393,11 +393,11 @@ canonical name, and lulu publishes it with the canonical contract.
   server's own tools stay reachable under `mcp__<plugin>_<server>__<tool>`,
   deferred, the aliased one included.
 - **Called.** A call is read as the contract reads it (a loose `"5"` becomes
-  `5`, a count outside the range is refused with the in-tree tool's words and
+  `5`, a count outside the range is refused (`max_results must be between 1 and 20 (got 50)`) and
   never reaches the server), each argument the model sent is renamed by the
   map, one the map does not name is left out, and none is added or defaulted.
   An argument the contract does not have (`freshness`, say) is dropped before
-  the call, as the in-tree tool ignores it: the map can only rename the
+  the call: the map can only rename the
   contract's arguments, so nothing else reaches the server through the alias.
   It goes to the server's tool through the same keyed path as every MCP call
   (a missing key refuses it, [Secrets](#secrets)), and the server's answer
@@ -412,20 +412,17 @@ canonical name, and lulu publishes it with the canonical contract.
   the owner's server carries the alias), to bundle assembly and to
   `/websearch`. While a plugin owns `web_search`, `/status` has a row `web
   search: <plugin>`.
-- **The in-tree tool steps aside.** While a plugin owns `web_search`, the
-  in-tree `web-search` slot's `web_search` is withheld when the bundle collects
-  its tools, so the name has one handler; DuckDuckGo's other tool stays. It is
-  withheld as soon as the plugin owns the name, before its server is up: a
-  person who chose a vendor's search never has a query sent to another. With
-  no owner the slot's tool serves the name as before, and an alias left from
-  before a plugin was turned off is withheld until MCP has read its servers
-  again. The ticket placed this in `before_request`; a name has one handler in
-  the registry, so it is decided where the tools are collected instead.
+- **No owner, no tool.** The alias is the only `web_search` there is. With no
+  owner, no tool of that name stands: when the bundle collects its tools it
+  withholds any tool of a canonical name no plugin owns, so an alias left from
+  before a plugin was turned off (MCP reads its servers only after the tools
+  are collected) is withheld until MCP has read its servers again, and is
+  never a name collision in the rebuild. The ticket placed this in
+  `before_request`; a name has one handler in the registry, so it is decided
+  where the tools are collected instead.
 - **Switched off, served by nobody.** A config that switches the name off
   serves it from nowhere: a project's `.lulu/config.yaml` with `tools: {
-  web_search: { enabled: false } }` (the user's own file may say it too), or,
-  while lulu has its in-tree backends, a project that switches off every one
-  of them (`config::SLOT_TOOLS` ties the `web-search` slot to `web_search`).
+  web_search: { enabled: false } }` (the user's own file may say it too).
   The bundle then collects no tool of that name from any capability, no
   plugin owns it (each claimant that would serve it says `web_search: switched
   off by the config` on its row, and `/status` has no `web search` row), and
@@ -434,26 +431,39 @@ canonical name, and lulu publishes it with the canonical contract.
   `mcp_call_tool` refuses it before the server sees it (the server's row says
   `<tool> withheld: switched off by the config`; its other tools stay). The
   start of a session says so once (`<file> switches off web_search for this
-  project, so neither lulu nor a plugin serves it here; …`), and `/websearch`
-  says it instead of choosing. The canonical spelling is the one that stays
-  when the in-tree backends and their slot are removed (#770).
+  project, so no plugin serves it here; …`), and `/websearch`
+  says it instead of choosing. The spelling of before `tools:` (#310) still
+  counts as a deny: a project file that switches off one of the search
+  backends lulu once shipped (`capabilities: { web-search-ddg: { enabled:
+  false } }`, or `-exa`, `-tavily`, `-langsearch`) switches `web_search` off
+  the same way and gets the same notice, because a project that forbade web
+  search must not get a plugin's search once the backends are gone; a deny
+  only makes lulu stricter, so reading it is no shim. Nothing else of the
+  old settings does anything.
 - **`/websearch` chooses.** Settings › Integrations › Web search, in every
-  frontend, lists DuckDuckGo (while lulu has its in-tree backend) and every
-  installed plugin that declares a `web_search` alias, each with where its
+  frontend, lists every installed plugin that declares a `web_search` alias, each with where its
   claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`,
   `plugin · asks before it loads`, or why its entry was refused), from one
   function, `agent::capability_rows::web_search_members`. `enter` on a plugin
-  turns it on and the other claimants off; `enter` on DuckDuckGo turns every
-  claimant off, since it is what remains. `/websearch <name>` does the same
+  turns it on and the other claimants off. `/websearch <name>` does the same
   from the command line in the terminal and in an editor
   (`agent::capability_rows::web_search_ask`). With no plugin that claims the
-  name the section says `No web search plugin is installed.` and the `lulu
+  name the section says `Lulu has no web search of its own.` and the `lulu
   plugin add` line (`agent::capability_rows::web_search_notice`, which says
   web search is switched off here first, when it is). The app's
   `/websearch <name>` chooses through the same `web_search_ask`.
-  `capability_slots.web-search` stays until the in-tree
-  backends are removed; while a plugin owns the name the slot's pick does not
-  matter.
+  There is no `web-search` slot and no `capability_slots.web-search` setting:
+  an old one in a config file is read like any key lulu does not know (a
+  project's is named in the ignored-settings notice), except the switch-off
+  of an old backend, which forbids web search (above).
+- **Parity.** What lulu offered with its own DuckDuckGo backend, the registry's
+  `lulu-duckduckgo` offers: with no search plugin the request carries no
+  `web_search`, and with the plugin installed it carries the contract's tool.
+  `capabilities/plugins/tests/parity_search_plugin.rs` installs the plugin by
+  name from a checkout of the registry (`LULU_LIVE_PLUGINS`, skipped when unset;
+  no network), points the installed copy at the test MCP server in place of
+  the vendor's package (`uvx` is never run), and asserts both, and the
+  arguments a call reaches the server with.
 
 The stanza's schema is vendored as
 `sdk/capabilities-core/golden/hooks_json/tools.json`, derived from the type

@@ -55,7 +55,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
         with_theme(theme, || {
             let cfg = Config::default();
             let mut page = CapabilitiesSheet::new(&cfg, registry());
-            page.sheet_mut().set_focus("slot:web-search");
+            page.sheet_mut().set_focus("cap:web-fetch-direct");
             let panel = ActivePanel::settings(page);
             let height = panel.height(Some(40));
             assert_eq!(height, 24, "60% of 40 rows");
@@ -92,6 +92,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 // The list scrolls, and says so (§9.12): the cue takes the
                 // page's first row, where the `Tools` heading stood.
                 "    … 8 above".to_string(),
+                " Tools".to_string(),
                 row(
                     false,
                     "code",
@@ -125,13 +126,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 ),
                 String::new(),
                 " Search and web".to_string(),
-                row(
-                    true,
-                    "web search",
-                    "One backend at a time, chosen in Integrations",
-                    "on",
-                ),
-                row(false, "web fetch", "Reads pages the model links to", "on"),
+                row(true, "web fetch", "Reads pages the model links to", "on"),
                 String::new(),
                 " Changes apply from the next turn.".to_string(),
                 String::new(),
@@ -156,7 +151,8 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 assert_eq!(style_at(&buffer, x, 6).fg, Some(theme.line), "({x}, 6)");
             }
             assert_eq!(style_at(&buffer, 5, 8).fg, Some(theme.hint), "{mode:?}");
-            assert_eq!(style_at(&buffer, 2, 16).fg, Some(theme.hint), "{mode:?}");
+            assert_eq!(style_at(&buffer, 2, 9).fg, Some(theme.hint), "{mode:?}");
+            assert_eq!(style_at(&buffer, 2, 17).fg, Some(theme.hint), "{mode:?}");
             // The sheet on the terminal's own background.
             assert_eq!(style_at(&buffer, 2, 2).bg, Some(Color::Reset));
         });
@@ -205,19 +201,17 @@ fn the_form_mockup_states_its_trail() {
     }
 }
 
-/// `/websearch`: Settings › Integrations with the web search section
-/// focused on the provider in use. One choose-one row per provider, `●`
-/// before the chosen one and `○` before the others in the mark column the
-/// links line up with; the key's state on the right in `hint`; the hint
-/// row offers `enter use` and `ctrl+e edit provider`. Dark and light alike.
+/// `/websearch` with no search plugin installed: Settings › Integrations with
+/// the web search section focused on its one row, which says there is none
+/// in `hint` on the right, and the detail line below it names the command
+/// that adds one. Lulu ships no provider of its own. Dark and light alike.
 #[test]
-fn the_web_search_section_lists_each_provider_with_its_key() {
+fn the_web_search_section_says_when_no_plugin_is_installed() {
     for mode in [Mode::Dark, Mode::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
-            let mut cfg = Config::default();
-            cfg.set_capability_config_str("web-search-exa", "api_key", "exa-key");
-            let panel = integrations(&cfg, agent::capability_rows::WEB_SEARCH);
+            let cfg = Config::default();
+            let panel = integrations(&cfg, crate::panels::integrations::WEB_SEARCH);
             let (buffer, rows) = drawn(&panel);
             assert!(
                 rows[1].starts_with(" Settings   saved to ~/.lulu/config.yaml"),
@@ -229,73 +223,24 @@ fn the_web_search_section_lists_each_provider_with_its_key() {
                     .unwrap_or_else(|| panic!("no `{text}`: {rows:#?}"))
             };
             assert_eq!(rows[at("Web search")].trim(), "Web search", "a heading");
-            let ddg = &rows[at("DuckDuckGo")];
-            assert!(ddg.starts_with("  › ● DuckDuckGo"), "{rows:#?}");
-            assert!(ddg.ends_with("no key needed"), "{rows:#?}");
-            let exa = &rows[at("○ Exa")];
-            assert!(exa.starts_with("    ○ Exa"), "{rows:#?}");
-            assert!(exa.ends_with("••••••••  set"), "{rows:#?}");
-            assert!(rows[at("○ Tavily")].ends_with("not set"), "{rows:#?}");
-            // The links' labels line up with the providers' after the mark.
+            let none = &rows[at("Search plugins")];
+            assert!(none.starts_with("  › Search plugins"), "{rows:#?}");
+            assert!(none.ends_with("none installed"), "{rows:#?}");
+            // The links' labels line up with the section's after the mark.
             let column = |text: &str| {
                 let row = &rows[at(text)];
                 row[..row.find(text).unwrap()].chars().count()
             };
-            assert_eq!(column("MCP servers"), column("DuckDuckGo"), "{rows:#?}");
-            let hints = &rows[rows.len() - 2];
-            assert!(hints.contains("enter use"), "{hints}");
-            assert!(hints.contains("ctrl+e edit provider"), "{hints}");
-            assert!(hints.ends_with("esc close"), "{hints}");
-            // The key's state in `hint`, the chosen mark and label in their
-            // tokens.
-            let y = u16::try_from(at("○ Tavily")).unwrap();
-            let x = 2 + u16::try_from(column("not set")).unwrap();
+            assert_eq!(column("MCP servers"), column("Search plugins"), "{rows:#?}");
+            assert!(
+                rows.iter()
+                    .any(|row| row.contains("`lulu plugin add lulu-duckduckgo`")),
+                "the detail line names the command: {rows:#?}"
+            );
+            // The fact in `hint`.
+            let y = u16::try_from(at("Search plugins")).unwrap();
+            let x = 2 + u16::try_from(column("none installed")).unwrap();
             assert_eq!(style_at(&buffer, x, y).fg, Some(theme.hint), "{mode:?}");
-            let y = u16::try_from(at("DuckDuckGo")).unwrap();
-            let x = 2 + u16::try_from(column("DuckDuckGo")).unwrap();
-            assert_eq!(style_at(&buffer, x, y).fg, Some(theme.text), "{mode:?}");
-            assert_eq!(style_at(&buffer, x, y).bg, Some(theme.raised), "{mode:?}");
-        });
-    }
-}
-
-/// `ctrl+e` on a provider: its settings as a sub-screen, the trail
-/// `Settings › Integrations › Exa`, the key first, `esc back`. Dark and
-/// light alike.
-#[test]
-fn ctrl_e_opens_a_providers_settings_under_its_trail() {
-    for mode in [Mode::Dark, Mode::Light] {
-        let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
-        with_theme(theme, || {
-            let cfg = Arc::new(Config::default());
-            let mut app =
-                crate::app::App::new(None, Arc::clone(&cfg), Arc::clone(&cfg), None, Vec::new());
-            app.panel = integrations(&cfg, "web-search-exa");
-            let ctrl_e = KeyEvent::new(KeyCode::Char('e'), crossterm::event::KeyModifiers::CONTROL);
-            crate::events::keys::handle_key(&mut app, ctrl_e);
-            let (buffer, rows) = drawn(&app.panel);
-            assert!(
-                rows[1].starts_with(
-                    " Settings  ›  Integrations  ›  Exa   saved to ~/.lulu/config.yaml"
-                ),
-                "{rows:#?}"
-            );
-            assert!(rows[1].ends_with("esc back"), "{rows:#?}");
-            let key = rows
-                .iter()
-                .find(|row| row.contains("API key"))
-                .unwrap_or_else(|| panic!("{rows:#?}"));
-            assert!(key.starts_with("  › API key"), "{rows:#?}");
-            assert!(key.ends_with("not set"), "{rows:#?}");
-            assert!(rows
-                .iter()
-                .any(|row| row.contains("Max results per search")));
-            assert!(
-                !rows.iter().any(|row| row.contains("DuckDuckGo")),
-                "{rows:#?}"
-            );
-            let arrow = 2 + rows[1].find('›').unwrap() as u16;
-            assert_eq!(style_at(&buffer, arrow, 1).fg, Some(theme.hint), "{mode:?}");
         });
     }
 }

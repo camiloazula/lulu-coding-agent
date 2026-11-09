@@ -45,10 +45,6 @@ skills            = ["dep:capability-skills"]
 mcp               = ["dep:capability-mcp"]
 vision            = ["dep:capability-vision"]
 web-fetch         = ["dep:capability-web-fetch"]
-web-search-ddg    = ["dep:capability-web-search-ddg"]
-web-search-exa    = ["dep:capability-web-search-exa"]
-web-search-tavily = ["dep:capability-web-search-tavily"]
-web-search-langsearch = ["dep:capability-web-search-langsearch"]
 # `plugins` runs the hooks of plugin folders as programs: another program, so opt-in.
 plugins           = ["dep:capability-plugins"]
 
@@ -72,10 +68,6 @@ capability-skills            = { path = "../../capabilities/skills", optional = 
 capability-mcp               = { path = "../../capabilities/mcp", optional = true }
 capability-vision            = { path = "../../capabilities/vision", optional = true }
 capability-web-fetch         = { path = "../../capabilities/web-fetch", optional = true }
-capability-web-search-ddg    = { path = "../../capabilities/web-search-ddg", optional = true }
-capability-web-search-exa    = { path = "../../capabilities/web-search-exa", optional = true }
-capability-web-search-tavily = { path = "../../capabilities/web-search-tavily", optional = true }
-capability-web-search-langsearch = { path = "../../capabilities/web-search-langsearch", optional = true }
 capability-plugins           = { path = "../../capabilities/plugins", optional = true }
 
 [dev-dependencies]

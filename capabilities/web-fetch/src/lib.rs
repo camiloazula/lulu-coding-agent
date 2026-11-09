@@ -20,8 +20,8 @@
 //!   `web_fetch_tool` default). Truncation is surfaced as typed data.
 //! - **Timeout**: 30 seconds.
 //!
-//! Zero shared code with `capability-web-search-ddg` — independently
-//! togglable / swappable via the slot system (`Slot("web-fetch")`).
+//! Togglable and swappable on its own through the slot system
+//! (`Slot("web-fetch")`).
 
 mod content;
 mod fetch;

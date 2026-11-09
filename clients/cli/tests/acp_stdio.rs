@@ -659,9 +659,9 @@ async fn provider_says_a_key_comes_from_its_variable() {
     assert!(idle.contains("no API key"), "{table}");
 }
 
-/// A project config that sets `web-search-exa.api_key` is announced as ignored
-/// as the first thing of the first reply, once, and `/websearch` shows the
-/// user's own key, not the repository's (#278).
+/// A project config that sets `web-search-exa.api_key` (a backend lulu once shipped) is announced as ignored
+/// as the first thing of the first reply, once, and `/websearch` shows neither the
+/// user's own key nor the repository's (#278).
 #[tokio::test]
 async fn a_project_cannot_choose_a_search_key_and_is_told_once() {
     let fake = FakeOpenAi::start("echo hi").await;

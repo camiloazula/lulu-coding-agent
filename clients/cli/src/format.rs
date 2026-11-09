@@ -115,7 +115,7 @@ pub(crate) fn above(hidden: usize) -> String {
 
 /// Whether `text` already is a label in the §8 style: [`label`] leaves it
 /// alone, and no later word is title-cased (`Capture Payloads`). Acronyms
-/// (`ID`) and names with inner capitals (`DuckDuckGo`) are words, not case.
+/// (`ID`) and names with inner capitals (`GitHub`) are words, not case.
 #[cfg(test)]
 pub(crate) fn is_label(text: &str) -> bool {
     let title_cased = |word: &str| {

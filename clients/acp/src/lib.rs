@@ -168,7 +168,7 @@ struct AcpState {
     /// user's store in production, a scratch one in tests.
     memory: Arc<dyn agent::capabilities_core::SessionMemory>,
     /// The capability registry the agent was built from: `/capabilities` and
-    /// the web-search commands list its capabilities, and no other agent's.
+    /// `/websearch` list its capabilities and plugins, and no other agent's.
     registry: Arc<agent::Registry>,
     /// The runtime config, used to enumerate the configured models for the
     /// model dropdown.

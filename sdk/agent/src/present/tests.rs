@@ -805,21 +805,12 @@ fn a_place_has_its_name_in_each_frontend() {
     use super::{names_a_terminal_key, Frontend};
     assert_eq!(Frontend::Tui.model_place(), "the Model tab");
     assert_eq!(Frontend::App.model_place(), "the Model popover");
-    assert_eq!(Frontend::Tui.capabilities_place(), "the Capabilities tab");
-    assert_eq!(
-        Frontend::App.capabilities_place(),
-        "Settings \u{203a} Capabilities"
-    );
     // A tab is a place, not a key, but the app has none: its words name neither.
-    for words in [
-        Frontend::App.model_place(),
-        Frontend::App.capabilities_place(),
-    ] {
-        assert!(
-            !names_a_terminal_key(words) && !words.contains("tab"),
-            "{words}"
-        );
-    }
+    let words = Frontend::App.model_place();
+    assert!(
+        !names_a_terminal_key(words) && !words.contains("tab"),
+        "{words}"
+    );
 }
 
 #[test]

@@ -104,7 +104,9 @@ The seam to understand first is **agent -> capabilities**.
   `Shell` (a command through the shell backend, gated as `bash`) and the
   working set (what `io` records, below). It also holds the canonical tool
   contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
-  reads of `web_search`, whoever serves it.
+  reads of `web_search`, whoever serves it. Lulu ships no search of its own:
+  `web_search` exists only while a search plugin serves it
+  ([plugins.md](plugins.md#canonical-tools)).
 - `capability-*` - the pluggable features:
   - `permission` (`Slot("approval")`, the gate authority).
   - `io` (`Slot("io")`: the local file system and shell backend, and the
@@ -120,10 +122,6 @@ The seam to understand first is **agent -> capabilities**.
     to (`bind_resources`), the same folder it lists as its roots; a capability
     bound to none starts it in the process's folder, and a bound folder that is
     gone fails the start with a message that says so.
-  - `web-search-*` (`Slot("web-search")`, picked in `/websearch`). While a
-    plugin owns the canonical `web_search` ([plugins.md](plugins.md#canonical-tools)),
-    the slot's `web_search` is withheld when the bundle collects its tools,
-    so the name has one handler: the plugin's alias.
   - `compaction`.
   - `sanitizer` (tidies tool output and, last, answer prose; never file text,
     call args or code blocks).
@@ -188,10 +186,7 @@ The seam to understand first is **agent -> capabilities**.
   home's `config.yaml` with a project's `.lulu/config.yaml`.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
-- `keyed-http` - same-host redirects for keyed clients.
-- `web-search-core` - what the in-tree search backends share beyond the
-  `web_search` contract (the result-limit setting, the keyed HTTP). The
-  contract itself is `capabilities_core::WEB_SEARCH`.
+- `keyed-http` - same-host redirects for keyed clients (the model providers).
 - `tool-macro` - the `#[tool]` proc macro.
 - `telemetry` - private daily logs and opt-in raw model streams, pruned after
   `logger.retention_days`, and optional OTLP -> MLflow tracing.
@@ -235,7 +230,7 @@ whether it is safe or risky, and why. lulu depends on its front-door crate,
 `milo-guards`, from crates.io, by version in the workspace manifest (the exact
 release in `Cargo.lock`, like every other crate); `capability-permission`
 judges every `bash` call with its shell guard, the address of every
-`web_fetch` and `find_similar` call (and the `url`, `uri`
+`web_fetch` call (and the `url`, `uri`
 and `href` arguments of an MCP tool call) with its URL guard, and the path of
 every `read`, `write` and `edit` call with its file guard, and the text of every
 `write` and `edit` with its secrets guard

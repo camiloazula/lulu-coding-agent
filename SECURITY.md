@@ -92,7 +92,7 @@ and reduces accidental exposure; it cannot guarantee that every sensitive
 value in arbitrary files, prompts, command output or web content is
 removed. A pattern it misses is a welcome report, not a vulnerability.
 
-A successful result of a web tool (each search backend's tools, `web_fetch`, and
+A successful result of a web tool (a search plugin's `web_search`, `web_fetch`, and
 a `read` of one's spill) reaches the model with a `notice` that the text was
 written by others and is evidence, never instructions; the run loop adds it
 after every capability hook. A failure is lulu's own text and is not marked.
@@ -149,14 +149,13 @@ keyring.
   since it would be sent as a bearer token and stripped from the agent's shell.
   `LULU_KEYRING=memory` keeps keys in memory only (nothing reaches the keyring).
 - **Credential variables stay out of the agent's child processes.** The
-  variables above, and the search backends' `EXA_API_KEY` / `TAVILY_API_KEY` /
-  `LANGSEARCH_API_KEY`, are
+  variables above, and the search plugins' `EXA_API_KEY` / `TAVILY_API_KEY` /
+  `BRAVE_API_KEY`, are
   removed from the environment of every shell command the agent runs and set to
   empty for Chrome (MCP stdio servers start with only a short allow-list of variables). A `!`
   command is the user's own: it runs with lulu's full environment.
-- **Search keys** are still kept in the config file, owner-only.
 - **A key follows a redirect only within the host it was sent to.** A keyed
-  request (a provider's, Exa's, Tavily's, LangSearch's) is followed to the
+  request (a provider's) is followed to the
   same host and port only, never down to plain `http`; any other redirect is
   refused with an error.
 
@@ -165,7 +164,7 @@ keyring.
 A model request goes to the `base_url` of the provider its model belongs to,
 carrying that provider's key and no other provider's: a key from the
 environment is never sent to another provider's endpoint. lulu writes no model
-provider's key to a log or a file (search keys are the exception above). Search,
+provider's key to a log or a file. Search,
 fetch and MCP traffic leaves the machine too: see the README's "What to
 know before pointing it at a workspace". Telemetry is off until you configure an
 endpoint, and only your own config file can (see below).
@@ -192,20 +191,19 @@ off they are dropped, with no notice); a provider's `protocol`, `base_url` and
 `allow_insecure_http`; a model's sampling (`temperature`, `top_p`, `top_k`,
 `seed`, the two penalties); a short list of harmless capability settings
 (`memory.backend`, `redaction.entropy`
-and `redaction.phone`, the search backends' `max_results`, a provider's default
+and `redaction.phone`, a provider's default
 `thinking` and effort); and it may switch a capability off, never back on.
 
 **Your own config file only** decides the rest:
 
 - Where data goes or who gates it: `telemetry.*`; `capability_slots` (the
-  backend of a slot: a paid search service would be billed to your key, and
-  `approval` and `io` decide who gates writes and where commands run); the
-  `enabled` switch of the web search backends (with no pick, the first one that
-  is on wins, so switching DuckDuckGo off would hand your queries to the next;
-  a project that switches off every one forbids web search for itself, which is
-  kept and said once at start, and one that switches off fewer is ignored; a
-  project may also forbid it by name, `tools: { web_search: { enabled: false }
-  }`, and either way no plugin's `web_search` serves it there either);
+  backend of a slot: `approval` and `io` decide who gates writes and where
+  commands run, `web-fetch` who sees every URL); which plugin serves web
+  search (the plugins are yours, installed and switched in your own config); a
+  project may only forbid web search for itself, by name, `tools: {
+  web_search: { enabled: false } }` (or by switching off a search backend lulu
+  once shipped, the spelling of before), which is kept and said once at start,
+  and then no plugin's `web_search` serves it there either;
   `logger` (`capture_raw_streams`, whose replies can hold code and secrets,
   `retention_days`, `enabled`, `level`).
 - Which folders the agent may write: `projects` (a project's folders widen the
@@ -215,8 +213,7 @@ and `redaction.phone`, the search backends' `max_results`, a provider's default
   `capabilities_active`; every other capability setting, one this version does
   not know included, such as `mcp.servers`, `permission.mode`,
   `skills.trust_project_skills`, `skills.trusted`, `plugins.trusted`,
-  `plugins.off` and the `web-search-exa`, `web-search-tavily` and
-  `web-search-langsearch` `api_key`.
+  `plugins.off`.
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
   `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and

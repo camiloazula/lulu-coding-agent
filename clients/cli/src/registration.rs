@@ -185,15 +185,16 @@ mod tests {
             .unwrap_or_else(|| panic!("`{name}` is not registered"))
     }
 
-    /// Every tool of a web search backend and of the fetcher returns text from
-    /// outside the session, so each declares it and the run loop marks its
-    /// results as evidence, never instructions (#388). A new web tool that
-    /// forgets the flag fails here.
+    /// Every tool of the fetcher returns text from outside the session, so each
+    /// declares it and the run loop marks its results as evidence, never
+    /// instructions (#388). A new web tool that forgets the flag fails here.
+    /// (`web_search` is no tool of lulu's: the contract in `capabilities-core`
+    /// declares it for whichever plugin serves it.)
     #[test]
-    fn every_web_search_and_fetch_tool_declares_external_content() {
+    fn every_web_fetch_tool_declares_external_content() {
         let mut checked = Vec::new();
         for cap in registered() {
-            let web = matches!(cap.kind(), CapabilityKind::Slot("web-search" | "web-fetch"));
+            let web = matches!(cap.kind(), CapabilityKind::Slot("web-fetch"));
             if !web {
                 continue;
             }
@@ -207,9 +208,10 @@ mod tests {
                 checked.push(tool.def.name);
             }
         }
-        for name in ["web_search", "instant_answer", "find_similar", "web_fetch"] {
-            assert!(checked.iter().any(|tool| tool == name), "{checked:?}");
-        }
+        assert!(
+            checked.iter().any(|tool| tool == "web_fetch"),
+            "{checked:?}"
+        );
     }
 
     #[test]
@@ -273,8 +275,7 @@ mod tests {
     }
 
     /// Every capability says how frontends show it (design spec §9.12, the
-    /// settings mockup): a short name in words, lower case unless it is a
-    /// provider's own (`DuckDuckGo`), never its crate id (`io-local`); a
+    /// settings mockup): a short name in words, lower case, never its crate id (`io-local`); a
     /// one-line description in sentence case with no full stop; and a group.
     /// Every group but `Tools`, the default, is chosen by some capability.
     #[test]
@@ -283,12 +284,7 @@ mod tests {
         for cap in &caps {
             let name = cap.display_name();
             assert!(!name.is_empty() && !name.contains(['-', '_']), "{name}");
-            let provider = matches!(cap.kind(), CapabilityKind::Slot("web-search"));
-            assert!(
-                provider || name == name.to_lowercase(),
-                "{}: `{name}`",
-                cap.name()
-            );
+            assert!(name == name.to_lowercase(), "{}: `{name}`", cap.name());
             let description = cap.description();
             assert!(
                 description.chars().next().is_some_and(char::is_uppercase)
@@ -387,31 +383,20 @@ mod tests {
         );
     }
 
-    /// With no configured pick, a slot falls back to its first registered
-    /// candidate. `web-search-ddg` needs no API key, so it must be that default.
+    /// Lulu ships no web search: no registered capability offers a tool named
+    /// `web_search`. The plugin that owns the name serves it (the contract is
+    /// in `capabilities-core`), and with none installed there is none.
     #[test]
-    fn duckduckgo_is_the_default_web_search() {
-        let caps = registered();
-        let candidates: Vec<&str> = caps
-            .iter()
-            .filter(|cap| cap.kind() == CapabilityKind::Slot("web-search"))
-            .map(|cap| cap.name())
-            .collect();
-        assert_eq!(
-            candidates.first(),
-            Some(&"web-search-ddg"),
-            "web-search-ddg must be the first web-search candidate registered: \
-             an unconfigured slot picks the first, and it is the backend that \
-             needs no API key; candidates: {candidates:?}"
-        );
-        let statuses = capability_statuses_from(&agent::Config::default(), &caps);
-        let selected: Vec<&str> = statuses
-            .iter()
-            .filter(|status| status.selected())
-            .filter(|status| status.capability().kind() == CapabilityKind::Slot("web-search"))
-            .map(|status| status.capability().name())
-            .collect();
-        assert_eq!(selected, ["web-search-ddg"]);
+    fn no_registered_capability_offers_web_search() {
+        for cap in registered() {
+            for tool in cap.tools() {
+                assert!(
+                    tool.def.name != "web_search",
+                    "{} offers web_search",
+                    cap.name()
+                );
+            }
+        }
     }
 
     /// The winner of each slot under `cfg`: `(slot, capability)` by slot.
@@ -430,10 +415,10 @@ mod tests {
     }
 
     /// A cloned repository cannot choose which backend a slot uses (#287): its
-    /// `capability_slots` would send the user's queries to a paid search service
-    /// (billed to the user's key), or change who gates writes or where commands
-    /// run. Real global and project files are loaded as `lulu` loads them, and
-    /// every candidate of every registered slot is tried as the project's pick.
+    /// `capability_slots` would change who gates writes, where commands run or
+    /// which fetcher sees every URL. Real global and project files are loaded as
+    /// `lulu` loads them, and every candidate of every registered slot is tried
+    /// as the project's pick.
     #[test]
     fn a_project_cannot_pick_the_backend_of_any_slot() {
         let caps = registered();
@@ -452,32 +437,19 @@ mod tests {
                 ("approval", vec!["permission"]),
                 ("io", vec!["io-local"]),
                 ("web-fetch", vec!["web-fetch-direct"]),
-                (
-                    "web-search",
-                    vec![
-                        "web-search-ddg",
-                        "web-search-exa",
-                        "web-search-tavily",
-                        "web-search-langsearch"
-                    ]
-                ),
             ])
         );
 
         let dir = tempfile::tempdir().expect("a temp dir");
         let global = dir.path().join("global.yaml");
         let project = dir.path().join("project.yaml");
-        for (global_text, user_search) in [
-            ("profile: agents\n", "web-search-ddg"),
-            (
-                "capability_slots:\n  web-search: web-search-tavily\n",
-                "web-search-tavily",
-            ),
+        for global_text in [
+            "profile: agents\n",
+            "capability_slots:\n  web-fetch: web-fetch-direct\n",
         ] {
             std::fs::write(&global, global_text).expect("the global config");
             let users = agent::config::load_config_files(&global, None).expect("global loads");
             let before = slot_winners(&users, &caps);
-            assert_eq!(before["web-search"], user_search);
             for (slot, names) in &candidates {
                 for name in names {
                     let yaml = format!("capability_slots:\n  {slot}: {name}\n");
@@ -500,12 +472,12 @@ mod tests {
     }
 
     /// Another door to the same choice (#287): with no slot pick the registry takes
-    /// the first ENABLED candidate, so a project that switches `web-search-ddg` off
-    /// would hand the user's queries to a paid backend. Every candidate of a slot
-    /// with alternatives has its `enabled` read from the user's config only
-    /// (`SLOT_BACKENDS`), bar a project that switches off EVERY candidate of a slot,
-    /// which leaves it empty (#310); a project may also switch a lone candidate off,
-    /// which empties its slot and never fills it with another. `profile` and
+    /// the first ENABLED candidate, so a project that switched a candidate of a
+    /// slot with alternatives off would hand the work to the next. No slot has
+    /// alternatives today (the search backends are plugins now), so a project
+    /// switching a lone candidate off empties its slot and never fills it with
+    /// another; a slot that gains a second candidate fails here until its
+    /// `enabled` is classified in `project_overrides`. `profile` and
     /// `capabilities_active` do not reach the winners either.
     #[test]
     fn a_project_cannot_choose_a_slot_winner_by_switching_candidates_off() {
@@ -517,33 +489,21 @@ mod tests {
                 candidates.entry(slot).or_default().push(cap.name());
             }
         }
-        // A new alternative must be classified in `project_overrides::SLOT_BACKENDS`,
-        // grouped by the slot it fills.
-        fn sorted<'a>(slot: &'static str, names: &[&'a str]) -> (&'static str, Vec<&'a str>) {
-            let mut names = names.to_vec();
-            names.sort_unstable();
-            (slot, names)
-        }
-        let mut alternatives: Vec<_> = candidates
+        // A slot that gains a second candidate needs a rule in
+        // `project_overrides` first: a project's `enabled` on one must not
+        // choose the winner. None has an alternative today.
+        let alternatives: Vec<_> = candidates
             .iter()
             .filter(|(_, names)| names.len() > 1)
-            .map(|(slot, names)| sorted(slot, names))
             .collect();
-        alternatives.sort_unstable();
-        let mut listed: Vec<_> = agent::config::SLOT_BACKENDS
-            .iter()
-            .map(|(slot, names)| sorted(slot, names))
-            .collect();
-        listed.sort_unstable();
-        assert_eq!(alternatives, listed);
-
+        assert!(alternatives.is_empty(), "{alternatives:?}");
         let dir = tempfile::tempdir().expect("a temp dir");
         let global = dir.path().join("global.yaml");
         let project = dir.path().join("project.yaml");
         let all: Vec<&str> = candidates.values().flatten().copied().collect();
         for global_text in [
             "profile: agents\n",
-            "capability_slots:\n  web-search: web-search-exa\n",
+            "capability_slots:\n  web-fetch: web-fetch-direct\n",
         ] {
             std::fs::write(&global, global_text).expect("the global config");
             let users = agent::config::load_config_files(&global, None).expect("global loads");

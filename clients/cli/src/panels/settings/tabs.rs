@@ -257,7 +257,7 @@ pub(crate) fn every_row(
         let page_rows = match tab {
             SettingsTab::Model => ModelSheet::palette_rows(cfg),
             tab => match Page::build(tab, context, cfg, global_cfg) {
-                Page::Integrations(page) => page.palette_rows(cfg),
+                Page::Integrations(page) => page.palette_rows(),
                 page => page.owner().sheet().rows().to_vec(),
             },
         };

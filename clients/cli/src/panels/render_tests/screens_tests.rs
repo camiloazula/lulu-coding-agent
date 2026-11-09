@@ -455,7 +455,7 @@ impl Screen {
                 ("Capabilities", Bold(Accent)),
                 ("Integrations", Fg(Muted)),
                 ("›", Fg(Accent)),
-                ("web search", Bg(Raised)),
+                ("web fetch", Bg(Raised)),
                 ("filter", Fg(Hint)),
             ],
             Screen::Effort => &[("╭", Fg(Rule)), ("Thinking", Fg(Hint))],
@@ -708,7 +708,7 @@ impl Screen {
                     capability_mcp::register(),
                 ));
                 let mut page = CapabilitiesSheet::new(&Config::default(), registry);
-                page.sheet_mut().set_focus("slot:web-search");
+                page.sheet_mut().set_focus("cap:web-fetch-direct");
                 app.panel = crate::panels::ActivePanel::settings(page);
                 terminal(&mut app, Vec::new(), size)
             }

@@ -451,7 +451,6 @@ sentence case and the rule that takes its target from the call's arguments.
 | `text_search`, `ast_search` | `Search` + `"pattern"` (` in <path>`) |
 | `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
 | `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |
-| `instant_answer`, `find_similar` | `Ask DuckDuckGo: <query>`; `Find pages like <url>` |
 | `search_tools`, `use_skill` | `Load tools: <query>`; `Use <name> skill` |
 | `describe_image`, `history_lookup` | `Describe` + the path; `Recall` + the query |
 | `mcp_*` | `List MCP tools on <server>`, `Read <uri> on <server>`, `Get prompt <name> on <server>` |
@@ -620,17 +619,13 @@ A project file that sets `system_prompt` (a full replacement of lulu's built-in 
 user's global config may) is named in the same notice (`→ … sets system_prompt, which lulu ignores: …`),
 never its text; its `instructions` are not ignored, but added after the built-in text, framed as
 untrusted workspace content like `AGENTS.md`.
-A project file that sets a `capability_slots` pick (which backend a slot uses), the `enabled` of a
-web search backend (either value, bar switching off all three, which is a project forbidding web search
-for itself and is kept), a `tools:` entry lulu ignores (a name that is not a canonical tool, or an
+A project file that sets a `capability_slots` pick (which backend a slot uses), a `tools:` entry lulu ignores (a name that is not a canonical tool, or an
 `enabled: true` over the user's own switch-off: `tools.<name>`, `tools.<name>.enabled`) or a `logger` key is named in
-that notice too (`→ … sets capability_slots.web-search, capabilities.web-search-ddg.enabled, logger.capture_raw_streams, which lulu ignores: …`),
+that notice too (`→ … sets capability_slots.web-fetch, capabilities.io-local.sandbox, logger.capture_raw_streams, which lulu ignores: …`),
 never a value; the user's own config chooses all of these. A project file that switches web search
-off is not ignored but kept (web search is off for that project, whatever the user picked, from lulu's
-own backend and from every plugin alike: [plugins.md](plugins.md#canonical-tools)), by its canonical
-name (`tools: { web_search: { enabled: false } }`, the spelling that stays) or by switching off all
-the web search backends: one more line says so, from the same place (`→ <file> switches off
-web_search for this project, so neither lulu nor a plugin serves it here; your own config is
+off is not ignored but kept (web search is off for that project, whatever the user picked, from every plugin: [plugins.md](plugins.md#canonical-tools)), by its canonical
+name (`tools: { web_search: { enabled: false } }`; a file that switches off one of the search backends lulu once shipped, the spelling of before, counts too): one more line says so, from the same place (`→ <file> switches off
+web_search for this project, so no plugin serves it here; your own config is
 unchanged.`), shown by the TUI, ACP and one-shot mode like the ignored-settings notice.
 An entry of the user's `projects:` that lulu cannot use (no name, no folders, a relative folder, a
 primary an earlier entry already has; [projects.md](projects.md)) is skipped, with one notice each in
@@ -734,7 +729,8 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   each by its short name (`io`, `web fetch`) and one-line description. A
   capability states all three itself (`Capability::display_name`,
   `description`, `group`); no frontend maps an id to a name. A slot with
-  alternatives is one toggle named after the slot (`web search`).
+  alternatives is one toggle named after the slot (none has alternatives today:
+  the web search choices are plugins, on Integrations).
 - Keys a server is owed (`agent::server_keys`, [plugins.md](plugins.md#where-a-person-sets-a-key)): under a plugin in `/plugins`, and on the form of a server in MCP servers (a server a plugin bundles is listed after the configured ones, `lulu-tavily/tavily`, its form its keys), each a value row drawn with the sensitive-field widget: the value column is the note (`key set: Tavily API key`), `err` while a key the server cannot be called without is missing, the detail line the address to get it at, the editor masked and empty, `enter` saves, `esc` leaves, an empty `enter` forgets the entry. A plugin that owns `web_search` and declares a key has `ctrl+e` on its row in Web search, which opens its server's form on the key. The plugin's own row also says a missing key in `/status`'s words.
 - MCP servers (Settings › Integrations › MCP servers) is a list of the
   servers in `~/.lulu/config.yaml` (`agent::mcp_config` owns the list and the
@@ -758,8 +754,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   (`CapabilitySetting::normalize_input`, the SDK's, so the app and ACP say the
   same). Input it refuses (no whole number, `0`, above the setting's cap)
   writes nothing and leaves the row as it was; a notice in `err` says why, the
-  setting's label and the SDK's reason (`Max results per search must be
-  between 1 and 20.`, or `… must be a whole number from 1.` for a setting with
+  setting's label and the SDK's reason (`… must be between 1 and 20.`, or `… must be a whole number from 1.` for a setting with
   no cap). A switch is toggled, never typed, so no frontend meets the
   `must be true or false` reason. Empty input is not a
   refusal but a clear: the stored value is removed and the declared default
@@ -1329,9 +1324,8 @@ Canonical names; old names stay as aliases. The table is one enum in
 `sdk/agent` (`agent::commands::Builtin`: name, description, usage,
 aliases, keywords, scope, and whether it waits for the turn).
 `slash/catalog.rs` maps each to its handler; the keys sheet and the
-palette read it there. A command is a place or an action, never a provider: a
-slot with alternatives (web search) has one command and one section, its
-providers rows listed from the registry (`slash/tests.rs` fails on a
+palette read it there. A command is a place or an action, never a provider: web
+search has one command and one section, its plugins listed from the registry's claims (`slash/tests.rs` fails on a
 command naming one). An entry may name the key that does the same
 (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 (`CommandScope::Tui`) is left out of what ACP advertises by that marker.
@@ -1345,10 +1339,10 @@ command naming one). An entry may name the key that does the same
 | `/thinking [on\|off]` | Settings › Effort: thinking on or off, apart from the effort level, which is kept while it is off and applies again when it is on. Only where the engine has an independent switch (its `EngineProfile`): elsewhere the sheet's Thinking row is locked and the command says so (`present::THINKING_UNSUPPORTED`) instead of mapping `on` or `off` onto an effort level |
 | `/profile [name]` | Settings › Profile |
 | `/settings` | Settings, on the tab last shown (Model at first) |
-| `/capabilities` | Settings › Capabilities (web search one toggle) |
+| `/capabilities` | Settings › Capabilities |
 | `/sandbox [on \| off \| network on\|off \| secrets on\|off \| processes on\|off]` | Settings › Capabilities on io, `locked ▸`, whose settings are the OS sandbox's switches ([sandbox.md](sandbox.md)); a form waits for a turn in flight, then sets one, saved as the default each session's next turn runs under, in `agent::commands::sandbox`'s words (`Sandbox network off. Applies from each session's next turn.`); on Windows every form says `The sandbox is unavailable on Windows: commands run without it.` A capability with settings is a link even when locked: its own switch is what is locked |
 | `/mcp` | Settings › Integrations, that row's sheet |
-| `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: DuckDuckGo (while lulu has its in-tree backend) and every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: a plugin is turned on and the other claimants off, DuckDuckGo turns every claimant off. `ctrl+e` opens a provider's settings (a plugin's key row is its own section, Settings › Integrations › <plugin>). With no search plugin installed the rows' note ends `No web search plugin is installed. Add one with `lulu plugin add lulu-duckduckgo` (or lulu-tavily, lulu-exa, lulu-brave).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and the note ends `The config switches web search off here, so neither lulu nor a plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
+| `/websearch [name]` | Settings › Integrations, the Web search section on the one in use: every installed plugin that declares a `web_search` alias, its value column saying where its claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`, `plugin · asks before it loads`). `enter` chooses one: the plugin is turned on and the other claimants off. `ctrl+e` opens the keys a plugin's server is owed (its key rows, as in Settings › Integrations › MCP servers › <plugin>/<server>). With no search plugin installed the section is one row, `Search plugins`, `none installed`, focused, and its detail line says `Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-duckduckgo` (or lulu-tavily, lulu-exa, lulu-brave).` While the config switches web search off here (a project's `tools: { web_search: { enabled: false } }`), nothing is chosen and that row's detail says `The config switches web search off here, so no plugin serves it.` instead (`agent::capability_rows::web_search_notice`), and `/websearch <name>` says that as a failure. With a name (`/websearch lulu-tavily`), chooses it and reloads (`Web search uses lulu-tavily from the next turn.`), in `agent::capability_rows::web_search_ask`'s words, as ACP and the app do |
 | `/logger`, `/telemetry` | Settings › Logs |
 | `/resume [id \| --archived]` | Sessions sheet (`enter` load, `ctrl+d` delete), the pinned sessions first, in the order they were pinned and however old, each row marked `pinned`, then the newest; archived sessions left out (`--archived` lists those alone, see `/archive`; an archived session is never pinned). The terminal shows the pins but has no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette). Aliases `/session`, `/sessions`. Until the load lands the status bar shows the loading session's mode, effort and profile, and a message sent is queued (`↳`) and sent under it. A load that fails sends none: their text goes back in an empty input, each image under its chip, with an error; when the input holds text they stay in its history (`↑`) with their images, which `↑` brings back under their chips. A session being loaded is not deleted from the sheet (`ctrl+d` says it is being loaded), as the active one is not deleted mid-turn. `/clear` drops them, as it drops messages queued behind a turn. A loaded session shows no earlier turns (the agent has them as context; `↑` has your messages); its notice says what the TUI shows of it: `Session loaded: <id>. A saved session shows your messages and its answers, not the steps behind them.` ([sessions.md](sessions.md)); `lulu --session <id>` leaves the same notice at startup |
 | `/archive` | Puts this session away and starts a new one, as `/clear` does: the screen is cleared and the agent reset, and the session is kept, marked archived, and left out of the sessions sheet, the palette and every frontend's list. The words are `agent::sessions::archive_current`'s (`Archived <title>. Started a new conversation.`; while its turn runs or waits, `Session <id> is in use; finish or cancel the turn first.`; before anything is saved, `Nothing is saved yet to archive; send a message first, then archive the session.`) ([sessions.md](sessions.md)). `/resume --archived` opens the sheet (titled `Archived sessions`) on the archived sessions alone, each row marked `archived`; loading one restores it (`Restored <title>`), as `lulu --session <id>` does at startup |
@@ -1417,7 +1411,7 @@ when the redesign landed (they, the spec they illustrated and its
 | `provider-unreachable` | The same form after a test that failed: the answer in `err` on the detail line |
 | `provider-engine` | The engine picker over a provider, each engine with its usual address |
 | `provider-engine-unset` | A provider's form with an engine named and no base URL: the Engine row flagged |
-| `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, web search one toggle, a scrolled list with its cues |
+| `settings` | Settings › Capabilities: tabs, the filter's rule, groups, toggles, locked rows, a scrolled list with its cues |
 | `form` | An MCP server's form, a field being edited, a scrolled list with its cue |
 | `files` | The `@` file picker |
 | `detail` | The `ctrl+o` detail view |

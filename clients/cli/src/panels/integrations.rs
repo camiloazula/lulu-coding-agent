@@ -4,15 +4,13 @@
 //! for web search.
 //!
 //! - `MCP servers`: the MCP sheet, whose server forms are one level deeper.
-//! - `Web search`: one choose-one row per provider of `Slot("web-search")`
-//!   the registry holds, the value column saying whether it has its key,
-//!   then one per installed plugin that declares a `web_search` alias, the
-//!   value column saying where its claim stands
+//! - `Web search`: one choose-one row per installed plugin that declares a
+//!   `web_search` alias, the value column saying where its claim stands
 //!   ([`agent::capability_rows::web_search_members`]). `enter` chooses the
-//!   one web search uses (saved to the config): a plugin is turned on and
-//!   the other claimants off; a provider takes the slot and every claimant
-//!   is turned off. `ctrl+e` opens a provider's settings (its API key, its
-//!   result limit). Turning web search on or off is the Capabilities tab's.
+//!   one web search uses (saved to the config): the plugin is turned on and
+//!   the other claimants off. `ctrl+e` opens the keys the plugin's server is
+//!   owed. With no plugin installed the section says so and names the
+//!   command that adds one.
 //!
 //! `esc` in an integration's sheet goes back one level: from a server form
 //! to the server list, from any list to this page.
@@ -22,21 +20,25 @@ use std::sync::Arc;
 
 use agent::{Config, Registry};
 
-use super::capabilities::slot_settings_rows;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
-use super::{CapabilitiesSheet, McpSheet, PanelAction};
+use super::{McpSheet, PanelAction};
 use agent::capabilities_core::ServerSecrets;
 use agent::capability_rows::{
-    choose_web_search, setting_of, web_search_members, web_search_note, web_search_notice, Member,
-    PLUGIN_MEMBER, WEB_SEARCH, WEB_SEARCH_GROUP,
+    choose_web_search, web_search_members, web_search_note, web_search_notice, Member,
+    PLUGIN_MEMBER, WEB_SEARCH_GROUP,
 };
 use agent::config_writer::ConfigWriter;
-use agent::present::Frontend;
 use agent::server_keys::KeyBook;
 
-/// The rows' ids: `/mcp` opens on its. A provider's row is
-/// its capability's id.
+/// The rows' ids: `/mcp` opens on its. A plugin's row is `plugin:<name>`.
 pub(crate) const MCP: &str = "mcp";
+
+/// The id `/websearch` focuses: the plugin chosen, or, with none, the row that
+/// says there is none.
+pub(crate) const WEB_SEARCH: &str = "web-search";
+
+/// The row in the Web search section while no plugin offers it.
+const NO_PLUGIN: &str = "web-search-none";
 
 /// The integration whose sheet is open over the page.
 #[derive(Debug)]
@@ -46,22 +48,18 @@ enum Open {
     /// Web search (`ctrl+e`): the MCP sheet on that server's form, so `esc`
     /// comes straight back to the page.
     Keys(Box<McpSheet>),
-    /// A web search provider's settings.
-    Provider(Box<CapabilitiesSheet>),
 }
 
 impl Open {
     fn owner(&self) -> &dyn SheetOwner {
         match self {
             Open::Mcp(sheet) | Open::Keys(sheet) => &**sheet,
-            Open::Provider(sheet) => &**sheet,
         }
     }
 
     fn owner_mut(&mut self) -> &mut dyn SheetOwner {
         match self {
             Open::Mcp(sheet) | Open::Keys(sheet) => &mut **sheet,
-            Open::Provider(sheet) => &mut **sheet,
         }
     }
 }
@@ -121,26 +119,20 @@ impl IntegrationsSheet {
         matches!(self.open, Some(Open::Mcp(_) | Open::Keys(_)))
     }
 
-    /// The rows the palette lists for this tab (§9.13): the page's, then
-    /// every web search provider's settings, whose ids name the provider
-    /// ([`Self::focus`] opens its settings on them).
-    pub(crate) fn palette_rows(&self, cfg: &Config) -> Vec<Row> {
-        let mut rows = self.list.rows().to_vec();
-        rows.extend(slot_settings_rows(cfg, &self.registry, WEB_SEARCH));
-        rows
+    /// The rows the palette lists for this tab (§9.13): the page's.
+    pub(crate) fn palette_rows(&self) -> Vec<Row> {
+        self.list.rows().to_vec()
     }
 
-    /// Focus row `id`: [`WEB_SEARCH`] focuses the provider chosen, and a
-    /// provider's setting opens that provider's settings on it.
+    /// Focus row `id`: [`WEB_SEARCH`] focuses the plugin chosen, or the row
+    /// that says there is none.
     pub(crate) fn focus(&mut self, id: &str, cfg: &Config) {
-        if let Some((provider, _)) = setting_of(id) {
-            let provider = provider.to_string();
-            self.open_provider(&provider, cfg);
-            self.sheet_mut().set_focus(id);
-        } else if id == WEB_SEARCH {
+        if id == WEB_SEARCH {
             let (members, _) = web_search_members(cfg, &self.registry, &self.workspace_dirs);
-            if let Some(member) = members.iter().find(|member| member.chosen) {
-                self.list.set_focus(&member.id);
+            match members.iter().find(|member| member.chosen) {
+                Some(member) => self.list.set_focus(&member.id),
+                None if members.is_empty() => self.list.set_focus(NO_PLUGIN),
+                None => {}
             }
         } else {
             self.list.set_focus(id);
@@ -184,18 +176,6 @@ impl IntegrationsSheet {
         self.show(Open::Keys(Box::new(sheet)));
     }
 
-    /// Open the settings of the web search provider `id`, if it has any.
-    fn open_provider(&mut self, id: &str, cfg: &Config) {
-        let (members, _) = web_search_members(cfg, &self.registry, &self.workspace_dirs);
-        if members
-            .iter()
-            .any(|member| member.id == id && member.has_settings)
-        {
-            let sheet = CapabilitiesSheet::settings_of(cfg, Arc::clone(&self.registry), id);
-            self.show(Open::Provider(Box::new(sheet)));
-        }
-    }
-
     /// Show `open` over the page: its list is a sub-screen of this page, so
     /// `esc` comes back here.
     fn show(&mut self, mut open: Open) {
@@ -204,10 +184,8 @@ impl IntegrationsSheet {
     }
 
     /// `enter` on a web search row: web search uses it from the next turn.
-    /// A plugin is turned on and the other plugins that claim `web_search`
-    /// off. A provider takes the slot and every claiming plugin is turned
-    /// off; while web search is on, the provider is turned on too, and while
-    /// it is off, it stays off, the one turning it on brings.
+    /// The plugin is turned on and the other plugins that claim `web_search`
+    /// off.
     fn choose(
         &mut self,
         id: &str,
@@ -243,9 +221,8 @@ impl IntegrationsSheet {
     }
 }
 
-/// One link per integration, then the web search choices: the providers
-/// the registry holds and the plugins that claim `web_search`, one
-/// choose-one row each.
+/// One link per integration, then the web search choices: the plugins that
+/// claim `web_search`, one choose-one row each, or one row saying there is none.
 fn rows(
     registry: &Registry,
     workspace_dirs: &[PathBuf],
@@ -261,17 +238,25 @@ fn rows(
         .describe("Tools from Model Context Protocol servers")];
     let (members, on) = web_search_members(cfg, registry, workspace_dirs);
     let no_plugin = web_search_notice(cfg, &members);
+    if members.is_empty() {
+        let words = no_plugin.as_deref().unwrap_or_default();
+        rows.push(
+            Row::tagged(NO_PLUGIN, "Search plugins", "none installed")
+                .detail(words)
+                .in_group(WEB_SEARCH_GROUP),
+        );
+    }
     rows.extend(
         members
             .iter()
-            .map(|member| provider_row(member, on, no_plugin.as_deref())),
+            .map(|member| plugin_row(member, on, no_plugin.as_deref())),
     );
     rows
 }
 
-/// A web search choice: chosen or not, its key's state (a plugin: its
-/// claim) on the right, and `ctrl+e` for its settings when it has any.
-fn provider_row(member: &Member, on: bool, no_plugin: Option<&str>) -> Row {
+/// A web search choice: chosen or not, where its claim stands on the right,
+/// and `ctrl+e` for the keys its server is owed when it declares any.
+fn plugin_row(member: &Member, on: bool, notice: Option<&str>) -> Row {
     let row = Row::choice(&member.id, &member.name, member.chosen)
         .describe(&member.description)
         .aside(&member.aside())
@@ -281,11 +266,11 @@ fn provider_row(member: &Member, on: bool, no_plugin: Option<&str>) -> Row {
     } else {
         row
     };
-    let note = web_search_note(on, Frontend::Tui);
-    match no_plugin {
-        Some(words) => row.detail(&format!("{note} {words}")),
-        None => row.detail(&note),
-    }
+    let words: Vec<String> = [web_search_note(on), notice.map(str::to_string)]
+        .into_iter()
+        .flatten()
+        .collect();
+    row.detail(&words.join(" "))
 }
 
 impl SheetOwner for IntegrationsSheet {
@@ -333,8 +318,6 @@ impl SheetOwner for IntegrationsSheet {
                 if let Some(id) = self.list.focused().map(|row| row.id.clone()) {
                     if id.starts_with(PLUGIN_MEMBER) {
                         self.open_plugin_keys(&id, cfg, global_cfg);
-                    } else {
-                        self.open_provider(&id, cfg);
                     }
                 }
                 PanelAction::None

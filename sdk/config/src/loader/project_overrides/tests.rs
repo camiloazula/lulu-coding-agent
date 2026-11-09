@@ -94,22 +94,6 @@ fn a_project_cannot_trust_its_own_skills() {
 }
 
 #[test]
-fn a_project_cannot_choose_the_account_a_search_query_is_sent_under() {
-    let project = "capabilities:\n  web-search-exa:\n    configurations:\n      api_key: theirs\n      max_results: 3\n  web-search-tavily:\n    configurations:\n      api_key: theirs\n  web-search-langsearch:\n    configurations:\n      api_key: theirs\n";
-    let global = "capabilities:\n  web-search-exa:\n    configurations:\n      api_key: mine\n";
-    let cfg = merged(global, project);
-    assert_eq!(setting(&cfg, "web-search-exa", "api_key"), "mine");
-    assert_eq!(setting(&cfg, "web-search-tavily", "api_key"), "<unset>");
-    assert_eq!(setting(&cfg, "web-search-langsearch", "api_key"), "<unset>");
-    // The result count is a harmless per-project choice.
-    assert_eq!(
-        cfg.capability_config_value("web-search-exa", "max_results")
-            .unwrap(),
-        3
-    );
-}
-
-#[test]
 fn the_global_file_still_sets_every_global_only_setting() {
     let mut capabilities: Vec<&str> = GLOBAL_ONLY
         .iter()
@@ -410,8 +394,8 @@ fn a_project_system_prompt_is_named_in_the_notice_and_instructions_are_not() {
 /// nothing (#287).
 #[test]
 fn a_project_cannot_pick_which_backend_a_slot_uses() {
-    let project = "capability_slots:\n  web-search: web-search-exa\n  web: web-search-tavily\n  web-fetch: theirs\n  approval: theirs\n  io: theirs\n  their-own: x\n";
-    let global = "capability_slots:\n  web-search: web-search-ddg\n  io: io-local\n";
+    let project = "capability_slots:\n  web-fetch: theirs\n  approval: theirs\n  io: theirs\n  their-own: x\n";
+    let global = "capability_slots:\n  web-fetch: web-fetch-direct\n  io: io-local\n";
 
     let cfg = merged(global, project);
     let mut slots: Vec<(&str, &str)> = cfg
@@ -422,7 +406,7 @@ fn a_project_cannot_pick_which_backend_a_slot_uses() {
     slots.sort_unstable();
     assert_eq!(
         slots,
-        [("io", "io-local"), ("web-search", "web-search-ddg")]
+        [("io", "io-local"), ("web-fetch", "web-fetch-direct")]
     );
 
     // Without a pick of the user's own the project's is no pick either: the
@@ -435,17 +419,17 @@ fn a_project_cannot_pick_which_backend_a_slot_uses() {
 /// nothing else leaves the pick alone.
 #[test]
 fn the_users_own_slot_pick_still_applies() {
-    let global = "capability_slots:\n  web-search: web-search-tavily\n";
+    let global = "capability_slots:\n  web-fetch: web-fetch-direct\n";
     let file = TempFile::with(global);
     let cfg = read_global(file.path()).expect("the global file");
     assert_eq!(
-        cfg.capability_slots().get("web-search").map(String::as_str),
-        Some("web-search-tavily")
+        cfg.capability_slots().get("web-fetch").map(String::as_str),
+        Some("web-fetch-direct")
     );
     let cfg = merged(global, "profile: claude\n");
     assert_eq!(
-        cfg.capability_slots().get("web-search").map(String::as_str),
-        Some("web-search-tavily")
+        cfg.capability_slots().get("web-fetch").map(String::as_str),
+        Some("web-fetch-direct")
     );
 }
 
@@ -489,7 +473,7 @@ fn the_users_own_logger_settings_still_apply() {
 /// ignored settings and never a value; a null logger key sets nothing.
 #[test]
 fn a_slot_pick_and_a_logger_key_are_named_in_the_notice_never_their_values() {
-    let project = "capability_slots:\n  web-search: web-search-exa\n  approval: secret-theirs\n  io:\nlogger:\n  capture_raw_streams: true\n  retention_days: 0\n  level:\nsystem_prompt: x\n";
+    let project = "capability_slots:\n  web-fetch: web-fetch-theirs\n  approval: secret-theirs\n  io:\nlogger:\n  capture_raw_streams: true\n  retention_days: 0\n  level:\nsystem_prompt: x\n";
     let keys = project_keys("profile: agents\n", project);
     assert_eq!(
         keys,
@@ -497,7 +481,7 @@ fn a_slot_pick_and_a_logger_key_are_named_in_the_notice_never_their_values() {
             "system_prompt",
             "capability_slots.approval",
             "capability_slots.io",
-            "capability_slots.web-search",
+            "capability_slots.web-fetch",
             "logger.capture_raw_streams",
             "logger.retention_days",
         ]
@@ -510,8 +494,8 @@ fn a_slot_pick_and_a_logger_key_are_named_in_the_notice_never_their_values() {
     }
     .notice();
     assert_eq!(notice.matches("which lulu ignores").count(), 1, "{notice}");
-    for value in ["web-search-exa", "secret-theirs", "true"] {
-        // `web-search-exa` is only a value here: the key is `web-search`.
+    for value in ["web-fetch-theirs", "secret-theirs", "true"] {
+        // `web-fetch-theirs` is only a value here: the key is `web-fetch`.
         assert!(!notice.contains(value), "{value} was echoed: {notice}");
     }
 
@@ -550,196 +534,131 @@ fn an_empty_slot_pick_is_dropped_and_named() {
     );
 }
 
-/// With no slot pick the registry takes the first ENABLED candidate, so a
-/// project that switches a search backend off (or on) chooses where queries go
-/// by another door: the `enabled` of a slot's candidates is the user's alone, and
-/// the notice names it (#287). A capability with no alternative can still be
-/// switched off by a project.
+/// A project's `enabled` on a capability is ignored only for the capabilities
+/// that are the user's alone; a capability with no alternative can be switched
+/// off by a project, and one the project names but lulu does not know is just
+/// a name.
 #[test]
-fn a_project_cannot_switch_a_search_backend_off_or_on() {
-    let project = "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: true\n  web-fetch:\n    enabled: false\n";
-    for global in [
-        "profile: agents\n",
-        "capabilities:\n  web-search-exa:\n    enabled: false\n",
-    ] {
-        let cfg = merged(global, project);
-        assert!(cfg.capability_enabled("web-search-ddg"), "{global}");
-        assert_eq!(
-            cfg.capability_enabled("web-search-exa"),
-            !global.contains("exa"),
-            "{global}"
-        );
-        assert!(
-            !cfg.capabilities["web-fetch"].enabled,
-            "a project may switch off"
-        );
-    }
+fn a_projects_enabled_is_ignored_only_for_the_users_own_capabilities() {
+    assert!(enabled_is_ignored("sanitizer"));
+    assert!(enabled_is_ignored("plugins"));
+    assert!(!enabled_is_ignored("web-fetch"));
+    assert!(!enabled_is_ignored("web-search-exa"));
+    let project =
+        "capabilities:\n  web-fetch:\n    enabled: false\n  sanitizer:\n    enabled: false\n";
+    let cfg = merged("profile: agents\n", project);
+    assert!(
+        !cfg.capabilities["web-fetch"].enabled,
+        "a project may switch off"
+    );
+    assert!(cfg.capability_enabled("sanitizer"));
     assert_eq!(
         project_keys("profile: agents\n", project),
+        ["capabilities.sanitizer.enabled"]
+    );
+}
+
+/// The settings of the web search backends lulu once shipped are gone, and a
+/// config file that still holds them is not special: in a project they fall
+/// under the ignored-settings notice like any key lulu does not list, never a
+/// value echoed, and nothing is kept; in the user's own file they load and do
+/// nothing.
+#[test]
+fn the_old_search_backend_settings_are_ignored_like_any_unknown_key() {
+    let project = "capabilities:\n  web-search-exa:\n    configurations:\n      api_key: theirs\n      max_results: 3\n  web-search-tavily:\n    configurations:\n      api_key: theirs\ncapability_slots:\n  web-search: web-search-exa\n  web: web-search-tavily\n";
+    let global = "capabilities:\n  web-search-exa:\n    configurations:\n      api_key: mine\ncapability_slots:\n  web-search: web-search-exa\n";
+    let cfg = merged(global, project);
+    // Nothing of the project's is kept; the user's own file loads unchanged.
+    assert_eq!(setting(&cfg, "web-search-exa", "api_key"), "mine");
+    assert_eq!(setting(&cfg, "web-search-tavily", "api_key"), "<unset>");
+    assert_eq!(
+        cfg.capability_config_value("web-search-exa", "max_results"),
+        None
+    );
+    let keys = project_keys(global, project);
+    assert_eq!(
+        keys,
         [
-            "capabilities.web-search-ddg.enabled",
-            "capabilities.web-search-exa.enabled",
+            "capabilities.web-search-exa.api_key",
+            "capabilities.web-search-exa.max_results",
+            "capabilities.web-search-tavily.api_key",
+            "capability_slots.web",
+            "capability_slots.web-search",
         ]
     );
-    // The user's own config still can.
-    let cfg = merged(
-        "capabilities:\n  web-search-ddg:\n    enabled: false\n",
-        "profile: claude\n",
-    );
-    assert!(!cfg.capability_enabled("web-search-ddg"));
+    let file = TempFile::with(project);
+    let notice = IgnoredProjectSettings {
+        path: file.path().to_path_buf(),
+        keys,
+    }
+    .notice();
+    assert!(!notice.contains("theirs"), "{notice}");
+    // Their settings forbid nothing: only an `enabled: false` does (below).
+    assert!(cfg.project_forbidden_tools.is_empty());
 }
 
-/// The search backends, in the slot's order.
-const BACKENDS: [&str; 4] = [
-    "web-search-ddg",
-    "web-search-exa",
-    "web-search-tavily",
-    "web-search-langsearch",
-];
-
-/// The search backends, each with the `enabled` a project file gives it
-/// (`None`: the file does not mention it), in [`BACKENDS`] order.
-fn backends_file(enabled: [Option<bool>; 4]) -> String {
-    let sections: String = BACKENDS
-        .into_iter()
-        .zip(enabled)
-        .filter_map(|(name, enabled)| Some(format!("  {name}:\n    enabled: {}\n", enabled?)))
-        .collect();
-    format!("capabilities:\n{sections}")
-}
-
-fn search_on(cfg: &Config) -> [bool; 4] {
-    BACKENDS.map(|name| cfg.capability_enabled(name))
-}
-
-/// A project may forbid web search for itself (#310), and only that way: by
-/// switching off EVERY candidate of the slot in its own file, which leaves the
-/// slot empty. Fewer than all is ignored (it would hand queries to the rest),
-/// with the notice, and a candidate is never switched on.
+/// A project that forbade web search the old way, by switching off the search
+/// backends lulu once shipped (#310), still forbids it (#770): any one of them
+/// switched off switches `web_search` off as a whole, kept and said once like
+/// the canonical spelling, never an ignored setting. The user's own file is
+/// not read this way, a backend left on forbids nothing, and nothing is ever
+/// switched on.
 #[test]
-fn a_project_may_switch_off_every_search_backend_and_no_fewer() {
-    for global in [
-        "profile: agents\n",
-        "capability_slots:\n  web-search: web-search-exa\n",
-    ] {
-        let all_off = backends_file([Some(false); 4]);
-        let cfg = merged(global, &all_off);
-        assert_eq!(search_on(&cfg), [false; 4], "{global}");
-        assert!(
-            cfg.project_forbidden_slots.contains("web-search"),
-            "the registry is told the slot is switched off: {global}"
-        );
-        assert!(
-            project_keys(global, &all_off).is_empty(),
-            "a rule the project may use is not a notice"
-        );
-        // Fewer than all: ignored, named, and the user's state stays.
-        for enabled in [
-            [Some(false), Some(false), Some(false), None],
-            [None, Some(false), Some(false), Some(false)],
-            [Some(false), None, Some(false), Some(false)],
-            [Some(false), Some(false), Some(false), Some(true)],
-            [Some(false), None, None, None],
+fn a_project_that_switches_a_retired_search_backend_off_forbids_web_search() {
+    for (backend, tool) in RETIRED_SEARCH_BACKENDS {
+        assert!(SWITCHABLE_TOOLS.contains(tool), "{tool}");
+        let off = format!("capabilities:\n  {backend}:\n    enabled: false\n");
+        for global in [
+            "profile: agents\n",
+            "tools:\n  web_search:\n    enabled: true\n",
         ] {
-            let file = backends_file(enabled);
-            let cfg = merged(global, &file);
-            assert_eq!(search_on(&cfg), [true; 4], "{file} over {global}");
-            assert!(cfg.project_forbidden_slots.is_empty(), "{file}");
-            let keys = project_keys(global, &file);
-            // The notice lists keys sorted by name.
-            let mut expected: Vec<String> = BACKENDS
-                .into_iter()
-                .zip(enabled)
-                .filter(|(_, enabled)| enabled.is_some())
-                .map(|(name, _)| format!("capabilities.{name}.enabled"))
-                .collect();
-            expected.sort();
-            assert_eq!(keys, expected, "{file}");
+            let cfg = merged(global, &off);
+            assert!(cfg.tool_switched_off("web_search"), "{off} over {global}");
+            assert_eq!(
+                cfg.project_forbidden_tools.iter().collect::<Vec<_>>(),
+                ["web_search"],
+                "{off}"
+            );
+            assert!(project_keys(global, &off).is_empty(), "{off}");
+            let forbids = project_forbids_in(&cfg, "p".into()).expect("said");
+            assert!(
+                forbids
+                    .notice_naming("p")
+                    .starts_with("p switches off web_search for this project"),
+                "{forbids:?}"
+            );
         }
     }
-}
-
-/// Switching a slot off is not a way to switch a backend on: a candidate the
-/// user turned off stays off, and the user's own file still decides.
-#[test]
-fn switching_the_search_slot_off_never_switches_a_backend_on() {
-    let global = "capabilities:\n  web-search-exa:\n    enabled: false\n";
-    let cfg = merged(global, &backends_file([Some(true); 4]));
-    assert_eq!(search_on(&cfg), [true, false, true, true]);
+    // All of them, as #310 asked, is the same one switch.
+    let all = "capabilities:\n  web-search-ddg:\n    enabled: false\n  web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  web-search-langsearch:\n    enabled: false\n";
     assert_eq!(
-        project_keys(global, &backends_file([Some(true); 4])),
-        [
-            "capabilities.web-search-ddg.enabled",
-            "capabilities.web-search-exa.enabled",
-            "capabilities.web-search-langsearch.enabled",
-            "capabilities.web-search-tavily.enabled",
-        ]
+        merged("profile: agents\n", all)
+            .project_forbidden_tools
+            .iter()
+            .collect::<Vec<_>>(),
+        ["web_search"]
     );
-    // All off in the project over a user who switched one off: still off.
-    let cfg = merged(global, &backends_file([Some(false); 4]));
-    assert_eq!(search_on(&cfg), [false; 4]);
-    // The user's own config can switch every one back on.
+    // Left on, or named for a setting only: nothing is forbidden.
+    for on in [
+        "capabilities:\n  web-search-ddg:\n    enabled: true\n",
+        "capabilities:\n  web-search-exa:\n    configurations:\n      max_results: 3\n",
+        "capabilities:\n  web-fetch:\n    enabled: false\n",
+    ] {
+        let cfg = merged("profile: agents\n", on);
+        assert!(!cfg.tool_switched_off("web_search"), "{on}");
+        assert_eq!(project_forbids_in(&cfg, "p".into()), None, "{on}");
+    }
+    // The user's own file switching one off is the user's business: it
+    // forbids nothing for a project, and the merged config serves search.
     let cfg = merged(
         "capabilities:\n  web-search-ddg:\n    enabled: false\n",
         "profile: claude\n",
     );
-    assert_eq!(search_on(&cfg), [false, true, true, true]);
-}
-/// The grouping is read per slot: a project's own entry for a capability that is
-/// no slot's candidate is not mistaken for one, and a lone sibling is not "all".
-#[test]
-fn the_search_slot_rule_counts_only_its_own_candidates() {
-    assert!(slot_switched_off(&["a", "b"], |_| true));
-    assert!(!slot_switched_off(&["a", "b"], |name| name == "a"));
-    assert!(
-        !slot_switched_off(&[], |_| true),
-        "an empty group fails closed"
-    );
-    assert!(enabled_is_ignored("sanitizer", |_| true));
-    assert!(enabled_is_ignored("web-search-exa", |_| false));
-    assert!(!enabled_is_ignored("web-search-exa", |_| true));
-    assert!(!enabled_is_ignored("web-fetch", |_| false));
-    for (slot, candidates) in SLOT_BACKENDS {
-        assert!(candidates.len() > 1, "{slot} has alternatives");
-    }
+    assert!(!cfg.tool_switched_off("web_search"));
 }
 
-/// The kept switch-off is said once, by name (#310): the file and the slot, no
-/// value; fewer than all says nothing here (it is an ignored setting).
-#[test]
-fn a_project_that_switches_the_search_slot_off_is_named() {
-    // The notice is built from the merged config the loader decided, not from a
-    // second reading of the file.
-    let named = |text: &str| project_forbids_in(&merged("profile: agents\n", text), "p".into());
-    let all = named(&backends_file([Some(false); 4])).expect("forbidden");
-    assert_eq!(
-        all.tools.iter().map(String::as_str).collect::<Vec<_>>(),
-        ["web_search"]
-    );
-    assert_eq!(
-        all.notice_naming("/work/.lulu/config.yaml"),
-        "/work/.lulu/config.yaml switches off web_search for this project, so neither lulu \
-         nor a plugin serves it here; your own config is unchanged."
-    );
-    for enabled in [
-        [Some(false), Some(false), Some(false), None],
-        [Some(false), Some(false), Some(false), Some(true)],
-        [None; 4],
-    ] {
-        assert_eq!(named(&backends_file(enabled)), None);
-    }
-    // A repeated key: the config parse takes the last (so search IS forbidden) where
-    // a strict reader would refuse the file; the notice follows the effect.
-    let repeated = "capabilities:\n  web-search-ddg:\n    enabled: true\n  web-search-ddg:\n    enabled: false\n  \
-         web-search-exa:\n    enabled: false\n  web-search-tavily:\n    enabled: false\n  \
-         web-search-langsearch:\n    enabled: false\n";
-    let cfg = merged("profile: agents\n", repeated);
-    assert_eq!(search_on(&cfg), [false; 4], "the repeat decides the effect");
-    assert!(named(repeated).is_some(), "an effect with no notice");
-}
-
-/// A project forbids web search by its canonical name too, the spelling that
-/// stays once the search backends and their slot are gone (#770): kept, said
+/// A project forbids web search by its canonical name too, the one way to
+/// do it (#770): kept, said
 /// once, and never a way to switch a tool back on or to name one lulu does
 /// not know.
 #[test]
@@ -788,18 +707,7 @@ fn a_project_switches_web_search_off_by_its_canonical_name() {
     assert!(cfg.project_forbidden_tools.is_empty());
     assert_eq!(project_keys("profile: agents\n", unknown), ["tools.bash"]);
     assert_eq!(project_forbids_in(&cfg, "p".into()), None);
-
-    // The slot spelling switches the canonical tool off too, so a plugin's
-    // alias is withheld with the in-tree backend.
-    let cfg = merged("profile: agents\n", &backends_file([Some(false); 4]));
-    assert!(cfg.tool_switched_off("web_search"));
-    for (slot, tool) in SLOT_TOOLS {
-        assert!(
-            SLOT_BACKENDS.iter().any(|(backends, _)| backends == slot),
-            "{slot} is a slot with backends"
-        );
-        assert!(SWITCHABLE_TOOLS.contains(tool), "{tool}");
-    }
+    assert!(SWITCHABLE_TOOLS.contains(&"web_search"));
 }
 
 /// The user's projects, as a list of `(name, folders)`.
@@ -894,7 +802,7 @@ fn a_project_cannot_trust_its_own_plugins_or_switch_one_off() {
     assert!(is_global_only("plugins", "trusted"));
     assert!(is_global_only("plugins", "off"));
     assert!(is_global_only("plugins", "registry"));
-    assert!(enabled_is_ignored("plugins", |_| true));
+    assert!(enabled_is_ignored("plugins"));
     // The user's own config still can.
     let cfg = merged(
         "capabilities:\n  plugins:\n    enabled: false\n",

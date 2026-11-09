@@ -63,7 +63,7 @@
 //! the file holds: a key already in a file is not the agent's doing.
 //!
 //! The URL guard reads the address a `web_fetch` call
-//! opens, the one an Exa `find_similar` sends, and the `url`, `uri` and `href`
+//! opens, and the `url`, `uri` and `href`
 //! string arguments of an MCP tool call (a discovered `mcp__server__tool`, or
 //! the `arguments` of `mcp_call_tool`), before the read-only shortcut. An
 //! address reached on its own (a redirect, a click) is judged with the same

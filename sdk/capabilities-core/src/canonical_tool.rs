@@ -1,11 +1,10 @@
 //! The canonical tools: a name lulu gives one contract, whoever serves it.
 //!
 //! The model sees `web_search(query, max_results)` with one description, one
-//! schema and one set of flags whether the in-tree `DuckDuckGo` backend serves
-//! it or a plugin's MCP server does (`docs/design/plugins.md`, "Canonical
-//! tools"). The contract is written here once: the in-tree tool is built from
-//! it (`#[tool(contract = capabilities_core::WEB_SEARCH)]`) and the MCP
-//! capability publishes a plugin's alias from it, so the two cannot drift.
+//! schema and one set of flags whichever plugin's MCP server serves
+//! it (`docs/design/plugins.md`, "Canonical
+//! tools"). The contract is written here once, and the MCP capability publishes a
+//! plugin's alias from it, so two plugins' aliases cannot drift.
 //!
 //! The names are a closed list ([`CanonicalTool`]): a plugin cannot make up
 //! a canonical name, only alias one of these. A plugin declares the alias in
@@ -25,8 +24,8 @@ use tool_macro::ToolArgs;
 
 use crate::ToolIdentity;
 
-/// The arguments of `web_search`: the contract every backend serves, the
-/// in-tree one and a plugin's alias alike. Field names and `#[field]`
+/// The arguments of `web_search`: the contract every plugin's alias
+/// serves. Field names and `#[field]`
 /// descriptions are the schema the model sees.
 #[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 pub struct WebSearchArgs {
@@ -52,7 +51,7 @@ pub struct ResultRange {
 /// The result range of `web_search`: 1 to 20, 10 by default. Twenty is the
 /// most each vendor server a plugin wraps takes (Brave's `count` is 1–20,
 /// Tavily's `max_results` stops at 20), so the alias never promises a count
-/// its vendor refuses, and the in-tree backend says the same range.
+/// its vendor refuses.
 pub const WEB_SEARCH_RESULTS: ResultRange = ResultRange {
     max: 20,
     default: 10,
@@ -137,19 +136,9 @@ impl CanonicalTool {
         }
     }
 
-    /// The slot whose in-tree capability serves the name when no plugin owns
-    /// it: `web-search`. Its tool of this name is withheld while a plugin
-    /// owns the name.
-    #[must_use]
-    pub const fn in_tree_slot(self) -> &'static str {
-        match self {
-            Self::WebSearch => "web-search",
-        }
-    }
-
     /// Whether `cfg` switches the name off (`tools: { web_search: { enabled:
-    /// false } }`, or a project that switched off the slot serving it): then
-    /// nobody serves it, neither the in-tree backend nor a plugin's alias, and
+    /// false } }`): then
+    /// nobody serves it, not even a plugin's alias, and
     /// the server tool an alias names is withheld too.
     #[must_use]
     pub fn switched_off(self, cfg: &config::Config) -> bool {
@@ -491,8 +480,8 @@ pub trait ToolClaims: Send + Sync {
     ) -> Vec<ToolClaim>;
 
     /// Make `plugin` the owner of `tool` in `cfg`: turn it on and every other
-    /// claimant of `tool` off. `None` turns every claimant off, so the
-    /// in-tree backend serves the name. Whether `plugin` could be chosen (it
+    /// claimant of `tool` off. `None` turns every claimant off, so nothing
+    /// serves the name. Whether `plugin` could be chosen (it
     /// claims `tool` and is not refused or untrusted).
     fn choose(
         &self,
@@ -646,7 +635,7 @@ mod tests {
         assert!(property.get("default").is_none(), "{property}");
 
         let mut other = ToolDef::new(
-            "instant_answer",
+            "lookup",
             "Look up",
             json!({"type": "object", "properties": {"query": {"type": "string"}}}),
         );
@@ -662,7 +651,6 @@ mod tests {
             Some(CanonicalTool::WebSearch)
         );
         assert_eq!(CanonicalTool::parse("web_fetch"), None);
-        assert_eq!(CanonicalTool::WebSearch.in_tree_slot(), "web-search");
         assert_eq!(
             CanonicalTool::WebSearch.arguments(),
             [
@@ -881,8 +869,7 @@ mod tests {
     }
 
     /// The config's list of names a `tools:` entry may switch off is this
-    /// closed list, and each slot it ties to a name is that name's in-tree
-    /// slot: config cannot name this crate, so the two are kept equal here.
+    /// closed list: config cannot name this crate, so the two are kept equal here.
     #[test]
     fn the_config_switches_off_exactly_the_canonical_names() {
         let names: Vec<&str> = CanonicalTool::ALL
@@ -890,12 +877,6 @@ mod tests {
             .map(|tool| tool.as_str())
             .collect();
         assert_eq!(config::SWITCHABLE_TOOLS, names.as_slice());
-        for (slot, tool) in config::SLOT_TOOLS {
-            assert_eq!(
-                CanonicalTool::parse(tool).map(CanonicalTool::in_tree_slot),
-                Some(*slot)
-            );
-        }
         let mut cfg = config::Config::default();
         assert!(CanonicalTool::switched_off_in(&cfg).is_empty());
         cfg.tools.insert(

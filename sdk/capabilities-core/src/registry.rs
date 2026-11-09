@@ -168,15 +168,6 @@ pub fn capability_statuses_from(
         }
     }
     for (slot, candidates) in by_slot {
-        // A project switched this slot off as a whole: no candidate fills it,
-        // whichever are registered and whatever the user picked.
-        if cfg.project_forbidden_slots.contains(slot) {
-            tracing::info!(
-                slot = slot,
-                "slot switched off by the project; left unfilled"
-            );
-            continue;
-        }
         if let Some(configured) = configured_slot_pick(slot_pick, slot) {
             match candidates.iter().find(|cap| cap.name() == configured) {
                 Some(cap) if capability_enabled(cfg, cap.as_ref()) => {
@@ -211,9 +202,6 @@ pub fn capability_statuses_from(
         }
     }
     for (slot, configured) in slot_pick {
-        if slot == "web" && slot_winners.contains_key("web-search") {
-            continue;
-        }
         if !slot_winners.contains_key(slot.as_str())
             && !caps.iter().any(|cap| match cap.kind() {
                 CapabilityKind::Slot(candidate_slot) => candidate_slot == slot.as_str(),
@@ -260,16 +248,7 @@ fn configured_slot_pick<'a>(
     slot_pick: &'a HashMap<String, String>,
     slot: &'static str,
 ) -> Option<&'a str> {
-    slot_pick
-        .get(slot)
-        .or_else(|| {
-            if slot == "web-search" {
-                slot_pick.get("web")
-            } else {
-                None
-            }
-        })
-        .map(String::as_str)
+    slot_pick.get(slot).map(String::as_str)
 }
 
 fn dedup_by_name(caps: Vec<Arc<dyn Capability>>) -> Vec<Arc<dyn Capability>> {

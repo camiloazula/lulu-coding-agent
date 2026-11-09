@@ -28,7 +28,7 @@ pub fn is_secret_key(key: &str) -> bool {
 }
 
 /// Debug view of a [`CapabilityEntry`] that masks secret-keyed values in
-/// `configurations` (e.g. a web-search `api_key`), mirroring how provider
+/// `configurations` (e.g. an `api_key`), mirroring how provider
 /// credentials are redacted. Without this, `Config`'s Debug — which lands
 /// in `tracing` events and panic messages — would print them verbatim.
 struct RedactedCapability<'a> {
@@ -100,7 +100,7 @@ impl std::fmt::Debug for RedactedValue<'_> {
 
 pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     // Capability `configurations` are free-form JSON that can hold secrets
-    // (e.g. a web-search `api_key`); redact them. Providers self-redact via
+    // (e.g. an `api_key`); redact them. Providers self-redact via
     // ProviderConfig's Debug impl.
     let capabilities: BTreeMap<&String, RedactedCapability<'_>> = config
         .capabilities

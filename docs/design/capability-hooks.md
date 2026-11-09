@@ -26,9 +26,8 @@ the dispatcher.
   a `Deny` that says the gate failed: a gate that panicked has not cleared the
   call, so a read-only call does not run past it either.
 
-Registration order in `sdk/lulu-sdk/src/capabilities.rs` still decides the ordered pipelines and
-a slot's default pick. Its tests pin what depends on it: for `after_tool`,
-sanitizer, then redaction, then grounding; and `web-search-ddg` first. A new
+Registration order in `sdk/lulu-sdk/src/capabilities.rs` still decides the ordered pipelines. Its tests pin what depends on it: for `after_tool`,
+sanitizer, then redaction, then grounding; and `plugins` last. A new
 order dependency gets a pin there.
 
 ## Tool gates run in run-loop phases

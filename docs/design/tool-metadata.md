@@ -29,7 +29,7 @@ enforces it.
   (`CapabilityContext::call_guarded`), and the permission gate judges the
   call by it, each argument with the matching guard, instead of by the
   tool's name ([Approvals](approvals.md)). `web_fetch`
-  and Exa's `find_similar` declare their `url`, `describe_image` its `path`;
+  declares its `url`, `describe_image` its `path`;
   a capability's own tests pin its declaration.
   An MCP server's tool declares nothing, so its arguments are read by key.
 - `#[tool]` takes `display_only(before, after)`: the keys of the result's
@@ -152,8 +152,7 @@ Tools that can cap their payload, and what they return when they do:
 | `history_lookup` | more journal matches than it lists | `truncated` |
 | `web_fetch`, `vision` | content or reply capped | `truncated` |
 
-Checked and not capped: `web_search` (ddg, exa, tavily, langsearch, and a
-plugin's alias: the result count is the caller's `max_results`, not a payload
+Checked and not capped: `web_search` (a plugin's alias: the result count is the caller's `max_results`, not a payload
 cap), `detect_languages`,
 the `mcp` management tools (server results pass through whole), and the
 `code` tools (they forward the io backend's envelope unchanged, so they inherit
@@ -188,20 +187,16 @@ no separate list of its error lines, which would repeat lines of `output`. The e
 `web_search` is a canonical tool: its arguments, description, flags, display
 and result range are one contract in `capabilities-core`
 (`capabilities_core::WEB_SEARCH`, a `ToolContract<WebSearchArgs>`), and every
-tool of that name is built from it. The in-tree DuckDuckGo tool says
-`#[tool(contract = capabilities_core::WEB_SEARCH)]`, which takes the name,
-description, schema, flags and display from the contract and refuses any of
-them beside it; its argument type must be the contract's or it does not
-compile. A plugin's alias of the name ([plugins.md](plugins.md#canonical-tools))
-is published by the MCP capability with the same definition
+tool of that name is built from it. Lulu ships no search tool of its own: the
+name exists only as a plugin's alias of it ([plugins.md](plugins.md#canonical-tools)),
+which the MCP capability publishes with the same definition
 (`CanonicalTool::tool_def`) and flags (`CanonicalTool::conform`), so it is not
 exempt the way an `mcp__` proxy tool is: it carries the contract's metadata,
 pinned by `sdk/capabilities-core/golden/canonical_tools/web_search.json` and
-by the tests that compare both tools with the contract
-(`the_tool_is_the_web_search_contract` in `capability-web-search-ddg`,
-`the_alias_is_the_contract_and_its_call_is_renamed_for_the_server` in
-`capability-plugins`). The keyed in-tree backends (Exa, Tavily, LangSearch)
-keep their own `#[tool]` text and ranges until they are removed.
+by the tests that compare the published tool with the contract
+(`the_alias_is_the_contract_and_its_call_is_renamed_for_the_server` and, with
+the real `lulu-duckduckgo` declaration, `parity_search_plugin`, both in
+`capability-plugins`).
 
 ## Results that pass a backend's answer through
 

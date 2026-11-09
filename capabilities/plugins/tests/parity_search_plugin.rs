@@ -1,0 +1,257 @@
+//! Web search through a real search plugin's declaration (milestone 23, ticket
+//! #770): what lulu offered with its own `DuckDuckGo` backend is now offered by
+//! `lulu-duckduckgo` alone, and the model must see the same tool.
+//!
+//! The test is **skipped** (it prints why and passes) unless
+//! `LULU_LIVE_PLUGINS` names a checkout of the plugins repository whose
+//! `index.json` and `lulu-duckduckgo/` are committed. It needs no network and
+//! never starts the vendor's package (`uvx duckduckgo-mcp-server`): the plugin
+//! is installed by name from that checkout used as the registry (`file://`),
+//! and then the installed copy's `mcp.json` is pointed at this repository's
+//! own test MCP server, serving a `search(query, max_results)` tool as the
+//! vendor's does. Everything else is the plugin's own: its `web_search` alias
+//! in `dev.lulu/hooks.json` is what the bundle publishes.
+//!
+//! ```text
+//! LULU_LIVE_PLUGINS=/path/to/lulu-coding-agents-plugins \
+//!   cargo test -p capability-plugins --test parity_search_plugin -- --nocapture
+//! ```
+//!
+//! It asserts, through the real bundle assembly: with no search plugin the
+//! model's tools hold no `web_search`; with `lulu-duckduckgo` installed the
+//! tool is there, equal to the contract in `capabilities-core` (description,
+//! schema, flags, display), and a call with `query` and `max_results` reaches
+//! the server under the arguments the plugin declares.
+//!
+//! Nothing here touches the developer's own folders: the Lulu home and the
+//! workspace are temporary.
+#![cfg(unix)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stderr,
+    reason = "tests: a failed step should fail the test loudly, and a skip says why"
+)]
+
+mod live_support;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use agent::AgentBundle;
+use capabilities_core::{CanonicalTool, Capability as _, CapabilityContext};
+use capability_plugins::install;
+use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
+use config::{Config, Profile, StorageDirs};
+use live_support::NoModel;
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+/// The plugins checkout to use, or why the test is skipped.
+fn checkout() -> Result<PathBuf, String> {
+    let path = std::env::var_os("LULU_LIVE_PLUGINS")
+        .map(PathBuf::from)
+        .ok_or("LULU_LIVE_PLUGINS is not set")?;
+    if !path.join("index.json").is_file() {
+        return Err(format!("{} has no index.json", path.display()));
+    }
+    if !path.join("lulu-duckduckgo/dev.lulu/hooks.json").is_file() {
+        return Err(format!("{} has no lulu-duckduckgo", path.display()));
+    }
+    Ok(path)
+}
+
+/// One assembly of the agent with MCP and plugins, as `lulu` registers them,
+/// and the bundle's tools named `web_search`.
+fn build(
+    home: &TempDir,
+    mcp: &Arc<capability_mcp::McpCapability>,
+    plugins: &Arc<PluginsCapability>,
+) -> AgentBundle {
+    let mut cfg = Config::default();
+    cfg.set_profile(Profile::Off);
+    agent::AgentBuilder::new()
+        .config(cfg)
+        .model_impl(Arc::new(NoModel))
+        .storage(StorageDirs::at(home.path()))
+        .capability_arc(mcp.clone())
+        .capability_arc(plugins.clone())
+        .build()
+        .expect("the agent builds")
+}
+
+fn web_search_defs(bundle: &AgentBundle) -> Vec<model::ToolDef> {
+    bundle
+        .runner
+        .tool_defs()
+        .into_iter()
+        .filter(|def| def.name == "web_search")
+        .collect()
+}
+
+/// Wait for the background discovery of the last build to finish.
+fn settled(mcp: &capability_mcp::McpCapability) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while mcp
+        .server_statuses()
+        .iter()
+        .any(|server| server.status == "discovering")
+    {
+        assert!(Instant::now() < deadline, "discovery never finished");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_is_none() {
+    let registry = match checkout() {
+        Ok(path) => path,
+        Err(why) => {
+            eprintln!("skipped: {why}");
+            return;
+        }
+    };
+    let home = TempDir::new().unwrap();
+    StorageDirs::set_lulu_home_override(home.path())
+        .expect("nothing in this test process picked a Lulu home first");
+
+    // No search plugin installed: lulu ships no search of its own, so the
+    // request carries no `web_search`, before and after discovery.
+    let mcp = capability_mcp::register();
+    let plugins = Arc::new(PluginsCapability::with_storage(StorageDirs::at(
+        home.path(),
+    )));
+    let bare = build(&home, &mcp, &plugins);
+    settled(&mcp);
+    assert!(web_search_defs(&bare).is_empty(), "before discovery");
+    let bare = build(&home, &mcp, &plugins);
+    assert!(
+        web_search_defs(&bare).is_empty(),
+        "with no plugin that aliases web_search"
+    );
+    let (_, request_tools) = bare
+        .runner
+        .preview_request(&bare.session_context("preview"), &[])
+        .await;
+    assert!(
+        request_tools.iter().all(|def| def.name != "web_search"),
+        "the model's request carries none"
+    );
+
+    // `lulu plugin add lulu-duckduckgo`, with the checkout as the registry.
+    let roots = Roots {
+        roots: vec![RootSpec {
+            base: home.path().to_path_buf(),
+            relative: "plugins",
+            scope: Scope::Global,
+        }],
+        data_root: home.path().join("plugins").join("data"),
+        checks_root: home.path().join("plugin-checks"),
+    };
+    let address = format!("file://{}", registry.display());
+    let report = install::add(
+        &Source::Name {
+            name: "lulu-duckduckgo".to_owned(),
+            tag: None,
+        },
+        &address,
+        &roots,
+        Scope::Global,
+        false,
+        &[],
+        None,
+    )
+    .await
+    .expect("lulu-duckduckgo installs from the registry");
+    assert!(!report.failed(), "{report:?}");
+    let installed = home.path().join("plugins/lulu-duckduckgo");
+    assert!(installed.join("plugin.json").is_file());
+
+    // The vendor's package is swapped for the test server, which answers as
+    // the vendor's `search` tool does; the server's name in the plugin's
+    // `mcp.json` (the one its alias names) is kept.
+    let declared: Value =
+        serde_json::from_str(&std::fs::read_to_string(installed.join("mcp.json")).unwrap())
+            .unwrap();
+    let server = declared["mcpServers"]
+        .as_object()
+        .and_then(|servers| servers.keys().next().cloned())
+        .expect("the plugin bundles one server");
+    std::fs::create_dir_all(installed.join("bin")).unwrap();
+    std::fs::copy(
+        env!("CARGO_BIN_EXE_test_mcp_server"),
+        installed.join("bin/server"),
+    )
+    .unwrap();
+    let mut swapped = declared.clone();
+    swapped["mcpServers"][&server]["command"] = json!("./bin/server");
+    swapped["mcpServers"][&server]["args"] = json!(["search"]);
+    std::fs::write(installed.join("mcp.json"), swapped.to_string()).unwrap();
+
+    // A fresh session: the plugin owns `web_search`, and once its server is
+    // listed the tool is the contract's, whoever serves it.
+    let mcp = capability_mcp::register();
+    // A test binary cannot be the sandbox's launcher (`docs/design/sandbox.md`).
+    let plugins =
+        Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
+    let _first = build(&home, &mcp, &plugins);
+    settled(&mcp);
+    let statuses = mcp.server_statuses();
+    assert_eq!(statuses.len(), 1, "{statuses:?}");
+    assert_eq!(statuses[0].id, format!("lulu-duckduckgo/{server}"));
+    assert_eq!(statuses[0].status, "ok", "{statuses:?}");
+    let bundle = build(&home, &mcp, &plugins);
+    let defs = web_search_defs(&bundle);
+    assert_eq!(defs.len(), 1, "exactly one web_search: {defs:?}");
+    let contract = CanonicalTool::WebSearch.tool_def();
+    assert_eq!(
+        serde_json::to_value(&defs[0]).unwrap(),
+        serde_json::to_value(&contract).unwrap(),
+        "name, description, schema and deferral are the contract's"
+    );
+    assert_eq!(defs[0].display, contract.display);
+    // And the model's request carries that one tool, as it does the others.
+    let (_, request_tools) = bundle
+        .runner
+        .preview_request(&bundle.session_context("preview"), &[])
+        .await;
+    let in_request: Vec<&model::ToolDef> = request_tools
+        .iter()
+        .filter(|def| def.name == "web_search")
+        .collect();
+    assert_eq!(in_request.len(), 1, "{in_request:?}");
+    assert_eq!(
+        serde_json::to_value(in_request[0]).unwrap(),
+        serde_json::to_value(&contract).unwrap(),
+        "the request's web_search is the contract's"
+    );
+
+    // A call reaches the server under the arguments the plugin declares.
+    let alias = mcp
+        .tools()
+        .into_iter()
+        .find(|tool| tool.def.name == "web_search")
+        .expect("the alias is published");
+    let said = (alias.handler)(
+        CapabilityContext::detached(),
+        json!({"query": "rust async", "max_results": 3}),
+    )
+    .await
+    .unwrap();
+    let args = std::fs::read_to_string(
+        home.path()
+            .join("plugins/data/lulu-duckduckgo")
+            .join("args"),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(args.lines().next().unwrap()).unwrap(),
+        json!({"query": "rust async", "max_results": 3}),
+        "{said}"
+    );
+    assert!(said.contains("Search result for"), "{said}");
+    mcp.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}

@@ -7,7 +7,7 @@
 //! nothing. The decision is made here once, from the same scan and the same
 //! [`state_of`] the hooks, skills and servers follow, and handed to the MCP
 //! capability (only the owner's server carries the alias), to bundle assembly
-//! (which withholds the in-tree tool of an owned name) and to `/websearch`
+//! (which withholds every tool of a canonical name no plugin owns) and to `/websearch`
 //! (which lists and switches the claimants), through
 //! [`capabilities_core::ToolClaims`].
 

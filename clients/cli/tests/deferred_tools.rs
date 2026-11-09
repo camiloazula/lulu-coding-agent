@@ -12,16 +12,18 @@
 
 use std::sync::Arc;
 
-use agent::capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolIdentity};
+use agent::capabilities_core::{
+    CanonicalTool, Capability, CapabilityContext, RequestEdit, ToolIdentity,
+};
 
 #[test]
 fn web_tool_names_match_canonical_identities() {
-    let search_bound: std::collections::BTreeSet<ToolIdentity> =
-        capability_web_search_ddg::register()
-            .tools()
-            .into_iter()
-            .filter_map(|tool| ToolIdentity::parse(&tool.def.name))
-            .collect();
+    // `web_search` has no tool of lulu's own: a plugin's alias is published
+    // under the canonical contract.
+    let search_bound: std::collections::BTreeSet<ToolIdentity> = [CanonicalTool::WebSearch]
+        .into_iter()
+        .filter_map(|tool| ToolIdentity::parse(&tool.tool_def().name))
+        .collect();
     let fetch_bound: std::collections::BTreeSet<ToolIdentity> = capability_web_fetch::register()
         .tools()
         .into_iter()
@@ -50,7 +52,6 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     let caps: Vec<Arc<dyn Capability>> = vec![
         Arc::new(capability_io::LocalIo::new()),
         capability_code::register(),
-        capability_web_search_ddg::register(),
         capability_web_fetch::register(),
         capability_vision::register(),
         capability_tool_search::register(),
@@ -59,6 +60,8 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     // Aggregate every capability's tool defs — what `Agent::all_tool_defs` builds
     // and the run loop clones into each request before `before_request` runs.
     let mut defs: Vec<_> = caps.iter().flat_map(|c| c.tools()).map(|t| t.def).collect();
+    // A search plugin's alias is the contract's tool (deferred), served by MCP.
+    defs.push(CanonicalTool::WebSearch.tool_def());
 
     // The macro's `deferred` flag actually compiled onto the real tools.
     assert!(
@@ -113,7 +116,6 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     for hidden in [
         "web_fetch",
         "web_search",
-        "instant_answer",
         "ast_search",
         "detect_languages",
         "describe_image",

@@ -1,27 +1,10 @@
 use super::*;
-use agent::capabilities_core::{Capability, CapabilitySetting};
+use agent::capabilities_core::Capability;
 use agent::present;
 use agent::AgentErrorSource;
 use agent::ProviderName;
 use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOptions};
 use std::time::Duration;
-
-const SEARCH_SETTINGS: &[CapabilitySetting] = &[
-    CapabilitySetting::text("api_key", "API key", "", true),
-    CapabilitySetting::positive_integer("max_results", "Max results per search", 10),
-];
-
-struct SearchSettingsCapability;
-
-impl Capability for SearchSettingsCapability {
-    fn name(&self) -> &'static str {
-        "search-test"
-    }
-
-    fn settings(&self) -> &'static [CapabilitySetting] {
-        SEARCH_SETTINGS
-    }
-}
 
 struct PendingPermission {
     dropped: Arc<AtomicBool>,
@@ -72,50 +55,6 @@ fn bang_shell_command_trims_and_strips_marker() {
     assert_eq!(bang_shell_command("!pwd", false), Some("pwd"));
     assert_eq!(bang_shell_command("  !printf hi", false), Some("printf hi"));
     assert_eq!(bang_shell_command("hello", false), None);
-}
-
-#[test]
-fn capability_setting_rows_use_descriptor_keys_and_hide_secrets() {
-    let mut cfg = Config::default();
-    cfg.set_capability_config_str("search-test", "api_key", "secret");
-    cfg.set_capability_config_str("search-test", "result_limit", "99");
-    cfg.set_capability_config_str("search-test", "max_results", "17");
-
-    let rows = presentation::capability_setting_rows(&cfg, &SearchSettingsCapability);
-    assert_eq!(
-        rows,
-        vec![
-            vec!["API key".to_string(), "set".to_string()],
-            vec!["Max results per search".to_string(), "17".to_string()],
-        ]
-    );
-    assert!(rows.iter().flatten().all(|cell| cell != "secret"));
-    assert!(rows.iter().flatten().all(|cell| cell != "99"));
-}
-
-/// A web search provider: a member of `Slot("web-search")`.
-struct SearchProvider(&'static str, &'static [CapabilitySetting]);
-
-impl Capability for SearchProvider {
-    fn name(&self) -> &'static str {
-        self.0
-    }
-
-    fn kind(&self) -> agent::capabilities_core::CapabilityKind {
-        agent::capabilities_core::CapabilityKind::Slot("web-search")
-    }
-
-    fn display_name(&self) -> &'static str {
-        match self.0 {
-            "web-search-ddg" => "DuckDuckGo",
-            "web-search-exa" => "Exa",
-            other => other,
-        }
-    }
-
-    fn settings(&self) -> &'static [CapabilitySetting] {
-        self.1
-    }
 }
 
 /// `/provider` lists the configured providers read-only, in the TUI list's
@@ -193,48 +132,33 @@ async fn provider_lists_the_configured_providers_read_only() {
     assert!(shown.contains("TUI Providers tab"), "{shown}");
 }
 
-/// `/websearch` is one command for the slot: on or off, the provider in
-/// use, and every provider's settings, listed from the registry.
+/// `/websearch` with no search plugin installed: off, no plugin in use, and
+/// the sentence that names the command that adds one. Lulu ships no search
+/// of its own, so the registry holds nothing to list.
 #[tokio::test]
-async fn websearch_shows_every_provider_of_the_slot() {
-    let registry = agent::Registry::new();
-    registry.register(|_| Arc::new(SearchProvider("web-search-ddg", &SEARCH_SETTINGS[1..])));
-    registry.register(|_| Arc::new(SearchProvider("web-search-exa", SEARCH_SETTINGS)));
-    let registry = Arc::new(registry);
-    let state = |cfg: Config| {
-        let (op_tx, _op_rx) = mpsc::channel(1);
-        let (_event_tx, event_rx) = mpsc::channel(1);
-        AcpState::new(
-            op_tx,
-            event_rx,
-            None,
-            Arc::new(cfg.clone()),
-            GlobalConfig::new(Arc::new(cfg), scratch_config()),
-            test_memory(),
-            Arc::clone(&registry),
-        )
-    };
-
-    let shown = state(Config::default()).format_web_search(&[]);
-    assert!(shown.contains("| web search | on |"), "{shown}");
-    assert!(shown.contains("| provider | DuckDuckGo |"), "{shown}");
-    assert!(shown.contains("| Exa API key | not set |"), "{shown}");
-    assert!(shown.contains("/websearch"), "{shown}");
-
-    let mut cfg = Config::default();
-    cfg.set_capability_slot("web-search", "web-search-exa");
-    cfg.set_capability_config_str("web-search-exa", "api_key", "secret");
-    let shown = state(cfg.clone()).format_web_search(&[]);
-    assert!(shown.contains("| provider | Exa |"), "{shown}");
-    assert!(shown.contains("| Exa API key | set |"), "{shown}");
-    assert!(!shown.contains("secret |"), "{shown}");
-
-    for id in ["web-search-ddg", "web-search-exa"] {
-        cfg.capabilities.entry(id.into()).or_default().enabled = false;
-    }
-    let shown = state(cfg).format_web_search(&[]);
+async fn websearch_says_when_no_plugin_is_installed() {
+    let (op_tx, _op_rx) = mpsc::channel(1);
+    let (_event_tx, event_rx) = mpsc::channel(1);
+    let cfg = Config::default();
+    let state = AcpState::new(
+        op_tx,
+        event_rx,
+        None,
+        Arc::new(cfg.clone()),
+        GlobalConfig::new(Arc::new(cfg), scratch_config()),
+        test_memory(),
+        Arc::new(agent::Registry::new()),
+    );
+    let shown = state.format_web_search(&[]);
     assert!(shown.contains("| web search | off |"), "{shown}");
-    assert!(shown.contains("| provider | none |"), "{shown}");
+    assert!(shown.contains("| plugin | none |"), "{shown}");
+    assert!(
+        shown.contains(
+            "Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-duckduckgo`"
+        ),
+        "{shown}"
+    );
+    assert!(shown.contains("/websearch"), "{shown}");
 }
 
 #[test]
@@ -2206,7 +2130,6 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
     let alpha = search_plugin(&home, "alpha-search");
     search_plugin(&home, "beta-search");
     let registry = agent::Registry::new();
-    registry.register(|_| Arc::new(SearchProvider("web-search-ddg", &[])));
     let plugins: Arc<dyn Capability> = Arc::new(
         capability_plugins::PluginsCapability::with_storage(agent::StorageDirs::at(&home))
             .without_sandbox(),
@@ -2227,13 +2150,16 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
     let sid = SessionId::new("websearch");
 
     let shown = state.websearch_command(&sid, "websearch", "").await;
-    assert!(shown.contains("| provider | alpha-search |"), "{shown}");
+    assert!(shown.contains("| plugin | alpha-search |"), "{shown}");
     assert!(shown.contains("| alpha-search | plugin |"), "{shown}");
     assert!(
         shown.contains("| beta-search | plugin · shadowed by alpha-search |"),
         "{shown}"
     );
-    assert!(!shown.contains("No web search plugin"), "{shown}");
+    assert!(
+        !shown.contains("Lulu has no web search of its own"),
+        "{shown}"
+    );
 
     let said = state
         .websearch_command(&sid, "websearch", "beta-search")

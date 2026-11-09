@@ -38,71 +38,32 @@ use std::path::PathBuf;
 /// capability a project may switch off, never on.)
 pub const GLOBAL_ENABLED: &[&str] = &["plugins", "sanitizer"];
 
-/// The candidates of every slot with alternatives, as `(slot, candidates)`:
-/// whether each is `enabled` is the user's alone, with one exception (below). With
-/// no slot pick the registry takes the FIRST enabled candidate, so a project that
-/// switched `web-search-ddg` off would hand every query to `web-search-exa` or
-/// `-tavily` or `-langsearch`, on the user's key from the config or
-/// `EXA_API_KEY` / `TAVILY_API_KEY` / `LANGSEARCH_API_KEY`; one that switched on
-/// a candidate the user turned off would do the same. A project may switch a
-/// slot OFF as a whole, by switching off EVERY candidate in its own file
-/// ([`slot_switched_off`]): the slot is then left empty and no query goes
-/// anywhere. It may never switch a candidate on. A test in the CLI keeps this
-/// grouping equal to the slots with more than one candidate, so a new
-/// alternative is classified when it is added. (Single-candidate capabilities
-/// a project may still switch off.)
-pub const SLOT_BACKENDS: &[(&str, &[&str])] = &[(
-    "web-search",
-    &[
-        "web-search-ddg",
-        "web-search-exa",
-        "web-search-tavily",
-        "web-search-langsearch",
-    ],
-)];
-
 /// The names a `tools:` entry may switch off: lulu's canonical tools. The
 /// source of the list is `capabilities_core::CanonicalTool`, which this crate
 /// cannot name; a test there keeps the two equal.
 pub const SWITCHABLE_TOOLS: &[&str] = &["web_search"];
 
-/// The canonical tool each [`SLOT_BACKENDS`] slot serves in-tree: a project
-/// that switches the slot off as a whole switches its tool off too, so no
-/// plugin serves it there either. It goes with the slot (#770); the spelling
-/// that stays is `tools: { web_search: { enabled: false } }`.
-pub const SLOT_TOOLS: &[(&str, &str)] = &[("web-search", "web_search")];
-
-/// The candidates of the [`SLOT_BACKENDS`] slot `capability` belongs to.
-fn backend_group(capability: &str) -> Option<&'static [&'static str]> {
-    SLOT_BACKENDS
-        .iter()
-        .map(|(_, candidates)| *candidates)
-        .find(|candidates| candidates.contains(&capability))
-}
-
-/// Whether the project file turns off EVERY one of a slot's `candidates`
-/// (`switched_off` says whether it turns one off). Fails closed: an empty group,
-/// or any candidate the file leaves alone, is not a slot switched off.
-fn slot_switched_off(candidates: &[&str], switched_off: impl Fn(&str) -> bool) -> bool {
-    !candidates.is_empty() && candidates.iter().all(|name| switched_off(name))
-}
-
-/// The slots of [`SLOT_BACKENDS`] the project file switches off as a whole.
-fn forbidden_slots(switched_off: impl Fn(&str) -> bool) -> BTreeSet<String> {
-    SLOT_BACKENDS
-        .iter()
-        .filter(|(_, candidates)| slot_switched_off(candidates, &switched_off))
-        .map(|(slot, _)| (*slot).to_string())
-        .collect()
-}
+/// The web search backends lulu shipped in-tree until #770. Before `tools:`
+/// existed a project forbade web search by switching these off in its
+/// `capabilities:` (#310). A project file that still switches any of them off
+/// meant less web search, and lulu cannot tell which plugin stands for which
+/// backend, so the file switches `web_search` off as a whole: no plugin serves
+/// it in that project. Ignoring the old spelling would quietly hand the
+/// queries of a project that forbade search to whatever plugin the user
+/// installed. This is no shim (nothing is switched on, and no old setting
+/// does anything else): a deny only makes lulu stricter.
+const RETIRED_SEARCH_BACKENDS: &[(&str, &str)] = &[
+    ("web-search-ddg", "web_search"),
+    ("web-search-exa", "web_search"),
+    ("web-search-tavily", "web_search"),
+    ("web-search-langsearch", "web_search"),
+];
 
 /// Whether a project's `enabled` on `capability` is ignored: it is the user's
-/// alone ([`GLOBAL_ENABLED`]), or a [`SLOT_BACKENDS`] candidate whose slot the
-/// project does not switch off as a whole. The merge (on the parsed `Config`) and
-/// the notice (on the file's text) both ask this, so they agree.
-fn enabled_is_ignored(capability: &str, switched_off: impl Fn(&str) -> bool) -> bool {
+/// alone ([`GLOBAL_ENABLED`]). The merge (on the parsed `Config`) and the notice
+/// (on the file's text) both ask this, so they agree.
+fn enabled_is_ignored(capability: &str) -> bool {
     GLOBAL_ENABLED.contains(&capability)
-        || backend_group(capability).is_some_and(|group| !slot_switched_off(group, switched_off))
 }
 
 /// How many settings, and how many characters of each name, a notice shows: the
@@ -130,10 +91,6 @@ const NOTICE_NAME: usize = 48;
 ///   index from; a project must not point a bare name at its own repository.
 /// - `plugins.off`: which plugins are switched off; a project must not switch
 ///   off a global plugin, whose gates the user put there.
-/// - `web-search-exa.api_key`, `web-search-tavily.api_key`,
-///   `web-search-langsearch.api_key`: the account a
-///   search query is sent under; a project's key would hand the user's queries
-///   to its author.
 pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("io-local", "sandbox"),
     ("io-local", "sandbox_network"),
@@ -147,9 +104,6 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("plugins", "trusted"),
     ("skills", "trust_project_skills"),
     ("skills", "trusted"),
-    ("web-search-exa", "api_key"),
-    ("web-search-tavily", "api_key"),
-    ("web-search-langsearch", "api_key"),
 ];
 
 /// Capability settings a project may set, with why that is harmless: `(capability,
@@ -158,7 +112,6 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
 /// - `memory.backend`: one of a fixed list of storage kinds (a path is never a
 ///   setting).
 /// - `redaction.entropy`, `redaction.phone`: opt-in extra redaction passes.
-/// - `web-search-*.max_results`: a number of results.
 /// - `thinking.*`, `thinking-switch.*`: a provider's default effort and
 ///   thinking state, a word each (the effort is bounded by the global-only
 ///   `max_tokens`, `reasoning_budget` and `context_window` since #284).
@@ -166,10 +119,6 @@ pub const PROJECT_MAY_SET: &[(&str, &str)] = &[
     ("memory", "backend"),
     ("redaction", "entropy"),
     ("redaction", "phone"),
-    ("web-search-ddg", "max_results"),
-    ("web-search-exa", "max_results"),
-    ("web-search-tavily", "max_results"),
-    ("web-search-langsearch", "max_results"),
     ("thinking", "*"),
     ("thinking-switch", "*"),
 ];
@@ -191,34 +140,15 @@ pub fn project_may_set(capability: &str, key: &str) -> bool {
 
 /// Reduce a project's `overlay` to what a project may set, before it is merged:
 /// of every capability's settings only those in [`PROJECT_MAY_SET`] stay, the
-/// `enabled` of a [`GLOBAL_ENABLED`] capability or a [`SLOT_BACKENDS`] one is not the
-/// project's (either value; a project that switches off EVERY candidate of a slot
-/// keeps that), and
-/// neither is the master switch `capabilities_active`.
+/// `enabled` of a [`GLOBAL_ENABLED`] capability is not the
+/// project's (either value), and neither is the master switch `capabilities_active`.
 pub(super) fn keep_project_settings(overlay: &mut Config) {
-    // Decided on the whole overlay first: whether a candidate's `off` stays
-    // depends on its siblings. A capability the file does not mention is not off.
     let ignored: BTreeSet<String> = overlay
         .capabilities
         .keys()
-        .filter(|name| {
-            enabled_is_ignored(name, |other| {
-                overlay
-                    .capabilities
-                    .get(other)
-                    .is_some_and(|entry| !entry.enabled)
-            })
-        })
+        .filter(|name| enabled_is_ignored(name))
         .cloned()
         .collect();
-    // Remembered on the config, so the registry leaves the slot empty whatever
-    // candidates a host registered beyond the ones listed here.
-    overlay.project_forbidden_slots = forbidden_slots(|other| {
-        overlay
-            .capabilities
-            .get(other)
-            .is_some_and(|entry| !entry.enabled)
-    });
     for (name, entry) in &mut overlay.capabilities {
         entry
             .configurations
@@ -231,21 +161,26 @@ pub(super) fn keep_project_settings(overlay: &mut Config) {
 }
 
 /// Reduce a project's `tools:` to the canonical tools it switches off, before
-/// it is merged, and record them with the tool of each slot it switched off as
-/// a whole ([`SLOT_TOOLS`]) in [`Config::project_forbidden_tools`]. Switching a
-/// tool off makes lulu stricter, so a project may; an `enabled: true` (which
-/// would undo the user's own switch) or a name lulu does not know is dropped,
-/// and [`project_settings`] names it. Runs after [`keep_project_settings`],
-/// which decides the slots.
+/// it is merged, and record them, with the tool of each retired search backend
+/// the file switches off ([`RETIRED_SEARCH_BACKENDS`]), in
+/// [`Config::project_forbidden_tools`]. Switching a tool off makes lulu
+/// stricter, so a project may; an `enabled: true` (which would undo the user's
+/// own switch) or a name lulu does not know is dropped, and
+/// [`project_settings`] names it.
 pub(super) fn keep_project_tools(overlay: &mut Config) {
     overlay
         .tools
         .retain(|name, switch| SWITCHABLE_TOOLS.contains(&name.as_str()) && !switch.enabled);
     let mut forbidden: BTreeSet<String> = overlay.tools.keys().cloned().collect();
     forbidden.extend(
-        SLOT_TOOLS
+        RETIRED_SEARCH_BACKENDS
             .iter()
-            .filter(|(slot, _)| overlay.project_forbidden_slots.contains(*slot))
+            .filter(|(backend, _)| {
+                overlay
+                    .capabilities
+                    .get(*backend)
+                    .is_some_and(|entry| !entry.enabled)
+            })
             .map(|(_, tool)| (*tool).to_string()),
     );
     overlay.project_forbidden_tools = forbidden;
@@ -257,7 +192,6 @@ pub(super) fn keep_project_tools(overlay: &mut Config) {
 ///
 /// | slot | candidates | why a project may not pick |
 /// | --- | --- | --- |
-/// | `web-search` (and its alias `web`) | `web-search-ddg`, `-exa`, `-tavily`, `-langsearch` | the user's queries go to that service, billed to the user's key |
 /// | `web-fetch` | `web-fetch-direct` | the fetcher; a host's other candidate would see every URL |
 /// | `approval` | `permission` | who gates writes |
 /// | `io` | `io-local` | where files are read and commands run |
@@ -266,10 +200,7 @@ pub(super) fn keep_project_tools(overlay: &mut Config) {
 /// but a pick it can fill is a choice of backend, so nothing is kept. A slot
 /// whose candidates all stayed on this machine and gated nothing could be
 /// listed here; none is. Slot picks fail closed for every slot (the whole map
-/// is cleared), but a project's `enabled` is only protected for
-/// [`SLOT_BACKENDS`], a fixed list: the general fix is the registry's "first
-/// enabled candidate" fallback (`capability_statuses_from`), which a host that
-/// registers two candidates of its own in a slot would meet. [`project_settings`]
+/// is cleared). [`project_settings`]
 /// reports each name a project set as `capability_slots.<slot>`.
 pub(super) fn keep_project_slots(overlay: &mut Config) {
     overlay.capability_slots.clear();
@@ -370,20 +301,9 @@ pub(super) fn project_settings_in(
     (!keys.is_empty()).then_some(IgnoredProjectSettings { path, keys })
 }
 
-/// Whether the project file `doc` sets `enabled: false` on `capability`.
-fn file_turns_off(doc: &serde_yaml::Value, capability: &str) -> bool {
-    doc.get("capabilities")
-        .and_then(serde_yaml::Value::as_mapping)
-        .and_then(|capabilities| capabilities.get(capability))
-        .and_then(|entry| entry.get("enabled"))
-        .and_then(serde_yaml::Value::as_bool)
-        == Some(false)
-}
-
 /// The ignored settings `doc` (a project file) sets, by capability name then
 /// key: each configuration key with a value that is not in [`PROJECT_MAY_SET`];
-/// the `enabled` of a [`GLOBAL_ENABLED`] capability or a [`SLOT_BACKENDS`] candidate (unless the
-/// file switches off the whole slot), however set; a capability
+/// the `enabled` of a [`GLOBAL_ENABLED`] capability, however set; a capability
 /// it switches on although the user's config has it off; and `capabilities_active`,
 /// however set.
 fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
@@ -392,9 +312,6 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
     let capabilities = doc
         .get("capabilities")
         .and_then(serde_yaml::Value::as_mapping);
-    // What the file turns off, the same test `keep_project_settings` makes on the
-    // parsed config.
-    let turns_off = |name: &str| file_turns_off(doc, name);
     for (name, entry) in capabilities.into_iter().flatten() {
         let Some(name) = name.as_str() else { continue };
         let found = by_capability.entry(name.to_string()).or_default();
@@ -413,7 +330,7 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
             .capabilities
             .get(name)
             .is_some_and(|globally| !globally.enabled);
-        if (enabled.is_some() && enabled_is_ignored(name, turns_off))
+        if (enabled.is_some() && enabled_is_ignored(name))
             || (enabled == Some(true) && off_globally)
         {
             found.insert("enabled".to_string());
@@ -455,11 +372,11 @@ fn set_keys(doc: &serde_yaml::Value, global: &Config) -> Vec<String> {
 }
 
 /// The canonical tools the project config switched off: by `tools: {
-/// web_search: { enabled: false } }`, or by switching off every candidate of
-/// the slot that serves one in-tree ([`SLOT_TOOLS`]). Web search is off in this
-/// project, from lulu's own backend and from every plugin alike. Not an
-/// ignored setting but a kept one, said once so a user who picked a backend or
-/// a plugin is not left to wonder why there is no search.
+/// web_search: { enabled: false } }`, or by switching off a retired search
+/// backend ([`RETIRED_SEARCH_BACKENDS`]). Web search is off in this project,
+/// from every plugin alike. Not an ignored setting but a kept one, said once so a
+/// user who installed a search plugin is not left to wonder why there is no
+/// search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectForbids {
     pub path: PathBuf,
@@ -474,8 +391,8 @@ impl ProjectForbids {
     pub fn notice_naming(&self, path: &str) -> String {
         let tools: Vec<&str> = self.tools.iter().map(String::as_str).collect();
         format!(
-            "{path} switches off {} for this project, so neither lulu nor a plugin serves it \
-             here; your own config is unchanged.",
+            "{path} switches off {} for this project, so no plugin serves it here; your own \
+             config is unchanged.",
             tools.join(", ")
         )
     }

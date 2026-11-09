@@ -66,7 +66,6 @@ lulu-sdk = { path = "../../sdk/lulu-sdk", features = [
     "io", "code", "permission", "compaction", "sanitizer", "redaction",
     "workspace-context", "memory", "grounding", "tool-search", "skills",
     "mcp", "vision", "web-fetch",
-    "web-search-ddg", "web-search-exa", "web-search-tavily", "web-search-langsearch",
     "plugins",
 ] }
 # The instances the app holds itself (the registry hands out these very ones):

@@ -57,58 +57,21 @@ fn dispatcher_aliases_are_known() {
 }
 
 /// A command is a place or an action, never a provider (§10): no name or
-/// alias in the TUI's catalog or ACP's names one member of a slot with
-/// alternatives, by its id (`web-search-exa`), its id after the slot
-/// (`exa`, `ddg`) or its label (`DuckDuckGo`). The members come from the
-/// registry, so a provider added later is checked with no change here.
+/// alias in the TUI's catalog or ACP's names a search plugin. Web search has
+/// one command, `/websearch`; the plugins that serve it are chosen there.
 #[test]
-fn no_command_names_one_provider_of_a_slot() {
-    use agent::capabilities_core::{capability_statuses, CapabilityKind};
-    let cfg = agent::Config::default();
-    let registry = crate::registration::capability_registry(
-        capability_memory::register(),
-        capability_mcp::register(),
-    );
-    let mut slots = std::collections::BTreeMap::<&str, Vec<&str>>::new();
-    let statuses = capability_statuses(&cfg, &registry);
-    for status in &statuses {
-        if let CapabilityKind::Slot(slot) = status.capability().kind() {
-            slots
-                .entry(slot)
-                .or_default()
-                .push(status.capability().name());
-        }
-    }
-    let mut members = Vec::new();
-    for (slot, names) in slots.iter().filter(|(_, names)| names.len() > 1) {
-        let (listed, _) = agent::capability_rows::slot_members(&cfg, &registry, slot);
-        for name in names {
-            members.push((*name).to_string());
-            members.push(name.trim_start_matches(slot).trim_matches('-').to_string());
-        }
-        members.extend(
-            listed
-                .iter()
-                .map(|member| member.name.to_lowercase().replace(' ', "")),
-        );
-    }
-    // The check has teeth: the web search providers are among them.
-    for provider in ["ddg", "duckduckgo", "exa", "tavily", "langsearch"] {
-        assert!(
-            members.iter().any(|member| member == provider),
-            "{members:?}"
-        );
-    }
+fn no_command_names_one_provider() {
+    let members = ["duckduckgo", "ddg", "exa", "tavily", "brave", "langsearch"];
     let names = COMMANDS
         .iter()
         .flat_map(|command| std::iter::once(command.name).chain(command.aliases.iter().copied()))
         .map(str::to_string)
         .chain(acp::local_command_names());
     for name in names {
-        for member in &members {
+        for member in members {
             assert!(
-                !name.to_lowercase().contains(member.as_str()),
-                "/{name} names the provider {member}: a slot has one command"
+                !name.to_lowercase().contains(member),
+                "/{name} names the provider {member}: web search has one command"
             );
         }
     }
@@ -1582,11 +1545,11 @@ async fn provider_opens_the_providers_tab() {
     assert!(is_builtin_verb("provider") && is_builtin_verb("providers"));
 }
 
-/// `/websearch` opens Settings › Integrations on the provider web search
-/// uses (§10); `ctrl+e` there opens that provider's settings on the first,
-/// and `esc` comes back to the section. The old provider commands are gone.
+/// `/websearch` opens Settings › Integrations on the web search section
+/// (§10): with no search plugin installed, on the one row that says so.
+/// The old provider commands are gone.
 #[tokio::test]
-async fn websearch_opens_the_web_search_section_on_the_provider_chosen() {
+async fn websearch_opens_the_web_search_section() {
     let mut app = App::new(
         Some(agent::ModelRef::new(
             agent::ProviderName::openai(),
@@ -1604,51 +1567,16 @@ async fn websearch_opens_the_web_search_section_on_the_provider_chosen() {
         capability_memory::register(),
         capability_mcp::register(),
     ));
-    let focused = |app: &App| {
-        app.panel
-            .sheet()
-            .and_then(|sheet| sheet.focused().map(|row| row.id.clone()))
-    };
-    let press = |app: &mut App, key: crossterm::event::KeyEvent| {
-        let _ = app.panel.handle_key(
-            key,
-            &mut app.settings.config,
-            &mut app.settings.global_config,
-            &app.settings.config_writer,
-        );
-    };
-
-    for (pick, row, setting) in [
-        (None, "web-search-ddg", "set:web-search-ddg/max_results"),
-        (
-            Some("web-search-tavily"),
-            "web-search-tavily",
-            "set:web-search-tavily/api_key",
-        ),
-    ] {
-        if let Some(pick) = pick {
-            Arc::make_mut(&mut app.settings.config).set_capability_slot("web-search", pick);
-        }
-        handle_slash(&mut app, &op_tx, &pending_tx, "/websearch").await;
-        assert_eq!(
-            app.panel.settings_tab(),
-            Some(panels::SettingsTab::Integrations)
-        );
-        assert_eq!(focused(&app).as_deref(), Some(row));
-        press(
-            &mut app,
-            crossterm::event::KeyEvent::new(
-                crossterm::event::KeyCode::Char('e'),
-                crossterm::event::KeyModifiers::CONTROL,
-            ),
-        );
-        assert_eq!(focused(&app).as_deref(), Some(setting));
-        press(
-            &mut app,
-            crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
-        );
-        assert_eq!(focused(&app).as_deref(), Some(row), "back to the section");
-    }
+    handle_slash(&mut app, &op_tx, &pending_tx, "/websearch").await;
+    assert_eq!(
+        app.panel.settings_tab(),
+        Some(panels::SettingsTab::Integrations)
+    );
+    let focused = app
+        .panel
+        .sheet()
+        .and_then(|sheet| sheet.focused().map(|row| row.id.clone()));
+    assert_eq!(focused.as_deref(), Some("web-search-none"));
     for provider in ["/ddg", "/duckduckgo", "/exa", "/tavily", "/langsearch"] {
         assert!(!is_builtin_verb(provider), "{provider}");
     }

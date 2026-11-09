@@ -1407,7 +1407,6 @@ dependencies = [
  "capability-redaction",
  "capability-sanitizer",
  "capability-skills",
- "capability-web-search-ddg",
  "capability-workspace-context",
  "config",
  "futures",
@@ -1524,77 +1523,6 @@ dependencies = [
  "tool-macro",
  "tracing",
  "url",
-]
-
-[[package]]
-name = "capability-web-search-ddg"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "config",
- "model",
- "primp",
- "regex",
- "schemars 1.2.2",
- "serde",
- "serde_json",
- "tokio",
- "tool-macro",
- "tracing",
- "urlencoding",
- "web-search-core",
-]
-
-[[package]]
-name = "capability-web-search-exa"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "config",
- "model",
- "schemars 1.2.2",
- "serde",
- "serde_json",
- "tokio",
- "tool-macro",
- "tracing",
- "web-search-core",
-]
-
-[[package]]
-name = "capability-web-search-langsearch"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "config",
- "model",
- "schemars 1.2.2",
- "serde",
- "serde_json",
- "tokio",
- "tool-macro",
- "tracing",
- "web-search-core",
-]
-
-[[package]]
-name = "capability-web-search-tavily"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "capabilities-core",
- "config",
- "model",
- "schemars 1.2.2",
- "serde",
- "serde_json",
- "tokio",
- "tool-macro",
- "tracing",
- "web-search-core",
 ]
 
 [[package]]
@@ -5572,10 +5500,6 @@ dependencies = [
  "capability-tool-search",
  "capability-vision",
  "capability-web-fetch",
- "capability-web-search-ddg",
- "capability-web-search-exa",
- "capability-web-search-langsearch",
- "capability-web-search-tavily",
  "capability-workspace-context",
  "chrono",
  "clap",
@@ -5647,10 +5571,6 @@ dependencies = [
  "capability-tool-search",
  "capability-vision",
  "capability-web-fetch",
- "capability-web-search-ddg",
- "capability-web-search-exa",
- "capability-web-search-langsearch",
- "capability-web-search-tavily",
  "capability-workspace-context",
  "schemars 1.2.2",
  "serde",
@@ -11042,12 +10962,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "urlencoding"
-version = "2.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
-
-[[package]]
 name = "usvg"
 version = "0.45.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11425,22 +11339,6 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "web-search-core"
-version = "0.1.0"
-dependencies = [
- "capabilities-core",
- "config",
- "keyed-http",
- "model",
- "reqwest",
- "schemars 1.2.2",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
 ]
 
 [[package]]

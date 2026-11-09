@@ -4,8 +4,7 @@
 //! A fixture plugin bundles the stdio test server and declares, in the `tools`
 //! stanza of its `dev.lulu/hooks.json`, that the server's `search_fixture(q,
 //! n)` serves `web_search(query, max_results)`. The agent is built for real
-//! with the in-tree `DuckDuckGo` backend, MCP and the plugins, as `lulu`
-//! registers them, and the switches flip between rebuilds.
+//! with MCP and the plugins, as `lulu` registers them, and the switches flip between rebuilds.
 //!
 //! Nothing here reads or writes the developer's own folders: the Lulu home is
 //! a temporary folder, the plugins live in another, and every config uses the
@@ -203,14 +202,13 @@ impl Fx {
         dir
     }
 
-    /// One assembly of the agent, as a reload does: `DuckDuckGo` first, then
-    /// MCP, then plugins last, as `lulu` registers them.
+    /// One assembly of the agent, as a reload does: MCP, then plugins last, as
+    /// `lulu` registers them.
     fn build(&self, cfg: &Config, model: Arc<dyn Model>) -> AgentBundle {
         agent::AgentBuilder::new()
             .config(cfg.clone())
             .model_impl(model)
             .storage(StorageDirs::at(self.home.path()))
-            .capability_arc(capability_web_search_ddg::register())
             .capability_arc(capability_sanitizer::register())
             .capability_arc(capability_redaction::register())
             .capability_arc(self.mcp.clone())
@@ -439,7 +437,7 @@ async fn an_alias_to_a_tool_the_server_lacks_marks_the_row() {
 
 /// An `args` map that does not map `query` invalidates that entry only: the
 /// plugin's server and its tools load, its row says why, nothing serves the
-/// name from the plugin, and `DuckDuckGo` keeps it.
+/// name from the plugin, so there is no `web_search`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_invalid_args_map_invalidates_the_entry_only() {
     let fx = Fx::new();
@@ -459,8 +457,7 @@ async fn an_invalid_args_map_invalidates_the_entry_only() {
         "{row}"
     );
     assert_eq!(fx.web_search_row(), None, "no plugin owns the name");
-    let ddg = named(&bundle, "web_search");
-    assert_eq!(ddg.len(), 1, "DuckDuckGo serves it");
+    assert!(named(&bundle, "web_search").is_empty(), "nothing serves it");
     fx.shutdown().await;
 }
 
@@ -493,24 +490,19 @@ async fn of_two_claimants_the_first_owns_and_the_second_is_shadowed() {
     fx.shutdown().await;
 }
 
-/// While a plugin owns `web_search`, `DuckDuckGo`'s `web_search` is withheld
-/// from the tools the request starts from (its other tool stays), so the
-/// name has one handler, the alias's; `/status` names the plugin. Turned off,
-/// the plugin's alias goes and `DuckDuckGo`'s tool comes back.
+/// Only a plugin serves `web_search`: lulu ships no search of its own. While a
+/// plugin owns the name the alias is the one handler, before its server is up
+/// there is none, and `/status` names the plugin. Turned off, the alias goes
+/// and no tool of the name stands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_owner_withholds_duckduckgo_until_it_is_turned_off() {
+async fn only_an_owner_serves_web_search_and_turned_off_nothing_does() {
     let fx = Fx::new();
     let dir = fx.plugin("finder", &alias_of("search_fixture"));
     let mut cfg = config();
     let before = fx.quiet(&cfg);
     assert!(
         named(&before, "web_search").is_empty(),
-        "withheld as soon as the plugin owns the name, before its server is up"
-    );
-    assert_eq!(
-        named(&before, "instant_answer").len(),
-        1,
-        "DuckDuckGo is loaded"
+        "nothing serves it before the plugin's server is up"
     );
     fx.settled();
     let owned = fx.quiet(&cfg);
@@ -528,14 +520,17 @@ async fn an_owner_withholds_duckduckgo_until_it_is_turned_off() {
     let off = fx.quiet(&cfg);
     fx.settled();
     assert!(fx.mcp_tool("web_search").is_none());
-    assert_eq!(named(&off, "web_search").len(), 1, "DuckDuckGo's is back");
+    assert!(
+        named(&off, "web_search").is_empty(),
+        "no owner, no web_search"
+    );
     assert_eq!(fx.web_search_row(), None);
     fx.shutdown().await;
 }
 
 /// A project that forbids web search (`tools: { web_search: { enabled:
-/// false } }`, or every search backend switched off) gets no `web_search` at
-/// all, whoever would serve it: not `DuckDuckGo`'s, not the owner's alias,
+/// false } }`) gets no `web_search` at
+/// all, whoever would serve it: not the owner's alias,
 /// and not the aliased server tool under its own `mcp__` name or through
 /// `mcp_call_tool`. The rows say so; the server's other tools stay.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -544,10 +539,10 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     fx.plugin("finder", &alias_of("search_fixture"));
     fx.plugin("second", &alias_of("search_fixture"));
     let mut cfg = config();
-    // What the project merge leaves (`config::SLOT_TOOLS`, `tools:`).
+    // What the project merge leaves (`tools:`).
     cfg.project_forbidden_tools.insert("web_search".to_owned());
     let before = fx.quiet(&cfg);
-    assert!(named(&before, "web_search").is_empty(), "nor DuckDuckGo's");
+    assert!(named(&before, "web_search").is_empty());
     fx.settled();
     let after = fx.quiet(&cfg);
     assert!(named(&after, "web_search").is_empty(), "nor an alias");
@@ -598,7 +593,7 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
 /// A plugins capability with no storage of its own reads the agent's: the
 /// owner bundle assembly finds, before it binds the capability, is the one
 /// in the storage the agent is built with, not in the Lulu home, so the
-/// first bundle already withholds `DuckDuckGo`'s tool.
+/// first bundle already knows the owner (no `web_search` yet: its server is not up).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
     let mut fx = Fx::new();
@@ -608,7 +603,7 @@ async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
     let first = fx.quiet(&config());
     assert!(
         named(&first, "web_search").is_empty(),
-        "the owner in the agent's storage withholds DuckDuckGo's"
+        "the alias is published only once the owner's server is up"
     );
     fx.settled();
     let owned = fx.quiet(&config());
@@ -618,10 +613,10 @@ async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
 
 /// A rebuild without the plugins capability, while MCP still holds the
 /// alias its last discovery published (MCP reads its new servers only after
-/// the tools are collected), does not fail on two `web_search` tools:
-/// `DuckDuckGo`'s serves the name and the stale alias is left out.
+/// the tools are collected), does not fail on a stale alias: with no owner
+/// there is no `web_search`, and the alias is left out.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_rebuild_without_the_plugins_capability_keeps_one_web_search() {
+async fn a_rebuild_without_the_plugins_capability_leaves_no_web_search() {
     let fx = Fx::new();
     fx.plugin("finder", &alias_of("search_fixture"));
     let _owned = fx.quiet(&config());
@@ -631,11 +626,10 @@ async fn a_rebuild_without_the_plugins_capability_keeps_one_web_search() {
         .config(config())
         .model_impl(Arc::new(ScriptedModel::new(Vec::new())))
         .storage(StorageDirs::at(fx.home.path()))
-        .capability_arc(capability_web_search_ddg::register())
         .capability_arc(fx.mcp.clone())
         .build()
         .expect("no name collision");
-    assert_eq!(named(&without, "web_search").len(), 1);
+    assert!(named(&without, "web_search").is_empty());
     fx.shutdown().await;
 }
 
@@ -649,7 +643,6 @@ fn the_chooser_says_web_search_is_switched_off_here() {
     let fx = Fx::new();
     fx.plugin("finder", &alias_of("search_fixture"));
     let registry = agent::Registry::new();
-    registry.register(|_| capability_web_search_ddg::register());
     let plugins = Arc::clone(&fx.plugins);
     registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
     let folders = [fx.workspace.path().to_path_buf()];
@@ -661,7 +654,7 @@ fn the_chooser_says_web_search_is_switched_off_here() {
     let (members, on) = web_search_members(&cfg, &registry, &folders);
     assert!(!on);
     assert!(members.iter().all(|member| !member.chosen));
-    assert_eq!(members[1].aside(), "plugin · switched off by the config");
+    assert_eq!(members[0].aside(), "plugin · switched off by the config");
     let said = web_search_notice(&cfg, &members).unwrap();
     assert!(
         said.starts_with("The config switches web search off here"),
@@ -673,9 +666,9 @@ fn the_chooser_says_web_search_is_switched_off_here() {
     ));
 }
 
-/// `/websearch` lists `DuckDuckGo` and every plugin that claims `web_search`,
-/// with where each claim stands, and choosing switches: a plugin is turned
-/// on and the other claimants off; `DuckDuckGo` turns every claimant off.
+/// `/websearch` lists every plugin that claims `web_search`, with where each
+/// claim stands, and choosing switches: a plugin is turned on and the other
+/// claimants off.
 #[test]
 fn websearch_lists_the_claimants_and_switches_between_them() {
     use agent::capability_rows::{
@@ -685,7 +678,6 @@ fn websearch_lists_the_claimants_and_switches_between_them() {
     let alpha = fx.plugin("alpha-search", &alias_of("search_fixture"));
     let beta = fx.plugin("beta-search", &alias_of("search_fixture"));
     let registry = agent::Registry::new();
-    registry.register(|_| capability_web_search_ddg::register());
     let plugins = Arc::clone(&fx.plugins);
     registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
     let folders = [fx.workspace.path().to_path_buf()];
@@ -694,11 +686,11 @@ fn websearch_lists_the_claimants_and_switches_between_them() {
     let (members, on) = web_search_members(&cfg, &registry, &folders);
     assert!(on);
     let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
-    assert_eq!(names, ["DuckDuckGo", "alpha-search", "beta-search"]);
+    assert_eq!(names, ["alpha-search", "beta-search"]);
     let chosen: Vec<bool> = members.iter().map(|member| member.chosen).collect();
-    assert_eq!(chosen, [false, true, false], "the owner is the one chosen");
-    assert_eq!(members[1].aside(), "plugin");
-    assert_eq!(members[2].aside(), "plugin · shadowed by alpha-search");
+    assert_eq!(chosen, [true, false], "the owner is the one chosen");
+    assert_eq!(members[0].aside(), "plugin");
+    assert_eq!(members[1].aside(), "plugin · shadowed by alpha-search");
 
     let beta_id = web_search_member_named(&members, "Beta-Search")
         .unwrap()
@@ -710,20 +702,19 @@ fn websearch_lists_the_claimants_and_switches_between_them() {
     assert!(cfg.plugins_off().contains(&alpha.display().to_string()));
     assert!(!cfg.plugins_off().contains(&beta.display().to_string()));
     let (members, _) = web_search_members(&cfg, &registry, &folders);
-    assert!(members[2].chosen, "beta owns it now");
-    assert_eq!(members[1].aside(), "plugin · off");
+    assert!(members[1].chosen, "beta owns it now");
+    assert_eq!(members[0].aside(), "plugin · off");
 
-    assert!(apply_web_search_choice(
+    // Not a plugin member: no choice, nothing changes.
+    assert!(!apply_web_search_choice(
         &mut cfg,
         &registry,
         &folders,
         "web-search-ddg"
     ));
-    for dir in [&alpha, &beta] {
-        assert!(cfg.plugins_off().contains(&dir.display().to_string()));
-    }
     let (members, on) = web_search_members(&cfg, &registry, &folders);
-    assert!(on && members[0].chosen, "DuckDuckGo is what remains");
+    assert!(on && members[1].chosen, "beta still owns it");
+    assert!(cfg.plugins_off().contains(&alpha.display().to_string()));
     assert!(!apply_web_search_choice(
         &mut cfg,
         &registry,
@@ -757,19 +748,21 @@ fn an_untrusted_project_claimant_is_listed_and_cannot_be_chosen() {
     )
     .unwrap();
     let registry = agent::Registry::new();
-    registry.register(|_| capability_web_search_ddg::register());
     let plugins = Arc::clone(&fx.plugins);
     registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
     let folders = [fx.workspace.path().to_path_buf()];
     let mut cfg = config();
     let (members, _) = web_search_members(&cfg, &registry, &folders);
-    assert_eq!(members.len(), 2);
-    assert_eq!(members[1].aside(), "plugin · asks before it loads");
-    assert!(members[0].chosen, "DuckDuckGo serves it meanwhile");
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].aside(), "plugin · asks before it loads");
+    assert!(
+        members.iter().all(|member| !member.chosen),
+        "nothing serves it"
+    );
     assert!(!apply_web_search_choice(
         &mut cfg,
         &registry,
         &folders,
-        &members[1].id
+        &members[0].id
     ));
 }

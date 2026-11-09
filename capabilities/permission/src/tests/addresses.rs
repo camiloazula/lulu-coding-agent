@@ -1,6 +1,6 @@
 //! The arguments a call carries that are not a fetch's own `url` (epic #618,
 //! #629): an MCP tool's `url`, `uri` and `href` arguments, its path and
-//! command arguments, Exa's `find_similar`, and the arguments a caller edited
+//! command arguments, and the arguments a caller edited
 //! on a resumed run (`Decision::ApproveWith`), which are judged like the
 //! model's.
 
@@ -286,53 +286,6 @@ async fn an_mcp_call_with_two_addresses_asks_once_with_both_findings_and_keeps_n
     assert_eq!(rules, ["credentials", "metadata"]);
 }
 
-/// A password in the address `find_similar` sends to Exa asks, so does a local
-/// address (asking there is acceptable), and a public one runs with no ask;
-/// `Bypass` runs all of them.
-#[tokio::test]
-async fn find_similar_is_judged_like_a_fetch() {
-    for (address, ask) in [
-        (CREDENTIALS, true),
-        (METADATA, true),
-        (LOOPBACK, true),
-        (PUBLIC, false),
-    ] {
-        for mode in [Mode::Manual, Mode::Auto] {
-            let (provider, asked) = answering(ApprovalDecision::Allow);
-            let (ctx, _workspace, classifier) = context(provider, mode);
-            assert!(matches!(
-                gate(
-                    &ctx,
-                    "find_similar",
-                    true,
-                    serde_json::json!({ "url": address })
-                )
-                .await,
-                ToolGate::Allow
-            ));
-            assert_eq!(
-                asked.lock().unwrap().len(),
-                usize::from(ask),
-                "{address} in {mode:?}"
-            );
-            assert_eq!(classifier.load(Ordering::SeqCst), 0);
-        }
-        let (provider, asked) = answering(ApprovalDecision::Deny("asked".into()));
-        let (ctx, _workspace, _) = context(provider, Mode::Bypass);
-        assert!(matches!(
-            gate(
-                &ctx,
-                "find_similar",
-                true,
-                serde_json::json!({ "url": address })
-            )
-            .await,
-            ToolGate::Allow
-        ));
-        assert!(asked.lock().unwrap().is_empty());
-    }
-}
-
 /// A call decision with edited arguments, as the run loop sets it: the gate
 /// sees the edited arguments.
 fn edited(ctx: &mut CapabilityContext, args: &Value) {
@@ -354,7 +307,6 @@ async fn an_edit_with_no_finding_runs_and_an_approval_of_the_models_call_is_fina
                 serde_json::json!({ "command": "mkdir build" }),
             ),
             ("web_fetch", true, serde_json::json!({ "url": PUBLIC })),
-            ("find_similar", true, serde_json::json!({ "url": PUBLIC })),
             (
                 "write",
                 false,
@@ -422,12 +374,6 @@ async fn an_edit_with_a_finding_asks_again_with_that_finding() {
             false,
             serde_json::json!({ "url": ORACLE }),
             "metadata",
-        ),
-        (
-            "find_similar",
-            true,
-            serde_json::json!({ "url": CREDENTIALS }),
-            "credentials",
         ),
         (
             "mcp__fetch__get",
