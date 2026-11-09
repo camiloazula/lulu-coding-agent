@@ -467,8 +467,9 @@ async fn main() -> Result<std::process::ExitCode> {
     // Two-layer tracing: daily-rolling file at ~/.lulu/logs/lulu.log plus
     // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
     // The guard must outlive every span we want flushed; binding it to `_`
-    // would drop it immediately.
-    let _telemetry = agent::telemetry::init(&cfg, &storage.logs())
+    // would drop it immediately. An exporter that cannot be built is not
+    // fatal: the run goes on without export and says so (#776).
+    let telemetry = agent::telemetry::init(&cfg, &storage.logs())
         .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
     // Seed the model-call prompt/completion capture flag from config.
     agent::providers::set_trace_payloads(cfg.telemetry.capture_payloads());
@@ -570,6 +571,8 @@ async fn main() -> Result<std::process::ExitCode> {
     // An entry of the user's `projects:` the SDK cannot use is skipped: say
     // which, and why.
     key_notices.extend(agent::project::unusable(&global_cfg));
+    // Telemetry was configured but cannot export this run: say so.
+    key_notices.extend(telemetry.export_notice().map(str::to_string));
     // Every notice holds a path or a name read from disk. They all leave from
     // here (the one-shot print, the ACP hand-off and the TUI), so this is the
     // one place that strips what a terminal would obey.

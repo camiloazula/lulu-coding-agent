@@ -176,3 +176,39 @@ async fn the_global_config_still_exports_telemetry() {
     );
     assert!(!stderr.contains("which lulu ignores"), "{stderr}");
 }
+
+/// An exporter that cannot be built never costs the run (#776): the turn runs,
+/// one notice on stderr says export is off, and the answer on stdout carries
+/// none of it. An endpoint that is not a URI fails the build here as a missing
+/// certificate store did in a bare container.
+#[tokio::test]
+async fn an_exporter_that_cannot_be_built_does_not_stop_the_run() {
+    let fake = FakeOpenAi::start("true").await;
+    let home = home_with_extra(
+        &fake.base_url,
+        "telemetry:\n  endpoint: \"http://not a host/v1/traces\"\n",
+    );
+    let workspace = tempfile::tempdir().expect("a workspace");
+
+    let output = one_shot(home.path(), workspace.path()).await;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(output.status.success(), "the run failed; stderr: {stderr}");
+    assert!(
+        !fake.requests().is_empty(),
+        "the turn never reached the model; stderr: {stderr}"
+    );
+    assert_eq!(
+        stderr
+            .matches("Telemetry export is off for this run")
+            .count(),
+        1,
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("The log file is still written."),
+        "{stderr}"
+    );
+    assert!(!stdout.contains("Telemetry"), "{stdout}");
+}
