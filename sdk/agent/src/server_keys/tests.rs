@@ -271,6 +271,69 @@ fn a_threaded_book_answers_through_the_future() {
     assert!(store.get(&row.account).unwrap().is_some());
 }
 
+/// A store whose first read waits until the test lets it go.
+struct FirstReadWaits {
+    reads: AtomicUsize,
+    go: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    kept: MemoryStore,
+}
+
+impl CredentialStore for FirstReadWaits {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<SecretString>, config::credentials::CredentialError> {
+        if self.reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            let go = self.go.lock().unwrap().take();
+            if let Some(go) = go {
+                let _ = go.recv();
+            }
+        }
+        self.kept.get(account)
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        secret: &SecretString,
+    ) -> Result<(), config::credentials::CredentialError> {
+        self.kept.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), config::credentials::CredentialError> {
+        self.kept.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A refresh asked for while an earlier read of the same account is still
+/// waiting on the keyring answers for that account when it is awaited: it
+/// never leaves the row at `checking` (ACP's `/plugins` right after a session
+/// opens, which starts a read of its own).
+#[test]
+fn a_refresh_during_a_read_still_answers_for_its_account() {
+    let (let_go, go) = std::sync::mpsc::channel();
+    let store = Arc::new(FirstReadWaits {
+        reads: AtomicUsize::new(0),
+        go: Mutex::new(Some(go)),
+        kept: MemoryStore::new(),
+    });
+    let book = KeyBook::new(store.clone());
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let first = book.refresh([row.account.clone()]);
+    while store.reads.load(Ordering::SeqCst) == 0 {
+        std::thread::yield_now();
+    }
+    block(book.refresh([row.account.clone()]));
+    assert_eq!(book.state(&row.account), KeyState::Missing);
+    let_go.send(()).unwrap();
+    block(first);
+    assert_eq!(book.state(&row.account), KeyState::Missing);
+}
+
 /// A store whose first write panics, then keeps what it is given.
 struct PanicsOnce {
     panicked: std::sync::atomic::AtomicBool,

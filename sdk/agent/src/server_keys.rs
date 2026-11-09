@@ -385,14 +385,22 @@ impl KeyBook {
     /// Read `accounts` again, whatever the book knows: the config changed, or
     /// the store did. Awaiting it waits for the answers.
     pub fn refresh(&self, accounts: impl IntoIterator<Item = String>) -> Done {
+        // An account already being read is read again, not skipped: the
+        // returned `Done` must cover every account asked for, so a caller that
+        // awaits it (ACP's `/plugins` right after a session opens, which
+        // starts a read of its own) never shows `checking` for one. A second
+        // read of a keyring entry has no effect beyond its answer.
         let accounts: Vec<String> = {
             let mut state = self.lock();
-            accounts
-                .into_iter()
-                .filter(|account| {
-                    !state.working.contains_key(account) && state.reading.insert(account.clone())
-                })
-                .collect()
+            let mut asked = Vec::new();
+            for account in accounts {
+                if state.working.contains_key(&account) {
+                    continue;
+                }
+                state.reading.insert(account.clone());
+                asked.push(account);
+            }
+            asked
         };
         self.read_accounts(accounts)
     }
