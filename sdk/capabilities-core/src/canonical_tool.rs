@@ -373,8 +373,10 @@ impl ToolAlias {
                 .iter()
                 .map(|tool| tool.as_str())
                 .collect();
+            // The name is from a file: quoted, and cut to a name's length.
+            let shown: String = name.chars().take(MAX_ALIAS_NAME).collect();
             return Err(format!(
-                "{name:?} is not a canonical tool lulu knows (it knows {})",
+                "{shown:?} is not a canonical tool lulu knows (it knows {})",
                 known.join(", ")
             ));
         };

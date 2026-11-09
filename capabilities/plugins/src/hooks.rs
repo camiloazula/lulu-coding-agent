@@ -480,9 +480,14 @@ fn parse_tools(value: &Value, hooks: &mut Hooks) {
     for (name, entry) in entries {
         match capabilities_core::ToolAlias::check(name, entry) {
             Ok(alias) => hooks.tools.push(alias),
+            // A name lulu does not know is from the file alone: the row
+            // shows it only quoted and cut, in the reason.
             Err(reason) => hooks.refused_tools.push(RefusedTool {
-                name: name.clone(),
-                reason,
+                name: capabilities_core::CanonicalTool::parse(name)
+                    .map_or("tools", capabilities_core::CanonicalTool::as_str)
+                    .to_owned(),
+                // A parser's words can quote the file (an unknown field).
+                reason: capabilities_core::sanitize_text(&reason).into_owned(),
             }),
         }
     }
@@ -773,7 +778,7 @@ mod tools_tests {
         assert_eq!(read.refused_tools.len(), 2);
         assert!(read.refused_tools[0]
             .words()
-            .starts_with("tools: web_fetch: "));
+            .starts_with("tools: \"web_fetch\" is not a canonical tool"));
         assert!(
             read.refused_tools[1]
                 .reason
@@ -789,5 +794,17 @@ mod tools_tests {
             not_an_object.refused_tools[0].words(),
             "tools: it is not an object of canonical tool names"
         );
+
+        // A name from the file reaches the row only quoted and cut.
+        let long = format!("\u{1b}[31m{}", "x".repeat(500));
+        let read = hooks(&json!({ long: {"server": "s", "tool": "t", "args": {}} }));
+        let words = read.refused_tools[0].words();
+        assert!(!words.contains('\u{1b}'), "{words:?}");
+        assert!(words.len() < 200, "{words:?}");
+        let read = hooks(&json!({"web_search":
+            {"server": "s", "tool": "t", "args": {"query": "q"}, "\u{1b}]0;x\u{7}": 1}}));
+        let words = read.refused_tools[0].words();
+        assert!(words.contains("unknown field"), "{words:?}");
+        assert!(!words.contains('\u{1b}'), "{words:?}");
     }
 }
