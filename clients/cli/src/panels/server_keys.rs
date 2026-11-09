@@ -65,11 +65,10 @@ pub(crate) fn edit(
 /// `workspace_dirs`: scanned from the plugin folders, so a sheet takes it
 /// once when it opens.
 pub(crate) fn plugin_servers(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<ServerSecrets> {
-    // A unit test never reads the developer's Lulu home: the tests that show
-    // plugin servers hand them to the sheet themselves.
-    if cfg!(test) {
-        return Vec::new();
-    }
+    // A unit test never reads the developer's Lulu home: it reads the scratch
+    // one every plugins test shares.
+    #[cfg(test)]
+    super::plugins::testing::fixtures::scratch_home();
     let mut servers: Vec<ServerSecrets> = Vec::new();
     for secrets in sheet::entries(cfg, workspace_dirs)
         .into_iter()
@@ -80,4 +79,53 @@ pub(crate) fn plugin_servers(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Se
         }
     }
     servers
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use agent::credentials::MemoryStore;
+    use agent::Config;
+
+    use super::*;
+
+    /// The servers a session's plugins bundle that are owed keys come from the
+    /// plugin folders, once each, with the plugin that declares them: what
+    /// Settings › Integrations › MCP servers lists after the configured ones.
+    #[test]
+    fn a_project_plugins_keyed_server_is_found_in_its_folder() {
+        let workspace = tempfile::tempdir().unwrap();
+        let dir = workspace.path().join(".lulu/plugins/keyed-plugin");
+        std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+        let schema = "https://agent-plugins.org/schemas/1.0.0";
+        std::fs::write(
+            dir.join("plugin.json"),
+            format!(r#"{{"$schema":"{schema}/plugin.schema.json","name":"keyed-plugin"}}"#),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("mcp.json"),
+            format!(
+                r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
+                    "local":{{"type":"stdio","command":"server"}},
+                    "plain":{{"type":"stdio","command":"other"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("dev.lulu/hooks.json"),
+            r#"{"protocol":1,"secrets":[{"server":"local","env":"SEARCH_API_KEY",
+                "label":"Search API key","url":"https://example.com/keys"}]}"#,
+        )
+        .unwrap();
+        let found = plugin_servers(&Config::default(), &[workspace.path().to_path_buf()]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].server, "keyed-plugin/local");
+        assert_eq!(found[0].plugin.as_deref(), Some("keyed-plugin"));
+        let book = KeyBook::inline(Arc::new(MemoryStore::new()));
+        let rows = rows(&found, &book);
+        assert_eq!(rows[0].value_text(), "key missing: Search API key");
+        assert!(plugin_servers(&Config::default(), &[]).is_empty());
+    }
 }

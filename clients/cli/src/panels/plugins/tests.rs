@@ -567,4 +567,33 @@ mod tests {
         );
         assert!(open.workspace.path().exists());
     }
+
+    /// A global plugin and the project plugin of the same name it shadows: the
+    /// key rows sit under the one whose servers declare them, once.
+    #[test]
+    fn a_shadowed_plugin_of_the_same_name_lists_no_key_row_twice() {
+        use agent::credentials::MemoryStore;
+        use lulu_sdk::capabilities::plugins::Scope;
+        let workspace = tempfile::tempdir().unwrap();
+        keyed_plugin(workspace.path());
+        let dirs = [workspace.path().to_path_buf()];
+        let found = sheet::entries(&Config::default(), &dirs);
+        let entry = found
+            .iter()
+            .find(|entry| entry.name == "keyed-plugin")
+            .expect("the keyed plugin");
+        let mut global = entry.clone();
+        global.scope = Scope::Global;
+        let mut shadowed = entry.clone();
+        shadowed.secrets.clear();
+        let book = agent::server_keys::KeyBook::inline(Arc::new(MemoryStore::new()));
+        let keys = agent::server_keys::key_rows(&global.secrets, &book);
+        assert_eq!(keys.len(), 1);
+        let rows = crate::panels::plugins::rows(&[global, shadowed], &keys);
+        let key_rows: Vec<&Row> = rows
+            .iter()
+            .filter(|row| row.id.starts_with("key:"))
+            .collect();
+        assert_eq!(key_rows.len(), 1, "{key_rows:?}");
+    }
 }

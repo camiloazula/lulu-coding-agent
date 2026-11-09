@@ -158,10 +158,12 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
             Row::locked(&id, &entry.name)
         };
         // A key one of its servers needs and lacks is said on the plugin's own row
-        // too, in the words /status prints.
+        // too, in the words /status prints. The keys are this entry's own
+        // servers', not its name's: a project plugin a global one of the same
+        // name shadows declares none, and lists no row twice.
         let mine: Vec<&KeyRow> = keys
             .iter()
-            .filter(|key| key.plugin.as_deref() == Some(entry.name.as_str()))
+            .filter(|key| entry.secrets.iter().any(|held| held.server == key.server))
             .collect();
         let detail = match agent::server_keys::missing_notice(mine.iter().copied()) {
             Some(notice) => format!("{} · {notice}", entry.detail),
