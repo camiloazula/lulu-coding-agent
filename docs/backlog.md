@@ -877,8 +877,10 @@ Decided, so the question is not asked again:
   egress proxy sees hosts, not bodies, so the caps and the binary refusal
   would be a vendor server's to keep, and the proxy allows loopback by rule
   where `web_fetch` refuses it. *From:* #726, #763.
-- **`vision` and `code` stay.** `vision` makes its own model call; `code` binds
-  `io`'s code-intelligence resource. Neither is only tools. *From:* #763.
+- **`vision` and `code` stay.** `code` binds `io`'s code-intelligence
+  resource. `vision` overrides only `tools`, but its tool makes its own model
+  call, and a plugin has no model access and gets no provider key. *From:*
+  #763.
 - **LangSearch is dropped.** No vendor server was checked. If anyone wants it,
   it is a plugin by the same pattern. *From:* #763.
 - **`instant_answer` and `find_similar` are gone with no replacement.** Exa's
@@ -888,8 +890,6 @@ Decided, so the question is not asked again:
   and no `web-search` slot. *From:* #763.
 - **The alias carries the contract's read-only flag, so a search asks for no
   approval**, whichever plugin serves it. On purpose. *From:* #766.
-- **A host capability's own `web_search` tool is always withheld** unless a
-  plugin owns the name. *From:* #770.
 
 Open:
 
@@ -897,27 +897,38 @@ Open:
   #775): a real search through each, a host the proxy refuses, a missing key
   (and Tavily with none, which must still search). The offline half is
   `capabilities/plugins/tests/parity_search_plugin.rs`. #781's sandbox has not
-  been run live with an `npx` or `uvx` server. *Done when:* each plugin's
-  search is run once through the real run loop, and the result is recorded in
-  plugins.md.
+  been run live with a search plugin's `npx` or `uvx` server. *Done when:*
+  each plugin's search is run once through the real run loop, and the result
+  is recorded in plugins.md.
 - **Tavily's hosted remote.** Tavily offers a server over HTTP with a Bearer
-  header. It could be a `streamable-http` server of `lulu-tavily` once a header
-  can carry a store credential (today only `bearer_token_env` can). *From:*
-  #767.
+  header. It could be a `streamable-http` server of `lulu-tavily` once a
+  plugin's `secrets` can name a remote server: today a secret is refused for
+  one (lulu sets a secret only in a server it spawns,
+  `capabilities/plugins/src/discovery.rs`), and only a user's own server's
+  `bearer_token_env` reads the credential store. *From:* #767.
 - **Key edits wait for the turn in the TUI's MCP sheet.** That sheet, and the
   Keys form `ctrl+e` opens, is read-only while a turn runs (`edits_mcp`); the
   Plugins sheet and ACP apply a key mid-turn. *From:* #765. *Where:*
   `clients/cli`, the MCP sheet. *Done when:* a key edit is allowed mid-turn
   there, as it is in the Plugins sheet.
 - **Keys are not in the settings search index** of the app. *From:* #765.
+  *Where:* `clients/app/src/views/settings/index.rs`. *Done when:* searching a
+  key's label (`Exa API key`) finds its row.
 - **ACP's protocol tests read the real `~/.lulu` global plugins**, as the
-  `/plugins` ones always did. *From:* #765. *Where:* `clients/acp`, the protocol tests.
-  *Done when:* they run against a scratch home.
+  `/plugins` ones always did. *From:* #765. *Where:*
+  `clients/acp/src/protocol_tests.rs`. *Done when:* they run against a scratch
+  home.
 - **The slot-group UI has no live slot.** Single-candidate slots (`approval`,
   `io`, `web-fetch`) show no chooser; the machinery (`Row::Group`,
   `toggle_slot`, `members_of`) is kept for a host that registers a second
   candidate and is driven by a fake slot in tests. *From:* #770. *Done when:*
   a slot gains an alternative, or the machinery goes.
+- **A host capability's own `web_search` never serves.** With no plugin owning
+  the name the bundle withholds it; with an owner it is kept, and once the
+  owner's server publishes the alias the rebuild fails on the name collision
+  (`ToolNameCollision`). Nothing in lulu offers one today. *From:* #770. *Where:* `sdk/agent/src/bundle.rs`,
+  `withheld_by_ownership`. *Done when:* a host's tool of a canonical name is
+  withheld whoever owns the name, or claims it like a plugin, with a test.
 
 ## Left by plugins (epic #713, milestone 21)
 

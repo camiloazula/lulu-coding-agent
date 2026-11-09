@@ -493,15 +493,18 @@ servers at once, and keeps its folder and storage.
 
 ## First-party plugins
 
-lulu has no browser and no web search of its own. Each is a plugin that wraps a
-vendor's MCP server. The plugins live in their own repository,
+lulu has no browser and no web search of its own. Each is a plugin that wraps
+an MCP server: the vendor's own, or for DuckDuckGo an independent project's
+(Nick Clyde's). The plugins live in their own repository,
 [`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
 the official registry. Each folder in it is one plugin. There are six today.
 
 The rule for what leaves lulu: judge a capability by the `Capability` methods
 it overrides, not by its name. One that overrides only `tools` is a set of
 tools, and a plugin can wrap a vendor's server for it. One that overrides
-hooks, or binds a resource of lulu's, stays.
+hooks, or binds a resource of lulu's, stays. Passing the test is not enough on
+its own: `web-fetch` and `vision` are only tools and stay, `web-fetch` for the
+URL policy lulu enforces and `vision` for the model call it makes.
 
 Browsing:
 
@@ -524,10 +527,12 @@ Each search plugin has the same three stanzas in `dev.lulu/hooks.json`:
 from the environment), `tools` with a `web_search` entry that maps the server's
 search tool and its arguments onto lulu's one `web_search(query, max_results)`
 ([the spec](design/plugins.md#canonical-tools)), and, for the three vendors
-that take a key, `secrets` ([below](#keys-for-a-search-plugin)). Each one
-limits its server to the search tool (`ENABLED_TOOLS` for Exa,
-`--enabled-tools` for Brave), so the model sees that tool and no other. The
-vendors' servers are MIT; the plugins are `MIT OR Apache-2.0`.
+that take a key, `secrets` ([below](#keys-for-a-search-plugin)). Exa's and
+Brave's are limited to their search tool (`ENABLED_TOOLS` for Exa,
+`--enabled-tools` for Brave); DuckDuckGo's server also serves `fetch_content`
+and `expand_link`, and Tavily's `tavily_extract`, `tavily_crawl`,
+`tavily_map`, `tavily_research` and `tavily_feedback`. The servers are MIT;
+the plugins are `MIT OR Apache-2.0`.
 
 The repository is private for now. lulu fetches it with your own git
 credentials, the way `git clone` would, so you need access to it.
@@ -549,14 +554,18 @@ lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"
 ```
 
 The key is read from the standard input, typed without echo or piped, and kept
-in the credential store. Settings › Integrations › Web search, or `/plugins`,
-sets it too. Until a required key is set, a call to the plugin is refused with
+in the credential store. In the terminal UI and the app, `/plugins` (Settings ›
+Plugins) sets it too, and so does Settings › Integrations › Web search for the
+plugin that serves web search; an editor over ACP only says whether it is set
+and names this command. Until a required key is set, a call to the plugin is refused with
 a line that says where to set it. Installing several is fine: the model has one
 `web_search`, and `/websearch` (or `/websearch lulu-exa`) chooses which plugin
 serves it. With none installed the model has no web search at all.
 
-The search plugins' tool is `web_search`; the rest of the vendor's tools stay
-off. `instant_answer` and `find_similar`, which lulu once had, have no
+The model reaches the search through `web_search`. The server's own tools stay
+reachable under `mcp__<plugin>_<server>__<tool>`, deferred, the search tool
+included, and each goes through the permission gate like any plugin tool.
+`instant_answer` and `find_similar`, which lulu once had, have no
 replacement.
 
 #### Keys for a search plugin
