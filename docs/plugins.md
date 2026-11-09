@@ -493,18 +493,79 @@ servers at once, and keeps its folder and storage.
 
 ## First-party plugins
 
-lulu has no browser of its own. Browsing is a plugin that wraps a browser
+lulu has no browser and no web search of its own. Each is a plugin that wraps a
 vendor's MCP server. The plugins live in their own repository,
 [`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
-the official registry. Each folder in it is one plugin. There are two today:
+the official registry. Each folder in it is one plugin. There are six today.
+
+The rule for what leaves lulu: judge a capability by the `Capability` methods
+it overrides, not by its name. One that overrides only `tools` is a set of
+tools, and a plugin can wrap a vendor's server for it. One that overrides
+hooks, or binds a resource of lulu's, stays.
+
+Browsing:
 
 | Plugin | Wraps | Browser |
 |---|---|---|
 | `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Google) | The Chrome you already have installed. Nothing is downloaded |
 | `lulu-playwright` | `@playwright/mcp` 0.0.84 (Microsoft) | Playwright's own Chromium, which you install once |
 
+Web search:
+
+| Plugin | Wraps | Key |
+|---|---|---|
+| `lulu-duckduckgo` | `duckduckgo-mcp-server` 0.7.0 (PyPI, run with `uvx`) | None |
+| `lulu-tavily` | `tavily-mcp` 0.2.22 (npm) | Optional: Tavily's server also works without one |
+| `lulu-exa` | `exa-mcp-server` 3.4.3 (npm) | Required |
+| `lulu-brave` | `@brave/brave-search-mcp-server` 2.1.4 (npm) | Required |
+
+Each search plugin has the same three stanzas in `dev.lulu/hooks.json`:
+`egress_proxy` with `"env": "HTTPS_PROXY"` (the vendor's server takes its proxy
+from the environment), `tools` with a `web_search` entry that maps the server's
+search tool and its arguments onto lulu's one `web_search(query, max_results)`
+([the spec](design/plugins.md#canonical-tools)), and, for the three vendors
+that take a key, `secrets` ([below](#keys-for-a-search-plugin)). Each one
+limits its server to the search tool (`ENABLED_TOOLS` for Exa,
+`--enabled-tools` for Brave), so the model sees that tool and no other. The
+vendors' servers are MIT; the plugins are `MIT OR Apache-2.0`.
+
 The repository is private for now. lulu fetches it with your own git
 credentials, the way `git clone` would, so you need access to it.
+
+### Install a search plugin
+
+You need `npx` (Node.js) for Tavily, Exa and Brave, and `uvx` (from `uv`) for
+DuckDuckGo. Both are yours to install: lulu ships neither.
+
+```sh
+lulu plugin add lulu-duckduckgo
+```
+
+That is all `lulu-duckduckgo` needs: no key. For the others:
+
+```sh
+lulu plugin add lulu-tavily
+lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"
+```
+
+The key is read from the standard input, typed without echo or piped, and kept
+in the credential store. Settings › Integrations › Web search, or `/plugins`,
+sets it too. Until a required key is set, a call to the plugin is refused with
+a line that says where to set it. Installing several is fine: the model has one
+`web_search`, and `/websearch` (or `/websearch lulu-exa`) chooses which plugin
+serves it. With none installed the model has no web search at all.
+
+The search plugins' tool is `web_search`; the rest of the vendor's tools stay
+off. `instant_answer` and `find_similar`, which lulu once had, have no
+replacement.
+
+#### Keys for a search plugin
+
+| Plugin | Variable | Where to get a key |
+|---|---|---|
+| `lulu-tavily` | `TAVILY_API_KEY` (optional) | app.tavily.com |
+| `lulu-exa` | `EXA_API_KEY` | dashboard.exa.ai |
+| `lulu-brave` | `BRAVE_API_KEY` | api-dashboard.search.brave.com |
 
 ### Install lulu-chrome
 
@@ -518,7 +579,7 @@ lulu plugin search browser
 lulu plugin add lulu-chrome
 ```
 
-`search` lists both plugins. `add` clones the registry, takes the plugin's
+`search` lists both browser plugins. `add` clones the registry, takes the plugin's
 folder, installs it in `~/.lulu/plugins` and checks it. Then start `lulu`. The
 model sees the server's tools, named `mcp__lulu-chrome_chrome__<tool>`:
 `navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot` and the
@@ -611,8 +672,8 @@ shown in Settings › Plugins on that server's line.
 
 ### Licences
 
-Both servers are Apache-2.0, and `npx` fetches them: nothing is bundled into
-lulu. The plugins are `MIT OR Apache-2.0` and are not Google's or Microsoft's.
+Both browser servers are Apache-2.0, and `npx` fetches them: nothing is bundled
+into lulu. The plugins are `MIT OR Apache-2.0` and are not Google's or Microsoft's.
 `chrome-devtools-mcp` downloads no browser. Playwright's downloads carry their
 own licences: Chromium BSD-3-Clause, Firefox MPL-2.0, WebKit in part LGPL. The
 ffmpeg build that `install-browser chromium` also fetches is LGPL. None of them

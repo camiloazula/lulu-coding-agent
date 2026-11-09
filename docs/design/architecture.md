@@ -105,8 +105,9 @@ The seam to understand first is **agent -> capabilities**.
   working set (what `io` records, below). It also holds the canonical tool
   contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
   reads of `web_search`, whoever serves it. Lulu ships no search of its own:
-  `web_search` exists only while a search plugin serves it
-  ([plugins.md](plugins.md#canonical-tools)).
+  `web_search` exists only while a search plugin serves it (`lulu-duckduckgo`,
+  `lulu-tavily`, `lulu-exa` or `lulu-brave`;
+  [plugins.md](plugins.md#canonical-tools)).
 - `capability-*` - the pluggable features:
   - `permission` (`Slot("approval")`, the gate authority).
   - `io` (`Slot("io")`: the local file system and shell backend, and the
@@ -140,9 +141,12 @@ The seam to understand first is **agent -> capabilities**.
     `sdk/capabilities-core/golden/agent_plugins/1.0.0/`.
     The rule for what leaves the tree: a capability that is only tools becomes a
     first-party plugin wrapping a vendor MCP server, behind lulu's egress proxy
-    (browsing is `lulu-chrome` and `lulu-playwright`, in
+    (browsing is `lulu-chrome` and `lulu-playwright`, web search is
+    `lulu-duckduckgo`, `lulu-tavily`, `lulu-exa` and `lulu-brave`, all in
     `camiloazula/lulu-coding-agents-plugins`); a capability with hooks or
-    resources stays in-tree.
+    resources stays in-tree. The test is the `Capability` methods it overrides,
+    not its name: `web-fetch` stays for its URL policy, `vision` makes its own
+    model call and `code` binds `io`'s code-intelligence resource.
 - `cli` - the `lulu` TUI and the `lulu acp` entry point. It builds its
   `Registry` with `lulu_sdk::capabilities::registry`, in the one registration
   order every frontend shares. `acp` is the Agent Client Protocol frontend

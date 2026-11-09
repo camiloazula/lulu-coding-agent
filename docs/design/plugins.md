@@ -1101,6 +1101,33 @@ field needs a new `version`.
 and run, and [`docs/plugins.md`](../plugins.md) is the page for people who
 write one.
 
+## First-party plugins
+
+Six plugins are lulu's own, in the registry
+`camiloazula/lulu-coding-agents-plugins`, each wrapping a vendor's MCP server
+([the install steps](../plugins.md#first-party-plugins)). The rule for what
+becomes one: judge a capability by the `Capability` methods it overrides, not
+by its name. One that overrides only `tools` is a set of tools a plugin can
+wrap; one that overrides hooks, or binds a resource of lulu's, stays. Browsing
+and web search left on that test; `web-fetch` (its SSRF policy, which the
+egress proxy cannot enforce because it sees hosts, not bodies), `vision` (it
+makes its own model call) and `code` (it binds `io`'s code-intelligence
+resource) were judged and stay.
+
+| Plugin | Wraps (licence) | `egress_proxy` | `tools` | `secrets` |
+|---|---|---|---|---|
+| `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Apache-2.0) | `arg: --proxy-server={proxy}` | none | none |
+| `lulu-playwright` | `@playwright/mcp` 0.0.84 (Apache-2.0) | `arg: --proxy-server=http://{proxy}` | none | none |
+| `lulu-duckduckgo` | `duckduckgo-mcp-server` 0.7.0 (MIT), `uvx` | `env: HTTPS_PROXY` | `web_search` = `search` (`query`, `max_results`) | none |
+| `lulu-tavily` | `tavily-mcp` 0.2.22 (MIT), `npx` | `env: HTTPS_PROXY` | `web_search` = `tavily_search` (`query`, `max_results`) | `TAVILY_API_KEY`, `"optional": true`: the server searches without one |
+| `lulu-exa` | `exa-mcp-server` 3.4.3 (MIT), `npx`; `ENABLED_TOOLS=web_search_exa` | `env: HTTPS_PROXY` | `web_search` = `web_search_exa` (`query`, `max_results` as `numResults`) | `EXA_API_KEY` |
+| `lulu-brave` | `@brave/brave-search-mcp-server` 2.1.4 (MIT), `npx`; `--enabled-tools brave_web_search` | `env: HTTPS_PROXY` | `web_search` = `brave_web_search` (`query`, `max_results` as `count`) | `BRAVE_API_KEY` |
+
+Each plugin is `MIT OR Apache-2.0`; the vendors' servers are fetched by `npx`
+or `uvx`, never bundled. Each search plugin's server is limited to its one
+search tool, so the model sees `web_search` and no other of the vendor's
+tools. The browser plugins' stanzas also include `outside_sandbox`.
+
 ## What other clients would load
 
 A plugin is one folder, and each client takes what it knows.
