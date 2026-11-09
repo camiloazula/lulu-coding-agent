@@ -1122,6 +1122,89 @@ async fn an_optional_secret_that_is_kept_is_set() {
         .await;
 }
 
+const NEW_KEY_VALUE: &str = "kd-live-fedcba9876543210";
+
+/// Whether the plugin's server holds `value` in its variable now: compared,
+/// never printed.
+async fn server_holds(fx: &Fx, value: &str) -> bool {
+    tool_text(
+        fx,
+        "mcp__keyed_local__getenv",
+        json!({"name": "KEYED_API_KEY"}),
+    )
+    .await
+        == format!("KEYED_API_KEY={value}")
+}
+
+/// A plugin's key saved anew while its server runs (as the app's Settings
+/// did, then the vendor kept answering 401): the next call reaches the
+/// server started again with the new key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_saved_anew_while_the_server_runs_is_used_from_the_next_call() {
+    let fx = Fx::new();
+    keyed_plugin(&fx, &one_secret(false), &good());
+    let store = store_holding(Some(KEY_VALUE));
+    let _bundle = fx.build_keyed(&config(), Arc::clone(&store));
+    fx.settled();
+    assert!(server_holds(&fx, KEY_VALUE).await, "the first key");
+    let first = pid_in(&fx.data_dir("keyed"));
+
+    store
+        .set(KEY_ACCOUNT, &SecretString::from(NEW_KEY_VALUE.to_owned()))
+        .unwrap();
+    assert!(
+        server_holds(&fx, NEW_KEY_VALUE).await,
+        "the next call reached a server with the new key"
+    );
+    let second = pid_in(&fx.data_dir("keyed"));
+    assert_ne!(first, second, "the server was started again");
+    assert!(server_holds(&fx, NEW_KEY_VALUE).await);
+    assert_eq!(
+        pid_in(&fx.data_dir("keyed")),
+        second,
+        "an unchanged key keeps the server"
+    );
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A plugin's required key forgotten while its server runs: the next call is
+/// refused with where to set it, and never reaches the server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_forgotten_while_the_server_runs_refuses_the_next_call() {
+    let fx = Fx::new();
+    keyed_plugin(&fx, &one_secret(false), &good());
+    let store = store_holding(Some(KEY_VALUE));
+    let _bundle = fx.build_keyed(&config(), Arc::clone(&store));
+    fx.settled();
+    assert!(server_holds(&fx, KEY_VALUE).await);
+    assert_eq!(calls(&fx).matches("getenv").count(), 1);
+
+    store.delete(KEY_ACCOUNT).unwrap();
+    let refused = fx
+        .try_call("mcp__keyed_local__getenv", json!({"name": "KEYED_API_KEY"}))
+        .await
+        .unwrap_err();
+    assert!(refused.contains("Keyed API key is not set"), "{refused}");
+    assert!(
+        refused.contains(&format!("lulu keys set \"{KEY_ACCOUNT}\"")),
+        "{refused}"
+    );
+    assert_eq!(
+        calls(&fx).matches("getenv").count(),
+        1,
+        "the refused call never reached a server"
+    );
+    assert_eq!(
+        mcp_row(&fx),
+        "plugin keyed · stdio · ok · key missing: Keyed API key"
+    );
+    fx.mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
 /// A `secrets` stanza naming a server `mcp.json` lacks, a bad variable name,
 /// `PLUGIN_DATA`, or a variable `mcp.json` already sets for the server
 /// invalidates the whole hooks declaration, with the reason on the row: the

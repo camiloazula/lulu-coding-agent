@@ -20,8 +20,10 @@
 //!
 //! Editing writes the entry, and an empty edit forgets it. The value is
 //! never held after the write: not in a row, a hint, a notice, a log or a
-//! snapshot. The MCP capability picks a key set here up at the server's next
-//! call (it re-reads the store and restarts the server), so no reload follows.
+//! snapshot. The MCP capability picks a key saved or forgotten here up at the
+//! server's next request (each one reads the store again and, when a key
+//! differs from what the server started with, starts it again), so no reload
+//! follows and the book need not tell it.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

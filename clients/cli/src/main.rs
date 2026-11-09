@@ -173,12 +173,12 @@ enum KeysCommand {
     /// for a plugin's) and the variable it reads the secret from. The value is
     /// read from stdin, never from the command line: typed without echo at a
     /// terminal, or piped (`pbpaste | lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"`).
-    /// It replaces what was kept. A running lulu gives it to the server the
-    /// next time the server starts; a server that was missing it starts again
-    /// at its next tool call. Provider keys are set in the Model settings, not
-    /// here. `LULU_KEYRING=memory` keeps nothing and is refused. Exits 0 when
-    /// kept, 1 when nothing was kept, and 2 for an account that is not a
-    /// server secret's.
+    /// It replaces what was kept. A running lulu gives it to the server from
+    /// the server's next call, starting the server again to pick it up.
+    /// Provider keys are set in the Model settings, not here.
+    /// `LULU_KEYRING=memory` keeps nothing and is refused. Exits 0 when kept,
+    /// 1 when nothing was kept, and 2 for an account that is not a server
+    /// secret's.
     Set {
         /// The account: `mcp:<server>:<variable>`
         #[arg(value_name = "ACCOUNT")]

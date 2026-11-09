@@ -13,7 +13,7 @@ use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
-use super::secrets::{Found, ServerKeys, Spawn};
+use super::secrets::{Held, Keyed, ServerKeys, Spawn};
 use super::{DiscoveredTool, Inventory, PublishedAlias, ServerConfig, SAFE_ENV_PASSTHROUGH};
 use config::credentials::ExposeSecret as _;
 use config::schema::is_variable_name;
@@ -22,7 +22,8 @@ use tracing::Instrument as _;
 /// Connect to the server `id` as `cfg` says: spawn it, or open its address.
 /// The secrets it declares are read from `keys`' credential store here, for
 /// this one connection, and what was found comes back with it: that is what
-/// gates the connection's calls. `record` makes it the server's status too
+/// gates the connection's calls, and what each entry held is what tells a
+/// key changed since. `record` makes it the server's status too
 /// ([`ServerKeys::for_spawn`]).
 pub(super) async fn connect_client(
     id: &str,
@@ -30,7 +31,7 @@ pub(super) async fn connect_client(
     handler: LuluClientHandler,
     keys: &ServerKeys,
     record: bool,
-) -> Result<(McpClient, Found), String> {
+) -> Result<(McpClient, Keyed), String> {
     match cfg {
         ServerConfig::Stdio {
             command,
@@ -91,7 +92,7 @@ pub(super) async fn connect_client(
                 mcp.server = id,
                 mcp.secrets = %names.join(",")
             );
-            let Spawn { env: stored, found } = keys
+            let Spawn { env: stored, keyed } = keys
                 .for_spawn(
                     id,
                     secrets,
@@ -170,7 +171,7 @@ pub(super) async fn connect_client(
                 ))
             });
             match handler.serve(transport).await {
-                Ok(client) => Ok((client, found)),
+                Ok(client) => Ok((client, keyed)),
                 Err(error) => {
                     // A launcher that refused the plan wrote why and exited,
                     // which ends the handshake: say the launcher's reason, not
@@ -203,12 +204,14 @@ pub(super) async fn connect_client(
         } => {
             // A bearer token named by its variable comes from the credential
             // store first (`mcp:<server>:<variable>`), then the environment.
-            let stored = match (
+            // What the entry held stays with the connection, so a token
+            // changed in the store since is used from the next request.
+            let (stored, held) = match (
                 bearer_token.as_deref().filter(|token| !token.is_empty()),
                 bearer_token_env.as_deref(),
             ) {
                 (None, Some(name)) if is_variable_name(name) => keys.value(id, name).await,
-                _ => None,
+                _ => (None, Held::default()),
             };
             let transport_config = http_transport_config(
                 url,
@@ -227,7 +230,13 @@ pub(super) async fn connect_client(
             )?;
             let transport = StreamableHttpClientTransport::from_config(transport_config);
             let client = handler.serve(transport).await.map_err(|e| e.to_string())?;
-            Ok((client, Found::new()))
+            Ok((
+                client,
+                Keyed {
+                    found: Vec::new(),
+                    held,
+                },
+            ))
         }
     }
 }

@@ -337,11 +337,27 @@ provider keys are:
   server is refused by lulu before it reaches the server, with a line that
   names the label and where to set it: `Settings › Integrations › <plugin>`,
   or `lulu keys set "<account>"`. So the model never reads a vendor's 401 as
-  "no results". A key set while the server runs is found by the next call,
-  which starts the server again with it. What is judged is always what the
-  running server was started with: a test connection, which starts a server
-  of its own, never lets a call through to one started without the key.
-  When the keyring cannot be read, the key is missing.
+  "no results". What is judged is always what the running server was started
+  with: a test connection, which starts a server of its own, never lets a call
+  through to one started without the key. When the keyring cannot be read as
+  the server spawns, the key is missing.
+- **A key changed while the server runs** applies to the next request. Each
+  connection keeps what every entry it was started with held, as a SHA-256
+  fingerprint (never a second copy of the value), and every tool call, alias
+  call, resource read and prompt reads those entries again first, on a thread
+  meant to wait and for two seconds at most. When one differs (a key saved
+  anew, a missing one set, optional ones included, or one forgotten) that
+  connection is closed, if it is still the running one, and the server starts
+  again with what the store holds now, its new value learned by the redaction
+  engine; then the rules above apply, so a required key forgotten refuses the
+  request and an optional one forgotten starts the server without the
+  variable. Requests that meet the change together start the server once. A
+  change made in another process (`lulu keys set`, `lulu keys forget`) is seen
+  the same way, since nothing is cached. A read that fails or does not answer
+  in time says nothing about the keys: the running connection serves the
+  request, the server is not started again, and the log says why at debug
+  level, without the value. An HTTP server's `bearer_token_env` read from the
+  store is kept and compared the same way.
 - **An optional key.** `"optional": true` is for a server that works without
   one, with less: with nothing kept the server starts with the variable unset,
   the row says `no key (optional): <label>`, and its tools are called as usual.
@@ -1203,7 +1219,8 @@ terminal. A key a server cannot be called without and lacks is also said on the
 plugin's own row. Editing writes the credential store through one operation
 (`KeyBook::edit`, on a thread of its own, since the keyring can wait on the
 person): an empty edit forgets the entry, a key with a space or a line break is
-refused, and the server uses the key from its next call, with no reload. A
+refused, and the change applies to the server's next request, with no reload:
+a saved or forgotten key restarts the server to pick it up ([Secrets](#secrets)). A
 project plugin's key is set by the user like a global one; a project config
 never names a value. ACP never takes a key: each is a config option
 `key:<account>` of the session that says its state (`set` or `missing`), reads

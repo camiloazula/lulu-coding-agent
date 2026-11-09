@@ -83,7 +83,7 @@ pub(crate) fn keep(
             say(
                 out,
                 &format!(
-                    "Kept the secret for {}. A running lulu gives it to the server the next time the server starts.",
+                    "Kept the secret for {}. A running lulu gives it to the server from its next call.",
                     shown(account)
                 ),
             );

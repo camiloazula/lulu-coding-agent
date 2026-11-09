@@ -9,21 +9,103 @@
 //!
 //! A required secret that was missing at the spawn refuses every tool call,
 //! resource read and prompt of that connection before it reaches the server,
-//! with a line that says where to set the key; one set since is found by the
-//! next call, which starts the server again with it. What a spawn found is
-//! kept with the connection it made, so another spawn of the same server (a
-//! test connection, a race) never speaks for it. An optional one only says
-//! `no key (optional)`.
+//! with a line that says where to set the key. An optional one only says
+//! `no key (optional)`. What a spawn found is kept with the connection it
+//! made, so another spawn of the same server (a test connection, a race)
+//! never speaks for it.
+//!
+//! A key changes while the server runs: the person saves a new one, sets a
+//! missing one or forgets one, in a frontend or with `lulu keys` from another
+//! process. So each connection also keeps what every entry it read held, as a
+//! fingerprint ([`Held`]), and every request that may reach the vendor reads
+//! the entries again first ([`ServerKeys::recheck`]): when one differs, the
+//! server is started again with what the store holds now. A read that fails
+//! says nothing about the entries, so it keeps the running connection.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
 
 use capabilities_core::SecretFromStore;
 use config::credentials::{CredentialStore, ExposeSecret as _, SecretString};
+use sha2::{Digest as _, Sha256};
 
 /// What one spawn found for each secret a server declares.
 pub(super) type Found = Vec<(SecretFromStore, bool)>;
+
+/// How long a request waits for the store to say whether its server's keys
+/// changed. A read that takes longer (a keyring waiting on an unlock dialog)
+/// keeps the running connection, and goes on alone.
+pub(super) const RECHECK_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// A fingerprint of a value read from the store: what tells the value
+/// changed since, without keeping a second copy of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Fingerprint([u8; 32]);
+
+impl Fingerprint {
+    fn of(value: &SecretString) -> Self {
+        Self(Sha256::digest(value.expose_secret().as_bytes()).into())
+    }
+}
+
+/// What the store entries one connection was made with held: each account
+/// read, with a fingerprint of its value, or nothing when it kept none.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct Held(Vec<(String, Option<Fingerprint>)>);
+
+impl Held {
+    fn of(accounts: &[String], values: &[Option<SecretString>]) -> Self {
+        Self(
+            accounts
+                .iter()
+                .zip(values)
+                .map(|(account, value)| (account.clone(), value.as_ref().map(Fingerprint::of)))
+                .collect(),
+        )
+    }
+
+    fn accounts(&self) -> Vec<String> {
+        self.0.iter().map(|(account, _)| account.clone()).collect()
+    }
+}
+
+/// Whether each entry held a value: never the value, nor its fingerprint.
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list()
+            .entries(
+                self.0.iter().map(|(account, print)| {
+                    (account, if print.is_some() { "set" } else { "none" })
+                }),
+            )
+            .finish()
+    }
+}
+
+/// What the spawn that made one connection read from the store: what it
+/// found for each declared secret (what gates the connection's calls) and
+/// what each entry held (what tells a key changed since).
+#[derive(Clone, Default)]
+pub(super) struct Keyed {
+    pub(super) found: Found,
+    pub(super) held: Held,
+}
+
+/// Whether the store still holds what a connection was made with.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Recheck {
+    /// It does: the connection serves the request.
+    Same,
+    /// An entry differs: a value changed, one was set or one was forgotten.
+    /// What the entries hold now.
+    Changed(Held),
+    /// The store could not say (a read failed, outlasted
+    /// [`RECHECK_TIMEOUT`], or one for the server is still running): the
+    /// running connection serves the request.
+    Unknown,
+}
 
 /// The required secrets one spawn did not find: what refuses a call of the
 /// connection that spawn made.
@@ -39,7 +121,7 @@ pub(super) fn missing(found: &Found) -> Vec<SecretFromStore> {
 /// what was found for each declared secret.
 pub(super) struct Spawn {
     pub(super) env: Vec<(String, SecretString)>,
-    pub(super) found: Found,
+    pub(super) keyed: Keyed,
 }
 
 /// The credential store, and what each server's last spawn found in it.
@@ -47,6 +129,10 @@ pub(super) struct Spawn {
 pub(super) struct ServerKeys {
     store: RwLock<Option<Arc<dyn CredentialStore>>>,
     found: Mutex<BTreeMap<String, Found>>,
+    /// The servers whose recheck read is still running (it outlasted
+    /// [`RECHECK_TIMEOUT`]): the next request does not start another one
+    /// beside it, which could stack a second keyring dialog.
+    rechecking: Arc<Mutex<HashSet<String>>>,
 }
 
 impl ServerKeys {
@@ -105,12 +191,13 @@ impl ServerKeys {
         supplied: impl Fn(&str) -> bool,
         record: bool,
     ) -> Spawn {
+        let accounts: Vec<String> = secrets.iter().map(|secret| secret.account(id)).collect();
         let values = if secrets.is_empty() {
             Vec::new()
         } else {
-            self.read(secrets.iter().map(|secret| secret.account(id)).collect())
-                .await
+            self.read(accounts.clone()).await
         };
+        let held = Held::of(&accounts, &values);
         let mut found = Vec::with_capacity(secrets.len());
         let mut env = Vec::new();
         for (secret, value) in secrets.iter().zip(values) {
@@ -123,7 +210,10 @@ impl ServerKeys {
         if record {
             self.record(id, &found);
         }
-        Spawn { env, found }
+        Spawn {
+            env,
+            keyed: Keyed { found, held },
+        }
     }
 
     /// Keep `found` as what the server `id`'s status says of its secrets:
@@ -140,12 +230,107 @@ impl ServerKeys {
 
     /// The value kept for the server `id`'s variable `env`, learned by the
     /// redaction engine: an HTTP server's `bearer_token_env`, which the store
-    /// answers before the environment.
-    pub(super) async fn value(&self, id: &str, env: &str) -> Option<SecretString> {
+    /// answers before the environment. What the entry held comes with it, for
+    /// the connection made with it.
+    pub(super) async fn value(&self, id: &str, env: &str) -> (Option<SecretString>, Held) {
         let account = config::credentials::mcp_server_account(id, env);
-        let value = self.read(vec![account]).await.pop().flatten()?;
-        redaction::learn_secret(value.expose_secret());
-        Some(value)
+        let value = self.read(vec![account.clone()]).await.pop().flatten();
+        let held = Held::of(&[account], std::slice::from_ref(&value));
+        if let Some(value) = &value {
+            redaction::learn_secret(value.expose_secret());
+        }
+        (value, held)
+    }
+
+    /// Whether the store still holds what `held` says the connection to the
+    /// server `id` was made with: one read of each entry, on a thread meant
+    /// to wait, bounded by [`RECHECK_TIMEOUT`]. A value read that differs is
+    /// learned by the redaction engine at once, as a spawn would. With no
+    /// entries there is nothing to read.
+    pub(super) async fn recheck(&self, id: &str, held: &Held) -> Recheck {
+        if held.0.is_empty() {
+            return Recheck::Same;
+        }
+        let Some(store) = self.store() else {
+            // No store: every entry reads as none, as at a spawn.
+            let now = Held(
+                held.0
+                    .iter()
+                    .map(|(account, _)| (account.clone(), None))
+                    .collect(),
+            );
+            return if now == *held {
+                Recheck::Same
+            } else {
+                Recheck::Changed(now)
+            };
+        };
+        {
+            let mut running = self
+                .rechecking
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !running.insert(id.to_owned()) {
+                tracing::debug!(
+                    mcp.server = id,
+                    "a read of an MCP server's secrets is still running; the running connection serves the request"
+                );
+                return Recheck::Unknown;
+            }
+        }
+        let accounts = held.accounts();
+        let done = Rechecking {
+            running: Arc::clone(&self.rechecking),
+            id: id.to_owned(),
+        };
+        let read = tokio::task::spawn_blocking(move || {
+            let _done = done;
+            let mut values = Vec::with_capacity(accounts.len());
+            for account in &accounts {
+                match store.get(account) {
+                    Ok(value) => {
+                        values.push(value.filter(|value| !value.expose_secret().is_empty()));
+                    }
+                    Err(error) => return Err((account.clone(), error)),
+                }
+            }
+            Ok((accounts, values))
+        });
+        let (accounts, values) = match tokio::time::timeout(RECHECK_TIMEOUT, read).await {
+            Ok(Ok(Ok(read))) => read,
+            Ok(Ok(Err((account, error)))) => {
+                tracing::debug!(
+                    mcp.server = id,
+                    mcp.account = account.as_str(),
+                    reason = error.reason(),
+                    "cannot read an MCP server's secret again; the running connection serves the request"
+                );
+                return Recheck::Unknown;
+            }
+            Ok(Err(_)) => {
+                tracing::debug!(
+                    mcp.server = id,
+                    "the read of an MCP server's secrets failed; the running connection serves the request"
+                );
+                return Recheck::Unknown;
+            }
+            Err(_) => {
+                tracing::debug!(
+                    mcp.server = id,
+                    timeout_ms = u64::try_from(RECHECK_TIMEOUT.as_millis()).unwrap_or(u64::MAX),
+                    "the credential store did not answer in time; the running connection serves the request"
+                );
+                return Recheck::Unknown;
+            }
+        };
+        let now = Held::of(&accounts, &values);
+        if now == *held {
+            return Recheck::Same;
+        }
+        for value in values.iter().flatten() {
+            redaction::learn_secret(value.expose_secret());
+        }
+        Recheck::Changed(now)
     }
 
     /// What the server `id`'s status says of its secrets, one note each, as
@@ -163,14 +348,21 @@ impl ServerKeys {
             })
             .unwrap_or_default()
     }
+}
 
-    /// Whether the store keeps a value for each of `secrets` of the server
-    /// `id` now: a key set since the server started.
-    pub(super) async fn all_kept_now(&self, id: &str, secrets: &[SecretFromStore]) -> bool {
-        self.read(secrets.iter().map(|secret| secret.account(id)).collect())
-            .await
-            .iter()
-            .all(Option::is_some)
+/// Marks a server's recheck read as running until the read ends, on its own
+/// thread, whether or not the request still waits for it.
+struct Rechecking {
+    running: Arc<Mutex<HashSet<String>>>,
+    id: String,
+}
+
+impl Drop for Rechecking {
+    fn drop(&mut self) {
+        self.running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
     }
 }
 
@@ -212,7 +404,7 @@ pub(super) fn config_problem(
     secrets: &[SecretFromStore],
     env: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     secrets.iter().find_map(|secret| {
         if let Err(why) = secret.check() {
             return Some(format!("secret {}: {why}", secret.env));

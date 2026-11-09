@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use rmcp::ClientHandler;
 use capabilities_core::PluginMcpServers;
 
 use super::images::DEFAULT_MAX_IMAGE_BYTES;
-use super::secrets::{Found, ServerKeys};
+use super::secrets::{Held, Keyed, Recheck, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs};
 use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
 use super::{
@@ -50,10 +50,30 @@ pub(super) type McpClient = RunningService<RoleClient, LuluClientHandler>;
 pub(super) struct ClientEntry {
     config: ServerConfig,
     client: McpClient,
-    /// What the spawn that made this connection found in the credential
+    /// What the spawn that made this connection read from the credential
     /// store: its own, so a later spawn of the same server never speaks for
     /// it.
-    found: Found,
+    keyed: Keyed,
+    /// Which connection this is, so a call that judged it stale closes it
+    /// and never the fresh one a concurrent call made.
+    serial: u64,
+}
+
+/// A connection to one server, as a request uses it.
+struct Connection {
+    peer: Peer<RoleClient>,
+    keyed: Keyed,
+    serial: u64,
+}
+
+impl Connection {
+    fn of(entry: &ClientEntry) -> Self {
+        Self {
+            peer: entry.client.peer().clone(),
+            keyed: entry.keyed.clone(),
+            serial: entry.serial,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -134,6 +154,11 @@ pub(super) struct McpManager {
     plugin_servers: RwLock<Option<Arc<dyn PluginMcpServers>>>,
     /// The credential store and what each server's last spawn found in it.
     pub(super) keys: Arc<ServerKeys>,
+    /// The serial of the next connection made.
+    serials: AtomicU64,
+    /// One lock per server, held while a request connects to it (at first,
+    /// or again for a key that changed): concurrent requests start it once.
+    connecting: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     refresh: Mutex<RefreshControl>,
 }
 
@@ -145,6 +170,8 @@ impl McpManager {
             workspace_dirs: Arc::new(RwLock::new(Arc::from([]))),
             plugin_servers: RwLock::new(None),
             keys: Arc::default(),
+            serials: AtomicU64::new(0),
+            connecting: Mutex::new(BTreeMap::new()),
             refresh: Mutex::new(RefreshControl::default()),
         }
     }
@@ -533,36 +560,64 @@ impl McpManager {
         cfg: &ServerConfig,
         generation: u64,
     ) -> Result<Peer<RoleClient>, String> {
-        self.peer_and_found(server, cfg, generation)
+        self.connection(server, cfg, generation)
             .await
-            .map(|(peer, _)| peer)
+            .map(|connection| connection.peer)
     }
 
-    /// The peer of `server`, connecting when there is none, with what the
-    /// spawn that made that connection found in the credential store.
-    async fn peer_and_found(
+    /// The connection to `server`, connecting when there is none, with what
+    /// the spawn that made it read from the credential store. One request at
+    /// a time per server connects, so requests that find none at once (a
+    /// call beside discovery, two calls after a restart) start it once.
+    async fn connection(
         &self,
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<(Peer<RoleClient>, Found), String> {
-        if let Some(cached) = self.cached_peer(server, cfg, generation)? {
+    ) -> Result<Connection, String> {
+        if let Some(cached) = self.cached_connection(server, cfg, generation)? {
             return Ok(cached);
         }
+        let lock = self.connect_lock(server);
+        let _connecting = lock.lock().await;
+        if let Some(cached) = self.cached_connection(server, cfg, generation)? {
+            return Ok(cached);
+        }
+        self.connect_new(server, cfg, generation).await
+    }
+
+    /// The lock one server's connects take.
+    fn connect_lock(&self, server: &str) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            self.connecting
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(server.to_owned())
+                .or_default(),
+        )
+    }
+
+    /// Connect to `server` and keep the connection, with its connect lock
+    /// held ([`Self::connect_lock`]).
+    async fn connect_new(
+        &self,
+        server: &str,
+        cfg: &ServerConfig,
+        generation: u64,
+    ) -> Result<Connection, String> {
         // Bound the connect + MCP initialize handshake by the server's startup
         // timeout. Without this a server that spawns but never completes
         // initialize (a hung stdio child, a stalled HTTP endpoint) blocks
         // forever. Startup discovery is detached from bundle construction, but
         // explicit reload and direct tool calls still await this operation.
         let handler = self.client_handler();
-        let (client, found) = timeout_call(
+        let (client, keyed) = timeout_call(
             cfg.startup_timeout(),
             connect_client(server, cfg, handler, &self.keys, true),
         )
         .await?;
-        let peer = client.peer().clone();
         let mut pending_client = Some(client);
-        let mut selected_peer = None;
+        let mut selected = None;
         let mut displaced_client = None;
         // Generation and insertion are checked under the same control lock
         // used by configure/shutdown. Either adoption happens first and
@@ -577,19 +632,18 @@ impl McpManager {
                     .filter(|entry| entry.config == *cfg && !entry.client.is_closed())
                 {
                     // Another spawn won: its connection, with what it found.
-                    self.keys.record(server, &entry.found);
-                    selected_peer = Some((entry.client.peer().clone(), entry.found.clone()));
+                    self.keys.record(server, &entry.keyed.found);
+                    selected = Some(Connection::of(entry));
                 } else if let Some(client) = pending_client.take() {
-                    self.keys.record(server, &found);
-                    displaced_client = clients.insert(
-                        server.to_string(),
-                        ClientEntry {
-                            config: cfg.clone(),
-                            client,
-                            found: found.clone(),
-                        },
-                    );
-                    selected_peer = Some((peer.clone(), found));
+                    self.keys.record(server, &keyed.found);
+                    let entry = ClientEntry {
+                        config: cfg.clone(),
+                        client,
+                        keyed,
+                        serial: self.serials.fetch_add(1, Ordering::Relaxed),
+                    };
+                    selected = Some(Connection::of(&entry));
+                    displaced_client = clients.insert(server.to_string(), entry);
                 }
             }
         }
@@ -602,15 +656,20 @@ impl McpManager {
                 .close_with_timeout(Duration::from_secs(2))
                 .await;
         }
-        selected_peer.ok_or_else(|| "MCP operation superseded by lifecycle change".to_string())
+        selected.ok_or_else(|| "MCP operation superseded by lifecycle change".to_string())
     }
 
     /// The peer of `server` for a request `what` (a tool call, a resource
-    /// read, a prompt) that may reach the server's vendor, when the
-    /// connection has the keys it needs: a required secret the spawn that
-    /// made the connection did not find refuses the request before it reaches
-    /// the server, unless the key was set since, which starts the server again
-    /// with it. The keys judged are always the connection's own.
+    /// read, a prompt) that may reach the server's vendor, on a connection
+    /// whose keys are the ones the credential store holds now.
+    ///
+    /// The store is read again for each entry the connection was made with:
+    /// when one differs (a key changed, one was set, one was forgotten) the
+    /// server is started again with what the store holds now. A read that
+    /// fails or does not answer in time keeps the running connection. Then a
+    /// required secret that connection's spawn did not find refuses the
+    /// request before it reaches the server. The keys judged are always the
+    /// connection's own.
     pub(super) async fn keyed_peer(
         &self,
         server: &str,
@@ -618,17 +677,13 @@ impl McpManager {
         generation: u64,
         what: &str,
     ) -> Result<Peer<RoleClient>, String> {
-        let (mut peer, found) = self.peer_and_found(server, cfg, generation).await?;
-        let mut missing = crate::secrets::missing(&found);
-        if !missing.is_empty() && self.keys.all_kept_now(server, &missing).await {
-            // Set since the server started: start it again with the key.
-            self.evict_keyless(server).await;
-            let (again, found) = self.peer_and_found(server, cfg, generation).await?;
-            peer = again;
-            missing = crate::secrets::missing(&found);
+        let mut connection = self.connection(server, cfg, generation).await?;
+        if let Recheck::Changed(now) = self.keys.recheck(server, &connection.keyed.held).await {
+            connection = self.restart_for_keys(server, cfg, generation, &now).await?;
         }
+        let missing = crate::secrets::missing(&connection.keyed.found);
         if missing.is_empty() {
-            Ok(peer)
+            Ok(connection.peer)
         } else {
             Err(crate::secrets::refusal(
                 server,
@@ -639,16 +694,39 @@ impl McpManager {
         }
     }
 
-    /// Close the connection to `server` when it lacks a required key, so the
-    /// next call starts it again. A connection that has its keys (one a
-    /// concurrent call already started again) is left alone.
-    async fn evict_keyless(&self, server: &str) {
+    /// A connection to `server` made with the keys `now` says the store
+    /// holds: the running one when a concurrent request already started the
+    /// server again with them, else a new one, after the stale connection is
+    /// closed. It holds the server's connect lock, so concurrent requests
+    /// start the server once.
+    async fn restart_for_keys(
+        &self,
+        server: &str,
+        cfg: &ServerConfig,
+        generation: u64,
+        now: &Held,
+    ) -> Result<Connection, String> {
+        let lock = self.connect_lock(server);
+        let _connecting = lock.lock().await;
+        if let Some(running) = self.cached_connection(server, cfg, generation)? {
+            if running.keyed.held == *now {
+                return Ok(running);
+            }
+            self.evict(server, running.serial).await;
+        }
+        self.connect_new(server, cfg, generation).await
+    }
+
+    /// Close the connection to `server` when it is still the one `serial`
+    /// names, so the next request starts the server again. A connection a
+    /// concurrent request made since is left alone.
+    async fn evict(&self, server: &str, serial: u64) {
         let entry = {
             let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-            let keyless = clients
+            if clients
                 .get(server)
-                .is_some_and(|entry| !crate::secrets::missing(&entry.found).is_empty());
-            if keyless {
+                .is_some_and(|entry| entry.serial == serial)
+            {
                 clients.remove(server)
             } else {
                 None
@@ -659,12 +737,12 @@ impl McpManager {
         }
     }
 
-    fn cached_peer(
+    fn cached_connection(
         &self,
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Option<(Peer<RoleClient>, Found)>, String> {
+    ) -> Result<Option<Connection>, String> {
         let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
         if !refresh.accepting_work || refresh.generation != generation {
             return Err("MCP operation superseded by lifecycle change".to_string());
@@ -676,7 +754,7 @@ impl McpManager {
         if entry.config != *cfg || entry.client.is_closed() {
             return Ok(None);
         }
-        Ok(Some((entry.client.peer().clone(), entry.found.clone())))
+        Ok(Some(Connection::of(entry)))
     }
 
     pub(super) async fn reconcile(
