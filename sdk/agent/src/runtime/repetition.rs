@@ -22,6 +22,14 @@
 //!   [`UNBROKEN_COPIES`] times running (a loop with no newline in it); a line
 //!   that is encoded data (JSON, with an escape in it) is not searched.
 //!
+//! A fourth shape is not a block coming round but says nothing at all: a run
+//! of [`MAX_BLANK_RUN`] bytes of whitespace back to back, in a fence or out of
+//! one (#780). Nemotron on oMLX once wrote 163,624 newlines and nothing else,
+//! 40,960 tokens over ten minutes, until the length limit; a line of nothing
+//! but spaces is never searched by the shapes above. The reply is kept up to
+//! where the run began. A tool call written as text is exempt, as it is from
+//! every shape.
+//!
 //! Inside a fenced code block lines repeat for good reasons (a fixture, a
 //! table of cases, a requested log), so every shape needs [`COPIES_IN_FENCE`]
 //! copies there, and so does a block with a line of fenced code in it and no
@@ -104,6 +112,13 @@ const COPIES_IN_FENCE: usize = 50;
 /// code block.
 const SINGLE_LINE_COPIES: usize = 12;
 
+/// Bytes of whitespace back to back that make a loop wherever they stand:
+/// blank lines, spaces, tabs. Code keeps a few blank lines between blocks and
+/// indents a line by a few dozen spaces at most; two kilobytes of nothing is
+/// a model stuck emitting newlines (about 500 tokens of them, seconds at a
+/// local model's speed, where the length limit took ten minutes).
+const MAX_BLANK_RUN: usize = 2048;
+
 /// Copies of a unit on one unended line that make a loop outside a fenced code
 /// block. More than for lines: such a loop costs only the tokens it takes to
 /// say them again.
@@ -150,6 +165,9 @@ pub(super) struct RepeatWatch {
     line_encoded: bool,
     /// Bytes of the reply seen so far.
     seen_bytes: usize,
+    /// Where the run of whitespace the reply now ends in began, in bytes;
+    /// `None` when its last character is not whitespace.
+    blank_from: Option<usize>,
     /// The open fenced code block, where lines repeat for good reasons: its
     /// fence character and the length of its opening run.
     fence: Option<(char, usize)>,
@@ -297,7 +315,15 @@ impl RepeatWatch {
     fn take(&mut self, delta: &str, stop: bool) -> Option<usize> {
         let mut found = None;
         for ch in delta.chars() {
+            let at = self.seen_bytes;
             self.seen_bytes += ch.len_utf8();
+            let blank_cut = self.blank_run(ch, at);
+            if blank_cut.is_some() {
+                if stop {
+                    return blank_cut;
+                }
+                found = found.or(blank_cut);
+            }
             let cut = if ch == '\n' {
                 self.end_line()
             } else {
@@ -312,6 +338,20 @@ impl RepeatWatch {
             }
         }
         found
+    }
+
+    /// Note `ch`, which began at byte `at` of the reply, in the run of
+    /// whitespace the reply ends in. `Some(start)` when that run has reached
+    /// [`MAX_BLANK_RUN`]: the reply is kept up to where it began. A tool call
+    /// written as text is not watched.
+    fn blank_run(&mut self, ch: char, at: usize) -> Option<usize> {
+        if !ch.is_whitespace() {
+            self.blank_from = None;
+            return None;
+        }
+        let from = *self.blank_from.get_or_insert(at);
+        let in_call = self.in_call || self.fenced_call || self.line_opens_call;
+        (!in_call && self.seen_bytes - from >= MAX_BLANK_RUN).then_some(from)
     }
 
     /// Add `ch` to the line being streamed and note what it holds.
@@ -677,6 +717,41 @@ mod tests {
         );
     }
 
+    /// A reply that turns into nothing but newlines is a loop once the run
+    /// reaches the limit, however it streams in, and what is kept ends where
+    /// the run began (#780: 163,624 newlines, ten minutes, until the length
+    /// limit).
+    #[test]
+    fn a_flood_of_newlines_is_a_loop() {
+        let reply = format!("The answer is 42.{}", "\n".repeat(5_000));
+        for step in [1, 3, 64, reply.len()] {
+            let keep = loops_at(&reply, step).expect("a loop");
+            assert_eq!(&reply[..keep], "The answer is 42.", "pieces of {step}");
+        }
+        // Mixed blank space counts the same; a reply of nothing keeps nothing.
+        let spaces = " \t\n ".repeat(MAX_BLANK_RUN);
+        assert_eq!(loops_at(&spaces, 7), Some(0));
+    }
+
+    /// Blank space that real text has is never a loop: blank lines between
+    /// blocks, deep indentation, a run just under the limit, in a fence or
+    /// out of one, and any amount inside a tool call written as text.
+    #[test]
+    fn blank_space_short_of_the_limit_or_in_a_call_is_not_a_loop() {
+        let code = format!(
+            "```rust\nfn main() {{{}let x = 1;\n}}\n```\n",
+            format!("\n{}", " ".repeat(200)).repeat(5)
+        );
+        assert_eq!(loops_at(&code, 5), None);
+        let under = format!("a{}b", "\n".repeat(MAX_BLANK_RUN - 1));
+        assert_eq!(loops_at(&under, 11), None);
+        let call = format!(
+            "<function=write>\n<parameter=content>{}</parameter>\n</function>",
+            " ".repeat(3 * MAX_BLANK_RUN)
+        );
+        assert_eq!(loops_at(&call, 13), None);
+    }
+
     /// Where the pieces break does not change the verdict.
     #[test]
     fn the_verdict_does_not_depend_on_how_the_reply_is_cut_into_pieces() {
@@ -1026,7 +1101,9 @@ mod tests {
         let quoted = format!("```\n{}```\n", trace.repeat(6));
         let wait = "Waiting for postgres...\npostgres:5432 - no response\n".repeat(6);
         let retry = "Retrying the connection to the server now.\n\n".repeat(6);
-        let spaces = " ".repeat(5_000);
+        // Spaces are not a block coming round; a run of them long enough is
+        // the blank-run shape, tested on its own.
+        let spaces = " ".repeat(MAX_BLANK_RUN - 1);
         for (what, reply) in [
             ("cards", html),
             ("a traceback", quoted),
@@ -1435,16 +1512,22 @@ mod tests {
         assert!(kept.ends_with("```\n"), "{kept}");
     }
 
-    /// A line of nothing but spaces is not even searched (its unit says
-    /// nothing, and a long one is a degenerate stream that would cost a
-    /// search every few bytes).
+    /// A line of nothing but spaces is not even searched for a unit (its unit
+    /// says nothing, and a long one would cost a search every few bytes); a
+    /// run of it long enough is cut by the blank-run rule instead, which
+    /// costs nothing to keep.
     #[test]
     fn a_line_of_spaces_is_never_searched() {
         let mut watch = RepeatWatch::default();
         for _ in 0..10 {
-            assert_eq!(watch.feed(&" ".repeat(1_000)), None);
+            assert_eq!(watch.feed(&" ".repeat(MAX_BLANK_RUN / 10)), None);
         }
         assert_eq!(watch.next_search, 0, "no search was made");
+        assert_eq!(
+            watch.feed(&" ".repeat(MAX_BLANK_RUN)),
+            Some(0),
+            "the run is cut"
+        );
         // The same length of text is searched.
         let mut text = RepeatWatch::default();
         assert_eq!(text.feed(&"ab ".repeat(2_000)), None);
