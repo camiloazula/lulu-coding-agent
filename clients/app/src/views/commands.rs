@@ -317,6 +317,7 @@ impl Workspace {
             Builtin::Skills => self.open_skills(arg, cx),
             Builtin::Plugins => settings::open_plugins(arg, cx),
             Builtin::Sandbox => self.sandbox_command(arg, cx),
+            Builtin::Websearch if !arg.trim().is_empty() => self.websearch_command(arg, cx),
             Builtin::Title => self.title_command(arg, cx),
             Builtin::Copy => self.copy_command(arg, cx),
             _ => self.run(Act::Command(builtin), window, cx),
@@ -351,6 +352,45 @@ impl Workspace {
                 self.notice(said, cx);
             }
             Ask::Say(words) | Ask::Error(words) => self.notice(words, cx),
+        }
+    }
+
+    /// `/websearch <name>` (`agent::capability_rows::web_search_ask`, the
+    /// terminal's and the editor's flow): choose the plugin or provider web
+    /// search uses, saved as the default every session's next turn uses. With
+    /// no name the command opens Settings › Integrations › Web search.
+    fn websearch_command(&mut self, arg: &str, cx: &mut Context<Self>) {
+        use agent::capability_rows::{apply_web_search_choice, web_search_ask, WebSearchAsk};
+        let open = |cx: &mut Context<Self>| {
+            settings::open(
+                settings::Show {
+                    section: Section::opened_by(Builtin::Websearch),
+                    place: settings::Place::Top,
+                },
+                cx,
+            );
+        };
+        // Before the agent's registry is there, the page is all there is.
+        let Some(registry) = cx
+            .try_global::<settings::Integrations>()
+            .map(|integrations| Arc::clone(&integrations.registry))
+        else {
+            open(cx);
+            return;
+        };
+        let folders = self.skills_at().folders;
+        match web_search_ask(self.facts.config(), &registry, &folders, arg) {
+            WebSearchAsk::Open => open(cx),
+            WebSearchAsk::Choose { id, said } => {
+                self.save_default(
+                    move |cfg| {
+                        apply_web_search_choice(cfg, &registry, &folders, &id);
+                    },
+                    cx,
+                );
+                self.notice(said, cx);
+            }
+            WebSearchAsk::Say(words) | WebSearchAsk::Error(words) => self.notice(words, cx),
         }
     }
 

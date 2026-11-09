@@ -1444,7 +1444,9 @@ the dialog of §9.20; there is no `/project` (the terminal edits the record in
 `/model`, `/mode`, `/effort`, `/thinking`, `/profile` and `/context` open
 the tray's popovers. `/settings`, `/provider`, `/capabilities`, `/mcp`,
 `/websearch`, `/logger`, `/telemetry`, `/skills` and `/sandbox` open the **Settings
-sheet** on their section: a sheet over the window (`⌘,`, §9.12), sections on the left in four groups, each with its icon (§5) (Model: Providers, Defaults,
+sheet** on their section (`/websearch <name>` chooses that one instead, saved
+as the default, through `agent::capability_rows::web_search_ask`, the terminal's
+and the editor's flow): a sheet over the window (`⌘,`, §9.12), sections on the left in four groups, each with its icon (§5) (Model: Providers, Defaults,
 Effort and thinking; Agent: Permissions, Profiles, Capabilities, Skills;
 Integrations: MCP servers, Web search; App: Editor and
 notifications, Appearance, Logs and telemetry), the section's content on
