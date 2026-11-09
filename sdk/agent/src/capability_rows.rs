@@ -644,7 +644,7 @@ pub fn web_search_members(
 ) -> (Vec<Member>, bool) {
     let (mut members, mut on) = slot_members(cfg, registry, WEB_SEARCH);
     let claims: Vec<_> = tool_claims(cfg, registry)
-        .map(|provider| provider.claims(cfg, workspace_dirs))
+        .map(|provider| provider.claims(cfg, workspace_dirs, None))
         .unwrap_or_default()
         .into_iter()
         .filter(|claim| claim.tool == CanonicalTool::WebSearch)

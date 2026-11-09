@@ -554,6 +554,7 @@ impl ToolClaims for Claims {
         &self,
         cfg: &Config,
         _workspace_dirs: &[PathBuf],
+        _storage: Option<&config::StorageDirs>,
     ) -> Vec<capabilities_core::ToolClaim> {
         let on = on_plugins(cfg);
         capabilities_core::decide_claims(["tavily-like", "exa-like"].map(|plugin| {

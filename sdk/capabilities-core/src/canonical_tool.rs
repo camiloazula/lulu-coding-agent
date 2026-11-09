@@ -475,8 +475,15 @@ pub trait ToolClaims: Send + Sync {
     /// declares, under `cfg` for a session in `workspace_dirs`: in plugin
     /// order (global before project, then by name). None while `cfg` switches
     /// the plugins capability off; a name `cfg` switches off has no owner
-    /// ([`ClaimState::SwitchedOff`]).
-    fn claims(&self, cfg: &config::Config, workspace_dirs: &[PathBuf]) -> Vec<ToolClaim>;
+    /// ([`ClaimState::SwitchedOff`]). `storage` is where the agent being
+    /// built keeps its files, which bundle assembly knows before it binds the
+    /// capability; `None` reads where the capability would.
+    fn claims(
+        &self,
+        cfg: &config::Config,
+        workspace_dirs: &[PathBuf],
+        storage: Option<&config::StorageDirs>,
+    ) -> Vec<ToolClaim>;
 
     /// Make `plugin` the owner of `tool` in `cfg`: turn it on and every other
     /// claimant of `tool` off. `None` turns every claimant off, so the

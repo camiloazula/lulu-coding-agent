@@ -472,12 +472,19 @@ impl PluginsCapability {
     /// The roots for a session in `workspace`: this capability's storage,
     /// else the one it was bound to, else Lulu's home.
     fn roots_in(&self, workspace: &[PathBuf]) -> Roots {
-        let given = self
-            .state
-            .resource_storage
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        self.roots_with(workspace, None)
+    }
+
+    /// [`Self::roots_in`], with `storage` in place of the one it was bound
+    /// to: what bundle assembly will bind, read before it binds.
+    fn roots_with(&self, workspace: &[PathBuf], storage: Option<&StorageDirs>) -> Roots {
+        let given = storage.cloned().or_else(|| {
+            self.state
+                .resource_storage
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        });
         match self.storage.clone().or(given) {
             Some(dirs) => Roots::in_storage(&dirs, workspace),
             None => Roots::lulu(workspace),
@@ -492,8 +499,13 @@ impl PluginSkillRoots for PluginsCapability {
 }
 
 impl ToolClaims for PluginsCapability {
-    fn claims(&self, cfg: &config::Config, workspace_dirs: &[PathBuf]) -> Vec<ToolClaim> {
-        crate::tool_claims::claims(cfg, &self.roots_in(workspace_dirs))
+    fn claims(
+        &self,
+        cfg: &config::Config,
+        workspace_dirs: &[PathBuf],
+        storage: Option<&StorageDirs>,
+    ) -> Vec<ToolClaim> {
+        crate::tool_claims::claims(cfg, &self.roots_with(workspace_dirs, storage))
             .into_iter()
             .map(|(_, claim)| claim)
             .collect()

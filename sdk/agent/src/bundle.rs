@@ -1108,8 +1108,10 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // tool serves the name as before, and an alias still standing from
     // before (MCP reads its new servers after this, in `configure`) is
     // withheld instead: a plugin just turned off serves nothing.
+    // Read where the plugins capability will look once bound to this
+    // agent's storage, so the owner here is the one MCP is handed.
     let owners: Option<Vec<CanonicalTool>> = tool_claims.first().map(|(_, claims)| {
-        let claims = claims.claims(&cfg, &workspace_roots);
+        let claims = claims.claims(&cfg, &workspace_roots, opts.storage.as_ref());
         CanonicalTool::ALL
             .iter()
             .copied()

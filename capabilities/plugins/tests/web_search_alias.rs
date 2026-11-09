@@ -594,6 +594,27 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     fx.shutdown().await;
 }
 
+/// A plugins capability with no storage of its own reads the agent's: the
+/// owner bundle assembly finds, before it binds the capability, is the one
+/// in the storage the agent is built with, not in the Lulu home, so the
+/// first bundle already withholds `DuckDuckGo`'s tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owner_is_read_from_the_agents_storage_before_it_is_bound() {
+    let mut fx = Fx::new();
+    fx.plugins = Arc::new(PluginsCapability::default());
+    fx.plugin("finder", &alias_of("search_fixture"));
+    assert_ne!(lulu_home(), fx.home.path(), "the Lulu home holds no plugin");
+    let first = fx.quiet(&config());
+    assert!(
+        named(&first, "web_search").is_empty(),
+        "the owner in the agent's storage withholds DuckDuckGo's"
+    );
+    fx.settled();
+    let owned = fx.quiet(&config());
+    assert_eq!(named(&owned, "web_search").len(), 1, "the alias alone");
+    fx.shutdown().await;
+}
+
 /// The chooser says web search is switched off here, and `/websearch
 /// <name>` refuses to choose while it is.
 #[test]
