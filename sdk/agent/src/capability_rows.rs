@@ -655,6 +655,15 @@ pub fn web_search_members(
         }
         on = true;
     }
+    // Switched off by the config (a project that forbids web search): nothing
+    // serves it, whatever the slot or a plugin says.
+    let switched_off = CanonicalTool::WebSearch.switched_off(cfg);
+    if switched_off {
+        for member in &mut members {
+            member.chosen = false;
+        }
+        on = false;
+    }
     members.extend(claims.into_iter().map(|claim| Member {
         id: format!("{PLUGIN_MEMBER}{}", claim.plugin),
         chosen: claim.state == ClaimState::Owns,
@@ -687,6 +696,18 @@ pub fn web_search_no_plugin(members: &[Member]) -> Option<String> {
         "No web search plugin is installed. Add one with `lulu plugin add {first}` (or {}).",
         rest.join(", ")
     ))
+}
+
+/// What the web search chooser says under its choices, the same in every
+/// frontend: that the config switches web search off here (a project that
+/// forbids it), else that no search plugin is installed
+/// ([`web_search_no_plugin`]), else nothing.
+#[must_use]
+pub fn web_search_notice(cfg: &Config, members: &[Member]) -> Option<String> {
+    if CanonicalTool::WebSearch.switched_off(cfg) {
+        return Some(crate::present::web_search_switched_off());
+    }
+    web_search_no_plugin(members)
 }
 
 /// The member of `members` that `text` names: its id, or its name without
@@ -766,6 +787,10 @@ pub fn web_search_ask(
 ) -> WebSearchAsk {
     if arg.trim().is_empty() {
         return WebSearchAsk::Open;
+    }
+    // Nothing chosen here would serve: the config switches web search off.
+    if CanonicalTool::WebSearch.switched_off(cfg) {
+        return WebSearchAsk::Error(crate::present::web_search_switched_off());
     }
     let (members, on) = web_search_members(cfg, registry, workspace_dirs);
     let Some(member) = web_search_member_named(&members, arg) else {

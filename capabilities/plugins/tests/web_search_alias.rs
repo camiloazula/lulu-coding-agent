@@ -532,6 +532,102 @@ async fn an_owner_withholds_duckduckgo_until_it_is_turned_off() {
     fx.shutdown().await;
 }
 
+/// A project that forbids web search (`tools: { web_search: { enabled:
+/// false } }`, or every search backend switched off) gets no `web_search` at
+/// all, whoever would serve it: not `DuckDuckGo`'s, not the owner's alias,
+/// and not the aliased server tool under its own `mcp__` name or through
+/// `mcp_call_tool`. The rows say so; the server's other tools stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
+    let fx = Fx::new();
+    fx.plugin("finder", &alias_of("search_fixture"));
+    fx.plugin("second", &alias_of("search_fixture"));
+    let mut cfg = config();
+    // What the project merge leaves (`config::SLOT_TOOLS`, `tools:`).
+    cfg.project_forbidden_tools.insert("web_search".to_owned());
+    let before = fx.quiet(&cfg);
+    assert!(named(&before, "web_search").is_empty(), "nor DuckDuckGo's");
+    fx.settled();
+    let after = fx.quiet(&cfg);
+    assert!(named(&after, "web_search").is_empty(), "nor an alias");
+    assert!(fx.mcp_tool("web_search").is_none());
+    assert!(
+        fx.mcp_tool("mcp__finder_local__search_fixture").is_none(),
+        "the vendor's search is not listed under its own name"
+    );
+    assert!(
+        fx.mcp_tool("mcp__finder_local__lookup").is_some(),
+        "the server's other tools stay"
+    );
+    assert!(
+        fx.mcp_row("finder/local")
+            .contains("search_fixture withheld: switched off by the config"),
+        "{}",
+        fx.mcp_row("finder/local")
+    );
+    assert_eq!(fx.web_search_row(), None, "no plugin owns the name");
+    for plugin in ["finder", "second"] {
+        assert!(
+            fx.plugin_row(plugin)
+                .contains("web_search: switched off by the config"),
+            "{}",
+            fx.plugin_row(plugin)
+        );
+    }
+
+    let call = fx.mcp_tool("mcp_call_tool").expect("the generic call tool");
+    let refused = (call.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "finder/local", "tool": "search_fixture", "arguments": {"q": "x"}}),
+    )
+    .await;
+    let said = format!("{refused:?}");
+    assert!(said.contains("switches off here"), "{said}");
+    assert!(fx.args_seen("finder").is_empty(), "the server never saw it");
+
+    // Switched back on, the owner serves it again.
+    cfg.project_forbidden_tools.clear();
+    let _on = fx.quiet(&cfg);
+    fx.settled();
+    assert!(fx.mcp_tool("web_search").is_some());
+    assert_eq!(fx.web_search_row().as_deref(), Some("finder"));
+    fx.shutdown().await;
+}
+
+/// The chooser says web search is switched off here, and `/websearch
+/// <name>` refuses to choose while it is.
+#[test]
+fn the_chooser_says_web_search_is_switched_off_here() {
+    use agent::capability_rows::{
+        web_search_ask, web_search_members, web_search_notice, WebSearchAsk,
+    };
+    let fx = Fx::new();
+    fx.plugin("finder", &alias_of("search_fixture"));
+    let registry = agent::Registry::new();
+    registry.register(|_| capability_web_search_ddg::register());
+    let plugins = Arc::clone(&fx.plugins);
+    registry.register(move |_| plugins.clone() as Arc<dyn Capability>);
+    let folders = [fx.workspace.path().to_path_buf()];
+    let mut cfg = config();
+    cfg.tools.insert(
+        "web_search".to_owned(),
+        config::ToolSwitch { enabled: false },
+    );
+    let (members, on) = web_search_members(&cfg, &registry, &folders);
+    assert!(!on);
+    assert!(members.iter().all(|member| !member.chosen));
+    assert_eq!(members[1].aside(), "plugin · switched off by the config");
+    let said = web_search_notice(&cfg, &members).unwrap();
+    assert!(
+        said.starts_with("The config switches web search off here"),
+        "{said}"
+    );
+    assert!(matches!(
+        web_search_ask(&cfg, &registry, &folders, "finder"),
+        WebSearchAsk::Error(words) if words == said
+    ));
+}
+
 /// `/websearch` lists `DuckDuckGo` and every plugin that claims `web_search`,
 /// with where each claim stands, and choosing switches: a plugin is turned
 /// on and the other claimants off; `DuckDuckGo` turns every claimant off.

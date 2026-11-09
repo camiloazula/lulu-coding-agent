@@ -13,7 +13,7 @@
 //! the loader checks it into a [`ToolAlias`], and one plugin at a time owns
 //! each name ([`ToolClaims`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 
@@ -145,6 +145,25 @@ impl CanonicalTool {
         match self {
             Self::WebSearch => "web-search",
         }
+    }
+
+    /// Whether `cfg` switches the name off (`tools: { web_search: { enabled:
+    /// false } }`, or a project that switched off the slot serving it): then
+    /// nobody serves it, neither the in-tree backend nor a plugin's alias, and
+    /// the server tool an alias names is withheld too.
+    #[must_use]
+    pub fn switched_off(self, cfg: &config::Config) -> bool {
+        cfg.tool_switched_off(self.as_str())
+    }
+
+    /// The names `cfg` switches off ([`Self::switched_off`]).
+    #[must_use]
+    pub fn switched_off_in(cfg: &config::Config) -> BTreeSet<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|tool| tool.switched_off(cfg))
+            .collect()
     }
 
     /// The definition the model is sent: the contract's name, description,
@@ -367,7 +386,7 @@ impl ToolAlias {
             }
         }
         let arguments = canonical.arguments();
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for (from, to) in &declared.args {
             if !arguments.iter().any(|(known, _)| known == from) {
                 return Err(format!(
@@ -432,6 +451,9 @@ pub enum ClaimState {
     Untrusted,
     /// Its entry cannot be used; the reason is on its row.
     Refused(String),
+    /// On and valid, but the config switches the name off
+    /// ([`CanonicalTool::switched_off`]): nobody serves it.
+    SwitchedOff,
 }
 
 /// One plugin's claim on a canonical name.
@@ -452,7 +474,8 @@ pub trait ToolClaims: Send + Sync {
     /// Every installed plugin whose hooks declare an alias, for each name it
     /// declares, under `cfg` for a session in `workspace_dirs`: in plugin
     /// order (global before project, then by name). None while `cfg` switches
-    /// the plugins capability off.
+    /// the plugins capability off; a name `cfg` switches off has no owner
+    /// ([`ClaimState::SwitchedOff`]).
     fn claims(&self, cfg: &config::Config, workspace_dirs: &[PathBuf]) -> Vec<ToolClaim>;
 
     /// Make `plugin` the owner of `tool` in `cfg`: turn it on and every other
@@ -510,6 +533,24 @@ pub fn decide_claims(claimants: impl IntoIterator<Item = Claimant>) -> Vec<ToolC
         .collect()
 }
 
+/// `claims` with every claim on a name in `switched_off` that would serve it
+/// (an owner, or one it shadows) marked [`ClaimState::SwitchedOff`]: nobody
+/// owns a name the config switches off.
+#[must_use]
+pub fn switch_off_claims(
+    mut claims: Vec<ToolClaim>,
+    switched_off: &BTreeSet<CanonicalTool>,
+) -> Vec<ToolClaim> {
+    for claim in &mut claims {
+        if switched_off.contains(&claim.tool)
+            && matches!(claim.state, ClaimState::Owns | ClaimState::Shadowed { .. })
+        {
+            claim.state = ClaimState::SwitchedOff;
+        }
+    }
+    claims
+}
+
 /// One plugin that declares an alias, as [`decide_claims`] reads it.
 #[derive(Debug, Clone)]
 pub struct Claimant {
@@ -535,6 +576,7 @@ impl ClaimState {
             Self::Off => Some("off".to_owned()),
             Self::Untrusted => Some("asks before it loads".to_owned()),
             Self::Refused(why) => Some(why.clone()),
+            Self::SwitchedOff => Some("switched off by the config".to_owned()),
         }
     }
 }
@@ -800,5 +842,56 @@ mod tests {
             Some("shadowed by first")
         );
         assert_eq!(owner_of(&[], CanonicalTool::WebSearch), None);
+
+        // Switched off by the config: the owner and the one it shadows serve
+        // nothing; the others keep their state.
+        let off = switch_off_claims(claims, &BTreeSet::from([CanonicalTool::WebSearch]));
+        let states: Vec<&ClaimState> = off.iter().map(|claim| &claim.state).collect();
+        assert_eq!(
+            states,
+            [
+                &ClaimState::Refused("bad".to_owned()),
+                &ClaimState::Off,
+                &ClaimState::SwitchedOff,
+                &ClaimState::SwitchedOff,
+                &ClaimState::Untrusted,
+            ]
+        );
+        assert_eq!(owner_of(&off, CanonicalTool::WebSearch), None);
+        assert_eq!(
+            off[2].state.words().as_deref(),
+            Some("switched off by the config")
+        );
+    }
+
+    /// The config's list of names a `tools:` entry may switch off is this
+    /// closed list, and each slot it ties to a name is that name's in-tree
+    /// slot: config cannot name this crate, so the two are kept equal here.
+    #[test]
+    fn the_config_switches_off_exactly_the_canonical_names() {
+        let names: Vec<&str> = CanonicalTool::ALL
+            .iter()
+            .map(|tool| tool.as_str())
+            .collect();
+        assert_eq!(config::SWITCHABLE_TOOLS, names.as_slice());
+        for (slot, tool) in config::SLOT_TOOLS {
+            assert_eq!(
+                CanonicalTool::parse(tool).map(CanonicalTool::in_tree_slot),
+                Some(*slot)
+            );
+        }
+        let mut cfg = config::Config::default();
+        assert!(CanonicalTool::switched_off_in(&cfg).is_empty());
+        cfg.tools.insert(
+            "web_search".to_owned(),
+            config::ToolSwitch { enabled: false },
+        );
+        assert!(CanonicalTool::WebSearch.switched_off(&cfg));
+        let mut cfg = config::Config::default();
+        cfg.project_forbidden_tools.insert("web_search".to_owned());
+        assert_eq!(
+            CanonicalTool::switched_off_in(&cfg),
+            BTreeSet::from([CanonicalTool::WebSearch])
+        );
     }
 }

@@ -427,10 +427,21 @@ async fn discover_server_tools(
         }),
     )
     .await?;
+    // A tool the config withholds (an alias's, its canonical name switched
+    // off) is not published under any name, and its row says so.
+    let mut notes = Vec::new();
+    let (withheld, remote_tools): (Vec<_>, Vec<_>) = remote_tools
+        .into_iter()
+        .partition(|tool| cfg.withholds(&tool.name));
+    for tool in withheld {
+        notes.push(format!(
+            "{} withheld: switched off by the config",
+            tool.name
+        ));
+    }
     // An alias is published only when the server lists the tool it names;
     // its own tool stays reachable under its `mcp__` name either way.
     let mut aliases = Vec::new();
-    let mut notes = Vec::new();
     for alias in cfg.aliases() {
         let name = alias.canonical.as_str();
         if remote_tools

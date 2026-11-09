@@ -713,13 +713,13 @@ fn a_project_that_switches_the_search_slot_off_is_named() {
     let named = |text: &str| project_forbids_in(&merged("profile: agents\n", text), "p".into());
     let all = named(&backends_file([Some(false); 4])).expect("forbidden");
     assert_eq!(
-        all.slots.iter().map(String::as_str).collect::<Vec<_>>(),
-        ["web-search"]
+        all.tools.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["web_search"]
     );
     assert_eq!(
         all.notice_naming("/work/.lulu/config.yaml"),
-        "/work/.lulu/config.yaml switches off web-search for this project, so lulu has none \
-         here; your own config is unchanged."
+        "/work/.lulu/config.yaml switches off web_search for this project, so neither lulu \
+         nor a plugin serves it here; your own config is unchanged."
     );
     for enabled in [
         [Some(false), Some(false), Some(false), None],
@@ -736,6 +736,70 @@ fn a_project_that_switches_the_search_slot_off_is_named() {
     let cfg = merged("profile: agents\n", repeated);
     assert_eq!(search_on(&cfg), [false; 4], "the repeat decides the effect");
     assert!(named(repeated).is_some(), "an effect with no notice");
+}
+
+/// A project forbids web search by its canonical name too, the spelling that
+/// stays once the search backends and their slot are gone (#770): kept, said
+/// once, and never a way to switch a tool back on or to name one lulu does
+/// not know.
+#[test]
+fn a_project_switches_web_search_off_by_its_canonical_name() {
+    let off = "tools:\n  web_search:\n    enabled: false\n";
+    for global in [
+        "profile: agents\n",
+        "tools:\n  web_search:\n    enabled: true\n",
+    ] {
+        let cfg = merged(global, off);
+        assert!(cfg.tool_switched_off("web_search"), "{global}");
+        assert_eq!(
+            cfg.project_forbidden_tools.iter().collect::<Vec<_>>(),
+            ["web_search"]
+        );
+        assert!(
+            project_keys(global, off).is_empty(),
+            "a rule the project may use is not a notice"
+        );
+        let forbids = project_forbids_in(&cfg, "p".into()).expect("said");
+        assert!(
+            forbids
+                .notice_naming("p")
+                .starts_with("p switches off web_search for this project"),
+            "{forbids:?}"
+        );
+    }
+
+    // The user's own switch-off stays off, whatever the project says.
+    let global = "tools:\n  web_search:\n    enabled: false\n";
+    let on = "tools:\n  web_search:\n    enabled: true\n";
+    let cfg = merged(global, on);
+    assert!(cfg.tool_switched_off("web_search"));
+    assert!(
+        cfg.project_forbidden_tools.is_empty(),
+        "the user's, not the project's"
+    );
+    assert_eq!(project_keys(global, on), ["tools.web_search.enabled"]);
+    assert_eq!(project_keys("profile: agents\n", on), Vec::<String>::new());
+    assert!(!merged("profile: agents\n", on).tool_switched_off("web_search"));
+
+    // A name lulu does not know switches nothing and is named.
+    let unknown = "tools:\n  bash:\n    enabled: false\n";
+    let cfg = merged("profile: agents\n", unknown);
+    assert!(!cfg.tool_switched_off("bash"));
+    assert!(cfg.project_forbidden_tools.is_empty());
+    assert_eq!(project_keys("profile: agents\n", unknown), ["tools.bash"]);
+    assert_eq!(project_forbids_in(&cfg, "p".into()), None);
+
+    // The slot spelling switches the canonical tool off too, so a plugin's
+    // alias is withheld with the in-tree backend.
+    let cfg = merged("profile: agents\n", &backends_file([Some(false); 4]));
+    assert!(cfg.tool_switched_off("web_search"));
+    for (slot, tool) in SLOT_TOOLS {
+        assert!(
+            SLOT_BACKENDS.iter().any(|(backends, _)| backends == slot),
+            "{slot} is a slot with backends"
+        );
+        assert!(SWITCHABLE_TOOLS.contains(tool), "{tool}");
+    }
 }
 
 /// The user's projects, as a list of `(name, folders)`.

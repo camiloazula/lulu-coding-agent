@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -87,6 +87,9 @@ struct PluginsState {
     default_profile: RwLock<Option<Profile>>,
     /// What the credential store names, removed from a hook's environment.
     secret_env: RwLock<Vec<String>>,
+    /// The canonical names the config switches off, as the last configure
+    /// read them: no plugin owns one.
+    switched_off: RwLock<BTreeSet<CanonicalTool>>,
     /// Each running plugin's `async` processes, by plugin name.
     processes: Mutex<HashMap<String, Arc<AsyncProcesses>>>,
     /// Set by `shutdown`: no `async` hook starts after it, so nothing is
@@ -540,6 +543,11 @@ impl PluginMcpServers for PluginsCapability {
             // the alias; a shadowed claimant's server gets none.
             let owned: Vec<CanonicalTool> =
                 crate::tool_claims::owned_by(&claims, &plugin.name).collect();
+            // The tool an alias names for a name the config switches off is
+            // withheld on its server, under every name.
+            let withheld: Vec<(String, String)> = crate::tool_claims::withheld_by(&claims, &plugin)
+                .map(|(server, tool)| (server.to_owned(), tool.to_owned()))
+                .collect();
             for server in &mut plugin.mcp_servers {
                 server.aliases = plugin
                     .hooks
@@ -547,6 +555,11 @@ impl PluginMcpServers for PluginsCapability {
                     .iter()
                     .filter(|alias| alias.server == server.name && owned.contains(&alias.canonical))
                     .cloned()
+                    .collect();
+                server.withheld_tools = withheld
+                    .iter()
+                    .filter(|(of, _)| *of == server.name)
+                    .map(|(_, tool)| tool.clone())
                     .collect();
             }
             // Each server gets the secrets the plugin declares for it; MCP
@@ -630,6 +643,11 @@ impl Capability for PluginsCapability {
             .secret_env
             .write()
             .unwrap_or_else(PoisonError::into_inner) = cfg.secret_env_vars();
+        *self
+            .state
+            .switched_off
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = CanonicalTool::switched_off_in(cfg);
         self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
     }
 
@@ -695,10 +713,16 @@ impl Capability for PluginsCapability {
             .pins
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut rows = status_rows(&found, &off, &pins);
+        let switched_off = self
+            .state
+            .switched_off
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let mut rows = status_rows(&found, &off, &pins, &switched_off);
         // Who serves `web_search` while a plugin does; with none, the
         // in-tree backend does, as the capabilities list says.
-        for (_, claim) in crate::tool_claims::claims_of(&found, &off, &pins) {
+        for (_, claim) in crate::tool_claims::claims_of(&found, &off, &pins, &switched_off) {
             if claim.state == capabilities_core::ClaimState::Owns {
                 rows.push(StatusRow::new(
                     crate::tool_claims::status_field(claim.tool),

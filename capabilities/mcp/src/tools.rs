@@ -442,7 +442,8 @@ impl McpCapability {
                     }
                     .await;
                     match listed {
-                        Ok(tools) => {
+                        Ok(mut tools) => {
+                            tools.retain(|tool| !cfg.withholds(&tool.name));
                             let listing = server_tools(
                                 &id,
                                 cfg.trusted(),
@@ -766,6 +767,14 @@ impl McpCapability {
             self.manager.clone(),
             move |manager, generation| async move {
                 let cfg = capability.server_config(&server, generation)?;
+                // A tool the config withholds is called by no path, the
+                // model's `mcp_call_tool` included.
+                if cfg.withholds(&tool) {
+                    return Err(format!(
+                        "lulu did not call `{tool}` on the MCP server `{server}`: it serves a \
+                         tool the config switches off here"
+                    ));
+                }
                 let timeout = cfg.tool_timeout();
                 // A server whose key is missing never sees the call: the model
                 // reads where to set the key, not a vendor's 401.

@@ -16,7 +16,8 @@ use merge::{merge, merge_global};
 pub use project_file::{Ignored, ProjectFile};
 pub use project_overrides::{
     is_global_only, project_forbids, project_may_set, project_settings, IgnoredProjectSettings,
-    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS,
+    ProjectForbids, GLOBAL_ENABLED, GLOBAL_ONLY, PROJECT_MAY_SET, SLOT_BACKENDS, SLOT_TOOLS,
+    SWITCHABLE_TOOLS,
 };
 pub use project_telemetry::{project_telemetry, IgnoredProjectTelemetry};
 pub(crate) use writer::Merged;

@@ -1251,7 +1251,9 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   `web_search` alias (each with where its claim stands, from
   `agent::capability_rows::web_search_members`, as the TUI lists them; choosing
   a plugin turns the other claimants off), says `No web search plugin is
-  installed.` and the `lulu plugin add` line when none does, and holds each
+  installed.` and the `lulu plugin add` line when none does (or, while the
+  config switches web search off here, that it does:
+  `agent::capability_rows::web_search_notice`), and holds each
   provider's settings (the key is masked and never read back). **MCP servers** is a
   list (transport, trust and how each is doing; a server that failed has its
   name in `err` and the faulty glyph (§5) after it in place of the word

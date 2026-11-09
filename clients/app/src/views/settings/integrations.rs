@@ -488,7 +488,7 @@ impl SettingsSheet {
                 t,
             ),
         ];
-        if let Some(words) = capability_rows::web_search_no_plugin(&members) {
+        if let Some(words) = capability_rows::web_search_notice(&config, &members) {
             body.push(kit::note("web-search-no-plugin", words, Tone::Hint, t));
         }
         for (at, member) in members.iter().enumerate() {

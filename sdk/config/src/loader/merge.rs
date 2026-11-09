@@ -1,5 +1,6 @@
 use super::project_overrides::{
     keep_project_logger, keep_project_prompt, keep_project_settings, keep_project_slots,
+    keep_project_tools,
 };
 use super::project_providers::keep_project_providers;
 use crate::schema::{
@@ -56,6 +57,8 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
         ..overlay
     };
     keep_project_settings(&mut overlay);
+    // After the settings: a slot switched off as a whole switches its tool off.
+    keep_project_tools(&mut overlay);
     keep_project_slots(&mut overlay);
     keep_project_logger(&mut overlay);
     keep_project_providers(&mut overlay);
@@ -81,6 +84,7 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         capabilities_active,
         capabilities,
         capability_slots,
+        tools,
         instructions,
         system_prompt,
         project_instructions,
@@ -102,6 +106,8 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         model_in_project_config: _,
         // Only the project merge sets it (`keep_project_settings`).
         project_forbidden_slots,
+        // Only the project merge sets it (`keep_project_tools`).
+        project_forbidden_tools,
     } = overlay;
 
     // Scalars: overlay wins if set.
@@ -139,6 +145,10 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     }
 
     base.project_forbidden_slots.extend(project_forbidden_slots);
+    base.project_forbidden_tools.extend(project_forbidden_tools);
+    // A project overlay holds only switch-offs (`keep_project_tools`), so it
+    // never switches back on what the user switched off.
+    base.tools.extend(tools);
     merge_providers(&mut base, providers, honour_keyring_flags);
     if honour_keyring_flags {
         base.providers_in_file = providers_in_file;

@@ -26,8 +26,8 @@ use super::capabilities::slot_settings_rows;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::{CapabilitiesSheet, McpSheet, PanelAction};
 use agent::capability_rows::{
-    choose_web_search, setting_of, web_search_members, web_search_no_plugin, web_search_note,
-    Member, WEB_SEARCH, WEB_SEARCH_GROUP,
+    choose_web_search, setting_of, web_search_members, web_search_note, web_search_notice, Member,
+    WEB_SEARCH, WEB_SEARCH_GROUP,
 };
 use agent::config_writer::ConfigWriter;
 use agent::present::Frontend;
@@ -212,7 +212,7 @@ fn rows(
     let mut rows = vec![Row::link(MCP, "MCP servers", &servers)
         .describe("Tools from Model Context Protocol servers")];
     let (members, on) = web_search_members(cfg, registry, workspace_dirs);
-    let no_plugin = web_search_no_plugin(&members);
+    let no_plugin = web_search_notice(cfg, &members);
     rows.extend(
         members
             .iter()

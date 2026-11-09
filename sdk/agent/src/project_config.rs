@@ -239,12 +239,16 @@ mod tests {
         let dir = folder_with(&format!("capabilities: {{{off}}}\n"));
         let read = read_folder(dir.path(), &global());
         assert!(read.config.project_forbidden_slots.contains("web-search"));
+        assert!(
+            read.config.tool_switched_off("web_search"),
+            "no plugin serves it either"
+        );
         let path = path_text(&dir.path().join(".lulu/config.yaml"));
         assert!(
             read.notices.iter().any(|notice| notice
                 == &format!(
-                    "{path} switches off web-search for this project, so lulu has none here; \
-                     your own config is unchanged."
+                    "{path} switches off web_search for this project, so neither lulu nor a \
+                     plugin serves it here; your own config is unchanged."
                 )),
             "{:?}",
             read.notices

@@ -75,7 +75,7 @@ impl AcpState {
             rows.push(vec![member.name.clone(), member.aside()]);
         }
         let mut said = markdown_table(&["Setting", "Value"], &rows);
-        if let Some(words) = agent::capability_rows::web_search_no_plugin(&members) {
+        if let Some(words) = agent::capability_rows::web_search_notice(&cfg, &members) {
             said.push_str("\n\n");
             said.push_str(&words);
         }

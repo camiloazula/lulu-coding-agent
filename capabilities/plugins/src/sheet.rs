@@ -404,7 +404,12 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
     for server in session_mcp_servers(cfg, workspace_dirs) {
         *servers.entry(server.plugin).or_default() += 1;
     }
-    let claims = crate::tool_claims::claims_of(&found, &off, &pins);
+    let claims = crate::tool_claims::claims_of(
+        &found,
+        &off,
+        &pins,
+        &capabilities_core::CanonicalTool::switched_off_in(cfg),
+    );
     found
         .iter()
         .map(|entry| {
@@ -424,9 +429,14 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
             // serves it instead.
             let key = entry.switch_key();
             for (_, claim) in claims.iter().filter(|(of, _)| *of == key) {
-                if let capabilities_core::ClaimState::Shadowed { by } = &claim.state {
-                    row.notes
-                        .push(format!("{}: shadowed by {by}", claim.tool.as_str()));
+                if matches!(
+                    claim.state,
+                    capabilities_core::ClaimState::Shadowed { .. }
+                        | capabilities_core::ClaimState::SwitchedOff
+                ) {
+                    if let Some(words) = claim.state.words() {
+                        row.notes.push(format!("{}: {words}", claim.tool.as_str()));
+                    }
                 }
             }
             row

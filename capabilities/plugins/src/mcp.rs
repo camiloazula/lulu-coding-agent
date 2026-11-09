@@ -75,6 +75,7 @@ pub(crate) fn servers(bytes: &[u8], plugin: &str, root: &Path, data: &Path) -> S
                 name: name.clone(),
                 transport,
                 aliases: Vec::new(),
+                withheld_tools: Vec::new(),
             }),
             Err(why) => out.skipped.push(format!("server {name:?}: {why}")),
         }

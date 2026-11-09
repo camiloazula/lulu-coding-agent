@@ -11,9 +11,11 @@
 //! (which lists and switches the claimants), through
 //! [`capabilities_core::ToolClaims`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use capabilities_core::{decide_claims, CanonicalTool, ClaimState, Claimant, ToolClaim};
+use capabilities_core::{
+    decide_claims, switch_off_claims, CanonicalTool, ClaimState, Claimant, ToolClaim,
+};
 
 use crate::config_access::{PluginsConfigExt as _, CAPABILITY_ID};
 use crate::discovery::{discover, Roots};
@@ -22,7 +24,8 @@ use crate::status::{state_of, PluginState};
 use crate::trust::hash_pinned;
 
 /// Each claim among `found` under the switches `off` and the pins `pins`,
-/// with the switch key of the plugin that makes it, in plugin order.
+/// with the switch key of the plugin that makes it, in plugin order. A name in
+/// `switched_off` (the config switches it off) has no owner.
 #[allow(
     clippy::implicit_hasher,
     reason = "the config hands these over as std collections; no caller has another hasher"
@@ -32,6 +35,7 @@ pub fn claims_of(
     found: &[Found],
     off: &HashSet<String>,
     pins: &HashMap<String, String>,
+    switched_off: &BTreeSet<CanonicalTool>,
 ) -> Vec<(String, ToolClaim)> {
     let mut keys = Vec::new();
     let mut claimants = Vec::new();
@@ -57,7 +61,8 @@ pub fn claims_of(
             });
         }
     }
-    keys.into_iter().zip(decide_claims(claimants)).collect()
+    let claims = switch_off_claims(decide_claims(claimants), switched_off);
+    keys.into_iter().zip(claims).collect()
 }
 
 /// Whether `plugin` declares `tool`: its alias checked, or why its entry was
@@ -91,7 +96,7 @@ pub fn claims(cfg: &config::Config, roots: &Roots) -> Vec<(String, ToolClaim)> {
     let pins = cfg.plugins_trusted_pins();
     let mut found = discover(roots);
     hash_pinned(&mut found, &pins);
-    claims_of(&found, &off, &pins)
+    claims_of(&found, &off, &pins, &CanonicalTool::switched_off_in(cfg))
 }
 
 /// Make `plugin` the owner of `tool` in `cfg`: on, and every other claimant
@@ -121,6 +126,27 @@ pub fn choose(
         cfg.set_plugin_on(key, Some(claim.plugin.as_str()) == plugin);
     }
     true
+}
+
+/// The server tools `plugin` names in an alias of a name the config switches
+/// off, by server: lulu neither lists nor calls them, so the search a project
+/// forbade is not reachable under the vendor's own name either.
+pub(crate) fn withheld_by<'a>(
+    claims: &'a [(String, ToolClaim)],
+    plugin: &'a Plugin,
+) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+    plugin
+        .hooks
+        .tools
+        .iter()
+        .filter(move |alias| {
+            claims.iter().any(|(_, claim)| {
+                claim.plugin == plugin.name
+                    && claim.tool == alias.canonical
+                    && claim.state == ClaimState::SwitchedOff
+            })
+        })
+        .map(|alias| (alias.server.as_str(), alias.tool.as_str()))
 }
 
 /// The names `plugin` owns among `claims`.

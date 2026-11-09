@@ -395,6 +395,9 @@ canonical name, and lulu publishes it with the canonical contract.
   `5`, a count outside the range is refused with the in-tree tool's words and
   never reaches the server), each argument the model sent is renamed by the
   map, one the map does not name is left out, and none is added or defaulted.
+  An argument the contract does not have (`freshness`, say) is dropped before
+  the call, as the in-tree tool ignores it: the map can only rename the
+  contract's arguments, so nothing else reaches the server through the alias.
   It goes to the server's tool through the same keyed path as every MCP call
   (a missing key refuses it, [Secrets](#secrets)), and the server's answer
   comes back whole, in the usual envelope, through the usual `after_tool`
@@ -417,6 +420,22 @@ canonical name, and lulu publishes it with the canonical contract.
   before a plugin was turned off is withheld until MCP has read its servers
   again. The ticket placed this in `before_request`; a name has one handler in
   the registry, so it is decided where the tools are collected instead.
+- **Switched off, served by nobody.** A config that switches the name off
+  serves it from nowhere: a project's `.lulu/config.yaml` with `tools: {
+  web_search: { enabled: false } }` (the user's own file may say it too), or,
+  while lulu has its in-tree backends, a project that switches off every one
+  of them (`config::SLOT_TOOLS` ties the `web-search` slot to `web_search`).
+  The bundle then collects no tool of that name from any capability, no
+  plugin owns it (each claimant that would serve it says `web_search: switched
+  off by the config` on its row, and `/status` has no `web search` row), and
+  the server tool each claimant's alias names is withheld on its server under
+  every name: it is not listed as `mcp__…`, not in `mcp_list_tools`, and
+  `mcp_call_tool` refuses it before the server sees it (the server's row says
+  `<tool> withheld: switched off by the config`; its other tools stay). The
+  start of a session says so once (`<file> switches off web_search for this
+  project, so neither lulu nor a plugin serves it here; …`), and `/websearch`
+  says it instead of choosing. The canonical spelling is the one that stays
+  when the in-tree backends and their slot are removed (#770).
 - **`/websearch` chooses.** Settings › Integrations › Web search, in every
   frontend, lists DuckDuckGo (while lulu has its in-tree backend) and every
   installed plugin that declares a `web_search` alias, each with where its
@@ -428,7 +447,10 @@ canonical name, and lulu publishes it with the canonical contract.
   from the command line in the terminal and in an editor
   (`agent::capability_rows::web_search_ask`). With no plugin that claims the
   name the section says `No web search plugin is installed.` and the `lulu
-  plugin add` line. `capability_slots.web-search` stays until the in-tree
+  plugin add` line (`agent::capability_rows::web_search_notice`, which says
+  web search is switched off here first, when it is). The app's
+  `/websearch <name>` chooses through the same `web_search_ask`.
+  `capability_slots.web-search` stays until the in-tree
   backends are removed; while a plugin owns the name the slot's pick does not
   matter.
 

@@ -1871,7 +1871,7 @@ fn configure_only_reads_the_file_system() {
     let found = cap.found();
     assert!(loaded(&found, Scope::Global, "inert").mcp_file.is_some());
     assert_eq!(
-        status_rows(&found, &HashSet::new(), &HashMap::new()).len(),
+        status_rows(&found, &HashSet::new(), &HashMap::new(), &BTreeSet::new()).len(),
         1
     );
 }

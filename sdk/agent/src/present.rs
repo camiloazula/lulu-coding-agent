@@ -1814,6 +1814,14 @@ pub fn web_search_chosen(name: &str) -> String {
     format!("Web search uses {name} from the next turn.")
 }
 
+/// What the web search chooser and `/websearch <name>` say while the config
+/// switches web search off here: a project's `tools: { web_search: {
+/// enabled: false } }`, or one that switched off every search backend.
+#[must_use]
+pub fn web_search_switched_off() -> String {
+    "The config switches web search off here, so neither lulu nor a plugin serves it.".to_string()
+}
+
 /// What `/websearch <name>` says when web search already uses `name`.
 #[must_use]
 pub fn web_search_already(name: &str) -> String {

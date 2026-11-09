@@ -124,6 +124,7 @@ pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> st
         .field("capabilities_active", &config.capabilities_active)
         .field("capabilities", &capabilities)
         .field("capability_slots", &config.capability_slots)
+        .field("tools", &config.tools)
         .field("instructions", &config.instructions)
         .field("system_prompt", &config.system_prompt)
         .field("project_instructions", &config.project_instructions)

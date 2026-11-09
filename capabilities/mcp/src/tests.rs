@@ -1479,6 +1479,7 @@ fn plugin_http(plugin: &str, name: &str) -> capabilities_core::PluginMcpServer {
             headers: BTreeMap::new(),
         },
         aliases: Vec::new(),
+        withheld_tools: Vec::new(),
     }
 }
 
@@ -1687,6 +1688,7 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
         confine: Some(folders),
         egress: None,
         aliases: Vec::new(),
+        withheld_tools: Vec::new(),
     };
     let started = crate::transport::connect_client(
         "p/s",

@@ -1,6 +1,6 @@
 //! A plugin's state and the `/status` rows that say it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use capabilities_core::StatusRow;
@@ -87,8 +87,9 @@ pub fn status_rows(
     found: &[Found],
     off: &HashSet<String>,
     pins: &HashMap<String, String>,
+    switched_off: &BTreeSet<capabilities_core::CanonicalTool>,
 ) -> Vec<StatusRow> {
-    let claims = crate::tool_claims::claims_of(found, off, pins);
+    let claims = crate::tool_claims::claims_of(found, off, pins, switched_off);
     found
         .iter()
         .map(|entry| {
@@ -138,6 +139,7 @@ pub fn status_rows(
                             claim.state,
                             capabilities_core::ClaimState::Shadowed { .. }
                                 | capabilities_core::ClaimState::Refused(_)
+                                | capabilities_core::ClaimState::SwitchedOff
                         ) {
                             if let Some(words) = claim.state.words() {
                                 parts.push(format!("{}: {words}", claim.tool.as_str()));
