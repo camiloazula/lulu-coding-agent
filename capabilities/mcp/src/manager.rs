@@ -60,7 +60,7 @@ pub(super) struct ClientEntry {
 }
 
 /// A connection to one server, as a request uses it.
-struct Connection {
+pub(super) struct Connection {
     peer: Peer<RoleClient>,
     keyed: Keyed,
     serial: u64,
@@ -679,7 +679,9 @@ impl McpManager {
     ) -> Result<Peer<RoleClient>, String> {
         let mut connection = self.connection(server, cfg, generation).await?;
         if let Recheck::Changed(now) = self.keys.recheck(server, &connection.keyed.held).await {
-            connection = self.restart_for_keys(server, cfg, generation, &now).await?;
+            connection = self
+                .restart_for_keys(server, cfg, generation, connection.serial, &now)
+                .await?;
         }
         let missing = crate::secrets::missing(&connection.keyed.found);
         if missing.is_empty() {
@@ -694,27 +696,48 @@ impl McpManager {
         }
     }
 
-    /// A connection to `server` made with the keys `now` says the store
-    /// holds: the running one when a concurrent request already started the
-    /// server again with them, else a new one, after the stale connection is
-    /// closed. It holds the server's connect lock, so concurrent requests
-    /// start the server once.
-    async fn restart_for_keys(
+    /// A connection to `server` in place of the one `stale` names, whose keys
+    /// differ from what the store holds `now`: that one is closed, if it
+    /// still runs, and the server started again. When another connection
+    /// runs instead (a concurrent request already started the server again)
+    /// it is used, never closed: it was started after this request judged
+    /// `stale`, and closing it would cut that request's call. It holds the
+    /// server's connect lock, so concurrent requests start the server once.
+    pub(super) async fn restart_for_keys(
         &self,
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
+        stale: u64,
         now: &Held,
     ) -> Result<Connection, String> {
         let lock = self.connect_lock(server);
         let _connecting = lock.lock().await;
         if let Some(running) = self.cached_connection(server, cfg, generation)? {
-            if running.keyed.held == *now {
+            if running.serial != stale {
+                if running.keyed.held != *now {
+                    // Changed again since, or its spawn could not read the
+                    // store: the next request reads it again.
+                    tracing::debug!(
+                        mcp.server = server,
+                        "another request started the MCP server again; this request uses that connection"
+                    );
+                }
                 return Ok(running);
             }
             self.evict(server, running.serial).await;
         }
         self.connect_new(server, cfg, generation).await
+    }
+
+    /// The serial of the connection to `server` that runs now.
+    #[cfg(test)]
+    pub(super) fn running_serial(&self, server: &str) -> Option<u64> {
+        self.clients
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(server)
+            .map(|entry| entry.serial)
     }
 
     /// Close the connection to `server` when it is still the one `serial`

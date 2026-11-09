@@ -351,7 +351,10 @@ provider keys are:
   again with what the store holds now, its new value learned by the redaction
   engine; then the rules above apply, so a required key forgotten refuses the
   request and an optional one forgotten starts the server without the
-  variable. Requests that meet the change together start the server once. A
+  variable. Requests that meet the change together start the server once: one
+  whose read begins while another's runs waits for it, within its own two
+  seconds, then reads the store itself, and a request only ever closes the
+  connection it judged stale, never one another request started since. A
   change made in another process (`lulu keys set`, `lulu keys forget`) is seen
   the same way, since nothing is cached. A read that fails or does not answer
   in time says nothing about the keys: the running connection serves the

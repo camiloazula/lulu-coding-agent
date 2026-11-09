@@ -260,9 +260,15 @@ struct Flaky {
     /// While set, a read waits until it is cleared.
     stalled: std::sync::Mutex<bool>,
     unstalled: std::sync::Condvar,
+    /// How long each read takes, so reads of requests made together overlap.
+    slow: std::sync::Mutex<std::time::Duration>,
 }
 
 impl Flaky {
+    fn slow(&self, each: std::time::Duration) {
+        *self.slow.lock().unwrap() = each;
+    }
+
     fn fail(&self, failing: bool) {
         self.failing
             .store(failing, std::sync::atomic::Ordering::SeqCst);
@@ -281,6 +287,8 @@ impl CredentialStore for Flaky {
             stalled = self.unstalled.wait(stalled).unwrap();
         }
         drop(stalled);
+        let slow = *self.slow.lock().unwrap();
+        std::thread::sleep(slow);
         if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(CredentialError::Backend("scripted failure".to_owned()));
         }
@@ -539,6 +547,106 @@ async fn two_calls_at_once_after_a_change_restart_the_server_once() {
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
+}
+
+/// Two calls at once after a change, while the store is slow enough that
+/// their reads overlap: the second waits for the first's read and reads the
+/// store itself, so neither is served by the connection the first closes,
+/// and the server is started again once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_calls_whose_reads_overlap_both_reach_the_restarted_server() {
+    let store = Arc::new(Flaky::default());
+    keep(&*store, FIRST);
+    let (cfg, file) = counted_config("overlapping", &token_secret());
+    let capability = capability_with(store.clone(), &cfg).await;
+    assert_eq!(token(&capability).await, Ok(Token::First));
+    assert_eq!(starts(&file), 1);
+
+    keep(&*store, SECOND);
+    store.slow(std::time::Duration::from_millis(300));
+    let (one, two) = tokio::join!(token(&capability), token(&capability));
+    assert_eq!(one, Ok(Token::Second));
+    assert_eq!(two, Ok(Token::Second));
+    assert_eq!(starts(&file), 2, "the server was started again once");
+    store.slow(std::time::Duration::ZERO);
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A request that judged a connection stale after another request already
+/// started the server again uses the new connection and never closes it,
+/// even when what it read differs from what the new one was started with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_never_closes_a_connection_another_request_made() {
+    let store = Arc::new(MemoryStore::new());
+    keep(&*store, FIRST);
+    let (cfg, file) = counted_config("fresh", &token_secret());
+    let capability = capability_with(store.clone(), &cfg).await;
+    assert_eq!(token(&capability).await, Ok(Token::First));
+    let stale = capability.manager.running_serial("fixture").unwrap();
+
+    keep(&*store, SECOND);
+    assert_eq!(token(&capability).await, Ok(Token::Second));
+    assert_eq!(starts(&file), 2);
+    let fresh = capability.manager.running_serial("fixture").unwrap();
+    assert_ne!(stale, fresh);
+
+    // A late request that judged the first connection stale, with a read
+    // that matches neither connection.
+    let server_cfg = parse_server_configs(&cfg).remove("fixture").unwrap();
+    let late = crate::transport::run_mcp_on_manager(
+        capability.manager.clone(),
+        move |manager, generation| async move {
+            manager
+                .restart_for_keys(
+                    "fixture",
+                    &server_cfg,
+                    generation,
+                    stale,
+                    &crate::secrets::Held::default(),
+                )
+                .await
+                .map(|_| ())
+        },
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(10), late)
+        .await
+        .expect("the late restart did not return")
+        .unwrap();
+    assert_eq!(starts(&file), 2, "the fresh connection was kept");
+    assert_eq!(capability.manager.running_serial("fixture"), Some(fresh));
+    assert_eq!(token(&capability).await, Ok(Token::Second));
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A recheck beside one still reading waits for it (within its own bound)
+/// and then reads the store itself: both see the change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recheck_beside_a_running_one_waits_for_it_and_sees_the_change() {
+    use crate::secrets::{Recheck, ServerKeys};
+    let keys = ServerKeys::default();
+    let store = Arc::new(Flaky::default());
+    keep(&*store, FIRST);
+    keys.set_store(Some(store.clone()));
+    let secrets: Vec<capabilities_core::SecretFromStore> =
+        serde_json::from_value(token_secret()).unwrap();
+    let spawn = keys.for_spawn("fixture", &secrets, |_| false, false).await;
+    drop(spawn.env);
+    let held = spawn.keyed.held;
+
+    keep(&*store, SECOND);
+    store.slow(std::time::Duration::from_millis(300));
+    let (one, two) = tokio::join!(keys.recheck("fixture", &held), async {
+        // Started while the first read runs.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        keys.recheck("fixture", &held).await
+    });
+    assert!(matches!(one, Recheck::Changed(_)), "{one:?}");
+    assert!(matches!(two, Recheck::Changed(_)), "{two:?}");
+    store.slow(std::time::Duration::ZERO);
 }
 
 /// A read that outlasts the recheck's bound keeps the running connection,

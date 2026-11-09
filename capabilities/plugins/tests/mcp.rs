@@ -1158,6 +1158,16 @@ async fn a_key_saved_anew_while_the_server_runs_is_used_from_the_next_call() {
     );
     let second = pid_in(&fx.data_dir("keyed"));
     assert_ne!(first, second, "the server was started again");
+    // The server with the old key is closed, not left running beside the
+    // new one.
+    let started = Instant::now();
+    while alive(first) && started.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        !alive(first),
+        "the server with the old key outlived its restart"
+    );
     assert!(server_holds(&fx, NEW_KEY_VALUE).await);
     assert_eq!(
         pid_in(&fx.data_dir("keyed")),

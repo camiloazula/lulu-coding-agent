@@ -102,8 +102,8 @@ pub(super) enum Recheck {
     /// What the entries hold now.
     Changed(Held),
     /// The store could not say (a read failed, outlasted
-    /// [`RECHECK_TIMEOUT`], or one for the server is still running): the
-    /// running connection serves the request.
+    /// [`RECHECK_TIMEOUT`], or one for the server still runs past its own
+    /// bound): the running connection serves the request.
     Unknown,
 }
 
@@ -129,10 +129,12 @@ pub(super) struct Spawn {
 pub(super) struct ServerKeys {
     store: RwLock<Option<Arc<dyn CredentialStore>>>,
     found: Mutex<BTreeMap<String, Found>>,
-    /// The servers whose recheck read is still running (it outlasted
-    /// [`RECHECK_TIMEOUT`]): the next request does not start another one
-    /// beside it, which could stack a second keyring dialog.
-    rechecking: Arc<Mutex<HashSet<String>>>,
+    /// The servers whose recheck read is still running. A request beside one
+    /// waits for it to end (so it never misses a change the other is about
+    /// to restart the server for) and then reads the store itself; past the
+    /// running read's own bound it waits no more and starts none beside it,
+    /// which could stack a second keyring dialog.
+    rechecking: Arc<Mutex<BTreeMap<String, Reading>>>,
 }
 
 impl ServerKeys {
@@ -265,24 +267,47 @@ impl ServerKeys {
                 Recheck::Changed(now)
             };
         };
-        {
-            let mut running = self
-                .rechecking
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if !running.insert(id.to_owned()) {
+        let deadline = tokio::time::Instant::now() + RECHECK_TIMEOUT;
+        let done = loop {
+            let (until, mut ended) = {
+                let mut running = self
+                    .rechecking
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if let Some(reading) = running.get(id) {
+                    (reading.deadline.min(deadline), reading.ended.clone())
+                } else {
+                    let (ended, watch) = tokio::sync::watch::channel(());
+                    running.insert(
+                        id.to_owned(),
+                        Reading {
+                            deadline,
+                            ended: watch,
+                        },
+                    );
+                    break Rechecking {
+                        running: Arc::clone(&self.rechecking),
+                        id: id.to_owned(),
+                        _ended: ended,
+                    };
+                }
+            };
+            // A read for the server is running: wait for it to end (nothing
+            // is ever sent, so `changed` returns as its sender drops), then
+            // read the store again. One that outlasts its own bound is left
+            // alone, with no second read beside it.
+            if tokio::time::timeout_at(until, ended.changed())
+                .await
+                .is_err()
+            {
                 tracing::debug!(
                     mcp.server = id,
                     "a read of an MCP server's secrets is still running; the running connection serves the request"
                 );
                 return Recheck::Unknown;
             }
-        }
-        let accounts = held.accounts();
-        let done = Rechecking {
-            running: Arc::clone(&self.rechecking),
-            id: id.to_owned(),
         };
+        let accounts = held.accounts();
         let read = tokio::task::spawn_blocking(move || {
             let _done = done;
             let mut values = Vec::with_capacity(accounts.len());
@@ -296,7 +321,7 @@ impl ServerKeys {
             }
             Ok((accounts, values))
         });
-        let (accounts, values) = match tokio::time::timeout(RECHECK_TIMEOUT, read).await {
+        let (accounts, values) = match tokio::time::timeout_at(deadline, read).await {
             Ok(Ok(Ok(read))) => read,
             Ok(Ok(Err((account, error)))) => {
                 tracing::debug!(
@@ -350,11 +375,21 @@ impl ServerKeys {
     }
 }
 
+/// A recheck read still running for one server: when the request that
+/// started it stops waiting, and what tells a request beside it that it
+/// ended (its sender drops).
+struct Reading {
+    deadline: tokio::time::Instant,
+    ended: tokio::sync::watch::Receiver<()>,
+}
+
 /// Marks a server's recheck read as running until the read ends, on its own
-/// thread, whether or not the request still waits for it.
+/// thread, whether or not the request still waits for it; then wakes the
+/// requests waiting beside it, as its sender drops after the mark is gone.
 struct Rechecking {
-    running: Arc<Mutex<HashSet<String>>>,
+    running: Arc<Mutex<BTreeMap<String, Reading>>>,
     id: String,
+    _ended: tokio::sync::watch::Sender<()>,
 }
 
 impl Drop for Rechecking {
