@@ -772,6 +772,22 @@ pub enum ServerFormKind {
     Delete { asking: String },
 }
 
+/// The keys the servers in `cfg` declare (the `secrets` list of a stdio
+/// server), which the credential store keeps: the key rows under Settings ›
+/// Integrations › MCP servers ([`crate::server_keys`]). A server with none
+/// that can be used is left out.
+#[must_use]
+pub fn server_secrets(cfg: &Config) -> Vec<capabilities_core::ServerSecrets> {
+    server_ids(cfg)
+        .into_iter()
+        .filter(|id| server_transport(cfg, id) != HTTP)
+        .filter_map(|id| {
+            let server = server_object(cfg, &id)?;
+            capabilities_core::ServerSecrets::of_config(&id, &Value::Object(server.clone()))
+        })
+        .collect()
+}
+
 /// Server `id`'s form, `None` when the config holds no such server.
 #[must_use]
 pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {

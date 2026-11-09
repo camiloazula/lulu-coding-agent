@@ -1,0 +1,334 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use capabilities_core::{SecretFromStore, ServerSecrets};
+use config::credentials::{CredentialStore, ExposeSecret, MemoryStore, SecretString};
+use serde_json::json;
+
+use super::*;
+
+/// A value that must never show anywhere but the store.
+const VALUE: &str = "tvly-0123456789abcdef-THE-KEY";
+
+fn secret(env: &str, label: &str, url: Option<&str>, optional: bool) -> SecretFromStore {
+    SecretFromStore {
+        env: env.to_string(),
+        label: label.to_string(),
+        url: url.map(str::to_string),
+        optional,
+    }
+}
+
+fn plugin_server() -> ServerSecrets {
+    ServerSecrets::of_plugin(
+        "lulu-tavily",
+        "tavily",
+        [secret(
+            "TAVILY_API_KEY",
+            "Tavily API key",
+            Some("https://app.tavily.com/home"),
+            false,
+        )],
+    )
+    .expect("a usable declaration")
+}
+
+fn book() -> (KeyBook, Arc<MemoryStore>) {
+    let store = Arc::new(MemoryStore::new());
+    (KeyBook::inline(store.clone()), store)
+}
+
+fn block<T>(future: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime")
+        .block_on(future)
+}
+
+#[test]
+fn a_declared_secret_is_one_row_with_its_label_hint_and_note() {
+    let (book, store) = book();
+    let rows = key_rows(&[plugin_server()], &book);
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.server, "lulu-tavily/tavily");
+    assert_eq!(row.plugin.as_deref(), Some("lulu-tavily"));
+    assert_eq!(row.account, "mcp:lulu-tavily/tavily:TAVILY_API_KEY");
+    assert_eq!(row.id(), "key:mcp:lulu-tavily/tavily:TAVILY_API_KEY");
+    assert_eq!(row.label(), "Tavily API key");
+    assert_eq!(row.hint().as_deref(), Some("Get a key at app.tavily.com"));
+    assert_eq!(row.value_text(), "key missing: Tavily API key");
+    assert!(row.blocks_calls() && !row.is_set());
+
+    store
+        .set(&row.account, &SecretString::from(VALUE.to_string()))
+        .unwrap();
+    let rows = key_rows(&[plugin_server()], &book.clone_fresh());
+    assert_eq!(rows[0].value_text(), "key set: Tavily API key");
+    assert!(rows[0].is_set() && !rows[0].blocks_calls());
+}
+
+impl KeyBook {
+    /// A book that has read nothing yet, over the same store.
+    fn clone_fresh(&self) -> Self {
+        Self::inline(Arc::clone(&self.inner.store))
+    }
+}
+
+#[test]
+fn an_optional_secret_says_so_and_never_blocks_a_call() {
+    let (book, _) = book();
+    let server = ServerSecrets::of_plugin(
+        "lulu-tavily",
+        "tavily",
+        [secret("TAVILY_API_KEY", "Tavily API key", None, true)],
+    )
+    .unwrap();
+    let rows = key_rows(&[server], &book);
+    assert_eq!(rows[0].value_text(), "no key (optional): Tavily API key");
+    assert_eq!(rows[0].hint(), None);
+    assert!(!rows[0].blocks_calls());
+    assert_eq!(missing_notice(&rows), None);
+}
+
+#[test]
+fn the_rows_keep_the_declared_order_under_a_plugin_and_under_a_configured_server() {
+    let (book, _) = book();
+    let plugin = ServerSecrets::of_plugin(
+        "lulu-x",
+        "x",
+        [
+            secret("SECOND_KEY", "Second", None, false),
+            secret("FIRST_KEY", "First", None, false),
+        ],
+    )
+    .unwrap();
+    let configured = ServerSecrets::of_config(
+        "mine",
+        &json!({
+            "transport": "stdio",
+            "command": "x",
+            "secrets": [
+                {"env": "B_KEY", "label": "B key"},
+                {"env": "a_bad", "label": "Refused: not a variable name"},
+                {"env": "A_KEY", "label": "A key", "url": "https://example.com/keys"}
+            ]
+        }),
+    )
+    .expect("two usable declarations");
+    assert_eq!(configured.plugin, None);
+    let rows = key_rows(&[plugin, configured], &book);
+    let order: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row.server.as_str(), row.secret.env.as_str()))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("lulu-x/x", "SECOND_KEY"),
+            ("lulu-x/x", "FIRST_KEY"),
+            ("mine", "B_KEY"),
+            ("mine", "A_KEY"),
+        ]
+    );
+    assert_eq!(rows_of(&rows, "mine").count(), 2);
+    assert_eq!(
+        find_row(&rows, "key:mcp:mine:A_KEY").map(KeyRow::label),
+        Some("A key")
+    );
+    assert_eq!(
+        ServerSecrets::of_config("none", &json!({"command": "x"})),
+        None
+    );
+}
+
+#[test]
+fn a_plugin_row_gets_the_one_line_notice_of_a_missing_required_key() {
+    let (book, store) = book();
+    let rows = key_rows(&[plugin_server()], &book);
+    assert_eq!(
+        missing_notice(&rows).as_deref(),
+        Some("key missing: Tavily API key")
+    );
+    store
+        .set(&rows[0].account, &SecretString::from(VALUE.to_string()))
+        .unwrap();
+    let rows = key_rows(&[plugin_server()], &book.clone_fresh());
+    assert_eq!(missing_notice(&rows), None);
+}
+
+#[test]
+fn editing_writes_the_store_and_an_empty_edit_forgets_the_entry() {
+    let (book, store) = book();
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+
+    let said = block(book.edit(&row, &format!("  {VALUE}\n")));
+    assert!(!said.failed, "{said:?}");
+    assert_eq!(
+        said.text,
+        "Saved Tavily API key. The server uses it from its next call."
+    );
+    assert_eq!(
+        store.get(&row.account).unwrap().unwrap().expose_secret(),
+        VALUE,
+        "trimmed, and written under the account"
+    );
+    assert_eq!(book.state(&row.account), KeyState::Set);
+
+    let said = block(book.edit(&row, ""));
+    assert_eq!(said, Said::ok("Forgot Tavily API key.".to_string()));
+    assert_eq!(store.get(&row.account).unwrap().map(|_| ()), None);
+    assert_eq!(book.state(&row.account), KeyState::Missing);
+}
+
+#[test]
+fn a_key_with_a_space_or_a_line_break_is_refused_and_nothing_is_written() {
+    let (book, store) = book();
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    for typed in ["Bearer abc", "abc\ndef"] {
+        let said = block(book.edit(&row, typed));
+        assert!(said.failed, "{typed:?}");
+        assert!(!said.text.contains("abc"), "{said:?}");
+    }
+    assert!(store.get(&row.account).unwrap().is_none());
+}
+
+#[test]
+fn a_store_that_fails_changes_nothing_and_says_why() {
+    let store = Arc::new(MemoryStore::unavailable());
+    let book = KeyBook::inline(store);
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    assert_eq!(row.state, KeyState::Unreadable);
+    assert_eq!(row.value_text(), "keyring not readable: Tavily API key");
+    let said = block(book.edit(&row, VALUE));
+    assert!(said.failed);
+    assert!(
+        said.text.starts_with("Could not save Tavily API key: "),
+        "{said:?}"
+    );
+    assert!(said.text.ends_with("Nothing was changed."), "{said:?}");
+    assert!(!said.text.contains(VALUE));
+    assert_eq!(book.state(&row.account), KeyState::Unreadable);
+}
+
+/// The value reaches the store and nothing else: no row, hint, notice,
+/// answer or debug text holds it, before or after the write.
+#[test]
+fn the_value_never_appears_in_a_row_a_hint_a_notice_or_an_answer() {
+    let (book, store) = book();
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let mut seen = vec![format!("{book:?}")];
+    let said = block(book.edit(&row, VALUE));
+    seen.push(format!("{said:?}"));
+    let rows = key_rows(&[plugin_server()], &book);
+    for row in &rows {
+        seen.push(format!("{row:?}"));
+        seen.push(row.value_text());
+        seen.extend(row.hint());
+        seen.push(row.id());
+        seen.push(row.account.clone());
+    }
+    seen.extend(missing_notice(&rows));
+    let forgot = block(book.edit(&rows[0], ""));
+    seen.push(format!("{forgot:?}"));
+    let again = block(book.edit(&rows[0], "has space"));
+    seen.push(again.text);
+    for text in seen {
+        assert!(!text.contains(VALUE), "the key shows in {text:?}");
+        assert!(
+            !text.contains("0123456789abcdef"),
+            "the key shows in {text:?}"
+        );
+    }
+    assert!(store.get(&row.account).unwrap().is_none());
+}
+
+#[test]
+fn the_book_wakes_its_frontend_when_an_answer_lands() {
+    let (book, _) = book();
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&woken);
+    book.on_change(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    let after_read = woken.load(Ordering::SeqCst);
+    assert!(after_read >= 1);
+    block(book.edit(&row, VALUE));
+    assert!(woken.load(Ordering::SeqCst) > after_read);
+}
+
+#[test]
+fn a_threaded_book_answers_through_the_future() {
+    let store = Arc::new(MemoryStore::new());
+    let book = KeyBook::new(store.clone());
+    let row = key_rows(&[plugin_server()], &book).remove(0);
+    block(book.refresh([row.account.clone()]));
+    assert_eq!(book.state(&row.account), KeyState::Missing);
+    let said = block(book.edit(&row, VALUE));
+    assert!(!said.failed, "{said:?}");
+    assert_eq!(book.state(&row.account), KeyState::Set);
+    assert!(store.get(&row.account).unwrap().is_some());
+}
+
+/// A store whose first write panics, then keeps what it is given.
+struct PanicsOnce {
+    panicked: std::sync::atomic::AtomicBool,
+    kept: MemoryStore,
+}
+
+impl CredentialStore for PanicsOnce {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<SecretString>, config::credentials::CredentialError> {
+        self.kept.get(account)
+    }
+
+    fn set(
+        &self,
+        account: &str,
+        secret: &SecretString,
+    ) -> Result<(), config::credentials::CredentialError> {
+        assert!(
+            self.panicked.swap(true, Ordering::SeqCst),
+            "the keyring blew up"
+        );
+        self.kept.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), config::credentials::CredentialError> {
+        self.kept.delete(account)
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// A write that never ends (the keyring call panicked) is reported as failed
+/// and lets the key go: the row says what it said before, not `saving` for
+/// ever, and the next edit is not refused as still running.
+#[test]
+fn a_write_that_panics_is_a_failure_and_the_next_edit_is_not_refused() {
+    for threaded in [false, true] {
+        let store: Arc<PanicsOnce> = Arc::new(PanicsOnce {
+            panicked: std::sync::atomic::AtomicBool::new(false),
+            kept: MemoryStore::new(),
+        });
+        let book = if threaded {
+            KeyBook::new(store.clone())
+        } else {
+            KeyBook::inline(store.clone())
+        };
+        let row = key_rows(&[plugin_server()], &book).remove(0);
+        block(book.refresh([row.account.clone()]));
+        let said = block(book.edit(&row, VALUE));
+        assert!(said.failed, "{said:?}");
+        assert!(!said.text.contains(VALUE));
+        assert_eq!(book.state(&row.account), KeyState::Missing, "{threaded}");
+        let said = block(book.edit(&row, VALUE));
+        assert!(!said.failed, "{said:?}");
+        assert_eq!(book.state(&row.account), KeyState::Set);
+    }
+}

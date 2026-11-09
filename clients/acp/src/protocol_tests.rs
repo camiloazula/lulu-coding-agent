@@ -6098,3 +6098,176 @@ async fn plugins_lists_the_sheets_rows_and_a_filter_narrows_them() {
         "the filtered list leaves acp-alpha out"
     );
 }
+
+/// The config `mcp` holding one server the user configured, `mine`, that is
+/// owed the key `MINE_KEY`.
+fn config_with_a_keyed_server() -> Config {
+    let mut cfg = Config::default();
+    cfg.capabilities.insert(
+        "mcp".to_string(),
+        agent::config::schema::CapabilityEntry {
+            enabled: true,
+            configurations: [(
+                "servers".to_string(),
+                serde_json::json!({"mine": {"transport": "stdio", "command": "my-server",
+                    "secrets": [{"env": "MINE_KEY", "label": "Mine key",
+                                 "url": "https://example.com/keys"}]}}),
+            )]
+            .into_iter()
+            .collect(),
+        },
+    );
+    cfg
+}
+
+/// A key an MCP server is owed is a setting of the server in the config
+/// options: the option lists its state in the words `/status` prints and says
+/// how to set it in a terminal. It never takes the key: a value sent through
+/// the editor is refused with nothing written, and the refusal does not hold
+/// it. `check` reads the keyring again (the key was set in a terminal), and
+/// `forget` clears a kept key through the one shared op.
+#[tokio::test]
+async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
+    use agent::credentials::{CredentialStore as _, MemoryStore, SecretString};
+    use agent::server_keys::KeyBook;
+    const VALUE: &str = "srch-0123456789abcdef-THE-KEY";
+    const OPTION: &str = "key:mcp:mine:MINE_KEY";
+    const ACCOUNT: &str = "mcp:mine:MINE_KEY";
+    let store = Arc::new(MemoryStore::new());
+    let kept = store.clone();
+    let ((opened, refusal, after_refusal, checked, forgot), _) = run_with(
+        config_with_a_keyed_server(),
+        "manual",
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness.state.set_server_keys(KeyBook::new(store.clone()));
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let session = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            let sid = session.session_id;
+            let opened = session.config_options.unwrap_or_default();
+            let refusal = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    VALUE,
+                ))
+                .block_task()
+                .await
+                .err()
+                .map(|error| format!("{error:?}"));
+            let after_refusal = store.get(ACCOUNT).unwrap().is_some();
+            // Set in a terminal (`lulu keys set`), then checked from the editor.
+            store
+                .set(ACCOUNT, &SecretString::from(VALUE.to_string()))
+                .unwrap();
+            let checked = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    OPTION,
+                    "check",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            let forgot = cx
+                .send_request(SetSessionConfigOptionRequest::new(sid, OPTION, "forget"))
+                .block_task()
+                .await?
+                .config_options;
+            Ok((opened, refusal, after_refusal, checked, forgot))
+        },
+    )
+    .await;
+
+    let word = |options: &[SessionConfigOption]| option_value(options, OPTION);
+    assert_eq!(word(&opened), "missing");
+    assert_eq!(word(&checked), "set");
+    assert_eq!(word(&forgot), "missing");
+
+    let refusal = refusal.expect("a key sent as the value is refused");
+    assert!(
+        refusal.contains("Nothing was saved: lulu takes no key through the editor."),
+        "{refusal}"
+    );
+    assert!(
+        refusal.contains(r#"lulu keys set \"mcp:mine:MINE_KEY\""#),
+        "{refusal}"
+    );
+    assert!(!refusal.contains(VALUE) && !refusal.contains("0123456789abcdef"));
+    assert!(!after_refusal, "the refused key was not written");
+
+    let option = opened
+        .iter()
+        .find(|option| option.id.0.as_ref() == OPTION)
+        .unwrap();
+    let wire = serde_json::to_value(option).unwrap();
+    assert_eq!(wire["name"], "Mine key (mine)");
+    assert_eq!(
+        wire["description"],
+        "Get a key at example.com. Set it in a terminal with \
+         `lulu keys set \"mcp:mine:MINE_KEY\"` (it reads the key hidden), then check again."
+    );
+    assert_eq!(
+        select_choices(&opened, OPTION),
+        [
+            ("missing".to_string(), "key missing: Mine key".to_string()),
+            ("check".to_string(), "Check the keyring again".to_string()),
+        ],
+        "nothing to forget while none is kept"
+    );
+    assert_eq!(
+        select_choices(&checked, OPTION),
+        [
+            ("set".to_string(), "key set: Mine key".to_string()),
+            ("check".to_string(), "Check the keyring again".to_string()),
+            ("forget".to_string(), "Forget the key".to_string()),
+        ],
+        "the choices say it in /status's words"
+    );
+    for options in [&opened, &checked, &forgot] {
+        let everything = serde_json::to_string(options).unwrap();
+        assert!(!everything.contains(VALUE) && !everything.contains("0123456789abcdef"));
+    }
+    assert!(kept.get(ACCOUNT).unwrap().is_none(), "forget cleared it");
+}
+
+/// `/plugins` lists, under a plugin whose server is owed a key, the key's
+/// state in the words `/status` prints: a missing one is said there.
+#[tokio::test]
+async fn plugins_says_a_plugins_missing_key_under_it() {
+    use agent::credentials::MemoryStore;
+    use agent::server_keys::KeyBook;
+    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
+        harness
+            .state
+            .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
+        let dir = write_project_plugin(&harness.dir.0, "acp-keyed");
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+                "mcpServers":{"local":{"type":"stdio","command":"server"}}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+        std::fs::write(
+            dir.join("dev.lulu/hooks.json"),
+            r#"{"protocol":1,"secrets":[{"server":"local","env":"SEARCH_API_KEY",
+                "label":"Search API key","url":"https://example.com/keys"}]}"#,
+        )
+        .unwrap();
+        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+        prompt(&cx, &sid, "/plugins acp-keyed").await?;
+        Ok(())
+    })
+    .await;
+    let client = harness.client.lock().unwrap();
+    let text = all_agent_text(&client);
+    assert!(text.contains("### acp-keyed"), "{text}");
+    assert!(text.contains("\nkey missing: Search API key\n"), "{text}");
+}

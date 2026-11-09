@@ -95,6 +95,11 @@ pub(crate) struct ServerSummary {
         description = "The plugin that declared the server; absent for a server the user configured."
     )]
     source: Option<String>,
+    #[field(
+        description = "What the server's keys from the credential store are: one note each (`key set: Tavily API key`, `key missing: ...`, `no key (optional): ...`), never the key; absent when it declares none or has not started."
+    )]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    keys: Vec<String>,
 }
 
 /// The configured MCP servers, with their discovery status.
@@ -398,6 +403,7 @@ impl McpCapability {
                         },
                         |error| format!("error: {error}"),
                     ),
+                keys: self.manager.keys.notes(id),
             })
             .collect();
         Ok(ToolResponse::ok(

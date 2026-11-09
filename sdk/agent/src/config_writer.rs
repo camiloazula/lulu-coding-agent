@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use crate::server_keys::KeyBook;
 use config::credentials::{CredentialStore, MemoryStore};
 use config::schema::{SessionChanges, Settlement};
 use config::{Config, FileStamp, Removal};
@@ -136,6 +137,10 @@ pub struct ConfigWriter {
     /// Where provider keys are kept: a key is config the YAML cannot hold, so
     /// the handle that persists config also reaches the keyring.
     credentials: Arc<dyn CredentialStore>,
+    /// What that store keeps for the keys MCP servers are owed, and the one
+    /// place they are written (`crate::server_keys`): over the same store, so
+    /// a frontend that holds the writer reaches it.
+    server_keys: KeyBook,
     /// What the flushes reported of the writes: the keyring marks of the last
     /// one (`None` before the first write and after a write that failed), for
     /// the live documents that were saved to take ([`Self::settle_documents`]),
@@ -174,10 +179,12 @@ impl ConfigWriter {
     pub fn new(path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel();
         let handle = thread::spawn(move || worker_loop(path, rx));
+        let placeholder = Self::placeholder_credentials();
         Self {
             tx,
             handle: Some(handle),
-            credentials: Self::placeholder_credentials(),
+            credentials: placeholder.clone(),
+            server_keys: Self::book_for(&placeholder),
             settled: Settled::default(),
             response_timeout: WRITER_RESPONSE_TIMEOUT,
             saves: AtomicU64::new(0),
@@ -202,6 +209,23 @@ impl ConfigWriter {
         }
     }
 
+    /// The keys servers are owed, over [`Self::credentials`].
+    fn book_for(store: &Arc<dyn CredentialStore>) -> KeyBook {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            KeyBook::inline(Arc::clone(store))
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            KeyBook::new(Arc::clone(store))
+        }
+    }
+
+    /// The keys MCP servers are owed from the credential store.
+    pub fn server_keys(&self) -> &KeyBook {
+        &self.server_keys
+    }
+
     /// Where provider keys are kept.
     pub fn credentials(&self) -> &Arc<dyn CredentialStore> {
         &self.credentials
@@ -209,6 +233,7 @@ impl ConfigWriter {
 
     /// Keep provider keys in `store`.
     pub fn set_credentials(&mut self, store: Arc<dyn CredentialStore>) {
+        self.server_keys = Self::book_for(&store);
         self.credentials = store;
     }
 
@@ -346,10 +371,12 @@ impl ConfigWriter {
                 held.push(cmd);
             }
         });
+        let placeholder = Self::placeholder_credentials();
         Self {
             tx,
             handle: Some(handle),
-            credentials: Self::placeholder_credentials(),
+            credentials: placeholder.clone(),
+            server_keys: Self::book_for(&placeholder),
             settled: Settled::default(),
             response_timeout: WRITER_RESPONSE_TIMEOUT,
             saves: AtomicU64::new(0),

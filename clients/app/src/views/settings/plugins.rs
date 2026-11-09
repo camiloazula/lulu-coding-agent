@@ -610,13 +610,15 @@ impl SettingsSheet {
             body.push(kit::note("plugins-none", sheet::EMPTY, Tone::Hint, t));
         }
         for (heading, scope) in [(PROJECT, Scope::Project), (GLOBAL, Scope::Global)] {
-            let listed: Vec<AnyElement> = found
+            let mut listed: Vec<AnyElement> = Vec::new();
+            for (at, entry) in found
                 .entries
                 .iter()
                 .enumerate()
                 .filter(|(_, entry)| entry.scope == scope)
-                .map(|(at, entry)| self.plugin_entry(at, entry, t, cx))
-                .collect();
+            {
+                listed.push(self.plugin_entry(at, entry, t, window, cx));
+            }
             if listed.is_empty() {
                 continue;
             }
@@ -1021,10 +1023,11 @@ impl SettingsSheet {
     /// A plugin's row: tile, name with its state, description and switch; a
     /// click opens its lines and what can be done with it under it.
     fn plugin_entry(
-        &self,
+        &mut self,
         at: usize,
         entry: &Entry,
         t: &Tokens,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let control = if entry.can_switch {
@@ -1059,6 +1062,14 @@ impl SettingsSheet {
         } else {
             entry.state_words()
         };
+        // A key one of its servers needs and lacks is said on the row, in the
+        // words /status prints.
+        let keys = self.keys_of(&entry.secrets);
+        let words = match agent::server_keys::missing_notice(&keys) {
+            Some(notice) if words.is_empty() => notice,
+            Some(notice) => format!("{words} · {notice}"),
+            None => words,
+        };
         let header = kit::reach(h_flex().id(id.clone()), &id, Part::Row, &entry.name, t)
             .test_support()
             .items_center()
@@ -1081,17 +1092,19 @@ impl SettingsSheet {
             .removing
             .as_ref()
             .is_some_and(|removal| removal.dir == entry.dir);
-        let detail = (opened || asked).then(|| self.plugin_detail(at, entry, t, cx));
+        let detail = (opened || asked).then(|| self.plugin_detail(at, entry, &keys, t, window, cx));
         v_flex().child(header).children(detail).into_any_element()
     }
 
     /// What a plugin's open row shows: its state and folder, its lines, what
     /// can be done with it, and the removal's question while one is asked.
     fn plugin_detail(
-        &self,
+        &mut self,
         at: usize,
         entry: &Entry,
+        keys: &[agent::server_keys::KeyRow],
         t: &Tokens,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut actions = h_flex()
@@ -1180,6 +1193,9 @@ impl SettingsSheet {
             ));
         }
 
+        // The keys its servers are owed, a masked box each.
+        let key_fields = self.key_fields(keys, t, window, cx);
+
         let asking = self
             .plugins
             .removing
@@ -1227,6 +1243,7 @@ impl SettingsSheet {
             .pr(px(space::M))
             .pb(px(space::S))
             .child(actions)
+            .children((!key_fields.is_empty()).then(|| v_flex().gap(px(10.)).children(key_fields)))
             .child(lines)
             .children(asking)
             .into_any_element()

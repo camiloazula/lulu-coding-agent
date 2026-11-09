@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::config_writer::ConfigWriter;
+use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
 use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
 use lulu_sdk::capabilities::plugins::sheet::{self, Entry};
@@ -31,6 +32,9 @@ pub(crate) struct PluginsSheet {
     /// The session's profile, which the skills count after a change reads.
     profile: agent::config::Profile,
     sheet: Sheet,
+    /// Where the keys the plugins' servers are owed are kept; none for a sheet
+    /// built bare, which then shows no key rows.
+    keys: Option<KeyBook>,
 }
 
 impl PluginsSheet {
@@ -40,7 +44,7 @@ impl PluginsSheet {
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
         let found = sheet::entries(cfg, &workspace_dirs);
-        let sheet = Sheet::new("Plugins", Scope::Saved, rows(&found))
+        let sheet = Sheet::new("Plugins", Scope::Saved, rows(&found, &[]))
             .with_note(sheet::NOTE)
             .deleting();
         Self {
@@ -48,7 +52,29 @@ impl PluginsSheet {
             workspace_dirs,
             profile,
             sheet,
+            keys: None,
         }
+    }
+
+    /// The sheet with the keys the plugins' servers are owed read from `keys`:
+    /// each plugin lists a row for every key its servers declare.
+    pub(crate) fn with_keys(mut self, keys: KeyBook) -> Self {
+        self.keys = Some(keys);
+        self.sheet.set_rows(rows(&self.found, &self.key_rows()));
+        self
+    }
+
+    /// The keys the plugins declare, as the book knows them now.
+    fn key_rows(&self) -> Vec<KeyRow> {
+        let Some(keys) = &self.keys else {
+            return Vec::new();
+        };
+        let declared: Vec<_> = self
+            .found
+            .iter()
+            .flat_map(|entry| entry.secrets.iter().cloned())
+            .collect();
+        super::server_keys::rows(&declared, keys)
     }
 
     /// The sheet with `text` typed into its filter, as `/plugins <text>`
@@ -61,7 +87,7 @@ impl PluginsSheet {
     /// Read the plugins again, keeping the focus on its row.
     fn rebuild(&mut self, cfg: &Config) {
         self.found = sheet::entries(cfg, &self.workspace_dirs);
-        self.sheet.set_rows(rows(&self.found));
+        self.sheet.set_rows(rows(&self.found, &self.key_rows()));
     }
 
     fn place<'a>(&'a self, cfg: &'a Config) -> Place<'a> {
@@ -122,7 +148,7 @@ impl PluginsSheet {
 /// each plugin a toggle under its scope's name with its state and folder as
 /// its note, then its trust action, its hooks and refused entries and its
 /// parts as quiet rows beneath. Then the reload action.
-fn rows(found: &[Entry]) -> Vec<Row> {
+fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
     let mut rows = Vec::new();
     for entry in found {
         let id = entry.id();
@@ -131,8 +157,20 @@ fn rows(found: &[Entry]) -> Vec<Row> {
         } else {
             Row::locked(&id, &entry.name)
         };
+        // A key one of its servers needs and lacks is said on the plugin's own row
+        // too, in the words /status prints. The keys are this entry's own
+        // servers', not its name's: a project plugin a global one of the same
+        // name shadows declares none, and lists no row twice.
+        let mine: Vec<&KeyRow> = keys
+            .iter()
+            .filter(|key| entry.secrets.iter().any(|held| held.server == key.server))
+            .collect();
+        let detail = match agent::server_keys::missing_notice(mine.iter().copied()) {
+            Some(notice) => format!("{} · {notice}", entry.detail),
+            None => entry.detail.clone(),
+        };
         let toggle = toggle
-            .detail(&entry.detail)
+            .detail(&detail)
             .describe(&first_chars(&entry.description, 72))
             .in_group(entry.group());
         rows.push(match entry.remove_command() {
@@ -149,6 +187,13 @@ fn rows(found: &[Entry]) -> Vec<Row> {
                     .keyed(&entry.name)
                     .in_group(entry.group()),
             );
+        }
+        for key in mine {
+            let mut row = super::server_keys::row(key)
+                .keyed(&entry.name)
+                .in_group(entry.group());
+            row.label = format!("  {}", row.label);
+            rows.push(row);
         }
         let beneath = |rows: &mut Vec<Row>, key: usize, label: &str, words: &str, failed: bool| {
             let row = Row::fact(&format!("{id}:{key}"), label, Some(words))
@@ -218,6 +263,13 @@ impl SheetOwner for PluginsSheet {
         &mut self.sheet
     }
 
+    /// A key's state landed from the keyring: the rows say it.
+    fn refresh(&mut self, _cfg: &Config, _global_cfg: &Config) {
+        if self.keys.is_some() {
+            self.sheet.set_rows(rows(&self.found, &self.key_rows()));
+        }
+    }
+
     fn answer(
         &mut self,
         event: SheetEvent,
@@ -252,6 +304,17 @@ impl SheetOwner for PluginsSheet {
                     return PanelAction::None;
                 };
                 self.carry_out(command, cfg, global_cfg, writer)
+            }
+            SheetEvent::Save { row, value } if row.starts_with(agent::server_keys::KEY_ROW) => {
+                let declared: Vec<_> = self
+                    .found
+                    .iter()
+                    .flat_map(|entry| entry.secrets.iter().cloned())
+                    .collect();
+                match &self.keys {
+                    Some(keys) => super::server_keys::edit(&declared, keys, &row, &value),
+                    None => PanelAction::None,
+                }
             }
             SheetEvent::Close => PanelAction::Close,
             _ => PanelAction::None,

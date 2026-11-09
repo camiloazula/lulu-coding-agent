@@ -202,3 +202,180 @@ fn an_unset_bearer_token_env_var_is_the_servers_error() {
         "error: bearer token env `COCO_TOKEN` is not set"
     );
 }
+
+// -- the keys a server is owed -----------------------------------------------
+
+/// A value that must never show anywhere on the sheet.
+const KEY_VALUE: &str = "tvly-0123456789abcdef-THE-KEY";
+const ACCOUNT: &str = "mcp:lulu-tavily/tavily:TAVILY_API_KEY";
+
+fn tavily_secrets() -> ServerSecrets {
+    ServerSecrets::of_plugin(
+        "lulu-tavily",
+        "tavily",
+        [agent::capabilities_core::SecretFromStore {
+            env: "TAVILY_API_KEY".to_string(),
+            label: "Tavily API key".to_string(),
+            url: Some("https://app.tavily.com".to_string()),
+            optional: false,
+        }],
+    )
+    .unwrap()
+}
+
+/// A config holding a stdio server `mine` that wants a key from the store.
+fn keyed_config() -> Config {
+    let mut cfg = Config::default();
+    cfg.capabilities.insert(
+        "mcp".to_string(),
+        agent::config::schema::CapabilityEntry {
+            enabled: true,
+            configurations: [(
+                "servers".to_string(),
+                serde_json::json!({
+                    "mine": {
+                        "transport": "stdio",
+                        "command": "my-server",
+                        "secrets": [{"env": "MINE_KEY", "label": "Mine key"}],
+                    },
+                }),
+            )]
+            .into_iter()
+            .collect(),
+        },
+    );
+    cfg
+}
+
+/// The sheet over a throwaway store, with the plugin's server `tavily`.
+fn keyed_sheet(cfg: &Config) -> (McpSheet, KeyBook, Arc<agent::credentials::MemoryStore>) {
+    let store = Arc::new(agent::credentials::MemoryStore::new());
+    let book = KeyBook::inline(store.clone());
+    let sheet = McpSheet::new(capability_mcp::register(), cfg).with_keys(
+        book.clone(),
+        vec![tavily_secrets()],
+        cfg,
+    );
+    (sheet, book, store)
+}
+
+fn value_of(sheet: &McpSheet, id: &str) -> String {
+    sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == id)
+        .map_or_else(
+            || panic!("no row {id}: {:#?}", sheet.sheet().rows()),
+            Row::value_words,
+        )
+}
+
+async fn answered(action: PanelAction) -> agent::server_keys::Said {
+    match action {
+        PanelAction::ServerKey(done) => done.await,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A plugin's server is listed beside the configured ones, and its form is
+/// its key: the note `/status` prints as the value, the address as the hint.
+#[test]
+fn a_plugin_server_is_listed_and_its_form_is_its_key_row() {
+    let cfg = keyed_config();
+    let (mut sheet, _, _) = keyed_sheet(&cfg);
+    let ids: Vec<&str> = sheet.sheet().rows().iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        &ids[..2],
+        ["server:mine", "server:lulu-tavily/tavily"],
+        "configured first, then plugins'"
+    );
+    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    sheet.sheet_mut().set_focus("server:lulu-tavily/tavily");
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let rows = sheet.sheet().rows();
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    let row = &rows[0];
+    assert_eq!(row.id, format!("key:{ACCOUNT}"));
+    assert_eq!(row.label, "Tavily API key");
+    assert!(row.secret && row.failed, "a missing required key is in err");
+    assert_eq!(row.detail, "Get a key at app.tavily.com");
+    assert_eq!(
+        value_of(&sheet, &row.id.clone()),
+        "key missing: Tavily API key"
+    );
+}
+
+/// Save, replace, clear and `esc` on a plugin server's key row: `enter` opens
+/// the masked editor empty, `enter` saves what was typed in the store (and
+/// the row says `key set`), `esc` leaves with nothing written, and an empty
+/// `enter` forgets the entry. The value is on no row.
+#[tokio::test]
+async fn a_key_row_saves_clears_and_leaves_on_esc() {
+    use agent::credentials::{CredentialStore as _, ExposeSecret as _};
+    let cfg = keyed_config();
+    let (mut sheet, book, store) = keyed_sheet(&cfg);
+    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    sheet.sheet_mut().set_focus("server:lulu-tavily/tavily");
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let row_id = format!("key:{ACCOUNT}");
+
+    // `esc` in the editor leaves: nothing is written.
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    type_text(&mut sheet, &mut session, &mut global, KEY_VALUE);
+    assert!(!format!("{sheet:?}").contains(KEY_VALUE), "masked in Debug");
+    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Esc);
+    assert!(matches!(action, PanelAction::None), "{action:?}");
+    assert!(store.get(ACCOUNT).unwrap().is_none());
+    assert_eq!(value_of(&sheet, &row_id), "key missing: Tavily API key");
+
+    // `enter` saves.
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    type_text(&mut sheet, &mut session, &mut global, KEY_VALUE);
+    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let said = answered(action).await;
+    assert!(!said.failed, "{said:?}");
+    assert_eq!(said.text, agent::server_keys::saved_words("Tavily API key"));
+    assert_eq!(
+        store.get(ACCOUNT).unwrap().unwrap().expose_secret(),
+        KEY_VALUE
+    );
+    sheet.refresh(&session, &global);
+    assert_eq!(value_of(&sheet, &row_id), "key set: Tavily API key");
+    assert!(!sheet.sheet().rows()[0].failed);
+    assert_eq!(book.state(ACCOUNT), agent::server_keys::KeyState::Set);
+
+    // An empty `enter` clears it.
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let action = key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let said = answered(action).await;
+    assert_eq!(
+        said.text,
+        agent::server_keys::forgot_words("Tavily API key")
+    );
+    assert!(store.get(ACCOUNT).unwrap().is_none());
+    sheet.refresh(&session, &global);
+    assert_eq!(value_of(&sheet, &row_id), "key missing: Tavily API key");
+
+    // The key was on no row, hint, detail or Debug at any point.
+    let everything = format!("{:?}", sheet.sheet().rows());
+    assert!(!everything.contains(KEY_VALUE) && !everything.contains("0123456789abcdef"));
+}
+
+/// A server the user configured with `secrets` shows its keys in its form,
+/// before the delete.
+#[test]
+fn a_configured_servers_form_lists_its_keys_before_the_delete() {
+    let cfg = keyed_config();
+    let (mut sheet, _, _) = keyed_sheet(&cfg);
+    let (mut session, mut global) = (Arc::new(cfg.clone()), Arc::new(cfg));
+    sheet.sheet_mut().set_focus("server:mine");
+    key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
+    let ids: Vec<String> = sheet.sheet().rows().iter().map(|r| r.id.clone()).collect();
+    let at_key = ids
+        .iter()
+        .position(|id| id == "key:mcp:mine:MINE_KEY")
+        .unwrap_or_else(|| panic!("{ids:?}"));
+    assert_eq!(ids.last().map(String::as_str), Some(DELETE));
+    assert_eq!(at_key, ids.len() - 2, "just before the delete: {ids:?}");
+}

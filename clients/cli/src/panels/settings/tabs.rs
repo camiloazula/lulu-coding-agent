@@ -89,6 +89,9 @@ pub(crate) struct SettingsContext {
     /// The session's workspace folders: a project's plugins are among the
     /// web search choices.
     pub(crate) workspace_dirs: Arc<[std::path::PathBuf]>,
+    /// Where the keys MCP servers are owed are kept (the config writer's
+    /// book); none for a sheet built bare, which then shows no key rows.
+    pub(crate) keys: Option<agent::server_keys::KeyBook>,
 }
 
 #[cfg(test)]
@@ -106,6 +109,7 @@ impl SettingsContext {
             effort: "medium".to_string(),
             thinking: None,
             workspace_dirs: Arc::from([]),
+            keys: None,
         }
     }
 }
@@ -167,13 +171,22 @@ impl Page {
             SettingsTab::Capabilities => {
                 Page::Capabilities(CapabilitiesSheet::new(cfg, Arc::clone(&context.registry)))
             }
-            SettingsTab::Integrations => Page::Integrations(Box::new(IntegrationsSheet::new(
-                Arc::clone(&context.mcp),
-                Arc::clone(&context.registry),
-                Arc::clone(&context.workspace_dirs),
-                cfg,
-                global_cfg,
-            ))),
+            SettingsTab::Integrations => {
+                let sheet = IntegrationsSheet::new(
+                    Arc::clone(&context.mcp),
+                    Arc::clone(&context.registry),
+                    Arc::clone(&context.workspace_dirs),
+                    cfg,
+                    global_cfg,
+                );
+                Page::Integrations(Box::new(match &context.keys {
+                    Some(keys) => sheet.with_keys(
+                        keys.clone(),
+                        super::super::server_keys::plugin_servers(cfg, &context.workspace_dirs),
+                    ),
+                    None => sheet,
+                }))
+            }
             SettingsTab::Logs => Page::Logs(LogsSheet::new(cfg)),
         }
     }

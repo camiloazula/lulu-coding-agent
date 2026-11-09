@@ -78,6 +78,10 @@ pub struct ServeConfig {
     /// `/skills` finds, writes and switches skills, so a form acts on the
     /// skills the agent offers whatever folder the editor opened a thread in.
     pub workspace_dirs: Vec<PathBuf>,
+    /// Where the keys MCP servers are owed are kept: the store a session
+    /// writes keys to (in memory mode one that refuses and says why). With
+    /// none, the config options list no key.
+    pub credentials: Option<Arc<dyn agent::credentials::CredentialStore>>,
 }
 
 /// Run the ACP agent loop over stdio until the client disconnects. `op_tx` /
@@ -106,6 +110,9 @@ pub async fn serve(
     // warnings): shown once, at the start of the first reply.
     state.set_startup_notices(settings.startup_notices);
     state.set_workspace_dirs(settings.workspace_dirs);
+    if let Some(store) = settings.credentials {
+        state.set_server_keys(agent::server_keys::KeyBook::new(store));
+    }
     serve_on(Stdio::new(), state).await
 }
 
@@ -148,6 +155,7 @@ pub(crate) async fn serve_on(
         .on_receive_request(
             async move |req: NewSessionRequest, responder, cx: ConnectionTo<Client>| {
                 let (id, commands) = s_new.new_session(&req.cwd).await;
+                s_new.read_server_keys().await;
                 let conversation = id.0.to_string();
                 responder.respond(
                     NewSessionResponse::new(id.clone())
@@ -223,6 +231,7 @@ pub(crate) async fn serve_on(
                     }
                     let commands = state.refresh_commands(&id).await;
                     state.advertise_commands(&cx, &sid, commands)?;
+                    state.read_server_keys().await;
                     state.refresh_live_models().await;
                     responder.respond(
                         LoadSessionResponse::new()
@@ -300,10 +309,11 @@ pub(crate) async fn serve_on(
                     // The mode, effort and profile apply mid-turn (live settings,
                     // like `session/set_mode`); every other option waits for
                     // the prompt boundary.
-                    let _prompt = if matches!(
-                        config_id.as_str(),
-                        "mode" | "effort" | "thinking" | "profile"
-                    ) {
+                    let _prompt = if config_id.starts_with(agent::server_keys::KEY_ROW)
+                        || matches!(
+                            config_id.as_str(),
+                            "mode" | "effort" | "thinking" | "profile"
+                        ) {
                         None
                     } else {
                         Some(state.prompt.lock().await)

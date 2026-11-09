@@ -341,3 +341,14 @@ pub(crate) fn start_aside(
         ));
     });
 }
+
+/// A key an MCP server is owed was edited (`agent::server_keys`): the
+/// keyring is being written on a thread of its own. When it answers, say what
+/// it did. No pending slot is held: nothing else waits on a key.
+pub(crate) fn start_server_key(pending_tx: &PendingReplySender, done: agent::server_keys::Done) {
+    let pending_tx = pending_tx.clone();
+    tokio::spawn(async move {
+        let said = done.await;
+        let _ = pending_tx.send(PendingReplyEvent::server_keys(Some(said)));
+    });
+}

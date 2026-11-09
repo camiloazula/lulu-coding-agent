@@ -198,6 +198,14 @@ struct AcpState {
     /// detected engine adds the `thinking` one) and announces the list when
     /// they differ.
     sent_option_ids: StdMutex<BTreeMap<String, Vec<String>>>,
+    /// The keys MCP servers are owed from the credential store, and the store
+    /// (`agent::server_keys`): set by the client's boot. With none, the config
+    /// options list no key.
+    server_keys: StdMutex<Option<agent::server_keys::KeyBook>>,
+    /// The servers plugins bundle that are owed keys, as the last look at the
+    /// plugin folders found them (`settings::read_server_keys`): the config
+    /// options are built on every step, so they never read the folders.
+    plugin_key_servers: StdMutex<Vec<agent::capabilities_core::ServerSecrets>>,
 }
 
 /// The user-global config ACP edits, and the file it is saved to: the
@@ -262,6 +270,8 @@ impl AcpState {
                 before_first_step: Mutex::new(()),
                 session_settings,
                 sent_option_ids: StdMutex::new(BTreeMap::new()),
+                server_keys: StdMutex::new(None),
+                plugin_key_servers: StdMutex::new(Vec::new()),
             }
         })
     }

@@ -612,7 +612,7 @@ async fn main() -> Result<std::process::ExitCode> {
         registry: Some(std::sync::Arc::clone(&registry)),
         existing_capabilities: None,
         storage: Some(storage),
-        secret_store: Some(secret_store),
+        secret_store: Some(std::sync::Arc::clone(&secret_store)),
         ..agent::BuildAgentOptions::default()
     };
     // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
@@ -685,6 +685,9 @@ async fn main() -> Result<std::process::ExitCode> {
                     global_config: std::sync::Arc::new(global_cfg.clone()),
                     startup_notices: key_notices.clone(),
                     workspace_dirs: workspace_dirs.to_vec(),
+                    // The store the TUI and the app write keys to: in memory mode
+                    // it refuses and says why, never a key kept in this process.
+                    credentials: Some(std::sync::Arc::clone(&credentials)),
                 },
                 session_memory.clone(),
                 std::sync::Arc::clone(&registry),

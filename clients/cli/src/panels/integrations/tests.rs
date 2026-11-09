@@ -447,3 +447,92 @@ fn with_no_search_plugin_the_page_says_how_to_add_one() {
         row.detail
     );
 }
+
+/// `ctrl+e` on a search plugin whose server is owed a key opens that key's
+/// row (the MCP sheet on the server's form, the key focused); `esc` comes
+/// straight back to the page. A plugin that declares no key has no `ctrl+e`.
+#[tokio::test]
+async fn ctrl_e_on_a_keyed_search_plugin_opens_its_key_row() {
+    use agent::credentials::{CredentialStore as _, ExposeSecret as _, MemoryStore};
+    use agent::server_keys::KeyBook;
+    use lulu_sdk::capabilities::plugins::PluginsCapability;
+    const VALUE: &str = "srch-0123456789abcdef-THE-KEY";
+    let home = tempfile::TempDir::new().unwrap();
+    let keyed = search_plugin(home.path(), "keyed-search");
+    search_plugin(home.path(), "plain-search");
+    std::fs::write(
+        keyed.join("dev.lulu/hooks.json"),
+        serde_json::json!({"protocol": 1,
+            "tools": {"web_search": {"server": "local", "tool": "search", "args": {"query": "q"}}},
+            "secrets": [{"server": "local", "env": "SEARCH_API_KEY",
+                "label": "Search API key", "url": "https://example.com/keys"}]})
+        .to_string(),
+    )
+    .unwrap();
+    let registry = Registry::new();
+    let plugins: Arc<dyn agent::capabilities_core::Capability> = Arc::new(
+        PluginsCapability::with_storage(agent::StorageDirs::at(home.path())),
+    );
+    registry.register(move |_| Arc::clone(&plugins));
+    let store = Arc::new(MemoryStore::new());
+    let book = KeyBook::inline(store.clone());
+    let mut cfg = Arc::new(Config::default());
+    let mut page = IntegrationsSheet::new(
+        capability_mcp::register(),
+        Arc::new(registry),
+        Arc::from([]),
+        &cfg,
+        &cfg,
+    )
+    .with_keys(book, Vec::new());
+
+    let row = |page: &IntegrationsSheet, id: &str| {
+        page.sheet()
+            .rows()
+            .iter()
+            .find(|row| row.id == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {id}"))
+    };
+    assert!(row(&page, "plugin:keyed-search").edits_details);
+    assert!(!row(&page, "plugin:plain-search").edits_details);
+
+    // No keys declared: `ctrl+e` opens nothing.
+    page.sheet_mut().set_focus("plugin:plain-search");
+    press_key(&mut page, &mut cfg, ctrl_e());
+    assert!(page.open.is_none());
+
+    page.sheet_mut().set_focus("plugin:keyed-search");
+    press_key(&mut page, &mut cfg, ctrl_e());
+    let account = "mcp:keyed-search/local:SEARCH_API_KEY";
+    assert_eq!(
+        page.sheet().focused().map(|row| row.id.clone()),
+        Some(format!("key:{account}"))
+    );
+    assert!(page.edits_mcp());
+    let key_row = page.sheet().focused().unwrap().clone();
+    assert_eq!(key_row.label, "Search API key");
+    assert_eq!(key_row.detail, "Get a key at example.com");
+    assert_eq!(key_row.value_words(), "key missing: Search API key");
+
+    // Edit and save it from there.
+    press(&mut page, &mut cfg, KeyCode::Enter);
+    for ch in VALUE.chars() {
+        press(&mut page, &mut cfg, KeyCode::Char(ch));
+    }
+    let action = press(&mut page, &mut cfg, KeyCode::Enter);
+    let said = match action {
+        PanelAction::ServerKey(done) => done.await,
+        other => panic!("{other:?}"),
+    };
+    assert!(!said.failed, "{said:?}");
+    assert_eq!(store.get(account).unwrap().unwrap().expose_secret(), VALUE);
+    let key_row = page.sheet().focused().unwrap().clone();
+    assert_eq!(key_row.value_words(), "key set: Search API key");
+    assert!(!format!("{page:?}").contains(VALUE));
+
+    // `esc` goes straight back to the page, whose row is still there.
+    press(&mut page, &mut cfg, KeyCode::Esc);
+    assert!(page.open.is_none());
+    assert!(row(&page, "plugin:keyed-search").edits_details);
+}

@@ -151,6 +151,30 @@ impl Plugin {
         names
     }
 
+    /// The secrets each of its servers is owed from the credential store, by
+    /// server (`<plugin>/<server>`): the key rows a frontend lists. A
+    /// declaration that cannot be used is left out.
+    #[must_use]
+    pub fn server_secrets(&self) -> Vec<capabilities_core::ServerSecrets> {
+        let mut by_server: Vec<(&str, Vec<capabilities_core::SecretFromStore>)> = Vec::new();
+        for declared in &self.hooks.secrets {
+            let secret = declared.secret();
+            match by_server
+                .iter_mut()
+                .find(|(server, _)| *server == declared.server)
+            {
+                Some((_, list)) => list.push(secret),
+                None => by_server.push((declared.server.as_str(), vec![secret])),
+            }
+        }
+        by_server
+            .into_iter()
+            .filter_map(|(server, list)| {
+                capabilities_core::ServerSecrets::of_plugin(&self.name, server, list)
+            })
+            .collect()
+    }
+
     /// What a frontend shows as the phase word while the hook for `point`
     /// runs past 300 ms: its `status_message`, else `<plugin> · <hook>`.
     #[must_use]

@@ -12,6 +12,7 @@ mod app_prefs;
 pub mod index;
 mod integrations;
 pub mod jobs;
+mod keys;
 pub mod kit;
 mod model_pages;
 pub mod plugins;
@@ -378,6 +379,7 @@ impl SettingsSheet {
             status: None,
             focus: cx.focus_handle(),
         };
+        this.watch_keys(cx);
         this.show(show, window, cx);
         // The search field has the keyboard from the start, as Help's has: a
         // letter typed finds a setting, and `esc` is the sheet's.

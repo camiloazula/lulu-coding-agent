@@ -58,6 +58,17 @@ pub fn claims_of(
                 on: state == PluginState::On,
                 trusted,
                 entry: checked,
+                keys: plugin
+                    .hooks
+                    .tools
+                    .iter()
+                    .find(|alias| alias.canonical == *tool)
+                    .and_then(|alias| {
+                        plugin
+                            .server_secrets()
+                            .into_iter()
+                            .find(|held| held.server == format!("{}/{}", plugin.name, alias.server))
+                    }),
             });
         }
     }

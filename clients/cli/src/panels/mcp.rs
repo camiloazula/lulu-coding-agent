@@ -14,7 +14,9 @@
 
 use std::sync::Arc;
 
+use agent::capabilities_core::ServerSecrets;
 use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, ServerStatus, SECONDS_UNIT};
+use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
@@ -84,6 +86,12 @@ pub(crate) struct McpSheet {
     list: Sheet,
     /// The server being edited, and its form over the list.
     form: Option<(String, Sheet)>,
+    /// Where the keys servers are owed are kept: with none (a sheet built
+    /// bare) no server shows key rows.
+    keys: Option<KeyBook>,
+    /// The servers plugins bundle that are owed keys: listed beside the
+    /// configured ones, each a form of its key rows.
+    plugin_servers: Vec<ServerSecrets>,
 }
 
 impl McpSheet {
@@ -92,13 +100,15 @@ impl McpSheet {
         let list = Sheet::new(
             mcp_config::LIST_TITLE,
             Scope::Saved,
-            list_rows(&mcp, global_cfg),
+            list_rows(&mcp, global_cfg, &[]),
         )
         .with_note(mcp_config::LIST_NOTE);
         Self {
             mcp,
             list,
             form: None,
+            keys: None,
+            plugin_servers: Vec::new(),
         }
     }
 
@@ -107,7 +117,7 @@ impl McpSheet {
         let form = Sheet::new(
             &mcp_config::form_title(id),
             Scope::Saved,
-            form_rows(id, global_cfg),
+            self.form_rows(id, global_cfg),
         )
         .going_back();
         self.form = Some((id.to_string(), form));
@@ -120,9 +130,13 @@ impl McpSheet {
     }
 
     fn rebuild(&mut self, global_cfg: &Config) {
-        self.list.set_rows(list_rows(&self.mcp, global_cfg));
-        if let Some((id, form)) = &mut self.form {
-            form.set_rows(form_rows(id, global_cfg));
+        self.list.set_rows(self.list_rows(global_cfg));
+        let rows = self
+            .form
+            .as_ref()
+            .map(|(id, _)| self.form_rows(id, global_cfg));
+        if let (Some((_, form)), Some(rows)) = (&mut self.form, rows) {
+            form.set_rows(rows);
         }
     }
 
@@ -152,7 +166,7 @@ impl McpSheet {
         transport: &'static str,
     ) -> PanelAction {
         let id = mcp_config::add_server(cfg, global_cfg, writer, transport);
-        self.list.set_rows(list_rows(&self.mcp, global_cfg));
+        self.list.set_rows(self.list_rows(global_cfg));
         self.list.set_focus(&format!("{SERVER}{id}"));
         self.open(&id, global_cfg);
         if let Some((_, form)) = &mut self.form {
@@ -231,7 +245,7 @@ impl McpSheet {
             .as_ref()
             .and_then(|(_, form)| form.focused())
             .map(|row| row.id.clone());
-        self.list.set_rows(list_rows(&self.mcp, global_cfg));
+        self.list.set_rows(self.list_rows(global_cfg));
         self.list.set_focus(&format!("{SERVER}{new_id}"));
         self.open(new_id, global_cfg);
         if let (Some((_, form)), Some(focus)) = (&mut self.form, focus) {
@@ -245,11 +259,17 @@ pub(crate) fn server_count(global_cfg: &Config) -> usize {
     mcp_config::server_count(global_cfg)
 }
 
-/// Each server, a link to its form, then the actions.
-fn list_rows(mcp: &capability_mcp::McpCapability, global_cfg: &Config) -> Vec<Row> {
+/// Each server, a link to its form, then the actions. `plugin_servers` are the
+/// servers plugins bundle that are owed keys, listed after the configured ones.
+fn list_rows(
+    mcp: &capability_mcp::McpCapability,
+    global_cfg: &Config,
+    plugin_servers: &[ServerSecrets],
+) -> Vec<Row> {
     let statuses = mcp.server_statuses();
     let mut rows: Vec<Row> = mcp_config::server_ids(global_cfg)
         .into_iter()
+        .chain(plugin_servers.iter().map(|server| server.server.clone()))
         .map(|id| {
             let status = statuses.iter().find(|server| server.id == id);
             server_row(&id, status, global_cfg)
@@ -294,11 +314,84 @@ fn server_row(
     }
 }
 
-/// Server `id`'s form: every field of its transport.
-fn form_rows(id: &str, global_cfg: &Config) -> Vec<Row> {
-    mcp_config::server_form(global_cfg, id)
-        .map(|form| form.fields.into_iter().map(form_row).collect())
-        .unwrap_or_default()
+impl McpSheet {
+    /// The sheet with the keys servers are owed read from `keys`, and the
+    /// servers plugins bundle that are owed some (`plugin_servers`).
+    pub(crate) fn with_keys(
+        mut self,
+        keys: KeyBook,
+        plugin_servers: Vec<ServerSecrets>,
+        global_cfg: &Config,
+    ) -> Self {
+        self.keys = Some(keys);
+        self.plugin_servers = plugin_servers;
+        self.rebuild(global_cfg);
+        self
+    }
+
+    fn list_rows(&self, global_cfg: &Config) -> Vec<Row> {
+        list_rows(&self.mcp, global_cfg, &self.plugin_servers)
+    }
+
+    /// Every key declared by a server the user configured or a plugin bundles.
+    fn declared(&self, global_cfg: &Config) -> Vec<ServerSecrets> {
+        let mut declared = mcp_config::server_secrets(global_cfg);
+        declared.extend(self.plugin_servers.iter().cloned());
+        declared
+    }
+
+    /// The key rows of server `id`, in the order it declares them.
+    fn key_rows_of(&self, id: &str, global_cfg: &Config) -> Vec<KeyRow> {
+        let Some(keys) = &self.keys else {
+            return Vec::new();
+        };
+        let declared: Vec<ServerSecrets> = self
+            .declared(global_cfg)
+            .into_iter()
+            .filter(|server| server.server == id)
+            .collect();
+        super::server_keys::rows(&declared, keys)
+    }
+
+    /// Server `id`'s form: every field of its transport, and a row for each
+    /// key it is owed just before the delete. A plugin's server is no
+    /// configured one: its form is its keys.
+    fn form_rows(&self, id: &str, global_cfg: &Config) -> Vec<Row> {
+        let mut keys = self
+            .key_rows_of(id, global_cfg)
+            .into_iter()
+            .map(|key| super::server_keys::row(&key));
+        let Some(form) = mcp_config::server_form(global_cfg, id) else {
+            return keys.collect();
+        };
+        let mut rows = Vec::new();
+        for field in form.fields {
+            if matches!(field.kind, ServerFormKind::Delete { .. }) {
+                rows.extend(keys.by_ref());
+            }
+            rows.push(form_row(field));
+        }
+        rows.extend(keys);
+        rows
+    }
+
+    /// Enter in a key's editor: the one shared edit of the key.
+    fn edit_key(&self, row: &str, typed: &str, global_cfg: &Config) -> PanelAction {
+        let Some(keys) = &self.keys else {
+            return PanelAction::None;
+        };
+        super::server_keys::edit(&self.declared(global_cfg), keys, row, typed)
+    }
+
+    /// Open the form of server `id` with its first key row focused, as
+    /// `ctrl+e` on a plugin in `/websearch` does.
+    pub(crate) fn open_keys_of(&mut self, id: &str, global_cfg: &Config) {
+        self.open(id, global_cfg);
+        let first = self.key_rows_of(id, global_cfg).first().map(KeyRow::id);
+        if let (Some((_, form)), Some(first)) = (&mut self.form, first) {
+            form.set_focus(&first);
+        }
+    }
 }
 
 /// A form field's row.
@@ -399,6 +492,11 @@ impl SheetOwner for McpSheet {
             }
             (SheetEvent::Toggle(row), Some(id)) if row == TRUSTED => {
                 Self::toggle_trusted(&id, cfg, global_cfg, writer)
+            }
+            (SheetEvent::Save { row, value }, Some(_))
+                if row.starts_with(agent::server_keys::KEY_ROW) =>
+            {
+                self.edit_key(&row, &value, global_cfg)
             }
             (SheetEvent::Save { row, value }, Some(id)) => {
                 self.save(&id, &row, &value, cfg, global_cfg, writer)

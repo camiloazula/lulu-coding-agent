@@ -102,6 +102,12 @@ pub(crate) async fn run_loop(
     let (notice_tx, mut notice_rx) = mpsc::unbounded_channel::<OperationResult>();
     let (pending_tx, mut pending_rx) =
         mpsc::unbounded_channel::<pending_reply::PendingReplyEvent>();
+    // The keyring answers a read or a write of a server's key on a thread of
+    // its own; the loop wakes to draw what the open sheet shows of it.
+    let woken = pending_tx.clone();
+    app.settings.config_writer.server_keys().on_change(move || {
+        let _ = woken.send(pending_reply::PendingReplyEvent::server_keys(None));
+    });
     let _key_thread = std::thread::spawn(move || {
         loop {
             match event::read() {

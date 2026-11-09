@@ -76,11 +76,11 @@ impl SettingsSheet {
     /// MCP servers was opened: rest on the list.
     pub(super) fn enter_mcp(&mut self, cx: &mut Context<Self>) {
         let global = self.backend.saver.global();
-        let gone = self
-            .integrations
-            .server
-            .as_ref()
-            .is_some_and(|id| mcp_config::server_object(&global, id).is_none());
+        let plugin_servers = self.declared_keys(cx);
+        let gone = self.integrations.server.as_ref().is_some_and(|id| {
+            mcp_config::server_object(&global, id).is_none()
+                && !plugin_servers.iter().any(|server| &server.server == id)
+        });
         if gone {
             self.integrations.server = None;
         }
@@ -108,6 +108,10 @@ impl SettingsSheet {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if super::keys::is_key_field(field) {
+            self.save_server_key(field, text, cx);
+            return;
+        }
         let saver = self.backend.saver.clone();
         let integ = self.backend.integrations.clone();
         if field.starts_with("set:") {
@@ -514,7 +518,17 @@ impl SettingsSheet {
                     }
                 }),
             ));
-            if member.has_settings {
+            if let Some(keys) = &member.keys {
+                // A plugin's server is owed a key: its box sits under the plugin.
+                let rows = self.keys_of(std::slice::from_ref(keys));
+                let fields = self.key_fields(&rows, t, window, cx);
+                body.push(
+                    div()
+                        .pl(px(32.))
+                        .child(v_flex().gap(px(10.)).children(fields))
+                        .into_any_element(),
+                );
+            } else if member.has_settings {
                 if let Some(cap) = members_of(&nodes, WEB_SEARCH)
                     .into_iter()
                     .find(|cap| cap.id == member.id)
@@ -728,8 +742,19 @@ impl SettingsSheet {
         let global = self.backend.saver.global();
         let statuses = self.mcp_statuses();
         let open = self.integrations.server.clone();
+        // The servers plugins bundle that are owed a key are listed after the
+        // configured ones, each a form of its keys.
+        let declared = self.declared_keys(cx);
+        let plugin_servers: Vec<String> = declared
+            .iter()
+            .filter(|server| server.plugin.is_some())
+            .map(|server| server.server.clone())
+            .collect();
         let mut list = Vec::new();
-        for (at, id) in mcp_config::server_ids(&global).into_iter().enumerate() {
+        let ids = mcp_config::server_ids(&global)
+            .into_iter()
+            .chain(plugin_servers.iter().cloned());
+        for (at, id) in ids.enumerate() {
             let state = mcp_config::server_state(
                 &id,
                 statuses.iter().find(|status| status.id == id),
@@ -853,6 +878,7 @@ impl SettingsSheet {
                     .text_color(t.hint)
                     .child(mcp_config::LIST_NOTE),
             );
+        let keys = self.keys_of(&declared);
         let form = match open
             .as_deref()
             .and_then(|id| mcp_config::server_form(&global, id))
@@ -863,7 +889,26 @@ impl SettingsSheet {
                     statuses.iter().find(|status| status.id == form.id),
                     &global,
                 );
-                self.mcp_form(form, state, t, window, cx)
+                let mine: Vec<_> = keys
+                    .iter()
+                    .filter(|key| key.server == form.id)
+                    .cloned()
+                    .collect();
+                self.mcp_form(form, state, &mine, t, window, cx)
+            }
+            None if open.as_ref().is_some_and(|id| plugin_servers.contains(id)) => {
+                let id = open.unwrap_or_default();
+                let state = mcp_config::server_state(
+                    &id,
+                    statuses.iter().find(|status| status.id == id),
+                    &global,
+                );
+                let mine: Vec<_> = keys
+                    .iter()
+                    .filter(|key| key.server == id)
+                    .cloned()
+                    .collect();
+                self.plugin_server_form(&id, state, &mine, t, window, cx)
             }
             None => v_flex()
                 .p(px(28.))
@@ -1023,10 +1068,48 @@ impl SettingsSheet {
             .into_any_element()
     }
 
+    /// The form of a server a plugin bundles: the plugin owns its command, so
+    /// the form is its status and the keys it is owed. Where to change the
+    /// rest is said under them.
+    fn plugin_server_form(
+        &mut self,
+        id: &str,
+        state: ServerState,
+        keys: &[agent::server_keys::KeyRow],
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let status = self.mcp_status(&state, crate::theme::mono(cx), t, cx);
+        let key_fields = self.key_fields(keys, t, window, cx);
+        v_flex()
+            .id("mcp-form")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(28.))
+            .py(px(22.))
+            .gap(px(14.))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(kit::title(mcp_config::form_title(id)))
+            .child(status)
+            .child(v_flex().gap(px(12.)).children(key_fields))
+            .child(kit::note(
+                "mcp-plugin-note",
+                "This server comes with a plugin: its command is on the Plugins page.",
+                Tone::Hint,
+                t,
+            ))
+            .into_any_element()
+    }
+
     fn mcp_form(
         &mut self,
         form: mcp_config::ServerForm,
         state: ServerState,
+        keys: &[agent::server_keys::KeyRow],
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1132,6 +1215,7 @@ impl SettingsSheet {
                 ServerFormKind::Delete { asking: words } => delete_words.clone_from(words),
             }
         }
+        let key_fields = self.key_fields(keys, t, window, cx);
         let bar = if asking {
             h_flex()
                 .gap(px(10.))
@@ -1181,6 +1265,7 @@ impl SettingsSheet {
             .child(kit::title(mcp_config::form_title(&form.id)))
             .child(status)
             .child(v_flex().gap(px(12.)).children(fields))
+            .children((!key_fields.is_empty()).then(|| v_flex().gap(px(12.)).children(key_fields)))
             .child(bar)
             .into_any_element()
     }

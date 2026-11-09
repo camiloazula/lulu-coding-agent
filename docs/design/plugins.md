@@ -1144,3 +1144,29 @@ lulu-chrome give the same outcomes" added
 `capabilities/plugins/tests/parity_browser.rs` and the registry rev it
 pinned, `capabilities/plugins/tests/live/plugins.lock`.
 `live_chrome` and `live_browsers` are the live checks that remain.
+
+### Where a person sets a key
+
+Every frontend lists the keys a plugin's servers declare, and the keys of a
+server the user configured with `secrets`, as one row model
+(`agent::server_keys`): a row per declared secret, labelled by its `label`,
+with the host of its `url` as the hint (`Get a key at app.tavily.com`), and for
+a value the note `/status` prints (`key set: Tavily API key`, `key missing:
+…`, `no key (optional): …`), never the key. The rows sit under the plugin
+(`/plugins`, Settings › Plugins), under the server in Settings › Integrations ›
+MCP servers (`<plugin>/<server>`, or the user's own name), and, for the plugin
+that owns `web_search`, under it on Web search, where `ctrl+e` opens them in the
+terminal. A key a server cannot be called without and lacks is also said on the
+plugin's own row. Editing writes the credential store through one operation
+(`KeyBook::edit`, on a thread of its own, since the keyring can wait on the
+person): an empty edit forgets the entry, a key with a space or a line break is
+refused, and the server uses the key from its next call, with no reload. A
+project plugin's key is set by the user like a global one; a project config
+never names a value. ACP never takes a key: each is a config option
+`key:<account>` of the session that says its state (`set` or `missing`), reads
+the keyring again on `check` and clears a kept key on `forget`, and names `lulu
+keys set "<account>"`, which reads the key hidden in a terminal; a value sent
+through an editor would sit in its protocol log and its own state first, so any
+other value is refused with nothing written. `/plugins` in ACP lists each key's
+note under its plugin.
+`mcp_list_servers` carries the same notes as `keys`.

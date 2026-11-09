@@ -231,6 +231,10 @@ pub struct Entry {
     /// bundled server are its `mcp.json` `args`; to change them, copy the
     /// plugin with `lulu plugin new` and edit that file.
     pub server_lines: Vec<String>,
+    /// The keys each of its servers is owed from the credential store, by
+    /// server: the key rows every frontend lists under the plugin and under
+    /// Settings › Integrations › MCP servers (`agent::server_keys`).
+    pub secrets: Vec<capabilities_core::ServerSecrets>,
     /// Other clients' namespaces the plugin carries.
     pub other_clients: usize,
     /// What else the loader reported (a skill skipped, a server refused).
@@ -509,6 +513,7 @@ fn row(
         skills: Parts::default(),
         servers: Parts::default(),
         server_lines: Vec::new(),
+        secrets: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
     };
@@ -587,6 +592,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
             server_line(server, guarded == Some(server.name.as_str()), outside)
         })
         .collect();
+    entry.secrets = plugin.server_secrets();
     entry.other_clients = plugin.other_namespaces.len();
     entry.notes = plugin
         .findings
@@ -758,6 +764,7 @@ mod tests {
             skills: Parts::default(),
             servers: Parts::default(),
             server_lines: Vec::new(),
+            secrets: Vec::new(),
             other_clients: 0,
             notes: Vec::new(),
         }
