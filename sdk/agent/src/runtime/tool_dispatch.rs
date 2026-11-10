@@ -224,13 +224,24 @@ where
             )
             .await;
 
-        let denied = matches!(gate, GateOutcome::Denied(_));
+        let end = match gate {
+            GateOutcome::Denied(_) => CallEnd::Denied,
+            GateOutcome::Undecodable(_) => CallEnd::Undecodable,
+            GateOutcome::Allowed | GateOutcome::Deferred(_) => CallEnd::Ran,
+        };
         // Exhaustive on purpose: an outcome that is not `Allowed` must never
         // reach the execute arm (fail-safe, never fail-open).
         let (result, freshness_basis) = match gate {
             GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
             GateOutcome::Denied(reason) => (
                 error_result(format!("denied: {reason}")),
+                capabilities_core::spill::FreshnessBasis::Historical,
+            ),
+            // The call cannot run and nobody was asked: the tool's own
+            // decode error, as the model got it when the handler decoded
+            // after the approval.
+            GateOutcome::Undecodable(why) => (
+                error_result(why),
                 capabilities_core::spill::FreshnessBasis::Historical,
             ),
             GateOutcome::Allowed => {
@@ -294,7 +305,7 @@ where
                 freshness_basis,
             )
             .await;
-        Dispatch::Settled { body, hash, denied }
+        Dispatch::Settled { body, hash, end }
     }
 
     /// Emit a synthetic tool-result error for a call that never reached
@@ -349,6 +360,22 @@ async fn send_progress<O>(
         .await;
 }
 
+/// How a settled call ended, which the guards that follow it key on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CallEnd {
+    /// The tool ran (and may have failed).
+    Ran,
+    /// A gate refused the call, so the tool did not run. A call another call
+    /// can follow and forgive: what the gate wanted may have happened since.
+    Denied,
+    /// The call's arguments do not decode into the tool's argument type, so
+    /// it could not run, and no gate refused it. It is neither a call that
+    /// ran (it forgives no denial and is no result to guard) nor a denial (it
+    /// leaves a denial's mark alone); the model's next call faces the same
+    /// gates it faced before.
+    Undecodable,
+}
+
 /// How one dispatched tool call ended.
 pub(super) enum Dispatch {
     /// The call settled (ran, failed, or was denied): the body that enters
@@ -356,8 +383,9 @@ pub(super) enum Dispatch {
     Settled {
         body: String,
         hash: u64,
-        /// A gate refused the call, so the tool did not run.
-        denied: bool,
+        /// How the call ended: it ran, a gate refused it, or it could not
+        /// run at all.
+        end: CallEnd,
     },
     /// A gate deferred the call; it did not run. Carries what made the gate
     /// ask, for the deferred list.

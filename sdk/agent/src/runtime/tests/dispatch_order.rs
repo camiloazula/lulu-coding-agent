@@ -561,6 +561,7 @@ async fn the_settled_rewrite_is_announced_once_before_anyone_is_asked() {
         true,
         &mut args,
         |settled| async move { seen.lock().expect("announced lock").push(settled) },
+        |_| Ok(()),
     )
     .await;
     assert_eq!(
@@ -578,9 +579,123 @@ async fn the_settled_rewrite_is_announced_once_before_anyone_is_asked() {
         true,
         &mut args,
         |settled| async move { seen.lock().expect("announced lock").push(settled) },
+        |_| Ok(()),
     )
     .await;
     assert_eq!(announced.lock().expect("announced lock").len(), 1);
+}
+
+/// The argument check of a tool whose call needs a `path`.
+fn needs_path(args: &serde_json::Value) -> Result<(), String> {
+    if args.get("path").is_some() {
+        Ok(())
+    } else {
+        Err("tool argument decode failed: missing field `path`".to_string())
+    }
+}
+
+async fn gate_decoding(
+    set: &CapabilitySet,
+    ctx: &CapabilityContext,
+    args: &mut serde_json::Value,
+) -> GateOutcome {
+    set.gate_announcing(
+        ctx,
+        "write",
+        false,
+        args,
+        |_| std::future::ready(()),
+        needs_path,
+    )
+    .await
+}
+
+/// A call whose arguments cannot decode ends at the pure phase's end with the
+/// decode error: the interactive phase, where the user is asked, and the
+/// egress phase never run for it, and it is not an allowed outcome.
+#[tokio::test]
+async fn an_undecodable_call_is_answered_before_anyone_is_asked() {
+    let (watcher, watched) = ArgsCap::arc(|_| ToolGate::Proceed);
+    let (asker, asks) = PhaseCap::arc(ToolGate::Proceed, ToolGate::Allow, ToolGate::Allow);
+    let set = CapabilitySet::from(vec![watcher, asker]);
+    let mut args = serde_json::json!({});
+
+    let outcome = gate_decoding(&set, &CapabilityContext::detached(), &mut args).await;
+
+    assert!(
+        matches!(&outcome, GateOutcome::Undecodable(why) if why.contains("missing field `path`")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        watched.lock().expect("seen lock").len(),
+        1,
+        "the pure phase ran"
+    );
+    assert_eq!(
+        asks.load(HookOrdering::SeqCst),
+        1,
+        "only the pure gate was asked: no interactive, no egress"
+    );
+}
+
+/// The pure gates still judge an undecodable call, and a refusal of theirs
+/// is the answer: the decode error replaces nothing a gate said.
+#[tokio::test]
+async fn a_pure_gates_refusal_of_an_undecodable_call_still_wins() {
+    let (judge, _) = ArgsCap::arc(|_| ToolGate::Deny("refused first".into()));
+    let set = CapabilitySet::from(vec![judge]);
+    let outcome = gate_decoding(
+        &set,
+        &CapabilityContext::detached(),
+        &mut serde_json::json!({}),
+    )
+    .await;
+    assert!(
+        matches!(&outcome, GateOutcome::Denied(reason) if reason == "refused first"),
+        "{outcome:?}"
+    );
+}
+
+/// What the call is decoded as is what the pure gates left: a gate that
+/// completes the arguments (a plugin's rewrite) makes it decodable, and the
+/// call goes on to the interactive phase as any call does.
+#[tokio::test]
+async fn the_arguments_are_checked_as_the_pure_gates_left_them() {
+    let (rewriter, _) = ArgsCap::arc(|args| {
+        set_path(args, "a.txt");
+        ToolGate::Proceed
+    });
+    let (asker, asks) = PhaseCap::arc(ToolGate::Proceed, ToolGate::Allow, ToolGate::Proceed);
+    let set = CapabilitySet::from(vec![rewriter, asker]);
+    let mut args = serde_json::json!({});
+    let outcome = gate_decoding(&set, &CapabilityContext::detached(), &mut args).await;
+    assert!(matches!(outcome, GateOutcome::Allowed), "{outcome:?}");
+    assert_eq!(args["path"], "a.txt");
+    assert_eq!(
+        asks.load(HookOrdering::SeqCst),
+        4,
+        "two pure passes, interactive, egress"
+    );
+}
+
+/// A caller's own refusal of the call keeps its reason, decodable or not.
+#[tokio::test]
+async fn a_callers_deny_keeps_its_reason_for_an_undecodable_call() {
+    let (asker, _) = PhaseCap::arc(
+        ToolGate::Proceed,
+        ToolGate::Deny("the caller said no".into()),
+        ToolGate::Proceed,
+    );
+    let set = CapabilitySet::from(vec![asker]);
+    let mut ctx = CapabilityContext::detached();
+    ctx.call_decision = Some(Decision::Deny {
+        reason: "the caller said no".into(),
+    });
+    let outcome = gate_decoding(&set, &ctx, &mut serde_json::json!({})).await;
+    assert!(
+        matches!(&outcome, GateOutcome::Denied(reason) if reason == "the caller said no"),
+        "{outcome:?}"
+    );
 }
 
 /// A capability that records what the dispatcher told it at each boundary.

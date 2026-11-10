@@ -197,6 +197,91 @@ run waits.
   `cd`), the user's home and the workspace folders, spelled as the file system
   names them. A call with no command to read is risky (`Unreadable`).
 
+## What the model reads when a call is denied
+
+A question that ends without an allow comes back to the model as the tool's
+result, `{"error": "denied: …"}`, and the reason is built once, in the SDK
+(`agent::denial`, from the findings the gate put on the request). How the
+question ended decides the words, because it is not the same thing to the
+model:
+
+| How it ended | What the model reads after `denied: ` |
+|---|---|
+| Nobody could be asked, the gate gave findings | `needs the user's approval and this run has nobody to ask, so it did not run. Do not send it again: do the task another way, or say in your answer what you could not do. Why it needs approval: {findings}.` |
+| Nobody could be asked, no findings (the mode asks about any change, or the Auto classifier said ask) | `needs the user's approval and this run has nobody to ask, so it did not run. Do not send it again: do the task another way, or say in your answer what you could not do.` |
+| A person said no | `the user said no to this call. It did not run. Do not send it again; do what the user says next.` |
+
+- **Why a one-shot run does not say "user denied".** Nobody was asked, so that
+  would be false, and it would tell a small model nothing: not why the call
+  needed asking, nor that sending it again changes nothing, nor what to do.
+  Such a model re-sent the same call, or another of the same kind, until its
+  budget ran out. A frontend with nobody to ask (one-shot) answers
+  `ApprovalAnswer::Unattended`; a person's no is `Deny` and keeps its stop
+  (`AgentOp::answer_approval`). The approval channel closing and a request
+  dropped before an answer read as `Unattended`, since to the model they are
+  the same situation. Every answer other than an allow is a denial, whichever
+  words it carries: a new answer is never an allow.
+- **The findings.** Each is ``{reason} (`{target}`)``, with no parentheses when
+  there is no target, followed by `; instead, {instead}` when the guard knew a
+  way out; findings are joined with `; `. At most two are shown, then ` (and N
+  more)`. A `reason`, `target` or `instead` of more than 120 characters is cut
+  to 120 with `…` (on a character boundary), so the findings stay bounded. A
+  target is text from the model's own call and is quoted, not a command to
+  re-run: a backtick inside it becomes `'`, a character a terminal would obey
+  is replaced (`capabilities_core::mark_hostile`), and a line break or a tab
+  becomes a space, so it cannot start a line of its own.
+- **Only the model reads these words.** A person sees a denied step as `Denied
+  by you` (`present::STEP_DENIED`), settled by the reducer when they answer, and
+  the result that follows changes nothing; one-shot prints no steps. A
+  frontend's own gated action (the app's shell run and revert) reads a short
+  reason instead (`user denied`, `nobody was there to answer`), because a
+  person reads it in the step.
+- **What the model sees later.** Only the newest tool results arrive whole.
+  An older failure the model has answered is cut to the first 199 bytes of its
+  first line and a `…` ([Weak-model guards](weak-model-guards.md#results-a-later-step-made-wrong)),
+  and the instructions go first so they survive it. With the run loop's
+  `denied: ` in front, the two sentences of the first two texts are 176 bytes
+  and stay whole: the second text is not cut at all; the first keeps both
+  sentences and ` Why it needs approval:` to its colon (199 bytes), then `…`,
+  and none of the findings, which are the part that is cut. The third text is 104 bytes and
+  stays whole. A test pins this (`denial::tests`), for a reason and a target
+  of 120 characters each and for a multi-byte target.
+- A reason a caller gives (`Decision::Deny { reason }`, the as-data route) and
+  the reasons of the gate's own refusals (Bypass's seven rules) are not
+  rewritten.
+
+### A call that cannot decode is not asked about
+
+The run loop asks the tool whether a call's arguments decode into its argument
+type (`Tool::check_args`; every `#[tool]` and `Tool::typed` tool has the check,
+a tool that decodes in its own handler has none) once the pure gates have
+judged the call and settled its arguments, and **before the interactive phase**
+where the user is asked. A call that does not decode (`bash {}`, a `path` that
+is a number) comes back with the tool's own decode error in every mode, with
+nobody asked and nothing run: `{"error": "tool argument decode failed: missing
+field `command`"}`. The pure gates still run first, so a refusal of theirs
+(grounding's `read it before editing it`, a plugin's) wins and no gate is
+skipped; the check never allows anything, it only ends a call that could not
+run. A caller's `Deny` for the call keeps its reason, and the frontend's own
+shell run and revert, whose arguments the SDK builds, carry no check.
+
+The outcome is `GateOutcome::Undecodable`, and the guards that follow a
+dispatch treat a call that could not run as neither a call that ran nor a
+denial:
+
+- **It forgives no denial.** A call that ran forgives a denied call (what the
+  gate wanted may have happened since); one that did not run cannot. It leaves
+  a waiting denial's mark as it was, so a read the denial asked for is still let
+  through when the gathering budget is spent.
+- **It is no failed edit and lifts no edit guard.** The retry guard counts only
+  edits that ran and failed, and only a `read` that ran lifts its refusal.
+- **It gathers nothing**, so it spends none of the gathering budget; it adds
+  nothing to the work ledger and is not compared by the redundant-result guard
+  (as any failure is not).
+- **It is no refusal.** It does not count toward the refused-call streak that
+  ends a turn, and the repeat guard still counts it, so the same call sent again
+  is stopped as any repeat.
+
 ## A frontend's shell run
 
 A frontend that runs one command itself (the desktop app's review pane running

@@ -71,6 +71,15 @@ next request still offers the read tools. The refusal may be asking for a read
 (the guide), and the budget tells the model to make its change. The call that
 runs closes the budget again.
 
+## A call that cannot decode asks nobody
+
+A weak model sends `bash {}`. The call is answered with the tool's decode error
+(`tool argument decode failed: missing field `command``) before any approval
+question, in every mode, and never runs; with the error in hand the model can
+fix the call, where a question (or a `denied` nobody was asked for) told it
+nothing ([Approvals](approvals.md#a-call-that-cannot-decode-is-not-asked-about)).
+The bad-model suite pins it (`tests/bad_model/undecodable_args.rs`).
+
 ## Reads run in the manual mode
 
 A weak model reads a lot before it writes, and a question on every `ls` or

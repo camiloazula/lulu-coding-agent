@@ -279,8 +279,16 @@ pub enum ApprovalAnswer {
     /// session's state and is never saved. Offer it only when the request
     /// names a rule; without one it allows this call once.
     AllowForSession,
-    /// Do not run this call.
+    /// Do not run this call: a person said no.
     Deny,
+    /// Do not run this call: this frontend has nobody to ask (a one-shot run).
+    /// It is not a person's `Deny`. The call is denied all the same, and never
+    /// runs; the difference is the words the model reads, which say that
+    /// nobody could be asked and why the call needed asking, where a `Deny`
+    /// says the user said no. It does not stop the turn
+    /// ([`AgentOp::answer_approval`] adds a stop to a `Deny` only): the model
+    /// is meant to read the words and go another way.
+    Unattended,
 }
 
 impl AgentOp {

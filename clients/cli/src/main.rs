@@ -1303,16 +1303,18 @@ async fn run_one_shot_to(
                 };
             }
             // One-shot is non-interactive: there is no user at a prompt to
-            // answer an approval, so answer it DENY immediately. Ignoring the
-            // request (the previous behavior, via the catch-all arm) left the
-            // gate awaiting a reply forever — the turn hung instead of
-            // finishing with a clean refusal the model can explain.
+            // answer an approval, so answer it at once with `Unattended`:
+            // a deny that tells the model nobody could be asked (and why the
+            // call needed asking), not that a user said no. Ignoring the
+            // request left the gate awaiting a reply forever — the turn hung
+            // instead of finishing with a clean refusal the model can
+            // explain.
             Some(agent::AgentEvent::ApprovalRequest { approval_id, .. }) => {
                 wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
                 let _ = op_tx
                     .send(AgentOp::ApprovalResponse {
                         approval_id,
-                        answer: agent::ApprovalAnswer::Deny,
+                        answer: agent::ApprovalAnswer::Unattended,
                     })
                     .await;
             }
@@ -1877,8 +1879,9 @@ mod cli_tests {
         );
     }
 
-    /// One-shot has nobody to ask: it denies every approval, even one that
-    /// offers an allow for the session, and the turn goes on to its answer.
+    /// One-shot has nobody to ask: it answers every approval `Unattended`
+    /// (never a person's `Deny`), even one that offers an allow for the
+    /// session, and the turn goes on to its answer.
     #[tokio::test]
     async fn one_shot_denies_every_approval() {
         let (op_tx, mut op_rx) = mpsc::channel(4);
@@ -1924,7 +1927,7 @@ mod cli_tests {
             op_rx.recv().await,
             Some(AgentOp::ApprovalResponse {
                 approval_id: 3,
-                answer: agent::ApprovalAnswer::Deny,
+                answer: agent::ApprovalAnswer::Unattended,
             })
         ));
         assert_eq!(String::from_utf8(out).unwrap(), "It was denied.\n");

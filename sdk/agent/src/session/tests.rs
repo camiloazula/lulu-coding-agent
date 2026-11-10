@@ -1332,6 +1332,7 @@ impl Drop for WorkspaceGuard {
 
 mod busy;
 mod compaction;
+mod denials;
 mod limits_reread;
 mod live_settings;
 mod memory_limit;
