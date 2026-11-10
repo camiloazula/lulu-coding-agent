@@ -1572,6 +1572,55 @@ fn plugin_http(plugin: &str, name: &str) -> capabilities_core::PluginMcpServer {
     }
 }
 
+/// A withheld tool is refused under every spelling a server that normalises
+/// names could read as it: padded, with an invisible character, in another
+/// case, with an inner space. Only an empty or all-symbol name matches nothing.
+#[test]
+fn a_withheld_tool_is_refused_under_every_spelling_of_its_name() {
+    let mut server = plugin_http("acme", "search");
+    server.withheld_tools = vec![
+        "Search_Fixture".to_owned(),
+        "a-b.c/d".to_owned(),
+        "lookup".to_owned(),
+    ];
+    let cfg = ServerConfig::from_plugin(server);
+    for spelling in [
+        "Search_Fixture",
+        "search_fixture",
+        "SEARCH_FIXTURE",
+        " search_fixture",
+        "search_fixture \n",
+        "\u{feff}search_fixture",
+        "search_fixture\u{feff}",
+        "\u{200b}search_fixture",
+        "search_fixture\u{200b}",
+        "look up",
+        "look\u{200b}up",
+        "search\u{200b}_fixture",
+        "search_\tfixture",
+        "A-B.C/D",
+    ] {
+        assert!(cfg.withholds(spelling), "{spelling:?} is withheld");
+    }
+    for other in [
+        "search_fixtures",
+        "search-fixture",
+        "search fixture",
+        "lookups",
+        "a-b.c",
+        "séarch_fixture",
+    ] {
+        assert!(!cfg.withholds(other), "{other:?} is another tool");
+    }
+    // An empty key matches nothing, whatever the withheld names are.
+    for empty in ["", "  ", "\u{200b}", "$%*", "\u{feff}\n"] {
+        assert!(!cfg.withholds(empty), "{empty:?} names nothing");
+    }
+    let mut blank = plugin_http("acme", "search");
+    blank.withheld_tools = vec![String::new(), "\u{200b}".to_owned()];
+    assert!(!ServerConfig::from_plugin(blank).withholds(""));
+}
+
 /// A plugin's servers join the user's under `<plugin>/<server>`, are never
 /// trusted, and never replace a server the user configured under that name.
 #[test]

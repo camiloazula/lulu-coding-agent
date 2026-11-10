@@ -106,23 +106,27 @@ fn first_cfg_test_line(text: &str) -> Option<usize> {
 ///      first `#[cfg(test)]` line in that file.
 ///
 /// `file_rel` is resolved against the search root (a file root strips to its
-/// parent, mirroring how hit paths are made relative). Rule 3 reads the file;
-/// results are cached in `cfg_test_cache` (keyed by `file_rel`) so a file is
-/// read at most once per formatting pass. A file that can't be read is treated
-/// as not-test-context rather than erroring.
+/// parent, mirroring how hit paths are made relative) and is where rule 3
+/// finds the file. Rules 1 and 2 read `judged_by`, the file's path from the
+/// workspace root that holds it (`ResultPaths::judged_path`), so that the same file is judged the same
+/// from whichever folder it was searched. Rule 3 reads the file; results are
+/// cached in `cfg_test_cache` (keyed by `file_rel`) so a file is read at most
+/// once per formatting pass. A file that can't be read is treated as
+/// not-test-context rather than erroring.
 pub(crate) fn is_test_context(
     root: &Path,
     file_rel: &str,
+    judged_by: &str,
     line: usize,
     cfg_test_cache: &mut HashMap<String, Option<usize>>,
 ) -> bool {
     // Rule 1: a `tests/` path segment. Split on both separators so Windows-style
     // relative paths are covered too.
-    if file_rel.split(['/', '\\']).any(|seg| seg == "tests") {
+    if judged_by.split(['/', '\\']).any(|seg| seg == "tests") {
         return true;
     }
     // Rule 2: test-file naming convention.
-    if is_test_file_name(file_rel) {
+    if is_test_file_name(judged_by) {
         return true;
     }
     // Rule 3 applies to `.rs` files only.
@@ -205,6 +209,23 @@ mod tests {
         assert!(is_test_context(
             Path::new("/nonexistent"),
             "sdk/x/tests/foo.rs",
+            "sdk/x/tests/foo.rs",
+            1,
+            &mut cache,
+        ));
+        // Rules 1 and 2 read the path the result shows, not the engine's: the
+        // same file is judged by it whichever folder was searched.
+        assert!(is_test_context(
+            Path::new("/nonexistent"),
+            "golden/x.rs",
+            "capabilities/io/tests/golden/x.rs",
+            1,
+            &mut cache,
+        ));
+        assert!(!is_test_context(
+            Path::new("/nonexistent"),
+            "tests/x.txt",
+            "src/x.txt",
             1,
             &mut cache,
         ));
@@ -216,6 +237,7 @@ mod tests {
         let mut cache = HashMap::new();
         assert!(is_test_context(
             Path::new("/nonexistent"),
+            "src/foo_test.rs",
             "src/foo_test.rs",
             1,
             &mut cache,
@@ -236,15 +258,15 @@ mod tests {
 
         let mut cache = HashMap::new();
         assert!(
-            is_test_context(root, rel, cfg, &mut cache),
+            is_test_context(root, rel, rel, cfg, &mut cache),
             "the #[cfg(test)] line itself is test context"
         );
         assert!(
-            is_test_context(root, rel, cfg + 1, &mut cache),
+            is_test_context(root, rel, rel, cfg + 1, &mut cache),
             "a line after #[cfg(test)] is test context"
         );
         assert!(
-            !is_test_context(root, rel, 1, &mut cache),
+            !is_test_context(root, rel, rel, 1, &mut cache),
             "line 1 (doc comment) is production code"
         );
         // The cache memoized the first-cfg-test line for this file.
@@ -258,6 +280,7 @@ mod tests {
         let mut cache = HashMap::new();
         assert!(!is_test_context(
             Path::new(env!("CARGO_MANIFEST_DIR")),
+            "src/does-not-exist-xyz.rs",
             "src/does-not-exist-xyz.rs",
             999,
             &mut cache,

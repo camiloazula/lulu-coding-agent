@@ -22,11 +22,6 @@ fn the_description_names_the_cap_the_fetch_cuts_at() {
              {DEFAULT_MAX_CHARS} characters is cut."
         )
     );
-    // The first sentence is the discovery note's line for the tool: whole, and
-    // within the 100 characters the note shows.
-    let first = tools[0].def.description.split(". ").next().unwrap();
-    assert_eq!(first, "Fetch a web page by URL and return its text");
-    assert!(first.chars().count() <= 100);
     assert_eq!(DEFAULT_MAX_CHARS, 50_000, "the golden text says 50000");
     assert!(tools[0].def.description.contains("over 50000 characters"));
 }

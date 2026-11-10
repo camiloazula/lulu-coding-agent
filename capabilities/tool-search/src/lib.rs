@@ -234,8 +234,8 @@ fn capped_names(mut names: Vec<String>) -> (Vec<String>, usize) {
 /// The answer when no tool is left to load.
 const NOTHING_TO_LOAD: &str = "No additional tools to load — everything is already available.";
 
-/// The most bytes of a query a summary quotes: the summary is cut at 200 bytes,
-/// and what to do next comes after the query.
+/// The most bytes of a query a summary quotes: the summary is cut at
+/// `MAX_SUMMARY_BYTES`, and what to do next comes after the query.
 const MAX_QUOTED_QUERY: usize = 40;
 
 impl ToolSearchCapability {
@@ -342,8 +342,8 @@ impl ToolSearchCapability {
                 description: e.description.clone(),
             })
             .collect();
-        // The names are in `data.loaded`, and a summary is cut at 200 bytes: it
-        // says how many loaded and how many more matched.
+        // The names are in `data.loaded`, and a summary is cut at
+        // `MAX_SUMMARY_BYTES`: it says how many loaded and how many more matched.
         let more = if matched_too == 0 {
             String::new()
         } else if left_out == 0 {
@@ -372,7 +372,10 @@ fn retain_advertised(defs: &mut Vec<ToolDef>, active: &HashSet<String>) {
 /// First sentence (or first ~100 chars) of a tool description — what the
 /// discovery note shows so listing hidden tools stays cheap (the bulky part is
 /// the parameter schema, which stays deferred until the tool is loaded).
-fn short_desc(desc: &str) -> String {
+/// Public so that a test of every tool's description reads the first sentence
+/// as the note does and not through a copy of this rule.
+#[must_use]
+pub fn short_desc(desc: &str) -> String {
     let first = desc.split(". ").next().unwrap_or(desc).trim();
     let first = first.strip_suffix('.').unwrap_or(first);
     const CAP: usize = 100;

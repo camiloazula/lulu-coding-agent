@@ -8,6 +8,10 @@ use std::sync::Arc;
 
 use agent::capabilities_core::{Capability, Registry};
 
+/// The guard over every built-in tool's model-facing metadata.
+#[cfg(test)]
+mod tool_metadata_tests;
+
 /// `lulu`'s registry as the tests build it: `lulu_sdk::capabilities::registry`
 /// over the instances the frontends also hold.
 pub(crate) fn capability_registry(

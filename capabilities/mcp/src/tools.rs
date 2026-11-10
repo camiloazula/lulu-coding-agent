@@ -482,42 +482,13 @@ impl Capability for McpCapability {
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        let mut tools = vec![
-            self.list_servers_tool(),
-            self.list_tools_tool(),
-            self.call_tool_tool(),
-            self.list_resources_tool(),
-            self.read_resource_tool(),
-            self.list_prompts_tool(),
-            self.get_prompt_tool(),
-        ];
-        // With no server configured the seven `mcp_*` tools can only report
-        // that nothing is configured; they stay reachable through
-        // `search_tools` but leave the tool list a weak model reads, and the
-        // discovery note does not name them. With one, only the two a task
-        // starts from stay advertised: every advertised tool is one more a
-        // weak model can pick wrongly. The other five are deferred and named
-        // on one line of the note.
         let configured = !self
             .state
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .servers
             .is_empty();
-        for tool in &mut tools {
-            if configured {
-                if !matches!(
-                    tool.def.name.as_str(),
-                    LIST_TOOLS | capabilities_core::MCP_CALL_TOOL
-                ) {
-                    tool.def.deferred = true;
-                    tool.def.group = Some(MANAGEMENT_GROUP);
-                }
-            } else {
-                tool.def.deferred = true;
-                tool.def.unlisted = true;
-            }
-        }
+        let mut tools = self.management_tools(configured);
         let discovered = self
             .state
             .read()
@@ -553,6 +524,46 @@ impl Capability for McpCapability {
 }
 
 impl McpCapability {
+    /// The seven `mcp_*` management tools as they stand with a server
+    /// configured (`true`) or with none (`false`); [`Capability::tools`] calls
+    /// it with the state it holds. It is public so that a test of every
+    /// tool's model-facing metadata reads both states without a server to
+    /// connect to.
+    ///
+    /// With no server configured the seven tools can only report that nothing
+    /// is configured; they stay reachable through `search_tools` but leave the
+    /// tool list a weak model reads, and the discovery note does not name
+    /// them. With one, only the two a task starts from stay advertised: every
+    /// advertised tool is one more a weak model can pick wrongly. The other
+    /// five are deferred and named on one line of the note.
+    #[must_use]
+    pub fn management_tools(&self, configured: bool) -> Vec<Tool<CapabilityContext>> {
+        let mut tools = vec![
+            self.list_servers_tool(),
+            self.list_tools_tool(),
+            self.call_tool_tool(),
+            self.list_resources_tool(),
+            self.read_resource_tool(),
+            self.list_prompts_tool(),
+            self.get_prompt_tool(),
+        ];
+        for tool in &mut tools {
+            if configured {
+                if !matches!(
+                    tool.def.name.as_str(),
+                    LIST_TOOLS | capabilities_core::MCP_CALL_TOOL
+                ) {
+                    tool.def.deferred = true;
+                    tool.def.group = Some(MANAGEMENT_GROUP);
+                }
+            } else {
+                tool.def.deferred = true;
+                tool.def.unlisted = true;
+            }
+        }
+        tools
+    }
+
     #[tool(
         name = "mcp_list_servers",
         verb = "List",

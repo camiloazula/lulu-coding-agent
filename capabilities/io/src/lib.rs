@@ -45,10 +45,10 @@ pub use tools::detect_languages::{
 };
 pub use tools::repo_map::{run_repo_map, RepoMapData};
 
-/// One-line repo language/ecosystem summary for the workspace root — the
-/// project-identity line `workspace-context` injects each request so the agent
-/// grounds "what is this project" in its code, not incidental tooling config.
-/// `None` if detection errored. Cheap (a gitignore-aware extension scan).
+/// The `summary` of a `detect_languages` result for the workspace root: one
+/// line of languages and ecosystems, within the summary limit. `None` if
+/// detection errored. Cheap (a gitignore-aware extension scan). Nothing in the
+/// workspace calls it.
 #[must_use]
 pub fn project_language_summary(workspace_dirs: &[PathBuf]) -> Option<String> {
     run_detect_languages(workspace_dirs, None)
@@ -395,7 +395,7 @@ impl LocalIo {
         name = "read",
         canonical,
         description = "Read a file. Returns its lines as `N: text`; a range can be requested \
-                       with start_line and end_line. For a directory, lists its entries.",
+                       with `start_line` and `end_line`. For a directory, lists its entries.",
         read_only
     )]
     #[tracing::instrument(name = "tool.read", skip_all, fields(tool.path = %args.path))]
@@ -436,7 +436,7 @@ impl LocalIo {
         name = "edit",
         canonical,
         display_only(before, after, truncated),
-        description = "Change part of a file: replace `old_str` with `new_str`. Copy old_str from the \
+        description = "Change part of a file: replace `old_str` with `new_str`. Copy `old_str` from the \
                        lines `read` returned; it must occur once in the file (whitespace and line \
                        breaks need not match exactly)."
     )]

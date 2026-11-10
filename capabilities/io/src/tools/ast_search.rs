@@ -48,7 +48,8 @@ pub struct AstSearchData {
                        with runs of whitespace as one space and cut at 256 characters; `[test]` \
                        follows the line when the match sits in test code, as in \
                        `file:line [test]: code`. The file is written as the path `read` takes: \
-                       relative to the workspace root, or absolute for a file outside it."
+                       relative to the primary workspace root when the file is under it, \
+                       absolute otherwise."
     )]
     pub hits: String,
     #[field(description = "Number of hits in `hits`.")]
@@ -168,12 +169,7 @@ fn format_hits_json(
             };
             // Inline the test/production fact so the model needn't infer it.
             // The file is opened from where the engine found it.
-            let marker = if crate::format::is_test_context(
-                paths.root(),
-                &h.file,
-                h.line,
-                &mut cfg_test_cache,
-            ) {
+            let marker = if paths.is_test_context(&h.file, h.line, &mut cfg_test_cache) {
                 " [test]"
             } else {
                 ""

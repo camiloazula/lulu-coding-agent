@@ -154,6 +154,17 @@ pub(super) enum ServerConfig {
     },
 }
 
+/// The key two spellings of a tool name share: its ASCII letters, ASCII
+/// digits, `_`, `-`, `.` and `/`, lowercased. Every other character is dropped
+/// (whitespace of any kind, control and format characters such as U+200B and
+/// U+FEFF, anything non-ASCII). [`ServerConfig::withholds`] compares keys.
+fn name_key(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 fn default_startup_timeout_secs() -> u64 {
     DEFAULT_STARTUP_TIMEOUT_SECS
 }
@@ -220,10 +231,23 @@ impl ServerConfig {
 
     /// Whether lulu withholds the server's tool `tool`: it is neither listed
     /// to the model nor called, whoever asks (`mcp__…`, `mcp_call_tool`).
+    /// Every place that compares a name with the withheld set asks here.
+    ///
+    /// Names are compared by their [`name_key`], not as written: this can only
+    /// refuse more calls, never fewer. `mcp_call_tool` sends its `tool` as
+    /// written, and a server may normalise a name (trim it, fold its case,
+    /// drop invisible characters) before it looks the tool up; lulu cannot
+    /// know how, so every spelling that could reach a withheld tool is refused.
     pub(super) fn withholds(&self, tool: &str) -> bool {
+        let key = name_key(tool);
+        if key.is_empty() {
+            return false;
+        }
         match self {
             Self::Stdio { withheld_tools, .. } | Self::Http { withheld_tools, .. } => {
-                withheld_tools.iter().any(|withheld| withheld == tool)
+                withheld_tools
+                    .iter()
+                    .any(|withheld| name_key(withheld) == key)
             }
         }
     }

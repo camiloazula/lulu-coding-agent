@@ -371,7 +371,7 @@
               "type": "integer"
             },
             "hits": {
-              "description": "The matching lines, up to the hit limit, one a line: `file:line: text`, the text without its indentation; `file:line [test]: text` when the line sits in test code. The file is written as the path `read` takes: relative to the workspace root, or absolute for a file outside it. Read the file at that line with `read` when a hit needs more.",
+              "description": "The matching lines, up to the hit limit, one a line: `file:line: text`, the text without its indentation; `file:line [test]: text` when the line sits in test code. The file is written as the path `read` takes: relative to the primary workspace root when the file is under it, absolute otherwise. Read the file at that line with `read` when a hit needs more.",
               "type": "string"
             },
             "literal_pattern_hint": {

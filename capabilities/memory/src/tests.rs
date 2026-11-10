@@ -453,6 +453,14 @@ async fn history_lookup_reads_the_session_journal() {
     assert_eq!(tools.len(), 1);
     let tool = &tools[0];
     assert_eq!(tool.def.name, "history_lookup");
+    // The words the model reads, pinned in full (its first sentence is the
+    // discovery note's line for the tool; the metadata guard in `clients/cli`
+    // holds its length).
+    assert_eq!(
+        tool.def.description,
+        "Look up what already happened in this session. It finds the last failed command, the last passing test run, the events that touched a file, or the events that hold a text. Use it to recover a fact after earlier output was dropped, not to search the code."
+    );
+    assert!(tool.def.deferred);
     assert!(tool.read_only);
     capabilities_core::check_tool_metadata(&tools).unwrap();
     capabilities_core::check_tool_display(&tools).unwrap();

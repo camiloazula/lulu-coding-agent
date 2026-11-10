@@ -408,20 +408,6 @@ mod tests {
         );
     }
 
-    /// The discovery note shows a deferred tool's first sentence, cut at 100
-    /// characters, so a description opens with a complete one-liner.
-    #[test]
-    fn a_description_opens_with_a_one_liner_the_discovery_note_can_show() {
-        for tool in CodeCapability::default()
-            .tools()
-            .into_iter()
-            .filter(|tool| tool.def.deferred)
-        {
-            let first = tool.def.description.split(". ").next().unwrap();
-            assert!(first.chars().count() <= 100, "{}: {first}", tool.def.name);
-        }
-    }
-
     #[test]
     fn the_model_facing_text_of_ast_search_and_repo_map() {
         let tools = CodeCapability::default().tools();

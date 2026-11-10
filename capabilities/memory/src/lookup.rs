@@ -248,15 +248,6 @@ mod tests {
         }
     }
 
-    /// The discovery note shows the first sentence, cut at 100 characters:
-    /// the description opens with a complete one-liner.
-    #[test]
-    fn the_description_opens_with_a_one_liner_the_discovery_note_can_show() {
-        let first = super::DESCRIPTION.split(". ").next().unwrap();
-        assert_eq!(first, "Look up what already happened in this session");
-        assert!(first.chars().count() <= 100);
-    }
-
     #[test]
     fn the_schema_carries_the_kinds_as_an_enum_and_the_value_as_optional() {
         let schema = model_schema::<HistoryLookupArgs>();
