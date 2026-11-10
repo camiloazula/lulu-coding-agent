@@ -10,8 +10,8 @@
 //! Pieces (all build on a per-run evidence ledger):
 //!
 //! - **R1 — read-before-claim discipline.** [`Capability::instructions`] states
-//!   the rule once; [`Capability::before_request`] re-injects a terse reminder +
-//!   the evolving "files read this turn" set every iteration.
+//!   the rule once; [`Capability::before_request`] re-injects the files read
+//!   this turn and not changed since, every iteration.
 //! - **R2 — evidence ledger.** [`Capability::after_tool`] accumulates a
 //!   turn-scoped record of what each call observed (read paths, write/edit
 //!   targets, a command + its exit code + diagnostic). [`Capability::before_turn`]

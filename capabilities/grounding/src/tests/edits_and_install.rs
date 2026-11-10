@@ -1,5 +1,6 @@
 use super::*;
 use crate::hooks::render_reads;
+use capabilities_core::RequestEdit;
 use serde_json::json;
 
 #[tokio::test]
@@ -163,6 +164,163 @@ fn test_path_heuristics() {
 fn the_reads_are_listed_only_when_there_are_some() {
     assert_eq!(render_reads(&[]), None);
     let r = render_reads(&["a.rs".into(), "b.rs".into()]).expect("a list");
-    assert!(r.contains("Files you have read this turn"));
-    assert!(r.contains("a.rs, b.rs"));
+    assert_eq!(r, "Files you read this turn, unchanged since: a.rs, b.rs");
+}
+
+/// One step of a turn the reads-line tests play: a tool call the capability
+/// hears about (the files are not touched by it), or something that happens
+/// to the workspace behind the capability's back, as a `bash` call would.
+#[derive(Clone, Copy)]
+enum Step<'a> {
+    Call(&'a str, &'a str, &'a str),
+    Disk(fn(&Path)),
+}
+use Step::{Call, Disk};
+
+/// The tail as `before_request` adds it, after the given calls. The
+/// workspace holds `a.rs` and `b.rs`.
+async fn tail_after(steps: &[Step<'_>]) -> String {
+    let dir = tempfile::tempdir().expect("temp workspace");
+    for name in ["a.rs", "b.rs"] {
+        std::fs::write(dir.path().join(name), "fn main() {}\n").expect("fixture");
+    }
+    let cap = GroundingCapability::new();
+    let mut ctx = CapabilityContext::detached();
+    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    cap.before_turn(&ctx).await.unwrap();
+    for step in steps {
+        match step {
+            Call(tool, path, result) => {
+                let mut result = (*result).to_string();
+                cap.after_tool(&ctx, tool, &json!({ "path": path }), &mut result)
+                    .await;
+            }
+            Disk(change) => change(dir.path()),
+        }
+    }
+    let mut messages = vec![model::Message::user("go")];
+    let (mut suffix, mut tool_defs) = (String::new(), Vec::new());
+    let mut edit = RequestEdit {
+        messages: &mut messages,
+        system_suffix: &mut suffix,
+        tool_defs: &mut tool_defs,
+    };
+    cap.before_request(&ctx, &mut edit).await;
+    messages
+        .iter()
+        .map(model::Message::text_content)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn the_reads_line_drops_a_file_the_model_changed_and_returns_it_on_a_read() {
+    let ok = r#"{"code":"ok"}"#;
+    let err = r#"{"code":"error"}"#;
+    let tail = tail_after(&[Call("read", "a.rs", ok), Call("read", "b.rs", ok)]).await;
+    assert!(
+        tail.contains("Files you read this turn, unchanged since: a.rs, b.rs"),
+        "{tail}"
+    );
+    let tail = tail_after(&[
+        Call("read", "a.rs", ok),
+        Call("read", "b.rs", ok),
+        Call("edit", "a.rs", ok),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: b.rs"), "{tail}");
+    assert!(!tail.contains("a.rs"), "{tail}");
+    let tail = tail_after(&[
+        Call("read", "a.rs", ok),
+        Call("edit", "a.rs", ok),
+        Call("read", "a.rs", ok),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: a.rs"), "{tail}");
+    // A failed edit changed nothing.
+    let tail = tail_after(&[Call("read", "a.rs", ok), Call("edit", "a.rs", err)]).await;
+    assert!(tail.contains("unchanged since: a.rs"), "{tail}");
+    // With nothing to list the line is not sent.
+    let tail = tail_after(&[Call("read", "a.rs", ok), Call("write", "a.rs", ok)]).await;
+    assert!(!tail.contains("unchanged since"), "{tail}");
+    let tail = tail_after(&[Call("write", "new.rs", ok)]).await;
+    assert!(!tail.contains("new.rs"), "{tail}");
+}
+
+#[tokio::test]
+async fn a_file_changed_behind_the_ledgers_back_leaves_the_reads_line() {
+    let ok = r#"{"code":"ok"}"#;
+    let reads = [Call("read", "a.rs", ok), Call("read", "b.rs", ok)];
+    // Untouched files stay.
+    let tail = tail_after(&reads).await;
+    assert!(tail.contains("unchanged since: a.rs, b.rs"), "{tail}");
+    // A rewrite through the shell (`echo … >> a.rs`) takes the file out.
+    let tail = tail_after(&[
+        reads[0],
+        reads[1],
+        Disk(|dir| {
+            use std::io::Write as _;
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(dir.join("a.rs"))
+                .unwrap();
+            writeln!(file, "// added by sed").unwrap();
+        }),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: b.rs"), "{tail}");
+    assert!(!tail.contains("a.rs"), "{tail}");
+    // So does a rewrite of the same length, by its modification time.
+    let tail = tail_after(&[
+        reads[0],
+        reads[1],
+        Disk(|dir| {
+            let path = dir.join("b.rs");
+            let before = std::fs::metadata(&path).unwrap().modified().unwrap();
+            std::fs::write(&path, "fn main() {}\n").unwrap();
+            let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_modified(before + Duration::from_secs(5)).unwrap();
+        }),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: a.rs"), "{tail}");
+    assert!(!tail.contains("b.rs"), "{tail}");
+    // A deleted file is not listed.
+    let tail = tail_after(&[
+        reads[0],
+        reads[1],
+        Disk(|dir| std::fs::remove_file(dir.join("a.rs")).unwrap()),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: b.rs"), "{tail}");
+    assert!(!tail.contains("a.rs"), "{tail}");
+    // Read again after the change, it is listed again.
+    let tail = tail_after(&[
+        reads[0],
+        Disk(|dir| std::fs::write(dir.join("a.rs"), "fn other() {}\n// longer\n").unwrap()),
+        Call("read", "a.rs", ok),
+    ])
+    .await;
+    assert!(tail.contains("unchanged since: a.rs"), "{tail}");
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_examined_is_never_listed() {
+    let ok = r#"{"code":"ok"}"#;
+    // Read, though the file is not there (a tool result for a path the
+    // capability cannot see): there is no fingerprint to compare.
+    let tail = tail_after(&[Call("read", "ghost.rs", ok)]).await;
+    assert!(!tail.contains("ghost.rs"), "{tail}");
+    // A symlink is never followed.
+    let tail = tail_after(&[
+        Disk(|dir| {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(dir.join("a.rs"), dir.join("link.rs")).unwrap();
+            #[cfg(not(unix))]
+            let _ = dir;
+        }),
+        Call("read", "link.rs", ok),
+    ])
+    .await;
+    assert!(!tail.contains("link.rs"), "{tail}");
 }

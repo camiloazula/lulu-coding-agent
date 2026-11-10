@@ -9,7 +9,7 @@ use model::StopReason;
 use serde_json::Value;
 
 use super::claims::{claimed_counts, claims_code_change, claims_success, claims_zero};
-use super::ledger::{Ledger, Observation, SearchHits, ShellView};
+use super::ledger::{Fingerprint, Ledger, Observation, ReadCandidate, SearchHits, ShellView};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
@@ -112,17 +112,29 @@ impl Capability for GroundingCapability {
                 })
             })
             .flatten();
-        let mut ledger = self.lock();
-        ledger.record(obs);
-        if let Some(view) = shell_view {
-            ledger.shell_views.push(view);
-        }
-        if let Some((path, excerpts)) = read_evidence {
-            ledger
-                .read_excerpts
-                .entry(path)
-                .or_default()
-                .extend(excerpts);
+        let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
+            .then(|| obs.target.clone())
+            .flatten();
+        let read_key = {
+            let mut ledger = self.lock();
+            ledger.record(obs);
+            if let Some(view) = shell_view {
+                ledger.shell_views.push(view);
+            }
+            if let Some((path, excerpts)) = read_evidence {
+                ledger
+                    .read_excerpts
+                    .entry(path)
+                    .or_default()
+                    .extend(excerpts);
+            }
+            read_path.map(|path| ledger.normalize(&path))
+        };
+        // What the file looks like as it was read: examined off the async
+        // worker and outside the ledger's lock.
+        if let Some(key) = read_key {
+            let fingerprint = Fingerprint::of_blocking(key.clone()).await;
+            self.lock().set_fingerprint(key, fingerprint);
         }
     }
 
@@ -166,21 +178,20 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// Add the running read-set to every iteration. It grows with each `read`,
-    /// so it goes at the end of the request: a local engine reuses the
-    /// evaluated start of the last request, and a system message that changes
-    /// after each `read` drops all of it. The grounding rules themselves are
-    /// stated once, in [`Capability::instructions`].
+    /// Add the files read this turn and not changed since to every iteration.
+    /// A file is listed while no successful `write` or `edit` has changed it
+    /// since its last read and the file on disk still has the length and
+    /// modification time it had then (so a change made through `bash` takes it
+    /// out too); a file that cannot be examined is not listed. At most
+    /// `MAX_LISTED_READS` files are examined per request. The list moves with
+    /// each `read` and each change, so it goes at the end of the request: a
+    /// local engine reuses the evaluated start of the last request, and a
+    /// system message that changes after each `read` drops all of it. The
+    /// grounding rules themselves are stated once, in
+    /// [`Capability::instructions`].
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let reads: Vec<String> = {
-            let ledger = self.lock();
-            ledger
-                .read_paths()
-                .into_iter()
-                .take(MAX_LISTED_READS)
-                .map(str::to_string)
-                .collect()
-        };
+        let candidates = self.lock().read_candidates(MAX_LISTED_READS);
+        let reads = ReadCandidate::unchanged_shown(candidates).await;
         if let Some(block) = render_reads(&reads) {
             edit.append_tail_context(&block);
         }
@@ -385,14 +396,14 @@ impl Capability for GroundingCapability {
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
 
-/// The running list of files read so far this turn, for the end of the request;
-/// `None` before the first read.
+/// The files read this turn and unchanged since, for the end of the request;
+/// `None` with nothing to list.
 pub(super) fn render_reads(reads: &[String]) -> Option<String> {
     if reads.is_empty() {
         return None;
     }
     Some(format!(
-        "Files you have read this turn (safe to cite/edit): {}",
+        "Files you read this turn, unchanged since: {}",
         reads.join(", ")
     ))
 }

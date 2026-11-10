@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::{AgentBundle, TurnEnd, TurnError, TurnRequest};
+use capability_permission::PermissionConfigExt as _;
 
 const QUESTION: &str = "what is in notes.md?";
 
@@ -21,6 +22,12 @@ struct Session {
 
 impl Session {
     fn new(model: ScriptedModel, id: &str) -> Self {
+        Self::in_mode(model, id, None)
+    }
+
+    /// [`Self::new`] with the permission mode the config names (`bypass`
+    /// lets the scripted model run a command that changes the machine).
+    fn in_mode(model: ScriptedModel, id: &str, mode: Option<&str>) -> Self {
         let dir = tempfile::tempdir().expect("temp workspace");
         std::fs::write(dir.path().join("notes.md"), "alpha-marker\n").expect("fixture");
         let requests = model.requests.clone();
@@ -37,6 +44,12 @@ impl Session {
         for tool in io.tools() {
             builder = builder.tool(tool);
         }
+        let permission = PermissionCapability::default();
+        if let Some(mode) = mode {
+            let mut cfg = config::Config::default();
+            cfg.set_permission_mode(mode);
+            permission.configure(&cfg);
+        }
         let runner = Arc::new(
             builder
                 .capabilities(vec![
@@ -44,7 +57,7 @@ impl Session {
                     capability_sanitizer::register(),
                     Arc::new(memory),
                     capability_grounding::register(),
-                    Arc::new(PermissionCapability::default()),
+                    Arc::new(permission),
                 ])
                 .build()
                 .expect("test agent has a model"),
@@ -226,6 +239,66 @@ async fn a_fresh_turn_does_not_repeat_its_question_in_the_tail() {
         "{second:?}"
     );
     assert!(!mentions(second, "Latest user request"), "{second:?}");
+}
+
+/// A failing command of thousands of characters is not repeated in the tail
+/// of every request after it: the task state shows its first line, once, and
+/// the block stays small. The journal keeps the command whole.
+#[tokio::test]
+async fn a_failed_multi_line_command_is_one_short_line_in_the_tail() {
+    let mut command = String::from("echo first-line-marker && false\n");
+    while command.len() < 6_000 {
+        command.push_str("echo padding-marker that a model pasted into a script\n");
+    }
+    // The last line decides the exit status: the command fails.
+    command.push_str("false\n");
+    let session = Session::in_mode(
+        ScriptedModel::new(vec![
+            call_turn(
+                "b1",
+                "bash",
+                &serde_json::json!({ "command": command }).to_string(),
+            ),
+            call_turn("r1", "read", &read_args("notes.md")),
+            call_turn("b2", "bash", r#"{"command":"echo second-marker"}"#),
+            text_turn("done"),
+        ]),
+        "20261110-failed-command-tail",
+        Some("bypass"),
+    );
+    let ended = session.turn(QUESTION, false).await.expect("it settles");
+    assert_eq!(ended.output(), "done");
+
+    let requests = session.requests();
+    assert_eq!(requests.len(), 4);
+    let tail = tail_of(&requests[3]);
+    assert_eq!(
+        tail.matches("echo first-line-marker && false…").count(),
+        1,
+        "the first line, once: {tail}"
+    );
+    assert!(
+        tail.contains("- Failed commands:\n  - echo first-line-marker && false…\n"),
+        "{tail}"
+    );
+    assert!(
+        tail.contains("- Passed commands:\n  - echo second-marker"),
+        "{tail}"
+    );
+    assert!(!tail.contains("padding-marker"), "{tail}");
+    assert!(
+        tail.chars().count() < 1_000,
+        "{} characters: {tail}",
+        tail.chars().count()
+    );
+    // The events file has the command whole (a `history_lookup` of it shows
+    // the cut of about 160 characters the event records).
+    let journaled = session
+        .journal()
+        .into_iter()
+        .find_map(|event| event.command.filter(|c| c.contains("padding-marker")))
+        .expect("the command is journaled");
+    assert_eq!(journaled, command);
 }
 
 /// Two stalls: the nudge, then the turn ends incomplete.

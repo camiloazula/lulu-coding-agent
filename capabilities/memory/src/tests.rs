@@ -121,7 +121,13 @@ async fn spill_block_lists_newest_existing_entries_first() {
     )
     .await
     .unwrap();
-    assert!(block.starts_with("# Spilled outputs"));
+    assert_eq!(
+        block.lines().next(),
+        Some(
+            "# Outputs saved to files (`read` a path to see one; one not marked fresh may no longer be true)"
+        )
+    );
+    assert!(!block.contains("Spilled outputs"));
     assert!(block.contains("freshness unknown"));
     let b_pos = block.find(&spill_path("b")).unwrap();
     let a_pos = block.find(&spill_path("a")).unwrap();
@@ -398,7 +404,7 @@ async fn spills_shown_in_the_request_are_left_out() {
         vec![Message::user("q"), result(marked)],
     )
     .await;
-    assert!(shown.contains("# Spilled outputs"), "{shown}");
+    assert!(shown.contains("# Outputs saved to files"), "{shown}");
     assert!(shown.contains(&spill_path("old")), "{shown}");
     assert!(
         !shown.contains(&spill_path("new")),
@@ -431,7 +437,7 @@ async fn spills_shown_in_the_request_are_left_out() {
         vec![Message::user("q"), result(both)],
     )
     .await;
-    assert!(!none.contains("# Spilled outputs"), "{none}");
+    assert!(!none.contains("# Outputs saved to files"), "{none}");
 }
 
 #[tokio::test]

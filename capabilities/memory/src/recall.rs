@@ -11,6 +11,10 @@ use capabilities_core::spill::{self, FreshnessEvaluator, FreshnessStatus};
 use capabilities_core::{history, SessionLayout};
 use model::{Message, Part, Role};
 
+/// The heading of the block that lists the session's saved outputs.
+const SPILL_HEADER: &str =
+    "# Outputs saved to files (`read` a path to see one; one not marked fresh may no longer be true)";
+
 /// What a request already shows that recall would otherwise repeat.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Shown {
@@ -155,8 +159,5 @@ pub(crate) async fn spill_block(
     if lines.is_empty() {
         return None;
     }
-    Some(format!(
-        "# Spilled outputs (full content on disk — `read` a path to view it; stale or unknown entries must be revalidated before current claims)\n{}",
-        lines.join("\n")
-    ))
+    Some(format!("{SPILL_HEADER}\n{}", lines.join("\n")))
 }

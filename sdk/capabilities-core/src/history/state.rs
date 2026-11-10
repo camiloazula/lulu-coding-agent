@@ -3,11 +3,32 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{SessionLayout, ToolIdentity};
+use crate::{mark_hostile, strip_leading_cd, SessionLayout, ToolIdentity};
 
 use super::{HistoryEvent, HistoryKind};
 
+// The bounds below are per-item display bounds of the task-state block, not a
+// threshold on the context: they do not depend on the window, so they are
+// plain constants and not `WindowPlan` fields. With them the block has a size
+// of its own whatever a command or an error said (see `render_task_state`).
+
+/// How many files, cancelled-run effects and artifacts the task state lists,
+/// and how many events a journal lookup lists.
 pub(super) const MAX_RENDERED_ITEMS: usize = 8;
+/// How many passed commands, and how many failed ones, the task state lists
+/// (the newest, after de-duplicating on the whole command).
+const MAX_RENDERED_COMMANDS: usize = 5;
+/// How many recent tool errors the task state lists (the newest).
+const MAX_RENDERED_ERRORS: usize = 4;
+/// How many characters of the line that identifies a command the task state
+/// shows. The `…` that says the command goes on is not counted.
+const COMMAND_SHOWN_CHARS: usize = 80;
+/// How many characters of a tool error the task state shows, on one line. The
+/// `…` that says it was cut is not counted.
+const ERROR_SHOWN_CHARS: usize = 120;
+/// How many characters of the latest user request the task state shows, on one
+/// line. The `…` that says it was cut is not counted.
+const REQUEST_SHOWN_CHARS: usize = 180;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TaskState {
@@ -51,6 +72,8 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
     let mut errors = Vec::new();
     let mut cancelled = Vec::new();
     let mut modified_by_run: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    // The directory epoch `bash` is in; see `record_command`.
+    let mut epoch = 0;
 
     for event in events {
         match event.kind {
@@ -82,14 +105,13 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
                     }
                 }
                 if tool_id == Some(ToolIdentity::Bash) {
-                    if let Some(command) = &event.command {
-                        if event.status.as_deref() == Some("error")
-                            || event.exit_code.is_some_and(|code| code != 0)
-                        {
-                            failed.push(command.clone());
-                        } else {
-                            passed.push(command.clone());
+                    if let Some(command) = event.command.as_ref().filter(|c| !c.trim().is_empty()) {
+                        let did_fail = event.status.as_deref() == Some("error")
+                            || event.exit_code.is_some_and(|code| code != 0);
+                        if changes_directory(command) {
+                            epoch += 1;
                         }
+                        record_command(&mut passed, &mut failed, command, epoch, did_fail);
                     }
                 }
                 if let Some(path) = &event.path {
@@ -131,31 +153,46 @@ pub fn task_state_from_events(events: &[HistoryEvent], layout: &SessionLayout) -
 
     state.inspected_files = tail(inspected);
     state.modified_files = tail(modified);
-    state.passed_commands = tail(passed);
-    state.failed_commands = tail(failed);
+    state.passed_commands = passed.into_iter().map(|(command, _)| command).collect();
+    state.failed_commands = failed.into_iter().map(|(command, _)| command).collect();
     state.artifacts = tail(artifacts);
-    state.recent_errors = tail(errors);
+    state.recent_errors = tail_of(errors, MAX_RENDERED_ERRORS);
     state.cancelled_effects = tail(cancelled);
     state
 }
 
+/// The block the model reads, every item bounded: a command is one line that
+/// identifies it, an error is one line cut short, and the request is one line
+/// cut short. A path is shown whole, on one line. The events file on disk keeps
+/// every command whole; `history_lookup` shows the cut of about 160 characters
+/// that each event records (`target`). Everything but the paths is at most
+/// 1,800 characters whatever the session did (the request, two lists of five
+/// commands, four errors and the headings: the number of lists is fixed and
+/// none of them grows with the session). The four path lists hold eight paths
+/// each, so the paths add at most 32 times (a path's length plus the 2 of its
+/// separator): a path is as long as the file system allows, so they are
+/// bounded by their number alone. With paths of 139 characters (a spill path)
+/// the block is at most about 6,300 characters.
 #[must_use]
 pub fn render_task_state(state: &TaskState) -> Option<String> {
     let mut lines = vec!["# Current task state (observed, not summarized)".to_string()];
     if let Some(request) = &state.latest_user_request {
-        lines.push(format!("- Latest user request: {request}"));
+        let request = cut_end(&one_line(request), REQUEST_SHOWN_CHARS);
+        if !request.is_empty() {
+            lines.push(format!("- Latest user request: {request}"));
+        }
     }
-    push_items(&mut lines, "Modified files", &state.modified_files);
-    push_items(&mut lines, "Inspected files", &state.inspected_files);
-    push_items(&mut lines, "Passed commands", &state.passed_commands);
-    push_items(&mut lines, "Failed commands", &state.failed_commands);
-    push_items(
+    push_paths(&mut lines, "Modified files", &state.modified_files);
+    push_paths(&mut lines, "Inspected files", &state.inspected_files);
+    push_commands(&mut lines, "Passed commands", &state.passed_commands);
+    push_commands(&mut lines, "Failed commands", &state.failed_commands);
+    push_paths(
         &mut lines,
         "Cancelled-run effects",
         &state.cancelled_effects,
     );
-    push_items(&mut lines, "Recoverable artifacts", &state.artifacts);
-    push_items(&mut lines, "Recent tool errors", &state.recent_errors);
+    push_paths(&mut lines, "Recoverable artifacts", &state.artifacts);
+    push_errors(&mut lines, "Recent tool errors", &state.recent_errors);
     // Nothing observed: the heading alone says nothing.
     (lines.len() > 1).then(|| lines.join("\n"))
 }
@@ -447,16 +484,219 @@ fn render_event(event: &HistoryEvent) -> Option<String> {
     }
 }
 
-fn push_items(lines: &mut Vec<String>, label: &str, items: &[String]) {
+fn push_line(lines: &mut Vec<String>, label: &str, items: &[String]) {
     if items.is_empty() {
         return;
     }
     lines.push(format!("- {label}: {}", items.join(", ")));
 }
 
-pub(super) fn tail(mut items: Vec<String>) -> Vec<String> {
-    if items.len() > MAX_RENDERED_ITEMS {
-        items.drain(..items.len() - MAX_RENDERED_ITEMS);
+/// A list of paths, the newest [`MAX_RENDERED_ITEMS`], each whole. A path is
+/// what the model `read`s next, so it is never cut; a line break or another
+/// control character in it is shown as U+FFFD (`mark_hostile`), so it stays on
+/// one line.
+fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String]) {
+    let shown: Vec<String> = tail(paths.to_vec())
+        .iter()
+        .map(|path| mark_hostile(path).replace('\n', "\u{FFFD}"))
+        .collect();
+    push_line(lines, label, &shown);
+}
+
+/// A list of commands under its heading, one per line: the newest
+/// [`MAX_RENDERED_COMMANDS`] after de-duplicating on the whole command (a
+/// repeat moves to the newest place), each as [`shown_command`]. Two commands
+/// that show the same text are both listed.
+fn push_commands(lines: &mut Vec<String>, label: &str, commands: &[String]) {
+    let mut recent = Vec::new();
+    for command in commands.iter().filter(|c| !c.trim().is_empty()) {
+        push_latest_unique(&mut recent, command.clone());
+    }
+    let recent = tail_of(recent, MAX_RENDERED_COMMANDS);
+    if recent.is_empty() {
+        return;
+    }
+    lines.push(format!("- {label}:"));
+    lines.extend(
+        recent
+            .iter()
+            .map(|command| format!("  - {}", shown_command(command))),
+    );
+}
+
+/// The newest [`MAX_RENDERED_ERRORS`] errors, each on one line, cut at the end.
+fn push_errors(lines: &mut Vec<String>, label: &str, errors: &[String]) {
+    let shown: Vec<String> = errors
+        .iter()
+        .map(|error| cut_end(&one_line(error), ERROR_SHOWN_CHARS))
+        .filter(|error| !error.is_empty())
+        .collect();
+    push_line(lines, label, &tail_of(shown, MAX_RENDERED_ERRORS));
+}
+
+/// How the task state shows a command: the first line that identifies
+/// something, as it ran, cut to [`COMMAND_SHOWN_CHARS`] characters, with `…`
+/// after it when it was cut or when a later line has substance (one that is
+/// not blank, a comment or only setup). A line is skipped when it is blank, a
+/// comment (a shebang too) or only setup (`cd`, `set`, `export`, `source`,
+/// `.`, an environment assignment). The directory is kept: a leading `cd <dir>
+/// &&` on the chosen line stays, and when the chosen line follows a line that
+/// was only `cd <dir>`, the last such line is put before it (`cd <dir> &&
+/// <line>`), so `cd frontend && npm test` and `cd backend && npm test` read
+/// differently. A command with nothing but skippable lines shows its first
+/// non-blank line. Lines end at `\n`, `\r`, U+2028, U+2029, U+0085, a vertical
+/// tab or a form feed. A control or other hostile character is shown as U+FFFD
+/// ([`mark_hostile`]), as in a path, so the command stays on its own line.
+/// Nothing else is replaced: a heredoc of thousands of lines is one short
+/// line, and the whole command stays in the events file.
+fn shown_command(command: &str) -> String {
+    let command = command.trim();
+    let lines: Vec<&str> = command
+        .split(is_line_break)
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let (chosen, more) = match lines.iter().position(|line| !is_setup_line(line)) {
+        Some(at) => {
+            let cd = lines[..at].iter().rev().find(|line| is_bare_cd(line));
+            let chosen = match cd {
+                Some(cd) => format!(
+                    "{} && {}",
+                    cd.trim_end_matches([';', '&']).trim_end(),
+                    lines[at]
+                ),
+                None => lines[at].to_string(),
+            };
+            // Lines after it that only set up or comment add nothing to show.
+            (
+                chosen,
+                lines[at + 1..].iter().any(|line| !is_setup_line(line)),
+            )
+        }
+        None => (lines.first().copied().unwrap_or("").to_string(), false),
+    };
+    let chosen = mark_hostile(&chosen);
+    let cut = chosen.chars().nth(COMMAND_SHOWN_CHARS).is_some();
+    let mut text: String = chosen.chars().take(COMMAND_SHOWN_CHARS).collect();
+    if cut || more {
+        text.push('…');
+    }
+    text
+}
+
+/// Whether a line ends a line of a command: `\n`, `\r`, U+2028, U+2029,
+/// U+0085, a vertical tab or a form feed.
+fn is_line_break(ch: char) -> bool {
+    matches!(
+        ch,
+        '\n' | '\r' | '\u{2028}' | '\u{2029}' | '\u{85}' | '\u{0B}' | '\u{0C}'
+    )
+}
+
+/// Whether a (trimmed, non-blank) line is only a `cd <dir>` (or ends it with
+/// `&&` or `;`), with nothing after it.
+fn is_bare_cd(line: &str) -> bool {
+    strip_leading_cd(line).is_none_or(|rest| rest.trim().is_empty())
+        && line.split_whitespace().next() == Some("cd")
+}
+
+/// Whether running `command` can change the directory later `bash` calls run
+/// in. The tool keeps the shell's `pwd` from the end of each call, so a `cd`
+/// (or `pushd`, `popd`) anywhere in the command counts, not only a leading
+/// one. Read from the words, so a command that merely names `cd` counts too:
+/// the error is toward keeping more.
+fn changes_directory(command: &str) -> bool {
+    command
+        .split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '~')))
+        .any(|word| matches!(word, "cd" | "pushd" | "popd"))
+}
+
+/// Whether a (trimmed, non-blank) line of a command says nothing about what
+/// the command does: a comment or shebang, or only a `cd`, `set`, `export`,
+/// `source`, `.` or environment assignment (after a leading `cd <dir> &&`). A
+/// line that goes on with `&&`, `;`, `|` or `&` does something.
+fn is_setup_line(line: &str) -> bool {
+    if line.starts_with('#') {
+        return true;
+    }
+    let Some(rest) = strip_leading_cd(line).map(str::trim) else {
+        return true;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    if rest.contains(['&', ';', '|']) {
+        return false;
+    }
+    let mut words = rest.split_whitespace();
+    matches!(words.next(), Some("set" | "export" | "source" | "."))
+        || rest.split_whitespace().all(is_assignment)
+}
+
+/// Whether `word` is `NAME=value`, an environment assignment.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// A command with the directory epoch it ran in: the count of `bash` calls
+/// before it that could change the shell's directory ([`changes_directory`]).
+type Run = (String, usize);
+
+/// Record the outcome of `command`, run in directory epoch `epoch`: it joins
+/// the passed list or the failed one, as the newest, and leaves the other, so
+/// a command is in one list, by its latest outcome (fix it, run it again).
+/// Commands are the same when their whole text is. That holds only within one
+/// epoch: `bash` keeps its directory between calls, so after a `cd` the same
+/// text is another run, and an earlier outcome in the other list stays. Each
+/// list holds the newest [`MAX_RENDERED_COMMANDS`].
+fn record_command(
+    passed: &mut Vec<Run>,
+    failed: &mut Vec<Run>,
+    command: &str,
+    epoch: usize,
+    did_fail: bool,
+) {
+    let (list, other) = if did_fail {
+        (failed, passed)
+    } else {
+        (passed, failed)
+    };
+    other.retain(|(existing, ran)| existing != command || *ran != epoch);
+    list.retain(|(existing, _)| existing != command);
+    list.push((command.to_string(), epoch));
+    if list.len() > MAX_RENDERED_COMMANDS {
+        list.drain(..list.len() - MAX_RENDERED_COMMANDS);
+    }
+}
+
+/// `text` on one line: every run of whitespace, a newline among it, is one
+/// space.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The first `max` characters of `text`, and `…` when there are more.
+fn cut_end(text: &str, max: usize) -> String {
+    if text.chars().nth(max).is_none() {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+pub(super) fn tail(items: Vec<String>) -> Vec<String> {
+    tail_of(items, MAX_RENDERED_ITEMS)
+}
+
+/// The newest `max` of `items`, newest last.
+fn tail_of(mut items: Vec<String>, max: usize) -> Vec<String> {
+    if items.len() > max {
+        items.drain(..items.len() - max);
     }
     items
 }

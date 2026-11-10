@@ -62,6 +62,110 @@ async fn a_read_of_a_file_the_turn_then_edited_is_superseded_at_once() {
     assert_eq!(result.end, RunEnd::Output("done".into()));
 }
 
+/// The tail never calls a file unchanged when the turn changed it: the file
+/// is listed after its read, gone after the edit that superseded the read,
+/// listed again after a new read, and a file the turn only wrote was never
+/// read.
+#[tokio::test]
+async fn the_tail_does_not_call_an_edited_file_unchanged() {
+    let (dir, ctx) = workspace(&[("a.txt", "alpha-old\nbeta\n"), ("b.txt", "gamma\n")]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("a.txt")),
+        call_turn("r2", "read", &read_args("b.txt")),
+        call_turn("e1", "edit", &edit_args("a.txt", "alpha-old", "alpha-new")),
+        call_turn("w1", "write", r#"{"path":"c.txt","content":"fresh\n"}"#),
+        call_turn("r3", "read", &read_args("a.txt")),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "rename alpha", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(result.end, RunEnd::Output("done".into()));
+
+    let requests = requests.lock().unwrap().clone();
+    let tails: Vec<String> = requests.iter().map(tail_of).collect();
+    assert!(!tails[0].contains("unchanged since"), "{}", tails[0]);
+    let line = |tail: &str| {
+        tail.lines()
+            .find(|line| line.starts_with("Files you read this turn, unchanged since: "))
+            .map(|line| line.trim_start_matches("Files you read this turn, unchanged since: "))
+            .map(str::to_string)
+    };
+    assert_eq!(line(&tails[1]).as_deref(), Some("a.txt"), "{}", tails[1]);
+    assert_eq!(
+        line(&tails[2]).as_deref(),
+        Some("a.txt, b.txt"),
+        "{}",
+        tails[2]
+    );
+    // After the edit the stale read is a stub, and the tail agrees.
+    assert_eq!(line(&tails[3]).as_deref(), Some("b.txt"), "{}", tails[3]);
+    // A file only written was never read: it is not listed.
+    assert_eq!(line(&tails[4]).as_deref(), Some("b.txt"), "{}", tails[4]);
+    assert!(!tails[4].contains("c.txt"), "{}", tails[4]);
+    // Read again after the change, it is listed again.
+    assert_eq!(
+        line(&tails[5]).as_deref(),
+        Some("a.txt, b.txt"),
+        "{}",
+        tails[5]
+    );
+    assert!(
+        !tails.iter().any(|tail| tail.contains("safe to cite")),
+        "the old wording is gone"
+    );
+}
+
+/// The tail does not call a file unchanged when the shell changed it either:
+/// a `sed -i` or a redirect leaves the file the model read different, and a
+/// deleted file cannot be cited. Both leave the line; the untouched file stays.
+#[tokio::test]
+async fn the_tail_does_not_call_a_file_unchanged_that_the_shell_changed() {
+    let (dir, ctx) = workspace(&[
+        ("a.txt", "alpha\n"),
+        ("b.txt", "beta\n"),
+        ("c.txt", "gamma\n"),
+    ]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let model = ScriptedModel::new(vec![
+        call_turn("r1", "read", &read_args("a.txt")),
+        call_turn("r2", "read", &read_args("b.txt")),
+        call_turn("r3", "read", &read_args("c.txt")),
+        call_turn("s1", "bash", r#"{"command":"echo more >> a.txt"}"#),
+        call_turn("s2", "bash", r#"{"command":"rm b.txt"}"#),
+        text_turn("done"),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run(ctx, "tidy", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(result.end, RunEnd::Output("done".into()));
+
+    let requests = requests.lock().unwrap().clone();
+    let tails: Vec<String> = requests.iter().map(tail_of).collect();
+    let listed = |tail: &str| {
+        tail.lines()
+            .find_map(|line| line.strip_prefix("Files you read this turn, unchanged since: "))
+            .map(str::to_string)
+    };
+    assert_eq!(listed(&tails[3]).as_deref(), Some("a.txt, b.txt, c.txt"));
+    // After the redirect, a.txt is not unchanged; the model's copy is old.
+    assert_eq!(
+        listed(&tails[4]).as_deref(),
+        Some("b.txt, c.txt"),
+        "{}",
+        tails[4]
+    );
+    // After the removal, b.txt is gone from the list too.
+    assert_eq!(listed(&tails[5]).as_deref(), Some("c.txt"), "{}", tails[5]);
+}
+
 /// One reply that makes every call of `calls` (`id`, tool, arguments) at once.
 fn calls_turn(calls: &[(&str, &str, String)]) -> Vec<StreamEvent> {
     let mut frames = Vec::new();

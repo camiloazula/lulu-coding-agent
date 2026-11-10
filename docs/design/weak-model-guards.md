@@ -116,7 +116,9 @@ the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
   it the model copies its next `old_str` from lines that are gone, and the
   edit fails on text it can see. A read made after the change is the file
   as it is and stays whole. The conversation carried from earlier turns is
-  left as it was saved.
+  left as it was saved. The tail's list of files read this turn leaves a
+  changed file out until it is read again
+  ([the system prompt](system-prompt.md#the-files-read-are-the-files-read-and-not-changed)).
 - **A failure is read whole once.** A failed result older than the newest
   tool results is cut to its `code` and `summary`
   (`capabilities_core::error_essentials`; a bare `{"error": …}` keeps the
