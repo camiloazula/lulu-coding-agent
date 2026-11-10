@@ -2022,6 +2022,73 @@ async fn paging_a_spilled_web_result_keeps_the_notice() {
     );
 }
 
+/// A search with more matches than it keeps is capped, and the model is never
+/// sent a schema that says what a capped result means. So the result says
+/// it: `next`, in the head the model is shown, names the places the matches
+/// are in as values for `path`. And the result's spill file holds each hit as
+/// a line of its own, so a `read` of a line range pages it (as a JSON string
+/// the two hundred hits were one line, which `read` clamps).
+#[tokio::test]
+async fn a_capped_search_names_where_the_rest_is_and_its_spill_pages_by_line() {
+    let (dir, ctx, _layout) = journaled_workspace("capped-search");
+    for name in ["alpha", "beta"] {
+        std::fs::create_dir(dir.path().join(name)).expect("a directory");
+        let mut body = String::new();
+        for n in 1..=150 {
+            writeln!(body, "needle {name} {n}").expect("a string takes every line");
+        }
+        std::fs::write(dir.path().join(name).join("lines.txt"), body).expect("a fixture");
+    }
+    let search = serde_json::json!({ "pattern": "needle" }).to_string();
+    let turns = vec![
+        call_turn("s1", "text_search", &search),
+        text_turn("There are 300 matching lines, in alpha and beta."),
+    ];
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx.clone(), "where is needle?", &[])
+        .await
+        .expect("the run ends");
+    let results = tool_results(&result.new_messages);
+    let view = &results[0];
+    assert!(view.contains("\"code\": \"truncated\""), "{view}");
+    assert!(
+        view.contains("`hits` holds the first 200 of 300 matching lines"),
+        "{view}"
+    );
+    assert!(view.contains("`alpha` (150), `beta` (150)"), "{view}");
+
+    // The spill file, as the marker names it: each hit is a line of it.
+    let spill = capabilities_core::spill::parse_offload_marker(view)
+        .expect("a result this long is spilled")
+        .to_string();
+    let file = std::fs::read_to_string(dir.path().join(&spill)).expect("the spill file");
+    let lines: Vec<&str> = file.lines().collect();
+    let heading = lines
+        .iter()
+        .position(|line| *line == "--- data.hits ---")
+        .expect("the hits are under their heading");
+    assert_eq!(lines.len(), heading + 1 + 200, "{file}");
+
+    // A page from the middle, which the head and tail the model saw leave out.
+    let (first, last) = (heading + 100, heading + 102);
+    let page = serde_json::json!({ "path": spill, "start_line": first, "end_line": last });
+    let turns = vec![
+        call_turn("r1", "read", &page.to_string()),
+        text_turn("Read three more hits."),
+    ];
+    let result = runner(ScriptedModel::new(turns), &dir)
+        .run(ctx, "show me more of them", &[])
+        .await
+        .expect("the run ends");
+    let results = tool_results(&result.new_messages);
+    let read = &results[0];
+    for number in first..=last {
+        let line = lines[number - 1];
+        assert!(line.contains("lines.txt:"), "{line}");
+        assert!(read.contains(&format!("{number}: {line}")), "{read}");
+    }
+}
+
 /// An edit's result reaches a frontend with the file before and after (the
 /// diff it draws), and the model without them: two copies of the file would
 /// cost the model more than reading it did, for nothing it can use.

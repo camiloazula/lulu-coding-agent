@@ -41,7 +41,7 @@ pub(crate) fn truncate_chars(s: &str, max: usize) -> String {
 /// JSON like a `repo_map` dump — so this is the backstop that keeps such a
 /// read from flooding the model's context window.
 pub(crate) const MAX_EXCERPT_CHARS: usize = 12_000;
-const EXCERPT_HEAD_CHARS: usize = 9_000;
+pub(crate) const EXCERPT_HEAD_CHARS: usize = 9_000;
 const EXCERPT_TAIL_CHARS: usize = 3_000;
 
 /// Clamp a `read` excerpt to [`MAX_EXCERPT_CHARS`] by keeping its head and tail

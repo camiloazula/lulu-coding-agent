@@ -30,6 +30,12 @@ fn trim(s: &str, max: usize) -> String {
     format!("{}…", &s[..cut])
 }
 
+/// The most bytes of a capped result's `next`: room for the call to make and
+/// a short list of places to narrow to, and no more, since it is read with
+/// every capped result. A longer one is cut here, so a tool that builds a
+/// list into its `next` fits the list to this and is never cut mid-item.
+pub const MAX_NEXT_BYTES: usize = 600;
+
 /// The disposition of a tool call, with one meaning for every tool.
 ///
 /// `Truncated` is the rule for a call that worked but whose payload was capped
@@ -42,8 +48,7 @@ fn trim(s: &str, max: usize) -> String {
 #[schemars(
     description = "How the call went. `ok`: it ran and `data` is the whole result. \
                    `truncated`: it ran and succeeded, but its payload was capped, so `data` is \
-                   only part of the result; the flags in `data` say what was cut, and the next \
-                   call should narrow its arguments to get the rest. `error`: it did not \
+                   only part of the result, and `next` says how to get the rest. `error`: it did not \
                    succeed; `error` says why, and `data` may hold partial output."
 )]
 pub enum ToolCode {
@@ -74,6 +79,13 @@ pub struct ToolResponse<T: JsonSchema + Serialize + Clone> {
                        or omit what `data` holds, so use `data` for the facts."
     )]
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        description = "How to get the rest of a capped result: the call to make next, with its \
+                       arguments, or that there is no rest to get. Present only with `code` \
+                       `truncated`, and before `data` so that it is read first."
+    )]
+    pub next: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(
         description = "The tool's payload. Present for `ok` and `truncated`, and for an `error` \
@@ -96,6 +108,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
         Self {
             code: ToolCode::Ok,
             summary: trim(&summary.into(), 200),
+            next: None,
             data: Some(data),
             error: None,
         }
@@ -106,18 +119,23 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
         Self {
             code: ToolCode::Error,
             summary: trim(&summary.into(), 200),
+            next: None,
             data: None,
             error: Some(trim(&err.into(), 400)),
         }
     }
 
-    /// A successful call whose payload was capped/truncated — still carries
-    /// the (partial) typed data, but flags the cap so the model doesn't read
-    /// the cut-off result as the whole.
-    pub fn truncated(summary: impl Into<String>, data: T) -> Self {
+    /// A successful call whose payload was capped: it carries the partial
+    /// data and, in `next`, how to get the rest. `next` is an argument and not
+    /// a field a tool may leave out, because the model is never sent a result
+    /// schema: what a capped result does not say itself, the model does not
+    /// know. Write it as the next call (the tool, the argument, the value),
+    /// or say that there is no rest to get; a tool's own tests pin its words.
+    pub fn truncated(summary: impl Into<String>, data: T, next: impl Into<String>) -> Self {
         Self {
             code: ToolCode::Truncated,
             summary: trim(&summary.into(), 200),
+            next: Some(trim(&next.into(), MAX_NEXT_BYTES)),
             data: Some(data),
             error: None,
         }
@@ -132,6 +150,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
         Self {
             code: ToolCode::Error,
             summary: trim(&summary.into(), 200),
+            next: None,
             data: Some(data),
             error: Some(trim(&err.into(), 400)),
         }
@@ -229,15 +248,71 @@ pub fn model_body(result: &str, display_only: &[&str]) -> String {
     serde_json::to_string(&value).unwrap_or_else(|_| result.to_string())
 }
 
-/// `result` as a spill file keeps it: a JSON body pretty-printed, so the
-/// model can page it by line range with `read` (compact JSON is one line);
-/// any other body as it is.
+/// `result` as a spill file keeps it, so that `read` can page it by line
+/// range: a JSON body pretty-printed, one key a line, and each of its text
+/// values of several lines moved under the body as the lines themselves,
+/// below a line that names it (`--- data.hits ---`). A JSON string is one
+/// line however many lines its text has, and `read` shows at most a clamped
+/// head and tail of one line: left in place, a page of 50,000 characters or
+/// two hundred search hits could not be paged at all. Any other body is kept
+/// as it is.
 #[must_use]
 pub fn spill_body(result: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(result)
-        .ok()
-        .and_then(|value| serde_json::to_string_pretty(&value).ok())
-        .unwrap_or_else(|| result.to_string())
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(result) else {
+        return result.to_string();
+    };
+    let mut texts = Vec::new();
+    lift_texts(&mut value, &mut String::new(), &mut texts);
+    let Ok(mut body) = serde_json::to_string_pretty(&value) else {
+        return result.to_string();
+    };
+    for (name, text) in texts {
+        body.push_str("\n\n");
+        body.push_str(&text_heading(&name));
+        body.push('\n');
+        body.push_str(&text);
+    }
+    body
+}
+
+/// The line a spill file puts above a text value it moved under the body.
+fn text_heading(name: &str) -> String {
+    format!("--- {name} ---")
+}
+
+/// Move every string of several lines out of `value`, in document order,
+/// leaving where each stood a pointer to its heading. `at` is the dotted path
+/// to `value` (`data.hits`, `data.result.content[0].text`).
+fn lift_texts(value: &mut serde_json::Value, at: &mut String, texts: &mut Vec<(String, String)>) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) if text.contains('\n') => {
+            let pointer = format!("[the lines below `{}`]", text_heading(at));
+            texts.push((at.clone(), std::mem::replace(text, pointer)));
+        }
+        Value::Object(map) => {
+            for (key, child) in map {
+                let len = at.len();
+                if !at.is_empty() {
+                    at.push('.');
+                }
+                at.push_str(key);
+                lift_texts(child, at, texts);
+                at.truncate(len);
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter_mut().enumerate() {
+                let len = at.len();
+                at.push('[');
+                at.push_str(&index.to_string());
+                at.push(']');
+                lift_texts(child, at, texts);
+                at.truncate(len);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -297,6 +372,49 @@ mod tests {
             "{\n  \"code\": \"ok\",\n  \"data\": {\n    \"n\": 1\n  }\n}"
         );
         assert_eq!(spill_body("line 1\nline 2"), "line 1\nline 2");
+    }
+
+    /// A text value of several lines is one line as a JSON string, which
+    /// `read` cannot page. The spill keeps it as its own lines under the
+    /// body, in order, and the body points at each; a text of one line stays
+    /// where it is.
+    #[test]
+    fn a_spill_body_keeps_a_text_of_several_lines_as_lines() {
+        let result = serde_json::json!({
+            "code": "truncated",
+            "summary": "the first 2 of 9 hit(s)",
+            "next": "narrow `path`",
+            "data": {
+                "hits": "a.rs:1: one\nb.rs:2: \"two\"",
+                "count": 2,
+                "result": { "content": [{ "text": "x\ny" }, { "text": "one line" }] }
+            }
+        })
+        .to_string();
+        let spilled = spill_body(&result);
+        let (body, texts) = spilled
+            .split_once("\n\n--- ")
+            .expect("texts under the body");
+        // The body is still JSON, one key a line, and says where each text is.
+        let body: serde_json::Value = serde_json::from_str(body).expect("a JSON body");
+        assert_eq!(body["next"], "narrow `path`");
+        assert_eq!(body["data"]["count"], 2);
+        assert_eq!(
+            body["data"]["hits"],
+            "[the lines below `--- data.hits ---`]"
+        );
+        assert_eq!(body["data"]["result"]["content"][1]["text"], "one line");
+        // The texts are the lines themselves, unescaped, each under its name.
+        assert_eq!(
+            texts,
+            "data.hits ---\na.rs:1: one\nb.rs:2: \"two\"\n\n\
+             --- data.result.content[0].text ---\nx\ny"
+        );
+        let hit = spilled
+            .lines()
+            .position(|line| line == "b.rs:2: \"two\"")
+            .expect("a hit is a line of the file");
+        assert!(hit > 0);
     }
 
     #[test]

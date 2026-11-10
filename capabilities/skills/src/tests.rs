@@ -988,6 +988,15 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
         .await
         .unwrap();
     assert_eq!(response.code, capabilities_core::ToolCode::Truncated);
+    // The rest is on disk, and the remedy names the file to `read`.
+    let next = response
+        .next
+        .clone()
+        .expect("a cut skill says what to do next");
+    assert!(
+        next.contains("`read`") && next.contains("SKILL.md"),
+        "{next}"
+    );
     assert!(response.data.unwrap().content.ends_with("Body"));
 }
 

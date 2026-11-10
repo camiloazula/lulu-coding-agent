@@ -194,7 +194,7 @@ fn truncated_data_carries_typed_cap() {
         final_url: "https://example.com/".to_string(),
         content_type: "text/html".to_string(),
     };
-    let env = ToolResponse::truncated("capped", data);
+    let env = ToolResponse::truncated("capped", data, "fetch a sub-page");
     let json = env.to_json();
     let back: ToolResponse<WebFetchData> = serde_json::from_str(&json).unwrap();
     let d = back.data.expect("truncated envelope carries data");
@@ -577,6 +577,13 @@ fn a_capped_fetch_is_truncated_and_a_whole_one_is_ok() {
     };
     let capped = tools::fetched(fetch_of(true));
     assert_eq!(capped.code, capabilities_core::ToolCode::Truncated);
+    // The tool has no second page to ask for, and its remedy says so.
+    let next = capped
+        .next
+        .clone()
+        .expect("a capped fetch says what to do next");
+    assert!(next.contains("cannot fetch the rest"), "{next}");
+    assert!(next.contains("sub-page"), "{next}");
     assert_eq!(
         capped.data.expect("data").truncated_at_chars,
         Some(DEFAULT_MAX_CHARS)

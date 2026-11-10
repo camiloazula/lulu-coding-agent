@@ -53,7 +53,7 @@ pub struct AstSearchData {
     #[field(description = "Number of hits in `hits`.")]
     pub count: usize,
     #[field(
-        description = "`true` when the search stopped at its hit limit, so `count` is a floor and more matches may exist; the envelope's `code` is `truncated` then. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total."
+        description = "`true` when the search stopped at its hit limit, so `count` is a floor and more matches may exist; the envelope's `code` is `truncated` then, and its `next` says whether to raise `limit` or narrow `path`. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total."
     )]
     pub truncated: bool,
     #[field(description = "Number of files searched.")]
@@ -119,6 +119,24 @@ pub fn run_ast_search(
     format_hits_json(&outcome, &root, language_str, limit)
 }
 
+/// What a search that stopped at `limit` hits says to do next: a larger
+/// `limit` while there is one to ask for, and at the ceiling a narrower
+/// search, the only thing left.
+fn capped_next(limit: usize) -> String {
+    if limit < MAX_HITS {
+        format!(
+            "The search stopped at its limit of {limit} hits, so more may exist. Call \
+             `ast_search` again with `limit` {MAX_HITS}, or with `path` set to one directory."
+        )
+    } else {
+        format!(
+            "The search stopped at {MAX_HITS} hits, the most it returns, so more may exist. Call \
+             `ast_search` again with `path` set to one directory, or with a `pattern` that \
+             matches less."
+        )
+    }
+}
+
 fn format_hits_json(
     outcome: &SearchOutcome,
     root: &Path,
@@ -181,7 +199,7 @@ fn format_hits_json(
         zero_result_reason,
     };
     if truncated {
-        ToolResponse::truncated(summary, data)
+        ToolResponse::truncated(summary, data, capped_next(limit))
     } else {
         ToolResponse::ok(summary, data)
     }
@@ -299,6 +317,16 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             run_ast_search(&workspace, "fn $NAME() {}", "rust", None, Some(2)).to_json();
         let capped_envelope: Value = serde_json::from_str(&capped_out).unwrap();
         assert_eq!(capped_envelope["code"], json!("truncated"), "{capped_out}");
+        // Below the ceiling the next call is a larger `limit`; at it, only a
+        // narrower search is left.
+        let next = capped_envelope["next"].as_str().expect("a remedy");
+        assert!(next.contains(&format!("`limit` {MAX_HITS}")), "{next}");
+        let at_ceiling = capped_next(MAX_HITS);
+        assert!(!at_ceiling.contains("`limit`"), "{at_ceiling}");
+        assert!(
+            at_ceiling.contains("`path` set to one directory"),
+            "{at_ceiling}"
+        );
 
         let whole = data(None);
         assert_eq!(whole["count"], json!(3), "{whole}");

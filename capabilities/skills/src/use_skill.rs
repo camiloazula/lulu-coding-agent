@@ -123,11 +123,12 @@ impl SkillsCapability {
                     skill.body
                 );
                 let truncated = skill.body_truncated;
+                let skill_md = skill.dir.join("SKILL.md");
                 let summary = if truncated {
                     format!(
                         "Loaded skill '{}' (body cut at the size limit; read the rest in line ranges from {})",
                         skill.name,
-                        skill.dir.join("SKILL.md").display()
+                        skill_md.display()
                     )
                 } else {
                     format!("Loaded skill '{}'.", skill.name)
@@ -139,7 +140,15 @@ impl SkillsCapability {
                     content,
                 };
                 Ok(if truncated {
-                    ToolResponse::truncated(summary, data)
+                    ToolResponse::truncated(
+                        summary,
+                        data,
+                        format!(
+                            "Only the first part of the skill was loaded. For the rest, call \
+                             `read` with `path` {} and a `start_line` and `end_line`.",
+                            skill_md.display()
+                        ),
+                    )
                 } else {
                     ToolResponse::ok(summary, data)
                 })
@@ -156,9 +165,15 @@ impl SkillsCapability {
                     content,
                 };
                 if truncated {
+                    let next = format!(
+                        "Only the first part of the file was loaded. For the rest, call `read` \
+                         with `path` {} and a `start_line` and `end_line`.",
+                        data.path
+                    );
                     Ok(ToolResponse::truncated(
                         format!("Loaded truncated skill support file '{file}'."),
                         data,
+                        next,
                     ))
                 } else {
                     Ok(ToolResponse::ok(

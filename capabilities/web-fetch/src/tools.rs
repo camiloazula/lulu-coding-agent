@@ -129,7 +129,16 @@ pub(super) fn fetched(ok: FetchOk) -> ToolResponse<WebFetchData> {
         content_type: ok.content_type,
     };
     if data.truncated {
-        ToolResponse::truncated(summary, data)
+        ToolResponse::truncated(
+            summary,
+            data,
+            format!(
+                "Only the first {DEFAULT_MAX_CHARS} characters of the page were kept, and \
+                 `web_fetch` cannot fetch the rest of it. Say that the page was cut off. If the \
+                 part you need is missing, call `web_fetch` with the address of the sub-page \
+                 that holds it; an address that differs only after `#` returns this same page."
+            ),
+        )
     } else {
         ToolResponse::ok(summary, data)
     }

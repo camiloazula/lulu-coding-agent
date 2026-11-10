@@ -58,7 +58,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -85,6 +85,10 @@
         },
         "error": {
           "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
           "type": "string"
         },
         "summary": {
@@ -166,7 +170,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -193,6 +197,10 @@
         },
         "error": {
           "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
           "type": "string"
         },
         "summary": {
@@ -276,7 +284,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -303,6 +311,10 @@
         },
         "error": {
           "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
           "type": "string"
         },
         "summary": {
@@ -349,7 +361,7 @@
           "description": "Typed payload for the `text_search` tool. Replaces the former ad-hoc JSON;\nthe zero-hit caveat is the structured [`TextSearchScope`].",
           "properties": {
             "count": {
-              "description": "Number of hits in `hits`. Treat it as the total only when `truncated` is false.",
+              "description": "Number of hits in `hits`. It is every matching line only when `truncated` is false; otherwise `total` is.",
               "minimum": 0,
               "type": "integer"
             },
@@ -359,7 +371,7 @@
               "type": "integer"
             },
             "hits": {
-              "description": "The matching lines, up to the hit limit, one a line: `file:line: text`, the text without its indentation; `file:line [test]: text` when the line sits in test code. With `context`, the lines around a match read `file-line- text`, indentation kept, and groups are parted by `--`. Read the file at that line with `read` when a hit needs more.",
+              "description": "The matching lines, up to the hit limit, one a line: `file:line: text`, the text without its indentation; `file:line [test]: text` when the line sits in test code. Read the file at that line with `read` when a hit needs more.",
               "type": "string"
             },
             "literal_pattern_hint": {
@@ -370,8 +382,13 @@
               "description": "Set when `pattern` looks like a shell command (e.g. `ls -R`, `find .`) —\na weak model reaching for the shell and mis-using content-search. The\nhint redirects it to the right tool. The search still runs regardless.",
               "type": "string"
             },
+            "total": {
+              "description": "Every matching line in the files searched. Present only when `truncated` is true: the search counts past its hit limit and keeps no line there.",
+              "minimum": 0,
+              "type": "integer"
+            },
             "truncated": {
-              "description": "`true` when the search stopped at its hit limit, so `count` is a floor and more matches may exist; the envelope's `code` is `truncated` in this case. Narrow `path` or the globs, or raise `limit`, before concluding there are no others. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is the total.",
+              "description": "`true` when more lines matched than `hits` holds; the envelope's `code` is `truncated` then, and its `next` names the directories or files the matches are in, to narrow `path` to. Always present, because a completeness check (grounding's count claim) needs to know whether `count` is every match.",
               "type": "boolean"
             },
             "zero_result_scope": {
@@ -383,7 +400,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Present only when `count == 0`: the directory, globs and .gitignore that decided the empty result. A zero is not proof the text is absent; check this scope and widen it (no glob, workspace root) before concluding."
+              "description": "Present only when `count == 0`: the directory and the .gitignore rule that decided the empty result. A zero is not proof the text is absent: when `narrowed` is true, search again without `path` before concluding."
             }
           },
           "required": [
@@ -405,7 +422,7 @@
               "type": "array"
             },
             "gitignore_respected": {
-              "description": "Always true for this engine: it respects .gitignore, so\ngitignored/generated files are invisible here (use `--no-ignore` to\ninclude them). A standing caveat, made explicit rather than implied.",
+              "description": "Always true for this engine: it respects .gitignore, so\ngitignored/generated files are invisible here. A standing caveat, made\nexplicit rather than implied.",
               "type": "boolean"
             },
             "globs": {
@@ -416,7 +433,7 @@
               "type": "array"
             },
             "narrowed": {
-              "description": "True when the search was narrowed (sub-path or any glob/exclude) — the\nmodel should re-run at the workspace root with no glob before concluding\nabsence.",
+              "description": "True when the search was narrowed (a `path`, or a glob the engine was\ngiven) — the model should search again without `path` before concluding\nabsence.",
               "type": "boolean"
             },
             "scanned_root": {
@@ -434,7 +451,7 @@
           "type": "object"
         },
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -461,6 +478,10 @@
         },
         "error": {
           "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
           "type": "string"
         },
         "summary": {
@@ -495,7 +516,7 @@
     "result": {
       "$defs": {
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -563,6 +584,10 @@
         },
         "error": {
           "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
           "type": "string"
         },
         "summary": {

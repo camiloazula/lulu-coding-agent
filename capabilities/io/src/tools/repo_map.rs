@@ -255,6 +255,41 @@ fn directory_rows(files: &[FileSymbols], depth: usize) -> String {
         .join("\n")
 }
 
+/// The hits one language pattern may add when the call names no limit.
+const DEFAULT_LIMIT_PER_PATTERN: usize = 200;
+
+/// How a capped map says to narrow: `path` set to a directory. The rows of
+/// `directories` are relative to the scanned root and `path` is relative to
+/// the workspace, so a map of a sub-path says what to write before a row,
+/// with one row written out as the value to send.
+fn narrow_to(directories: Option<&str>, path_arg: Option<&str>) -> String {
+    let under = path_arg
+        .map(|path| path.trim_end_matches('/'))
+        .filter(|path| !path.is_empty() && *path != ".");
+    let Some(row) = directories.and_then(|rows| {
+        rows.lines()
+            .filter_map(|row| row.split_once(": ").map(|(directory, _)| directory))
+            .find(|directory| *directory != ".")
+    }) else {
+        return match under {
+            Some(path) => {
+                format!("Call `repo_map` again with `path` set to one subdirectory of `{path}`")
+            }
+            None => "Call `repo_map` again with `path` set to one subdirectory".to_string(),
+        };
+    };
+    match under {
+        Some(path) => format!(
+            "Call `repo_map` again with `path` set to `{path}/` followed by one of the \
+             directories listed in `directories`, such as `{path}/{row}`"
+        ),
+        None => format!(
+            "Call `repo_map` again with `path` set to one of the directories listed in \
+             `directories`, such as `{row}`"
+        ),
+    }
+}
+
 pub fn run_repo_map(
     workspace: &[std::path::PathBuf],
     path_arg: Option<&str>,
@@ -265,7 +300,7 @@ pub fn run_repo_map(
         Ok(r) => r,
         Err(e) => return ToolResponse::error("repo_map path error", e),
     };
-    let limit = limit_per_pattern.unwrap_or(200);
+    let limit = limit_per_pattern.unwrap_or(DEFAULT_LIMIT_PER_PATTERN);
 
     // Languages to scan: an explicit, non-empty filter is honoured; an absent
     // OR empty filter scans every supported language. The empty-array case
@@ -372,7 +407,22 @@ pub fn run_repo_map(
         zero_result_reason,
     };
     if capped || fitted.cut {
-        ToolResponse::truncated(summary, data)
+        // Where to narrow to: the directories the result lists, when it lists
+        // any. A narrower `path` is the remedy for both caps, and a pattern
+        // that filled its limit can also be given a larger one.
+        let narrow = narrow_to(data.directories.as_deref(), path_arg);
+        let next = if capped {
+            // At least twice the default, so a tiny limit is not doubled to
+            // another tiny one.
+            format!(
+                "Symbols are missing: a pattern stopped at its limit of {limit} per pattern. \
+                 {narrow}, or with `limit_per_pattern` {}.",
+                limit.saturating_mul(2).max(2 * DEFAULT_LIMIT_PER_PATTERN)
+            )
+        } else {
+            format!("The map is too large to list whole, so rows are missing. {narrow}.")
+        };
+        ToolResponse::truncated(summary, data, next)
     } else {
         ToolResponse::ok(summary, data)
     }
@@ -527,6 +577,10 @@ mod tests {
         let capped: Value =
             serde_json::from_str(&run_repo_map(&root, None, None, Some(1)).to_json()).unwrap();
         assert_eq!(capped["code"], serde_json::json!("truncated"), "{capped}");
+        // The remedy names the argument and a value to send.
+        let next = capped["next"].as_str().expect("a remedy");
+        assert!(next.contains("`limit_per_pattern` 400"), "{next}");
+        assert!(next.contains("`path` set to one subdirectory"), "{next}");
         assert_eq!(
             capped["data"]["symbol_count"],
             serde_json::json!(1),
@@ -683,6 +737,27 @@ mod tests {
         let out = map_of(tmp.path(), None);
         assert_eq!(out.code, capabilities_core::ToolCode::Truncated);
         assert!(out.summary.contains("files are listed"), "{}", out.summary);
+        let next = out.next.expect("a remedy");
+        assert!(next.contains("too large to list whole"), "{next}");
+        assert!(next.contains("`path` set to one subdirectory"), "{next}");
+
+        // A row of `directories` is relative to the scanned root, and `path`
+        // to the workspace: the remedy writes one row out as the value to send.
+        let rows = "agent/src: 3 files, 9 symbols\n.: 1 files, 2 symbols";
+        let at_root = narrow_to(Some(rows), None);
+        assert!(at_root.ends_with("such as `agent/src`"), "{at_root}");
+        let below = narrow_to(Some(rows), Some("sdk/"));
+        assert!(
+            below.contains("`path` set to `sdk/` followed by"),
+            "{below}"
+        );
+        assert!(below.ends_with("such as `sdk/agent/src`"), "{below}");
+        // The `.` row is the scanned root itself, never a narrower `path`.
+        let only_root = narrow_to(Some(".: 1 files, 2 symbols"), Some("sdk"));
+        assert!(
+            only_root.ends_with("one subdirectory of `sdk`"),
+            "{only_root}"
+        );
     }
 
     /// A digest too wide even at one level is cut at a row as well.
