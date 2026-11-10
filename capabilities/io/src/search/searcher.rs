@@ -12,7 +12,8 @@ use super::query::Query;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Hit {
-    /// File path relative to the search root.
+    /// File path relative to the search root. A result does not show it as it
+    /// is: `tools::result_paths` writes it as the path the file tools take.
     pub(crate) file: String,
     /// 1-based start line of the matched node.
     pub(crate) line: usize,

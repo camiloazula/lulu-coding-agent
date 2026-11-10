@@ -24,7 +24,7 @@ pub(crate) use language::{
     Language,
 };
 pub(crate) use query::Query;
-pub(crate) use searcher::{search, search_all, SearchOptions, SearchOutcome};
+pub(crate) use searcher::{search, search_all, strip_base, SearchOptions, SearchOutcome};
 pub(crate) use text_search::{text_search, ContextLine, TextSearchOptions, TextSearchOutcome};
 // The hit types are constructed directly only in the tool formatters' unit
 // tests (to assert the `in_test` annotation); re-export them under cfg(test) so

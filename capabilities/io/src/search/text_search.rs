@@ -43,7 +43,8 @@ pub(crate) struct ContextLine {
 
 #[derive(Debug, Clone)]
 pub(crate) struct TextSearchHit {
-    /// File path relative to the search root.
+    /// File path relative to the search root. A result does not show it as it
+    /// is: `tools::result_paths` writes it as the path the file tools take.
     pub(crate) file: String,
     /// 1-based line number of the match.
     pub(crate) line: usize,

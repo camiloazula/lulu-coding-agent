@@ -10,6 +10,7 @@ use std::path::Path;
 
 use crate::response::ToolResponse;
 use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
+use crate::tools::result_paths::ResultPaths;
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
 #[schemars(
@@ -50,8 +51,9 @@ pub(crate) struct TextSearchData {
     #[field(
         description = "The matching lines, up to the hit limit, one a line: `file:line: text`, \
                        the text without its indentation; `file:line [test]: text` when the line \
-                       sits in test code. Read the file at that line with `read` when a hit \
-                       needs more."
+                       sits in test code. The file is written as the path `read` takes: relative \
+                       to the workspace root, or absolute for a file outside it. Read the file at \
+                       that line with `read` when a hit needs more."
     )]
     pub hits: String,
     #[field(
@@ -193,12 +195,9 @@ pub(crate) fn run_text_search_in(
         // A path arg means we searched a sub-path, not the workspace root —
         // one of the kinds of narrowing the zero-hit scope warns about.
         Ok(outcome) => {
-            let searched = Searched {
-                path: args.path_arg,
-                is_file: capabilities_core::workspace_fs::metadata_nofollow(&root, "search")
-                    .is_ok_and(|metadata| metadata.is_file()),
-            };
-            let mut out = format_text_search_hits(&outcome, &root, &opts, searched, hint);
+            let paths = ResultPaths::new(workspace, &root);
+            let sub_path = args.path_arg.is_some();
+            let mut out = format_text_search_hits(&outcome, &paths, &opts, sub_path, hint);
             // A literal search that found nothing while the pattern reads as a
             // regex: say so, beside the scope, so the next call fixes the syntax
             // instead of concluding the text is absent.
@@ -218,12 +217,14 @@ pub(crate) fn run_text_search_in(
 /// outcome (resolved root, effective globs, whether the search was narrowed,
 /// the standing gitignore caveat). A zero from `text_search` is routinely
 /// misread as "the symbol isn't here" when the real cause is a glob, a
-/// sub-path, or gitignore.
+/// sub-path, or gitignore. Every file the result names is written as the path
+/// the file tools take ([`ResultPaths`]); `sub_path` is whether the call gave
+/// a `path`.
 fn format_text_search_hits(
     outcome: &TextSearchOutcome,
-    root: &Path,
+    paths: &ResultPaths,
     opts: &TextSearchOptions,
-    searched: Searched<'_>,
+    sub_path: bool,
     shell_command_hint: Option<String>,
 ) -> ToolResponse<TextSearchData> {
     let hits = &outcome.hits;
@@ -239,14 +240,17 @@ fn format_text_search_hits(
         if with_context && !lines.is_empty() {
             lines.push("--".to_string());
         }
-        let context = |c: &crate::search::ContextLine| format!("{}-{}- {}", h.file, c.line, c.text);
+        let file = paths.name(&h.file);
+        let context = |c: &crate::search::ContextLine| format!("{file}-{}- {}", c.line, c.text);
         lines.extend(h.before.iter().map(context));
-        // Inline the test/production fact so the model needn't infer it.
-        let marker = if crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache) {
-            " [test]"
-        } else {
-            ""
-        };
+        // Inline the test/production fact so the model needn't infer it. The
+        // file is opened from where the engine found it.
+        let marker =
+            if crate::format::is_test_context(paths.root(), &h.file, h.line, &mut cfg_test_cache) {
+                " [test]"
+            } else {
+                ""
+            };
         // A hit on its own needs no indentation; around context it shows
         // where the match sits.
         let text = if with_context {
@@ -254,7 +258,7 @@ fn format_text_search_hits(
         } else {
             h.text.trim_start()
         };
-        lines.push(format!("{}:{}{marker}: {text}", h.file, h.line));
+        lines.push(format!("{file}:{}{marker}: {text}", h.line));
         lines.extend(h.after.iter().map(context));
     }
 
@@ -265,8 +269,7 @@ fn format_text_search_hits(
     let truncated = total > count;
     // The scope explains a search that matched nothing, not one that kept
     // nothing of what it matched.
-    let zero_result_scope =
-        (total == 0).then(|| zero_hit_scope(root, opts, searched.path.is_some()));
+    let zero_result_scope = (total == 0).then(|| zero_hit_scope(paths.root(), opts, sub_path));
     let summary = if truncated {
         format!(
             "the first {count} of {total} hit(s), {} file(s) searched",
@@ -286,21 +289,11 @@ fn format_text_search_hits(
         literal_pattern_hint: None,
     };
     if truncated {
-        let next = narrow_next(count, total, &outcome.by_file, searched);
+        let next = narrow_next(count, total, &outcome.by_file, paths);
         ToolResponse::truncated(summary, data, next)
     } else {
         ToolResponse::ok(summary, data)
     }
-}
-
-/// What a search ran over, as the call named it: the `path` argument, and
-/// whether it resolved to one file. A capped result's `next` builds the paths
-/// to narrow to from it, since a hit's file is relative to the search root
-/// and `path` is relative to the workspace.
-#[derive(Debug, Clone, Copy, Default)]
-struct Searched<'a> {
-    path: Option<&'a str>,
-    is_file: bool,
 }
 
 /// The most places a capped result's `next` names.
@@ -310,20 +303,21 @@ const MAX_NARROW_PLACES: usize = 6;
 /// `path`, so the next call is a narrower search and not the same one again.
 /// The tool has no hit limit or glob argument on purpose (a weak model mixed
 /// them up with `path`), so `path` and `pattern` are what it can change.
+/// `by_file` is as the engine counts it, relative to the search root; each
+/// place is written as a `path` the call can send as it stands.
 fn narrow_next(
     count: usize,
     total: usize,
     by_file: &[(String, usize)],
-    searched: Searched<'_>,
+    paths: &ResultPaths,
 ) -> String {
     let shown = format!("`hits` holds the first {count} of {total} matching lines.");
     let places = narrow_places(by_file);
-    // One file holds them all (or the search was of one file): no narrower
-    // `path` exists, so the file is read, or the pattern says more.
-    if searched.is_file || places.len() < 2 {
-        let file = match (searched.is_file, searched.path, by_file.first()) {
-            (true, Some(path), _) => path.to_string(),
-            (_, _, Some((file, _))) if by_file.len() == 1 => under(searched.path, file),
+    // One file holds them all (the search of one file is that case): no
+    // narrower `path` exists, so the file is read, or the pattern says more.
+    if places.len() < 2 {
+        let file = match by_file.first() {
+            Some((file, _)) if by_file.len() == 1 => paths.name(file),
             _ => String::new(),
         };
         return if file.is_empty() {
@@ -348,7 +342,7 @@ fn narrow_next(
     let mut listed = String::new();
     let mut named = 0;
     for (place, lines) in places.iter().take(MAX_NARROW_PLACES) {
-        let item = format!("`{}` ({lines})", under(searched.path, place));
+        let item = format!("`{}` ({lines})", paths.name(place));
         let joined = if named == 0 { 0 } else { ", ".len() };
         if listed.len() + joined + item.len() > room {
             break;
@@ -405,20 +399,6 @@ fn narrow_places(by_file: &[(String, usize)]) -> Vec<(String, usize)> {
     // Most lines first; the map's order keeps equal ones by name.
     places.sort_by_key(|place| std::cmp::Reverse(place.1));
     places
-}
-
-/// `place`, a path relative to the search root, as a `path` argument: under
-/// the `path` the search was given, when it was given one.
-fn under(searched: Option<&str>, place: &str) -> String {
-    let Some(given) = searched else {
-        return place.to_string();
-    };
-    match given.trim_end_matches(['/', '\\']) {
-        // The file system's root trims to nothing and is still a prefix.
-        "" if !given.is_empty() => format!("/{place}"),
-        "" | "." => place.to_string(),
-        path => format!("{path}/{place}"),
-    }
 }
 
 /// Build the structured zero-hit scope: resolved root, effective globs, whether
@@ -577,28 +557,38 @@ mod tests {
         assert!(narrow_places(&[]).is_empty());
     }
 
-    /// The remedy is the next call: the places as `path` values under the
-    /// `path` that was searched, and no more of them than a model can read.
+    /// The result paths of a search of `root`, in a workspace whose primary
+    /// root is `primary` (neither has to exist).
+    fn paths(primary: &str, root: &str) -> ResultPaths {
+        ResultPaths::new(&[std::path::PathBuf::from(primary)], Path::new(root))
+    }
+
+    /// The remedy is the next call: the places as `path` values the tools
+    /// take as they stand, and no more of them than a model can read.
     #[test]
     fn a_capped_search_names_where_the_rest_is() {
         let spread = files(&[("agent/a.rs", 300), ("model/b.rs", 100)]);
-        let searched = Searched {
-            path: Some("sdk/"),
-            is_file: false,
-        };
-        let next = narrow_next(200, 400, &spread, searched);
+        // A search of `sdk`: its places are named from the workspace root.
+        let next = narrow_next(200, 400, &spread, &paths("/ws", "/ws/sdk"));
         assert!(next.starts_with("`hits` holds the first 200 of 400 matching lines."));
         assert!(
             next.contains("`sdk/agent` (300), `sdk/model` (100)"),
             "{next}"
         );
         // At the workspace root the places need no prefix.
-        let next = narrow_next(200, 400, &spread, Searched::default());
+        let at_root = paths("/ws", "/ws");
+        let next = narrow_next(200, 400, &spread, &at_root);
         assert!(next.contains("`agent` (300), `model` (100)"), "{next}");
+        // Beyond the workspace they are absolute.
+        let next = narrow_next(200, 400, &spread, &paths("/ws", "/other/sdk"));
+        assert!(
+            next.contains("`/other/sdk/agent` (300), `/other/sdk/model` (100)"),
+            "{next}"
+        );
 
         // More places than fit: the first few, and how many are left.
         let many: Vec<(String, usize)> = (0..9).map(|d| (format!("d{d}/f.rs"), 50)).collect();
-        let next = narrow_next(200, 450, &many, Searched::default());
+        let next = narrow_next(200, 450, &many, &at_root);
         assert_eq!(next.matches("` (50)").count(), MAX_NARROW_PLACES, "{next}");
         assert!(next.contains(", and 3 more"), "{next}");
         assert!(next.len() < 600, "{}", next.len());
@@ -613,11 +603,8 @@ mod tests {
         let long: Vec<(String, usize)> = (0..9)
             .map(|n| (format!("{deep}/InvoiceServiceNumber{n}Impl.java"), 90 - n))
             .collect();
-        let searched = Searched {
-            path: Some("/Users/someone/Development/project/modules"),
-            is_file: false,
-        };
-        let next = narrow_next(200, 765, &long, searched);
+        let beyond = paths("/ws", "/Users/someone/Development/project/modules");
+        let next = narrow_next(200, 765, &long, &beyond);
         assert!(
             next.len() <= capabilities_core::MAX_NEXT_BYTES,
             "{}",
@@ -635,26 +622,10 @@ mod tests {
         );
 
         // A `path` so long that no place fits leaves the pattern.
-        let endless = "d/".repeat(300);
-        let searched = Searched {
-            path: Some(&endless),
-            is_file: false,
-        };
-        let next = narrow_next(200, 765, &long, searched);
+        let endless = format!("/ws/{}", "d/".repeat(300));
+        let next = narrow_next(200, 765, &long, &paths("/ws", &endless));
         assert!(!next.contains("`path` set to"), "{next}");
         assert!(next.contains("a `pattern` that matches less"), "{next}");
-    }
-
-    /// A place is written under the `path` the call gave, whatever its shape.
-    #[test]
-    fn a_place_is_written_under_the_path_that_was_searched() {
-        assert_eq!(under(None, "a"), "a");
-        assert_eq!(under(Some("."), "a"), "a");
-        assert_eq!(under(Some("sdk/"), "a"), "sdk/a");
-        assert_eq!(under(Some("./sdk"), "a"), "./sdk/a");
-        assert_eq!(under(Some("/"), "etc"), "/etc");
-        assert_eq!(under(Some("/abs/dir"), "a"), "/abs/dir/a");
-        assert_eq!(under(Some("sdk\\"), "a"), "sdk/a");
     }
 
     /// A search told to keep nothing still matched: it is capped, and the
@@ -674,21 +645,32 @@ mod tests {
     }
 
     /// One file holding every match has no narrower `path`: it is read, or
-    /// the pattern says more. A search of one file names that file as given.
+    /// the pattern says more. A search of one file names that file as the
+    /// tools take it, however the call spelled it.
     #[test]
     fn a_capped_search_of_one_file_says_to_read_it() {
         let one = files(&[("src/big.rs", 900)]);
-        let next = narrow_next(200, 900, &one, Searched::default());
+        let next = narrow_next(200, 900, &one, &paths("/ws", "/ws"));
         assert!(next.contains("all in `src/big.rs`"), "{next}");
         assert!(next.contains("`read` that file by line range"), "{next}");
         assert!(!next.contains("`path` set to"), "{next}");
 
-        let searched = Searched {
-            path: Some("crates/x/src/big.rs"),
-            is_file: true,
-        };
-        let next = narrow_next(200, 900, &files(&[("big.rs", 900)]), searched);
+        // A search root that is a file is real: the engine strips it to its folder.
+        let (ws, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let inside = ws.path().join("crates/x/src/big.rs");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        std::fs::write(&inside, "x\n").unwrap();
+        std::fs::write(other.path().join("big.rs"), "x\n").unwrap();
+        let big = files(&[("big.rs", 900)]);
+        let primary = ws.path().to_str().unwrap();
+        let next = narrow_next(200, 900, &big, &paths(primary, inside.to_str().unwrap()));
         assert!(next.contains("all in `crates/x/src/big.rs`"), "{next}");
+        let beyond = other.path().join("big.rs");
+        let next = narrow_next(200, 900, &big, &paths(primary, beyond.to_str().unwrap()));
+        assert!(
+            next.contains(&format!("all in `{}`", beyond.display())),
+            "{next}"
+        );
     }
 
     #[test]
@@ -836,8 +818,7 @@ mod tests {
         };
         let opts = TextSearchOptions::default();
         let out =
-            format_text_search_hits(&outcome, Path::new("/ws"), &opts, Searched::default(), None)
-                .to_json();
+            format_text_search_hits(&outcome, &paths("/ws", "/ws"), &opts, false, None).to_json();
         let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
         let data = env.data.expect("ok envelope carries data");
         assert_eq!(data.count, 0);
@@ -893,11 +874,12 @@ mod tests {
             files_scanned: 1,
             ..TextSearchOutcome::default()
         };
+        let root_str = root.to_str().unwrap();
         let out = format_text_search_hits(
             &outcome,
-            root,
+            &paths(root_str, root_str),
             &TextSearchOptions::default(),
-            Searched::default(),
+            false,
             None,
         )
         .to_json();
@@ -942,9 +924,9 @@ mod tests {
         };
         let data = format_text_search_hits(
             &outcome,
-            Path::new("/ws"),
+            &paths("/ws", "/ws"),
             &TextSearchOptions::default(),
-            Searched::default(),
+            false,
             None,
         )
         .data
@@ -972,11 +954,12 @@ mod tests {
             files_scanned: 1,
             ..TextSearchOutcome::default()
         };
+        let root_str = root.to_str().unwrap();
         let out = format_text_search_hits(
             &outcome,
-            root,
+            &paths(root_str, root_str),
             &TextSearchOptions::default(),
-            Searched::default(),
+            false,
             None,
         )
         .to_json();
@@ -1002,17 +985,8 @@ mod tests {
             include_globs: vec!["*.rs".to_string()],
             ..TextSearchOptions::default()
         };
-        let out = format_text_search_hits(
-            &outcome,
-            Path::new("/ws/sub"),
-            &opts,
-            Searched {
-                path: Some("sub"),
-                is_file: false,
-            },
-            None,
-        )
-        .to_json();
+        let out = format_text_search_hits(&outcome, &paths("/ws", "/ws/sub"), &opts, true, None)
+            .to_json();
         let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
         let scope = env
             .data
@@ -1049,12 +1023,9 @@ mod tests {
         };
         let out = format_text_search_hits(
             &outcome,
-            Path::new("/ws"),
+            &paths("/ws", "/ws"),
             &TextSearchOptions::default(),
-            Searched {
-                path: None,
-                is_file: false,
-            },
+            false,
             None,
         )
         .to_json();

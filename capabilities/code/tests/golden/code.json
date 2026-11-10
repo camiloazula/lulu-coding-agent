@@ -71,7 +71,7 @@
               "type": "integer"
             },
             "hits": {
-              "description": "The matches, up to the limit, one a line: `file:line: code`, or `file:line-end: code` for a match over several lines, its code on one line with runs of whitespace as one space and cut at 256 characters; `[test]` follows the line when the match sits in test code, as in `file:line [test]: code`.",
+              "description": "The matches, up to the limit, one a line: `file:line: code`, or `file:line-end: code` for a match over several lines, its code on one line with runs of whitespace as one space and cut at 256 characters; `[test]` follows the line when the match sits in test code, as in `file:line [test]: code`. The file is written as the path `read` takes: relative to the workspace root, or absolute for a file outside it.",
               "type": "string"
             },
             "language": {
@@ -188,7 +188,7 @@
               "type": "string"
             },
             "location": {
-              "description": "Directory of the shallowest manifest, relative to root; \".\" = root.",
+              "description": "Directory of the shallowest manifest, written as the path the file tools take: relative to the workspace root (\".\" is the workspace root itself), or absolute for a directory outside it.",
               "type": "string"
             },
             "manifests": {
@@ -339,7 +339,7 @@
           "description": "Typed payload for the `repo_map` tool. Replaces the former ad-hoc JSON map\nand its free-prose `note`; the zero-symbol caveat is now the structured\n`RepoMapZeroReason`.",
           "properties": {
             "directories": {
-              "description": "Present when the file-by-file map is larger than the result budget: one row per directory, `directory: N files, M symbols` (two levels under the scanned root, one when that is still too many), and `map` is empty; `file_count` and `symbol_count` stay the totals. Call `repo_map` again with `path` set to one of these directories to list its symbols.",
+              "description": "Present when the file-by-file map is larger than the result budget: one row per directory, `directory: N files, M symbols` (two levels under the directory scanned, one when that is still too many), and `map` is empty; `file_count` and `symbol_count` stay the totals. The directory is written as the path to send as `path`: relative to the workspace root, or absolute outside it. Call `repo_map` again with `path` set to one of these directories to list its symbols.",
               "type": "string"
             },
             "file_count": {
@@ -348,7 +348,7 @@
               "type": "integer"
             },
             "map": {
-              "description": "The public symbols, one row per file: `file: name:line, name:line, …`, in line order, paths relative to the scanned root. Empty when `directories` is present.",
+              "description": "The public symbols, one row per file: `file: name:line, name:line, …`, in line order. The file is written as the path `read` takes: relative to the workspace root, or absolute for a file outside it. Empty when `directories` is present.",
               "type": "string"
             },
             "root": {

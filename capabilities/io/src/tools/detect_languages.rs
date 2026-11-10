@@ -21,6 +21,7 @@ use tool_macro::ToolResult;
 
 use crate::response::ToolResponse;
 use crate::search::{detect_from_path, short_name};
+use crate::tools::result_paths::ResultPaths;
 
 /// One language's share of the recognized code files.
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]
@@ -44,7 +45,11 @@ pub struct LanguageStat {
 pub struct EcosystemMarker {
     #[field(description = "e.g. \"Rust (Cargo)\", \"Node (npm)\", \"Python\".")]
     pub ecosystem: String,
-    #[field(description = "Directory of the shallowest manifest, relative to root; \".\" = root.")]
+    #[field(
+        description = "Directory of the shallowest manifest, written as the path the file tools \
+                       take: relative to the workspace root (\".\" is the workspace root \
+                       itself), or absolute for a directory outside it."
+    )]
     pub location: String,
     #[field(
         description = "How many manifests of this ecosystem were found (a workspace has many)."
@@ -136,7 +141,7 @@ fn ecosystem_for_manifest(filename: &str) -> Option<&'static str> {
     Some(eco)
 }
 
-/// Depth of a workspace-relative dir ("." = 0, "a" = 1, "a/b" = 2).
+/// Depth of a dir relative to the scanned root ("." = 0, "a" = 1, "a/b" = 2).
 fn dir_depth(rel: &str) -> usize {
     if rel == "." {
         0
@@ -223,12 +228,15 @@ pub fn run_detect_languages(
         .collect();
     languages.sort_by(|a, b| b.files.cmp(&a.files).then(a.language.cmp(&b.language)));
 
+    // The shallowest manifest was found by its place under the scanned root;
+    // the result names it as the file tools take it.
+    let paths = ResultPaths::new(workspace, &root);
     let mut ecosystems: Vec<EcosystemMarker> = ecos
         .into_iter()
         .map(
             |(ecosystem, (manifests, location, _depth))| EcosystemMarker {
                 ecosystem: ecosystem.to_string(),
-                location,
+                location: paths.name(&location),
                 manifests,
             },
         )

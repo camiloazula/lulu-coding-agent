@@ -93,6 +93,61 @@ pub fn tool_path(primary: &Path, home: Option<&Path>, spelled: &Path) -> PathBuf
     }
 }
 
+/// How a result names a place so that the file tools take it as it stands:
+/// the inverse of [`tool_path`]. A place under the primary root is written
+/// relative to it (`.` for the root itself), whichever spelling of the root
+/// the place carries, the one it was given in or the one the file system names
+/// (`/var/…` and `/private/var/…` on macOS); any other place is written
+/// absolute, as the platform shows it.
+#[derive(Debug, Clone)]
+pub struct ToolSpelling {
+    given: PathBuf,
+    canonical: Option<PathBuf>,
+}
+
+impl ToolSpelling {
+    /// The spelling rule of a workspace whose primary root is `primary`.
+    #[must_use]
+    pub fn new(primary: &Path) -> Self {
+        let given = if primary.is_absolute() {
+            normalize_absolute(primary)
+        } else {
+            std::env::current_dir().map_or_else(
+                |_| primary.to_path_buf(),
+                |cwd| normalize_absolute(&cwd.join(primary)),
+            )
+        };
+        let canonical = given.canonicalize().ok().filter(|real| *real != given);
+        Self { given, canonical }
+    }
+
+    /// `place`, an absolute path, as a `path` the file tools take. Relative
+    /// results join their components with `/`, and a first component of `~`
+    /// is written `./~` so that it is not read as the home folder.
+    #[must_use]
+    pub fn of(&self, place: &Path) -> String {
+        let place = normalize_absolute(place);
+        let under = std::iter::once(&self.given)
+            .chain(self.canonical.as_ref())
+            .find_map(|root| place.strip_prefix(root).ok());
+        let Some(rest) = under else {
+            return place.display().to_string();
+        };
+        let parts: Vec<String> = rest
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect();
+        match parts.first().map(String::as_str) {
+            None => ".".to_string(),
+            Some("~") => format!("./{}", parts.join("/")),
+            Some(_) => parts.join("/"),
+        }
+    }
+}
+
 /// How far a resolver lets a path go.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Bound {

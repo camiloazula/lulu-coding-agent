@@ -312,8 +312,8 @@ pub const REFUSED_CALL_STREAK_LIMIT: u32 = 3;
 /// Scope note: this only fires on genuinely byte-identical bodies above
 /// [`REDUNDANT_RESULT_MIN_BYTES`]. It deliberately does NOT try to collapse
 /// "same information, different framing" (e.g. `repo_map(.)` vs
-/// `repo_map(crates)`, whose bodies differ by root and relative paths even
-/// when the symbol set matches) — forcing those equal would be wrong in a repo
+/// `repo_map(crates)`, whose bodies differ by their root and their counts
+/// even when the symbol set matches) — forcing those equal would be wrong in a repo
 /// where the narrower scope is a real subset. That softer "you already learned
 /// this" signal is the job of the per-run `WorkLedger`, which surfaces both
 /// calls so the model can notice, rather than the agent silently overriding a
