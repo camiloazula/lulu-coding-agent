@@ -2171,7 +2171,10 @@ async fn mcp_list_tools_takes_a_tool_by_its_mcp_name_or_a_line_it_copied() {
     )
     .await
     .unwrap_err();
-    assert_eq!(error, "unknown MCP server `other`");
+    assert_eq!(
+        error,
+        "No MCP server \"other\". Next: call mcp_list_servers to see the servers."
+    );
 
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -2229,7 +2232,10 @@ async fn mcp_call_tool_sends_its_tool_as_given_and_resolves_only_the_mcp_name() 
     )
     .await
     .unwrap_err();
-    assert_eq!(error, "unknown MCP server `other`");
+    assert_eq!(
+        error,
+        "No MCP server \"other\". Next: call mcp_list_servers to see the servers."
+    );
 
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -2486,6 +2492,54 @@ fn an_error_repeats_a_name_whole_or_not_at_all() {
          server \"fixture\"."
     );
     assert!(!is_error_reply("fixture").contains("schema"));
+}
+
+/// A server named by its plugin, by its name inside the plugin or by the
+/// spelling an `mcp__` tool name gives it is answered with the id to pass.
+/// A name that fits two servers, or none, is sent to the list: no guess.
+#[test]
+fn an_unknown_server_is_answered_with_the_id_it_meant_or_the_list() {
+    use crate::tools::unknown_server;
+    let ids = ["fixture", "lulu-tavily/tavily", "acme/search", "acme/docs"];
+    let error = |given: &str| unknown_server(given, ids.into_iter());
+
+    for given in ["lulu-tavily", "tavily", "lulu-tavily_tavily"] {
+        assert_eq!(
+            error(given),
+            format!("No MCP server \"{given}\". Pass server \"lulu-tavily/tavily\"."),
+        );
+    }
+    assert_eq!(
+        error("search"),
+        "No MCP server \"search\". Pass server \"acme/search\"."
+    );
+    // `acme` has two servers, and `other` is nobody's name.
+    for given in ["acme", "other", ""] {
+        assert_eq!(
+            error(given),
+            format!("No MCP server \"{given}\". Next: call mcp_list_servers to see the servers."),
+        );
+    }
+
+    // A name too long to repeat is given up, never cut; the id to pass stays.
+    let max = capabilities_core::MAX_ERROR_BYTES;
+    let long = format!("lulu-tavily_tavily{}", "/".repeat(500));
+    assert_eq!(
+        error(&long),
+        "No such MCP server. Pass server \"lulu-tavily/tavily\"."
+    );
+    let huge = "s".repeat(500);
+    assert_eq!(
+        unknown_server(&huge, ids.into_iter()),
+        "No such MCP server. Next: call mcp_list_servers to see the servers."
+    );
+    let huge_id = format!("p/{huge}");
+    let error = unknown_server("p", [huge_id.as_str()].into_iter());
+    assert!(error.len() <= max, "{} bytes", error.len());
+    assert_eq!(
+        error,
+        "No such MCP server. Next: call mcp_list_servers to see the servers."
+    );
 }
 
 fn published(server: &str, original: &str, exposed: &str) -> DiscoveredTool {
