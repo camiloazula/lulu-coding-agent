@@ -52,8 +52,8 @@ pub(crate) struct TextSearchData {
         description = "The matching lines, up to the hit limit, one a line: `file:line: text`, \
                        the text without its indentation; `file:line [test]: text` when the line \
                        sits in test code. The file is written as the path `read` takes: relative \
-                       to the workspace root, or absolute for a file outside it. Read the file at \
-                       that line with `read` when a hit needs more."
+                       to the primary workspace root when the file is under it, absolute \
+                       otherwise. Read the file at that line with `read` when a hit needs more."
     )]
     pub hits: String,
     #[field(
@@ -245,12 +245,11 @@ fn format_text_search_hits(
         lines.extend(h.before.iter().map(context));
         // Inline the test/production fact so the model needn't infer it. The
         // file is opened from where the engine found it.
-        let marker =
-            if crate::format::is_test_context(paths.root(), &h.file, h.line, &mut cfg_test_cache) {
-                " [test]"
-            } else {
-                ""
-            };
+        let marker = if paths.is_test_context(&h.file, h.line, &mut cfg_test_cache) {
+            " [test]"
+        } else {
+            ""
+        };
         // A hit on its own needs no indentation; around context it shows
         // where the match sits.
         let text = if with_context {

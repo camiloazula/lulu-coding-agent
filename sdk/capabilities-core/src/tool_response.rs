@@ -36,6 +36,11 @@ fn trim(s: &str, max: usize) -> String {
 /// list into its `next` fits the list to this and is never cut mid-item.
 pub const MAX_NEXT_BYTES: usize = 600;
 
+/// The most bytes of a result's `summary`: every constructor cuts a longer one.
+/// A tool that puts something the model may copy in its summary (a path, a
+/// call to make) fits it to this and never leaves the cut to the envelope.
+pub const MAX_SUMMARY_BYTES: usize = 200;
+
 /// The most bytes of a failed call's `error`: `error` and `error_with_data` cut a
 /// longer one. A tool that ends an error with the call to make next fits what
 /// comes before it to this, so the call is never the part that is cut.
@@ -112,7 +117,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
     pub fn ok(summary: impl Into<String>, data: T) -> Self {
         Self {
             code: ToolCode::Ok,
-            summary: trim(&summary.into(), 200),
+            summary: trim(&summary.into(), MAX_SUMMARY_BYTES),
             next: None,
             data: Some(data),
             error: None,
@@ -123,7 +128,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
     pub fn error(summary: impl Into<String>, err: impl Into<String>) -> Self {
         Self {
             code: ToolCode::Error,
-            summary: trim(&summary.into(), 200),
+            summary: trim(&summary.into(), MAX_SUMMARY_BYTES),
             next: None,
             data: None,
             error: Some(trim(&err.into(), MAX_ERROR_BYTES)),
@@ -139,7 +144,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
     pub fn truncated(summary: impl Into<String>, data: T, next: impl Into<String>) -> Self {
         Self {
             code: ToolCode::Truncated,
-            summary: trim(&summary.into(), 200),
+            summary: trim(&summary.into(), MAX_SUMMARY_BYTES),
             next: Some(trim(&next.into(), MAX_NEXT_BYTES)),
             data: Some(data),
             error: None,
@@ -154,7 +159,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
     pub fn error_with_data(summary: impl Into<String>, err: impl Into<String>, data: T) -> Self {
         Self {
             code: ToolCode::Error,
-            summary: trim(&summary.into(), 200),
+            summary: trim(&summary.into(), MAX_SUMMARY_BYTES),
             next: None,
             data: Some(data),
             error: Some(trim(&err.into(), MAX_ERROR_BYTES)),
@@ -223,7 +228,7 @@ pub fn error_essentials(result: &str) -> Option<String> {
                 .get("error")
                 .and_then(serde_json::Value::as_str)
                 .and_then(|error| error.lines().next())
-                .map(|line| trim(line.trim(), 200))
+                .map(|line| trim(line.trim(), MAX_SUMMARY_BYTES))
         })
         .unwrap_or_default();
     Some(serde_json::json!({ "code": code, "summary": summary }).to_string())

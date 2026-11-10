@@ -12,7 +12,9 @@
 //!
 //! The conversion is at formatting and not in the engine because the engine
 //! (and `format::is_test_context`, which opens the file) works on engine-relative
-//! paths and knows no workspace, and because a remedy computes its places
+//! paths and knows no workspace (the `[test]` mark reads a file's path from the
+//! workspace root that holds it, see [`ResultPaths::is_test_context`]), and
+//! because a remedy computes its places
 //! (the directories to narrow to) from engine-relative paths, where "one level
 //! under the deepest directory that holds every match" holds whichever side of
 //! the primary root's edge a search reaches.
@@ -28,6 +30,9 @@ pub(crate) struct ResultPaths {
     /// folder when the search root is a file.
     base: PathBuf,
     spelling: ToolSpelling,
+    /// How a path reads from each workspace root, the primary first: a file
+    /// is judged for `[test]` by its path from the root that holds it.
+    holders: Vec<ToolSpelling>,
 }
 
 impl ResultPaths {
@@ -35,15 +40,17 @@ impl ResultPaths {
     /// is the first of `workspace` (the current directory with none, as
     /// `resolve_path_in` reads it).
     pub(crate) fn new(workspace: &[PathBuf], root: &Path) -> Self {
-        let primary = workspace
-            .first()
-            .cloned()
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."));
+        let roots: Vec<PathBuf> = if workspace.is_empty() {
+            vec![std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))]
+        } else {
+            workspace.to_vec()
+        };
+        let holders: Vec<ToolSpelling> = roots.iter().map(|dir| ToolSpelling::new(dir)).collect();
         Self {
             root: root.to_path_buf(),
             base: crate::search::strip_base(root).to_path_buf(),
-            spelling: ToolSpelling::new(&primary),
+            spelling: ToolSpelling::new(&roots[0]),
+            holders,
         }
     }
 
@@ -60,6 +67,44 @@ impl ResultPaths {
         } else {
             self.spelling.of(&self.base.join(rel))
         }
+    }
+
+    /// The path that rules 1 and 2 of `format::is_test_context` (a `tests`
+    /// segment, a test file's name) judge a hit's file by: its path from the
+    /// workspace root that holds it (the primary root's is the path the result
+    /// shows), so that a file is judged the same whichever folder was searched;
+    /// a file under no root is judged by `rel`, the path from the search root.
+    /// An absolute path is never judged: a folder named `tests` above the
+    /// project would mark every file under it.
+    fn judged_path(&self, rel: &str) -> String {
+        let file = if rel.is_empty() || rel == "." {
+            self.base.clone()
+        } else {
+            self.base.join(rel)
+        };
+        self.holders
+            .iter()
+            .map(|holder| holder.of(&file))
+            .find(|from_root| !Path::new(from_root).is_absolute())
+            .unwrap_or_else(|| rel.to_string())
+    }
+
+    /// Whether the hit at `line` of `rel`, a path relative to the search root
+    /// as the engine finds it, is in test code (`format::is_test_context`).
+    /// The file is opened from where the engine found it.
+    pub(crate) fn is_test_context(
+        &self,
+        rel: &str,
+        line: usize,
+        cfg_test_cache: &mut std::collections::HashMap<String, Option<usize>>,
+    ) -> bool {
+        crate::format::is_test_context(
+            &self.root,
+            rel,
+            &self.judged_path(rel),
+            line,
+            cfg_test_cache,
+        )
     }
 }
 
@@ -503,5 +548,132 @@ mod round_trip {
         let named = location(None);
         assert_eq!(named, ".");
         assert!(read_back(&tree.workspace, &named).await.contains("sdk"));
+    }
+
+    /// A hit is marked `[test]` by the path the line shows, so the same file
+    /// is marked from the folder it is searched in and from the root: a
+    /// search of `tests` must not lose the `tests` it shows.
+    #[test]
+    fn a_hit_is_marked_as_test_code_from_whichever_folder_was_searched() {
+        let tree = tree();
+        write(
+            tree.primary.path(),
+            "crates/io/tests/golden/x.rs",
+            "// marker_golden\n",
+        );
+        write(
+            tree.primary.path(),
+            "crates/io/src/y.rs",
+            "// marker_prod\n",
+        );
+        write(
+            tree.primary.path(),
+            "crates/io/src/z_test.rs",
+            "// marker_named\n",
+        );
+        let ast = |path: Option<&str>| {
+            run_ast_search(&tree.workspace, "pub fn $NAME() {}", "rust", path, None)
+                .data
+                .expect("data")
+                .hits
+        };
+        for search in [
+            Some("crates/io/tests"),
+            Some("crates/io"),
+            Some("crates"),
+            None,
+        ] {
+            let hits = text_search_for("marker_", &tree.workspace, search);
+            let line = |file: &str| {
+                hits.lines()
+                    .find(|line| line.starts_with(file))
+                    .unwrap_or_else(|| panic!("{file} in {hits}"))
+                    .to_string()
+            };
+            if search != Some("crates/io/tests") {
+                assert!(line("crates/io/src/y.rs").contains(":1: "), "{hits}");
+                assert!(
+                    line("crates/io/src/z_test.rs").contains(":1 [test]: "),
+                    "{hits}"
+                );
+            }
+            assert!(
+                line("crates/io/tests/golden/x.rs").contains(":1 [test]: "),
+                "searched {search:?}: {hits}"
+            );
+        }
+        // The same for `ast_search`, which marks its hits the same way.
+        write(
+            tree.primary.path(),
+            "crates/io/tests/golden/f.rs",
+            "pub fn golden() {}\n",
+        );
+        for search in [Some("crates/io/tests"), None] {
+            let hits = ast(search);
+            let line = hits
+                .lines()
+                .find(|line| line.starts_with("crates/io/tests/golden/f.rs"))
+                .unwrap_or_else(|| panic!("searched {search:?}: {hits}"));
+            assert!(line.contains(":1 [test]: "), "searched {search:?}: {hits}");
+        }
+    }
+
+    /// The hit line of `file` in `hits`.
+    fn hit_of<'a>(hits: &'a str, file: &str) -> &'a str {
+        hits.lines()
+            .find(|line| line.contains(file))
+            .unwrap_or_else(|| panic!("{file} in {hits}"))
+    }
+
+    /// A file of a second workspace root is judged by its path from that root,
+    /// as a file of the primary root is: the same file is marked from its
+    /// root's top, from its `tests` folder and from a folder above both roots,
+    /// and a folder named `tests` above the root marks nothing of it.
+    #[test]
+    fn a_second_roots_files_are_marked_by_their_path_from_that_root() {
+        let holder = tempfile::tempdir().unwrap();
+        let primary = holder.path().join("project");
+        let second = holder.path().join("tests").join("second");
+        write(&primary, "src/a.rs", "// marker_a\n");
+        write(&second, "lib/b.rs", "// marker_b\n");
+        write(&second, "tests/c.rs", "// marker_c\n");
+        let at = |path: &Path| path.to_str().unwrap().to_string();
+        let searches = [at(&second), at(&second.join("tests")), at(holder.path())];
+        let workspace = vec![primary, second.clone()];
+        for search in &searches {
+            let hits = text_search_for("marker_", &workspace, Some(search));
+            // Under the root that holds it, `c.rs` is in `tests`, from any
+            // search root; `b.rs` is not, whatever lies above the root.
+            if search != &at(&second.join("tests")) {
+                let b = hit_of(&hits, "lib/b.rs");
+                assert!(Path::new(file_of(b)).is_absolute(), "{search}: {hits}");
+                assert!(!b.contains("[test]"), "{search}: {hits}");
+            }
+            let c = hit_of(&hits, "tests/c.rs");
+            assert!(Path::new(file_of(c)).is_absolute(), "{search}: {hits}");
+            assert!(c.contains(":1 [test]: "), "{search}: {hits}");
+            if search == &at(holder.path()) {
+                assert!(!hit_of(&hits, "src/a.rs").contains("[test]"), "{hits}");
+            }
+        }
+    }
+
+    /// A file under no workspace root has only the path from the search root
+    /// to be judged by, never an absolute one.
+    #[test]
+    fn a_file_under_no_root_is_judged_by_its_path_from_the_search_root() {
+        let holder = tempfile::tempdir().unwrap();
+        let primary = holder.path().join("project");
+        let outside = holder.path().join("tests").join("outside");
+        write(&primary, "src/a.rs", "// marker_a\n");
+        write(&outside, "lib/d.rs", "// marker_d\n");
+        write(&outside, "tests/e.rs", "// marker_e\n");
+        let search = outside.to_str().unwrap().to_string();
+        let hits = text_search_for("marker_", &[primary], Some(&search));
+        assert!(!hit_of(&hits, "lib/d.rs").contains("[test]"), "{hits}");
+        assert!(
+            hit_of(&hits, "tests/e.rs").contains(":1 [test]: "),
+            "{hits}"
+        );
     }
 }

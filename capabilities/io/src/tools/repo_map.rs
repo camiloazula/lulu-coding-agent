@@ -3,6 +3,7 @@
 //! ast-grep patterns over [`crate::search`]. The schema and wiring live with
 //! the `#[tool] repo_map` method in `lib.rs`.
 
+use capabilities_core::MAX_SUMMARY_BYTES;
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
 
@@ -61,8 +62,8 @@ pub struct RepoMapData {
     #[field(
         description = "The public symbols, one row per file: `file: name:line, name:line, …`, in \
                        line order. The file is written as the path `read` takes: relative to the \
-                       workspace root, or absolute for a file outside it. Empty when \
-                       `directories` is present."
+                       primary workspace root when the file is under it, absolute otherwise. \
+                       Empty when `directories` is present."
     )]
     pub map: String,
     #[field(
@@ -70,9 +71,9 @@ pub struct RepoMapData {
                        per directory, `directory: N files, M symbols` (two levels under the \
                        directory scanned, one when that is still too many), and `map` is empty; \
                        `file_count` and `symbol_count` stay the totals. The directory is written as \
-                       the path to send as `path`: relative to the workspace root, or absolute \
-                       outside it. Call `repo_map` again with `path` set to one of these \
-                       directories to list its symbols."
+                       the path to send as `path`: relative to the primary workspace root when it \
+                       is under it, absolute otherwise. Call `repo_map` again with `path` set to \
+                       one of these directories to list its symbols."
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub directories: Option<String>,
@@ -291,16 +292,13 @@ fn narrow_to(directories: Option<&str>, root: &str) -> String {
     )
 }
 
-/// The most bytes a summary keeps (`ToolResponse`'s own cut).
-const SUMMARY_BYTES: usize = 200;
-
 /// What a map folded whole (`ok`, with no `next`) tells the model to do: call
 /// again with `path` set to one directory, written out as the value to send.
-/// The summary is cut at `SUMMARY_BYTES` after `facts` and its full stop, and
+/// The summary is cut at `MAX_SUMMARY_BYTES` after `facts` and its full stop, and
 /// a path cut in two is one the model may send, so the example is the first
 /// directory whose sentence fits; none does, the sentence names no example.
 fn narrow_in_summary(facts: &str, directories: &str, root: &str) -> String {
-    let room = SUMMARY_BYTES.saturating_sub(facts.len() + 2);
+    let room = MAX_SUMMARY_BYTES.saturating_sub(facts.len() + 2);
     let examples = digest_directories(directories, root).map(|row| {
         format!("Call `repo_map` again with `path` set to one of them, such as `{row}`")
     });
@@ -809,7 +807,7 @@ mod tests {
         assert_eq!(narrowed.symbol_count, 250);
     }
 
-    /// The summary is cut at 200 bytes, and the only place that tells the model
+    /// The summary is cut at `MAX_SUMMARY_BYTES`, and the only place that tells the model
     /// to call again with `path` for a map folded whole is its summary: the
     /// instruction survives long numbers, a sub-path and long directory names,
     /// and an example is never a path cut in two.
@@ -817,7 +815,7 @@ mod tests {
     fn the_folded_summary_keeps_its_instruction_within_the_cut() {
         let fits = |sentence: &str, facts: &str| {
             assert!(
-                format!("{facts}. {sentence}").len() <= SUMMARY_BYTES,
+                format!("{facts}. {sentence}").len() <= MAX_SUMMARY_BYTES,
                 "{facts}. {sentence}"
             );
         };

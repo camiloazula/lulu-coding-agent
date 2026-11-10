@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 
 use capabilities_core::workspace_fs::{walk_nofollow, WalkEntryKind, WalkOptions};
+use capabilities_core::MAX_SUMMARY_BYTES;
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
 
@@ -47,8 +48,8 @@ pub struct EcosystemMarker {
     pub ecosystem: String,
     #[field(
         description = "Directory of the shallowest manifest, written as the path the file tools \
-                       take: relative to the workspace root (\".\" is the workspace root \
-                       itself), or absolute for a directory outside it."
+                       take: relative to the primary workspace root when it is under it (\".\" \
+                       is the root itself), absolute otherwise."
     )]
     pub location: String,
     #[field(
@@ -78,9 +79,12 @@ pub struct LanguagesData {
 }
 
 impl LanguagesData {
-    /// A one-line, context-injectable summary of the repo's languages +
-    /// ecosystems. Used as the tool's `summary` AND as the per-request
-    /// project-identity line `workspace-context` injects.
+    /// A one-line summary of the repo's languages + ecosystems: the `summary`
+    /// of the tool's result.
+    ///
+    /// It fits `MAX_SUMMARY_BYTES` with whole locations: as many ecosystems as
+    /// fit, then `and N more` for the rest (or, when not even one fits, how
+    /// many there are). `ecosystems` keeps every one.
     #[must_use]
     pub fn summary_line(&self) -> String {
         let langs = self
@@ -90,7 +94,7 @@ impl LanguagesData {
             .map(|l| format!("{} {}%", l.language, l.percent))
             .collect::<Vec<_>>()
             .join(", ");
-        let ecos = self
+        let named: Vec<String> = self
             .ecosystems
             .iter()
             .map(|e| {
@@ -100,14 +104,31 @@ impl LanguagesData {
                     format!("{} @ {}", e.ecosystem, e.location)
                 }
             })
-            .collect::<Vec<_>>()
-            .join(", ");
-        match (langs.is_empty(), ecos.is_empty()) {
+            .collect();
+        let line = |ecos: &str| match (langs.is_empty(), ecos.is_empty()) {
             (false, false) => format!("Languages: {langs}. Ecosystems: {ecos}."),
             (false, true) => format!("Languages: {langs}."),
             (true, false) => format!("Ecosystems: {ecos}."),
             (true, true) => "No recognized source languages found.".to_string(),
+        };
+        let whole = line(&named.join(", "));
+        if whole.len() <= MAX_SUMMARY_BYTES || named.is_empty() {
+            return whole;
         }
+        // Too long: name as many as fit whole, most first, and count the rest.
+        let counted = |shown: usize| {
+            let rest = named.len() - shown;
+            if shown == 0 {
+                format!("{rest} (listed in `data`)")
+            } else {
+                format!("{}, and {rest} more", named[..shown].join(", "))
+            }
+        };
+        (0..named.len())
+            .rev()
+            .map(|shown| line(&counted(shown)))
+            .find(|fitted| fitted.len() <= MAX_SUMMARY_BYTES)
+            .unwrap_or_else(|| line(&counted(0)))
     }
 }
 
@@ -304,6 +325,78 @@ mod tests {
         assert!(s.contains("TypeScript 20%"), "{s}");
         assert!(s.contains("Rust (Cargo)"), "{s}");
         assert!(s.contains("Node (npm) @ web"), "{s}");
+    }
+
+    fn data_with(locations: &[&str]) -> LanguagesData {
+        LanguagesData {
+            root: "/repo".into(),
+            languages: vec![LanguageStat {
+                language: "rust".into(),
+                files: 10,
+                percent: 100,
+            }],
+            ecosystems: locations
+                .iter()
+                .enumerate()
+                .map(|(at, location)| EcosystemMarker {
+                    ecosystem: format!("Ecosystem {at}"),
+                    location: (*location).into(),
+                    manifests: 1,
+                })
+                .collect(),
+            files_scanned: 10,
+        }
+    }
+
+    /// The summary is cut at `MAX_SUMMARY_BYTES` by the envelope, and a location is a
+    /// path a model may copy: the summary names as many ecosystems as fit,
+    /// each with its whole location, and counts the rest. `ecosystems` keeps
+    /// every one.
+    #[test]
+    fn a_long_summary_names_whole_locations_and_counts_the_rest() {
+        let locations: Vec<String> = (0..6)
+            .map(|at| format!("/Users/someone/Development/a-project/with/a/deep/folder-{at}"))
+            .collect();
+        let refs: Vec<&str> = locations.iter().map(String::as_str).collect();
+        let data = data_with(&refs);
+        let summary = data.summary_line();
+        assert!(summary.len() <= MAX_SUMMARY_BYTES, "{summary}");
+        let response = ToolResponse::ok(summary.clone(), data.clone());
+        assert_eq!(response.summary, summary, "the envelope cut it");
+        assert!(!summary.contains('…'), "{summary}");
+        // Every location it names is whole, and the others are counted.
+        let named = locations
+            .iter()
+            .filter(|location| summary.contains(location.as_str()))
+            .count();
+        assert!(named > 0 && named < locations.len(), "{summary}");
+        assert_eq!(
+            summary.matches("/Users/").count(),
+            named,
+            "a cut location: {summary}"
+        );
+        assert!(
+            summary.ends_with(&format!(", and {} more.", locations.len() - named)),
+            "{summary}"
+        );
+        assert_eq!(data.ecosystems.len(), locations.len());
+    }
+
+    /// A summary that fits is unchanged, and one whose first location does not
+    /// fit says how many there are and where to read them.
+    #[test]
+    fn a_summary_that_fits_is_whole_and_one_that_cannot_name_one_counts() {
+        let data = data_with(&[".", "web"]);
+        assert_eq!(
+            data.summary_line(),
+            "Languages: rust 100%. Ecosystems: Ecosystem 0, Ecosystem 1 @ web."
+        );
+        let huge = format!("/{}", "deep/".repeat(60));
+        let data = data_with(&[&huge, &huge]);
+        assert_eq!(
+            data.summary_line(),
+            "Languages: rust 100%. Ecosystems: 2 (listed in `data`)."
+        );
     }
 
     #[test]

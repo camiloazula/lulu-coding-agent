@@ -580,6 +580,29 @@ async fn a_project_that_forbids_web_search_gets_none_from_any_plugin() {
     let said = format!("{refused:?}");
     assert!(said.contains("switches off here"), "{said}");
     assert!(fx.args_seen("finder").is_empty(), "the server never saw it");
+    // The name is sent as written, so padding it must not get past the check
+    // (a server that trims it would serve the tool the config switched off).
+    for padded in [
+        " search_fixture",
+        "search_fixture\n",
+        "\tsearch_fixture ",
+        "\u{feff}search_fixture",
+        "search_fixture\u{200b}",
+        "Search_Fixture",
+        "SEARCH_fixture ",
+    ] {
+        let refused = (call.handler)(
+            CapabilityContext::detached(),
+            json!({"server": "finder/local", "tool": padded, "arguments": {"q": "x"}}),
+        )
+        .await;
+        let said = format!("{refused:?}");
+        assert!(said.contains("switches off here"), "{padded:?}: {said}");
+        assert!(
+            fx.args_seen("finder").is_empty(),
+            "{padded:?}: the server never saw it"
+        );
+    }
 
     // Switched back on, the owner serves it again.
     cfg.project_forbidden_tools.clear();

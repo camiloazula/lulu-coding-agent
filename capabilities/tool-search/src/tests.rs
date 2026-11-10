@@ -611,7 +611,7 @@ async fn a_query_with_nothing_to_match_loads_nothing_and_names_the_tools() {
     assert_eq!(advertised, ["read"]);
 
     // The query a summary quotes is cut, whole characters only, so what to do
-    // next survives the 200 bytes a summary keeps.
+    // next survives the `MAX_SUMMARY_BYTES` a summary keeps.
     let long = "é".repeat(60);
     let resp = cap
         .search_tools(
@@ -831,7 +831,7 @@ fn builtin_catalog() -> Vec<CatalogEntry> {
     vec![
         entry(
             "ast_search",
-            "Structural code search with an ast-grep pattern. The pattern is written as code of `language`, with `$NAME` for one node and `$$$` for any number of them. For a plain name or string use `text_search`.",
+            "Structural code search with an ast-grep pattern. The pattern is written as code of `language`, with `$NAME` for one node and `$$$` for any number of them. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TypeScript exports). For a plain name or string use `text_search`.",
         ),
         entry(
             "detect_languages",
@@ -1107,7 +1107,7 @@ async fn a_query_of_short_words_says_a_word_needs_three_letters() {
         "Nothing loaded: a word needs 3 or more letters. Call one of the tools in `not_loaded` \
          by its name, or search with longer words."
     );
-    assert!(resp.summary.len() <= 200);
+    assert!(resp.summary.len() <= capabilities_core::MAX_SUMMARY_BYTES);
     let data = resp.data.unwrap();
     assert!(data.loaded.is_empty());
     assert_eq!(data.not_loaded.len(), builtin_catalog().len());
@@ -1219,8 +1219,8 @@ fn big_server(count: usize) -> Vec<ToolDef> {
 }
 
 /// The summary of a load names no tool (they are in `data.loaded`): it says how
-/// many loaded and how many more matched, and fits the 200 bytes a summary
-/// keeps, whatever the names.
+/// many loaded and how many more matched, and fits the `MAX_SUMMARY_BYTES` a
+/// summary keeps, whatever the names.
 #[tokio::test]
 async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
     let cap = ToolSearchCapability;
@@ -1341,7 +1341,7 @@ async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold()
             .await
             .unwrap();
         assert_eq!(resp.summary, says, "{query:?}");
-        assert!(resp.summary.len() <= 200);
+        assert!(resp.summary.len() <= capabilities_core::MAX_SUMMARY_BYTES);
         let json = resp.to_json();
         assert_eq!(resp.data.unwrap().not_loaded.len(), MAX_NAMED);
         assert!(json.len() < capabilities_core::spill::OFFLOAD_THRESHOLD);

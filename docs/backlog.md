@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-11-10, after the tool metadata for local models (the last section); before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -989,3 +989,60 @@ Left by the reviews:
   `lulu plugin build`; the README of `examples/plugins/redact-paths` gives the
   commands, and `lulu plugin add` of the folder copies the crate's sources too.
   *From:* #724.
+
+## Left by the tool metadata for local models (2026-11-10)
+
+*From:* the changes that reworked the tools' model-facing text and added its
+guard ([tool-metadata.md](design/tool-metadata.md#what-a-test-pins)). Each is a
+limit that was known and left, with the reason under it.
+
+- **Under OpenAI strict tools an optional argument with a non-null `default` is
+  sent as required and not nullable**, so the model must send a value. For
+  `bash.timeout` (default 30) and `web_search.max_results` (default 10) that is
+  a number to invent; for `history_lookup.value` (`""`), `text_search.regex`
+  and `case_insensitive` (`false`), `repo_map.languages` (`[]`) and the
+  `arguments` of `mcp_call_tool` and `mcp_get_prompt` (`{}`) the empty value
+  does what leaving it out does. *Where:* `strictify_schema` in
+  `sdk/providers/src/openai/strict_schema.rs` (the `serde_defaulted` case).
+  *Why left:* strict tools are off by default for a local endpoint
+  (`providers::strict_tools_default`), the target of these tools, so it reaches
+  a model only on OpenAI's own cloud or where the user turned them on.
+  *Done when:* such an argument is sent nullable, or the tools carry
+  no schema `default` for it (as `ast_search.limit` and `search_tools.query` do),
+  with a test over every registered tool.
+- **`search_tools` is a word search.** It splits camelCase only at a lowercase
+  letter followed by an uppercase one, so `HTTPServer` is one token (`httpserver`)
+  and a query `server` does not find it by that name; and what a query loads
+  depends on the catalog (a word is common when it matches more than half of
+  the hidden tools), so the same words load different tools with a browser
+  server connected ([the page](design/tool-metadata.md#search_tools)). *Where:*
+  `tokens` and `find` in `capabilities/tool-search/src/lib.rs`. *Why left:* no
+  model's query has been seen to miss a tool for it, and a rule change moves
+  what every query loads, which `the_acceptance_queries_on_a_real_catalog` and
+  the design page pin. *Done when:* a case where a model's query missed a tool
+  it needed is seen and the rule is changed for it.
+- **Search hits from a second source folder repeat its absolute path on every
+  line.** The path the file tools take for a place outside the primary root is
+  absolute, and each `text_search` and `ast_search` line carries it. *Where:*
+  `ResultPaths::name` in `capabilities/io/src/tools/result_paths.rs`. *Why
+  left:* the file tools take a relative path from the primary root only, so an
+  absolute path is the one spelling a model can send back as it stands for a
+  second folder. *Done when:* a result groups such hits under one path, or the
+  file tools take a folder-relative spelling.
+- **On Windows a hit line for a file outside the primary root starts with a
+  drive letter and a colon** (`C:\src\a.rs:3: text`), so splitting a line at its
+  first `:` gives `C`. Nothing on Windows has been run. *Where:* the same
+  `ResultPaths::name`, and `file:line: text` in `text_search` and `ast_search`.
+  *Why left:* nothing on Windows has been built or run, so the reading of such
+  a line has no evidence to change it by. *Done when:* the line format or the
+  model's reading of it is checked on a Windows machine.
+- **`web_fetch` cannot fetch past 50,000 characters, and its description does
+  not say that a response over 8 MiB is refused.** A page is cut at
+  `DEFAULT_MAX_CHARS` with a `next` that says the rest cannot be fetched, and a
+  body over `MAX_BYTES` (8 MiB) is an error (`response too large`) that the
+  description is silent on. *Where:* `capabilities/web-fetch/src/fetch.rs`,
+  `tools.rs`. *Why left:* the cut keeps one result inside the context budget,
+  a `start` offset would add an argument to a tool no live check has needed it
+  on, and the 8 MiB refusal is rare enough that its words were not worth the
+  tokens of every load. *Done when:* a `start` offset exists, or the
+  description names the limit and a test ties its number to `MAX_BYTES`.

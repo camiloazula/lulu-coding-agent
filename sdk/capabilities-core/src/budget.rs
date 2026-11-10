@@ -144,7 +144,7 @@ pub fn is_stub(content: &str) -> bool {
 }
 
 /// The most a cut failure can take (`{"code":…,"summary":…}`, the summary
-/// trimmed to 200 bytes and escaped), so a large body is never parsed to
+/// trimmed to `MAX_SUMMARY_BYTES` and escaped), so a large body is never parsed to
 /// learn it is not one.
 const CUT_ERROR_MAX_BYTES: usize = 512;
 

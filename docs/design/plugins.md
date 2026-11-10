@@ -449,7 +449,10 @@ canonical name, and lulu publishes it with the canonical contract.
   the server tool each claimant's alias names is withheld on its server under
   every name: it is not listed as `mcp__…`, not in `mcp_list_tools`, and
   `mcp_call_tool` refuses it before the server sees it (the server's row says
-  `<tool> withheld: switched off by the config`; its other tools stay). The
+  `<tool> withheld: switched off by the config`; its other tools stay). A name
+  is matched by its letters, digits and `_ - . /`, lowercased, so a padded name,
+  another case or an invisible character in it is refused too (a server may
+  normalise a name; lulu cannot know how). The
   start of a session says so once (`<file> switches off web_search for this
   project, so no plugin serves it here; …`), and `/websearch`
   says it instead of choosing. The spelling of before `tools:` (#310) still

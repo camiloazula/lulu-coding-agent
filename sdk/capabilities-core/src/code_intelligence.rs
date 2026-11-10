@@ -85,9 +85,10 @@ pub trait CodeIntelligence: Send + Sync + 'static {
 
     async fn ast_search(&self, request: AstSearchRequest) -> Result<serde_json::Value, String>;
 
-    /// Concise repository identity for prompt surfaces. Implementations may do
-    /// blocking work; callers assembling an agent from async code must keep the
-    /// synchronous build off the reactor.
+    /// The one-line languages and ecosystems summary of the workspace root
+    /// (the `summary` of a `detect_languages` result), or `None` when the
+    /// backend has none. No caller uses it today. Implementations may do
+    /// blocking work; a caller must keep it off the reactor.
     fn project_summary(&self) -> Option<String> {
         None
     }

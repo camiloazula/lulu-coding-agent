@@ -683,7 +683,8 @@ mod tests {
     }
 
     /// The words the model reads of `web_search`. The tool is deferred, so its
-    /// first sentence is also its line of the discovery note.
+    /// first sentence is also its line of the discovery note (its length is
+    /// the metadata guard's, in `clients/cli`).
     #[test]
     fn the_model_facing_text_of_web_search() {
         let def = WEB_SEARCH.tool_def();
@@ -691,7 +692,6 @@ mod tests {
             def.description,
             "Search the web for information. Use it for what the workspace cannot tell you."
         );
-        assert!(def.description.split(". ").next().unwrap().chars().count() <= 100);
         assert_eq!(
             def.parameters["properties"]["max_results"]["description"],
             "How many results to return."

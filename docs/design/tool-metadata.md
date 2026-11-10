@@ -174,9 +174,18 @@ the file by, and a formatter writes each path it shows through `ResultPaths`.
 A place under the root counts in either spelling of it (`/var/…` and
 `/private/var/…` on macOS), and a first component of `~` is written `./~` so
 the tools do not read it as the home folder. The echoes of the directory
-searched (`scanned_root`, `root`) are the resolved path, as before.
+searched (`scanned_root`, `root`) are the resolved path, as before. A summary is
+cut at `MAX_SUMMARY_BYTES` (200, `capabilities_core`), and a location cut in two is a path a model may copy, so
+`detect_languages`'s summary names as many ecosystems as fit, each with its
+whole location, then `and N more`; `data.ecosystems` keeps all of them.
 
-A hit in test code reads `file:line [test]: text`. The counts and flags beside
+A hit in test code reads `file:line [test]: text`. The mark is decided by the
+file's path from the workspace root that holds it (a `tests` segment, a test
+file's name; the primary root's is the path the line shows), so a file is
+marked the same from whichever folder was searched; a file under no root is
+judged by its path from the search root, never by an absolute path, and a
+`#[cfg(test)]` module is found by opening the file
+(`ResultPaths::is_test_context`). The counts and flags beside
 the lines (`count`, `truncated`, `file_count`, `symbol_count`) stay fields, so
 a check such as grounding's R10 reads them as numbers. For Rust, `repo_map`
 lists no `impl` blocks and no `pub const`s: an `impl $T` capture named the
@@ -224,6 +233,50 @@ compact.
 - To update a snapshot after an intended change, run
   `UPDATE_GOLDEN=1 cargo test -p <crate> golden_schemas`, then review the diff.
   Never regenerate a snapshot to hide a diff; fix the cause.
+
+## What a test pins
+
+The words a small model reads are written by hand, so a test holds the kinds
+of defect a review found. It is `tool_metadata_tests.rs`, in
+`clients/cli/src/registration/` (run it with `cargo test -p lulu --bin lulu
+tool_metadata_tests`): the `lulu` binary is where every capability is
+registered and instantiated with no network, so a tool a new capability adds
+is read without the test changing. It reads every tool as an agent registers
+it, the deferred ones too; the MCP management tools in both states (no server,
+a server: `McpCapability::management_tools`); and `web_search` from its
+contract (`CanonicalTool::tool_def`), which no capability registers. An MCP
+server's own tools are exempt. For each tool it fails with a message that names
+the tool, the rule and the text:
+
+1. **Description size**: at most 350 bytes (the longest is `ast_search`'s, which
+   carries its examples).
+2. **What the note shows**: the line of the discovery note is whole. A tool
+   with a `group` is shown as the group's label, which is at most 100
+   characters and keeps to rules 3 and 4; any other tool that is deferred in
+   any state is shown as the first sentence of its description
+   (`capability_tool_search::short_desc`, the function itself), which is not
+   cut: at most 100 characters.
+3. **No stray whitespace or backtick**: no description, of a tool or an
+   argument, and no group label, has a line break, a tab, two spaces in a row, a
+   space at either end or an odd number of backticks (one stray backtick turns
+   code into text and text into code for the rest, and rule 4 with it).
+4. **Named arguments exist**: a backticked word that is a bare lowercase
+   identifier (`[a-z][a-z0-9_]*`) is an argument of the tool, a value of one of
+   its `enum`s (an array's `items` too), a tool, a field of the result envelope
+   (`code`, `summary`, `next`, `data`, `error`), `true`, `false` or `null`, or an
+   entry of the test's allow-list, each with its reason. An entry no text needs
+   fails the test. A snake_case word (an underscore in it) outside backticks
+   fails too: a rename would miss it.
+5. **Argument shape**: at most 5 arguments; each is a string, an integer, a
+   number, a boolean, an array of strings or a string `enum`. A free-form
+   object is for `arguments` of `mcp_call_tool` and `mcp_get_prompt` only; no
+   `$ref`, `oneOf`, `anyOf`, `allOf` or nested object.
+6. **Every argument is described**, in at most 200 bytes.
+
+The test also runs each rule on a tool made to break it, and checks that the
+guard reads the deferred tools and both MCP states. The total size of the
+advertised set is `clients/cli/tests/request_size.rs`'s, and the golden
+snapshots above pin the exact words.
 
 ## One meaning of `code`
 
