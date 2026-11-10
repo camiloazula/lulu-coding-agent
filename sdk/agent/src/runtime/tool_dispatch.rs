@@ -8,6 +8,7 @@ use capabilities_core::ToolProgress;
 use model::{Decision, ToolLabel, ToolTarget, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
+use super::run_state::Advertised;
 use super::tool_recovery::tool_alias;
 use super::{RunEvent, Runner};
 
@@ -113,6 +114,7 @@ where
         deps: D,
         name: &str,
         args: &serde_json::Value,
+        advertised: &Advertised,
     ) -> Result<String, String> {
         // Resolve a hallucinated tool name to a real one (a weak model often
         // emits a name from its training priors — `str_replace_editor` instead of
@@ -131,18 +133,12 @@ where
                 };
             }
         }
-        // List the real tool names so a weak model that hallucinated a tool can
-        // correct itself instead of getting a bare, unactionable error.
-        let available = self
-            .tools
-            .iter()
-            .map(|t| t.def.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        Err(format!(
-            "unknown tool: {name}. Available tools: {available}. \
-             Call one of these exactly, or stop and answer if you already have enough."
-        ))
+        // List the tools the model can call now, so a weak model that
+        // hallucinated a tool can correct itself instead of getting a bare,
+        // unactionable error. The list is what the request it is answering
+        // advertised, not every registered tool: it is told to call only
+        // what it can see.
+        Err(advertised.unknown_tool(name))
     }
 
     /// Dispatch one tool call end-to-end and return the body that enters
@@ -177,6 +173,7 @@ where
         name: &str,
         args: &mut serde_json::Value,
         tx: &mpsc::Sender<RunEvent<O>>,
+        advertised: &Advertised,
         run_id: &str,
         decision: Option<&Decision>,
     ) -> Dispatch {
@@ -224,16 +221,14 @@ where
             )
             .await;
 
-        let end = match gate {
-            GateOutcome::Denied(_) => CallEnd::Denied,
-            GateOutcome::Undecodable(_) => CallEnd::Undecodable,
-            GateOutcome::Allowed | GateOutcome::Deferred(_) => CallEnd::Ran,
-        };
+        // How the call ends and what it answers, one arm per outcome.
         // Exhaustive on purpose: an outcome that is not `Allowed` must never
-        // reach the execute arm (fail-safe, never fail-open).
-        let (result, freshness_basis) = match gate {
+        // reach the execute arm (fail-safe, never fail-open). A deferred call
+        // leaves here, listed for the caller: it has no end and no result.
+        let (end, result, freshness_basis) = match gate {
             GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
             GateOutcome::Denied(reason) => (
+                CallEnd::Denied,
                 error_result(format!("denied: {reason}")),
                 capabilities_core::spill::FreshnessBasis::Historical,
             ),
@@ -241,6 +236,7 @@ where
             // decode error, as the model got it when the handler decoded
             // after the approval.
             GateOutcome::Undecodable(why) => (
+                CallEnd::Undecodable,
                 error_result(why),
                 capabilities_core::spill::FreshnessBasis::Historical,
             ),
@@ -264,7 +260,7 @@ where
                 // order and before the call's end, after the passes its
                 // result gets.
                 let mut scrub = super::progress_scrub::ProgressScrub::default();
-                let call = self.call_tool(handler_deps, name, &*args);
+                let call = self.call_tool(handler_deps, name, &*args, advertised);
                 tokio::pin!(call);
                 let outcome = loop {
                     tokio::select! {
@@ -287,7 +283,7 @@ where
                         error_result(e)
                     }
                 };
-                (result, freshness_basis)
+                (CallEnd::Ran, result, freshness_basis)
             }
         };
 

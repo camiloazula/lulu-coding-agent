@@ -254,8 +254,10 @@ fn head(
     let (icon, verb, target, meta): (AnyElement, String, String, String) = match block {
         Block::ToolCall {
             call_id,
+            name,
             label,
             status,
+            result,
             ..
         } => {
             let icon = match status {
@@ -273,7 +275,8 @@ fn head(
                 LabelTarget::None => String::new(),
                 _ => target_words(&label.target),
             };
-            (icon, label.verb.clone(), target, meta)
+            let verb = present::settled_verb(name, &label.verb, result.as_deref());
+            (icon, verb, target, meta)
         }
         Block::Thinking { elapsed_ms, .. } => (
             Glyph::Reasoning.element(t),

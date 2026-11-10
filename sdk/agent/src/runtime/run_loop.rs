@@ -11,7 +11,7 @@ use super::iteration::{IterationOutcome, ThinkingStop};
 use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
-use super::run_state::RunState;
+use super::run_state::{Advertised, RunState};
 use super::stream::StreamOutcome;
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
@@ -139,6 +139,9 @@ where
         };
 
         let tool_defs = self.all_tool_defs(use_structured);
+        // Until a request is built, the tools it will advertise are the ones
+        // not deferred (a resumed run runs its calls before the first).
+        state.advertised = Advertised::before_the_first_request(&tool_defs);
         // Fixed for the whole run, so compute once: the proactive budget
         // check below re-estimates the request on every loop iteration (and
         // potentially several times per iteration while shedding), and
@@ -290,7 +293,11 @@ where
                 // same (a recovering turn's `Required`, say).
                 state.next_tool_choice = state.last_tool_choice;
                 state.answer_without_reasoning = state.last_answer_without_reasoning;
-                if history.shed_tail_tool_results(0) {
+                // The stubs invite a re-run, once: the guards forget each call
+                // the first time its result is shed.
+                let shed =
+                    history.shed_tail_tool_results(0, &mut |shed| state.memory.on_shed(shed));
+                if !shed.is_empty() {
                     tracing::warn!(
                         "subagent context overflow; shed stale tool results and retrying iteration"
                     );
@@ -539,8 +546,8 @@ where
             }
 
             // Phase 4 — dispatch this turn's tool calls (the two dedup guards,
-            // the work-ledger record, and the convergence-nudge accounting all
-            // live in [`run_tool_calls`]).
+            // the work-ledger record, and the gathering budget all live in
+            // [`run_tool_calls`]).
             let batch = self
                 .run_tool_calls(
                     &deps,
@@ -551,11 +558,10 @@ where
                     &tc_order,
                     &tc_starts,
                     &tc_args,
-                    &mut state.call_counts,
-                    &mut state.result_seen,
-                    &mut state.work_ledger,
+                    &mut state.memory,
                     &mut state.gathering,
                     &mut state.edit_streaks,
+                    &state.advertised,
                     &state.run_id,
                     &std::collections::HashMap::new(),
                 )

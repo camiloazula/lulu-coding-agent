@@ -59,9 +59,11 @@ pub(super) fn render_tool_call_block(
     } else {
         step::meta(name, status, result, elapsed_ms)
     };
+    // A write that changed nothing creates nothing (`present::settled_verb`).
+    let verb = agent::present::settled_verb(name, &label.verb, result);
     let mut out = vec![step_line(
         glyph,
-        &label.verb,
+        &verb,
         |budget| {
             vec![Span::styled(
                 step::target(label, budget, WidthTier::of(width)),

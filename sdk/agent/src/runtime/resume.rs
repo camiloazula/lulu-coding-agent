@@ -159,11 +159,10 @@ where
                 &order,
                 &names,
                 &args,
-                &mut state.call_counts,
-                &mut state.result_seen,
-                &mut state.work_ledger,
+                &mut state.memory,
                 &mut state.gathering,
                 &mut state.edit_streaks,
+                &state.advertised,
                 &state.run_id,
                 &plan.decisions,
             )

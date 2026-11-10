@@ -96,8 +96,12 @@ fn file_calls(messages: &[Message], resolve: Resolve<'_>) -> HashMap<String, Fil
 }
 
 /// Whether a change's result says it landed: an `ok` (or `truncated`)
-/// envelope. A failure, a stub or anything else is no change.
+/// envelope. A failure, a stub or anything else is no change, and neither is
+/// a `write` of what the file already held: a read of it before stands.
 fn landed(result: &str) -> bool {
+    if capabilities_core::is_unchanged_result(result) {
+        return false;
+    }
     serde_json::from_str::<serde_json::Value>(result)
         .ok()
         .and_then(|value| {
@@ -275,6 +279,9 @@ impl EditStreaks {
             }
             _ if denied => {}
             _ if is_error_result(result) => *self.failed.entry(key).or_insert(0) += 1,
+            // A write of what the file held landed nothing (`landed`), and
+            // failed nothing: the count of failed edits stands.
+            ToolIdentity::Write if capabilities_core::is_unchanged_result(result) => {}
             _ => {
                 self.failed.remove(&key);
             }
@@ -345,6 +352,22 @@ mod tests {
         assert!(!supersede_reads(&mut messages, &resolve), "once");
     }
 
+    /// A `write` of what the file already held changed nothing: a read of it
+    /// before stays whole.
+    #[test]
+    fn a_read_stands_after_a_write_that_changed_nothing() {
+        let unchanged =
+            r#"{"code":"ok","summary":"UNCHANGED a.rs: it already has exactly this content"}"#;
+        let mut messages = vec![
+            call("r1", "read", "a.rs"),
+            result("r1", "1: old"),
+            call("w1", "write", "a.rs"),
+            result("w1", unchanged),
+        ];
+        assert!(!supersede_reads(&mut messages, &resolve));
+        assert_eq!(body(&messages, 1), "1: old");
+    }
+
     /// Failures older than the newest results are cut; the newest stay
     /// whole until shedding asks for everything.
     #[test]
@@ -402,5 +425,17 @@ mod tests {
         streaks.record(edit, &args, EDITED, false);
         streaks.record(edit, &args, FAILED, false);
         assert_eq!(streaks.refusal(edit, &args), None, "a landed edit resets");
+
+        // A write that changed nothing is neither: it neither resets the
+        // count of failed edits nor adds to it.
+        let unchanged =
+            r#"{"code":"ok","summary":"UNCHANGED a.rs: it already has exactly this content"}"#;
+        streaks.record(Some(ToolIdentity::Read), &args, "1: x", false);
+        streaks.record(edit, &args, FAILED, false);
+        streaks.record(Some(ToolIdentity::Write), &args, unchanged, false);
+        assert_eq!(streaks.refusal(edit, &args), None, "one failure still");
+        streaks.record(edit, &args, FAILED, false);
+        streaks.record(Some(ToolIdentity::Write), &args, unchanged, false);
+        assert!(streaks.refusal(edit, &args).is_some(), "two failures stand");
     }
 }

@@ -405,20 +405,39 @@ impl LocalIo {
         args: ReadArgs,
     ) -> Result<ToolResponse<ReadData>, String> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
-        Ok(tools::read::run_read(
+        let on_disk = self
+            .inner
+            .resolve(std::path::Path::new(&args.path))
+            .display()
+            .to_string();
+        let response = tools::read::run_read(
             &self.inner,
             &record,
             args.path,
             args.start_line,
             args.end_line,
         )
-        .await)
+        .await;
+        // A `read` that ends with a shell line to run: `bash` does not tell the
+        // model to use `read` for the very line `read` asked for.
+        ctx.session_state
+            .get_or_insert_with(
+                state::STATE_OWNER,
+                tools::shell_hint::SLOT_NAME,
+                tools::shell_hint::ShellHint::default,
+            )
+            .record_read(
+                &ctx.run_id,
+                &on_disk,
+                tools::read::names_a_shell_line(&response),
+            );
+        Ok(response)
     }
 
     #[tool(
         name = "write",
         canonical,
-        display_only(before, after, truncated),
+        display_only(before, after, truncated, unchanged),
         description = "Create a file, or replace an existing file entirely, with `content`. Not for \
                        changing part of a file: use `edit` for that."
     )]
@@ -685,6 +704,58 @@ mod cap_metadata_tests {
         );
     }
 
+    /// A `read` that ends with a shell line to run, and the `bash` result of
+    /// that line: the hint to use the structured tools is not said of it, nor
+    /// used up. The next command that only reads gets it, once, and a line that
+    /// writes a file never does. End to end through the tools' own handlers.
+    #[tokio::test]
+    async fn bash_does_not_hint_at_the_shell_line_a_read_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.log");
+        std::fs::write(&big, vec![b'x'; 1_000_001]).unwrap();
+        let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+            .unwrap()
+            .without_sandbox();
+        let mut ctx = CapabilityContext::detached();
+        ctx.run_id = Arc::from("turn-1");
+        let tools = io.tools();
+        let call = |name: &'static str, args: serde_json::Value| {
+            let tool = tools.iter().find(|t| t.def.name == name).unwrap();
+            let ctx = ctx.clone();
+            async move {
+                let out = (tool.handler)(ctx, args).await.unwrap();
+                serde_json::from_str::<serde_json::Value>(&out).unwrap()
+            }
+        };
+        let hint_of = |out: &serde_json::Value| out["data"]["inspection_hint"].is_string();
+
+        // Too large for `read`: the result asks for a line with `bash`.
+        let read = call("read", serde_json::json!({"path": "big.log"})).await;
+        assert!(read["next"].as_str().unwrap().contains("`bash`"), "{read}");
+        let line = format!("grep -n ERROR '{}'", big.display());
+        let asked = call("bash", serde_json::json!({"command": line})).await;
+        assert!(!hint_of(&asked), "{asked}");
+        // A variant of that line, with the path another way, is that line too.
+        let ranged = format!("head -n 400 \"{}\" | tail -n 200", big.display());
+        assert!(!hint_of(
+            &call("bash", serde_json::json!({"command": ranged})).await
+        ));
+        // A line that writes a file is never an inspection.
+        let written = call(
+            "bash",
+            serde_json::json!({"command": "cat > out.txt << 'EOF'\nx\nEOF"}),
+        )
+        .await;
+        assert!(!hint_of(&written), "{written}");
+        // The first command that only reads gets the hint; the second does not.
+        assert!(hint_of(
+            &call("bash", serde_json::json!({"command": "ls"})).await
+        ));
+        assert!(!hint_of(
+            &call("bash", serde_json::json!({"command": "ls -la"})).await
+        ));
+    }
+
     /// The permission gate reads the text a `write` and an `edit` put in a file
     /// by these argument names (`capabilities_core`): the tools must still take
     /// them.
@@ -717,14 +788,14 @@ mod cap_metadata_tests {
     #[test]
     fn write_and_edit_declare_their_diff_copies_display_only() {
         let io = LocalIo::new();
-        for tool in [io.write_tool(), io.edit_tool()] {
-            assert_eq!(
-                tool.def.display_only,
-                ["before", "after", "truncated"],
-                "{}",
-                tool.def.name
-            );
-        }
+        assert_eq!(
+            io.write_tool().def.display_only,
+            ["before", "after", "truncated", "unchanged"]
+        );
+        assert_eq!(
+            io.edit_tool().def.display_only,
+            ["before", "after", "truncated"]
+        );
         assert!(io.read_tool().def.display_only.is_empty());
         assert!(io.bash_tool().def.display_only.is_empty());
     }

@@ -176,7 +176,8 @@ pub(super) fn looks_like_tool_call(text: &str) -> bool {
 
 /// Why a reply with no tool call counts as a stall: it announced an action it
 /// never took, or the server said it stopped to call a tool and none arrived.
-/// The run loop nudges once on any of them (see [`announces_action`]).
+/// The run loop nudges on any of them (see [`announces_action`] and
+/// `STALL_NUDGE_LIMIT`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StallSignal {
     /// The trimmed reply ends with `:`, introducing something that never came.
@@ -207,10 +208,7 @@ impl StallSignal {
                 "Your last reply stopped to call a tool, but no tool call arrived, so \
                  nothing ran. Make the tool call now."
             }
-            _ => {
-                "Your last reply said what you would do next but made no tool call, so \
-                 nothing ran. Make the tool call now."
-            }
+            _ => "Your last reply made no tool call, so nothing ran. Make the tool call now.",
         }
     }
 }

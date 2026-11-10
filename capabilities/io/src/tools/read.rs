@@ -124,6 +124,20 @@ pub(crate) async fn run_read(
     }
 }
 
+/// Whether `response` ends with a shell line for the model to run through
+/// `bash`: the three remedies below (a file too large for `read` at all, a
+/// large one with a `grep -n` to find the line, one line too long to show).
+/// Each names the tool, in backticks, as the one to run it with; no other
+/// text of a `read` does. The `bash` hint (`shell_hint`) is not said of a
+/// line this asked for.
+pub(crate) fn names_a_shell_line(response: &ToolResponse<ReadData>) -> bool {
+    response
+        .next
+        .iter()
+        .chain(&response.error)
+        .any(|text| text.contains("`bash`"))
+}
+
 /// `path` as one word of a shell line: in single quotes, a quote in it
 /// closed, escaped and reopened.
 fn shell_word(path: &str) -> String {
@@ -323,6 +337,35 @@ mod tests {
         assert_eq!(data.lines, 3);
         assert_eq!(data.excerpt_range, (1, 3));
         assert_eq!(data.excerpt, "1: alpha\n2: beta\n3: gamma");
+    }
+
+    /// A `read` is known to have sent the model to the shell exactly when its
+    /// result says to run a line with `bash`: a file too large to open whole,
+    /// and one line too long to show. A whole read, a head and tail with the
+    /// next `read` to make, and a directory do not.
+    #[tokio::test]
+    async fn only_a_read_that_asks_for_a_shell_line_names_one() {
+        let (inner, dir) = workspace();
+        let read = |name: &'static str, start: Option<i64>, end: Option<i64>| {
+            let inner = inner.clone();
+            async move { run_read(&inner, &ChangeRecord::default(), name.into(), start, end).await }
+        };
+        std::fs::write(dir.0.join("a.txt"), "alpha\n").unwrap();
+        assert!(!names_a_shell_line(&read("a.txt", None, None).await));
+        assert!(!names_a_shell_line(&read(".", None, None).await));
+        std::fs::write(dir.0.join("long.txt"), lines(MAX_FILE_PREVIEW_LINES + 40)).unwrap();
+        let capped = read("long.txt", None, None).await;
+        assert_eq!(capped.code, ToolCode::Truncated);
+        assert!(!names_a_shell_line(&capped), "{:?}", capped.next);
+
+        // Refused on its size: the `grep -n` line.
+        let over = MAX_UNRANGED_READ_BYTES as usize + 1;
+        std::fs::write(dir.0.join("huge.bin"), vec![b'x'; over]).unwrap();
+        let huge = read("huge.bin", None, None).await;
+        assert!(names_a_shell_line(&huge), "{:?}", huge.next);
+        // One line over the excerpt budget: the `head -n` line.
+        let one_line = read("huge.bin", Some(1), Some(1)).await;
+        assert!(names_a_shell_line(&one_line), "{:?}", one_line.next);
     }
 
     #[tokio::test]

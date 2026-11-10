@@ -176,13 +176,13 @@ async fn small_identical_result_is_not_deduped() {
 }
 
 #[tokio::test]
-async fn convergence_nudge_injected_once_after_threshold_gathering_calls() {
+async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_budget() {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    // CONVERGENCE_NUDGE_THRESHOLD distinct `read` turns (distinct paths, so
-    // the signature repeat guard never trips and the read tool returns
-    // distinct content per path so the result guard doesn't swap). Isolates
-    // the convergence counter, which keys on gathering VOLUME.
+    // GATHERING_NOTICE_AT distinct `read` turns (distinct paths, so the
+    // signature repeat guard never trips and the read tool returns distinct
+    // content per path so the result guard doesn't swap). Isolates the
+    // gathering counter, which keys on gathering VOLUME.
     fn read_turn(call_id: &str, args: &str) -> Vec<StreamEvent> {
         vec![
             StreamEvent::ToolCallStart {
@@ -201,7 +201,7 @@ async fn convergence_nudge_injected_once_after_threshold_gathering_calls() {
         ]
     }
 
-    let turns: Vec<Vec<StreamEvent>> = (0..CONVERGENCE_NUDGE_THRESHOLD)
+    let turns: Vec<Vec<StreamEvent>> = (0..GATHERING_NOTICE_AT + 3)
         .map(|i| read_turn(&format!("call-{i}"), &format!("{{\"path\":\"f{i}.rs\"}}")))
         .collect();
     let model = ScriptedModel::new(turns);
@@ -237,25 +237,42 @@ async fn convergence_nudge_injected_once_after_threshold_gathering_calls() {
     while rx.recv().await.is_some() {}
     let _ = handle.await;
 
-    // The reminder must appear exactly once in the LAST request's history —
-    // proving it's injected (after the threshold) and latched (never twice;
-    // a failed latch would leave two copies in the final history).
+    // The notice must appear exactly once in the LAST request's history —
+    // proving it's injected (at two thirds) and latched (never twice; a
+    // failed latch would leave a copy for each call after it), with the
+    // count made and the count left.
     let reqs = requests
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let nudges = reqs.last().map_or(0, |r| {
+    let notices: Vec<String> = reqs.last().map_or_else(Vec::new, |r| {
         r.messages
             .iter()
-            .filter(|m| {
-                matches!(m.role, Role::User) && m.text_content().contains("Stop gathering now")
-            })
-            .count()
+            .filter(|m| matches!(m.role, Role::User))
+            .map(Message::text_content)
+            .filter(|text| text.contains(NOTICE_MARK))
+            .collect()
     });
+    let (made, left) = (GATHERING_NOTICE_AT, GATHERING_BUDGET - GATHERING_NOTICE_AT);
     assert_eq!(
-        nudges, 1,
-        "convergence nudge must be injected exactly once after the threshold"
+        notices,
+        [format!(
+            "You have made {made} read and search calls since your last change; {left} more \
+             will run. Use them for what you still need, then make your change or answer."
+        )],
+        "the notice is given exactly once, at {GATHERING_NOTICE_AT} calls"
     );
+    // Not before: the first request that carries it is the one after the
+    // call that made the count.
+    let first = reqs.iter().position(|r| {
+        r.messages
+            .iter()
+            .any(|m| matches!(m.role, Role::User) && m.text_content().contains(NOTICE_MARK))
+    });
+    assert_eq!(first, Some(GATHERING_NOTICE_AT as usize));
 }
+
+/// What every gathering notice contains.
+const NOTICE_MARK: &str = "read and search calls since your last change";
 
 /// A `bash` turn, scripted the way a weak model explores: `cat` after `cat`
 /// with a fresh path each time, so neither dedup guard trips.
@@ -306,21 +323,19 @@ fn nudges_in_last_request(requests: &Arc<Mutex<Vec<CompletionRequest>>>) -> usiz
     reqs.last().map_or(0, |r| {
         r.messages
             .iter()
-            .filter(|m| {
-                matches!(m.role, Role::User) && m.text_content().contains("Stop gathering now")
-            })
+            .filter(|m| matches!(m.role, Role::User) && m.text_content().contains(NOTICE_MARK))
             .count()
     })
 }
 
 #[tokio::test]
-async fn reading_through_bash_counts_toward_the_convergence_nudge() {
+async fn reading_through_bash_counts_toward_the_gathering_notice() {
     use std::sync::atomic::AtomicU32;
 
     // The observed failure: ~30 `cat`/`grep`/`ls` calls through `bash` and
-    // the nudge never fired, because only read/search TOOLS were counted.
+    // the notice never came, because only read/search TOOLS were counted.
     // Inspection commands through the shell must count the same.
-    let turns: Vec<Vec<StreamEvent>> = (0..CONVERGENCE_NUDGE_THRESHOLD)
+    let turns: Vec<Vec<StreamEvent>> = (0..GATHERING_NOTICE_AT)
         .map(|i| bash_turn(&format!("call-{i}"), &format!("cat f{i}.rs")))
         .collect();
     let model = ScriptedModel::new(turns);
@@ -347,8 +362,8 @@ async fn running_things_through_bash_does_not_count_as_gathering() {
     use std::sync::atomic::AtomicU32;
 
     // The same volume of `cargo test`-style calls is real work, not
-    // re-gathering: no nudge.
-    let turns: Vec<Vec<StreamEvent>> = (0..CONVERGENCE_NUDGE_THRESHOLD)
+    // re-gathering: no notice.
+    let turns: Vec<Vec<StreamEvent>> = (0..GATHERING_NOTICE_AT)
         .map(|i| bash_turn(&format!("call-{i}"), &format!("cargo test -p crate{i}")))
         .collect();
     let model = ScriptedModel::new(turns);
@@ -422,7 +437,7 @@ async fn argument_whitespace_does_not_evade_the_repeat_guard() {
     let mut refused = 0;
     while let Some(event) = rx.recv().await {
         if let RunEvent::ToolEnd { result, .. } = event {
-            if result.contains("repeated tool call") {
+            if result.contains("repeated call:") {
                 refused += 1;
             }
         }

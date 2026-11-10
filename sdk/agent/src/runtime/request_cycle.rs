@@ -5,13 +5,14 @@ use tokio::sync::mpsc;
 use capabilities_core::{history, RequestEdit, ToolIdentity};
 use model::{CompletionRequest, ToolChoice, ToolDef, Usage};
 
+use super::call_memory::CallMemory;
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
-    request_floor_tokens, shed_for_send, validate_and_repair_request_working_copy,
+    request_floor_tokens, shed_for_send, swap_transient_user_context,
+    validate_and_repair_request_working_copy,
 };
 use super::run_state::InTurnPass;
 use super::turn_history::TurnHistory;
-use super::work_ledger::WorkLedger;
 use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
 
 pub(super) struct RequestBuildAbort {
@@ -78,7 +79,7 @@ where
         history: &mut TurnHistory,
         tool_defs: &[ToolDef],
         tool_defs_tokens: usize,
-        work_ledger: &WorkLedger,
+        memory: &mut CallMemory,
         next_tool_choice: &mut ToolChoice,
         answer_without_reasoning: bool,
         gathering_spent: bool,
@@ -127,7 +128,10 @@ where
                 if history.shed_tail_poisoned(&resolve) {
                     continue;
                 }
-                if !history.shed_tail_tool_results(keep) {
+                // The stubs invite a re-run, once: the guards forget the call
+                // the first time its result is shed (`CallMemory::on_shed`).
+                let shed = history.shed_tail_tool_results(keep, &mut |shed| memory.on_shed(shed));
+                if shed.is_empty() {
                     break;
                 }
                 keep = keep.saturating_sub(1);
@@ -211,8 +215,9 @@ where
         // never touched, so the prefix/tail contract and tool-call/result
         // pairing both hold.
         let mut req_messages = history.request_messages(&self.system_prompt);
-        if let Some(ledger) = work_ledger.render() {
-            append_transient_user_context(&mut req_messages, &ledger);
+        let mut ledger = memory.ledger.render();
+        if let Some(ledger) = &ledger {
+            append_transient_user_context(&mut req_messages, ledger);
         }
         let mut req_tools = tool_defs.to_vec();
         // Reasoning effort for this request: the level the session holds now,
@@ -327,14 +332,24 @@ where
                 if super::poison::shed_poisoned(&mut req_messages, &resolve) {
                     continue;
                 }
-                if !capabilities_core::budget::shed_stale_tool_results(
+                let shed = capabilities_core::budget::shed_stale_tool_results(
                     capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(
                         &mut req_messages,
                     ),
                     keep,
-                ) {
+                    // The model no longer has what these returned: the guards
+                    // forget the calls (once each).
+                    &mut |shed| memory.on_shed(shed),
+                );
+                if shed.is_empty() {
                     break;
                 }
+                // The ledger this request carries stops listing them.
+                let now = memory.ledger.render();
+                if let Some(old) = ledger.as_deref().filter(|old| Some(*old) != now.as_deref()) {
+                    swap_transient_user_context(&mut req_messages, old, now.as_deref());
+                }
+                ledger = now;
                 keep = keep.saturating_sub(1);
             }
             let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));

@@ -100,7 +100,7 @@ fn call_ids(driven: &Driven) -> Vec<&str> {
 }
 
 fn is_repeat_refusal(result: &str) -> bool {
-    error_of(result).starts_with("repeated tool call")
+    error_of(result).starts_with("repeated call: you already made this exact")
 }
 
 /// The shell guard finds a line risky, and the run has nobody to ask: the

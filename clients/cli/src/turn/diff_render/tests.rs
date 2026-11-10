@@ -159,6 +159,27 @@ fn returns_none_for_truncated_capture() {
     );
 }
 
+/// A `write` of what the file already held draws as one row that says
+/// `unchanged`: no diff, and not a new empty file's `+0`.
+#[test]
+fn a_write_that_changed_nothing_is_one_row_that_says_unchanged() {
+    let result = serde_json::json!({
+        "code": "ok",
+        "summary": "UNCHANGED x.rs: it already has exactly this content",
+        "data": { "path": "x.rs", "bytes": 4, "line_count": 1, "created": false, "unchanged": true }
+    })
+    .to_string();
+    assert!(diff("write", ToolStatus::Done, &result, 80).is_none());
+    let text = lines_to_strings(&step("write", &result, 80));
+    assert_eq!(text.len(), 1, "{text:#?}");
+    assert!(text[0].contains("unchanged"), "{text:#?}");
+    assert!(
+        text[0].contains("Write") && !text[0].contains("Create"),
+        "{text:#?}"
+    );
+    assert!(!text[0].contains('+'), "{text:#?}");
+}
+
 /// The diffs mockup's edit: a hunk header naming the function, context in
 /// syntax colours, a changed pair, an added row, and the `+2 −1` counts.
 #[test]

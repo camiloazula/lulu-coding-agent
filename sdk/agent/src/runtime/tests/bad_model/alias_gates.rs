@@ -210,7 +210,10 @@ async fn aliased_reads_count_against_the_gathering_budget() {
         if i < budget {
             assert!(body.contains(&format!("content-{i}")), "call {i}: {body}");
         } else {
-            assert!(body.contains("gathering budget spent"), "call {i}: {body}");
+            assert!(
+                body.contains("read and search calls are used up for now"),
+                "call {i}: {body}"
+            );
         }
     }
 }

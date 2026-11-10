@@ -293,9 +293,12 @@ async fn a_revert_is_asked_every_time_and_a_stale_allow_for_the_session_keeps_no
 async fn a_revert_with_nothing_to_revert_is_not_asked_about() {
     let session = Session::new(true);
     session.put("a.txt", "same\n");
-    session
-        .tool("write", json!({"path": "a.txt", "content": "same\n"}))
-        .await;
+    // Written, then written back to what it was.
+    for content in ["other\n", "same\n"] {
+        session
+            .tool("write", json!({"path": "a.txt", "content": content}))
+            .await;
+    }
     let channel = Answer::new(ApprovalDecision::Allow);
     assert_eq!(
         session.revert("a.txt", channel.clone()).await,

@@ -600,6 +600,13 @@ mod tests {
         .to_string();
         let new = EditInfo::of("write", &created).expect("a new file");
         assert!(new.created);
+        // A write that changed nothing is no edit: no card, no `+0`.
+        let unchanged = serde_json::json!({
+            "code": "ok",
+            "data": {"path": "b.rs", "created": false, "unchanged": true}
+        })
+        .to_string();
+        assert!(EditInfo::of("write", &unchanged).is_none());
         assert!(EditInfo::of("read", &result).is_none());
         assert!(EditInfo::of("edit", "{\"error\":\"no\"}").is_none());
     }

@@ -5,6 +5,7 @@ fn read_obs(path: &str, ok: bool) -> Observation {
         tool: "read".into(),
         target: Some(path.into()),
         ok,
+        unchanged: false,
         exit: None,
         diagnostic: None,
         hits: None,
@@ -15,9 +16,16 @@ fn write_obs(path: &str, ok: bool) -> Observation {
         tool: "write".into(),
         target: Some(path.into()),
         ok,
+        unchanged: false,
         exit: None,
         diagnostic: None,
         hits: None,
+    }
+}
+fn unchanged_write_obs(path: &str) -> Observation {
+    Observation {
+        unchanged: true,
+        ..write_obs(path, true)
     }
 }
 fn bash_obs(cmd: &str, exit: i32, diag: &str) -> Observation {
@@ -25,6 +33,7 @@ fn bash_obs(cmd: &str, exit: i32, diag: &str) -> Observation {
         tool: "bash".into(),
         target: Some(cmd.into()),
         ok: true,
+        unchanged: false,
         exit: Some(exit),
         diagnostic: Some(diag.into()),
         hits: None,

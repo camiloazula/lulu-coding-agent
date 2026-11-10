@@ -34,6 +34,7 @@ mod secret_from_store;
 mod session_rule;
 mod session_state;
 mod shell;
+mod shell_line;
 pub mod skill_md;
 mod slash;
 pub mod spill;
@@ -95,20 +96,25 @@ pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, M
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::SessionState;
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell};
+pub use shell_line::{
+    shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, ShellLine, ShellScope,
+};
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
-    fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-    mcp_paths, mcp_texts, strip_leading_cd, tool_label, ToolIdentity, CONTENT_ARG,
-    MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT,
-    MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command,
+    mcp_addresses, mcp_commands, mcp_paths, mcp_texts, runs_inspection_program, strip_leading_cd,
+    tool_label, ShellLineKind, ToolIdentity, CONTENT_ARG, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES,
+    MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG,
+    REPLACEMENT_ARG, SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
 pub use tool_response::{
-    error_essentials, is_error_result, model_body, spill_body, ToolCode, ToolResponse,
-    MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
+    error_essentials, is_error_result, is_unchanged_result, model_body, result_summary_line,
+    spill_body, unchanged_summary, ToolCode, ToolResponse, MAX_ERROR_BYTES, MAX_NEXT_BYTES,
+    MAX_SUMMARY_BYTES,
 };
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;

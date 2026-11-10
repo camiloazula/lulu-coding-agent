@@ -61,29 +61,62 @@ fn transient_context_empty_is_noop() {
 #[test]
 fn gathering_call_filter_comes_from_tool_identity_enum() {
     let no_args = serde_json::json!({});
+    let none = capabilities_core::ShellScope::NONE;
     for tool in ToolIdentity::GATHERING {
-        assert!(is_gathering_call(tool.as_str(), &no_args), "{tool:?}");
+        assert!(is_gathering_call(tool.as_str(), &no_args, none), "{tool:?}");
     }
     for tool in ToolIdentity::ALL
         .iter()
         .copied()
         .filter(|tool| !ToolIdentity::GATHERING.contains(tool))
     {
-        assert!(!is_gathering_call(tool.as_str(), &no_args), "{tool:?}");
+        assert!(
+            !is_gathering_call(tool.as_str(), &no_args, none),
+            "{tool:?}"
+        );
     }
-    assert!(!is_gathering_call("write", &no_args));
-    assert!(!is_gathering_call("detect_languages", &no_args));
-    assert!(!is_gathering_call("unknown_tool", &no_args));
+    assert!(!is_gathering_call("write", &no_args, none));
+    assert!(!is_gathering_call("detect_languages", &no_args, none));
+    assert!(!is_gathering_call("unknown_tool", &no_args, none));
     // The one argument-dependent case: reading through the shell gathers,
     // running something does not.
     assert!(is_gathering_call(
         "bash",
-        &serde_json::json!({"command": "grep -rn memory sdk/"})
+        &serde_json::json!({"command": "grep -rn memory sdk/"}),
+        none
     ));
     assert!(!is_gathering_call(
         "bash",
-        &serde_json::json!({"command": "cargo test"})
+        &serde_json::json!({"command": "cargo test"}),
+        none
     ));
+}
+
+/// The order of an object's keys, at any depth, is no part of a call: one
+/// spelling for the repeat guard's signature and the ledger's key.
+#[test]
+fn a_calls_arguments_have_one_spelling_whatever_the_key_order() {
+    use super::work_ledger::canonical_json;
+    let a: serde_json::Value =
+        serde_json::from_str(r#"{"path":"a","start_line":1,"opts":{"x":1,"y":[{"b":2,"a":1}]}}"#)
+            .unwrap();
+    let b: serde_json::Value =
+        serde_json::from_str(r#"{"opts":{"y":[{"a":1,"b":2}],"x":1},"start_line":1,"path":"a"}"#)
+            .unwrap();
+    assert_eq!(canonical_json(&a), canonical_json(&b));
+    assert_eq!(
+        canonical_json(&a),
+        r#"{"opts":{"x":1,"y":[{"a":1,"b":2}]},"path":"a","start_line":1}"#
+    );
+    // Arrays keep their order: it is part of the call.
+    assert_ne!(
+        canonical_json(&serde_json::json!([1, 2])),
+        canonical_json(&serde_json::json!([2, 1]))
+    );
+    assert_eq!(
+        normalize_arg_digest(r#"{"path":"a","start_line":1}"#),
+        normalize_arg_digest(r#"{"start_line":1,"path":"a"}"#)
+    );
 }
 
 #[test]

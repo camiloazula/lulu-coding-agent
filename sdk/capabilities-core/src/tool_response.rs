@@ -234,6 +234,59 @@ pub fn error_essentials(result: &str) -> Option<String> {
     Some(serde_json::json!({ "code": code, "summary": summary }).to_string())
 }
 
+/// What starts the summary of a `write` that left a file as it was.
+const UNCHANGED_PREFIX: &str = "UNCHANGED ";
+
+/// The summary of a `write` whose content is what the file already holds: an
+/// `ok` that changed nothing. The run loop reads it back
+/// ([`is_unchanged_result`]) so such a write is no change of the workspace.
+#[must_use]
+pub fn unchanged_summary(path: &str) -> String {
+    format!("{UNCHANGED_PREFIX}{path}: it already has exactly this content")
+}
+
+/// Whether `result` is an `ok` envelope whose summary says the call changed
+/// nothing ([`unchanged_summary`]). Only a tool that declares it (the io
+/// `write`) writes such a summary; the caller asks it of that tool's results.
+#[must_use]
+pub fn is_unchanged_result(result: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(result) else {
+        return false;
+    };
+    value.get("code").and_then(serde_json::Value::as_str) == Some("ok")
+        && value
+            .get("summary")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|summary| summary.starts_with(UNCHANGED_PREFIX))
+}
+
+/// One line of what `result` says, at most `max_bytes` long (a cut one ends
+/// in `…`): the envelope's `summary`, else the first line of a bare
+/// `{"error": …}`. `None` for a result that says neither, or is not a JSON
+/// object. For a result the model is reminded of later, not for deciding
+/// anything.
+#[must_use]
+pub fn result_summary_line(result: &str, max_bytes: usize) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(result).ok()?;
+    let object = value.as_object()?;
+    let text = |key: &str| {
+        object
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|text| text.lines().map(str::trim).find(|line| !line.is_empty()))
+    };
+    let line = text("summary").or_else(|| text("error"))?;
+    if line.len() <= max_bytes {
+        return Some(line.to_string());
+    }
+    // The ellipsis is part of the bytes, and the cut is on a character.
+    let mut cut = max_bytes.saturating_sub('…'.len_utf8());
+    while !line.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    Some(format!("{}…", &line[..cut]))
+}
+
 /// `result` as the model reads it: a JSON body compact, on one line, without
 /// the `data` keys the tool declared only a frontend shows
 /// (`ToolDef::display_only`: a file before and after an edit, which the
@@ -327,7 +380,69 @@ fn lift_texts(value: &mut serde_json::Value, at: &mut String, texts: &mut Vec<(S
 
 #[cfg(test)]
 mod tests {
-    use super::{error_essentials, is_error_result, model_body, spill_body};
+    use super::{
+        error_essentials, is_error_result, is_unchanged_result, model_body, result_summary_line,
+        spill_body, unchanged_summary,
+    };
+
+    /// The summary of a write that changed nothing is read back as one.
+    #[test]
+    fn an_unchanged_write_is_known_by_its_summary() {
+        let summary = unchanged_summary("a.rs");
+        assert_eq!(
+            summary,
+            "UNCHANGED a.rs: it already has exactly this content"
+        );
+        let unchanged = serde_json::json!({"code": "ok", "summary": summary}).to_string();
+        assert!(is_unchanged_result(&unchanged));
+        // An error never is, nor a result that merely mentions it.
+        let error = serde_json::json!({"code": "error", "summary": summary}).to_string();
+        assert!(!is_unchanged_result(&error));
+        assert!(!is_unchanged_result(
+            r#"{"code":"ok","summary":"UPDATED a.rs"}"#
+        ));
+        assert!(!is_unchanged_result("UNCHANGED a.rs"));
+    }
+
+    /// One line, at most the bytes asked for, cut on a character with the
+    /// ellipsis counted; the summary first, a bare error's first line else.
+    #[test]
+    fn a_result_summary_is_one_bounded_line() {
+        let line = |result: &str, max| result_summary_line(result, max);
+        assert_eq!(
+            line(r#"{"code":"ok","summary":"exit=0: built"}"#, 200).as_deref(),
+            Some("exit=0: built")
+        );
+        assert_eq!(
+            line(r#"{"error":"denied: no\nmore"}"#, 200).as_deref(),
+            Some("denied: no")
+        );
+        assert_eq!(line(r#"{"code":"ok"}"#, 200), None);
+        assert_eq!(line("plain text", 200), None);
+        assert_eq!(line("[1]", 200), None);
+        let long = serde_json::json!({"summary": format!("é{}", "x".repeat(300))}).to_string();
+        let cut = line(&long, 200).expect("a summary");
+        assert!(
+            cut.len() <= 200 && cut.ends_with('…'),
+            "{} bytes",
+            cut.len()
+        );
+        let multibyte = serde_json::json!({"summary": "é".repeat(150)}).to_string();
+        let cut = line(&multibyte, 200).expect("a summary");
+        assert!(
+            cut.len() <= 200 && cut.ends_with('…'),
+            "{} bytes",
+            cut.len()
+        );
+        assert_eq!(
+            line(
+                &serde_json::json!({"summary": "  \nfirst\nsecond"}).to_string(),
+                200
+            )
+            .as_deref(),
+            Some("first")
+        );
+    }
 
     /// A failure cuts to its code and summary, a bare error to its first line,
     /// a cut result to itself; a success or plain text is not cut.

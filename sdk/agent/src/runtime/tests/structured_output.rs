@@ -31,7 +31,16 @@ fn turn_history_shed_can_only_mutate_tail() {
     history.push(user_tool_result("tail-1", &"x".repeat(5000)));
     history.push(user_tool_result("tail-2", &"y".repeat(5000)));
 
-    assert!(history.shed_tail_tool_results(1));
+    let shed =
+        history.shed_tail_tool_results(1, &mut |_| capabilities_core::budget::ShedKind::First);
+    assert_eq!(
+        shed.iter()
+            .map(|shed| shed.call_id.as_str())
+            .collect::<Vec<_>>(),
+        ["tail-1"]
+    );
+    // The messages the turn pushed carry its run: a result shed is of it.
+    assert_eq!(shed[0].run_id.as_deref(), Some("test-run"));
     let messages = history.to_vec();
     assert_messages_byte_identical(&messages[..prefix.len()], prefix.as_slice());
     assert!(

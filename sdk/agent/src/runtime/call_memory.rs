@@ -1,0 +1,376 @@
+//! What the run loop remembers of the calls it dispatched this run, so that it
+//! can stop a repeat and say what the repeat would have returned: how often
+//! each exact call was made (the repeat guard), the bodies it has delivered
+//! (the redundant-result guard), the work ledger, and one line of each call's
+//! result. All of it assumes a world that has not changed, so a change of the
+//! workspace clears it; and all of it is about results the model *has*, so
+//! when a result is shed from the request ([`CallMemory::on_shed`]) the call
+//! is forgotten once, and the re-run the stub invites runs.
+//!
+//! That is one free re-run a call a run. A result of the same call shed again
+//! is not forgotten and gets the stub that says to ask for less, so a model
+//! with a window too small for a result cannot re-run it, have it shed and
+//! re-run it again until the iteration cap: the second re-run is refused as a
+//! repeat is.
+//!
+//! A call is named by its id, and an id names nothing alone (a provider may
+//! reuse `call_0` in every response; an earlier turn's history holds ids of
+//! its own), so a shed result is matched to a call of this run by the run that
+//! made it and by the body it had.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use capabilities_core::budget::{Shed, ShedKind};
+
+use super::work_ledger::WorkLedger;
+
+/// Prefix of a `counts` key that marks a call signature a gate denied.
+const DENIED_MARK: &str = "\u{1}denied\u{0}";
+
+/// The most bytes of the earlier result a repeat refusal repeats.
+const SUMMARY_MAX_BYTES: usize = 200;
+
+/// A call as its result sits in the history: its id and a hash of that body.
+type Instance = (String, u64);
+
+fn instance(call_id: &str, body: &str) -> Instance {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    body.hash(&mut hasher);
+    (call_id.to_string(), hasher.finish())
+}
+
+/// What the memory keeps to forget one call by: the signature the repeat
+/// guard counts it under, the result body the redundant-result guard hashed
+/// (a call that ran), and the name and arguments its ledger line is keyed by.
+struct Settled {
+    signature: String,
+    hash: Option<u64>,
+    name: String,
+    args: String,
+}
+
+/// A call that settled, as [`CallMemory::settle`] takes it.
+pub(super) struct Settling<'a> {
+    pub(super) id: &'a str,
+    /// The signature the repeat guard counts the call under.
+    pub(super) signature: &'a str,
+    pub(super) name: &'a str,
+    /// The arguments, as the ledger keys them.
+    pub(super) args: &'a str,
+    /// The hash of the result body the redundant-result guard saw, for a
+    /// call that ran.
+    pub(super) result_hash: Option<u64>,
+    /// The result body as it entered the history.
+    pub(super) body: &'a str,
+    /// What the call returned, in one line: what a repeat is told.
+    pub(super) summary: Option<String>,
+}
+
+pub(super) struct CallMemory {
+    /// The run the memory is of: only a result of this run's own messages
+    /// can be one of its calls.
+    run: Arc<str>,
+    /// How often each exact call (`name\0args`) was made this run, refused
+    /// repeats included, and, under [`DENIED_MARK`], the denied ones.
+    pub(super) counts: HashMap<String, u32>,
+    /// How often each result body (by hash) has been delivered, and for which
+    /// tool it was first.
+    pub(super) result_seen: HashMap<u64, (String, u32)>,
+    /// The actions done, as the model sees them in each request.
+    pub(super) ledger: WorkLedger,
+    /// One line of what each call (by signature) returned.
+    summaries: HashMap<String, String>,
+    /// Every call that settled since the workspace last changed, by the
+    /// instance its result is in the history.
+    settled: HashMap<Instance, Settled>,
+    /// The signatures whose result was shed once this run: their one free
+    /// re-run was given. Kept across changes of the workspace.
+    shed_once: HashSet<String>,
+    /// The results already shed, and the stub each got: the same result shed
+    /// again (a request sheds the history's copy anew each time) is the same
+    /// stub, and no second shed of its call.
+    shed_results: HashMap<Instance, ShedKind>,
+}
+
+impl CallMemory {
+    /// The memory of the run `run_id`.
+    pub(super) fn new(run_id: &str) -> Self {
+        Self {
+            run: Arc::from(run_id),
+            counts: HashMap::new(),
+            result_seen: HashMap::new(),
+            ledger: WorkLedger::default(),
+            summaries: HashMap::new(),
+            settled: HashMap::new(),
+            shed_once: HashSet::new(),
+            shed_results: HashMap::new(),
+        }
+    }
+
+    /// Whether a gate refused a call and no other call has run since. Gathering
+    /// is then open even when its budget is spent: the refusal may be asking
+    /// for a read (the project guide), and the model cannot make the change the
+    /// budget tells it to make without it. The next call that runs forgives the
+    /// refusal and closes the budget again.
+    pub(super) fn gate_is_waiting(&self) -> bool {
+        self.counts.keys().any(|key| key.starts_with(DENIED_MARK))
+    }
+
+    /// Count one more call of `signature`; how many there have been, this one
+    /// included.
+    pub(super) fn count(&mut self, signature: &str) -> u32 {
+        let seen = self.counts.entry(signature.to_string()).or_insert(0);
+        *seen += 1;
+        *seen
+    }
+
+    /// A gate refused the call of `signature`.
+    pub(super) fn mark_denied(&mut self, signature: &str) {
+        self.counts.insert(format!("{DENIED_MARK}{signature}"), 0);
+    }
+
+    /// A gate refused a call, and then another call ran: what the gate wanted
+    /// may have happened since (the guide it asked to be read now was), so the
+    /// denied call is not a repeat if it comes again. With nothing run in
+    /// between, the same call is still counted, so a model re-sending a
+    /// refused call is stopped.
+    pub(super) fn forgive_denied(&mut self) {
+        let denied: Vec<String> = self
+            .counts
+            .keys()
+            .filter_map(|key| key.strip_prefix(DENIED_MARK))
+            .map(str::to_string)
+            .collect();
+        for signature in denied {
+            self.counts.remove(&format!("{DENIED_MARK}{signature}"));
+            self.counts.remove(&signature);
+        }
+    }
+
+    /// A call settled: remember what it takes to say what it returned and to
+    /// forget it.
+    pub(super) fn settle(&mut self, call: &Settling<'_>) {
+        if let Some(line) = &call.summary {
+            self.summaries
+                .insert(call.signature.to_string(), line.clone());
+        }
+        let key = instance(call.id, call.body);
+        // A new result under an id and a body an earlier one had is not the
+        // one that was shed.
+        self.shed_results.remove(&key);
+        self.settled.insert(
+            key,
+            Settled {
+                signature: call.signature.to_string(),
+                hash: call.result_hash,
+                name: call.name.to_string(),
+                args: call.args.to_string(),
+            },
+        );
+    }
+
+    /// What a result of `call` returned, in one line, as a repeat is told it:
+    /// the envelope's summary or the first line of its error, at most
+    /// [`SUMMARY_MAX_BYTES`].
+    pub(super) fn summarise(result: &str) -> Option<String> {
+        capabilities_core::result_summary_line(result, SUMMARY_MAX_BYTES)
+    }
+
+    /// One line of what an earlier call of `signature` returned, when known.
+    pub(super) fn summary_of(&self, signature: &str) -> Option<&str> {
+        self.summaries.get(signature).map(String::as_str)
+    }
+
+    /// The world changed: nothing recorded is guaranteed to still hold.
+    pub(super) fn clear(&mut self) {
+        self.counts.clear();
+        self.result_seen.clear();
+        self.ledger.clear();
+        self.summaries.clear();
+        self.settled.clear();
+    }
+
+    /// A result is being shed from the request (its body becomes a stub), and
+    /// the stub that goes in its place is the answer. The first time a call's
+    /// result is shed this run the call is forgotten: the model no longer has
+    /// what it returned, so the repeat guard no longer counts it, the
+    /// redundant-result guard no longer knows its body, the ledger no longer
+    /// lists it and no summary is kept, and the stub invites a re-run
+    /// ([`ShedKind::First`]). A result of the same call shed again is not
+    /// forgotten, so a repeat of the call is refused as any repeat is, and
+    /// its stub says to ask for less ([`ShedKind::Again`]).
+    ///
+    /// A result that is not a call of this run's (another run's, from the
+    /// history carried into this one; one whose body is not what the call
+    /// returned, as an id a provider reused) leaves everything as it is.
+    pub(super) fn on_shed(&mut self, shed: &Shed) -> ShedKind {
+        if shed.run_id.as_deref() != Some(&*self.run) {
+            return ShedKind::First;
+        }
+        let key = instance(&shed.call_id, &shed.body);
+        if let Some(kind) = self.shed_results.get(&key) {
+            return *kind;
+        }
+        let Some(call) = self.settled.remove(&key) else {
+            return ShedKind::First;
+        };
+        let kind = if self.shed_once.insert(call.signature.clone()) {
+            self.forget(&call);
+            ShedKind::First
+        } else {
+            ShedKind::Again
+        };
+        self.shed_results.insert(key, kind);
+        kind
+    }
+
+    fn forget(&mut self, call: &Settled) {
+        self.counts.remove(&call.signature);
+        self.counts
+            .remove(&format!("{DENIED_MARK}{}", call.signature));
+        self.summaries.remove(&call.signature);
+        if let Some(hash) = call.hash {
+            self.result_seen.remove(&hash);
+        }
+        self.ledger.remove(&call.name, &call.args);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OK: &str = r#"{"code":"ok","summary":"FILE a.rs (lines 1-3 of 3)"}"#;
+    const ARGS: &str = "{\"path\":\"a.rs\"}";
+
+    fn settled(memory: &mut CallMemory, id: &str, signature: &str, body: &str) {
+        memory.count(signature);
+        memory.settle(&Settling {
+            id,
+            signature,
+            name: "read",
+            args: ARGS,
+            result_hash: Some(7),
+            body,
+            summary: CallMemory::summarise(OK),
+        });
+        memory.ledger.record("read", ARGS, OK);
+        memory.result_seen.insert(7, ("read".into(), 1));
+    }
+
+    fn shed(call_id: &str, run: &str, body: &str) -> Shed {
+        Shed {
+            call_id: call_id.into(),
+            run_id: Some(Arc::from(run)),
+            body: Arc::from(body),
+        }
+    }
+
+    /// The first shed of a call's result forgets the call everywhere, and
+    /// only that call's.
+    #[test]
+    fn the_first_shed_forgets_the_call_everywhere_and_only_that_call() {
+        let mut memory = CallMemory::new("run");
+        settled(&mut memory, "c1", "read\0a", "body a");
+        memory.count("read\0b");
+        memory.summaries.insert("read\0b".into(), "kept".into());
+        assert_eq!(
+            memory.summary_of("read\0a"),
+            Some("FILE a.rs (lines 1-3 of 3)")
+        );
+        assert_eq!(
+            memory.on_shed(&shed("c1", "run", "body a")),
+            ShedKind::First
+        );
+        assert_eq!(memory.counts.get("read\0a"), None);
+        assert_eq!(memory.summary_of("read\0a"), None);
+        assert!(!memory.result_seen.contains_key(&7));
+        assert!(memory.ledger.render().is_none());
+        assert_eq!(memory.counts.get("read\0b"), Some(&1));
+        assert_eq!(memory.summary_of("read\0b"), Some("kept"));
+    }
+
+    /// One free re-run a call a run: the same call's next result shed is
+    /// kept in the guards and gets the stub that says to ask for less. A
+    /// request that sheds the same result again gets the same answer, and
+    /// forgets nothing more.
+    #[test]
+    fn a_call_shed_again_is_not_forgotten() {
+        let mut memory = CallMemory::new("run");
+        settled(&mut memory, "c1", "read\0a", "body a");
+        assert_eq!(
+            memory.on_shed(&shed("c1", "run", "body a")),
+            ShedKind::First
+        );
+        assert_eq!(
+            memory.on_shed(&shed("c1", "run", "body a")),
+            ShedKind::First
+        );
+        // Re-run, and its result shed too.
+        settled(&mut memory, "c2", "read\0a", "body a 2");
+        assert_eq!(
+            memory.on_shed(&shed("c2", "run", "body a 2")),
+            ShedKind::Again
+        );
+        assert_eq!(memory.counts.get("read\0a"), Some(&1), "still counted");
+        assert!(memory.summary_of("read\0a").is_some());
+        assert!(memory.ledger.render().is_some());
+        // Shed again in a later request: the same stub, no change.
+        assert_eq!(
+            memory.on_shed(&shed("c2", "run", "body a 2")),
+            ShedKind::Again
+        );
+        // The free re-run survives a change of the workspace: it is per run.
+        memory.clear();
+        settled(&mut memory, "c3", "read\0a", "body a 3");
+        assert_eq!(
+            memory.on_shed(&shed("c3", "run", "body a 3")),
+            ShedKind::Again
+        );
+    }
+
+    /// A result of another run's (an earlier turn's saved history, carried
+    /// into this one) or with another body (an id a provider reused) is not
+    /// a call of this run's: its count, summary and ledger line stand.
+    #[test]
+    fn a_shed_result_that_is_not_this_runs_call_forgets_nothing() {
+        let mut memory = CallMemory::new("run");
+        settled(&mut memory, "call_0", "read\0a", "body a");
+        for other in [
+            shed("call_0", "an-earlier-run", "body a"),
+            shed("call_0", "run", "another body under the same id"),
+            Shed {
+                call_id: "call_0".into(),
+                run_id: None,
+                body: Arc::from("body a"),
+            },
+            shed("recovered-1", "run", "body a"),
+        ] {
+            assert_eq!(memory.on_shed(&other), ShedKind::First);
+            assert_eq!(memory.counts.get("read\0a"), Some(&1), "{other:?}");
+            assert!(memory.summary_of("read\0a").is_some(), "{other:?}");
+            assert!(memory.ledger.render().is_some(), "{other:?}");
+            assert!(memory.result_seen.contains_key(&7), "{other:?}");
+        }
+        // The call itself is still forgotten by its own result.
+        assert_eq!(
+            memory.on_shed(&shed("call_0", "run", "body a")),
+            ShedKind::First
+        );
+        assert_eq!(memory.counts.get("read\0a"), None);
+    }
+
+    #[test]
+    fn a_denied_call_is_waited_on_until_another_call_runs() {
+        let mut memory = CallMemory::new("run");
+        assert!(!memory.gate_is_waiting());
+        memory.count("write\0a");
+        memory.mark_denied("write\0a");
+        assert!(memory.gate_is_waiting());
+        memory.forgive_denied();
+        assert!(!memory.gate_is_waiting());
+        assert_eq!(memory.counts.get("write\0a"), None, "forgiven, not counted");
+    }
+}

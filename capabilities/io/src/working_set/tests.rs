@@ -328,11 +328,23 @@ async fn a_revert_has_nothing_to_do_for_an_unknown_or_unchanged_file() {
     let ctx = session.ctx(SessionState::new());
     session.put("a.txt", "one\n");
     session.put("b.txt", "one\n");
+    session.put("c.txt", "one\n");
+    // Written, then written back: the file is tracked and holds its base.
+    for content in ["two\n", "one\n"] {
+        session
+            .call(
+                &ctx,
+                "write",
+                serde_json::json!({"path": "b.txt", "content": content}),
+            )
+            .await;
+    }
+    // A write of what the file already holds touches nothing, so tracks nothing.
     session
         .call(
             &ctx,
             "write",
-            serde_json::json!({"path": "b.txt", "content": "one\n"}),
+            serde_json::json!({"path": "c.txt", "content": "one\n"}),
         )
         .await;
     let working_set = session.io.working_set().unwrap();
@@ -340,6 +352,10 @@ async fn a_revert_has_nothing_to_do_for_an_unknown_or_unchanged_file() {
     assert_eq!(
         working_set.revert(&ctx, "a.txt").await,
         Err(WorkingSetError::NotTracked("a.txt".into()))
+    );
+    assert_eq!(
+        working_set.revert(&ctx, "c.txt").await,
+        Err(WorkingSetError::NotTracked("c.txt".into()))
     );
     assert_eq!(
         working_set.revert_plan(&ctx, "b.txt").await,

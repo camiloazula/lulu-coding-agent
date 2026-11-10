@@ -9,6 +9,8 @@ use std::borrow::Cow;
 
 use model::{ToolDisplay, ToolLabel, ToolTarget};
 
+use crate::shell_line::{is_assignment, ShellLine, ShellScope};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ToolIdentity {
     Read,
@@ -145,13 +147,13 @@ impl ToolIdentity {
     }
 
     /// Whether the call `self(args)` gathers context, for the run loop's
-    /// convergence accounting: every [`Self::is_gathering`] tool, plus a `bash`
-    /// call whose command only inspects files (see
-    /// [`is_shell_inspection_command`]). A weak model that explores with
-    /// `cat`/`grep` instead of `read`/`text_search` must trip the same volume
-    /// bound, or it never trips it at all.
+    /// gathering budget: every [`Self::is_gathering`] tool, plus a `bash`
+    /// call whose line [`ShellLineKind::gathers`] (it starts with an
+    /// inspection program and writes no file outside scratch). A weak model
+    /// that explores with `cat`/`grep` instead of `read`/`text_search` must
+    /// meet the same volume bound, or it never meets it at all.
     #[must_use]
-    pub fn is_gathering_call(self, args: &serde_json::Value) -> bool {
+    pub fn is_gathering_call(self, args: &serde_json::Value, scope: ShellScope<'_>) -> bool {
         if self.is_gathering() {
             return true;
         }
@@ -159,7 +161,7 @@ impl ToolIdentity {
             && args
                 .get("command")
                 .and_then(serde_json::Value::as_str)
-                .is_some_and(is_shell_inspection_command)
+                .is_some_and(|command| classify_shell_line(command, scope).gathers())
     }
 
     #[must_use]
@@ -412,27 +414,171 @@ pub fn tool_label(name: &str, args: &serde_json::Value) -> ToolLabel {
     )
 }
 
-/// Shell commands that only inspect the tree or file contents (`ls`, `cat`,
-/// `grep`, …). A `bash` call whose command starts with one of these is the
-/// model reaching for the shell to *read*, which the structured tools do
-/// better: `read` returns numbered lines, `text_search` every match with
-/// `file:line`, while shell output comes back clamped. One list serves the io
-/// capability's redirect hint and the run loop's convergence accounting, so
-/// both agree on what "reading through the shell" means.
+/// Shell programs that inspect the tree or file contents (`ls`, `cat`,
+/// `grep`, …). A `bash` line that starts with one of these is the model
+/// reaching for the shell to *read*, which the structured tools do better:
+/// `read` returns numbered lines, `text_search` every match with `file:line`,
+/// while shell output comes back clamped. One list serves the io capability's
+/// hint and the run loop's gathering budget, so both agree on what "reading
+/// through the shell" means ([`classify_shell_line`]; a line made only of
+/// these and the filters of [`SHELL_FILTER_COMMANDS`] is [`ShellLineKind::Reads`]).
 pub const SHELL_INSPECTION_COMMANDS: &[&str] = &[
     "ls", "find", "tree", "cat", "pwd", "dir", "du", "stat", "head", "tail", "wc", "grep", "rg",
     "file", "less", "more", "bat", "fd",
 ];
 
+/// Programs that only filter what is piped into them, allowed after an
+/// inspection program in a line that is still [`ShellLineKind::Reads`] (`grep
+/// -rn x src | sort | uniq -c`). Not `sed`, `awk`, `xargs`, `sh` or any other
+/// program that can change a file or run another command; `tee` names files
+/// ([`ShellLine::redirects_to_file`]).
+pub const SHELL_FILTER_COMMANDS: &[&str] = &[
+    "head", "tail", "sort", "uniq", "wc", "cut", "tr", "nl", "grep", "rg", "egrep", "fgrep",
+    "column", "less", "more",
+];
+
+/// Options after which an otherwise reading program writes a file or runs a
+/// program, by program: `find -delete`, `sort -o out`, `tree -o out`, `fd -x
+/// cmd`, `rg --pre cmd`.
+fn has_writing_form(program: &str, args: &[&str]) -> bool {
+    let has = |wanted: &[&str]| args.iter().any(|arg| wanted.contains(arg));
+    let starts = |prefix: &str| args.iter().any(|arg| arg.starts_with(prefix));
+    match program {
+        "find" => {
+            has(&["-delete", "-exec", "-execdir", "-ok", "-okdir"])
+                || starts("-fprint")
+                || starts("-fls")
+        }
+        // `-o file`, `-ofile`, `-uo file` (a cluster with an `o`), `--output`.
+        "sort" => args.iter().any(|arg| {
+            (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('o'))
+                || *arg == "--output"
+                || arg.starts_with("--output=")
+                || arg.starts_with("--compress-program")
+        }),
+        "tree" => args.iter().any(|arg| {
+            (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('o'))
+                || arg.starts_with("--output")
+        }),
+        "fd" => has(&["-x", "-X", "--exec", "--exec-batch"]),
+        "rg" => starts("--pre"),
+        // `uniq INPUT OUTPUT` writes OUTPUT.
+        "uniq" => args.iter().filter(|arg| !arg.starts_with('-')).count() > 1,
+        _ => false,
+    }
+}
+
 /// Whether `command`'s first word is one of [`SHELL_INSPECTION_COMMANDS`]. A
 /// leading `cd <dir> &&` (or `cd <dir>;`) is skipped so `cd crates && ls`
 /// still counts. Pipelines and compound commands are judged by their first
 /// command only: `cat f | wc -l` counts, `cargo test | tail` does not.
+///
+/// This is the first program alone: `cat > f << 'EOF'` and `ls && rm x` start
+/// with an inspection program too. What a run loop or a hint means by
+/// *reading through the shell* is [`is_shell_inspection_command`].
 #[must_use]
-pub fn is_shell_inspection_command(command: &str) -> bool {
+pub fn runs_inspection_program(command: &str) -> bool {
     first_shell_command(command)
         .first()
         .is_some_and(|program| SHELL_INSPECTION_COMMANDS.contains(program))
+}
+
+/// What a `bash` line is to the guards: one classification, three outcomes
+/// for a line that starts with an inspection program, and the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellLineKind {
+    /// Known to only read: every command of the line is an inspection program
+    /// or a pure filter ([`SHELL_FILTER_COMMANDS`]), none has a writing form
+    /// (`find -delete`, `sort -o`), nothing in it is unknown to the tokenizer
+    /// ([`ShellLine::unmodelled`]) and it redirects to no file but a device.
+    /// A gathering call; the one kind that may earn the hint.
+    Reads,
+    /// Redirects or `tee`s to a real file that is no device and no scratch
+    /// ([`ShellLine::writes_file`]), whatever its programs are:
+    /// `cat > prog.c << 'EOF'`. No gathering call, and when it succeeds a
+    /// change of the workspace.
+    WritesFile,
+    /// The first program is an inspection program, and the line is neither of
+    /// the above: another program later in it (`find . | xargs grep x`, `cat f
+    /// | awk …`, `ls && rm x`, `a || echo b`), a writing form, something not
+    /// modelled (`ls $(pwd)`), or a redirect to a scratch file. The code
+    /// cannot say it only reads, and **it may change files**; the guards still
+    /// treat it as a read, as every such line was treated before: a gathering
+    /// call, counted by the repeat guard, and a successful run is no change of
+    /// the workspace, so that a model that repeats it is stopped. It never
+    /// earns the hint.
+    Unknown,
+    /// The first program is not an inspection program (`cargo test`, `sed -i`,
+    /// `cp`): no gathering call, and a change of the workspace when it
+    /// succeeds.
+    NotInspection,
+}
+
+impl ShellLineKind {
+    /// Whether the line is a gathering call (counts toward the budget).
+    #[must_use]
+    pub const fn gathers(self) -> bool {
+        matches!(self, Self::Reads | Self::Unknown)
+    }
+}
+
+/// Classify the `bash` line `command` ([`ShellLineKind`]). `scope` says where
+/// the workspace is, so that a file in it is never taken for scratch.
+#[must_use]
+pub fn classify_shell_line(command: &str, scope: ShellScope<'_>) -> ShellLineKind {
+    let line = ShellLine::parse(command);
+    if line.writes_file(scope) {
+        ShellLineKind::WritesFile
+    } else if !runs_inspection_program(command) {
+        ShellLineKind::NotInspection
+    } else if line.unmodelled || line.redirects_to_file() || !every_command_reads(&line) {
+        ShellLineKind::Unknown
+    } else {
+        ShellLineKind::Reads
+    }
+}
+
+/// Whether `command` is known to only read ([`ShellLineKind::Reads`]).
+#[must_use]
+pub fn is_shell_inspection_command(command: &str, scope: ShellScope<'_>) -> bool {
+    classify_shell_line(command, scope) == ShellLineKind::Reads
+}
+
+/// Whether every command of `line` is an inspection program (the first, after a
+/// leading `cd <dir>`) or a pure filter, with no writing form.
+fn every_command_reads(line: &ShellLine) -> bool {
+    // Each command as its program and arguments, the assignments before the
+    // program (`LANG=C sort`) left out.
+    let parsed: Vec<(&str, Vec<&str>)> = line
+        .commands
+        .iter()
+        .filter_map(|words| {
+            let mut words = words
+                .iter()
+                .map(String::as_str)
+                .skip_while(|word| is_assignment(word));
+            words.next().map(|program| (program, words.collect()))
+        })
+        .collect();
+    // A leading `cd <dir>` aside.
+    let rest = match parsed.split_first() {
+        Some((("cd", _), rest)) => rest,
+        _ => parsed.as_slice(),
+    };
+    let reads = |program: &str, args: &[&str], allowed: &[&str]| {
+        allowed.contains(&program) && !has_writing_form(program, args)
+    };
+    let Some(((first, first_args), later)) = rest.split_first() else {
+        return false;
+    };
+    reads(first, first_args, SHELL_INSPECTION_COMMANDS)
+        && later.iter().all(|(program, args)| {
+            reads(program, args, SHELL_INSPECTION_COMMANDS)
+                || reads(program, args, SHELL_FILTER_COMMANDS)
+                // A `tee` that names a file is a redirect, which keeps the
+                // line from being `Reads`; one that names none is a filter.
+                || *program == "tee"
+        })
 }
 
 /// `command` without a leading `cd <dir> &&` (or `cd <dir>;`): what follows
@@ -492,9 +638,25 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-        mcp_paths, mcp_texts, strip_leading_cd, tool_label, ToolIdentity,
+        classify_shell_line, fetches_url, first_shell_command, mcp_addresses, mcp_commands,
+        mcp_paths, mcp_texts, runs_inspection_program, strip_leading_cd, tool_label, ShellLineKind,
+        ToolIdentity,
     };
+    use crate::shell_line::ShellScope;
+
+    /// [`super::is_shell_inspection_command`] with no workspace known.
+    fn is_shell_inspection_command(line: &str) -> bool {
+        super::is_shell_inspection_command(line, ShellScope::NONE)
+    }
+
+    /// [`classify_shell_line`] with no workspace known.
+    fn kind(line: &str) -> ShellLineKind {
+        classify_shell_line(line, ShellScope::NONE)
+    }
+
+    fn shell_line_writes_file(line: &str) -> bool {
+        crate::shell_line::shell_line_writes_file(line, ShellScope::NONE)
+    }
 
     #[test]
     fn parses_every_canonical_name_round_trip() {
@@ -675,6 +837,167 @@ mod tests {
         ));
     }
 
+    /// A line that starts with a reading program but writes a file changes
+    /// the workspace: it is not reading through the shell. The program alone
+    /// is still `cat`.
+    #[test]
+    fn a_line_that_writes_a_file_is_not_an_inspection() {
+        for line in [
+            "cat > f.c << 'EOF'\nint main(void) { return 0; }\nEOF",
+            "cat >> notes.txt <<EOF\nmore\nEOF",
+            "echo x > f",
+            "head -n 3 a > b",
+            "ls > listing.txt",
+            "cd src && ls | tee out.txt",
+            "grep -rn todo . &> found.txt",
+            "cat a 2> err.log",
+        ] {
+            assert!(!is_shell_inspection_command(line), "{line}");
+        }
+        for line in [
+            "cat > f.c << 'EOF'\nx\nEOF",
+            "ls > listing.txt",
+            "cat a 2> err.log",
+        ] {
+            assert!(runs_inspection_program(line), "{line}");
+        }
+        // Not a write: a descriptor copy, a redirect to nowhere, a `>` in a
+        // quote, a `>` in a heredoc's body, input.
+        for line in [
+            "cat f 2>&1",
+            "grep -rn todo . 2>/dev/null",
+            "ls > /dev/null",
+            "grep '>' f",
+            "cat f | grep \"a > b\"",
+            "cat << EOF\nx > y\nEOF",
+            "cat < f",
+            "ls | tee",
+        ] {
+            assert!(is_shell_inspection_command(line), "{line}");
+        }
+    }
+
+    /// The three outcomes of a line that starts with an inspection program,
+    /// and the rest, line by line. `Reads` is true of the whole line or it is
+    /// not said; a line the code cannot say only reads is `Unknown` and is
+    /// still a gathering call, as every such line was before: it may change
+    /// files, and the guards bound a repeat of it all the same.
+    #[test]
+    fn a_line_is_classified_into_one_of_the_outcomes() {
+        use ShellLineKind::{NotInspection, Reads, Unknown, WritesFile};
+        let table: &[(&str, ShellLineKind)] = &[
+            // READS: every command an inspection program or a pure filter, no
+            // writing form, nothing unmodelled, no file written.
+            ("cat Cargo.toml", Reads),
+            ("  head -100 GUIDELINES.md", Reads),
+            ("cat f | head -n 5", Reads),
+            ("grep -rn x src | sort | uniq -c", Reads),
+            ("cd sub && ls -la", Reads),
+            ("cd sub; ls", Reads),
+            ("find . -name '*.rs' | wc -l", Reads),
+            ("ls; pwd", Reads),
+            ("ls && pwd || ls", Reads),
+            ("cat a b | sort -n | uniq", Reads),
+            ("ls | LANG=C sort", Reads),
+            ("ls | cut -d. -f1 | tr a-z A-Z | column -t", Reads),
+            ("cat f | tee", Reads),
+            ("ls > /dev/null 2>&1", Reads),
+            ("cat f 2>&1", Reads),
+            ("cat << EOF\nx > y\nEOF", Reads),
+            // WRITES A FILE: a real file that is no scratch and no device,
+            // whatever the programs are.
+            ("cat > f.c << 'EOF'\nint x;\nEOF", WritesFile),
+            ("cat >> notes.txt <<EOF\nmore\nEOF", WritesFile),
+            ("echo x > f", WritesFile),
+            ("ls > listing.txt", WritesFile),
+            ("cd src && ls | tee out.txt", WritesFile),
+            ("grep -rn todo . &> found.txt", WritesFile),
+            ("cat a 2> err.log", WritesFile),
+            ("grep $'it\\'s' f > out", WritesFile),
+            ("ls $((1<<2))\necho x > f", WritesFile),
+            ("make > build.log", WritesFile),
+            // UNKNOWN: starts with an inspection program, and is neither: a
+            // program later in the line, a writing form, an unmodelled
+            // construct, a redirect to scratch. Gathering, repeat-guarded, no
+            // change, no hint.
+            ("find . -name '*.txt' | xargs grep -n TODO", Unknown),
+            ("cat f | awk '{print $1}'", Unknown),
+            ("grep x f | sed -n 1,5p", Unknown),
+            ("cat a.txt 2>/dev/null || echo missing", Unknown),
+            ("wc -l $(find . -name '*.rs')", Unknown),
+            ("ls $(pwd)", Unknown),
+            ("grep -rl old src | xargs sed -i 's/old/new/'", Unknown),
+            ("ls && rm -rf build", Unknown),
+            ("ls\nrm x", Unknown),
+            ("ls; rm x", Unknown),
+            ("ls || rm x", Unknown),
+            ("ls & rm x", Unknown),
+            ("ls | xargs touch", Unknown),
+            ("ls | sed s/a/b/", Unknown),
+            ("ls | sh", Unknown),
+            ("find . -name '*.o' -delete", Unknown),
+            ("find . -exec rm {} \\;", Unknown),
+            ("find . -execdir rm {} +", Unknown),
+            ("find . -ok rm {} \\;", Unknown),
+            ("find . -fprint out.txt", Unknown),
+            ("find . -fls out.txt", Unknown),
+            ("cat a | sort --output=b", Unknown),
+            ("cat a | sort -uo b", Unknown),
+            ("cat f | uniq in out", Unknown),
+            ("tree -o listing.txt", Unknown),
+            ("fd -x rm", Unknown),
+            ("rg --pre ./filter x", Unknown),
+            ("cat \"$(ls > /tmp/x)\"", Unknown),
+            ("cat `ls`", Unknown),
+            ("cat <> f", Unknown),
+            ("ls $((1<<2))", Unknown),
+            ("cat f | awk '{print}' > /tmp/out", Unknown),
+            ("grep -rn foo . > /tmp/g.txt && cat /tmp/g.txt", Unknown),
+            ("ls > /tmp/x", Unknown),
+            ("cat a.rs | tee /tmp/copy", Unknown),
+            // NOT AN INSPECTION: the first program is not one.
+            ("cargo test", NotInspection),
+            ("cargo test | tail -20", NotInspection),
+            ("cd crates && cargo build", NotInspection),
+            ("cd crates", NotInspection),
+            ("echo hi", NotInspection),
+            ("sed -i s/a/b/ f", NotInspection),
+            ("cp a b", NotInspection),
+            ("", NotInspection),
+            ("for d in sdk/*/; do cat $d/Cargo.toml; done", NotInspection),
+            ("sudo ls", NotInspection),
+            // The first word is the program, as it always was.
+            ("LANG=C ls", NotInspection),
+            ("eval ls", NotInspection),
+            ("echo x > /tmp/scratch", NotInspection),
+            ("[[ a > b ]]", NotInspection),
+        ];
+        for (line, expected) in table {
+            let found = kind(line);
+            assert_eq!(found, *expected, "{line:?}");
+            assert_eq!(
+                found.gathers(),
+                matches!(found, Reads | Unknown),
+                "{line:?}"
+            );
+            assert_eq!(
+                is_shell_inspection_command(line),
+                found == Reads,
+                "{line:?}"
+            );
+        }
+        // A `[[ … ]]`'s `>` is a comparison, no write.
+        assert!(!shell_line_writes_file("[[ a > b ]]"));
+        // The program alone is what the sanitizer asks.
+        for line in [
+            "cat > f.c << 'EOF'\nx\nEOF",
+            "ls && rm x",
+            "ls > listing.txt",
+        ] {
+            assert!(runs_inspection_program(line), "{line}");
+        }
+    }
+
     #[test]
     fn the_first_command_is_its_words_up_to_a_separator() {
         assert_eq!(
@@ -720,12 +1043,34 @@ mod tests {
     fn a_bash_inspection_call_counts_as_gathering() {
         let cat = serde_json::json!({"command": "cat Cargo.toml"});
         let test = serde_json::json!({"command": "cargo test"});
-        assert!(ToolIdentity::Bash.is_gathering_call(&cat));
-        assert!(!ToolIdentity::Bash.is_gathering_call(&test));
-        assert!(!ToolIdentity::Bash.is_gathering_call(&serde_json::json!({})));
+        let none = ShellScope::NONE;
+        assert!(ToolIdentity::Bash.is_gathering_call(&cat, none));
+        assert!(!ToolIdentity::Bash.is_gathering_call(&test, none));
+        assert!(!ToolIdentity::Bash.is_gathering_call(&serde_json::json!({}), none));
+        // A heredoc that writes a file gathers nothing: it changes the workspace.
+        let heredoc = serde_json::json!({"command": "cat > f.c << 'EOF'\nint x;\nEOF"});
+        assert!(!ToolIdentity::Bash.is_gathering_call(&heredoc, none));
+        // A line not known to only read, that starts with a reading program,
+        // gathers as it always did: the repeat guard bounds a model that
+        // repeats it.
+        for command in [
+            "find . -name '*.rs' | xargs grep -n TODO",
+            "cat f | awk '{print $1}'",
+            "grep x f | sed -n 1,5p",
+            "cat a.txt 2>/dev/null || echo missing",
+            "wc -l $(find . -name '*.rs')",
+            "ls $(pwd)",
+            "ls && rm -rf build",
+        ] {
+            let args = serde_json::json!({ "command": command });
+            assert!(
+                ToolIdentity::Bash.is_gathering_call(&args, none),
+                "{command}"
+            );
+        }
         // Read/search tools gather regardless of arguments; writers never do.
-        assert!(ToolIdentity::Read.is_gathering_call(&serde_json::json!({})));
-        assert!(!ToolIdentity::Edit.is_gathering_call(&cat));
+        assert!(ToolIdentity::Read.is_gathering_call(&serde_json::json!({}), none));
+        assert!(!ToolIdentity::Edit.is_gathering_call(&cat, none));
     }
 
     /// The one call whose address the URL guard reads by name: the

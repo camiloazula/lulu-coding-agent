@@ -9,9 +9,8 @@ use capabilities_core::history;
 use model::{LimitSource, ToolDef};
 
 use super::request::{post_hook_request_tokens, request_floor_tokens};
-use super::run_state::{InTurnPass, RunState};
+use super::run_state::{Advertised, InTurnPass, RunState};
 use super::stream::StreamOutcome;
-use super::tool_calls::gate_is_waiting;
 use super::turn_history::TurnHistory;
 use super::{RunEvent, Runner, RUN_LOOP_NAME};
 
@@ -58,6 +57,7 @@ where
         // A request too large to send may first compact the saved
         // conversation, once a turn, and be built again.
         let request = loop {
+            let gathering_spent = state.gathering.budget_spent() && !state.memory.gate_is_waiting();
             match self
                 .build_iteration_request(
                     deps,
@@ -67,10 +67,10 @@ where
                     history,
                     tool_defs,
                     tool_defs_tokens,
-                    &state.work_ledger,
+                    &mut state.memory,
                     &mut state.next_tool_choice,
                     answer_without_reasoning,
-                    state.gathering.budget_spent() && !gate_is_waiting(&state.call_counts),
+                    gathering_spent,
                     &state.request_count,
                     state.in_turn_pass,
                     tx,
@@ -85,6 +85,9 @@ where
             }
         };
         state.last_tool_choice = request.tool_choice;
+        // What the model is answering can call these, and no others: a list
+        // of tools in a message to it names them.
+        state.advertised = Advertised::of_request(&request.tools, tool_defs);
         // What was sent, estimated the way the next request will be, so the
         // reported size can correct the estimate.
         let sent = post_hook_request_tokens(&request.messages, &request.tools);
@@ -308,7 +311,9 @@ where
                     reported,
                     "the server read far less of the request than was sent; shedding old tool output"
                 );
-                history.shed_tail_tool_results(0);
+                // The stubs invite a re-run, once: the guards forget each call
+                // the first time its result is shed.
+                history.shed_tail_tool_results(0, &mut |shed| state.memory.on_shed(shed));
                 if !state.prompt_cut_named {
                     state.prompt_cut_named = true;
                     let _ = tx.send(RunEvent::PromptCut { expected, reported }).await;

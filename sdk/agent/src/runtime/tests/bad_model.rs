@@ -101,7 +101,7 @@ fn tool_results(messages: &[Message]) -> Vec<String> {
 }
 
 fn repeated(body: &str) -> bool {
-    body.contains("repeated tool call")
+    body.contains("repeated call: you already made this exact")
 }
 
 fn read_args(path: &str) -> String {
@@ -684,7 +684,38 @@ async fn a_claimed_count_that_contradicts_the_search_is_sent_back() {
     assert!(retry.contains("found 3 hit(s)"), "{retry}");
 }
 
-/// Thirty distinct reads, then an answer: the model the nudge does not stop.
+/// The refusal when the gathering budget is spent, whole.
+fn budget_refusal() -> String {
+    format!(
+        "read and search calls are used up for now: {GATHERING_BUDGET} have run since your last \
+         change, and no more of those will run until you change something. Other tools still \
+         work: make the change you were preparing, or answer with what you have."
+    )
+}
+
+/// The one notice at two thirds of the budget, whole.
+fn budget_notice_text() -> String {
+    let made = GATHERING_NOTICE_AT;
+    let left = GATHERING_BUDGET - made;
+    format!(
+        "You have made {made} read and search calls since your last change; {left} more will \
+         run. Use them for what you still need, then make your change or answer."
+    )
+}
+
+/// How many messages of `request` carry the gathering notice.
+fn notices_in(request: &CompletionRequest) -> usize {
+    request
+        .messages
+        .iter()
+        .filter(|m| m.role == Role::User && m.text_content().contains(&budget_notice_text()))
+        .count()
+}
+
+/// Thirty distinct reads, then an answer: the model the notice does not stop.
+/// The opening look at a project (eight calls and more) is not remarked on;
+/// the notice comes once, at two thirds of the budget, and the budget's end
+/// says what is used up and what still runs.
 #[tokio::test]
 async fn thirty_gathering_calls_end_in_an_answer() {
     let files: Vec<(String, String)> = (0..30)
@@ -714,8 +745,18 @@ async fn thirty_gathering_calls_end_in_an_answer() {
     for (i, body) in results.iter().enumerate() {
         if i < budget {
             assert!(body.contains(&format!("content-{i}")), "call {i}: {body}");
+        } else if i + 1 == results.len() {
+            // The newest result is read whole.
+            assert!(body.contains(&budget_refusal()), "call {i}: {body}");
         } else {
-            assert!(body.contains("gathering budget spent"), "call {i}: {body}");
+            // A failure the model has answered is cut to its first 199
+            // bytes, which hold what is used up and what is not.
+            let said = format!(
+                "read and search calls are used up for now: {GATHERING_BUDGET} have run since \
+                 your last change, and no more of those will run until you change something. \
+                 Other tools still work"
+            );
+            assert!(body.contains(&said), "call {i}: {body}");
         }
     }
 
@@ -729,14 +770,20 @@ async fn thirty_gathering_calls_end_in_an_answer() {
     assert!(requests[budget..]
         .iter()
         .all(|r| r.tools.iter().any(|t| t.name == "edit")));
-    let nudges = requests
-        .last()
-        .expect("a request")
-        .messages
-        .iter()
-        .filter(|m| m.text_content().contains("Stop gathering now"))
-        .count();
-    assert_eq!(nudges, 1, "the convergence nudge still fires once");
+    // The notice: in no request before the one that follows the sixteenth
+    // read (the normal look at a project is not remarked on), and once in
+    // every request after it, never twice.
+    let notice_at = GATHERING_NOTICE_AT as usize;
+    assert_eq!(notice_at, 16, "two thirds of the budget of 24");
+    assert!(requests[..notice_at].iter().all(|r| notices_in(r) == 0));
+    assert!(requests[notice_at..].iter().all(|r| notices_in(r) == 1));
+    assert!(
+        !requests.iter().any(|r| r
+            .messages
+            .iter()
+            .any(|m| m.text_content().contains("Stop gathering"))),
+        "the old nudge at eight calls is gone"
+    );
 }
 
 /// A write starts the budget over: a multi-file change reads before each
@@ -1516,6 +1563,7 @@ fn tail_of(request: &CompletionRequest) -> String {
 }
 
 mod alias_gates;
+mod guard_texts;
 mod guide_guard;
 mod poisoned_results;
 mod recovery;

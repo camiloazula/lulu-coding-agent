@@ -18,6 +18,8 @@
 //! reactive recovery and by the compaction capability's proactive shed — kept
 //! here (not in the agent) so both can use them without a dependency cycle.
 
+use std::sync::Arc;
+
 use model::{estimate, EngineProfile, Limit, LimitSource, Message, Model, ModelLimits, Part};
 
 use crate::spill::{MIN_OFFLOAD_THRESHOLD, OFFLOAD_THRESHOLD};
@@ -112,10 +114,44 @@ pub const SHED_STUB: &str =
     "[earlier tool output elided to fit the context window — re-run the tool \
      if you still need it]";
 
+/// Placeholder for a result that is shed AGAIN: the same call was run after
+/// its first result was shed, and its result does not fit either. Asking for
+/// it again would shed it again, so the stub says what to do instead. A body
+/// that carries an offload marker keeps the path-preserving stub: the path is
+/// the way to get it.
+pub const SHED_AGAIN_STUB: &str = "[tool output elided again: it does not fit the context \
+     window. Ask for less: a line range, a narrower path or a filter]";
+
 /// Every shed stub starts with this — the "already shed" test, kept as a
 /// prefix (not equality against [`SHED_STUB`]) because path-preserving stubs
 /// vary by spill path.
 const SHED_STUB_PREFIX: &str = "[earlier tool output elided";
+
+/// Every shed-again stub starts with this ([`SHED_AGAIN_STUB`]).
+const SHED_AGAIN_PREFIX: &str = "[tool output elided again";
+
+/// Which stub a result being shed gets, which the caller decides per result
+/// ([`shed_stale_tool_results`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShedKind {
+    /// The first time this call's result is shed: [`SHED_STUB`], which invites
+    /// a re-run.
+    First,
+    /// A call that was run again after its result was shed: [`SHED_AGAIN_STUB`].
+    Again,
+}
+
+/// A tool result that shedding stubbed: the call it answers, the run that
+/// made the call (`None` for a message that carries none), and the body it
+/// had before. The call id alone does not name a call: a provider may reuse
+/// `call_0` in every response, and an earlier turn's history holds ids of its
+/// own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shed {
+    pub call_id: String,
+    pub run_id: Option<Arc<str>>,
+    pub body: Arc<str>,
+}
 
 /// Every superseded-read stub starts with this ([`superseded_stub`]).
 const SUPERSEDED_PREFIX: &str = "[superseded: ";
@@ -137,10 +173,12 @@ pub fn is_superseded_stub(content: &str) -> bool {
     content.starts_with(SUPERSEDED_PREFIX)
 }
 
-/// True when `content` is a stub: shed (either variant) or superseded.
+/// True when `content` is a stub: shed (any variant) or superseded.
 #[must_use]
 pub fn is_stub(content: &str) -> bool {
-    content.starts_with(SHED_STUB_PREFIX) || is_superseded_stub(content)
+    content.starts_with(SHED_STUB_PREFIX)
+        || content.starts_with(SHED_AGAIN_PREFIX)
+        || is_superseded_stub(content)
 }
 
 /// The most a cut failure can take (`{"code":…,"summary":…}`, the summary
@@ -159,14 +197,16 @@ fn is_shed_stub(content: &str) -> bool {
 }
 
 /// The stub for `content`: when the body carries an offload marker, keep the
-/// spill path so the full output stays reachable; otherwise [`SHED_STUB`].
-fn shed_stub_for(content: &str) -> String {
-    match crate::spill::parse_offload_marker(content) {
-        Some(path) => format!(
+/// spill path so the full output stays reachable; otherwise [`SHED_STUB`], or
+/// [`SHED_AGAIN_STUB`] for a result shed again.
+fn shed_stub_for(content: &str, kind: ShedKind) -> String {
+    match (crate::spill::parse_offload_marker(content), kind) {
+        (Some(path), _) => format!(
             "[earlier tool output elided to fit the context window — full \
              output preserved at {path}; `read` it if you still need it]"
         ),
-        None => SHED_STUB.to_string(),
+        (None, ShedKind::First) => SHED_STUB.to_string(),
+        (None, ShedKind::Again) => SHED_AGAIN_STUB.to_string(),
     }
 }
 
@@ -530,10 +570,16 @@ impl ToolResultShedTarget<'_> {
 /// transcript. A body already as small as shedding makes it (a stub, a
 /// superseded read, a failure cut to its code and summary) is left as it is:
 /// a stub over it would say less, and a cut failure is smaller than one.
-/// Returns `true` if anything was newly shed — `false` once the older results
-/// are all already stubs (the caller uses this to know whether retrying could
-/// help or the overflow is irreducible).
-pub fn shed_stale_tool_results(mut target: ToolResultShedTarget<'_>, keep_recent: usize) -> bool {
+/// Returns the results newly shed ([`Shed`]) — empty once the older results are
+/// all already stubs (the caller uses this to know whether retrying could help
+/// or the overflow is irreducible, and to forget what it kept of those calls:
+/// [`SHED_STUB`] invites a re-run). `kind_of` is asked once per result about to
+/// be stubbed, and says which stub it gets.
+pub fn shed_stale_tool_results(
+    mut target: ToolResultShedTarget<'_>,
+    keep_recent: usize,
+    kind_of: &mut dyn FnMut(&Shed) -> ShedKind,
+) -> Vec<Shed> {
     let history = target.messages();
     let positions: Vec<(usize, usize)> = history
         .iter()
@@ -548,19 +594,28 @@ pub fn shed_stale_tool_results(mut target: ToolResultShedTarget<'_>, keep_recent
         .collect();
 
     if positions.len() <= keep_recent {
-        return false;
+        return Vec::new();
     }
     let cutoff = positions.len() - keep_recent;
-    let mut changed = false;
+    let mut shed = Vec::new();
     for &(mi, pi) in &positions[..cutoff] {
-        if let Part::ToolResult { content, .. } = &mut history[mi].parts[pi] {
+        let run_id = history[mi].run_id.clone();
+        if let Part::ToolResult {
+            call_id, content, ..
+        } = &mut history[mi].parts[pi]
+        {
             if !is_shed_stub(content) {
-                *content = shed_stub_for(content).into();
-                changed = true;
+                let result = Shed {
+                    call_id: call_id.clone(),
+                    run_id,
+                    body: Arc::clone(content),
+                };
+                *content = shed_stub_for(content, kind_of(&result)).into();
+                shed.push(result);
             }
         }
     }
-    changed
+    shed
 }
 
 #[cfg(test)]
@@ -586,6 +641,69 @@ mod tests {
                 content: body.into(),
             }],
         )
+    }
+
+    /// [`super::shed_stale_tool_results`] with every result shed for the first
+    /// time, returning the ids of the calls shed.
+    fn shed_stale_tool_results(target: ToolResultShedTarget<'_>, keep: usize) -> Vec<String> {
+        super::shed_stale_tool_results(target, keep, &mut |_| ShedKind::First)
+            .into_iter()
+            .map(|shed| shed.call_id)
+            .collect()
+    }
+
+    /// The caller chooses the stub of each result, is told the run that made
+    /// the call and the body it had, and a body with a spill path keeps its
+    /// path-preserving stub whichever it chooses. A shed-again stub is a stub:
+    /// a second pass leaves it.
+    #[test]
+    fn the_caller_chooses_the_stub_and_is_told_what_was_shed() {
+        let spilled = format!(
+            "head\n\n{}\n\ntail",
+            crate::spill::offload_marker(9000, ".lulu/sessions/s/tool-cache/call-1.txt")
+        );
+        let mut h = vec![
+            tool_result("a", "first body"),
+            tool_result("b", "second body"),
+            tool_result("c", &spilled),
+            tool_result("d", "recent"),
+        ];
+        h[1].run_id = Some(Arc::from("run-1"));
+        let mut seen = Vec::new();
+        let shed = super::shed_stale_tool_results(
+            ToolResultShedTarget::TurnTail(&mut h),
+            1,
+            &mut |shed| {
+                seen.push(shed.call_id.clone());
+                if shed.call_id == "a" {
+                    ShedKind::First
+                } else {
+                    ShedKind::Again
+                }
+            },
+        );
+        assert_eq!(seen, ["a", "b", "c"]);
+        assert_eq!(shed.len(), 3);
+        assert_eq!(shed[1].run_id.as_deref(), Some("run-1"));
+        assert_eq!(shed[0].run_id, None);
+        assert_eq!(shed[1].body.as_ref(), "second body");
+        let bodies: Vec<String> = h
+            .iter()
+            .map(|m| match &m.parts[0] {
+                Part::ToolResult { content, .. } => content.to_string(),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(bodies[0], SHED_STUB);
+        assert_eq!(
+            bodies[1],
+            "[tool output elided again: it does not fit the context window. Ask for less: a line \
+             range, a narrower path or a filter]"
+        );
+        assert!(bodies[2].contains("call-1.txt") && !bodies[2].contains("elided again"));
+        assert_eq!(bodies[3], "recent");
+        assert!(is_stub(&bodies[1]));
+        assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1).is_empty());
     }
 
     /// How many spilled outputs recall lists is the count it had when the
@@ -622,8 +740,9 @@ mod tests {
             tool_result("b", &"y".repeat(5000)),
             tool_result("c", &"z".repeat(5000)),
         ];
-        let changed = shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1);
-        assert!(changed);
+        let shed = shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1);
+        // The calls whose results were shed, oldest first.
+        assert_eq!(shed, ["a", "b"]);
         // Oldest two stubbed, newest intact.
         assert!(
             matches!(&h[0].parts[0], Part::ToolResult { content, .. } if content.as_ref() == SHED_STUB)
@@ -877,10 +996,10 @@ mod tests {
             tool_result("c", cut),
             tool_result("d", "recent"),
         ];
-        assert!(shed_stale_tool_results(
-            ToolResultShedTarget::TurnTail(&mut h),
-            1
-        ));
+        assert_eq!(
+            shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1),
+            ["a"]
+        );
         let bodies: Vec<String> = h
             .iter()
             .map(|m| match &m.parts[0] {
@@ -889,33 +1008,26 @@ mod tests {
             })
             .collect();
         assert_eq!(bodies, [SHED_STUB, superseded.as_str(), cut, "recent"]);
-        assert!(!shed_stale_tool_results(
-            ToolResultShedTarget::TurnTail(&mut h),
-            1
-        ));
+        assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 1).is_empty());
     }
 
     #[test]
-    fn shed_is_idempotent_returns_false_when_nothing_new() {
+    fn shed_is_idempotent_returns_nothing_when_nothing_new() {
         let mut h = vec![tool_result("a", "big"), tool_result("b", "big")];
-        assert!(shed_stale_tool_results(
-            ToolResultShedTarget::RequestWorkingCopy(&mut h),
-            1
-        ));
+        assert_eq!(
+            shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1),
+            ["a"]
+        );
         // Second pass: the only sheddable one is already a stub.
-        assert!(!shed_stale_tool_results(
-            ToolResultShedTarget::RequestWorkingCopy(&mut h),
-            1
-        ));
+        assert!(
+            shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 1).is_empty()
+        );
     }
 
     #[test]
     fn shed_noop_when_within_keep() {
         let mut h = vec![tool_result("a", "big")];
-        assert!(!shed_stale_tool_results(
-            ToolResultShedTarget::TurnTail(&mut h),
-            3
-        ));
+        assert!(shed_stale_tool_results(ToolResultShedTarget::TurnTail(&mut h), 3).is_empty());
     }
 
     #[test]
@@ -928,10 +1040,10 @@ mod tests {
             tool_result("b", "recent"),
             tool_result("c", "recent"),
         ];
-        assert!(shed_stale_tool_results(
-            ToolResultShedTarget::RequestWorkingCopy(&mut h),
-            2
-        ));
+        assert_eq!(
+            shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 2),
+            ["a"]
+        );
         let Part::ToolResult { content, .. } = &h[0].parts[0] else {
             panic!("expected tool result");
         };
@@ -941,10 +1053,9 @@ mod tests {
             "{content}"
         );
         // …and is itself recognized as shed, so a second pass is a no-op.
-        assert!(!shed_stale_tool_results(
-            ToolResultShedTarget::RequestWorkingCopy(&mut h),
-            2
-        ));
+        assert!(
+            shed_stale_tool_results(ToolResultShedTarget::RequestWorkingCopy(&mut h), 2).is_empty()
+        );
     }
 
     #[test]

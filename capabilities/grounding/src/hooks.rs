@@ -88,6 +88,8 @@ impl Capability for GroundingCapability {
             tool: name.to_string(),
             target: extract_target(tool, args),
             ok: envelope_ok(result),
+            unchanged: tool == Some(ToolIdentity::Write)
+                && capabilities_core::is_unchanged_result(result),
             exit,
             diagnostic,
             hits,

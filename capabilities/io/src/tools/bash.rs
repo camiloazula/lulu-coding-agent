@@ -3,16 +3,18 @@
 //! clamped head-and-tail when long). The schema and wiring live with the
 //! `#[tool] bash` method in `lib.rs`.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::{is_shell_inspection_command, CapabilityContext};
+use capabilities_core::CapabilityContext;
 
 use crate::format::{clamp_chars_with_hint, MAX_EXCERPT_CHARS};
 use crate::response::{BashData, ToolResponse};
 use crate::state::{Inner, SandboxError, STATE_OWNER};
 use crate::test_output::fold_passing_tests;
 use crate::tools::bash_guard::{self, TimeoutGuard};
+use crate::tools::shell_hint::{self, ShellHint};
 
 /// Timeout applied when the model passes none.
 pub(crate) const DEFAULT_BASH_TIMEOUT_SECS: u32 = 30;
@@ -73,7 +75,18 @@ pub(crate) async fn run_bash(
     } else {
         format!("{}\n{STDERR_MARKER}\n{}", output.stdout, output.stderr)
     };
-    shape_result(&command, output.exit_code, &raw, output.sandbox.as_deref())
+    let mut response = shape_result(&command, output.exit_code, &raw, output.sandbox.as_deref());
+    // The hint is said once a turn, to the first command that only reads, and
+    // not for a line a capped `read` asked the model to run.
+    if let Some(data) = response.data.as_mut() {
+        data.inspection_hint = ctx
+            .session_state
+            .get_or_insert_with(STATE_OWNER, shell_hint::SLOT_NAME, ShellHint::default)
+            .hint_for(&ctx.run_id, &command, |word| {
+                inner.resolve(Path::new(word)).display().to_string()
+            });
+    }
+    response
 }
 
 /// The result of a command the timeout killed: its output is gone, so the
@@ -149,7 +162,8 @@ pub(crate) fn shape_result(
         output: clamped,
         truncated,
         total_bytes: combined.len(),
-        inspection_hint: inspection_hint(command),
+        // Set by the call, which knows the turn (`shell_hint`).
+        inspection_hint: None,
         // A refusal the model would retry as it is: the same field, the same
         // words, each time (a structural guard, not a prompt rule).
         sandbox: sandbox
@@ -213,20 +227,6 @@ pub(crate) fn clamp_output(combined: &str) -> (String, bool) {
         "re-run through `head`, `tail`, or `grep` to narrow it, or use `read` for a file",
     );
     (clamped, truncated)
-}
-
-/// A redirect when the command only inspects files or lists directories. The
-/// model is reading through the shell, whose output is clamped and unnumbered,
-/// when `read`/`text_search`/`repo_map` return the whole thing. The command
-/// still ran; the hint rides along with its result.
-pub(crate) fn inspection_hint(command: &str) -> Option<String> {
-    is_shell_inspection_command(command).then(|| {
-        "this command only reads files or lists directories, and shell output is clamped \
-         and unnumbered. Use `read` for a file's full numbered contents or a directory \
-         listing, `text_search` for every match with file:line, and `repo_map` for a \
-         project overview. Keep `bash` for builds, tests, and scripts."
-            .to_string()
-    })
 }
 
 #[cfg(test)]
@@ -347,13 +347,49 @@ mod tests {
         assert!(out.chars().count() < big.chars().count());
     }
 
-    #[test]
-    fn reading_through_the_shell_gets_a_redirect_hint() {
-        assert!(inspection_hint("cat Cargo.toml").is_some());
-        assert!(inspection_hint("grep -rn memory sdk/").is_some());
-        assert!(inspection_hint("cd crates && ls").is_some());
-        assert!(inspection_hint("cargo test").is_none());
-        assert!(inspection_hint("just verify").is_none());
+    /// What a `run_bash` result says of reading through the shell: the hint
+    /// rides on the first command of a turn that only reads, and on no other.
+    async fn hint_of(inner: &Arc<Inner>, ctx: &CapabilityContext, command: &str) -> Option<String> {
+        let out = run_bash(inner, ctx, command.to_string(), Some(30)).await;
+        out.data
+            .expect("a command that ran has data")
+            .inspection_hint
+    }
+
+    #[tokio::test]
+    async fn reading_through_the_shell_gets_the_hint_once_a_turn() {
+        let dir = tempfile::tempdir().expect("temp workspace");
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        let mut ctx = CapabilityContext::detached();
+        ctx.run_id = Arc::from("turn-1");
+        // Commands that do not only read get none, and use none up: a build,
+        // and a line that starts with `cat` but writes a file.
+        assert_eq!(hint_of(&inner, &ctx, "echo built").await, None);
+        assert_eq!(
+            hint_of(&inner, &ctx, "cat > b.txt << 'EOF'\ntwo\nEOF").await,
+            None
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("b.txt")).unwrap(),
+            "two\n"
+        );
+        let hint = hint_of(&inner, &ctx, "cat a.txt").await.expect("the first");
+        assert!(
+            hint.contains("`read`") && hint.contains("`text_search`"),
+            "{hint}"
+        );
+        for later in ["cat a.txt", "ls", "grep -rn one .", "cd . && ls"] {
+            assert_eq!(hint_of(&inner, &ctx, later).await, None, "{later}");
+        }
+        // The next turn is told again, once.
+        ctx.run_id = Arc::from("turn-2");
+        assert!(hint_of(&inner, &ctx, "cd . && ls").await.is_some());
+        assert_eq!(hint_of(&inner, &ctx, "ls").await, None);
+        // Another session is told too.
+        let mut other = CapabilityContext::detached();
+        other.run_id = Arc::from("turn-2");
+        assert!(hint_of(&inner, &other, "ls").await.is_some());
     }
 
     /// The refusal names the tools that still work and never a command the

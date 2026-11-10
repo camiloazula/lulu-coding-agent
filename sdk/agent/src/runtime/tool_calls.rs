@@ -5,47 +5,54 @@ use tracing::Instrument;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
+use std::path::PathBuf;
 
-use capabilities_core::{history, ToolIdentity};
+use capabilities_core::{history, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
+use super::call_memory::{CallMemory, Settling};
 use super::poison::EditStreaks;
-use super::run_state::{Gathering, RunState};
+use super::run_state::{Advertised, Gathering, RunState};
 use super::tool_dispatch::{error_result, CallEnd, Dispatch};
 use super::turn_history::TurnHistory;
-use super::work_ledger::WorkLedger;
+use super::work_ledger::canonical_json;
 use super::{
-    is_gathering_call, AgentError, RunEvent, Runner, CONVERGENCE_NUDGE_THRESHOLD, GATHERING_BUDGET,
-    REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT,
-    REPEATED_TOOL_CALL_LIMIT,
+    is_gathering_call, AgentError, RunEvent, Runner, GATHERING_BUDGET, REDUNDANT_RESULT_LIMIT,
+    REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
-/// Prefix of a `call_counts` key that marks a call signature a gate denied.
-const DENIED_MARK: &str = "\u{1}denied\u{0}";
-
-/// Whether a gate refused a call and no other call has run since. Gathering is
-/// then open even when its budget is spent: the refusal may be asking for a
-/// read (the project guide), and the model cannot make the change the budget
-/// tells it to make without it. The next call that runs forgives the refusal
-/// and closes the budget again.
-pub(super) fn gate_is_waiting(call_counts: &HashMap<String, u32>) -> bool {
-    call_counts.keys().any(|key| key.starts_with(DENIED_MARK))
+/// What the model reads when it repeats a call that has not changed, and
+/// what the earlier call returned when that is known (`summary`, one line).
+/// The call was not run again.
+fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
+    let said = format!(
+        "repeated call: you already made this exact `{name}` call and nothing has changed \
+         since, so it was not run again."
+    );
+    match summary {
+        Some(summary) => {
+            format!("{said} Its result was: {summary}. Use that, or make a different call.")
+        }
+        None => format!("{said} Use its result, or make a different call."),
+    }
 }
 
-/// A gate refused a call, and then another call ran: what the gate wanted may
-/// have happened since (the guide it asked to be read now was), so the denied
-/// call is not a repeat if it comes again. With nothing run in between, the
-/// same call is still counted, so a model re-sending a refused call is stopped.
-fn forgive_denied(call_counts: &mut HashMap<String, u32>) {
-    let denied: Vec<String> = call_counts
-        .keys()
-        .filter_map(|key| key.strip_prefix(DENIED_MARK))
-        .map(str::to_string)
-        .collect();
-    for signature in denied {
-        call_counts.remove(&format!("{DENIED_MARK}{signature}"));
-        call_counts.remove(&signature);
-    }
+/// What the model reads when the gathering budget is spent.
+fn budget_spent_refusal() -> String {
+    format!(
+        "read and search calls are used up for now: {GATHERING_BUDGET} have run since your \
+         last change, and no more of those will run until you change something. Other tools \
+         still work: make the change you were preparing, or answer with what you have."
+    )
+}
+
+/// What the model reads at [`super::GATHERING_NOTICE_AT`] gathering calls:
+/// `made` of them since its last change, `left` still to run.
+fn budget_notice(made: u32, left: u32) -> String {
+    format!(
+        "You have made {made} read and search calls since your last change; {left} more will \
+         run. Use them for what you still need, then make your change or answer."
+    )
 }
 
 /// The value a `tool.call` span records for a payload field
@@ -71,7 +78,7 @@ where
     /// `(call_id, result_body)` pairs the loop appends as the tool-results user
     /// message. Owns the two dedup guards (the repeated-call signature guard and
     /// the redundant-result body guard), the work-ledger record, and the
-    /// gathering accounting (convergence nudge and budget). The malformed-args,
+    /// gathering accounting (the budget). The malformed-args,
     /// spent-budget, and repeated-call paths emit a synthetic error and skip
     /// dispatch; everything else runs through
     /// [`dispatch_tool_call`] under a `tool.call` span parented at `iter_span`.
@@ -113,16 +120,16 @@ where
         tc_order: &[String],
         tc_starts: &HashMap<String, String>,
         tc_args: &HashMap<String, String>,
-        call_counts: &mut HashMap<String, u32>,
-        result_seen: &mut HashMap<u64, (String, u32)>,
-        work_ledger: &mut WorkLedger,
+        memory: &mut CallMemory,
         gathering: &mut Gathering,
         edit_streaks: &mut EditStreaks,
+        advertised: &Advertised,
         run_id: &str,
         decisions: &HashMap<String, Decision>,
     ) -> ToolBatch {
         let mut tool_results: Vec<(String, String)> = Vec::new(); // (call_id, result)
         let mut refused = 0usize;
+        let mut ran = 0usize;
         let mut world_changed = false;
         let mut deferred: Vec<DeferredCall> = Vec::new();
 
@@ -203,26 +210,31 @@ where
             // Keyed on the PARSED arguments re-serialized, not on the raw
             // text: `{"command": "ls"}` and `{"command":"ls"}` are the same
             // call, and a weak model varies whitespace freely between them.
-            let call_sig = format!("{name}\u{0}{args}");
+            // The order of an object's keys is no part of the call.
+            let call_sig = format!("{name}\u{0}{}", canonical_json(&args));
             // Decided here, while `args` is still whole (dispatch takes it
             // `&mut` and may edit it), and applied after the dispatch below.
-            let gathers = is_gathering_call(name, &args);
+            let gathers = self.gathers(deps, iteration_n, total_usage, run_id, name, &args);
             let identity = ToolIdentity::parse(name);
             // The read the retry guard asks for runs whatever the guards
             // below would say of it: the same read as before, a body like
             // the last, a spent budget. Its lines are what the model lacks.
-            let awaited = edit_streaks.awaits_read(identity, &args);
+            // Only a read that can run: one whose arguments do not decode
+            // (`read {"path": "a.rs", "start_line": "x"}`) gives the model no
+            // lines, and sent every turn it would run to the iteration cap
+            // unless the repeat guard stopped it.
+            let decodes = self
+                .tools
+                .iter()
+                .find(|tool| tool.def.name == name)
+                .is_none_or(|tool| tool.check_args(&args).is_ok());
+            let awaited = decodes && edit_streaks.awaits_read(identity, &args);
 
-            // Gathering budget: past it, no more reading until a write.
-            // Not a refusal for the streak below: the model is not stuck on
-            // one call, it has simply run out of room to gather.
-            if gathers && !awaited && gathering.budget_spent() && !gate_is_waiting(call_counts) {
-                let err_result = error_result(format!(
-                    "gathering budget spent: {GATHERING_BUDGET} read/search calls have \
-                     run since the last change, and no more will run. Answer now with \
-                     what you have gathered, or make the change you have been \
-                     preparing."
-                ));
+            // Gathering budget: past it, no more reading until the workspace
+            // changes. Not a refusal for the streak below: the model is not
+            // stuck on one call, it has simply run out of room to gather.
+            if gathers && !awaited && gathering.budget_spent() && !memory.gate_is_waiting() {
+                let err_result = error_result(budget_spent_refusal());
                 self.emit_synthetic_error(
                     tx,
                     &mut tool_results,
@@ -252,17 +264,9 @@ where
                 continue;
             }
 
-            let denied_mark = format!("{DENIED_MARK}{call_sig}");
-            let seen = call_counts.entry(call_sig.clone()).or_insert(0);
-            *seen += 1;
-            if *seen >= REPEATED_TOOL_CALL_LIMIT && !awaited {
+            if memory.count(&call_sig) >= REPEATED_TOOL_CALL_LIMIT && !awaited {
                 refused += 1;
-                let err_result = error_result(format!(
-                    "repeated tool call: this identical `{name}` call has already \
-                     been made {seen} times and the result will not change. Stop \
-                     repeating it — use the previous result, try different \
-                     arguments, or take a different step."
-                ));
+                let err_result = error_result(repeat_refusal(name, memory.summary_of(&call_sig)));
                 self.emit_synthetic_error(
                     tx,
                     &mut tool_results,
@@ -294,7 +298,7 @@ where
                 tool_span.record("tool.arguments", arguments.as_str());
             }
 
-            let (result, result_hash) = match self
+            let (result, result_hash, end) = match self
                 .dispatch_tool_call(
                     deps,
                     iteration_n,
@@ -303,6 +307,7 @@ where
                     name,
                     &mut args,
                     tx,
+                    advertised,
                     run_id,
                     decision,
                 )
@@ -313,11 +318,21 @@ where
                     match end {
                         CallEnd::Denied => {
                             edit_streaks.record(identity, &args, &body, true);
-                            call_counts.insert(denied_mark, 0);
+                            memory.mark_denied(&call_sig);
+                            memory.settle(&Settling {
+                                id,
+                                signature: &call_sig,
+                                name,
+                                args: args_str,
+                                result_hash: None,
+                                body: &body,
+                                summary: CallMemory::summarise(&body),
+                            });
                         }
                         CallEnd::Ran => {
                             edit_streaks.record(identity, &args, &body, false);
-                            forgive_denied(call_counts);
+                            memory.forgive_denied();
+                            ran += 1;
                         }
                         // The call could not run, and no gate refused it: it
                         // changed nothing and answered nothing. It forgives
@@ -328,11 +343,20 @@ where
                         // Its repeats are still counted above, and it does not
                         // count as a refused call for the streak.
                         CallEnd::Undecodable => {
+                            memory.settle(&Settling {
+                                id,
+                                signature: &call_sig,
+                                name,
+                                args: args_str,
+                                result_hash: None,
+                                body: &body,
+                                summary: CallMemory::summarise(&body),
+                            });
                             tool_results.push((id.clone(), body));
                             continue;
                         }
                     }
-                    (body, hash)
+                    (body, hash, end)
                 }
                 Dispatch::Deferred(risks) => {
                     deferred.push(DeferredCall {
@@ -349,17 +373,35 @@ where
             // `cargo test`, the same `read`, can legitimately return something
             // new now. Every guard below assumes a static world, so they are
             // reset once this batch is done (see the end of the loop). A
-            // `bash` call that only inspects (`cat`, `grep`, `ls`) is writable
-            // by its tool but changes nothing; counting it would let a model
-            // re-run the same `cat` forever.
+            // `bash` line that gathers (`is_gathering_call`: `Reads`, or
+            // `Unknown`, which starts as a read and may in fact change files)
+            // is writable by its tool but is treated as changing nothing;
+            // counting it would let a model re-run the same `cat` forever.
+            // Nor does a `write` of what the file already held: the io tool
+            // answers `ok` and touches nothing, and a model writing the same
+            // file again is told it is a repeat. A `bash` line that writes a
+            // file outside the scratch folders (`WritesFile`) or starts with
+            // a program that is no inspection is a change here, like `sed -i`,
+            // `cp` and `mv`.
             let read_only = self
                 .tools
                 .iter()
                 .find(|t| t.def.name.as_str() == name)
                 .is_some_and(|t| t.read_only);
-            if !read_only && !gathers && super::work_ledger::envelope_summary(&result).is_some() {
+            let unchanged = identity == Some(ToolIdentity::Write)
+                && capabilities_core::is_unchanged_result(&result);
+            if !read_only
+                && !gathers
+                && !unchanged
+                && super::work_ledger::envelope_summary(&result).is_some()
+            {
                 world_changed = true;
             }
+            // What a repeat of this call is told it returned (from the result
+            // as the tool gave it, which the guard below may replace).
+            let ran_summary = (end == CallEnd::Ran)
+                .then(|| CallMemory::summarise(&result))
+                .flatten();
 
             // Result-equality guard (Fix A). The signature guard above keys
             // on (name, args); a weak model can vary args while the body is
@@ -378,7 +420,8 @@ where
             // a false "you already have this". Small results are cheap to
             // re-inject anyway, so the guard only applies above the floor.
             let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
-                let entry = result_seen
+                let entry = memory
+                    .result_seen
                     .entry(result_hash)
                     .or_insert_with(|| (name.to_string(), 0));
                 entry.1 += 1;
@@ -401,38 +444,86 @@ where
             // first occurrence; a deduped occurrence's `body` is an error
             // envelope, which `record` skips. Skips errors / `_return_output`
             // / dups internally.
-            work_ledger.record(name, args_str, &body);
+            memory.ledger.record(name, args_str, &body);
+
+            // And what to forget of the call if its result is shed: the
+            // result as it entered the history names it.
+            if end == CallEnd::Ran {
+                memory.settle(&Settling {
+                    id,
+                    signature: &call_sig,
+                    name,
+                    args: args_str,
+                    result_hash: Some(result_hash),
+                    body: &body,
+                    summary: ran_summary,
+                });
+            }
 
             tool_results.push((id.clone(), body));
 
-            // Count gathering work for the convergence nudge (Fix B) and the
-            // gathering budget. Only reached for a call that was actually
-            // dispatched (the malformed-args, budget, and repeated-call
-            // short-circuits `continue` before here), so this reflects real
-            // read/search volume.
+            // Count gathering work for the gathering budget. Only reached for
+            // a call that was actually dispatched (the malformed-args, budget,
+            // and repeated-call short-circuits `continue` before here), so
+            // this reflects real read/search volume.
             if gathers {
                 gathering.record();
             }
         }
 
         if world_changed {
-            gathering.since_write = 0;
-            call_counts.clear();
-            result_seen.clear();
-            work_ledger.clear();
+            gathering.restart();
+            memory.clear();
         }
 
         ToolBatch {
             results: tool_results,
             refused,
+            ran,
             deferred,
         }
     }
 
+    /// Whether the call `name(args)` gathers ([`is_gathering_call`]). For a
+    /// `bash` line the answer depends on where the workspace is: a file in it
+    /// is never scratch, however the workspace is placed, so the roots and the
+    /// shell's folder (the first root before its first command) come from the
+    /// run's context.
+    fn gathers(
+        &self,
+        deps: &D,
+        iteration_n: u32,
+        total_usage: &Usage,
+        run_id: &str,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> bool {
+        if ToolIdentity::parse(name) != Some(ToolIdentity::Bash) {
+            return is_gathering_call(name, args, ShellScope::NONE);
+        }
+        let context = self.hook_ctx(deps, iteration_n, total_usage, run_id);
+        let roots: Vec<PathBuf> = context
+            .as_ref()
+            .map(|context| context.workspace_dirs.to_vec())
+            .unwrap_or_default();
+        let cwd = context
+            .as_ref()
+            .and_then(capabilities_core::shell_cwd_now)
+            .or_else(|| roots.first().cloned());
+        is_gathering_call(
+            name,
+            args,
+            ShellScope {
+                roots: &roots,
+                cwd: cwd.as_deref(),
+            },
+        )
+    }
+
     /// Record a dispatched batch and decide whether the run goes on: append
     /// the tool-results user message, then end the run deferred if a gate
-    /// deferred a call, end it on a stuck repeat loop, or inject the one-time
-    /// convergence nudge. `Break` ends the run; the caller falls through to
+    /// deferred a call, end it on a stuck repeat loop, or give the gathering
+    /// notice. `Break` ends the run; the caller falls through to
     /// the normal end of turn, which journals `state.terminal_history_event`.
     pub(super) async fn settle_batch(
         &self,
@@ -441,6 +532,7 @@ where
         batch: ToolBatch,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> ControlFlow<()> {
+        let batch_ran = batch.ran;
         // A whole iteration of refused repeats, several times over, is a
         // greedy model stuck in the guard's feedback loop; end the turn
         // now rather than at the iteration cap.
@@ -503,28 +595,26 @@ where
             return ControlFlow::Break(());
         }
 
-        // CONVERGENCE NUDGE (once per run, Fix B). A weak local model can
-        // loop on redundant gathering — re-reading the same files /
-        // re-running the same search under cosmetically varied args, which
-        // the signature-keyed repeat guard never dedupes. Once it has
-        // gathered enough, push a single reminder to synthesize and return.
-        // Injected here, after this iteration's tool-results user message is
-        // pushed, so every ToolCall is already paired with a ToolResult.
-        // It lands as a trailing user message; providers that disallow two
-        // consecutive user turns merge it into the tool-results turn, which
-        // is fine — the reminder text still reaches the model. The wording
-        // is output-mechanism-neutral ("finish your task", not "write your
-        // answer") so the agent that must finish via `_return_output` isn't
-        // pushed into a prose-only turn.
-        if !state.convergence_nudged && state.gathering.total >= CONVERGENCE_NUDGE_THRESHOLD {
-            state.convergence_nudged = true;
-            history.push(Message::user(
-                "You have already gathered a lot of context with read/search \
-                 tools. Stop gathering now: synthesize what you have and \
-                 finish your task. Only run another tool if it is strictly \
-                 required — do not re-read or re-search what you have already \
-                 seen.",
-            ));
+        // Calls ran: the stall guard counts them (see `STALL_PROGRESS_CALLS`).
+        state.budgets.ran_since_stall_nudge += u32::try_from(batch_ran).unwrap_or(u32::MAX);
+
+        // GATHERING NOTICE (once per budget). A weak local model can loop on
+        // redundant gathering — re-reading the same files / re-running the
+        // same search under cosmetically varied args, which the
+        // signature-keyed repeat guard never dedupes. The budget ends that,
+        // and the model is told how much of it is gone and how much is left
+        // once it is two thirds spent: not before, since the opening look at
+        // a project is most of that and nothing to remark on. Injected here,
+        // after this iteration's tool-results user message is pushed, so
+        // every ToolCall is already paired with a ToolResult. It lands as a
+        // trailing user message; providers that disallow two consecutive
+        // user turns merge it into the tool-results turn, which is fine —
+        // the text still reaches the model. The wording is
+        // output-mechanism-neutral ("make your change or answer") so the
+        // agent that must finish via `_return_output` isn't pushed into a
+        // prose-only turn.
+        if let Some((made, left)) = state.gathering.notice() {
+            history.push(Message::user(budget_notice(made, left)));
         }
         ControlFlow::Continue(())
     }
@@ -532,11 +622,50 @@ where
 
 /// One iteration's dispatched tool calls: the `(call_id, result_body)` pairs
 /// the loop appends as the tool-results user message, how many of them were
-/// refused by the repeat guard rather than run, and the calls left unanswered
-/// (non-empty means the run must end deferred: the first one a gate deferred,
-/// then every later call without a result; none of them ran).
+/// refused by the repeat guard rather than run, how many ran (a gate allowed
+/// them, whatever they returned), and the calls left unanswered (non-empty
+/// means the run must end deferred: the first one a gate deferred, then every
+/// later call without a result; none of them ran).
 pub(super) struct ToolBatch {
     pub(super) results: Vec<(String, String)>,
     pub(super) refused: usize,
+    pub(super) ran: usize,
     pub(super) deferred: Vec<DeferredCall>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the model reads when it repeats a call: the call's name, that it
+    /// was not run, and what it returned when that is known.
+    #[test]
+    fn a_repeat_is_refused_with_the_earlier_result_when_it_is_known() {
+        assert_eq!(
+            repeat_refusal("bash", Some("exit=0: 3 passed")),
+            "repeated call: you already made this exact `bash` call and nothing has changed \
+             since, so it was not run again. Its result was: exit=0: 3 passed. Use that, or \
+             make a different call."
+        );
+        assert_eq!(
+            repeat_refusal("read", None),
+            "repeated call: you already made this exact `read` call and nothing has changed \
+             since, so it was not run again. Use its result, or make a different call."
+        );
+    }
+
+    #[test]
+    fn the_budget_texts_count_from_the_constants() {
+        assert_eq!(
+            budget_spent_refusal(),
+            "read and search calls are used up for now: 24 have run since your last change, \
+             and no more of those will run until you change something. Other tools still \
+             work: make the change you were preparing, or answer with what you have."
+        );
+        assert_eq!(
+            budget_notice(16, 8),
+            "You have made 16 read and search calls since your last change; 8 more will run. \
+             Use them for what you still need, then make your change or answer."
+        );
+    }
 }
