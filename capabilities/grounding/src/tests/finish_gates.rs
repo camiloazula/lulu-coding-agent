@@ -37,6 +37,27 @@ async fn before_finish_bounces_fabricated_change() {
     ));
 }
 
+/// A `write` of what the file already held is no change: the claim "I edited
+/// the file" after it is as fabricated as after a read.
+#[tokio::test]
+async fn before_finish_bounces_a_change_claimed_after_an_unchanged_write() {
+    let cap = GroundingCapability::new();
+    let ctx = CapabilityContext::detached();
+    let mut unchanged = json!({
+        "code": "ok",
+        "summary": "UNCHANGED x.rs: it already has exactly this content",
+        "data": {"path": "x.rs", "unchanged": true}
+    })
+    .to_string();
+    cap.after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut unchanged)
+        .await;
+    assert!(matches!(
+        cap.before_finish(&ctx, "I edited the file to fix the bug.")
+            .await,
+        OutputVerdict::Retry(_)
+    ));
+}
+
 #[tokio::test]
 async fn before_finish_skips_pure_recall_turn() {
     // No tool work this turn (e.g. a "what did you change?" follow-up that

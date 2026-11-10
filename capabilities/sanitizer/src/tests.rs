@@ -122,6 +122,8 @@ async fn results_that_carry_file_text_pass_through_byte_for_byte() {
         ("text_search", json!({"pattern": "}"})),
         ("ast_search", json!({"pattern": "$A"})),
         ("bash", json!({"command": "cat f"})),
+        // A line that also writes a file still prints it to the model.
+        ("bash", json!({"command": "cat f | tee g"})),
         ("bash", json!({"command": "cd src && grep -n '}' f"})),
         ("bash", json!({"command": "sed -n 1,5p f"})),
         ("bash", json!({"command": "git show HEAD:f"})),

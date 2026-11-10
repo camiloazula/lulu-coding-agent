@@ -170,6 +170,7 @@ fn edit_obs(path: &str, ok: bool) -> Observation {
         tool: "edit".into(),
         target: Some(path.into()),
         ok,
+        unchanged: false,
         exit: None,
         diagnostic: None,
         hits: None,
@@ -215,6 +216,24 @@ fn a_failed_change_leaves_the_read_unchanged() {
         write_obs("a.rs", false),
     ]);
     assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+}
+
+/// A write that found the file as it would leave it is no write this turn:
+/// R5 still bounces "I changed X" after it, and the read of the file stands.
+#[test]
+fn an_unchanged_write_is_no_write_and_leaves_the_read_unchanged() {
+    let ledger = ledger_of(vec![read_obs("a.rs", true), unchanged_write_obs("a.rs")]);
+    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+    assert!(!ledger.wrote_anything());
+    assert!(!ledger.wrote_path(&ledger.normalize("a.rs")));
+    // A real write after it is one.
+    let ledger = ledger_of(vec![
+        read_obs("a.rs", true),
+        unchanged_write_obs("a.rs"),
+        write_obs("a.rs", true),
+    ]);
+    assert!(ledger.wrote_anything());
+    assert!(ledger.unchanged_reads().is_empty());
 }
 
 #[test]

@@ -80,6 +80,10 @@ pub(super) struct Observation {
     pub(super) target: Option<String>,
     /// Whether the call succeeded (envelope `code` != `"error"`).
     pub(super) ok: bool,
+    /// A `write` that found the file holding exactly its content and wrote
+    /// nothing. It is a call that succeeded and no change: not a write this
+    /// turn, and not a reason to call a read of the file out of date.
+    pub(super) unchanged: bool,
     /// Process exit code, for `bash` only.
     pub(super) exit: Option<i32>,
     /// Captured diagnostic (the end of the output), for `bash` only —
@@ -190,7 +194,7 @@ impl Ledger {
                 self.read_norm.insert(normalized);
             }
         }
-        if obs.ok && tool.is_some_and(ToolIdentity::writes_file) {
+        if obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file) {
             if let Some(p) = obs.target.as_deref() {
                 let normalized = norm_at(p, &self.workspace);
                 self.changed_since_read.insert(normalized.clone());
@@ -263,9 +267,10 @@ impl Ledger {
     /// Whether any `write`/`edit` succeeded this run — the "you actually changed
     /// something" signal R5 checks claims against.
     pub(super) fn wrote_anything(&self) -> bool {
-        self.observations
-            .iter()
-            .any(|o| o.ok && ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::writes_file))
+        self.observations.iter().any(|o| {
+            o.ok && !o.unchanged
+                && ToolIdentity::parse(&o.tool).is_some_and(ToolIdentity::writes_file)
+        })
     }
 
     /// Whether a (normalized) path was successfully WRITTEN or EDITED this run.

@@ -36,6 +36,42 @@ pub(super) fn append_transient_user_context(messages: &mut Vec<Message>, text: &
     messages.push(Message::user(text));
 }
 
+/// Take the transient context `old`, as [`append_transient_user_context`] put
+/// it at the end of `messages`, out of the request, or put `new` in its place.
+/// A request in which `old` is not found (a hook rewrote the message) is left
+/// as it is.
+pub(super) fn swap_transient_user_context(
+    messages: &mut Vec<Message>,
+    old: &str,
+    new: Option<&str>,
+) {
+    let own = |text: &str| Part::Text {
+        content: text.into(),
+    };
+    let appended = format!("\n\n{old}");
+    for index in (0..messages.len()).rev() {
+        let parts = &mut messages[index].parts;
+        let Some(at) = parts.iter().position(|part| {
+            matches!(part, Part::Text { content } if content.as_ref() == old || content.as_ref() == appended)
+        }) else {
+            continue;
+        };
+        let after_text =
+            matches!(&parts[at], Part::Text { content } if content.as_ref() == appended);
+        match new {
+            Some(new) if after_text => parts[at] = own(&format!("\n\n{new}")),
+            Some(new) => parts[at] = own(new),
+            None => {
+                parts.remove(at);
+                if parts.is_empty() {
+                    messages.remove(index);
+                }
+            }
+        }
+        return;
+    }
+}
+
 pub(super) fn post_hook_request_tokens(messages: &[Message], tools: &[ToolDef]) -> usize {
     model::estimate::history_tokens(messages) + model::estimate::tooldefs_tokens(tools)
 }
@@ -81,6 +117,8 @@ pub(super) fn shed_for_send(mut messages: Vec<Message>) -> Vec<Message> {
         capabilities_core::budget::shed_stale_tool_results(
             capabilities_core::budget::ToolResultShedTarget::RequestWorkingCopy(&mut messages),
             0,
+            // Only a measure of what could be sent: nothing is forgotten.
+            &mut |_| capabilities_core::budget::ShedKind::First,
         );
     }
     messages
@@ -263,5 +301,31 @@ mod tests {
         assert_eq!(messages[0].role, Role::System);
         assert_eq!(messages[0].text_content(), "# Extra");
         assert_eq!(messages[1].text_content(), "hi");
+    }
+
+    /// Transient context put at the end of a request is replaced, or taken
+    /// out, wherever it landed: after the last user message's parts, or as
+    /// a message of its own; and a request without it is left alone.
+    #[test]
+    fn transient_context_is_swapped_or_taken_out() {
+        let mut after_parts = vec![Message::system("s"), Message::user("hi")];
+        append_transient_user_context(&mut after_parts, "ledger one");
+        swap_transient_user_context(&mut after_parts, "ledger one", Some("ledger two"));
+        assert_eq!(after_parts[1].text_content(), "hi\n\nledger two");
+        swap_transient_user_context(&mut after_parts, "ledger two", None);
+        assert_eq!(after_parts[1].text_content(), "hi");
+
+        let mut own = vec![Message::system("s"), Message::assistant_text("a")];
+        append_transient_user_context(&mut own, "ledger one");
+        assert_eq!(own.len(), 3);
+        swap_transient_user_context(&mut own, "ledger one", Some("ledger two"));
+        assert_eq!(own[2].text_content(), "ledger two");
+        swap_transient_user_context(&mut own, "ledger two", None);
+        assert_eq!(own.len(), 2, "a message that was only the context goes");
+
+        let mut other = vec![Message::user("hi")];
+        swap_transient_user_context(&mut other, "not there", Some("x"));
+        assert_eq!(other.len(), 1);
+        assert_eq!(other[0].text_content(), "hi");
     }
 }

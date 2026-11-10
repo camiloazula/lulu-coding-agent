@@ -27,6 +27,7 @@ use thiserror::Error;
 
 mod api;
 mod builder;
+mod call_memory;
 mod capability_set;
 mod context;
 pub(crate) mod exact_count;
@@ -353,9 +354,18 @@ const MALFORMED_TOOL_RETRY_LIMIT: u32 = 2;
 
 /// How many times a run may send back a reply that announced an action but
 /// made no tool call (see [`tool_recovery::announces_action`]), or that
-/// stopped to call a tool and carried none. Once: after that the text is
-/// accepted, so a model that always stalls cannot loop the turn.
-const STALL_NUDGE_LIMIT: u32 = 1;
+/// stopped to call a tool and carried none. A stall is nudged again only when
+/// [`STALL_PROGRESS_CALLS`] tool calls have run since the last nudge (the model
+/// recovered and stalled anew); a stall with fewer in between ends the turn
+/// incomplete, so a model that always stalls cannot loop it. Three in all, so
+/// one that recovers and stalls forever cannot either.
+const STALL_NUDGE_LIMIT: u32 = 3;
+
+/// How many tool calls must run after a stall nudge before the next stall
+/// counts as a new one. Two, not one: the nudge's retry requires a call, so
+/// the first call that runs after it is the nudge's own doing, and only a
+/// second, which the model chose to make, is progress.
+const STALL_PROGRESS_CALLS: u32 = 2;
 
 /// How many times a run may ask the model to continue a reply that stopped
 /// at the length limit (`StopReason::MaxTokens`). Once: a reply cut off again
@@ -377,33 +387,40 @@ pub const RUN_LOOP_NAME: &str = "lulu";
 /// the model retains its latest grounding. See [`capabilities_core::budget`].
 const PROACTIVE_KEEP_RECENT: usize = 3;
 
-/// How many gathering (read/search-type) tool calls a single run may execute
-/// before the loop injects a one-time CONVERGENCE NUDGE telling the agent to
-/// synthesize what it has and return rather than gather more. Unlike
+/// How many gathering (read/search-type) calls may run between two changes of
+/// the workspace before gathering stops: a later gathering call gets a "used
+/// up" error instead of running, and requests stop offering the gathering
+/// tools, so the way forward is a change, a command or an answer. Unlike
 /// [`REPEATED_TOOL_CALL_LIMIT`], which keys on the exact (name, args)
 /// signature and is trivially evaded by varying args, this counts gathering
-/// VOLUME regardless of signature — so a model that re-reads the same files
-/// under cosmetically different args still trips the bound. Tuned above a
-/// focused investigation's needs but below the runaway-loop volume observed on
-/// a slow local model.
-const CONVERGENCE_NUDGE_THRESHOLD: u32 = 8;
+/// VOLUME regardless of signature, so a model that re-reads the same files
+/// under cosmetically different args still meets it. Above a focused
+/// investigation's needs (the opening look at a project is eight calls or
+/// so), below the runaway-loop volume observed on a slow local model. A
+/// change starts the count over, since a multi-file change legitimately reads
+/// before each edit.
+const GATHERING_BUDGET: u32 = 24;
 
-/// How many gathering calls may run between two successful writes before
-/// gathering stops: a later gathering call gets a "budget spent" error
-/// instead of running, and requests stop offering the gathering tools, so
-/// the only way forward is an answer or a write. The convergence nudge only
-/// asks; a weak model that ignores it would otherwise gather until the
-/// iteration cap. Three times the nudge threshold, so a model that heeds the
-/// nudge never meets it. A successful write starts the count over, since a
-/// multi-file change legitimately reads before each edit.
-const GATHERING_BUDGET: u32 = 3 * CONVERGENCE_NUDGE_THRESHOLD;
+/// The count at which the model is told how many gathering calls it has made
+/// and how many more will run: two thirds of [`GATHERING_BUDGET`], once per
+/// budget. A model that heeds it meets the budget's end knowingly; a count
+/// below it is the ordinary look at a project and is not remarked on.
+const GATHERING_NOTICE_AT: u32 = GATHERING_BUDGET * 2 / 3;
 
-/// Whether the call `name(args)` gathers context, for convergence accounting:
-/// a read/search-type tool, or a `bash` call that only inspects files (`cat`,
-/// `grep`, `ls`, …) — the shell route a weak model takes around
-/// `read`/`text_search`, which must count toward the same volume bound.
-fn is_gathering_call(name: &str, args: &serde_json::Value) -> bool {
-    ToolIdentity::parse(name).is_some_and(|tool| tool.is_gathering_call(args))
+/// Whether the call `name(args)` gathers context, for the gathering budget:
+/// a read/search-type tool, or a `bash` line that starts with an inspection
+/// program and writes no file outside the scratch folders
+/// ([`capabilities_core::ShellLineKind::gathers`]: `Reads` and `Unknown`) —
+/// the shell route a weak model takes around `read`/`text_search`, which must
+/// count toward the same volume bound. A line that writes a file
+/// (`cat > f << 'EOF'`) gathers nothing. `scope` is where the workspace is:
+/// a file in it is never scratch.
+fn is_gathering_call(
+    name: &str,
+    args: &serde_json::Value,
+    scope: capabilities_core::ShellScope<'_>,
+) -> bool {
+    ToolIdentity::parse(name).is_some_and(|tool| tool.is_gathering_call(args, scope))
 }
 
 /// Maximum number of distinct prior actions the per-run work ledger keeps (see

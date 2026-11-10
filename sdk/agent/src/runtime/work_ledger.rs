@@ -1,5 +1,8 @@
 use super::{WORK_LEDGER_MAX_ENTRIES, WORK_LEDGER_MAX_LINE};
 
+/// The line above the ledger's lines.
+pub(super) const HEADER: &str = "Already done this run (a repeat returns the same result):";
+
 /// A compact, bounded log of the ACTIONS a single run has already taken —
 /// which tools were dispatched with which (digested) arguments and what each
 /// returned, summarized. It exists so a weak model, on each iteration, can see
@@ -68,23 +71,55 @@ impl WorkLedger {
         self.entries.clear();
     }
 
-    /// Render the ledger as a transient context fragment, or `None` when empty. The
-    /// phrasing is deliberately blunt for a weak model: these actions are done,
-    /// reuse the results rather than re-running.
+    /// Drop the line of the call `name(args_digest)`, if it has one: its
+    /// result was shed from the request, so it is no longer something the
+    /// model has, and the line must not say a repeat returns it. Keyed like
+    /// [`Self::record`].
+    pub(super) fn remove(&mut self, name: &str, args_digest: &str) {
+        let key = format!("{name}\u{0}{}", normalize_arg_digest(args_digest));
+        self.entries.retain(|(k, _)| k != &key);
+    }
+
+    /// Render the ledger as a transient context fragment, or `None` when
+    /// empty. Each line is true: the repeat guard answers a repeat of a call
+    /// with the same result (or refuses it, naming the result).
     pub(super) fn render(&self) -> Option<String> {
         if self.entries.is_empty() {
             return None;
         }
-        let mut out = String::from(
-            "Already done this run (do NOT repeat these — the results will not change; \
-             reuse them or take a different step):",
-        );
+        let mut out = String::from(HEADER);
         for (_, line) in &self.entries {
             out.push_str("\n- ");
             out.push_str(line);
         }
         Some(out)
     }
+}
+
+/// `value` as JSON text with the keys of every object in sorted order: the one
+/// spelling of a call's arguments. `{"path":"a","start_line":1}` and
+/// `{"start_line":1,"path":"a"}` are the same call, so they are one signature
+/// for the repeat guard, one key for the call memory's counts and the work
+/// ledger, with one count and one free re-run between them (`serde_json` keeps
+/// the order a model wrote the keys in).
+pub(super) fn canonical_json(value: &serde_json::Value) -> String {
+    fn sorted(value: &serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                keys.into_iter()
+                    .map(|key| (key.clone(), sorted(&map[key.as_str()])))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into()
+            }
+            serde_json::Value::Array(items) => {
+                serde_json::Value::Array(items.iter().map(sorted).collect())
+            }
+            other => other.clone(),
+        }
+    }
+    sorted(value).to_string()
 }
 
 /// Compact a raw args string for the ledger: canonicalize and clamp so the
@@ -100,7 +135,7 @@ pub(super) fn normalize_arg_digest(args: &str) -> String {
     }
     let canonical = serde_json::from_str::<serde_json::Value>(trimmed).map_or_else(
         |_| trimmed.split_whitespace().collect::<Vec<_>>().join(" "),
-        |v| v.to_string(),
+        |v| canonical_json(&v),
     );
     let max = 48;
     if canonical.chars().count() > max {

@@ -13,7 +13,7 @@ use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{
     AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
-    MAX_TOKENS_CONTINUE_LIMIT, STALL_NUDGE_LIMIT,
+    MAX_TOKENS_CONTINUE_LIMIT, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
 };
 
 /// What the model is told when its reply stopped at the length limit.
@@ -26,6 +26,10 @@ pub(super) const MAX_TOKENS_CONTINUE_NUDGE: &str = "Your last reply was cut off 
 pub(super) const MAX_TOKENS_ANSWER_NUDGE: &str = "Your last reply was cut off at the length \
      limit while you were still reasoning, before any answer. Do not reason further: answer \
      now, briefly, from what you have already learned, or call the tool you need.";
+
+/// What the model is told when its reply was empty: no text, no tool call.
+pub(super) const EMPTY_REPLY_NUDGE: &str =
+    "Your last reply was empty. Make the tool call you need, or give your final answer now.";
 
 /// What [`Runner::handle_terminal_text`] decided for a turn that ended with no
 /// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
@@ -174,37 +178,38 @@ where
         {
             budgets.malformed_tool_retries += 1;
             *next_tool_choice = ToolChoice::Required;
-            let available = self
-                .tools
-                .iter()
-                .map(|t| t.def.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+            // The tools the request it answers advertised: it is told to call
+            // only what it can see, not every tool the run has registered.
+            let available = state.advertised.list();
             // The reply may have nothing of its own (a repeat cut dropped a
             // continuation whole): an assistant turn with no parts is
             // rejected by some providers.
             backfill_placeholder(history);
             history.push(Message::user(format!(
-                "Your last message looks like a tool call but was not issued through \
-                 the tool interface (wrong format or unknown tool), so nothing ran. \
-                 Re-issue it as a real tool call — not as plain text — using one of \
-                 these exact tools: {available}."
+                "Your last message looks like a tool call written as text, so nothing ran. \
+                 Make it as a real tool call, with one of these tools: {available}."
             )));
             return TerminalAction::Continue;
         }
 
         // The reply announced an action ("Let me read …:") but made no tool
         // call, or the server said it stopped to call a tool and none
-        // arrived: keep the text, nudge once, and require a call on the
-        // retry. Once the nudge is spent, a stall ends the turn incomplete
-        // rather than passing the announcement off as the answer.
+        // arrived: keep the text, nudge, and require a call on the retry. A
+        // stall is nudged again only after a tool call ran since the last
+        // nudge (the call its retry forces and one more: the model recovered,
+        // and stalled anew), at most
+        // `STALL_NUDGE_LIMIT` times; a stall with no call in between, or the
+        // last one, ends the turn incomplete rather than passing the
+        // announcement off as the answer.
         let signal = if last_stop == Some(StopReason::ToolUse) {
             Some(StallSignal::ToolUseWithoutCall)
         } else {
             announces_action(&text)
         };
         if let Some(signal) = signal {
-            if budgets.stall_nudges >= STALL_NUDGE_LIMIT {
+            let no_progress =
+                budgets.stall_nudges > 0 && budgets.ran_since_stall_nudge < STALL_PROGRESS_CALLS;
+            if budgets.stall_nudges >= STALL_NUDGE_LIMIT || no_progress {
                 let ending = TurnIncomplete {
                     reason: IncompleteReason::Stalled,
                     promised: promised_action(&text),
@@ -213,6 +218,7 @@ where
                 return self.end_incomplete(tx, total_usage, run_id, ending).await;
             }
             budgets.stall_nudges += 1;
+            budgets.ran_since_stall_nudge = 0;
             *next_tool_choice = ToolChoice::Required;
             self.record_stall(deps, iteration_n, total_usage, run_id, signal, &text)
                 .await;
@@ -222,23 +228,18 @@ where
             return TerminalAction::Continue;
         }
 
-        // Terminal turn with nothing in it: nudge once for a real
-        // answer rather than accepting an empty output that would abort
-        // the workflow node downstream.
+        // Terminal turn with nothing in it: nudge once for a tool call or a
+        // real answer rather than accepting an empty output that would abort
+        // the workflow node downstream. The retry is not forced to call a
+        // tool: the nudge offers the answer too, and a request that requires
+        // a call contradicts it.
         if text.trim().is_empty() && budgets.empty_turn_nudges < 1 {
             budgets.empty_turn_nudges += 1;
-            // Force a tool call on the retry so a stalled weak model
-            // acts. The provider omits the constraint if no tools are
-            // advertised, so this is safe even with an empty tool set.
-            *next_tool_choice = ToolChoice::Required;
             // The assistant turn we just pushed has empty parts, which
             // some providers reject (breaks role alternation / 400).
             // Give it a placeholder so the transcript stays valid.
             backfill_placeholder(history);
-            history.push(Message::user(
-                "You ended your turn without producing any output. Provide your \
-                 complete final answer now, as plain text.",
-            ));
+            history.push(Message::user(EMPTY_REPLY_NUDGE));
             return TerminalAction::Continue;
         }
 

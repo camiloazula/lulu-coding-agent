@@ -277,10 +277,14 @@ denial:
   edits that ran and failed, and only a `read` that ran lifts its refusal.
 - **It gathers nothing**, so it spends none of the gathering budget; it adds
   nothing to the work ledger and is not compared by the redundant-result guard
-  (as any failure is not).
+  (the guard compares the body of any result of 512 bytes or more, a
+  failure's included; a call that could not run never reaches it).
 - **It is no refusal.** It does not count toward the refused-call streak that
   ends a turn, and the repeat guard still counts it, so the same call sent again
-  is stopped as any repeat.
+  is stopped as any repeat, with the decode error as the result it is told the
+  first one had ([Weak-model guards](weak-model-guards.md#a-repeat-is-told-what-it-returned)).
+  The one repeat the guard lets through, the `read` the retry guard waits for,
+  is let through only when its arguments decode.
 
 ## A frontend's shell run
 

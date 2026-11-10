@@ -37,8 +37,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    first_shell_command, is_shell_inspection_command, Capability, CapabilityContext,
-    CapabilityKind, ToolIdentity,
+    first_shell_command, runs_inspection_program, Capability, CapabilityContext, CapabilityKind,
+    ToolIdentity,
 };
 use serde_json::Value;
 
@@ -121,7 +121,7 @@ fn carries_file_text(name: &str, args: &Value) -> bool {
 
 /// Commands besides [`SHELL_INSPECTION_COMMANDS`] that print file text: a
 /// weak model often reads a range with `sed -n 10,60p f`. Kept here, not in
-/// that list, which also drives convergence accounting.
+/// that list, which also drives the gathering budget.
 ///
 /// [`SHELL_INSPECTION_COMMANDS`]: capabilities_core::SHELL_INSPECTION_COMMANDS
 const FILE_PRINTING_COMMANDS: &[&str] =
@@ -134,7 +134,9 @@ const FILE_PRINTING_GIT: &[&str] = &["show", "diff", "blame", "cat-file"];
 /// prints file text: an inspection command such as `cat`, one of
 /// [`FILE_PRINTING_COMMANDS`], or `git show`/`diff`/`blame`/`cat-file`/`log -p`.
 fn prints_file_text(command: &str) -> bool {
-    if is_shell_inspection_command(command) {
+    // The program alone, not "only reads": `cat f | tee g` writes a file and
+    // still prints the text to the model, which must reach it exactly.
+    if runs_inspection_program(command) {
         return true;
     }
     let words = first_shell_command(command);

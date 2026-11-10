@@ -291,7 +291,7 @@ async fn a_model_stuck_on_a_refused_call_is_stopped_before_the_iteration_cap() {
             RunEvent::Error(AgentError::IterationCap { .. }) => {
                 panic!("the refusal streak must stop the run before the iteration cap")
             }
-            RunEvent::ToolEnd { result, .. } if result.contains("repeated tool call") => {
+            RunEvent::ToolEnd { result, .. } if result.contains("repeated call:") => {
                 refused_results += 1;
             }
             _ => {}
@@ -375,7 +375,7 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
     let mut refused = 0;
     while let Some(event) = rx.recv().await {
         if let RunEvent::ToolEnd { result, .. } = event {
-            if result.contains("repeated tool call") {
+            if result.contains("repeated call:") {
                 refused += 1;
             }
         }

@@ -16,6 +16,13 @@ pub(crate) async fn run_edit(
     old_str: String,
     new_str: String,
 ) -> ToolResponse<EditData> {
+    // The same text for both changes nothing, whatever the file holds.
+    if old_str == new_str {
+        return ToolResponse::error(
+            "old_str equals new_str",
+            "old_str and new_str are the same text, so nothing would change",
+        );
+    }
     // Capture BEFORE so the diff renderer can show a unified diff
     // with real line numbers and surrounding context.
     let before_bytes = match inner.read(Path::new(&path), MAX_FILE_BYTES).await {
@@ -145,6 +152,34 @@ mod capture_tests {
 
     use super::*;
     use crate::response::MAX_CAPTURE_CHARS;
+
+    /// The same text for both is an error that says so, and nothing is read
+    /// or written: the file is not even looked at.
+    #[tokio::test]
+    async fn an_edit_that_replaces_a_text_with_itself_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        for path in ["a.txt", "missing.txt"] {
+            let out = run_edit(
+                &inner,
+                &ChangeRecord::default(),
+                path.into(),
+                "one".into(),
+                "one".into(),
+            )
+            .await;
+            assert_eq!(out.code, ToolCode::Error, "{path}");
+            assert_eq!(
+                out.error.as_deref(),
+                Some("old_str and new_str are the same text, so nothing would change")
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "one\n"
+        );
+    }
 
     #[tokio::test]
     async fn an_edit_of_a_file_over_the_capture_cap_is_ok_for_the_model_and_lands() {

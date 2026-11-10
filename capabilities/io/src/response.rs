@@ -39,10 +39,11 @@ pub(crate) struct BashData {
     )]
     pub total_bytes: usize,
     #[field(
-        description = "Present only when the command just reads files or lists directories \
-                       (`cat`, `grep`, `ls`, …). Use the structured tool it names next time, which \
-                       returns the complete numbered result; this result is still valid, and the \
-                       command still ran."
+        description = "Present only on the first command of a turn made of nothing but reading \
+                       files or listing directories (`cat`, `grep`, `ls`, …), and never on a line \
+                       that redirects output to a file or on a shell line a `read` asked for. Use the structured tool it names next \
+                       time, which returns the complete numbered result; this result is still \
+                       valid, and the command still ran."
     )]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inspection_hint: Option<String>,
@@ -119,6 +120,15 @@ pub(crate) struct WriteData {
     )]
     #[serde(default, skip_serializing_if = "is_false")]
     pub truncated: bool,
+    #[field(
+        description = "`true` when the file already held exactly this content, so nothing was \
+                       written: there is no diff, `created` is false and the summary starts \
+                       `UNCHANGED`. For the frontends, which show such a write as unchanged \
+                       and not as a new empty file. Shown to the person, never sent to the \
+                       model (`display_only`)."
+    )]
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unchanged: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToolResult)]

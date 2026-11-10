@@ -194,7 +194,7 @@ async fn an_undecodable_call_does_not_forgive_a_waiting_denial() {
     );
     let read = result_of(&result.new_messages, "r-notes");
     assert!(
-        read.contains("the notes") && !read.contains("gathering budget spent"),
+        read.contains("the notes") && !read.contains("are used up for now"),
         "the refusal still waits for its read: {read}"
     );
     assert_eq!(result.end, RunEnd::Output("done".into()));
@@ -383,5 +383,11 @@ async fn the_same_undecodable_call_sent_again_is_still_a_repeat() {
         .await
         .expect("the run ends");
     assert!(result_of(&result.new_messages, "b1").contains("tool argument decode failed"));
-    assert!(result_of(&result.new_messages, "b2").contains("repeated tool call"));
+    // The refusal gives back what the first call returned: its decode error.
+    let refusal = result_of(&result.new_messages, "b2");
+    assert!(refusal.contains("repeated call: you already made this exact `bash` call"));
+    assert!(
+        refusal.contains("Its result was: tool argument decode failed: missing field `command`."),
+        "{refusal}"
+    );
 }

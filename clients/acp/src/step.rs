@@ -42,7 +42,12 @@ pub(super) fn settled(
             }
             .text()
         }
-        _ => label.text(),
+        // A write that changed nothing creates nothing (`present::settled_verb`).
+        _ => ToolLabel {
+            verb: present::settled_verb(name, &label.verb, Some(result)),
+            target: label.target.clone(),
+        }
+        .text(),
     };
     let title = present::with_meta(&words, &present::meta(step, failed, result, elapsed_ms));
     let content = match change {
@@ -169,6 +174,33 @@ mod tests {
                 Some("old\n".to_string()),
                 "new\n".to_string()
             ))
+        );
+    }
+
+    /// A write of what the file already held sends no diff (not one from
+    /// nothing to empty) and its title says it changed nothing.
+    #[test]
+    fn a_write_that_changed_nothing_sends_no_diff_and_says_unchanged() {
+        let unchanged = json!({
+            "code": "ok",
+            "summary": "UNCHANGED b.rs: it already has exactly this content",
+            "data": { "path": "b.rs", "created": false, "unchanged": true },
+        });
+        let fields = settled(
+            "write",
+            &label("write", "b.rs"),
+            &unchanged.to_string(),
+            Some(5),
+            Some(Path::new("/work")),
+        );
+        assert_eq!(
+            fields.title.as_deref(),
+            Some("Write b.rs · unchanged · 5ms")
+        );
+        assert_eq!(diff_of(&fields), None);
+        assert_eq!(
+            text_of(&fields),
+            ["UNCHANGED b.rs: it already has exactly this content"]
         );
     }
 

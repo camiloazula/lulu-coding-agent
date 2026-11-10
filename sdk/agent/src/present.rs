@@ -194,13 +194,55 @@ impl Step {
     }
 }
 
+/// What the meta of a `write` of the bytes the file already held says: it
+/// changed nothing, so it is neither a new file nor a diff.
+pub const UNCHANGED: &str = "unchanged";
+
+/// Whether a result's `data` is a `write` that found the file as it would
+/// leave it (the io tool's `unchanged` marker): its `after` is empty because
+/// nothing was captured, not because the file is empty.
+fn is_unchanged_write(data: &Value) -> bool {
+    data.get("unchanged").and_then(Value::as_bool) == Some(true)
+}
+
+/// The verb a settled step of the tool `name` shows, where `label_verb` is the
+/// one its call was labelled with: a `write` that changed nothing does not
+/// `Create` anything, so it reads [`UNCHANGED_VERB`]. Every frontend says it.
+#[must_use]
+pub fn settled_verb(name: &str, label_verb: &str, result: Option<&str>) -> String {
+    let unchanged = ToolIdentity::parse(name) == Some(ToolIdentity::Write)
+        && result.is_some_and(write_unchanged);
+    if unchanged {
+        UNCHANGED_VERB.to_string()
+    } else {
+        label_verb.to_string()
+    }
+}
+
+/// The verb of a `write` that left the file as it was.
+pub const UNCHANGED_VERB: &str = "Write";
+
+/// Whether `result` is a successful `write` that changed nothing. Such a
+/// write has no [`file_change`] and its meta says [`UNCHANGED`].
+#[must_use]
+pub fn write_unchanged(result: &str) -> bool {
+    serde_json::from_str::<Value>(result)
+        .ok()
+        .and_then(|parsed| parsed.get("data").map(is_unchanged_write))
+        .unwrap_or(false)
+}
+
 /// The size a settled step reports, the first half of its meta: `112
 /// lines`, `4 matches` (`4+ matches` when the search was cut short), a
-/// failed run's `exit 101`. `None` when the result says no size.
+/// failed run's `exit 101`, a `write` of what the file held `unchanged`.
+/// `None` when the result says no size.
 #[must_use]
 pub fn size(step: Step, failed: bool, result: &str) -> Option<String> {
     let parsed: Value = serde_json::from_str(result).ok()?;
     let data = parsed.get("data")?;
+    if !failed && is_unchanged_write(data) {
+        return Some(UNCHANGED.to_string());
+    }
     let count = |key: &str| data.get(key).and_then(Value::as_u64);
     match (step.kind(), failed) {
         (Kind::Read, false) => count("lines").map(|n| plural(n, "line", "lines")),
@@ -400,6 +442,11 @@ pub fn file_change(tool: ToolIdentity, result: &str) -> Option<FileChange> {
         return None;
     }
     let data = parsed.get("data")?;
+    // A write of what the file held changed nothing: no diff, whatever its
+    // `after` leaves out.
+    if is_unchanged_write(data) {
+        return None;
+    }
     let text = |key: &str| data.get(key).and_then(Value::as_str).map(str::to_string);
     let created = data.get("created").and_then(Value::as_bool) == Some(true);
     let before = match tool {

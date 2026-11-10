@@ -205,6 +205,51 @@ fn an_edit_or_a_write_reports_its_file_change() {
     assert_eq!(file_change(ToolIdentity::Edit, &blind), None);
 }
 
+/// A `write` of what the file already held is neither a diff nor a new empty
+/// file, whatever its `after` leaves out: no frontend draws a change for it,
+/// and its meta says `unchanged`. The value the three frontends read.
+#[test]
+fn a_write_that_changed_nothing_shows_as_unchanged_and_draws_no_diff() {
+    let unchanged = ok(json!({
+        "path": "a.rs", "bytes": 4, "line_count": 1, "created": false, "unchanged": true
+    }));
+    assert!(super::write_unchanged(&unchanged));
+    assert_eq!(file_change(ToolIdentity::Write, &unchanged), None);
+    assert_eq!(
+        size(call(ToolIdentity::Write), false, &unchanged).as_deref(),
+        Some("unchanged")
+    );
+    assert_eq!(
+        meta(call(ToolIdentity::Write), false, &unchanged, Some(12)),
+        "unchanged · 12ms"
+    );
+    // It creates nothing, so no frontend says `Create`; a write that did
+    // change something, and every other tool, keep the call's own verb.
+    assert_eq!(
+        super::settled_verb("write", "Create", Some(&unchanged)),
+        "Write"
+    );
+    assert_eq!(
+        super::settled_verb("write", "Create", Some(&ok(json!({"path": "a.rs"})))),
+        "Create"
+    );
+    assert_eq!(super::settled_verb("write", "Create", None), "Create");
+    assert_eq!(
+        super::settled_verb("read", "Read", Some(&unchanged)),
+        "Read"
+    );
+    // Even a result that carries both texts is not a change when it says so.
+    let both = ok(json!({
+        "path": "a.rs", "before": "x\n", "after": "x\n", "unchanged": true
+    }));
+    assert_eq!(file_change(ToolIdentity::Write, &both), None);
+    // A write that changed something is not it.
+    let written = ok(json!({ "path": "a.rs", "created": true, "after": "new\n" }));
+    assert!(!super::write_unchanged(&written));
+    assert_eq!(size(call(ToolIdentity::Write), false, &written), None);
+    assert!(!super::write_unchanged("not json"));
+}
+
 /// The problem titles and their commands (§9.10), pinned: every frontend
 /// says these words.
 #[test]

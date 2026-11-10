@@ -143,10 +143,21 @@ impl TurnHistory {
         poison::shed_poisoned(&mut self.tail, resolve)
     }
 
-    pub(super) fn shed_tail_tool_results(&mut self, keep_recent: usize) -> bool {
+    /// Stub the bodies of the turn's tool results but the newest `keep_recent`:
+    /// the results newly shed. `kind_of` chooses each one's stub, and is where
+    /// the caller forgets the call, since the stub invites a re-run
+    /// ([`CallMemory::on_shed`](super::call_memory::CallMemory::on_shed)).
+    pub(super) fn shed_tail_tool_results(
+        &mut self,
+        keep_recent: usize,
+        kind_of: &mut dyn FnMut(
+            &capabilities_core::budget::Shed,
+        ) -> capabilities_core::budget::ShedKind,
+    ) -> Vec<capabilities_core::budget::Shed> {
         capabilities_core::budget::shed_stale_tool_results(
             capabilities_core::budget::ToolResultShedTarget::TurnTail(&mut self.tail),
             keep_recent,
+            kind_of,
         )
     }
 }

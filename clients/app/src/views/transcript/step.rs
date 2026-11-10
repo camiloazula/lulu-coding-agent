@@ -79,12 +79,18 @@ fn counts(edit: &EditInfo) -> String {
 
 /// The verb of a step: the call's own, except that a `write` over a file
 /// that was there says `Edit`, as `edit` declares it and the TUI's row says.
-fn verb_of(name: &str, label: &agent::ToolLabel, edit: Option<&EditInfo>) -> String {
+fn verb_of(
+    name: &str,
+    label: &agent::ToolLabel,
+    edit: Option<&EditInfo>,
+    result: Option<&str>,
+) -> String {
     let replaced = Verb::of(name) == Some(Verb::Create) && edit.is_some_and(|edit| !edit.created);
     if replaced {
         ToolIdentity::Edit.display().verb.into_owned()
     } else {
-        label.verb.clone()
+        // A write that changed nothing creates nothing.
+        present::settled_verb(name, &label.verb, result)
     }
 }
 
@@ -262,7 +268,7 @@ pub(super) fn step_row(
         .flatten();
     let key = (turn, call_id.clone());
     let diff_open = edit.is_some() && p.opened.diffs.contains(&key);
-    let verb = verb_of(name, label, edit.as_deref());
+    let verb = verb_of(name, label, edit.as_deref(), result.as_deref());
     let group: SharedString = format!("step-{ix}").into();
     let path = matches!(label.target, LabelTarget::Path(_));
     let words = target_words(&label.target);
