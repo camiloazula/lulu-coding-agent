@@ -30,6 +30,71 @@ async fn spill_records_a_manifest_entry() {
     assert!(provenance.input_sha256.is_some());
 }
 
+/// The manifest's hash is of the spill file as written, whatever the result
+/// looked like when the tool returned it: a pretty envelope whose text of
+/// several lines the file keeps as lines. A hash of the result instead would
+/// make the freshness check call every such spill corrupt, and the recall
+/// drops a corrupt spill.
+#[tokio::test]
+async fn a_spill_of_an_envelope_with_text_is_not_read_as_corrupt() {
+    let dir = TempDir::new().unwrap();
+    let hits = (0..400)
+        .map(|n| format!("src/file_{n}.rs:{n}: let \"quoted\" = {n};"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let envelope = serde_json::to_string_pretty(&serde_json::json!({
+        "code": "truncated",
+        "summary": "the first 400 of 900 hit(s)",
+        "next": "narrow `path`",
+        "data": { "hits": hits, "count": 400 }
+    }))
+    .unwrap();
+    let workspace_dirs = vec![dir.path().to_path_buf()];
+    let args = serde_json::json!({ "pattern": "let" });
+    let layout = test_layout("test-session");
+    // As the run loop does: the provenance is finished on the result the
+    // tool returned, and the model's compact body is what is offloaded.
+    let provenance = spill::finish_provenance(
+        spill::FreshnessBasis::Historical,
+        spill::FreshnessBasis::Historical,
+        Some(&args),
+        &envelope,
+    );
+    let view = offload_if_large_in(
+        ToolOffloadRequest {
+            workspace_dirs: &workspace_dirs,
+            call_id: "call-h1",
+            tool: "text_search",
+            args: &args,
+            threshold: OFFLOAD_THRESHOLD,
+            layout: Some(&layout),
+            run_id: "test-run",
+            provenance,
+        },
+        capabilities_core::model_body(&envelope, &[]),
+    )
+    .await;
+    assert!(spill::parse_offload_marker(&view).is_some(), "{view}");
+
+    let contents = std::fs::read_to_string(dir.path().join(&layout.manifest)).unwrap();
+    let entries = spill::parse_manifest(&contents);
+    assert_eq!(entries.len(), 1);
+    let file = std::fs::read_to_string(dir.path().join(&entries[0].path)).unwrap();
+    assert!(
+        file.contains("\nsrc/file_7.rs:7: let \"quoted\" = 7;\n"),
+        "a hit is a line of the file"
+    );
+    assert_eq!(
+        entries[0].provenance.as_ref().unwrap().content_sha256,
+        spill::content_sha256(&file)
+    );
+    let status = spill::FreshnessEvaluator::new(&workspace_dirs, &layout).evaluate(&entries[0]);
+    assert!(
+        matches!(status, spill::FreshnessStatus::Historical),
+        "{status:?}"
+    );
+}
+
 #[tokio::test]
 async fn manifest_appends_accumulate_and_small_results_add_nothing() {
     let dir = TempDir::new().unwrap();

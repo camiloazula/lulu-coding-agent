@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::changes::ChangeRecord;
+use crate::format::EXCERPT_HEAD_CHARS;
 use crate::format::{
     clamp_excerpt_chars, LARGE_FILE_HEAD, LARGE_FILE_TAIL, MAX_EXCERPT_CHARS,
     MAX_FILE_PREVIEW_LINES,
@@ -24,6 +25,10 @@ pub(crate) async fn run_read(
     end_line: Option<i64>,
 ) -> ToolResponse<ReadData> {
     let p = Path::new(&path);
+    // The file as a shell line names it: `bash` keeps the directory of an
+    // earlier `cd`, so a path relative to the workspace root may not be one
+    // there, and an absolute path never reads as an option.
+    let on_disk = inner.resolve(p).display().to_string();
     // Without a range a large file is refused on its size alone, before any
     // byte is read; with a range the whole file is still needed to count
     // lines, under the hard ceiling.
@@ -40,18 +45,51 @@ pub(crate) async fn run_read(
     match result {
         ReadOutput::TooLarge(size) if ranged => ToolResponse::error(
             "file too large",
-            format!("{path} is {size} bytes, over the {MAX_FILE_BYTES}-byte read ceiling"),
+            // The path is in the shell line only: an error is kept to 400
+            // bytes, and the line is what must arrive whole.
+            format!(
+                "The file is {size} bytes, over the {MAX_FILE_BYTES}-byte read ceiling. {}",
+                through_the_shell(&on_disk)
+            ),
         ),
-        ReadOutput::TooLarge(size) => ToolResponse::truncated(
-            format!("large file ({size} bytes); pass start_line/end_line"),
-            ReadData {
-                path,
-                lines: 0,
-                bytes: size as usize,
-                excerpt: String::new(),
-                excerpt_range: (0, 0),
-            },
-        ),
+        ReadOutput::TooLarge(size) => {
+            // What works depends on the size: a range is served up to the
+            // hard ceiling and refused past it, and `text_search` skips a
+            // file this large, so neither is named where it would fail.
+            let (summary, next) = if size <= MAX_FILE_BYTES {
+                (
+                    format!("large file ({size} bytes); pass start_line/end_line"),
+                    format!(
+                        "Nothing was read: the file is too large to read whole. Call `read` \
+                         again with `start_line` and `end_line`, about \
+                         {MAX_FILE_PREVIEW_LINES} lines at a time, starting with `start_line` 1 \
+                         and `end_line` {MAX_FILE_PREVIEW_LINES}. To find a line first, run \
+                         `grep -n <word> {}` with `bash`.",
+                        shell_word(&on_disk)
+                    ),
+                )
+            } else {
+                (
+                    format!("large file ({size} bytes); over what read can open"),
+                    format!(
+                        "Nothing was read: the file is over the {MAX_FILE_BYTES} bytes `read` \
+                         can open, with a range too. {}",
+                        through_the_shell(&on_disk)
+                    ),
+                )
+            };
+            ToolResponse::truncated(
+                summary,
+                ReadData {
+                    path,
+                    lines: 0,
+                    bytes: size as usize,
+                    excerpt: String::new(),
+                    excerpt_range: (0, 0),
+                },
+                next,
+            )
+        }
         ReadOutput::Dir(mut entries) => {
             let total = entries.len();
             entries.truncate(DIR_LISTING_CAP);
@@ -67,6 +105,12 @@ pub(crate) async fn run_read(
                 ToolResponse::truncated(
                     format!("DIR {path} ({total} entries; first {DIR_LISTING_CAP} shown)"),
                     data,
+                    format!(
+                        "Not listed: {} more entries, and a second call lists the same \
+                         {DIR_LISTING_CAP}. `read` one of the subdirectories, or find a file by \
+                         what it holds with `text_search` and `path` set to this directory.",
+                        total - DIR_LISTING_CAP
+                    ),
                 )
             } else {
                 ToolResponse::ok(format!("DIR {path} ({total} entries)"), data)
@@ -75,13 +119,38 @@ pub(crate) async fn run_read(
         ReadOutput::File(bytes) => {
             // What the session saw, for the base of a later write.
             record.saw(&inner.resolve(p), &bytes);
-            format_file(path, bytes, start_line, end_line)
+            format_file(path, &on_disk, bytes, start_line, end_line)
         }
     }
 }
 
+/// `path` as one word of a shell line: in single quotes, a quote in it
+/// closed, escaped and reopened.
+fn shell_word(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+/// The bytes of one long line a remedy asks the shell for at a time: under
+/// the size a tool result is moved to a file at
+/// (`capabilities_core::spill::OFFLOAD_THRESHOLD`), so the piece arrives
+/// whole.
+const LONG_LINE_PIECE_BYTES: usize = 3_000;
+
+/// What to do with a file `read` cannot open at all: the shell prints a
+/// range of it, or finds the line. `head`, `tail` and `grep` because the
+/// manual mode runs those without a question (it asks about `sed`), and the
+/// path once, so the words stay whole in an error, which is kept short.
+fn through_the_shell(path: &str) -> String {
+    format!(
+        "Use `bash`: `head -n 400 {} | tail -n 200` prints lines 201 to 400, and `grep -n \
+         <word>` on that file finds a line.",
+        shell_word(path)
+    )
+}
+
 fn format_file(
     path: String,
+    on_disk: &str,
     bytes: Vec<u8>,
     start_line: Option<i64>,
     end_line: Option<i64>,
@@ -121,6 +190,17 @@ fn format_file(
                 excerpt,
                 excerpt_range: (1, total),
             },
+            // "At most": the excerpt is clamped by characters as well, so
+            // long lines leave it with less than the 150.
+            format!(
+                "The excerpt holds at most the first {LARGE_FILE_HEAD} and the last \
+                 {LARGE_FILE_TAIL} of the file's {total} lines. Call `read` again with \
+                 `start_line` and `end_line` for the part you need, about \
+                 {MAX_FILE_PREVIEW_LINES} lines at a time, starting with `start_line` {} and \
+                 `end_line` {}.",
+                LARGE_FILE_HEAD + 1,
+                (LARGE_FILE_HEAD + MAX_FILE_PREVIEW_LINES).min(total - LARGE_FILE_TAIL),
+            ),
         );
     }
     let s = start_line.map_or(1, |n| (n.max(1) as usize).min(total));
@@ -154,7 +234,32 @@ fn format_file(
         excerpt_range: (s, e),
     };
     if capped {
-        ToolResponse::truncated(summary, data)
+        // Half the range is the next thing to ask for; one line that is over
+        // the budget alone has no smaller range, and says so.
+        let next = if e > s {
+            format!(
+                "Lines {s} to {e} are more than {MAX_EXCERPT_CHARS} characters, so the middle of \
+                 the excerpt was left out. Ask for fewer lines: call `read` again with \
+                 `start_line` {s} and `end_line` {}, then go on from there.",
+                s + (e - s) / 2
+            )
+        } else {
+            // `text_search` shows the start of a matching line and no more,
+            // so the rest of one long line is cut out with the shell, a
+            // piece small enough to come back whole and not as a spill. With
+            // `head` and `tail` alone: the manual mode runs those without a
+            // question, and asks about `sed` and `cut`.
+            let upto = EXCERPT_HEAD_CHARS - 100 + LONG_LINE_PIECE_BYTES;
+            format!(
+                "Line {s} alone is more than {MAX_EXCERPT_CHARS} characters, so `read` cannot \
+                 show it whole and a narrower range does not exist. For the next part of it, \
+                 run `head -n {s} {} | tail -n 1 | head -c {upto} | tail -c \
+                 {LONG_LINE_PIECE_BYTES}` with `bash`, then raise the `head -c` number by \
+                 {LONG_LINE_PIECE_BYTES} each time.",
+                shell_word(on_disk)
+            )
+        };
+        ToolResponse::truncated(summary, data, next)
     } else {
         ToolResponse::ok(summary, data)
     }
@@ -280,6 +385,20 @@ mod tests {
         )
         .await;
         assert_eq!(out.code, ToolCode::Truncated);
+        // The remedy is the next call, with the first range to ask for.
+        let next = out
+            .next
+            .clone()
+            .expect("a capped read says what to do next");
+        assert!(
+            next.contains(&format!(
+                "`start_line` {} and `end_line` {}",
+                LARGE_FILE_HEAD + 1,
+                n - LARGE_FILE_TAIL
+            )),
+            "{next}"
+        );
+        assert!(next.contains(&format!("the file's {n} lines")), "{next}");
         let data = out.data.unwrap();
         assert_eq!(data.lines, n);
         assert!(data
@@ -323,6 +442,23 @@ mod tests {
             "{}",
             out.summary
         );
+        let next = out
+            .next
+            .clone()
+            .expect("a refused read says what to do next");
+        assert!(
+            next.contains(&format!(
+                "`start_line` 1 and `end_line` {MAX_FILE_PREVIEW_LINES}"
+            )),
+            "{next}"
+        );
+        // `text_search` skips a file this large, so the remedy does not name it.
+        let on_disk = dir.0.join("huge.bin");
+        assert!(
+            next.contains(&format!("`grep -n <word> '{}'`", on_disk.display())),
+            "{next}"
+        );
+        assert!(!next.contains("text_search"), "{next}");
         let data = out.data.unwrap();
         assert_eq!(data.bytes, over);
         assert!(data.excerpt.is_empty());
@@ -380,9 +516,65 @@ mod tests {
         .await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
         assert!(out.summary.contains("narrow the range"), "{}", out.summary);
+        // One line has no narrower range, so the remedy is another tool.
+        let next = out
+            .next
+            .clone()
+            .expect("a clamped read says what to do next");
+        assert!(next.contains("Line 1 alone"), "{next}");
+        // By its absolute path, since `bash` may have left the root, and a
+        // piece that comes back whole.
+        let on_disk = dir.0.join("wide.txt");
+        assert!(
+            next.contains(&format!(
+                "`head -n 1 '{}' | tail -n 1 | head -c 11900 | tail -c 3000`",
+                on_disk.display()
+            )),
+            "{next}"
+        );
         let data = out.data.unwrap();
         assert!(data.excerpt.contains("chars omitted"));
         assert_eq!(data.excerpt_range, (1, 1));
+    }
+
+    /// A path goes into a shell line as one word, whatever is in it.
+    #[test]
+    fn a_path_in_a_remedy_is_one_shell_word() {
+        assert_eq!(shell_word("a b.txt"), "'a b.txt'");
+        assert_eq!(shell_word("it's.txt"), "'it'\\''s.txt'");
+        let remedy = through_the_shell("/ws/logs/big one.log");
+        assert!(
+            remedy.contains("`head -n 400 '/ws/logs/big one.log' | tail -n 200`"),
+            "{remedy}"
+        );
+        // A failed call's error is kept to 400 bytes: with a long path the
+        // shell line still arrives whole.
+        let long = format!("/{}", "directory/".repeat(20));
+        let lead = format!(
+            "The file is {} bytes, over the {MAX_FILE_BYTES}-byte read ceiling. ",
+            u64::MAX
+        );
+        assert!(lead.len() + through_the_shell(&long).len() <= 400);
+    }
+
+    #[tokio::test]
+    async fn a_clamped_range_of_several_lines_names_half_of_it() {
+        // Ten lines over the excerpt budget together: the next call is the
+        // first half of the range, which a model can send as it stands.
+        let (inner, dir) = workspace();
+        let line = "y".repeat(MAX_EXCERPT_CHARS / 5);
+        std::fs::write(dir.0.join("wide_lines.txt"), vec![line; 10].join("\n")).unwrap();
+        let out = run_read(
+            &inner,
+            &ChangeRecord::default(),
+            "wide_lines.txt".into(),
+            Some(3),
+            Some(10),
+        )
+        .await;
+        assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        let next = out.next.expect("a clamped read says what to do next");
+        assert!(next.contains("`start_line` 3 and `end_line` 6"), "{next}");
     }
 
     #[tokio::test]
@@ -394,6 +586,13 @@ mod tests {
         }
         let out = run_read(&inner, &ChangeRecord::default(), "many".into(), None, None).await;
         assert_eq!(out.code, ToolCode::Truncated, "{}", out.summary);
+        // A listing cannot be paged, and the remedy does not pretend it can.
+        let next = out
+            .next
+            .clone()
+            .expect("a cut listing says what to do next");
+        assert!(next.contains("Not listed: 1 more entries"), "{next}");
+        assert!(next.contains("subdirectories"), "{next}");
         let data = out.data.unwrap();
         assert_eq!(data.lines, DIR_LISTING_CAP + 1);
         assert_eq!(data.excerpt_range, (1, DIR_LISTING_CAP));

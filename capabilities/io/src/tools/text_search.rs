@@ -26,15 +26,15 @@ pub(crate) struct TextSearchScope {
     #[field(description = "Effective exclude globs.")]
     pub exclude: Vec<String>,
     #[field(
-        description = "True when the search was narrowed (sub-path or any glob/exclude) — the\n\
-                       model should re-run at the workspace root with no glob before concluding\n\
+        description = "True when the search was narrowed (a `path`, or a glob the engine was\n\
+                       given) — the model should search again without `path` before concluding\n\
                        absence."
     )]
     pub narrowed: bool,
     #[field(
         description = "Always true for this engine: it respects .gitignore, so\n\
-                       gitignored/generated files are invisible here (use `--no-ignore` to\n\
-                       include them). A standing caveat, made explicit rather than implied."
+                       gitignored/generated files are invisible here. A standing caveat, made\n\
+                       explicit rather than implied."
     )]
     pub gitignore_respected: bool,
 }
@@ -48,30 +48,35 @@ pub(crate) struct TextSearchData {
     #[field(
         description = "The matching lines, up to the hit limit, one a line: `file:line: text`, \
                        the text without its indentation; `file:line [test]: text` when the line \
-                       sits in test code. With `context`, the lines around a match read \
-                       `file-line- text`, indentation kept, and groups are parted by `--`. Read \
-                       the file at that line with `read` when a hit needs more."
+                       sits in test code. Read the file at that line with `read` when a hit \
+                       needs more."
     )]
     pub hits: String,
     #[field(
-        description = "Number of hits in `hits`. Treat it as the total only when `truncated` is \
-                       false."
+        description = "Number of hits in `hits`. It is every matching line only when \
+                       `truncated` is false; otherwise `total` is."
     )]
     pub count: usize,
     #[field(
-        description = "`true` when the search stopped at its hit limit, so `count` is a floor \
-                       and more matches may exist; the envelope's `code` is `truncated` in this case. \
-                       Narrow `path` or the globs, or raise `limit`, before concluding there are \
-                       no others. Always present, because a completeness check (grounding's count \
-                       claim) needs to know whether `count` is the total."
+        description = "Every matching line in the files searched. Present only when `truncated` \
+                       is true: the search counts past its hit limit and keeps no line there."
+    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+    #[field(
+        description = "`true` when more lines matched than `hits` holds; the envelope's `code` \
+                       is `truncated` then, and its `next` names the directories or files the \
+                       matches are in, to narrow `path` to. Always present, because a \
+                       completeness check (grounding's count claim) needs to know whether \
+                       `count` is every match."
     )]
     pub truncated: bool,
     #[field(description = "Number of files searched.")]
     pub files_scanned: usize,
     #[field(
-        description = "Present only when `count == 0`: the directory, globs and .gitignore that \
-                       decided the empty result. A zero is not proof the text is absent; check \
-                       this scope and widen it (no glob, workspace root) before concluding."
+        description = "Present only when `count == 0`: the directory and the .gitignore rule \
+                       that decided the empty result. A zero is not proof the text is absent: \
+                       when `narrowed` is true, search again without `path` before concluding."
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zero_result_scope: Option<TextSearchScope>,
@@ -186,13 +191,17 @@ pub(crate) fn run_text_search_in(
         // A path arg means we searched a sub-path, not the workspace root —
         // one of the kinds of narrowing the zero-hit scope warns about.
         Ok(outcome) => {
-            let mut out =
-                format_text_search_hits(&outcome, &root, &opts, args.path_arg.is_some(), hint);
+            let searched = Searched {
+                path: args.path_arg,
+                is_file: capabilities_core::workspace_fs::metadata_nofollow(&root, "search")
+                    .is_ok_and(|metadata| metadata.is_file()),
+            };
+            let mut out = format_text_search_hits(&outcome, &root, &opts, searched, hint);
             // A literal search that found nothing while the pattern reads as a
             // regex: say so, beside the scope, so the next call fixes the syntax
             // instead of concluding the text is absent.
             if let Some(data) = out.data.as_mut() {
-                if data.count == 0 && !opts.regex {
+                if data.count == 0 && !data.truncated && !opts.regex {
                     data.literal_pattern_hint = literal_pattern_hint(args.pattern);
                 }
             }
@@ -212,7 +221,7 @@ fn format_text_search_hits(
     outcome: &TextSearchOutcome,
     root: &Path,
     opts: &TextSearchOptions,
-    sub_path: bool,
+    searched: Searched<'_>,
     shell_command_hint: Option<String>,
 ) -> ToolResponse<TextSearchData> {
     let hits = &outcome.hits;
@@ -247,15 +256,18 @@ fn format_text_search_hits(
         lines.extend(h.after.iter().map(context));
     }
 
-    let zero_result_scope = hits
-        .is_empty()
-        .then(|| zero_hit_scope(root, opts, sub_path));
-
     let count = hits.len();
-    let truncated = opts.limit.is_some_and(|limit| count >= limit);
+    // The search counts past its limit, so a capped result is one where more
+    // lines matched than were kept: exactly `limit` matches is a whole result.
+    let total = outcome.matches.max(count);
+    let truncated = total > count;
+    // The scope explains a search that matched nothing, not one that kept
+    // nothing of what it matched.
+    let zero_result_scope =
+        (total == 0).then(|| zero_hit_scope(root, opts, searched.path.is_some()));
     let summary = if truncated {
         format!(
-            "{count} hit(s) across {} file(s), stopped at the hit limit",
+            "the first {count} of {total} hit(s), {} file(s) searched",
             outcome.files_scanned
         )
     } else {
@@ -264,6 +276,7 @@ fn format_text_search_hits(
     let data = TextSearchData {
         hits: lines.join("\n"),
         count,
+        total: truncated.then_some(total),
         truncated,
         files_scanned: outcome.files_scanned,
         zero_result_scope,
@@ -271,9 +284,138 @@ fn format_text_search_hits(
         literal_pattern_hint: None,
     };
     if truncated {
-        ToolResponse::truncated(summary, data)
+        let next = narrow_next(count, total, &outcome.by_file, searched);
+        ToolResponse::truncated(summary, data, next)
     } else {
         ToolResponse::ok(summary, data)
+    }
+}
+
+/// What a search ran over, as the call named it: the `path` argument, and
+/// whether it resolved to one file. A capped result's `next` builds the paths
+/// to narrow to from it, since a hit's file is relative to the search root
+/// and `path` is relative to the workspace.
+#[derive(Debug, Clone, Copy, Default)]
+struct Searched<'a> {
+    path: Option<&'a str>,
+    is_file: bool,
+}
+
+/// The most places a capped result's `next` names.
+const MAX_NARROW_PLACES: usize = 6;
+
+/// A capped search's `next`: where the matching lines are, as values for
+/// `path`, so the next call is a narrower search and not the same one again.
+/// The tool has no hit limit or glob argument on purpose (a weak model mixed
+/// them up with `path`), so `path` and `pattern` are what it can change.
+fn narrow_next(
+    count: usize,
+    total: usize,
+    by_file: &[(String, usize)],
+    searched: Searched<'_>,
+) -> String {
+    let shown = format!("`hits` holds the first {count} of {total} matching lines.");
+    let places = narrow_places(by_file);
+    // One file holds them all (or the search was of one file): no narrower
+    // `path` exists, so the file is read, or the pattern says more.
+    if searched.is_file || places.len() < 2 {
+        let file = match (searched.is_file, searched.path, by_file.first()) {
+            (true, Some(path), _) => path.to_string(),
+            (_, _, Some((file, _))) if by_file.len() == 1 => under(searched.path, file),
+            _ => String::new(),
+        };
+        return if file.is_empty() {
+            format!("{shown} Call `text_search` again with a `pattern` that matches less.")
+        } else {
+            format!(
+                "{shown} They are all in `{file}`: `read` that file by line range, or call \
+                 `text_search` again with a `pattern` that matches less."
+            )
+        };
+    }
+    let (before, after) = (
+        " To see the others, call `text_search` again with the same `pattern` and `path` set to \
+         one of these, each with its number of matching lines: ",
+        ". Or use a `pattern` that matches less.",
+    );
+    // As many places as fit whole: the envelope cuts a longer `next`, and a
+    // path cut in two is one a model may send. `, and 9999 more` is the room
+    // the count of the rest may take.
+    let room = capabilities_core::MAX_NEXT_BYTES
+        .saturating_sub(shown.len() + before.len() + after.len() + ", and 9999 more".len());
+    let mut listed = String::new();
+    let mut named = 0;
+    for (place, lines) in places.iter().take(MAX_NARROW_PLACES) {
+        let item = format!("`{}` ({lines})", under(searched.path, place));
+        let joined = if named == 0 { 0 } else { ", ".len() };
+        if listed.len() + joined + item.len() > room {
+            break;
+        }
+        if named > 0 {
+            listed.push_str(", ");
+        }
+        listed.push_str(&item);
+        named += 1;
+    }
+    if named == 0 {
+        // Not one place fits (a very long `path`): the pattern is what is left.
+        return format!("{shown} Call `text_search` again with a `pattern` that matches less.");
+    }
+    let more = match places.len() - named {
+        0 => String::new(),
+        left => format!(", and {left} more"),
+    };
+    format!("{shown}{before}{listed}{more}{after}")
+}
+
+/// The places the matching lines are in, most lines first: the directories
+/// (or files) one level under the deepest directory that holds every match,
+/// so that each is a narrower `path` than the one searched. Fewer than two
+/// places means one file holds every match.
+fn narrow_places(by_file: &[(String, usize)]) -> Vec<(String, usize)> {
+    let parts: Vec<Vec<&str>> = by_file
+        .iter()
+        .map(|(file, _)| {
+            file.split(['/', '\\'])
+                .filter(|part| !part.is_empty())
+                .collect()
+        })
+        .collect();
+    let Some(first) = parts.first() else {
+        return Vec::new();
+    };
+    // The components every file shares, never a whole file path.
+    let mut shared = first.len().saturating_sub(1);
+    for file in &parts {
+        let same = first
+            .iter()
+            .zip(file.iter())
+            .take_while(|(a, b)| a == b)
+            .count();
+        shared = shared.min(same).min(file.len().saturating_sub(1));
+    }
+    let mut sums: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (file, (_, lines)) in parts.iter().zip(by_file) {
+        let place = file[..=shared.min(file.len().saturating_sub(1))].join("/");
+        *sums.entry(place).or_default() += lines;
+    }
+    let mut places: Vec<(String, usize)> = sums.into_iter().collect();
+    // Most lines first; the map's order keeps equal ones by name.
+    places.sort_by_key(|place| std::cmp::Reverse(place.1));
+    places
+}
+
+/// `place`, a path relative to the search root, as a `path` argument: under
+/// the `path` the search was given, when it was given one.
+fn under(searched: Option<&str>, place: &str) -> String {
+    let Some(given) = searched else {
+        return place.to_string();
+    };
+    match given.trim_end_matches(['/', '\\']) {
+        // The file system's root trims to nothing and is still a prefix.
+        "" if !given.is_empty() => format!("/{place}"),
+        "" | "." => place.to_string(),
+        path => format!("{path}/{place}"),
     }
 }
 
@@ -353,9 +495,20 @@ mod tests {
         capped.limit = Some(2);
         let out = run_text_search_in(&workspace_dirs(), capped);
         assert_eq!(out.code, capabilities_core::ToolCode::Truncated);
+        // The remedy names places under the `path` that was searched, each a
+        // `path` the next call can send as it stands.
+        let next = out
+            .next
+            .clone()
+            .expect("a capped search says what to do next");
+        assert!(next.contains("`capabilities/io/src` ("), "{next}");
+        assert!(next.contains("`capabilities/io/tests` ("), "{next}");
         let data = out.data.expect("hits");
         assert_eq!(data.count, 2);
         assert!(data.truncated);
+        let total = data.total.expect("a capped search counts every match");
+        assert!(total > 2, "{total}");
+        assert!(next.contains(&format!("first 2 of {total}")), "{next}");
 
         let whole = ts_args("MAX_CONTEXT_LINES: usize", false, Some("capabilities/io"));
         let out = run_text_search_in(&workspace_dirs(), whole);
@@ -363,6 +516,177 @@ mod tests {
         let data = out.data.expect("hits");
         assert!(data.count > 0);
         assert!(!data.truncated);
+        assert_eq!(data.total, None);
+    }
+
+    /// A search that finds exactly its limit is whole: nothing was left out,
+    /// so it is `ok` and has no remedy.
+    #[test]
+    fn a_search_that_finds_exactly_its_limit_is_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), "needle\nneedle\n").unwrap();
+        let mut args = ts_args("needle", false, None);
+        args.limit = Some(2);
+        let out = run_text_search_in(&[tmp.path().to_path_buf()], args);
+        assert_eq!(out.code, capabilities_core::ToolCode::Ok);
+        assert_eq!(out.next, None);
+        assert!(!out.data.expect("hits").truncated);
+    }
+
+    fn files(counts: &[(&str, usize)]) -> Vec<(String, usize)> {
+        counts
+            .iter()
+            .map(|(file, lines)| ((*file).to_string(), *lines))
+            .collect()
+    }
+
+    /// The places to narrow to are one level under the deepest directory that
+    /// holds every match, most matching lines first.
+    #[test]
+    fn the_places_to_narrow_to_split_the_matches() {
+        let spread = files(&[
+            ("sdk/agent/src/a.rs", 3),
+            ("clients/cli/b.rs", 10),
+            ("sdk/model/c.rs", 4),
+            ("README.md", 1),
+        ]);
+        assert_eq!(
+            narrow_places(&spread),
+            files(&[("clients", 10), ("sdk", 7), ("README.md", 1)])
+        );
+        // Every match under one directory: the split is inside it.
+        let deep = files(&[
+            ("sdk/agent/src/a.rs", 3),
+            ("sdk/agent/tests/b.rs", 2),
+            ("sdk/agent/src/c.rs", 1),
+        ]);
+        assert_eq!(
+            narrow_places(&deep),
+            files(&[("sdk/agent/src", 4), ("sdk/agent/tests", 2)])
+        );
+        // Files side by side are places too: `path` takes a file.
+        let flat = files(&[("src/a.rs", 5), ("src/b.rs", 9)]);
+        assert_eq!(
+            narrow_places(&flat),
+            files(&[("src/b.rs", 9), ("src/a.rs", 5)])
+        );
+        // One file is no split.
+        assert_eq!(narrow_places(&files(&[("src/a.rs", 5)])).len(), 1);
+        assert!(narrow_places(&[]).is_empty());
+    }
+
+    /// The remedy is the next call: the places as `path` values under the
+    /// `path` that was searched, and no more of them than a model can read.
+    #[test]
+    fn a_capped_search_names_where_the_rest_is() {
+        let spread = files(&[("agent/a.rs", 300), ("model/b.rs", 100)]);
+        let searched = Searched {
+            path: Some("sdk/"),
+            is_file: false,
+        };
+        let next = narrow_next(200, 400, &spread, searched);
+        assert!(next.starts_with("`hits` holds the first 200 of 400 matching lines."));
+        assert!(
+            next.contains("`sdk/agent` (300), `sdk/model` (100)"),
+            "{next}"
+        );
+        // At the workspace root the places need no prefix.
+        let next = narrow_next(200, 400, &spread, Searched::default());
+        assert!(next.contains("`agent` (300), `model` (100)"), "{next}");
+
+        // More places than fit: the first few, and how many are left.
+        let many: Vec<(String, usize)> = (0..9).map(|d| (format!("d{d}/f.rs"), 50)).collect();
+        let next = narrow_next(200, 450, &many, Searched::default());
+        assert_eq!(next.matches("` (50)").count(), MAX_NARROW_PLACES, "{next}");
+        assert!(next.contains(", and 3 more"), "{next}");
+        assert!(next.len() < 600, "{}", next.len());
+    }
+
+    /// The envelope cuts a `next` over its budget, and a path cut in two is
+    /// one a model may send: long places are dropped whole, and the count of
+    /// the rest and the last sentence are kept.
+    #[test]
+    fn long_places_are_dropped_whole_and_never_cut() {
+        let deep = "src/main/java/com/acme/billing/service/impl";
+        let long: Vec<(String, usize)> = (0..9)
+            .map(|n| (format!("{deep}/InvoiceServiceNumber{n}Impl.java"), 90 - n))
+            .collect();
+        let searched = Searched {
+            path: Some("/Users/someone/Development/project/modules"),
+            is_file: false,
+        };
+        let next = narrow_next(200, 765, &long, searched);
+        assert!(
+            next.len() <= capabilities_core::MAX_NEXT_BYTES,
+            "{}",
+            next.len()
+        );
+        let named = next.matches("Impl.java` (").count();
+        assert!((1..MAX_NARROW_PLACES).contains(&named), "{named}: {next}");
+        assert!(
+            next.contains(&format!(", and {} more", 9 - named)),
+            "{next}"
+        );
+        assert!(
+            next.ends_with("Or use a `pattern` that matches less."),
+            "{next}"
+        );
+
+        // A `path` so long that no place fits leaves the pattern.
+        let endless = "d/".repeat(300);
+        let searched = Searched {
+            path: Some(&endless),
+            is_file: false,
+        };
+        let next = narrow_next(200, 765, &long, searched);
+        assert!(!next.contains("`path` set to"), "{next}");
+        assert!(next.contains("a `pattern` that matches less"), "{next}");
+    }
+
+    /// A place is written under the `path` the call gave, whatever its shape.
+    #[test]
+    fn a_place_is_written_under_the_path_that_was_searched() {
+        assert_eq!(under(None, "a"), "a");
+        assert_eq!(under(Some("."), "a"), "a");
+        assert_eq!(under(Some("sdk/"), "a"), "sdk/a");
+        assert_eq!(under(Some("./sdk"), "a"), "./sdk/a");
+        assert_eq!(under(Some("/"), "etc"), "/etc");
+        assert_eq!(under(Some("/abs/dir"), "a"), "/abs/dir/a");
+        assert_eq!(under(Some("sdk\\"), "a"), "sdk/a");
+    }
+
+    /// A search told to keep nothing still matched: it is capped, and the
+    /// notes for a search that matched nothing stay off it.
+    #[test]
+    fn a_search_that_kept_nothing_of_its_matches_is_not_a_zero() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), "a|b\na|b\n").unwrap();
+        let mut args = ts_args("a|b", false, None);
+        args.limit = Some(0);
+        let out = run_text_search_in(&[tmp.path().to_path_buf()], args);
+        assert_eq!(out.code, capabilities_core::ToolCode::Truncated);
+        let data = out.data.expect("data");
+        assert_eq!((data.count, data.total), (0, Some(2)));
+        assert!(data.zero_result_scope.is_none());
+        assert!(data.literal_pattern_hint.is_none());
+    }
+
+    /// One file holding every match has no narrower `path`: it is read, or
+    /// the pattern says more. A search of one file names that file as given.
+    #[test]
+    fn a_capped_search_of_one_file_says_to_read_it() {
+        let one = files(&[("src/big.rs", 900)]);
+        let next = narrow_next(200, 900, &one, Searched::default());
+        assert!(next.contains("all in `src/big.rs`"), "{next}");
+        assert!(next.contains("`read` that file by line range"), "{next}");
+        assert!(!next.contains("`path` set to"), "{next}");
+
+        let searched = Searched {
+            path: Some("crates/x/src/big.rs"),
+            is_file: true,
+        };
+        let next = narrow_next(200, 900, &files(&[("big.rs", 900)]), searched);
+        assert!(next.contains("all in `crates/x/src/big.rs`"), "{next}");
     }
 
     #[test]
@@ -506,9 +830,12 @@ mod tests {
         let outcome = TextSearchOutcome {
             hits: Vec::new(),
             files_scanned: 42,
+            ..TextSearchOutcome::default()
         };
         let opts = TextSearchOptions::default();
-        let out = format_text_search_hits(&outcome, Path::new("/ws"), &opts, false, None).to_json();
+        let out =
+            format_text_search_hits(&outcome, Path::new("/ws"), &opts, Searched::default(), None)
+                .to_json();
         let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
         let data = env.data.expect("ok envelope carries data");
         assert_eq!(data.count, 0);
@@ -562,10 +889,16 @@ mod tests {
                 },
             ],
             files_scanned: 1,
+            ..TextSearchOutcome::default()
         };
-        let out =
-            format_text_search_hits(&outcome, root, &TextSearchOptions::default(), false, None)
-                .to_json();
+        let out = format_text_search_hits(
+            &outcome,
+            root,
+            &TextSearchOptions::default(),
+            Searched::default(),
+            None,
+        )
+        .to_json();
         let parsed: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(
             parsed["data"]["hits"],
@@ -603,12 +936,13 @@ mod tests {
                 },
             ],
             files_scanned: 2,
+            ..TextSearchOutcome::default()
         };
         let data = format_text_search_hits(
             &outcome,
             Path::new("/ws"),
             &TextSearchOptions::default(),
-            false,
+            Searched::default(),
             None,
         )
         .data
@@ -634,10 +968,16 @@ mod tests {
                 after: Vec::new(),
             }],
             files_scanned: 1,
+            ..TextSearchOutcome::default()
         };
-        let out =
-            format_text_search_hits(&outcome, root, &TextSearchOptions::default(), false, None)
-                .to_json();
+        let out = format_text_search_hits(
+            &outcome,
+            root,
+            &TextSearchOptions::default(),
+            Searched::default(),
+            None,
+        )
+        .to_json();
         let parsed: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(
             parsed["data"]["hits"],
@@ -654,13 +994,23 @@ mod tests {
         let outcome = TextSearchOutcome {
             hits: Vec::new(),
             files_scanned: 3,
+            ..TextSearchOutcome::default()
         };
         let opts = TextSearchOptions {
             include_globs: vec!["*.rs".to_string()],
             ..TextSearchOptions::default()
         };
-        let out =
-            format_text_search_hits(&outcome, Path::new("/ws/sub"), &opts, true, None).to_json();
+        let out = format_text_search_hits(
+            &outcome,
+            Path::new("/ws/sub"),
+            &opts,
+            Searched {
+                path: Some("sub"),
+                is_file: false,
+            },
+            None,
+        )
+        .to_json();
         let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
         let scope = env
             .data

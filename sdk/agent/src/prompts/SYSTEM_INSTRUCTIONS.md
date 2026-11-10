@@ -7,10 +7,10 @@
 
 # Tool results
 
-A tool result is an envelope: `code`, `summary`, `data`, `error` (omitted when empty). Read `code` first.
+A tool result is an envelope: `code`, `summary`, `next`, `data`, `error` (omitted when empty). Read `code` first.
 
 - `ok`: it worked; `data` is the whole result.
-- `truncated`: it worked, but `data` is capped and partial; the result says what was cut and how to get more.
+- `truncated`: it worked, but `data` is capped and partial; `next` says how to get the rest.
 - `error`: it failed; `error` says why. `data` may still hold partial output (a failed run returns its output).
 
 # Rules

@@ -49,6 +49,10 @@ fn lookup_envelope(query: String, found: history::Lookup) -> ToolResponse<Histor
         ToolResponse::truncated(
             "history lookup (more matches than are listed; narrow the query)",
             data,
+            "Only the newest matches are listed, and the same `query` lists the same ones: the \
+             older matches cannot be paged. To reach one, call `history_lookup` with a `query` \
+             that fewer events match: `search <text>` with words only that event has, or \
+             `file <path>` for one file.",
         )
     } else {
         ToolResponse::ok("history lookup", data)
@@ -120,6 +124,12 @@ mod tests {
         };
         let capped = lookup_envelope("search x".to_string(), found(true));
         assert_eq!(capped.code, ToolCode::Truncated);
+        let next = capped
+            .next
+            .clone()
+            .expect("a capped lookup says what to do next");
+        assert!(next.contains("`file <path>`"), "{next}");
+        assert!(next.contains("cannot be paged"), "{next}");
         assert_eq!(capped.data.expect("data").result, "search x");
         let whole = lookup_envelope("search x".to_string(), found(false));
         assert_eq!(whole.code, ToolCode::Ok);

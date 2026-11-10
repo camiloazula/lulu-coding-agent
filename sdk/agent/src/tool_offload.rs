@@ -168,7 +168,14 @@ async fn offload_if_large_to_for_run_with_basis(
     // The model's body is compact JSON, one line; the file keeps it pretty,
     // so `read` can page it by line range, and the view the model gets is
     // the file's own head and tail (what the manifest records as seen).
-    let result = capabilities_core::spill_body(&result);
+    // A spill that cannot be written returns `result` as it came.
+    let body = capabilities_core::spill_body(&result);
+    // The manifest's hash is of the file as it is written. The provenance
+    // came with the hash of the result as the tool returned it, which is not
+    // what the file holds (compact, then written as lines): left as it was,
+    // every spill would read as tampered with and the recall would drop it.
+    let mut provenance = request.provenance;
+    provenance.content_sha256 = spill::content_sha256(&body);
     let cache_dir = match workspace_fs::ensure_dir_nofollow_async(
         workspace,
         &layout.tool_cache,
@@ -191,7 +198,7 @@ async fn offload_if_large_to_for_run_with_basis(
     let spill_path: PathBuf = cache_dir.join(spill_filename(request.run_id, request.call_id));
 
     if let Err(e) =
-        workspace_fs::write_file_nofollow_async(&spill_path, result.as_bytes().to_vec(), "spill")
+        workspace_fs::write_file_nofollow_async(&spill_path, body.as_bytes().to_vec(), "spill")
             .await
     {
         warn!(
@@ -222,14 +229,14 @@ async fn offload_if_large_to_for_run_with_basis(
             call_id: request.call_id,
             tool: request.tool,
             path: &display_path,
-            content: &result,
+            content: &body,
             excerpt_threshold: request.threshold,
-            provenance: Some(request.provenance),
+            provenance: Some(provenance),
         },
     )
     .await;
 
-    build_truncated_view(&result, &display_path, request.threshold)
+    build_truncated_view(&body, &display_path, request.threshold)
 }
 
 /// Spill an oversized final answer (a deliverable) to the active session's

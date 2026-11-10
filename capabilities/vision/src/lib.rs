@@ -173,7 +173,13 @@ async fn run_describe_image(
             };
             let summary = format!("described {}", short_name(&path));
             if description.truncated {
-                ToolResponse::truncated(format!("{summary} (cut off at the token limit)"), data)
+                ToolResponse::truncated(
+                    format!("{summary} (cut off at the token limit)"),
+                    data,
+                    "The description stopped at the reply's length limit. Call `describe_image` \
+                     again with a `prompt` that asks for one thing, such as one region of the \
+                     image or one question about it.",
+                )
             } else {
                 ToolResponse::ok(summary, data)
             }
@@ -398,6 +404,11 @@ mod tests {
         let _ = std::fs::remove_file(&p);
 
         assert!(matches!(env.code, ToolCode::Truncated));
+        let next = env
+            .next
+            .clone()
+            .expect("a capped reply says what to do next");
+        assert!(next.contains("`prompt`"), "{next}");
         assert!(env
             .data
             .expect("partial data is kept")

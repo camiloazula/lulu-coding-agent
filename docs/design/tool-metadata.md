@@ -53,10 +53,45 @@ A tool returns its envelope pretty-printed (`ToolResponse::to_json`), and the
 run loop hands that to the frontends. The model reads it compact, on one line
 (`capabilities_core::model_body`, which also drops the display-only keys): the
 indentation and line breaks of a pretty envelope are tokens with nothing in
-them. A result over the spill threshold is written to its spill file pretty
-(`capabilities_core::spill_body`), so `read` can page it by line, and the
+them. A result over the spill threshold is written to its spill file
+(`capabilities_core::spill_body`) so that `read` can page it by line, and the
 model's view is that file's head and tail. The threshold is measured on the
 compact body.
+
+The spill file is the envelope pretty-printed, one key a line, with each text
+value of several lines moved under it as the lines themselves, below a line
+that names it:
+
+```
+{
+  "code": "truncated",
+  "summary": "the first 200 of 1234 hit(s), 310 file(s) searched",
+  "next": "`hits` holds the first 200 of 1234 matching lines. To see the others, …",
+  "data": {
+    "hits": "[the lines below `--- data.hits ---`]",
+    "count": 200,
+    …
+  }
+}
+
+--- data.hits ---
+sdk/agent/src/a.rs:12: fn one()
+sdk/agent/src/a.rs:40: fn two()
+```
+
+A JSON string is one line however many lines its text has, and `read` shows
+a clamped head and tail of one line, so a text left in place (a fetched page,
+a command's output, a list of hits) could not be paged at all. The body stays
+JSON; nothing parses a spill file, and grounding's check of a quote against
+it (R11) now compares with the text as it was, not with its JSON escapes.
+The manifest's hash is of the file as written (`tool_offload`), not of the
+result as the tool returned it, or the freshness check would read every such
+spill as tampered with and the recall would drop it. A text under its heading
+is not escaped, so a fetched page can hold a line that looks like a heading or
+like the body; the notice on external content covers a `read` of the spill as
+it covers the result.
+`next` is before `data` in the envelope so that it is in the head the model
+is shown.
 
 `read` and `repo_map` are never spilled
 (`ToolIdentity::bounds_its_own_result`): each bounds its own result to
@@ -71,7 +106,7 @@ per item:
 | --- | --- | --- |
 | `repo_map` | `map` | `file: name:line, name:line, …`, one row per file |
 | `repo_map` | `directories` | `directory: N files, M symbols`, when the map is folded |
-| `text_search` | `hits` | `file:line: text`, unindented; with `context`, `file-line- text` around it, indented, and `--` between groups |
+| `text_search` | `hits` | `file:line: text`, unindented (the engine can also give `file-line- text` context around a hit, `--` between groups; the tool asks for none) |
 | `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
 
 A hit in test code reads `file:line [test]: text`. The counts and flags beside
@@ -125,10 +160,12 @@ The envelope's `code` (`ToolCode`) means one thing for every tool:
 
 - `ok`: the call ran and `data` is the whole result.
 - `truncated`: the call ran and succeeded, but its payload was capped, so
-  `data` is only part of the result. Every capped payload is `truncated`: a
-  hit limit reached, an output or excerpt clamp, a listing cut short, a body
-  cut at its load-time size limit. A cap on what only a frontend is shown (the
-  copies a diff is drawn from) is not one: the model's `data` is whole.
+  `data` is only part of the result, and the envelope's `next` says how to
+  get the rest ([below](#a-capped-result-says-what-to-do-next)). Every capped
+  payload is `truncated`: a hit limit passed, an output or excerpt clamp, a
+  listing cut short, a body cut at its load-time size limit. A cap on what
+  only a frontend is shown (the copies a diff is drawn from) is not one: the
+  model's `data` is whole.
 - `error`: the call did not succeed. It wins over `truncated`: a failed call
   that still carries partial `data` (a command that exited non-zero) is `error`.
 
@@ -145,7 +182,8 @@ Tools that can cap their payload, and what they return when they do:
 | --- | --- | --- |
 | `bash` | output clamped to a head and a tail | `truncated` (exit 0); `error` with its `data` (non-zero exit) |
 | `read` | large file's head and tail; unranged file over the read cap (no content); a range over the excerpt budget; a directory over 200 entries | `truncated` |
-| `text_search`, `ast_search` | hit limit reached | `truncated` |
+| `text_search` | more lines matched than the hit limit keeps (a search that finds exactly its limit is whole) | `truncated` |
+| `ast_search` | hit limit reached | `truncated` |
 | `repo_map` | a pattern reached `limit_per_pattern`; a map too large to list even by directory, cut at a row | `truncated` |
 | `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
@@ -158,9 +196,59 @@ the `mcp` management tools (server results pass through whole), and the
 `code` tools (they forward the io backend's envelope unchanged, so they inherit
 its code).
 
-Each result field's description says what the model should do with it, above
-all for the interpretive fields: `truncated` says the rest was not seen and how
-to get it, `total_bytes` says how to measure the omitted part, and
+## A capped result says what to do next
+
+The model is never sent a result schema, so a field's description cannot tell
+it what a cap means: what a capped result does not say itself, the model does
+not know. `ToolResponse::truncated` therefore takes the remedy as an argument
+(`next`), and a tool that caps without one does not compile. `next` is the
+call to make, with the tool, the argument and a value where one is known, or
+it says that there is no rest to get. It is serialized only with `truncated`,
+before `data`, and the system prompt names it once.
+
+| Tool | Cap | What `next` says |
+| --- | --- | --- |
+| `read` | a file too large to read whole | up to the 32 MiB ceiling, `start_line` 1 and `end_line` 250, and `grep -n` through `bash` to find a line (`text_search` skips a file over 1 MiB, so it is not named); over the ceiling a range is refused too, so `head -n 400 file \| tail -n 200` and `grep -n` through `bash` |
+| `read` | a long file's head and tail | the first range of the lines left out |
+| `read` | a range over the excerpt budget | the first half of the range; for one line, a piece of it through `bash`, `head -n N file \| tail -n 1 \| head -c to \| tail -c 3000` (`text_search` shows only the start of a line) |
+| `read` | a directory over 200 entries | a listing cannot be paged: `read` a subdirectory, or `text_search` in it |
+| `bash` | output clamped | only when running it twice changes nothing: the command again into a file to `read`, or through `grep`; otherwise not again |
+| `text_search` | more matches than it keeps | the same `pattern` with `path` set to one of the places the matches are in, each with its count |
+| `ast_search` | hit limit | `limit` 500 below the ceiling; at it, a narrower `path` or `pattern` |
+| `repo_map` | a pattern's limit, or a map cut at a row | `path` set to a directory, one row of `directories` written out as the value to send (under the `path` the call gave, since the rows are relative to the scanned root), or a larger `limit_per_pattern` |
+| `web_fetch` | page over 50,000 characters | the rest cannot be fetched: say so, or fetch the sub-page that holds it (not the same address with another `#`) |
+| `describe_image` | reply cut at its token limit | a `prompt` that asks for one thing |
+| `use_skill` | body or support file cut | `read` the file on disk by line range |
+| `history_lookup` | more matches than it lists | the older ones cannot be paged: a `query` that fewer events match |
+
+A remedy is cut at `MAX_NEXT_BYTES` (600), so a tool that builds a list into
+one fits the list to it: `text_search` drops the places that do not fit whole
+and says how many more there are, since a path cut in two is one a model may
+send. A frontend does not draw `next`: it is the model's.
+
+A shell line in a remedy names the file by its absolute path, since `bash`
+keeps the directory of an earlier `cd`, and uses `head`, `tail` and `grep`
+only: the manual mode runs those without a question and asks about `sed` and
+`cut` ([approvals](approvals.md)). `policy/reach/tests.rs` in
+`capability-permission` pins that the three lines run.
+
+`text_search` has no hit-limit or glob argument, on purpose (a weak model
+mixed them up with `path`), so a capped search would have no exit. Its search
+does not stop at the limit: past it, it counts matching lines and keeps none,
+which costs the full walk a search with no hit already makes. The result then
+holds `total`, and `next` lists up to six places one level under the deepest
+directory that holds every match, most matches first, written under the
+`path` the call gave so that each can be sent as it stands. One file holding
+every match has no narrower `path`, and `next` says to `read` it.
+
+A failed call has no `next`: its `error` says why, also when it carries
+clamped `data`.
+
+Each tool's tests pin its remedy.
+
+Each result field's description is for a developer and for the snapshot, and
+says what a field means, above all the interpretive ones: `truncated` says
+the rest was not seen, `total_bytes` says how to measure the omitted part, and
 `inspection_hint` names the structured tool to use next time. `bash` carries
 no separate list of its error lines, which would repeat lines of `output`. The envelope's `summary` is orientation only; facts come from
 `data`.

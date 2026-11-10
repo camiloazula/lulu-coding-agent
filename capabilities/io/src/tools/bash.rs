@@ -167,7 +167,16 @@ pub(crate) fn shape_result(
             data,
         )
     } else if truncated {
-        ToolResponse::truncated(summary, data)
+        ToolResponse::truncated(
+            summary,
+            data,
+            "The middle of the output was left out, and this result cannot give it back. If \
+             the command only reads or builds, so that running it twice changes nothing, run it \
+             again with its output in a file (`<command> > out.log 2>&1`) and `read` that file \
+             by line range (by its full path after a `cd`), or narrowed (`<command> 2>&1 | \
+             grep <word>`). If it changed \
+             something (a commit, a request, a migration), do not run it again.",
+        )
     } else {
         ToolResponse::ok(summary, data)
     }
@@ -258,6 +267,19 @@ mod tests {
         let big = "row of output\n".repeat(3_000);
         let out = shape_result("seq 1 6000", 0, &big, None);
         assert_eq!(out.code, ToolCode::Truncated);
+        // The remedy is a command to run, since `bash` has no range to ask for.
+        let next = out
+            .next
+            .clone()
+            .expect("a clamped result says what to do next");
+        assert!(next.contains("| grep") && next.contains("`read`"), "{next}");
+        // A command that changed something is not to be run twice for its output.
+        assert!(next.contains("do not run it again"), "{next}");
+        assert!(
+            next.len() <= capabilities_core::MAX_NEXT_BYTES,
+            "{}",
+            next.len()
+        );
         let data = out.data.expect("a clamped result carries its data");
         assert!(data.truncated);
         assert!(data.total_bytes > data.output.len());
@@ -277,6 +299,8 @@ mod tests {
         let big = "row of output\n".repeat(3_000);
         let out = shape_result("cat big.log", 1, &big, None);
         assert_eq!(out.code, ToolCode::Error);
+        // `next` belongs to a capped success; a failure's `error` says why.
+        assert_eq!(out.next, None);
         let data = out.data.expect("a failure that ran keeps its data");
         assert!(data.truncated);
         assert_eq!(data.exit, 1);

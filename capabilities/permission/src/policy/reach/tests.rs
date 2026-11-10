@@ -169,6 +169,25 @@ fn plain_reads_and_patterns_run() {
     );
 }
 
+/// The shell lines a capped `read` names as its remedy (`capability-io`:
+/// a range of a file `read` cannot open, a line found in it, a piece of one
+/// long line) run without a question on a file of the workspace, by the
+/// absolute path the remedy writes. They are `head`, `tail` and `grep`
+/// because `sed` and `cut` are asked about here.
+#[test]
+fn the_shell_lines_a_capped_read_names_run() {
+    let workspace = plain_workspace();
+    let file = workspace.path().join("src").join("main.rs");
+    let file = file.display();
+    let lines = [
+        format!("head -n 400 '{file}' | tail -n 200"),
+        format!("grep -n main '{file}'"),
+        format!("head -n 7 '{file}' | tail -n 1 | head -c 11900 | tail -c 3000"),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    runs(workspace.path(), &lines);
+}
+
 /// Expanding a pattern crosses a link the pattern's own text does not show.
 #[test]
 fn a_pattern_that_crosses_a_link_out_asks() {

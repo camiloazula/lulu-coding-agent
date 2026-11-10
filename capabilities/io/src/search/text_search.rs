@@ -65,10 +65,20 @@ pub(crate) struct TextSearchHit {
 /// inside the engine but is still counted as visited). A zero here means the
 /// glob/path narrowed the tree down to nothing, which is the distinction the
 /// zero-hit diagnostic needs.
-#[derive(Debug, Clone)]
+///
+/// The walk does not stop at the hit limit: past it the search keeps counting
+/// and keeps no line, so a capped result knows how many lines matched in all
+/// and in which files (`matches`, `by_file`), which is what its remedy names.
+/// That costs a capped search the full walk a search with no hit already
+/// makes.
+#[derive(Debug, Clone, Default)]
 pub(crate) struct TextSearchOutcome {
     pub(crate) hits: Vec<TextSearchHit>,
     pub(crate) files_scanned: usize,
+    /// Every matching line in the files scanned, kept in `hits` or not.
+    pub(crate) matches: usize,
+    /// The matching lines of each file that has any, in walk order.
+    pub(crate) by_file: Vec<(String, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -147,11 +157,10 @@ pub(crate) fn text_search(
     let limit = opts.limit.unwrap_or(usize::MAX);
     let mut hits: Vec<TextSearchHit> = Vec::new();
     let mut files_scanned = 0;
+    let mut matches = 0;
+    let mut by_file: Vec<(String, usize)> = Vec::new();
 
     for entry in build_walker(root, opts)? {
-        if hits.len() >= limit {
-            break;
-        }
         // Skip a per-entry walk error rather than aborting the scan.
         let Ok(entry) = entry else { continue };
         if entry.kind != WalkEntryKind::File {
@@ -166,9 +175,10 @@ pub(crate) fn text_search(
             hits: Vec::new(),
             pending_before: Vec::new(),
             line_budget: opts.line_budget,
-            // Per-file cap so the global limit is respected without
-            // searching files we'll only discard.
-            limit: limit - hits.len(),
+            // What is left of the global limit: past it the file's matching
+            // lines are counted and not kept.
+            limit: limit.saturating_sub(hits.len()),
+            matched: 0,
         };
         // Skip a file the searcher can't read rather than aborting the scan.
         let Ok(file) =
@@ -185,14 +195,17 @@ pub(crate) fn text_search(
         // Counted only once the searcher accepted the file — past every filter
         // above and the I/O open.
         files_scanned += 1;
+        if collector.matched > 0 {
+            matches += collector.matched;
+            by_file.push((collector.file.clone(), collector.matched));
+        }
         hits.append(&mut collector.hits);
-    }
-    if hits.len() > limit {
-        hits.truncate(limit);
     }
     Ok(TextSearchOutcome {
         hits,
         files_scanned,
+        matches,
+        by_file,
     })
 }
 
@@ -220,15 +233,21 @@ struct Collector {
     hits: Vec<TextSearchHit>,
     pending_before: Vec<ContextLine>,
     line_budget: usize,
+    /// The most hits this file may add.
     limit: usize,
+    /// Every matching line of the file, kept or not.
+    matched: usize,
 }
 
 impl Sink for Collector {
     type Error = io::Error;
 
     fn matched(&mut self, _searcher: &Searcher, mat: &SinkMatch<'_>) -> Result<bool, io::Error> {
+        self.matched += 1;
         if self.hits.len() >= self.limit {
-            return Ok(false);
+            // Past the limit a match is counted and nothing of it is kept.
+            self.pending_before.clear();
+            return Ok(true);
         }
         let raw = String::from_utf8_lossy(mat.bytes());
         self.hits.push(TextSearchHit {
@@ -238,11 +257,15 @@ impl Sink for Collector {
             before: std::mem::take(&mut self.pending_before),
             after: Vec::new(),
         });
-        // Keep going only while we have budget left in this file.
-        Ok(self.hits.len() < self.limit)
+        Ok(true)
     }
 
     fn context(&mut self, _searcher: &Searcher, ctx: &SinkContext<'_>) -> Result<bool, io::Error> {
+        // After a match that was only counted, the lines around it belong to
+        // no kept hit.
+        if self.matched > self.hits.len() {
+            return Ok(true);
+        }
         let raw = String::from_utf8_lossy(ctx.bytes());
         let line = ContextLine {
             line: ctx.line_number().map_or(0, |n| n as usize),
@@ -463,6 +486,57 @@ mod tests {
             ..TextSearchOptions::default()
         };
         assert_eq!(text_search("x", tmp.path(), &opts).unwrap().hits.len(), 2);
+    }
+
+    /// Past the limit the search keeps counting and keeps no line: the
+    /// outcome knows every matching line and the files they are in, in files
+    /// the limit was already spent before reaching too.
+    #[test]
+    fn a_capped_search_counts_every_match_and_where_it_is() {
+        let tmp = tempdir().unwrap();
+        write(tmp.path(), "a/one.rs", "x\nx\nx\n");
+        write(tmp.path(), "b/two.rs", "x\nnothing\nx\n");
+        write(tmp.path(), "b/none.rs", "nothing\n");
+        let opts = TextSearchOptions {
+            limit: Some(2),
+            ..TextSearchOptions::default()
+        };
+        let out = text_search("x", tmp.path(), &opts).unwrap();
+        assert_eq!(out.hits.len(), 2);
+        assert_eq!(out.matches, 5);
+        let mut by_file = out.by_file.clone();
+        by_file.sort();
+        assert_eq!(
+            by_file,
+            [("a/one.rs".to_string(), 3), ("b/two.rs".to_string(), 2)]
+        );
+        assert_eq!(out.files_scanned, 3);
+
+        // A search under its limit counts the same lines it keeps.
+        let whole = text_search("x", tmp.path(), &TextSearchOptions::default()).unwrap();
+        assert_eq!(whole.matches, whole.hits.len());
+    }
+
+    /// A match that is only counted takes no context: the lines after the
+    /// last kept hit stop where the next match begins.
+    #[test]
+    fn a_counted_match_adds_no_context_to_a_kept_hit() {
+        let tmp = tempdir().unwrap();
+        write(
+            tmp.path(),
+            "a.rs",
+            "x one\nbetween\nx two\nafter two\nx three\n",
+        );
+        let opts = TextSearchOptions {
+            limit: Some(1),
+            context: 1,
+            ..TextSearchOptions::default()
+        };
+        let out = text_search("x", tmp.path(), &opts).unwrap();
+        assert_eq!(out.matches, 3);
+        assert_eq!(out.hits.len(), 1);
+        let after: Vec<&str> = out.hits[0].after.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(after, ["between"]);
     }
 
     #[test]

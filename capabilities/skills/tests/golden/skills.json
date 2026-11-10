@@ -20,7 +20,7 @@
     "result": {
       "$defs": {
         "ToolCode": {
-          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result; the flags in `data` say what was cut, and the next call should narrow its arguments to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
+          "description": "How the call went. `ok`: it ran and `data` is the whole result. `truncated`: it ran and succeeded, but its payload was capped, so `data` is only part of the result, and `next` says how to get the rest. `error`: it did not succeed; `error` says why, and `data` may hold partial output.",
           "enum": [
             "ok",
             "error",
@@ -75,6 +75,10 @@
         },
         "error": {
           "description": "Why the call did not succeed. Present only with `code` `error`. Fix the cause it names (an argument, a path, a permission) before retrying; do not repeat the same call unchanged.",
+          "type": "string"
+        },
+        "next": {
+          "description": "How to get the rest of a capped result: the call to make next, with its arguments, or that there is no rest to get. Present only with `code` `truncated`, and before `data` so that it is read first.",
           "type": "string"
         },
         "summary": {
