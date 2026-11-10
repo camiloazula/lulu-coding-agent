@@ -352,7 +352,7 @@ struct BashArgs {
     )]
     command: String,
     #[field(
-        description = "Seconds before the command is killed with SIGKILL, its output discarded. Set higher for builds, test suites and installs.",
+        description = "Seconds the command may run before it is stopped and its output lost. Give more for builds, test suites and installs.",
         min = tools::bash::MIN_BASH_TIMEOUT_SECS,
         max = tools::bash::MAX_BASH_TIMEOUT_SECS,
         default = tools::bash::DEFAULT_BASH_TIMEOUT_SECS
@@ -473,8 +473,8 @@ impl LocalIo {
     #[tool(
         name = "text_search",
         canonical,
-        description = "Find text in the workspace's files. Returns file:line:text for each match. \
-                       Give a plain string, or set regex to true for a regular expression.",
+        description = "Find text in the workspace's files. Each match comes back as `file:line: text`. \
+                       Give a plain string, or set `regex` to true for a regular expression.",
         read_only
     )]
     #[tracing::instrument(name = "tool.text_search", skip_all, fields(tool.pattern = %args.pattern))]
@@ -662,6 +662,27 @@ mod cap_metadata_tests {
         names.sort_unstable();
         assert_eq!(names, ["case_insensitive", "path", "pattern", "regex"]);
         assert_eq!(def.parameters["required"], serde_json::json!(["pattern"]));
+    }
+
+    /// The words the model reads of `text_search` and of `bash`'s `timeout`.
+    #[test]
+    fn the_model_facing_text_of_text_search_and_the_bash_timeout() {
+        let tools = LocalIo::new().tools();
+        let def = |name: &str| {
+            &tools
+                .iter()
+                .find(|t| t.def.name == name)
+                .expect("the tool is advertised")
+                .def
+        };
+        assert_eq!(
+            def("text_search").description,
+            "Find text in the workspace's files. Each match comes back as `file:line: text`. Give a plain string, or set `regex` to true for a regular expression."
+        );
+        assert_eq!(
+            def("bash").parameters["properties"]["timeout"]["description"],
+            "Seconds the command may run before it is stopped and its output lost. Give more for builds, test suites and installs."
+        );
     }
 
     /// The permission gate reads the text a `write` and an `edit` put in a file

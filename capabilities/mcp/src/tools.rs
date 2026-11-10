@@ -704,6 +704,14 @@ impl McpCapability {
             .filter(|_| unmatched.is_some())
             .map(|tool| clip(tool, SUMMARY_NAME_BYTES));
         let mut summary = match (&missing, unmatched) {
+            // No server is selected at all.
+            (Some(tool), Some((0, _))) if failed.is_empty() => {
+                format!("no tool \"{tool}\" listed: no MCP server is configured")
+            }
+            // Every selected server failed, so none was asked for the tool.
+            (Some(tool), Some((0, _))) => {
+                format!("no tool \"{tool}\" listed: no server answered, see `failed`")
+            }
             (Some(tool), Some((1, tools))) => {
                 let id = servers.keys().next().map_or("", String::as_str);
                 format!(

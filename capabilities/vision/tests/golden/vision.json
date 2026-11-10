@@ -8,7 +8,7 @@
         },
         "prompt": {
           "default": null,
-          "description": "What to look for, e.g. \"what error is shown?\" or \"which element is\nhighlighted?\". Omit for a general description.",
+          "description": "What to look for, such as \"what error is shown?\". Omit for a general description.",
           "type": "string"
         }
       },

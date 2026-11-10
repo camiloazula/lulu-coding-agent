@@ -152,7 +152,7 @@ impl CodeCapability {
     #[tool(
         name = "repo_map",
         canonical,
-        description = "Structural overview of the workspace: public symbols (functions, classes, methods, types) grouped by file. Optionally narrow to a path or specific languages. On a large workspace a map of the root comes back as one row per directory with counts; call again with `path` set to one directory to list its symbols.",
+        description = "List the workspace's public symbols (functions, classes, types) by file, each with its line. A large workspace comes back as directories with counts: call again with `path` set to one directory.",
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
@@ -447,6 +447,10 @@ mod tests {
             ast["properties"]["language"]["description"],
             "The language of the code to search."
         );
+        assert_eq!(
+            description("repo_map"),
+            "List the workspace's public symbols (functions, classes, types) by file, each with its line. A large workspace comes back as directories with counts: call again with `path` set to one directory."
+        );
         let map = arguments_of("repo_map");
         assert_eq!(
             map["properties"]["languages"]["description"],
@@ -491,7 +495,7 @@ mod tests {
             assert_eq!(envelope["data"]["count"], 1, "{alias}: {envelope}");
         }
         // The loose forms a weak model sends for the other arguments still
-        // work beside the new schema: `"None"` for the defaulted limit.
+        // work beside the new schema: `"None"` for the optional limit.
         let envelope = call_on_own_source(
             "ast_search",
             serde_json::json!({

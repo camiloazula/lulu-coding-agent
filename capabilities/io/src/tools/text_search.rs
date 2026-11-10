@@ -21,9 +21,11 @@ use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
 pub(crate) struct TextSearchScope {
     #[field(description = "The directory/file actually searched, after path resolution.")]
     pub scanned_root: String,
-    #[field(description = "Effective include globs (empty = all files).")]
+    #[field(description = "Effective include globs. Absent when there are none (all files).")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub globs: Vec<String>,
-    #[field(description = "Effective exclude globs.")]
+    #[field(description = "Effective exclude globs. Absent when there are none.")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
     #[field(
         description = "True when the search was narrowed (a `path`, or a glob the engine was\n\
@@ -1024,5 +1026,48 @@ mod tests {
             "echoes globs; out={out}"
         );
         assert!(scope.gitignore_respected, "gitignore caveat is always on");
+        let wire: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            wire["data"]["zero_result_scope"]["globs"],
+            json!(["*.rs"]),
+            "a glob that was given is shown: {out}"
+        );
+        assert!(
+            wire["data"]["zero_result_scope"].get("exclude").is_none(),
+            "{out}"
+        );
+    }
+
+    /// The tool passes no glob, so the model read `"globs": [], "exclude": []`
+    /// on every search that found nothing: an empty list is left out.
+    #[test]
+    fn a_zero_hit_scope_leaves_out_the_empty_glob_lists() {
+        let outcome = TextSearchOutcome {
+            hits: Vec::new(),
+            files_scanned: 3,
+            ..TextSearchOutcome::default()
+        };
+        let out = format_text_search_hits(
+            &outcome,
+            Path::new("/ws"),
+            &TextSearchOptions::default(),
+            Searched {
+                path: None,
+                is_file: false,
+            },
+            None,
+        )
+        .to_json();
+        let wire: Value = serde_json::from_str(&out).unwrap();
+        let scope = wire["data"]["zero_result_scope"]
+            .as_object()
+            .expect("a zero carries its scope");
+        assert!(!scope.contains_key("globs"), "{out}");
+        assert!(!scope.contains_key("exclude"), "{out}");
+        assert_eq!(scope["narrowed"], json!(false), "{out}");
+        // The envelope still reads back with the lists empty.
+        let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
+        let scope = env.data.unwrap().zero_result_scope.unwrap();
+        assert!(scope.globs.is_empty() && scope.exclude.is_empty());
     }
 }

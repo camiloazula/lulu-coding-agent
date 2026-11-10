@@ -52,8 +52,7 @@ pub struct DescribeImageArgs {
     #[field(description = "Path to the image file. Absolute, or relative to the workspace root.")]
     pub path: String,
     #[field(
-        description = "What to look for, e.g. \"what error is shown?\" or \"which element is\n\
-                       highlighted?\". Omit for a general description."
+        description = "What to look for, such as \"what error is shown?\". Omit for a general description."
     )]
     #[serde(default)]
     pub prompt: Option<String>,
@@ -261,6 +260,17 @@ mod tests {
     fn tool_metadata_is_complete() {
         capabilities_core::check_tool_metadata(&VisionCapability.tools()).unwrap();
         capabilities_core::check_tool_display(&VisionCapability.tools()).unwrap();
+    }
+
+    /// The question's description is one line: a break in the middle of a
+    /// sentence reads as two.
+    #[test]
+    fn the_prompt_argument_is_described_on_one_line() {
+        let tools = VisionCapability.tools();
+        assert_eq!(
+            tools[0].def.parameters["properties"]["prompt"]["description"],
+            "What to look for, such as \"what error is shown?\". Omit for a general description."
+        );
     }
 
     /// The tool's supported formats and the shared loader's must not drift

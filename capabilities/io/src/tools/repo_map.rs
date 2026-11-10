@@ -258,19 +258,30 @@ fn directory_rows(files: &[FileSymbols], depth: usize) -> String {
 /// The hits one language pattern may add when the call names no limit.
 const DEFAULT_LIMIT_PER_PATTERN: usize = 200;
 
+/// `path_arg` without its trailing slash, when it names a sub-path: the part
+/// the rows of `directories` are under.
+fn path_under(path_arg: Option<&str>) -> Option<&str> {
+    path_arg
+        .map(|path| path.trim_end_matches('/'))
+        .filter(|path| !path.is_empty() && *path != ".")
+}
+
+/// The directories a digest lists, as the rows name them. The `.` row is the
+/// scanned root itself, never a narrower `path`.
+fn digest_directories(directories: &str) -> impl Iterator<Item = &str> {
+    directories
+        .lines()
+        .filter_map(|row| row.split_once(": ").map(|(directory, _)| directory))
+        .filter(|directory| *directory != ".")
+}
+
 /// How a capped map says to narrow: `path` set to a directory. The rows of
 /// `directories` are relative to the scanned root and `path` is relative to
 /// the workspace, so a map of a sub-path says what to write before a row,
 /// with one row written out as the value to send.
 fn narrow_to(directories: Option<&str>, path_arg: Option<&str>) -> String {
-    let under = path_arg
-        .map(|path| path.trim_end_matches('/'))
-        .filter(|path| !path.is_empty() && *path != ".");
-    let Some(row) = directories.and_then(|rows| {
-        rows.lines()
-            .filter_map(|row| row.split_once(": ").map(|(directory, _)| directory))
-            .find(|directory| *directory != ".")
-    }) else {
+    let under = path_under(path_arg);
+    let Some(row) = directories.and_then(|rows| digest_directories(rows).next()) else {
         return match under {
             Some(path) => {
                 format!("Call `repo_map` again with `path` set to one subdirectory of `{path}`")
@@ -288,6 +299,35 @@ fn narrow_to(directories: Option<&str>, path_arg: Option<&str>) -> String {
              `directories`, such as `{row}`"
         ),
     }
+}
+
+/// The most bytes a summary keeps (`ToolResponse`'s own cut).
+const SUMMARY_BYTES: usize = 200;
+
+/// What a map folded whole (`ok`, with no `next`) tells the model to do: call
+/// again with `path` set to one directory, written out as the value to send.
+/// The summary is cut at `SUMMARY_BYTES` after `facts` and its full stop, and
+/// a path cut in two is one the model may send, so the example is the first
+/// directory whose sentence fits; none does, the sentence names no example.
+fn narrow_in_summary(facts: &str, directories: &str, path_arg: Option<&str>) -> String {
+    let under = path_under(path_arg);
+    let room = SUMMARY_BYTES.saturating_sub(facts.len() + 2);
+    let examples = digest_directories(directories).map(|row| match under {
+        Some(path) => {
+            format!("Call `repo_map` again with `path` set to one of them, such as `{path}/{row}`")
+        }
+        None => format!("Call `repo_map` again with `path` set to one of them, such as `{row}`"),
+    });
+    let general = match under {
+        Some(path) => {
+            format!("Call `repo_map` again with `path` set to `{path}/` followed by one of them")
+        }
+        None => "Call `repo_map` again with `path` set to one of them".to_string(),
+    };
+    examples
+        .chain([general])
+        .find(|sentence| sentence.len() <= room)
+        .unwrap_or_else(|| "Call `repo_map` again with `path` set to one directory".to_string())
 }
 
 pub fn run_repo_map(
@@ -308,7 +348,15 @@ pub fn run_repo_map(
     // "all", not "none". The schema documents the default as all, so treating
     // `[]` as "scan nothing" silently returns file_count:0, which reads as a
     // false "no code here" (observed: a repo review concluded "no src/ tree").
-    let langs: Vec<Language> = match languages_filter {
+    // A name that is blank (`""`, `"  "`) names nothing, so a list of only
+    // those is an empty list.
+    let named: Option<Vec<String>> = languages_filter.map(|names| {
+        names
+            .into_iter()
+            .filter(|name| !name.trim().is_empty())
+            .collect()
+    });
+    let langs: Vec<Language> = match named {
         Some(names) if !names.is_empty() => {
             let known: Vec<Language> = names
                 .iter()
@@ -386,20 +434,18 @@ pub fn run_repo_map(
         workspace_roots_supplied: !workspace.is_empty(),
     });
 
+    // The facts. What to do about a cap is the envelope's `next`; the one case
+    // that has no `next` is a map folded whole (`ok`), whose summary says it.
     let digest_note = match (&fitted.directories, fitted.cut) {
-        (Some(digest), false) => format!(
-            " in {} directories; too large to list by file, call again with `path` set to one \
-             directory",
-            digest.lines().count()
-        ),
-        (Some(digest), true) => format!(
-            "; too large to list by file or by directory, the first {} directories are listed: \
-             call again with `path` set to one of them",
-            digest.lines().count()
-        ),
+        (Some(digest), false) => format!(" in {} directories", digest.lines().count()),
+        (Some(digest), true) => {
+            format!(
+                "; the first {} directories are listed",
+                digest.lines().count()
+            )
+        }
         (None, true) => format!(
-            "; too large to list whole, the first {} files are listed: call again with a \
-             narrower `path`",
+            "; the first {} files are listed",
             fitted.map.lines().count()
         ),
         (None, false) => String::new(),
@@ -409,8 +455,13 @@ pub fn run_repo_map(
     } else {
         String::new()
     };
-    let summary =
-        format!("{total_symbols} symbol(s) across {file_count} file(s){digest_note}{capped_note}");
+    let facts = format!("{total_symbols} symbol(s) across {file_count} file(s){digest_note}");
+    let summary = match &fitted.directories {
+        Some(digest) if !fitted.cut && !capped => {
+            format!("{facts}. {}", narrow_in_summary(&facts, digest, path_arg))
+        }
+        _ => format!("{facts}{capped_note}"),
+    };
     let data = RepoMapData {
         root: root.to_string_lossy().into_owned(),
         file_count,
@@ -542,6 +593,38 @@ mod tests {
             symbol_count > 50,
             "empty languages filter should scan all langs; got {symbol_count}; raw: {out}"
         );
+    }
+
+    /// A list of only blank names names no language, as an empty list does:
+    /// the defaults are mapped. A blank beside a real unknown name is not
+    /// listed in the error, and beside a known one it is dropped.
+    #[test]
+    fn blank_language_names_behave_like_an_empty_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.rs"), "pub fn one() {}\n").unwrap();
+        let workspace = vec![tmp.path().to_path_buf()];
+        let names = |v: &[&str]| Some(v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+
+        for blank in [&[""][..], &["  "], &["", " \t"]] {
+            let response = run_repo_map(&workspace, None, names(blank), None);
+            assert_ne!(
+                response.code,
+                capabilities_core::ToolCode::Error,
+                "{blank:?}"
+            );
+            assert!(
+                response.data.expect("data").map.contains("a.rs"),
+                "{blank:?} maps the defaults"
+            );
+        }
+
+        let response = run_repo_map(&workspace, None, names(&["", "RS"]), None);
+        assert!(response.data.expect("data").map.contains("a.rs"));
+
+        let response = run_repo_map(&workspace, None, names(&[" ", "klingon"]), None);
+        assert_eq!(response.code, capabilities_core::ToolCode::Error);
+        let error = response.error.expect("an error");
+        assert!(error.contains("klingon"), "{error}");
     }
 
     /// Names that are all unknown would map nothing and read as "no code
@@ -714,11 +797,13 @@ mod tests {
             "{}",
             out.to_json()
         );
-        assert!(
-            out.summary
-                .contains("in 4 directories; too large to list by file"),
-            "{}",
-            out.summary
+        // No `next` for an `ok`, so the summary says what to do: one
+        // directory written out as the value to send.
+        assert!(out.next.is_none());
+        assert_eq!(
+            out.summary,
+            "1250 symbol(s) across 5 file(s) in 4 directories. Call `repo_map` again with \
+             `path` set to one of them, such as `a/x`"
         );
         let data = out.data.expect("data");
         assert!(data.map.is_empty(), "{data:?}");
@@ -735,6 +820,124 @@ mod tests {
         assert!(narrowed.directories.is_none(), "{narrowed:?}");
         assert_eq!(narrowed.map.lines().count(), 1);
         assert_eq!(narrowed.symbol_count, 250);
+    }
+
+    /// The summary is cut at 200 bytes, and the only place that tells the model
+    /// to call again with `path` for a map folded whole is its summary: the
+    /// instruction survives long numbers, a sub-path and long directory names,
+    /// and an example is never a path cut in two.
+    #[test]
+    fn the_folded_summary_keeps_its_instruction_within_the_cut() {
+        let fits = |sentence: &str, facts: &str| {
+            assert!(
+                format!("{facts}. {sentence}").len() <= SUMMARY_BYTES,
+                "{facts}. {sentence}"
+            );
+        };
+        let facts = "1234567 symbol(s) across 7654321 file(s) in 1234 directories";
+        let rows = "crates/agent/src/runtime: 3 files, 9 symbols";
+
+        let at_root = narrow_in_summary(facts, rows, None);
+        assert_eq!(
+            at_root,
+            "Call `repo_map` again with `path` set to one of them, such as \
+             `crates/agent/src/runtime`"
+        );
+        fits(&at_root, facts);
+
+        let below = narrow_in_summary(facts, rows, Some("sdk/"));
+        assert!(
+            below.ends_with("such as `sdk/crates/agent/src/runtime`"),
+            "{below}"
+        );
+        fits(&below, facts);
+
+        // A directory too long for the cut is not written out: the next one
+        // that fits is, and with none the sentence names no example.
+        let long = "d".repeat(150);
+        let rows = format!("{long}: 1 files, 1 symbols\nshort: 1 files, 1 symbols");
+        let skipped = narrow_in_summary(facts, &rows, None);
+        assert!(skipped.ends_with("such as `short`"), "{skipped}");
+        fits(&skipped, facts);
+        let rows = format!("{long}: 1 files, 1 symbols");
+        let general = narrow_in_summary(facts, &rows, None);
+        assert_eq!(
+            general,
+            "Call `repo_map` again with `path` set to one of them"
+        );
+        let general = narrow_in_summary(facts, &rows, Some("sdk"));
+        assert!(!general.contains(&long), "{general}");
+        assert!(
+            general.contains("`path` set to `sdk/` followed by"),
+            "{general}"
+        );
+        fits(&general, facts);
+        // Only the root row: nothing to write out.
+        let root_only = narrow_in_summary(facts, ".: 1 files, 1 symbols", None);
+        assert_eq!(
+            root_only,
+            "Call `repo_map` again with `path` set to one of them"
+        );
+
+        // End to end: the summary of a real folded map holds the instruction
+        // whole whatever the sub-path, and is not cut.
+        let tmp = tempfile::tempdir().unwrap();
+        write_rust_files(
+            tmp.path(),
+            &["sub/a/x/one.rs", "sub/a/y/two.rs", "sub/b/z/three.rs"],
+            400,
+        );
+        let out = map_of(tmp.path(), Some("sub"));
+        assert_eq!(
+            out.code,
+            capabilities_core::ToolCode::Ok,
+            "{}",
+            out.to_json()
+        );
+        assert!(out.next.is_none());
+        assert!(!out.summary.ends_with('…'), "{}", out.summary);
+        assert!(
+            out.summary.ends_with("such as `sub/a/x`"),
+            "{}",
+            out.summary
+        );
+    }
+
+    /// A capped map has a `next` that says what to do, so its summary keeps to
+    /// the facts.
+    #[test]
+    fn a_capped_maps_summary_is_facts_and_its_next_says_what_to_do() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files: Vec<String> = (0..40).map(|f| format!("only/file_{f}.rs")).collect();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        write_rust_files(tmp.path(), &refs, 40);
+        let out = map_of(tmp.path(), None);
+        assert_eq!(out.code, capabilities_core::ToolCode::Truncated);
+        assert!(out
+            .summary
+            .starts_with("1600 symbol(s) across 40 file(s); the first "));
+        assert!(!out.summary.contains("again"), "{}", out.summary);
+        assert!(out
+            .next
+            .expect("a remedy")
+            .contains("Call `repo_map` again"));
+
+        // A pattern at its limit, with the map folded whole: the code is
+        // `truncated`, and the directories are the facts.
+        let tmp = tempfile::tempdir().unwrap();
+        write_rust_files(tmp.path(), &["a/x/one.rs"], 5);
+        let out = run_repo_map(&[tmp.path().to_path_buf()], None, None, Some(2));
+        assert_eq!(out.code, capabilities_core::ToolCode::Truncated);
+        assert!(
+            out.summary.contains("limit_per_pattern (2)"),
+            "{}",
+            out.summary
+        );
+        assert!(!out.summary.contains("Call"), "{}", out.summary);
+        assert!(out
+            .next
+            .expect("a remedy")
+            .starts_with("Symbols are missing"));
     }
 
     /// When even the two-level digest overflows, one level is used.

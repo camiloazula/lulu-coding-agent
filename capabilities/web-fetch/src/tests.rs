@@ -7,6 +7,30 @@ fn tool_metadata_is_complete() {
     capabilities_core::check_tool_display(&WebFetchCapability.tools()).unwrap();
 }
 
+/// The description says where a page is cut, and the number is the one the
+/// fetch cuts at.
+#[test]
+fn the_description_names_the_cap_the_fetch_cuts_at() {
+    use capabilities_core::Capability;
+    let tools = WebFetchCapability.tools();
+    assert_eq!(
+        tools[0].def.description,
+        format!(
+            "Fetch a web page by URL and return its text. HTML comes back as markdown, JSON in \
+             a code block, plain text as it is; any other kind of file (a PDF, an image) is an \
+             error. Use it to read documentation or a page the user names. A page over \
+             {DEFAULT_MAX_CHARS} characters is cut."
+        )
+    );
+    // The first sentence is the discovery note's line for the tool: whole, and
+    // within the 100 characters the note shows.
+    let first = tools[0].def.description.split(". ").next().unwrap();
+    assert_eq!(first, "Fetch a web page by URL and return its text");
+    assert!(first.chars().count() <= 100);
+    assert_eq!(DEFAULT_MAX_CHARS, 50_000, "the golden text says 50000");
+    assert!(tools[0].def.description.contains("over 50000 characters"));
+}
+
 /// The permission gate reads the address `web_fetch` opens through the URL
 /// guard, by the tool's identity and the argument `capabilities-core` names.
 #[test]
