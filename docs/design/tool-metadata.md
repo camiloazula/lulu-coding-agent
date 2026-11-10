@@ -108,6 +108,7 @@ per item:
 | `repo_map` | `directories` | `directory: N files, M symbols`, when the map is folded |
 | `text_search` | `hits` | `file:line: text`, unindented (the engine can also give `file-line- text` context around a hit, `--` between groups; the tool asks for none) |
 | `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
+| `mcp_list_tools` | `tools` and `via_mcp_call_tool`, for each server | `<name>: <what it does>`, then ` [read-only]` for a tool that only reads ([below](#the-mcp-management-tools)) |
 
 A hit in test code reads `file:line [test]: text`. The counts and flags beside
 the lines (`count`, `truncated`, `file_count`, `symbol_count`) stay fields, so
@@ -188,11 +189,12 @@ Tools that can cap their payload, and what they return when they do:
 | `write`, `edit` | nothing the model reads: the before/after copies for the frontend's diff may be cut at `MAX_CAPTURE_CHARS` (`truncated` in `data`, display-only), and the write itself is complete | `ok` |
 | `use_skill` | skill body cut at load (`MAX_SKILL_BODY_BYTES`); support file over 64 KiB | `truncated` |
 | `history_lookup` | more journal matches than it lists | `truncated` |
+| `mcp_list_tools` | no `server` named, more than one answered, and their lines together over three quarters of the window's offload budget (3,000 characters at the largest): counts only | `truncated` |
 | `web_fetch`, `vision` | content or reply capped | `truncated` |
 
 Checked and not capped: `web_search` (a plugin's alias: the result count is the caller's `max_results`, not a payload
 cap), `detect_languages`,
-the `mcp` management tools (server results pass through whole), and the
+the `mcp` management tools but `mcp_list_tools` (server results pass through whole), and the
 `code` tools (they forward the io backend's envelope unchanged, so they inherit
 its code).
 
@@ -220,6 +222,7 @@ before `data`, and the system prompt names it once.
 | `describe_image` | reply cut at its token limit | a `prompt` that asks for one thing |
 | `use_skill` | body or support file cut | `read` the file on disk by line range |
 | `history_lookup` | more matches than it lists | the older ones cannot be paged: a `query` that fewer events match |
+| `mcp_list_tools` | every server's lines too long | `mcp_list_tools` again with `server` set to one of the ids, each with its number of tools, as many as fit whole in `MAX_NEXT_BYTES` and the rest counted |
 
 A remedy is cut at `MAX_NEXT_BYTES` (600), so a tool that builds a list into
 one fits the list to it: `text_search` drops the places that do not fit whole
@@ -265,10 +268,105 @@ no separate list of its error lines, which would repeat lines of `output`. The e
 - **The MCP capability's own management tools** (`mcp_list_servers`,
   `mcp_list_tools`, `mcp_call_tool`, and the rest) are not exempt. They are
   `#[tool]` methods with derived arguments and results, and they are in the
-  MCP golden snapshot. `mcp_list_tools` answers with a line for each tool and
-  no schemas, so a server of thirty tools stays under the offload threshold; a
-  call that names one tool also gets its input schema. A server that fails is
-  named under `failed` and the others are still listed.
+  MCP golden snapshot. [The section below](#the-mcp-management-tools) says
+  what the model reads of them.
+
+## The MCP management tools
+
+The model is sent a tool's argument schema and description and never its
+result schema, and every tool advertised on a request is one more a weak model
+can pick wrongly. So the seven tools are written for it:
+
+- **Which are advertised.** With no server configured all seven are deferred
+  and unlisted: they can only say that nothing is configured, and neither the
+  tool list nor the discovery note names them. With a server, `mcp_list_tools`
+  and `mcp_call_tool` stay advertised, and the other five (`mcp_list_servers`,
+  `mcp_list_resources`, `mcp_read_resource`, `mcp_list_prompts`,
+  `mcp_get_prompt`) are deferred but listed, on one line of the discovery note
+  (`ToolDef::group`: `MCP server status, resources and prompt templates`). A
+  deferred tool still runs when called by name. `management_tools_are_hidden_with_no_server_and_two_are_advertised_with_one`
+  pins both sets.
+- **A description says when to use the tool**, and which tool to use next
+  (`mcp_read_resource` takes its URI "from `mcp_list_resources`"). It does not
+  say anything the model cannot act on, such as that a call needs approval.
+  `the_management_tools_say_when_to_use_them` pins the text, and an argument's
+  description names the tool its value comes from.
+- **A listing is lines, and a line starts with the name to call.**
+  `mcp_list_tools` answers, for each server, with `count` and up to two
+  strings, a tool a line, `<name>: <description>`, and ` [read-only]` at the
+  end for a tool that only reads (a trusted server and a read-only hint). `tools`
+  holds the tools that have an `mcp__` name, listed by it: call each directly.
+  `via_mcp_call_tool` holds those that have none, listed by the server's own
+  name: call each with `mcp_call_tool`. A field is absent when empty, so the
+  model never joins a prefix and a name, and nothing is glued to a name that
+  it would copy into `tool`. `count` is the total of both. The description is
+  the first sentence, cut at 60 characters. A listing has no schemas. A call
+  that names one tool (`tool`) lists only that tool and adds that server's
+  `input_schema`. A server that fails is named under `failed` and the others
+  are still listed.
+- **A listing is sized for one server.** One server of about thirty tools fits
+  under the largest offload threshold (`OFFLOAD_THRESHOLD`, 4,000 characters),
+  even when every line carries the mark. The threshold a result is offloaded at
+  scales with the model's window (`WindowPlan::offload_chars`, from 1,000 to
+  4,000 characters), so on a smaller window the listing is spilled, and `read`
+  pages the spill file by line. A call for every server, when more than one
+  answered and their lines together pass three quarters of that budget
+  (`listing_budget`, counted in characters: 3,000 at the largest), gives each
+  server's `count` and no lines, with code `truncated`. The budget is a cap on
+  the size of this tool's result, as `repo_map`'s is on its map, taken from the
+  window plan the call's context carries and not a threshold of its own. Its
+  `next` says to call `mcp_list_tools` again with `server` set to one of the
+  ids, each with its count: those that fit whole in `MAX_NEXT_BYTES`, an id too
+  long being skipped and the ones left out counted (`, and N more`). A `tool`
+  that no server has is still said so there. One server named is always listed
+  whole, whatever its size.
+- **`mcp_list_tools` reads the name as the model saw it.** Its `tool` takes the
+  server's own name, the `mcp__` name of a discovered tool, or a line of a
+  listing copied whole: the text is trimmed of whitespace and backticks, loses
+  a trailing ` [read-only]`, and, when it holds `: `, is also read as the part
+  before the first one, whichever is a listed tool. An `mcp__` name resolves to
+  its server's tool unless the `server` given has a published tool of that very
+  name, which wins. A `server` that is not the `mcp__` name's is given the name
+  unchanged, and answers: lulu does not steer the model to another server. With
+  no `server`, an `mcp__` name selects its server. It only reads, so a wrong
+  guess costs nothing.
+- **`mcp_call_tool` cleans nothing.** The person approves a call from the
+  `tool` text as the model wrote it, so it is sent as written, or it is the
+  `mcp__` name of the given server's published tool, which resolves (a
+  published tool of that very name wins; another server's `mcp__` name is a
+  literal). A `tool` that is not a tool of the server but would name one once
+  cleaned as above (a copied line, backticks, the mark) is refused before
+  anything is sent: `No tool "<given>" on MCP server "S". Pass tool "<clean
+  name>".` The model sends the clean name, and the approval shows what runs.
+  The check asks the server for its tools, and only for text that cleaning
+  would change; when the server cannot be asked, the call is sent as written,
+  which is still what the person approved.
+- **A `tool` no server lists is never an empty answer.** `mcp_list_tools`
+  then lists the selected servers whole, without a schema, and the summary
+  says so: `no tool "X" on "S": its N tools are listed`.
+- **A call the server refused says what to do next.** A server answers
+  JSON-RPC invalid params to bad arguments and to a tool it does not have.
+  When `mcp_call_tool` gets that code, it asks the server for its tools (only
+  then) and tells the two apart. A listed tool: `The server rejected the
+  arguments: <what it said>. Next: call mcp_list_tools with server "S" and tool
+  "T" to get the tool's argument schema.` A tool not listed: `No tool "T" on
+  MCP server "S". Next: call mcp_list_tools with server "S" to see its tools.`
+  A server that cannot be asked: `The server refused the call: <what it said>.
+  Next: see the server's tools with mcp_list_tools, server "S".`, which
+  promises nothing of the tool. A reply marked `isError` is a tool that
+  failed as often as a wrong name or arguments, and asking the server for its
+  tools on each would cost a round trip on every plain failure, so nothing is
+  asked: the server's words stay in `data`, and the error adds `If the tool
+  name or its arguments were wrong, see the server's tools with mcp_list_tools,
+  server "S".` In an error a server id or tool name is repeated whole (a
+  summary, and the lead of a listing's `next`, may shorten one for display,
+  never inside a call to make); the server's words
+  are what is cut to fit `MAX_ERROR_BYTES` (400), keeping at least 60 bytes.
+  When a name cannot fit whole, the sentence gives it up and does not write a
+  cut one the model would copy: the next call loses its `tool` part, then its
+  `server`, ending `call mcp_list_servers to see the servers`. The deferred
+  `mcp__` tool has its schema already, and a failure there reads as the
+  server's error.
 
 ## Canonical tools
 

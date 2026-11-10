@@ -107,7 +107,7 @@ pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
 pub use tool_response::{
     error_essentials, is_error_result, model_body, spill_body, ToolCode, ToolResponse,
-    MAX_NEXT_BYTES,
+    MAX_ERROR_BYTES, MAX_NEXT_BYTES,
 };
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;

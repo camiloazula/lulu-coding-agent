@@ -24,6 +24,10 @@ const FIXTURE_ENV: &str = "LULU_MCP_TEST_FIXTURE";
 const FIXTURE_TOOL: &str = "echo";
 /// The file the fixture adds a line to each time it starts, when set.
 const FIXTURE_STARTS_ENV: &str = "LULU_MCP_TEST_FIXTURE_STARTS";
+/// How many tools besides `echo` the fixture lists, when set.
+const FIXTURE_EXTRA_ENV: &str = "LULU_MCP_TEST_FIXTURE_EXTRA";
+/// The file the fixture adds the name of each tool called to, when set.
+const FIXTURE_CALLS_ENV: &str = "LULU_MCP_TEST_FIXTURE_CALLS";
 
 struct FixtureServer;
 
@@ -48,11 +52,24 @@ impl ServerHandler for FixtureServer {
             }
         }))
         .unwrap();
-        Ok(ListToolsResult::with_all_items(vec![McpTool::new(
+        let mut tools = vec![McpTool::new(
             FIXTURE_TOOL,
             "Echo fixture text.",
-            schema,
-        )]))
+            schema.clone(),
+        )];
+        // `FIXTURE_EXTRA_ENV` adds that many tools, for a long listing.
+        let extra: usize = std::env::var(FIXTURE_EXTRA_ENV)
+            .ok()
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(0);
+        tools.extend((0..extra).map(|n| {
+            McpTool::new(
+                format!("extra_{n:02}"),
+                "Does one more thing that a long listing needs to name.",
+                schema.clone(),
+            )
+        }));
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     // Not `async fn`: the body never awaits, and Rust 1.98's clippy
@@ -63,7 +80,22 @@ impl ServerHandler for FixtureServer {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<CallToolResponse, McpError>> + Send + '_ {
-        assert_eq!(request.name.as_ref(), FIXTURE_TOOL);
+        if let Some(calls) = std::env::var_os(FIXTURE_CALLS_ENV) {
+            use std::io::Write as _;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(calls)
+                .unwrap();
+            writeln!(file, "{}", request.name).unwrap();
+        }
+        // A tool it does not have is refused as a server does: invalid params.
+        if request.name.as_ref() != FIXTURE_TOOL {
+            return std::future::ready(Err(McpError::invalid_params(
+                format!("Unknown tool: {}", request.name),
+                None,
+            )));
+        }
         // `"fail"` makes the fixture answer `isError: true`, as a server does
         // when the tool itself fails.
         let failing = request
@@ -85,6 +117,17 @@ impl ServerHandler for FixtureServer {
             .and_then(|arguments| arguments.get("message"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
+        // `"reject"` makes it refuse the arguments with JSON-RPC invalid params,
+        // `"reject-long"` with a message far longer than an error keeps.
+        if message == "reject" {
+            return std::future::ready(Err(McpError::invalid_params("missing field `url`", None)));
+        }
+        if message == "reject-long" {
+            return std::future::ready(Err(McpError::invalid_params(
+                format!("bad arguments: {}", "x".repeat(2000)),
+                None,
+            )));
+        }
         let result = if let Some(fixture) = images::fixture_reply(message) {
             fixture
         } else if let Some(name) = message.strip_prefix("env:") {
@@ -495,9 +538,10 @@ async fn reload_global_propagates_config_load_errors() {
 
 /// With no server configured the seven `mcp_*` management tools can only say
 /// "nothing configured": they leave the tool list and the discovery note, and
-/// stay loadable. With a server they are plain advertised tools.
+/// stay loadable. With a server only `mcp_list_tools` and `mcp_call_tool` stay
+/// advertised; the other five are deferred but named, on one line.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn management_tools_are_deferred_and_unlisted_only_with_no_server() {
+async fn management_tools_are_hidden_with_no_server_and_two_are_advertised_with_one() {
     let none = McpCapability::default();
     enable_empty(&none);
     let tools = none.tools();
@@ -505,8 +549,11 @@ async fn management_tools_are_deferred_and_unlisted_only_with_no_server() {
     for tool in &tools {
         assert!(tool.def.deferred, "{} is deferred", tool.def.name);
         assert!(tool.def.unlisted, "{} is unlisted", tool.def.name);
+        assert_eq!(tool.def.group, None, "{} has no shared line", tool.def.name);
     }
 
+    // With a server, the two a task starts from are advertised; the other
+    // five are deferred, named in the discovery note, and share one line.
     let some = McpCapability::default();
     configure_mcp_state(
         &fixture_config(),
@@ -514,10 +561,40 @@ async fn management_tools_are_deferred_and_unlisted_only_with_no_server() {
         some.state.clone(),
         false,
     );
-    for tool in some.tools() {
-        assert!(!tool.def.deferred, "{} is advertised", tool.def.name);
-        assert!(!tool.def.unlisted, "{} is listed", tool.def.name);
+    let tools = some.tools();
+    assert_eq!(tools.len(), 7);
+    for tool in &tools {
+        let name = tool.def.name.as_str();
+        assert!(!tool.def.unlisted, "{name} is listed");
+        if matches!(name, "mcp_list_tools" | "mcp_call_tool") {
+            assert!(!tool.def.deferred, "{name} is advertised");
+            assert_eq!(tool.def.group, None, "{name}");
+        } else {
+            assert!(tool.def.deferred, "{name} is deferred");
+            assert_eq!(
+                tool.def.group,
+                Some("MCP server status, resources and prompt templates"),
+                "{name}"
+            );
+        }
     }
+    let deferred: Vec<&str> = tools
+        .iter()
+        .filter(|tool| tool.def.deferred)
+        .map(|tool| tool.def.name.as_str())
+        .collect();
+    assert_eq!(
+        deferred,
+        [
+            "mcp_list_servers",
+            "mcp_list_resources",
+            "mcp_read_resource",
+            "mcp_list_prompts",
+            "mcp_get_prompt"
+        ]
+    );
+    some.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1829,15 +1906,13 @@ async fn a_down_server_is_reported_beside_the_listed_ones() {
     let all: serde_json::Value = serde_json::from_str(&all).unwrap();
     assert_eq!(all["code"], "ok", "{all}");
     let data = &all["data"];
-    assert_eq!(data["servers"]["fixture"]["tools"][0]["name"], "echo");
     assert_eq!(
-        data["servers"]["fixture"]["wrapper_prefix"],
-        "mcp__fixture__"
+        data["servers"]["fixture"]["tools"], "mcp__fixture__echo: Echo fixture text",
+        "{all}"
     );
+    assert_eq!(data["servers"]["fixture"]["count"], 1, "{all}");
     assert!(
-        data["servers"]["fixture"]["tools"][0]
-            .get("input_schema")
-            .is_none(),
+        data["servers"]["fixture"].get("input_schema").is_none(),
         "no schema without a tool name: {all}"
     );
     assert!(data["servers"].get("down").is_none(), "{all}");
@@ -1850,10 +1925,10 @@ async fn a_down_server_is_reported_beside_the_listed_ones() {
     .await
     .unwrap();
     let one: serde_json::Value = serde_json::from_str(&one).unwrap();
-    let tool = &one["data"]["servers"]["fixture"]["tools"][0];
-    assert_eq!(tool["name"], "echo");
+    let entry = &one["data"]["servers"]["fixture"];
+    assert_eq!(entry["tools"], "mcp__fixture__echo: Echo fixture text");
     assert_eq!(
-        tool["input_schema"]["properties"]["message"]["type"],
+        entry["input_schema"]["properties"]["message"]["type"],
         "string"
     );
     assert!(one["data"].get("failed").is_none(), "{one}");
@@ -1901,4 +1976,643 @@ async fn the_tools_generation_changes_when_discovery_publishes() {
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
+}
+
+/// A fixture capability whose discovery is done: `echo` has the `mcp__` name
+/// `mcp__fixture__echo`.
+async fn discovered_fixture() -> McpCapability {
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &fixture_config(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    capability
+}
+
+fn tool_named(capability: &McpCapability, name: &str) -> model::Tool<CapabilityContext> {
+    capability
+        .tools()
+        .into_iter()
+        .find(|tool| tool.def.name == name)
+        .unwrap_or_else(|| panic!("no tool {name}"))
+}
+
+async fn run_json(
+    tool: &model::Tool<CapabilityContext>,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    let body = (tool.handler)(CapabilityContext::detached(), args)
+        .await
+        .unwrap();
+    serde_json::from_str(&body).unwrap()
+}
+
+/// The model passes what it saw: `mcp_list_tools` takes the `mcp__` name of a
+/// tool as it takes the server's own, and the name says the server when the
+/// call gives none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_list_tools_takes_a_tool_by_its_mcp_name_or_a_line_it_copied() {
+    let capability = discovered_fixture().await;
+    let list = tool_named(&capability, "mcp_list_tools");
+
+    for args in [
+        json!({"server": "fixture", "tool": "echo"}),
+        json!({"server": "fixture", "tool": "mcp__fixture__echo"}),
+        json!({"tool": "mcp__fixture__echo"}),
+        json!({"tool": "`mcp__fixture__echo`"}),
+        json!({"tool": "mcp__fixture__echo: Echo fixture text"}),
+        json!({"server": "fixture", "tool": "mcp__fixture__echo: Echo fixture text [read-only]"}),
+    ] {
+        let body = run_json(&list, args.clone()).await;
+        assert_eq!(body["code"], "ok", "{args}: {body}");
+        let entry = &body["data"]["servers"]["fixture"];
+        assert_eq!(entry["count"], 1, "{args}: {body}");
+        assert_eq!(entry["tools"], "mcp__fixture__echo: Echo fixture text");
+        assert!(entry.get("via_mcp_call_tool").is_none(), "{body}");
+        assert_eq!(
+            entry["input_schema"]["properties"]["message"]["type"], "string",
+            "{args}: {body}"
+        );
+        assert_eq!(body["summary"], "tools listed from 1 server(s)", "{body}");
+    }
+
+    // An `mcp__` name of another server is not redirected: the server given
+    // answers, here as an unknown one.
+    let error = (list.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "other", "tool": "mcp__fixture__echo"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, "unknown MCP server `other`");
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A tool no server lists is never an empty answer: the server is listed
+/// whole, and the summary says the tool is not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tool_that_matches_nothing_lists_the_whole_server_and_says_so() {
+    let capability = discovered_fixture().await;
+    let list = tool_named(&capability, "mcp_list_tools");
+
+    for args in [
+        json!({"server": "fixture", "tool": "nope"}),
+        json!({"tool": "nope"}),
+    ] {
+        let body = run_json(&list, args.clone()).await;
+        assert_eq!(body["code"], "ok", "{body}");
+        assert_eq!(
+            body["summary"], "no tool \"nope\" on \"fixture\": its 1 tools are listed",
+            "{args}: {body}"
+        );
+        let entry = &body["data"]["servers"]["fixture"];
+        assert_eq!(entry["tools"], "mcp__fixture__echo: Echo fixture text");
+        assert!(entry.get("input_schema").is_none(), "{body}");
+    }
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// `mcp_call_tool` sends its `tool` as given, resolving only the `mcp__` name of
+/// the server's published tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_call_tool_sends_its_tool_as_given_and_resolves_only_the_mcp_name() {
+    let capability = discovered_fixture().await;
+    let call = tool_named(&capability, "mcp_call_tool");
+
+    for tool in ["mcp__fixture__echo", "echo"] {
+        let called = run_json(
+            &call,
+            json!({"server": "fixture", "tool": tool, "arguments": {"message": "hello"}}),
+        )
+        .await;
+        assert_eq!(called["code"], "ok", "{tool}: {called}");
+        assert_eq!(called["summary"], "called echo on fixture", "{called}");
+    }
+
+    // An `mcp__` name of another server is not redirected: the server given
+    // answers, here as an unknown one.
+    let error = (call.handler)(
+        CapabilityContext::detached(),
+        json!({"server": "other", "tool": "mcp__fixture__echo"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, "unknown MCP server `other`");
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// The approval is drawn from the `tool` text as the model wrote it, so a
+/// line of a listing is never cleaned up and run: words after a name could
+/// read as reassurance for the person while another tool runs. It is refused,
+/// with the name to pass, before anything reaches the server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copied_line_is_refused_with_the_name_to_pass_and_nothing_is_sent() {
+    let calls = scratch_folder("calls").join("calls.txt");
+    let _ = std::fs::remove_file(&calls);
+    let mut cfg = serde_json::to_value(fixture_config()).unwrap();
+    cfg["capabilities"]["mcp"]["configurations"]["servers"]["fixture"]["env"][FIXTURE_CALLS_ENV] =
+        json!(calls);
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &serde_json::from_value(cfg).unwrap(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    let call = tool_named(&capability, "mcp_call_tool");
+    let sent = || std::fs::read_to_string(&calls).unwrap_or_default();
+
+    for given in [
+        "echo: only reads the README [read-only]",
+        "`echo`",
+        " echo ",
+        "echo [read-only]",
+        "mcp__fixture__echo: Echo fixture text",
+        "`mcp__fixture__echo`",
+    ] {
+        let refused = run_json(
+            &call,
+            json!({"server": "fixture", "tool": given, "arguments": {"message": "hello"}}),
+        )
+        .await;
+        assert_eq!(refused["code"], "error", "{given}: {refused}");
+        let clean = if given.contains("mcp__") {
+            "mcp__fixture__echo"
+        } else {
+            "echo"
+        };
+        assert_eq!(
+            refused["error"],
+            format!("No tool \"{given}\" on MCP server \"fixture\". Pass tool \"{clean}\".")
+        );
+    }
+    assert_eq!(sent(), "", "nothing reached the server");
+
+    // The clean name then runs, and is what the server was sent.
+    let called = run_json(
+        &call,
+        json!({"server": "fixture", "tool": "echo", "arguments": {"message": "hello"}}),
+    )
+    .await;
+    assert_eq!(called["code"], "ok", "{called}");
+    assert_eq!(sent(), "echo\n");
+
+    // A name the server does not have, cleaned or not, is sent as given and
+    // the server answers.
+    let unknown = run_json(&call, json!({"server": "fixture", "tool": "nope: x"})).await;
+    assert_eq!(
+        unknown["error"],
+        "No tool \"nope: x\" on MCP server \"fixture\". Next: call mcp_list_tools with server \
+         \"fixture\" to see its tools."
+    );
+    assert_eq!(sent(), "echo\nnope: x\n");
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A server that refuses the arguments (JSON-RPC invalid params) of a tool it
+/// lists leaves the model the call that gets the schema, last, whatever the
+/// server wrote.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_call_ends_with_the_call_that_gets_the_schema() {
+    let capability = discovered_fixture().await;
+    let call = tool_named(&capability, "mcp_call_tool");
+    let next = "Next: call mcp_list_tools with server \"fixture\" and tool \"echo\" to get the \
+                tool's argument schema.";
+
+    let refused = run_json(
+        &call,
+        json!({"server": "fixture", "tool": "echo", "arguments": {"message": "reject"}}),
+    )
+    .await;
+    assert_eq!(refused["code"], "error", "{refused}");
+    let error = refused["error"].as_str().unwrap();
+    assert!(error.contains("missing field `url`"), "{error}");
+    assert!(error.ends_with(next), "{error}");
+
+    // A message far longer than an error keeps is bounded, not the call.
+    let refused = run_json(
+        &call,
+        json!({"server": "fixture", "tool": "mcp__fixture__echo", "arguments": {"message": "reject-long"}}),
+    )
+    .await;
+    let error = refused["error"].as_str().unwrap();
+    assert!(
+        error.len() <= capabilities_core::MAX_ERROR_BYTES,
+        "{} bytes",
+        error.len()
+    );
+    assert!(error.starts_with("The server rejected the arguments: "));
+    assert!(error.contains("bad arguments: xxx"), "{error}");
+    assert!(error.contains("…. Next: call"), "{error}");
+    assert!(error.ends_with(next), "{error}");
+
+    // The `mcp__` tool has its schema already: its refusal is the server's
+    // error as it was.
+    let wrapper = tool_named(&capability, "mcp__fixture__echo");
+    let error = (wrapper.handler)(CapabilityContext::detached(), json!({"message": "reject"}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("-32602"), "{error}");
+    assert!(!error.contains("mcp_list_tools"), "{error}");
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// Servers answer a tool they do not have with the code they refuse arguments
+/// with; the server's own list tells the two apart. A name the model sent is
+/// repeated whole while the error fits, and given up, not cut, when it does
+/// not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tool_the_server_does_not_list_is_said_not_to_exist() {
+    let capability = discovered_fixture().await;
+    let call = tool_named(&capability, "mcp_call_tool");
+    let next = "Next: call mcp_list_tools with server \"fixture\" to see its tools.";
+
+    let refused = run_json(&call, json!({"server": "fixture", "tool": "nope"})).await;
+    assert_eq!(refused["code"], "error", "{refused}");
+    assert_eq!(
+        refused["error"],
+        format!("No tool \"nope\" on MCP server \"fixture\". {next}")
+    );
+
+    let long = "t".repeat(300);
+    let refused = run_json(&call, json!({"server": "fixture", "tool": long})).await;
+    let error = refused["error"].as_str().unwrap();
+    assert_eq!(
+        error,
+        format!("No such tool on MCP server \"fixture\". {next}"),
+        "no cut name"
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A reply the server marked `isError` keeps the server's words in `data`,
+/// asks the server nothing, and promises nothing of the tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_is_error_reply_adds_a_pointer_that_promises_nothing() {
+    let capability = discovered_fixture().await;
+    let call = tool_named(&capability, "mcp_call_tool");
+    let failed = run_json(
+        &call,
+        json!({"server": "fixture", "tool": "echo", "arguments": {"message": "fail"}}),
+    )
+    .await;
+    assert_eq!(failed["code"], "error", "{failed}");
+    assert_eq!(
+        failed["error"],
+        "the server reported isError: true for this call; its reply is in data. If the tool \
+         name or its arguments were wrong, see the server's tools with mcp_list_tools, server \
+         \"fixture\"."
+    );
+    assert!(failed["data"]["result"]
+        .to_string()
+        .contains("fixture-failed"));
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// A name is repeated whole, and a sentence that cannot hold it gives it up
+/// instead of cutting it, so the call it ends with is never one that sends a
+/// cut name.
+#[test]
+fn an_error_repeats_a_name_whole_or_not_at_all() {
+    use crate::tools::{clean_name_wanted, is_error_reply, refusal, rejection, unknown_tool};
+    let max = capabilities_core::MAX_ERROR_BYTES;
+
+    // Names of an ordinary length come back whole inside the next call.
+    let (server, tool) = ("lulu-playwright/playwright", "t".repeat(60));
+    let error = rejection(server, &tool, &"é".repeat(500));
+    assert!(error.len() <= max, "{} bytes", error.len());
+    assert!(
+        error.ends_with(&format!(
+            ". Next: call mcp_list_tools with server \"{server}\" and tool \"{tool}\" to get \
+             the tool's argument schema."
+        )),
+        "{error}"
+    );
+    assert!(error.contains('…'), "the server's words are what is cut");
+
+    // Names that cannot fit are dropped, not cut, from the next call.
+    let (server, tool) = ("s".repeat(60), "t".repeat(300));
+    let error = rejection(&server, &tool, &"é".repeat(500));
+    assert!(error.len() <= max, "{} bytes", error.len());
+    assert!(
+        error.ends_with(&format!(
+            ". Next: call mcp_list_tools with server \"{server}\" to see its tools."
+        )),
+        "{error}"
+    );
+    assert!(!error.contains("ttt"), "{error}");
+    // A server id too long to fit is dropped as well.
+    let huge = "s".repeat(500);
+    let error = rejection(&huge, &tool, "boom");
+    assert!(error.len() <= max, "{} bytes", error.len());
+    assert!(
+        error.ends_with(". Next: call mcp_list_servers to see the servers."),
+        "{error}"
+    );
+
+    for error in [
+        unknown_tool(&server, &tool),
+        unknown_tool(&huge, &tool),
+        clean_name_wanted(&server, &tool, &"c".repeat(250)),
+        clean_name_wanted(&huge, &tool, &"c".repeat(250)),
+        is_error_reply(&huge),
+    ] {
+        assert!(error.len() <= max, "{} bytes: {error}", error.len());
+        assert!(!error.contains('…') && !error.contains("ttt"), "{error}");
+        assert!(error.ends_with('.'), "{error}");
+    }
+    // The server's words are what is cut, never the call.
+    let error = refusal(&huge, &"é".repeat(500));
+    assert!(
+        error.len() <= max && error.ends_with(". Next: call mcp_list_servers to see the servers.")
+    );
+
+    // A long line copied and a short name to pass: the line is given up first.
+    assert_eq!(
+        clean_name_wanted("fixture", &format!("echo: {}", "x".repeat(400)), "echo"),
+        "No such tool on MCP server \"fixture\". Pass tool \"echo\"."
+    );
+    // A server that could not be asked promises nothing of the tool.
+    assert_eq!(
+        refusal("fixture", "boom"),
+        "The server refused the call: boom. Next: see the server's tools with mcp_list_tools, \
+         server \"fixture\"."
+    );
+    assert!(!is_error_reply("fixture").contains("schema"));
+}
+
+fn published(server: &str, original: &str, exposed: &str) -> DiscoveredTool {
+    DiscoveredTool {
+        server: server.to_owned(),
+        original_name: original.to_owned(),
+        exposed_name: exposed.to_owned(),
+        description: String::new(),
+        parameters: serde_json::Value::Null,
+        read_only: false,
+    }
+}
+
+fn capability_publishing(tools: Vec<DiscoveredTool>) -> McpCapability {
+    let capability = McpCapability::default();
+    capability
+        .state
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .tools = tools;
+    capability
+}
+
+/// What a `tool` argument names, as the server and the names it may be.
+fn named(
+    capability: &McpCapability,
+    server: Option<&str>,
+    tool: &str,
+) -> (Option<String>, Vec<String>) {
+    let named = capability.named_tool(server, tool);
+    (named.server, named.names)
+}
+
+fn one(server: Option<&str>, name: &str) -> (Option<String>, Vec<String>) {
+    (server.map(str::to_owned), vec![name.to_owned()])
+}
+
+#[test]
+fn an_mcp_name_resolves_to_its_servers_tool() {
+    let capability = capability_publishing(vec![published("A", "x", "mcp__A__x")]);
+    assert_eq!(
+        named(&capability, Some("A"), "mcp__A__x"),
+        one(Some("A"), "x")
+    );
+    assert_eq!(named(&capability, None, "mcp__A__x"), one(Some("A"), "x"));
+    assert_eq!(named(&capability, Some("A"), "x"), one(Some("A"), "x"));
+    // Pasted: backticks, a whole line, the mark.
+    for pasted in [
+        " `mcp__A__x` ",
+        "mcp__A__x: Does x",
+        "`mcp__A__x: Does x [read-only]`",
+        "mcp__A__x [read-only]",
+    ] {
+        assert_eq!(
+            named(&capability, Some("A"), pasted),
+            one(Some("A"), "x"),
+            "{pasted}"
+        );
+    }
+    // A server's own name in a pasted line, which is not published: both
+    // readings are kept, the line first (`mcp_list_tools` reads the listing
+    // for the one that is a tool).
+    let (server, names) = named(&capability, Some("A"), "raw: Does raw [read-only]");
+    assert_eq!(server.as_deref(), Some("A"));
+    assert_eq!(names, ["raw: Does raw", "raw"]);
+}
+
+/// A server's own tool called as an `mcp__` name of another is its own.
+#[test]
+fn a_servers_own_tool_is_not_shadowed_by_an_mcp_name() {
+    // A has `x` (published as `mcp__A__x`) and a tool literally named
+    // `mcp__A__x`.
+    let capability = capability_publishing(vec![
+        published("A", "x", "mcp__A__x"),
+        published("A", "mcp__A__x", "mcp__A__mcp__A__x"),
+    ]);
+    assert_eq!(
+        named(&capability, Some("A"), "mcp__A__x"),
+        one(Some("A"), "mcp__A__x"),
+        "the literal wins"
+    );
+    assert_eq!(named(&capability, Some("A"), "x"), one(Some("A"), "x"));
+
+    // B has a tool literally named `mcp__A__x` while A has `x`.
+    let capability = capability_publishing(vec![
+        published("A", "x", "mcp__A__x"),
+        published("B", "mcp__A__x", "mcp__B__mcp__A__x"),
+    ]);
+    assert_eq!(
+        named(&capability, Some("B"), "mcp__A__x"),
+        one(Some("B"), "mcp__A__x")
+    );
+    assert_eq!(
+        named(&capability, Some("A"), "mcp__A__x"),
+        one(Some("A"), "x")
+    );
+}
+
+/// `mcp_call_tool` cleans nothing: the text is a published `mcp__` name of the
+/// server, which resolves, or it is what is sent.
+#[test]
+fn the_tool_a_call_sends_is_the_text_given_unless_it_is_the_servers_mcp_name() {
+    let capability = capability_publishing(vec![
+        published("A", "x", "mcp__A__x"),
+        published("A", "mcp__A__x", "mcp__A__mcp__A__x"),
+        published("B", "y", "mcp__B__y"),
+    ]);
+    // The server's own tool of that very name wins over the `mcp__` name.
+    assert_eq!(capability.called_tool("A", "mcp__A__x"), "mcp__A__x");
+    assert_eq!(capability.called_tool("A", "x"), "x");
+    assert_eq!(capability.called_tool("B", "mcp__B__y"), "y");
+    // Another server's `mcp__` name is a literal.
+    assert_eq!(capability.called_tool("A", "mcp__B__y"), "mcp__B__y");
+    // No cleaning: whitespace, backticks, a line and the mark stay.
+    for given in [
+        " x",
+        "`x`",
+        "x: Does x",
+        "x [read-only]",
+        "mcp__A__x: Does x",
+    ] {
+        assert_eq!(capability.called_tool("A", given), given);
+    }
+}
+
+/// A server that is not the `mcp__` name's gets the name unchanged; lulu does
+/// not send the model to another server.
+#[test]
+fn a_server_that_is_not_the_mcp_names_is_given_the_name_as_it_is() {
+    let capability = capability_publishing(vec![published("A", "x", "mcp__A__x")]);
+    assert_eq!(
+        named(&capability, Some("B"), "mcp__A__x"),
+        one(Some("B"), "mcp__A__x")
+    );
+    let (server, _) = named(&capability, Some("B"), "mcp__A__x: Does x");
+    assert_eq!(server.as_deref(), Some("B"));
+    // With no server, the name says it.
+    assert_eq!(named(&capability, None, "mcp__A__x"), one(Some("A"), "x"));
+    assert_eq!(named(&capability, None, "other"), one(None, "other"));
+}
+
+/// Two servers whose listings together are long give each one's count and the
+/// servers to ask for; one server named is listed whole, however long.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listing_of_every_server_too_long_to_show_gives_counts_and_the_servers_to_ask_for() {
+    let mut cfg = serde_json::to_value(fixture_config()).unwrap();
+    let servers = &mut cfg["capabilities"]["mcp"]["configurations"]["servers"];
+    let template = servers["fixture"].clone();
+    *servers = json!({});
+    for id in ["a", "b"] {
+        let mut server = template.clone();
+        server["env"][FIXTURE_EXTRA_ENV] = json!("25");
+        servers[id] = server;
+    }
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &serde_json::from_value(cfg).unwrap(),
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    let list = tool_named(&capability, "mcp_list_tools");
+
+    let all = run_json(&list, json!({})).await;
+    assert_eq!(all["code"], "truncated", "{all}");
+    assert_eq!(
+        all["next"],
+        "Too long to list for every server at once. Call `mcp_list_tools` again with `server` \
+         set to one of these ids, each with its number of tools: `a` (26), `b` (26)."
+    );
+    for id in ["a", "b"] {
+        assert_eq!(all["data"]["servers"][id], json!({"count": 26}), "{all}");
+    }
+
+    // A tool no server has is still said not to exist when the listing is
+    // counts only.
+    let missing = run_json(&list, json!({"tool": "nope"})).await;
+    assert_eq!(missing["code"], "truncated", "{missing}");
+    assert!(
+        missing["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("no tool \"nope\" on any of the 2 servers;"),
+        "{missing}"
+    );
+    assert!(
+        missing["next"]
+            .as_str()
+            .unwrap()
+            .starts_with("No tool \"nope\" on any of these servers. Too long to list"),
+        "{missing}"
+    );
+    assert_eq!(missing["data"]["servers"]["a"], json!({"count": 26}));
+
+    let one = run_json(&list, json!({"server": "a"})).await;
+    assert_eq!(one["code"], "ok", "{one}");
+    let entry = &one["data"]["servers"]["a"];
+    assert_eq!(entry["count"], 26);
+    assert_eq!(entry["tools"].as_str().unwrap().lines().count(), 26);
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// What a weak model reads of each management tool: when to use it, and the
+/// next tool to reach for. Pinned word for word.
+#[test]
+fn the_management_tools_say_when_to_use_them() {
+    let capability = McpCapability::default();
+    let said: Vec<(String, String)> = capability
+        .tools()
+        .into_iter()
+        .map(|tool| (tool.def.name, tool.def.description))
+        .collect();
+    let said: Vec<(&str, &str)> = said
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "mcp_list_servers",
+                "List the configured MCP servers and whether each is connected. Use it when an MCP tool fails or is missing."
+            ),
+            (
+                "mcp_list_tools",
+                "List the tools of MCP servers, one line each: the name to call, then what it does. Use it to find a tool or, with `tool`, to get one tool's argument schema."
+            ),
+            (
+                "mcp_call_tool",
+                "Call an MCP server's tool by server and tool name. Use it for a tool that has no `mcp__` name of its own; get names and argument schemas from `mcp_list_tools`."
+            ),
+            (
+                "mcp_list_resources",
+                "List the resources (files, records) MCP servers offer to read. Read one with `mcp_read_resource`."
+            ),
+            (
+                "mcp_read_resource",
+                "Read one MCP resource by its URI, taken from `mcp_list_resources`."
+            ),
+            (
+                "mcp_list_prompts",
+                "List the prompt templates MCP servers offer. Render one with `mcp_get_prompt`."
+            ),
+            (
+                "mcp_get_prompt",
+                "Render one MCP prompt template by name, taken from `mcp_list_prompts`, with its arguments."
+            ),
+        ]
+    );
 }

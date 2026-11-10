@@ -36,6 +36,11 @@ fn trim(s: &str, max: usize) -> String {
 /// list into its `next` fits the list to this and is never cut mid-item.
 pub const MAX_NEXT_BYTES: usize = 600;
 
+/// The most bytes of a failed call's `error`: `error` and `error_with_data` cut a
+/// longer one. A tool that ends an error with the call to make next fits what
+/// comes before it to this, so the call is never the part that is cut.
+pub const MAX_ERROR_BYTES: usize = 400;
+
 /// The disposition of a tool call, with one meaning for every tool.
 ///
 /// `Truncated` is the rule for a call that worked but whose payload was capped
@@ -121,7 +126,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
             summary: trim(&summary.into(), 200),
             next: None,
             data: None,
-            error: Some(trim(&err.into(), 400)),
+            error: Some(trim(&err.into(), MAX_ERROR_BYTES)),
         }
     }
 
@@ -152,7 +157,7 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
             summary: trim(&summary.into(), 200),
             next: None,
             data: Some(data),
-            error: Some(trim(&err.into(), 400)),
+            error: Some(trim(&err.into(), MAX_ERROR_BYTES)),
         }
     }
 
