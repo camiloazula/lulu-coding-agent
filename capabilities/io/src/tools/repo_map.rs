@@ -309,10 +309,23 @@ pub fn run_repo_map(
     // `[]` as "scan nothing" silently returns file_count:0, which reads as a
     // false "no code here" (observed: a repo review concluded "no src/ tree").
     let langs: Vec<Language> = match languages_filter {
-        Some(names) if !names.is_empty() => names
-            .iter()
-            .filter_map(|n| crate::search::parse_language(n))
-            .collect(),
+        Some(names) if !names.is_empty() => {
+            let known: Vec<Language> = names
+                .iter()
+                .filter_map(|n| crate::search::parse_language(n))
+                .collect();
+            // An unknown name beside known ones is dropped. Names that are all
+            // unknown would map nothing, and `file_count: 0` reads as "no code
+            // here" (the same misreading as `languages: []` above), so that is
+            // an error that lists the names to use.
+            if known.is_empty() {
+                return ToolResponse::error(
+                    "unknown language",
+                    crate::search::unknown_language_message(&names.join(", ")),
+                );
+            }
+            known
+        }
         _ => default_languages(),
     };
 
@@ -529,6 +542,30 @@ mod tests {
             symbol_count > 50,
             "empty languages filter should scan all langs; got {symbol_count}; raw: {out}"
         );
+    }
+
+    /// Names that are all unknown would map nothing and read as "no code
+    /// here": that is an error listing the names to use. An unknown name beside
+    /// a known one is still dropped.
+    #[test]
+    fn only_unknown_languages_are_an_error_that_lists_the_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.rs"), "pub fn one() {}\n").unwrap();
+        let workspace = vec![tmp.path().to_path_buf()];
+        let names = |v: &[&str]| Some(v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+
+        let response = run_repo_map(&workspace, None, names(&["klingon", "elvish"]), None);
+        assert_eq!(response.code, capabilities_core::ToolCode::Error);
+        let error = response.error.expect("an error");
+        assert!(error.contains("klingon, elvish"), "{error}");
+        assert!(error.len() <= capabilities_core::MAX_ERROR_BYTES, "{error}");
+        for name in capabilities_core::CODE_LANGUAGES {
+            assert!(error.contains(name), "`{name}` missing: {error}");
+        }
+
+        let response = run_repo_map(&workspace, None, names(&["klingon", "RS"]), None);
+        assert_ne!(response.code, capabilities_core::ToolCode::Error);
+        assert!(response.data.expect("data").map.contains("a.rs"));
     }
 
     #[test]

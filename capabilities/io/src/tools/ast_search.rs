@@ -70,9 +70,10 @@ pub struct AstSearchData {
     pub zero_result_reason: Option<AstZeroReason>,
 }
 
-/// Ceiling on the model-chosen `limit`; see `text_search::MAX_HITS`.
-pub(crate) const MAX_HITS: usize = 500;
-const DEFAULT_HITS: usize = 50;
+/// Ceiling on the model-chosen `limit`; see `text_search::MAX_HITS`. The
+/// constant is `capabilities-core`'s, since the tool's schema states it too.
+pub(crate) const MAX_HITS: usize = capabilities_core::AST_SEARCH_MAX_LIMIT;
+const DEFAULT_HITS: usize = capabilities_core::AST_SEARCH_DEFAULT_LIMIT;
 
 pub fn run_ast_search(
     workspace: &[std::path::PathBuf],
@@ -84,7 +85,7 @@ pub fn run_ast_search(
     let Some(language) = crate::search::parse_language(language_str) else {
         return ToolResponse::error(
             "unknown language",
-            format!("unknown language `{language_str}`"),
+            crate::search::unknown_language_message(language_str),
         );
     };
     let query = match Query::new(language, pattern) {
@@ -109,7 +110,9 @@ pub fn run_ast_search(
         Ok(r) => r,
         Err(e) => return ToolResponse::error("ast_search path error", e),
     };
-    let limit = limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS);
+    // The schema's range is 1 to `MAX_HITS`; a `limit` of 0 would return
+    // nothing from a search that has matches.
+    let limit = limit.unwrap_or(DEFAULT_HITS).clamp(1, MAX_HITS);
     let opts = SearchOptions {
         text_budget: 256,
         limit: Some(limit),
@@ -224,6 +227,44 @@ mod tests {
         let out = run_ast_search(&workspace_dirs(), "fn $X", "klingon", None, None).to_json();
         assert!(out.contains("error"));
         assert!(out.contains("klingon"));
+    }
+
+    /// The error names every language the tool takes, so the next call can be
+    /// right, and fits the bytes an error keeps.
+    #[test]
+    fn the_unknown_language_error_lists_the_names_within_the_error_limit() {
+        let response = run_ast_search(&workspace_dirs(), "fn $X", "klingon", None, None);
+        let error = response.error.expect("an unknown language is an error");
+        assert!(error.len() <= capabilities_core::MAX_ERROR_BYTES, "{error}");
+        for name in capabilities_core::CODE_LANGUAGES {
+            assert!(error.contains(name), "`{name}` missing: {error}");
+        }
+    }
+
+    /// The schema says the least `limit` is 1, so 0 is read as 1 and not as a
+    /// search that may return nothing.
+    #[test]
+    fn a_limit_of_zero_is_read_as_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("fixture.rs"), "fn one() {}\nfn two() {}\n").unwrap();
+        let workspace = vec![tmp.path().to_path_buf()];
+        let response = run_ast_search(&workspace, "fn $NAME() {}", "rust", None, Some(0));
+        let data = response.data.expect("data");
+        assert_eq!(data.count, 1, "{}", data.hits);
+        assert!(data.truncated);
+    }
+
+    /// An alias is not advertised and is not refused: `rs` is Rust.
+    #[test]
+    fn an_alias_reaches_parse_language_and_searches() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("fixture.rs"), "fn one() {}\n").unwrap();
+        let workspace = vec![tmp.path().to_path_buf()];
+        for alias in ["rs", "RS", "rust"] {
+            let response = run_ast_search(&workspace, "fn $NAME() {}", alias, None, None);
+            assert_eq!(response.code, capabilities_core::ToolCode::Ok, "{alias}");
+            assert_eq!(response.data.expect("data").count, 1, "{alias}");
+        }
     }
 
     #[test]

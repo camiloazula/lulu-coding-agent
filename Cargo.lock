@@ -160,6 +160,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "capabilities-core",
+ "capability-code",
  "capability-grounding",
  "capability-io",
  "capability-memory",
