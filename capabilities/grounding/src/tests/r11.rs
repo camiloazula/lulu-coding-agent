@@ -262,10 +262,11 @@ async fn r11b_bounces_a_quote_from_the_unseen_middle() {
     )
     .await;
     let feedback = feedback.expect("unseen-middle quote must bounce");
-    assert!(feedback.contains("UNSEEN middle"), "{feedback}");
+    assert!(feedback.contains("that you were not shown"), "{feedback}");
     // The model is told what it quoted and where, so it can fix that span.
     assert!(feedback.contains(&format!("`{secret}`")), "{feedback}");
     assert!(feedback.contains("(line 2)"), "{feedback}");
+    assert!(feedback.contains("around line 2"), "{feedback}");
 }
 
 #[test]

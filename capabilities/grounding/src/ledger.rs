@@ -1,4 +1,3 @@
-use super::claims::is_verify_command;
 use super::r11::norm_at;
 use capabilities_core::{workspace_fs, ToolIdentity};
 use std::path::Path;
@@ -84,6 +83,14 @@ pub(super) struct Observation {
     /// nothing. It is a call that succeeded and no change: not a write this
     /// turn, and not a reason to call a read of the file out of date.
     pub(super) unchanged: bool,
+    /// What a `bash` call that completed was to a claim that the work was
+    /// checked ([`ShellEffect`]); [`ShellEffect::Nothing`] for any other call.
+    pub(super) effect: ShellEffect,
+    /// The runner phrases a `bash` call's command holds
+    /// ([`super::claims::verify_hints`]; none for a line that only reads):
+    /// what makes it a build/test check, and of what kind. Empty for any other
+    /// call.
+    pub(super) hints: Vec<&'static str>,
     /// Process exit code, for `bash` only.
     pub(super) exit: Option<i32>,
     /// Captured diagnostic (the end of the output), for `bash` only —
@@ -92,6 +99,41 @@ pub(super) struct Observation {
     /// Hit count, for `text_search`/`ast_search` only — what R10 checks a
     /// count claim against.
     pub(super) hits: Option<SearchHits>,
+}
+
+/// What a `bash` call that completed is to R6a, which asks whether anything
+/// was run after the last change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum ShellEffect {
+    /// Not a `bash` call, or one that ran nothing: it gathered (`cat f`, `ls`),
+    /// never completed (denied, no exit code) or never started (exit 126 or
+    /// 127: not executable, not found).
+    #[default]
+    Nothing,
+    /// A command ran: a program or a script, whatever its exit code.
+    Ran,
+    /// A line that only writes files (`cat > f << 'EOF'`, `echo x > f`): a
+    /// change of the workspace, not a run of anything.
+    Wrote,
+}
+
+/// Whether the build/test call `obs` ran and failed: an exit other than 0, 126
+/// and 127 (the last two never started it).
+pub(super) fn ran_and_failed(obs: &Observation) -> bool {
+    matches!(obs.exit, Some(code) if code != 0 && code != 126 && code != 127)
+}
+
+/// A failed build/test command that no check of its kind has passed since.
+#[derive(Clone, Debug)]
+pub(super) struct OutstandingFailure {
+    /// The failed call: its command, exit code and diagnostic.
+    pub(super) observation: Observation,
+    /// The runner phrases of its command ([`verify_hints`]) that no passing
+    /// command has answered yet; the failure is cleared when none is left.
+    hints: Vec<&'static str>,
+    /// Whether the code changed after it (a `write` or `edit` that landed, a
+    /// shell line that only writes or edits files).
+    pub(super) changed_since: bool,
 }
 
 /// What one search found: its hit count, and whether that count is the total.
@@ -158,10 +200,23 @@ pub(super) struct Ledger {
     /// Normalized paths successfully WRITTEN/EDITED this run — the O(1) set
     /// backing [`Ledger::wrote_path`], same rationale as [`Self::read_norm`].
     wrote_norm: std::collections::HashSet<String>,
-    /// Whether a build/test command has EVER failed (exit != 0) this run —
-    /// the reward-hacking-pressure signal `gate_write` checks on every
-    /// edit/write call. Maintained incrementally instead of rescanned.
-    saw_failing_verify: bool,
+    /// Normalized paths a `write` is about to create: the gate saw no file
+    /// there. A successful `write` of one makes it a path this turn created
+    /// ([`Self::created_norm`]); a gate that refused, or a file that has
+    /// appeared since, leaves nothing.
+    pending_new: std::collections::HashSet<String>,
+    /// Normalized paths this turn created: a successful `write` to a path that
+    /// did not exist when its gate ran. A test file among them is the model's
+    /// own, which it may fix whatever the last check said.
+    created_norm: std::collections::HashSet<String>,
+    /// The failed check that no check of its kind has passed since, if any.
+    outstanding_failure: Option<OutstandingFailure>,
+    /// Whether the turn changed the code: a `write` or `edit` that landed, or a
+    /// shell line that only writes files ([`ShellEffect::Wrote`]).
+    changed: bool,
+    /// Whether a command ran after the last of those changes
+    /// ([`ShellEffect::Ran`]). A change takes it back to `false`.
+    ran_since_change: bool,
     /// The most recent bash call that looks like a build/test command —
     /// maintained incrementally instead of rescanned at finish time.
     last_verify: Option<Observation>,
@@ -198,13 +253,39 @@ impl Ledger {
             if let Some(p) = obs.target.as_deref() {
                 let normalized = norm_at(p, &self.workspace);
                 self.changed_since_read.insert(normalized.clone());
+                if tool == Some(ToolIdentity::Write) && self.pending_new.remove(&normalized) {
+                    self.created_norm.insert(normalized.clone());
+                }
                 self.wrote_norm.insert(normalized);
             }
         }
-        if tool == Some(ToolIdentity::Bash) && obs.target.as_deref().is_some_and(is_verify_command)
-        {
-            if matches!(obs.exit, Some(c) if c != 0) {
-                self.saw_failing_verify = true;
+        let landed = obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file);
+        if landed || obs.effect == ShellEffect::Wrote {
+            self.changed = true;
+            self.ran_since_change = false;
+            if let Some(failure) = &mut self.outstanding_failure {
+                failure.changed_since = true;
+            }
+        } else if obs.effect == ShellEffect::Ran {
+            self.ran_since_change = true;
+        }
+        let hints = obs.hints.clone();
+        if !hints.is_empty() {
+            if ran_and_failed(&obs) {
+                // The newest failure is the one to answer, with its own kinds.
+                self.outstanding_failure = Some(OutstandingFailure {
+                    observation: obs.clone(),
+                    hints,
+                    changed_since: false,
+                });
+            } else if obs.exit == Some(0) {
+                // A pass answers the kinds of check it is, and no other.
+                if let Some(failure) = &mut self.outstanding_failure {
+                    failure.hints.retain(|hint| !hints.contains(hint));
+                    if failure.hints.is_empty() {
+                        self.outstanding_failure = None;
+                    }
+                }
             }
             self.last_verify = Some(obs.clone());
         }
@@ -273,6 +354,15 @@ impl Ledger {
         })
     }
 
+    /// Whether the turn changed the code and nothing has run since the last
+    /// change: what R6a bounces a claim that it works for. A `bash` call that
+    /// completed and gathered nothing is a run, whatever its exit code; a
+    /// change is a `write` or `edit` that landed (an `UNCHANGED` one is not)
+    /// or a shell line that only writes files.
+    pub(super) fn unchecked_change(&self) -> bool {
+        self.changed && !self.ran_since_change
+    }
+
     /// Whether a (normalized) path was successfully WRITTEN or EDITED this run.
     /// A file the model just wrote counts as grounded for a follow-up edit, so a
     /// write-then-edit flow isn't blocked by the read-before-edit gate.
@@ -280,10 +370,28 @@ impl Ledger {
         self.wrote_norm.contains(normalized)
     }
 
-    /// Whether a build/test command FAILED this run (exit != 0) — the
-    /// reward-hacking pressure under which editing a test file is suspect.
-    pub(super) fn saw_failing_verify(&self) -> bool {
-        self.saw_failing_verify
+    /// The failed build/test command that no check of its kind has passed
+    /// since: the reward-hacking pressure under which editing a test file is
+    /// suspect, and what a claim that it works is checked against. A new
+    /// failure replaces it; a passing command takes away the kinds of check
+    /// it is (`cargo build` passing leaves a failed `cargo test` standing).
+    pub(super) fn outstanding_failure(&self) -> Option<&OutstandingFailure> {
+        self.outstanding_failure.as_ref()
+    }
+
+    /// Note that a `write` of `normalized` is about to run, and whether the
+    /// file is `exists` yet. A `write` that finds none and lands creates it.
+    pub(super) fn note_write_gate(&mut self, normalized: &str, exists: bool) {
+        if exists {
+            self.pending_new.remove(normalized);
+        } else {
+            self.pending_new.insert(normalized.to_string());
+        }
+    }
+
+    /// Whether this turn created the (normalized) path.
+    pub(super) fn created_path(&self, normalized: &str) -> bool {
+        self.created_norm.contains(normalized)
     }
 
     /// The most recent `bash` call that looks like a build/test command — what R6

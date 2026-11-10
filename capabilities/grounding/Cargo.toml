@@ -25,7 +25,7 @@ reqwest           = { workspace = true }
 # several packages pays one round-trip, not one per package.
 futures           = { workspace = true }
 # R11 reads the spill manifest + spill files off the async worker.
-tokio             = { workspace = true, features = ["fs"] }
+tokio             = { workspace = true, features = ["fs", "time"] }
 
 [dev-dependencies]
 tokio    = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

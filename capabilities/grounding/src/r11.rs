@@ -106,9 +106,9 @@ pub(super) async fn r11_feedback(
     for e in &current {
         if !evidence.read_norm.contains(&norm_at(&e.path, workspace)) && output.contains(&e.path) {
             return Some(format!(
-                "Your answer cites `{path}`, but you never read it — only the visible \
-                 head/tail of that output ever entered your context. `read` {path} \
-                 (or the relevant slice) and re-check before finishing.",
+                "Your answer names `{path}`, a saved output you did not read: only its start \
+                 and end were shown to you. `read` the part you need and check it before you \
+                 finish.",
                 path = e.path
             ));
         }
@@ -184,11 +184,9 @@ pub(super) async fn r11_feedback(
         }) {
             let preview = preview(span, R11_PREVIEW_CHARS);
             return Some(format!(
-                "Your answer quotes `{preview}`, which appears only in the UNSEEN middle of \
-                 `{path}` (line {line}) — that region was truncated out of your context, so \
-                 the quote is a reconstruction, not an observation. `read` {path} with \
-                 start_line/end_line around {line} to verify it (and fix it if it \
-                 differs), or drop the quote, then finish."
+                "Your answer quotes `{preview}`, which is in a part of `{path}` (line {line}) \
+                 that you were not shown. `read` that file around line {line} and correct the \
+                 quote, or take it out."
             ));
         }
     }

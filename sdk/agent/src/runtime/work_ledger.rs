@@ -12,15 +12,15 @@ pub(super) const HEADER: &str = "Already done this run (a repeat returns the sam
 /// facts, only a manifest of work done.
 ///
 /// Bounded by construction: at most [`WORK_LEDGER_MAX_ENTRIES`] lines, each at
-/// most [`WORK_LEDGER_MAX_LINE`] chars, deduplicated on the normalized
-/// (tool, arg-digest) key so trivially-varied arguments that returned the same
+/// most [`WORK_LEDGER_MAX_LINE`] chars, deduplicated on the canonical
+/// (tool, arguments) key so trivially-varied arguments that returned the same
 /// summary collapse to one line. Lives only for the duration of one
 /// [`Runner::run_loop`]; it is injected into each request's transient tail
 /// context and is never stored in `history`.
 #[derive(Default)]
 pub(super) struct WorkLedger {
     /// Insertion-ordered (key, line) pairs. `key` is the dedup signature
-    /// (`name\0<arg-digest>`); `line` is the human-readable action summary the
+    /// (`name\0<canonical arguments>`, whole); `line` is the human-readable action summary the
     /// model sees. A `Vec` (not a map) keeps recency order for the cap and for
     /// rendering — the ledger is tiny, so linear lookup is fine.
     entries: Vec<(String, String)>,
@@ -28,7 +28,7 @@ pub(super) struct WorkLedger {
 
 impl WorkLedger {
     /// Record one completed tool call. `name` is the tool, `args_digest` is the
-    /// raw args string (reused from the dispatch loop; `normalize_arg_digest`
+    /// raw args string (reused from the dispatch loop; `canonical_args`
     /// trims and canonicalizes it internally), and `result` is the tool's JSON
     /// envelope. Error envelopes are skipped (a
     /// failed call is not "work done" worth deduping against), as is
@@ -45,8 +45,8 @@ impl WorkLedger {
         let Some(summary) = envelope_summary(result) else {
             return;
         };
-        let digest = normalize_arg_digest(args_digest);
-        let key = format!("{name}\u{0}{digest}");
+        let (signature, digest) = canonical_args(args_digest);
+        let key = format!("{name}\u{0}{signature}");
         if self.entries.iter().any(|(k, _)| k == &key) {
             return;
         }
@@ -76,7 +76,7 @@ impl WorkLedger {
     /// model has, and the line must not say a repeat returns it. Keyed like
     /// [`Self::record`].
     pub(super) fn remove(&mut self, name: &str, args_digest: &str) {
-        let key = format!("{name}\u{0}{}", normalize_arg_digest(args_digest));
+        let key = format!("{name}\u{0}{}", canonical_args(args_digest).0);
         self.entries.retain(|(k, _)| k != &key);
     }
 
@@ -122,27 +122,101 @@ pub(super) fn canonical_json(value: &serde_json::Value) -> String {
     sorted(value).to_string()
 }
 
-/// Compact a raw args string for the ledger: canonicalize and clamp so the
-/// dedup key and the rendered line stay small. This is the arg-variation
-/// defense — `repo_map(.)` and `repo_map( . )` differ only in JSON formatting,
-/// so re-serializing the parsed value collapses them to the same digest and
-/// they share one ledger line. Non-JSON args fall back to whitespace-collapse.
-pub(super) fn normalize_arg_digest(args: &str) -> String {
+/// The most characters of the arguments a ledger line shows.
+const DIGEST_MAX: usize = 48;
+
+/// The arguments that identify a call, in the order the digest prefers one:
+/// the file, the command, the pattern, the query, the address, the name.
+const IDENTIFYING_ARGS: [&str; 6] = ["path", "command", "pattern", "query", "url", "name"];
+
+/// The most characters of the identifying argument a cut digest keeps (its
+/// end: a file's name, not the folders above it).
+const IDENTIFYING_KEPT: usize = 24;
+
+/// A call's raw arguments as the ledger holds them: the whole canonical
+/// signature, which is the dedup key (`repo_map(.)` and `repo_map( . )`
+/// differ only in JSON formatting, so re-serializing the parsed value gives
+/// them one key and one line, and no cut of a long argument ever makes two
+/// calls one), and the digest a line shows, at most [`DIGEST_MAX`]
+/// characters. Both are empty for a call with no arguments (`{}`). Non-JSON
+/// arguments fall back to whitespace-collapse.
+fn canonical_args(args: &str) -> (String, String) {
     let trimmed = args.trim();
-    // `{}` / empty object => no-arg call; show nothing.
     if trimmed.is_empty() || trimmed == "{}" {
-        return String::new();
+        return (String::new(), String::new());
     }
-    let canonical = serde_json::from_str::<serde_json::Value>(trimmed).map_or_else(
-        |_| trimmed.split_whitespace().collect::<Vec<_>>().join(" "),
-        |v| canonical_json(&v),
-    );
-    let max = 48;
-    if canonical.chars().count() > max {
-        canonical.chars().take(max).collect::<String>() + "…"
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        let flat = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+        let shown = clamp(&flat);
+        return (flat, shown);
+    };
+    let signature = canonical_json(&value);
+    let shown = digest_of(&value, &signature);
+    (signature, shown)
+}
+
+/// What a line shows of arguments `value` (whose canonical text is
+/// `signature`): the identifying argument first ([`IDENTIFYING_ARGS`]), then
+/// the others in key order, so a line cut at [`DIGEST_MAX`] has lost a range
+/// and not the file. An identifying argument too long for the line is cut at
+/// its start, since the end names the file. Arguments with none of those
+/// show as they are.
+fn digest_of(value: &serde_json::Value, signature: &str) -> String {
+    let Some(map) = value.as_object() else {
+        return clamp(signature);
+    };
+    let Some((key, lead)) = IDENTIFYING_ARGS
+        .iter()
+        .find_map(|key| Some((*key, map.get(*key)?.as_str()?)))
+    else {
+        return clamp(signature);
+    };
+    let mut others: Vec<&String> = map.keys().filter(|other| *other != key).collect();
+    others.sort();
+    let render = |lead: &str| {
+        let pairs = std::iter::once(format!("{}:{}", json_text(key), json_text(lead))).chain(
+            others.iter().map(|other| {
+                format!(
+                    "{}:{}",
+                    json_text(other),
+                    canonical_json(&map[other.as_str()])
+                )
+            }),
+        );
+        format!("{{{}}}", pairs.collect::<Vec<_>>().join(","))
+    };
+    let whole = render(lead);
+    if whole.chars().count() <= DIGEST_MAX {
+        return whole;
+    }
+    let kept = lead.chars().count().saturating_sub(IDENTIFYING_KEPT);
+    let lead = if kept == 0 {
+        lead.to_string()
     } else {
-        canonical
+        format!("…{}", lead.chars().skip(kept + 1).collect::<String>())
+    };
+    clamp(&render(&lead))
+}
+
+/// `text` as a JSON string.
+fn json_text(text: &str) -> String {
+    serde_json::Value::String(text.to_string()).to_string()
+}
+
+/// `text` cut to [`DIGEST_MAX`] characters, with `…` when cut.
+fn clamp(text: &str) -> String {
+    if text.chars().count() > DIGEST_MAX {
+        text.chars().take(DIGEST_MAX).collect::<String>() + "…"
+    } else {
+        text.to_string()
     }
+}
+
+/// What a ledger line shows of a call's raw arguments: [`canonical_args`]'s
+/// digest.
+#[cfg(test)]
+pub(super) fn normalize_arg_digest(args: &str) -> String {
+    canonical_args(args).1
 }
 
 /// Pull the short human summary from a tool-result envelope for the ledger.

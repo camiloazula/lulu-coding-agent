@@ -103,7 +103,14 @@ async fn an_aliased_edit_of_a_test_file_after_a_failing_test_is_refused() {
         set_session_mode(&ctx, Mode::Bypass);
         let model = ScriptedModel::new(vec![
             call_turn("r1", "read", &read_args("parse_test.py")),
-            call_turn("b1", "bash", r#"{"command":"echo pytest failed; exit 1"}"#),
+            // A runner that fails: a function stands in for `pytest` (a line
+            // that only mentions it, such as `echo pytest failed`, is no run
+            // of it; the function definition is read by the substring match).
+            call_turn(
+                "b1",
+                "bash",
+                r#"{"command":"pytest() { echo FAILED; return 1; }; pytest -x"}"#,
+            ),
             call_turn("e1", alias, &edit_args("parse_test.py")),
             text_turn("could not edit"),
         ]);
@@ -115,7 +122,9 @@ async fn an_aliased_edit_of_a_test_file_after_a_failing_test_is_refused() {
 
         let results = tool_results(&result.new_messages);
         assert!(
-            results[2].contains("denied: a test failed this turn and `parse_test.py`"),
+            results[2].contains(
+                "denied: fix the code under test, not the test: `parse_test.py` is a test file"
+            ),
             "{alias}: {results:?}"
         );
         assert_eq!(contents(&dir, "parse_test.py"), "alpha-marker\n", "{alias}");
