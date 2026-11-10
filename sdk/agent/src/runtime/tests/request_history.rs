@@ -175,6 +175,96 @@ fn work_ledger_is_bounded() {
     );
 }
 
+/// Two ranged reads of different files under one deep folder are two calls:
+/// each has its own line, and each line names its file. The key is the whole
+/// signature, not the digest a line shows, and the digest leads with the file.
+#[test]
+fn ranged_reads_of_different_files_under_one_deep_folder_each_get_a_line() {
+    let folder = "crates/very/deep/folder/of/a/project/src";
+    let ok = r#"{"code":"ok","summary":"read ok"}"#;
+    let mut led = WorkLedger::default();
+    for file in ["alpha.rs", "beta.rs"] {
+        led.record(
+            "read",
+            &format!(r#"{{"end_line":120,"path":"{folder}/{file}","start_line":1}}"#),
+            ok,
+        );
+        // The same call, its keys in the other order, is the same line.
+        led.record(
+            "read",
+            &format!(r#"{{"start_line":1,"path":"{folder}/{file}","end_line":120}}"#),
+            ok,
+        );
+    }
+    let rendered = led.render().unwrap_or_default();
+    let lines: Vec<&str> = rendered.lines().filter(|l| l.starts_with("- ")).collect();
+    assert_eq!(lines.len(), 2, "{rendered}");
+    assert!(lines[0].contains("alpha.rs"), "{}", lines[0]);
+    assert!(lines[1].contains("beta.rs"), "{}", lines[1]);
+    assert!(lines.iter().all(|l| l.starts_with("- read({\"path\":\"")));
+
+    // Removing one call's line leaves the other.
+    led.remove(
+        "read",
+        &format!(r#"{{"path":"{folder}/alpha.rs","start_line":1,"end_line":120}}"#),
+    );
+    let rendered = led.render().unwrap_or_default();
+    assert!(!rendered.contains("alpha.rs"), "{rendered}");
+    assert!(rendered.contains("beta.rs"), "{rendered}");
+
+    // The same file with two ranges is two lines as well, though a digest of
+    // the folder alone would cut them alike.
+    let mut led = WorkLedger::default();
+    for range in [(1, 50), (51, 100)] {
+        led.record(
+            "read",
+            &format!(
+                r#"{{"path":"{folder}/gamma.rs","start_line":{},"end_line":{}}}"#,
+                range.0, range.1
+            ),
+            ok,
+        );
+    }
+    let rendered = led.render().unwrap_or_default();
+    assert_eq!(rendered.matches("gamma.rs").count(), 2, "{rendered}");
+}
+
+#[test]
+fn the_digest_leads_with_the_identifying_argument_within_its_length() {
+    // `command`, `pattern`, `query`, `url` and `name` lead as `path` does, in
+    // that order of preference; the others follow in key order.
+    assert_eq!(
+        normalize_arg_digest(r#"{"timeout":5,"command":"cargo test"}"#),
+        r#"{"command":"cargo test","timeout":5}"#
+    );
+    assert_eq!(
+        normalize_arg_digest(r#"{"query":"q","pattern":"p"}"#),
+        r#"{"pattern":"p","query":"q"}"#
+    );
+    assert_eq!(
+        normalize_arg_digest(r#"{"url":"https://a.b","name":"n"}"#),
+        r#"{"url":"https://a.b","name":"n"}"#
+    );
+    assert_eq!(
+        normalize_arg_digest(r#"{"name":"n","depth":2}"#),
+        r#"{"name":"n","depth":2}"#
+    );
+    // A path wins over a command.
+    assert_eq!(
+        normalize_arg_digest(r#"{"command":"c","path":"p"}"#),
+        r#"{"path":"p","command":"c"}"#
+    );
+    // No identifying argument: the arguments as they are, cut.
+    assert_eq!(normalize_arg_digest(r#"{"b":1,"a":2}"#), r#"{"a":2,"b":1}"#);
+    // Cut at 48 characters and a mark, a long one keeping the end of the path.
+    let long = normalize_arg_digest(
+        r#"{"path":"crates/very/deep/folder/of/a/project/src/alpha.rs","start_line":10,"end_line":120}"#,
+    );
+    assert!(long.chars().count() <= 49, "{long}");
+    assert!(long.starts_with(r#"{"path":"…"#), "{long}");
+    assert!(long.contains("src/alpha.rs"), "{long}");
+}
+
 #[test]
 fn normalize_arg_digest_collapses_and_empties() {
     assert_eq!(normalize_arg_digest("{}"), "");

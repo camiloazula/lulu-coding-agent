@@ -398,8 +398,8 @@ mod state;
 
 pub use last_turn::{last_turn, LastTurn, TurnEnding};
 pub use state::{
-    lookup_result, render_task_state, task_state_from_events, Lookup, LookupKind, LookupQuery,
-    MissingValue, TaskState,
+    lookup_result, render_task_state, shown_command, task_state_from_events, Lookup, LookupKind,
+    LookupQuery, MissingValue, TaskState,
 };
 
 fn invalid_journal_path() -> std::io::Error {

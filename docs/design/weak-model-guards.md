@@ -317,12 +317,16 @@ What the words mean:
 - The tokenizer (`shell_line.rs`) reads the line as a shell does: quotes and
   escapes taken off, operators told from words, a heredoc's body skipped (and
   a `<<` inside `$(( ))` no heredoc), a comment ignored, a `>` inside `[[ … ]]`
-  a comparison. A line **redirects to a file** with `>`, `>>`, `>|`, `&>`,
+  a comparison (the `[[` opens a test where a command may start: at the start
+  of a line or a command, and after `if`, `while`, `until`, `do`, `then`,
+  `else`, `elif`, `!` and `{`; as an argument it is a word). A line
+  **redirects to a file** with `>`, `>>`, `>|`, `&>`,
   `&>>` or `>&file` (with or without a descriptor: `2> err.log` writes
   `err.log`), or a `tee` in it names one (`sudo tee out`, `tee -a log`),
   anywhere in the line. Not a file: a device (`/dev/null`, `/dev/stdout`,
-  `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), a descriptor copy (`2>&1`,
-  `>&2`), input (`<`, `<<`, `<<<`), a `>` in quotes or in a heredoc's body.
+  `/dev/stderr`, `/dev/stdin`, `/dev/tty`, `/dev/zero`, `/dev/random`,
+  `/dev/urandom`, `/dev/fd/N`), a descriptor copy or move (`2>&1`, `>&2`,
+  `2>&1-`), input (`<`, `<<`, `<<<`), a `>` in quotes or in a heredoc's body.
 - **Scratch** is a file below `/tmp`, `/var/tmp`, `/private/tmp`,
   `/private/var/tmp` or the process's temp folder (not the folder itself, no
   `..` in the path) **and below no workspace root**: a workspace that itself
@@ -407,7 +411,14 @@ state); before the run's first request it is the tools not deferred.
 
 The work ledger the request carries (`Already done this run (a repeat returns
 the same result):`, one line per call done) lists only calls whose result the
-request still carries.
+request still carries. A line is a call's tool and its arguments in at most 48
+characters, led by the argument that identifies the call (`path`, else
+`command`, `pattern`, `query`, `url` or `name`) and then the others in key
+order, so a line that has to be cut has lost a range and not the file; a
+`path` too long for the line is cut at its start, which keeps the file's name
+(`{"path":"…ct/src/alpha.rs","end_line":120,…`). The ledger's key for a call
+is its whole canonical signature, never the cut text: two ranged reads of
+different files each have a line, however deep the folder.
 
 ## Grounding
 
@@ -415,6 +426,287 @@ Grounding keeps claims tied to what tools observed. Its checks are listed in
 the header of `capabilities/grounding/src/lib.rs`. One detail: R10 needs a
 search's count to be complete (`text_search` and `ast_search` report
 `truncated`) before it rejects a claim above it.
+
+Each refusal and bounce says what is true and what to do, in a few words a
+small model can act on, and asks for nothing the model cannot do.
+
+### A package the registry does not have
+
+A `bash` line that installs a package (`pip install`, `pip3`, `pipx`, `python
+-m pip install`, `uv add`, `uv pip install`, `poetry add`, `pdm add`, `npm
+install|i|add`, `pnpm add|install|i`, `yarn add`, `cargo add|install`) is
+refused when PyPI, npm or crates.io answers 404 for a name in it. The verb is
+the subcommand, the first word that is no flag after the program (after `-m
+pip` for `python -m pip`, after `pip` for `uv pip`), so `uv run git add
+main.py`, `cargo run --bin cli add thing`, `git add install.py`, `npm run
+install-hooks` and `pip show add` look up nothing:
+
+```
+`{name}` is not a package on {registry}: the registry has nothing by that name. Check the spelling, or take it out of the command, then run the command again.
+```
+
+The line is read with the shell-line tokenizer (`ShellLine`), as a shell
+reads it, and the check asks about the words after the verb. These are never
+looked up, and a line is never refused for them: a redirect and its target
+(`2>&1`, `> log`, `2>/dev/null`, `&>`), a heredoc, a pipe stage after the
+install, anything after `&&`, `;` or a newline (another command), a flag and
+its value (`-r requirements.txt`, `--target dir`), a path (`.`,
+`./pkg`, an absolute or home path, a wheel or an archive), a URL or a
+version-control reference (`git+https://…`, `github:…`), a word that is only
+a number (`2`, `3.11`), an empty word, an environment marker, a word with a
+variable or a glob. A version specifier or an extra is stripped to the name
+(`requests==2.31`, `uvicorn[standard]>=0.20`).
+
+The check fails open on what it cannot read. **No name of an install command
+is checked** when:
+
+- the tokenizer does not model something in the line (a command substitution,
+  a function definition);
+- the command has a flag whose name holds `index`, `registry`, `find-links` or
+  `source`, joined to its value or not (`--index-url`, `--no-index`,
+  `--default-index=…`, `--@corp:registry=…`, `--find-links`), or the flag `-i`
+  or `-f`. A private index is not ours to check;
+- the line assigns (as a command's prefix or after `export`) a variable whose
+  name holds `INDEX`, `REGISTRY` or `FIND_LINKS`, in any letter case
+  (`PIP_INDEX_URL`, `UV_DEFAULT_INDEX`, `npm_config_registry`). A version
+  comparison (`indexer==1.0`) is no assignment;
+- lulu's own environment sets such a variable for the command's ecosystem
+  (`PIP_`, `UV_`, `POETRY_`, `PDM_` for PyPI; `NPM_`, `YARN_`, `PNPM_` for npm;
+  `CARGO_` for crates.io), or names a config file (`PIP_CONFIG_FILE`,
+  `UV_CONFIG_FILE`, `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_GLOBALCONFIG`, in any
+  letter case): nothing is checked for that ecosystem's commands. Only the
+  names of the variables are read (`vars_os`; a name that is not UTF-8 is
+  ignored, where `vars` would panic and a panic in a gate refuses every shell
+  call);
+- a config file sets a private index for the command's ecosystem. Read before
+  any lookup, and only for a command that names a package: nothing of the
+  environment, the home directory or a file is read for a call that names
+  none. At most 64 KiB of each file, off the async thread, a file that cannot
+  be read is no match, and one that is not a regular file (a pipe, a device, a
+  folder, a link to one: checked before opening and on the open handle) is no
+  match and is never read. The reads of one ecosystem are given 2 seconds;
+  after that the ecosystem is taken for private and nothing is looked up. npm,
+  yarn, pnpm: in the shell's current directory, in a workspace root or in
+  the home directory, a `.yarnrc.yml` that holds `npmregistryserver`, or a
+  `.npmrc` with a line (spaces taken out, not a `#` or `;` comment) that holds
+  `registry=` and not `registry.npmjs.org`: `registry=https://corp/` and
+  `@corp:registry=https://corp/` abstain, while
+  `//registry.npmjs.org/:_authToken=…` (every logged-in user has it) and
+  `registry=https://registry.npmjs.org/` do not. PyPI (pip, uv, poetry, pdm): a `pyproject.toml` in the current
+  directory or a workspace root that holds `tool.uv.index`,
+  `tool.poetry.source`, `tool.pdm.source` or `index-url`; a `uv.toml` or
+  `pip.conf` there, the `pip.conf` in the directory `VIRTUAL_ENV` names,
+  `~/.config/pip/pip.conf`, `~/.pip/pip.conf`,
+  `~/Library/Application Support/pip/pip.conf`, `/etc/pip.conf` or
+  `~/.config/uv/uv.toml` that holds `index`. crates.io: a
+  `.cargo/config.toml` or the legacy `.cargo/config` in the current
+  directory, a workspace root or `~/.cargo/` that holds `[registries` or
+  `[source`. The home directory is `std::env::home_dir`, as everywhere in the
+  SDK. Known limit: a registry set in a `.cargo/config.toml` of a parent
+  folder above the workspace is not seen;
+- the command has a flag that is not known. A flag is read only when it is in
+  a short list of known switches (`-U`, `--upgrade`, `-q`, `--user`,
+  `--break-system-packages`, `-D`, `--save-dev`, `-g`, `--dev`, …), in a short
+  list of known flags that take the next word as a value (`-r`, `--constraint`,
+  `--target`, `--features`, `-F`, `--package`, …), or carries its value as
+  `--flag=value`. An unknown flag abstains: any other flag (`--group dev`, `-G
+  dev`, `--config-settings k=v`, `--report r.json`) means a value cannot be
+  told from a package. The lists hold only a flag that means the same in every
+  tool they serve (pip, uv, poetry, pdm, npm, pnpm, yarn, cargo); one that is a
+  switch in one and takes a value in another (`-f`, `-w`, `-i`, `-E`, `-p`,
+  `-t`, `-c`, `-e`, `--editable`, `--optional`, `--build`, `--prefix`,
+  `--root`) is in neither, so it is unknown.
+
+So `pip install --upgrade numpy`, `pip install -U numpy`, `npm install
+--save-dev x`, `npm i -D @scope/name@1.2`, `pip install numpy
+--break-system-packages` and `cargo add serde --features derive` look up their
+names (after the verb, flags and names may be in any order), and `uv add
+--group dev x` looks up nothing. The lookup abstains on any network or registry
+failure. It asks a `PackageRegistry`: HTTP in the product, a stub in a test
+that must not reach the network (`register_with_registry`).
+
+### The answer says it works, and nothing ran
+
+R6 bounces an answer that says the work is done (`tests pass`, `it works now`,
+`builds successfully`, `implementation is complete`, `task is complete`, `all
+requirements are met`, `passed successfully`, and a few more; the last four
+only as whole words, at both ends (`the subtask is complete`, `the
+implementation is completely separate` are no claim), and not after `not`,
+`never` or `n't`; a curly apostrophe is read as a straight one). A sentence
+with a phrase is a claim whatever else it says, so `the task is complete once
+the tests pass` is one.
+
+**How a command is recognised as a check.** A `bash` call is a verify-like
+command, of a kind, by the runner phrases it holds (`cargo test`, `cargo
+build`, `pytest`, `make`, `just`, `npm run test`, …: the list in
+`claims.rs`). The call holds none when its line only reads (`Reads`:
+`grep -rn pytest src`, `cat Makefile`). Otherwise the line is read with
+`ShellLine`, and for each simple command the leading `NAME=value` assignments
+and the wrappers are dropped:
+
+- `sudo` (and `doas`), `env`, `time`, `nice`, `timeout` (and its duration),
+  `nohup`, `stdbuf` and `xargs`, each with its flags and the values of the
+  flags that take one (`sudo -u bob make`, `sudo -g g make`, `nice -n 5 make`,
+  `nice -5 make`, `env -u NAME make`, `timeout -k 5 300 cargo test`, `find … |
+  xargs pytest`);
+- `uv run`, `poetry run`, `pdm run`, `pipenv run`, `npx`, `bunx`, `npm exec`,
+  `pnpm exec`, `yarn exec`, `yarn run`, `pnpm run`, `python -m`, `python3 -m`
+  (and `python3.N -m`) and `py -m`, and a `yarn` or `pnpm` right before a
+  runner word (`yarn jest`, `pnpm vitest`);
+- `bash -c`, `sh -c`, `zsh -c` (also `dash`, `ksh`, and a flag cluster with a
+  `c`, `-lc`): the string after `-c` is read as a line of its own, and its
+  phrases are held; a shell run on a script file holds none;
+- a flag of a wrapper that is not known to take no value or one (an unknown
+  `sudo` or `timeout` flag, say) is not guessed at: the line is read as one the
+  tokenizer cannot model, by substring (below). A wrapper with nothing after it
+  (`timeout 60`, `xargs`, `sudo -u`, `bash -c`) holds nothing.
+
+A script run through a package manager holds the phrase of its script when the
+script is `test` or `build` or starts `test:` or `build:`: `npm run test:unit`
+holds `npm run test`, `npm run build:prod` `npm run build`, `yarn test:unit`
+and `yarn run test` `yarn test`, `pnpm run build:prod` `pnpm build`; `npm run
+lint` holds none. The program word matches by its file name
+(`./node_modules/.bin/jest` holds `jest`, `/usr/bin/make` holds `make`), and
+`gradlew` and `mvnw` are `gradle` and `mvn`. A phrase is held when its words
+equal, word for word, the first words of what is left. The phrases include
+`python -m unittest` (`unittest`), `dotnet test` and `dotnet build`. So `cd app
+&& python3 -m pytest -x`, `uv run pytest`, `env CI=1 cargo test`, `sudo make`,
+`time cargo build`, `./gradlew test` and `timeout 60 pytest` hold their phrase,
+and `echo "just a note"`, `cat Makefile.bak`, `ls cargo test`, `echo pytest`,
+`bash -c "echo pytest"`, `xargs echo make` and `pip install pytest-mock` hold
+none; `cargo test` holds exactly `cargo test` (not `go test`). A line the
+tokenizer cannot model keeps the substring match, not inside a longer word. One
+function decides this for R9 (the last verify-like command) and for the
+outstanding failure.
+
+The ledger keeps one **outstanding failure**: the failed verify-like command
+(it ran and exited other than 0, 126 and 127), the runner phrases its command
+holds (`pytest -x` and `python -m pytest tests/` both hold `pytest`; `cargo
+build && cargo test` holds `cargo build` and `cargo test`) and whether the
+code changed since. A
+verify-like command that fails replaces it (its own phrases, nothing changed
+since). One that passes removes from it the phrases its own command holds, and
+the failure is cleared when none is left; a passing command that holds none of
+them (a `cargo build` for a failed `cargo test`, any other command) leaves it
+and what changed since as they are. A change (a `write` or `edit` that landed,
+a shell line that only writes or edits files) marks it changed. `make test`
+and `make` hold the one phrase `make`, so a passing `make` answers a failed
+`make test`: targets are not told apart. R9 reads the last verify-like command
+as before. R6b, R6c and the test-file refusal read the outstanding failure:
+
+- **R6c**, checked first: there is one, the code changed after it, and the
+  answer does not say it did not verify. No other command passes a failed
+  check (`cargo test` fails, an edit, `cargo build` or `echo ok` passes, "all
+  tests pass"): only that kind of check, run again. The bounce, with `{cmd}`
+  as in R6b:
+
+  ```
+  You said it works, but `{cmd}` failed and has not been run since your last change. Run it again and say what the result was, or say in your answer that you did not verify it.
+  ```
+
+  Once a check of its kind runs again and passes, the same answer goes
+  through.
+- **R6a**, the code was changed this turn and nothing ran after the last
+  change. A change is a `write` or `edit` that landed (a `write` that
+  answered `UNCHANGED` is none), a shell line that only writes files (`cat >
+  f << 'EOF'`, `echo x > f`: every program in it is `cat`, `echo`, `printf`,
+  `tee`, `true`, `:` or `cd`) or one that edits files in place (every program
+  in it is `sed` with an in-place flag (`-i`, `-i.bak`, `--in-place`, macOS's
+  `-I`), `patch` or `git apply`, or `cd`, `true`, `:`; a `patch --dry-run` and
+  a `git apply --check`, `--stat`, `--numstat` or `--summary` change nothing,
+  so they are runs). A run is a `bash` call that
+  completed (any exit code, but not 126 or 127, which never started the
+  command), unless its line only reads (`classify_shell_line`, with the
+  workspace roots and the shell's folder): every other line is a run. That is
+  a `NotInspection` line (`python3 check.py`, `sh run.sh`, `cargo test`, and
+  a clean-up such as `rm`, `mkdir`, `touch`, `chmod`, `cp` or `mv`, which must
+  not take an earlier run back), an `Unknown` line, which starts with an
+  inspection program and goes on to run another (`cat input.txt | python3
+  main.py`, `ls && cargo test`, `cd app && ls && pytest`), and a `WritesFile`
+  line unless it only writes files (then it is a change, which an earlier run
+  did not check). Only a `Reads` line (`cat f`, `ls`, `grep … | head`) is no
+  run, and a line of only `cd`, `true` and `:` is neither run nor change. The
+  command is not matched against a list of runners. The bounce:
+
+  ```
+  You said it works, but nothing was run after your last change. Run it (the test, the build or the program) and say what the result was, or say in your answer that you did not verify it.
+  ```
+
+  An answer that says it did not verify (`did not run`, `haven't run`,
+  `untested`, `not verified`, `unable to verify`, `could not run`, `without
+  testing`, …) makes no claim for R6a to check, so the way out the bounce
+  offers works; it skips R9 the same way.
+- **R6b**, there is an outstanding failure and the code has not changed since
+  it. After R6c and R6a, and whether or not a file was changed before the
+  check. A change after the failing check says nothing is known of the code
+  now, and R6c and R6a are the gates that apply. `{cmd}` and `{code}` are the
+  outstanding failure's:
+
+  ```
+  You said it works, but `{cmd}` failed with exit {code} and no check of its kind has passed since. Fix the code, run it again and say what the result was. Do not change the test to make it pass.
+
+  Diagnostic:
+  {diagnostic}
+  ```
+
+  `{cmd}` is the command as the task state shows one (`history::shown_command`:
+  one line, at most 80 characters). A command the model made up to check its
+  work (`python3 check.py`) counts as a run for R6a and is not a verify-like
+  command, so R6b does not read its exit code.
+- **R9**, the last verify-like command never ran or never finished, whatever
+  else the answer says, unless it says that it did not verify. For exit 126
+  or 127:
+
+  ```
+  `{cmd}` did not run (exit {code}: the command was not found or could not start), so it checked nothing. Run a check that exists and say what the result was, or say in your answer that you did not verify it.
+  ```
+
+  and for no exit code (denied, timed out, could not start):
+
+  ```
+  `{cmd}` did not finish (it was denied, timed out or could not start), so it checked nothing. Run a check that can finish and say what the result was, or say in your answer that you did not verify it.
+  ```
+
+### Other refusals
+
+- **Test file (R4).** While there is an outstanding failure (a build, lint or
+  test command that failed, which a check of its kind passing lifts: a
+  passing `cargo build` does not answer a failed `cargo test`), a `write` or
+  `edit` of a test file is refused (the instruction first, so that the cut to
+  199 bytes keeps it; `{path}` is shown whole up to 40 bytes, else its end,
+  and `{cmd}` is the outstanding failure's command as the task state shows
+  one):
+
+  ```
+  fix the code under test, not the test: `{path}` is a test file and `{cmd}` is still failing. If the test itself is wrong, say so in your answer and leave the file as it is.
+  ```
+
+  Only an existing file is refused:
+  a `write` whose target does not exist creates a test, which cannot weaken
+  an existing one, and is never refused. A test file that this turn created (a
+  `write` that landed on a path that did not exist when its gate ran) is the
+  model's own and is never refused after that either. Known limit: a test
+  file deleted through `bash` and written again is a new file to this gate
+  (grounding does not see a deletion made by a shell line).
+- **Read before editing.** An `edit` or `write` of an existing file never read
+  this turn is refused until it is read.
+- **R11.** An answer that names a saved output (a spill) it never read:
+  `Your answer names `{path}`, a saved output you did not read: only its start
+  and end were shown to you. `read` the part you need and check it before you
+  finish.` An answer that quotes text found only in a part of a saved output
+  the model was not shown: `Your answer quotes `{preview}`, which is in a part
+  of `{path}` (line {line}) that you were not shown. `read` that file around
+  line {line} and correct the quote, or take it out.`
+- R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
+  token limit) and R10 (a count a search this turn contradicts) are bounces of
+  the same kind.
+
+A refusal that reaches the model as a tool result (the test file and the
+package refusals) is later cut to its first 199 bytes, `denied: ` prefix
+included (`error_essentials`). The path or the name in it is shown whole up to
+40 bytes, else its end after a `…`, so the package refusal is kept whole with
+the longest registry name (199 bytes), and the test-file refusal keeps its
+instruction, however long the path is.
 
 ## Checking against a real model
 

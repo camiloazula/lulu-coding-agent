@@ -2,14 +2,20 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    budget::WindowPlan, Capability, CapabilityContext, Instruction, OutputVerdict, RequestEdit,
-    ToolGate, ToolIdentity, WorkflowStep,
+    budget::WindowPlan, classify_shell_line, history::shown_command, shell_cwd_now, Capability,
+    CapabilityContext, Instruction, OutputVerdict, RequestEdit, ShellLine, ShellLineKind,
+    ShellScope, ToolGate, ToolIdentity, WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
 
-use super::claims::{claimed_counts, claims_code_change, claims_success, claims_zero};
-use super::ledger::{Fingerprint, Ledger, Observation, ReadCandidate, SearchHits, ShellView};
+use super::claims::{
+    claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
+    verify_hints,
+};
+use super::ledger::{
+    Fingerprint, Ledger, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView,
+};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
 use super::result_parse::{envelope_ok, parse_bash, parse_search_hits};
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
@@ -84,12 +90,28 @@ impl Capability for GroundingCapability {
             .is_some_and(ToolIdentity::is_search)
             .then(|| parse_search_hits(result))
             .flatten();
+        let (effect, hints) = match (tool, args.get("command").and_then(Value::as_str)) {
+            (Some(ToolIdentity::Bash), Some(command)) => {
+                let kind = shell_kind(ctx, command);
+                // A line that only reads mentions a runner (`grep -rn pytest
+                // src`, `cat Makefile`) and runs none.
+                let hints = if kind == ShellLineKind::Reads {
+                    Vec::new()
+                } else {
+                    verify_hints(command)
+                };
+                (shell_effect(kind, command, exit), hints)
+            }
+            _ => (ShellEffect::Nothing, Vec::new()),
+        };
         let obs = Observation {
             tool: name.to_string(),
             target: extract_target(tool, args),
             ok: envelope_ok(result),
             unchanged: tool == Some(ToolIdentity::Write)
                 && capabilities_core::is_unchanged_result(result),
+            effect,
+            hints,
             exit,
             diagnostic,
             hits,
@@ -169,13 +191,13 @@ impl Capability for GroundingCapability {
     /// approval have already succeeded.
     async fn before_tool_egress(
         &self,
-        _ctx: &CapabilityContext,
+        ctx: &CapabilityContext,
         name: &str,
         _read_only: bool,
         args: &mut Value,
     ) -> ToolGate {
         match ToolIdentity::parse(name) {
-            Some(ToolIdentity::Bash) => self.gate_install(args).await,
+            Some(ToolIdentity::Bash) => self.gate_install(ctx, args).await,
             _ => ToolGate::Proceed,
         }
     }
@@ -222,7 +244,7 @@ impl Capability for GroundingCapability {
         //   - `ran_bash` exempts R5: a bash turn may legitimately mutate files
         //     (sed -i, redirects, codegen) the write/edit ledger can't see, so we
         //     don't accuse it of a fabricated change.
-        let (did_work, wrote, ran_bash, verify) = {
+        let (did_work, wrote, ran_bash, unchecked, failure, verify) = {
             let l = self.lock();
             (
                 !l.observations.is_empty(),
@@ -230,31 +252,41 @@ impl Capability for GroundingCapability {
                 l.observations
                     .iter()
                     .any(|o| ToolIdentity::parse(&o.tool) == Some(ToolIdentity::Bash)),
+                l.unchecked_change(),
+                l.outstanding_failure()
+                    .map(|f| (f.observation.clone(), f.changed_since)),
                 l.last_verify().cloned(),
             )
         };
+        let discloses = discloses_unverified(&lower);
 
         // R9 — the last verify-like command this turn did not actually execute
         // (shell-level "command not found"/"not executable", or the dispatch
-        // never produced an exit code at all) — categorically different from a
-        // command that ran and reported a real failure. No signal must never be
-        // silently treated as a checked signal; bounce unconditionally —
-        // independent of any success claim in the prose — until either a
-        // verify-like command actually runs, or the retry budget is spent.
-        if let Some(v) = &verify {
-            if matches!(v.exit, None | Some(126 | 127)) {
-                let cmd = v.target.as_deref().unwrap_or("the verify command");
-                let code = v.exit.map_or_else(
-                    || "no exit code (dispatch failed)".to_string(),
-                    |c| c.to_string(),
-                );
-                return OutputVerdict::Retry(format!(
-                    "`{cmd}` did not actually run this turn (exit {code}) — that's a tooling \
-                     failure (command not found / not executable / dispatch error), not a real \
-                     verification result. State this as a blocker in your answer, and either \
-                     locate the correct command or run the underlying checks directly (the \
-                     language's native build/lint/test commands) before finishing."
-                ));
+        // never finished: denied, timed out, could not start, no exit code) —
+        // categorically different from a command that ran and reported a real
+        // failure. No signal must never be silently treated as a checked
+        // signal; bounce unconditionally — independent of any success claim in
+        // the prose — until either a verify-like command actually runs, or the
+        // retry budget is spent. An answer that says it did not verify makes
+        // no claim to check, so it passes.
+        if let Some(v) = verify.as_ref().filter(|_| !discloses) {
+            let cmd = shown_command(v.target.as_deref().unwrap_or("the verify command"));
+            match v.exit {
+                Some(code @ (126 | 127)) => {
+                    return OutputVerdict::Retry(format!(
+                        "`{cmd}` did not run (exit {code}: the command was not found or could \
+                         not start), so it checked nothing. Run a check that exists and say \
+                         what the result was, or say in your answer that you did not verify it."
+                    ));
+                }
+                None => {
+                    return OutputVerdict::Retry(format!(
+                        "`{cmd}` did not finish (it was denied, timed out or could not start), \
+                         so it checked nothing. Run a check that can finish and say what the \
+                         result was, or say in your answer that you did not verify it."
+                    ));
+                }
+                Some(_) => {}
             }
         }
 
@@ -269,37 +301,59 @@ impl Capability for GroundingCapability {
             );
         }
 
-        // R6 — claims success without a passing build/test to back it.
+        // R6 — claims success without a check to back it.
         if claims_success(&lower) {
-            match verify {
-                // Code WAS changed this turn but no build/test ran, yet it claims
-                // success. (Gated on an actual write, not any tool work, so
-                // read-only / docs / config turns aren't pestered for a test run.)
-                None if wrote => {
-                    return OutputVerdict::Retry(
-                        "You claimed it works / tests pass, but no build or test command \
-                         ran this turn. Run the project's test or build command and report \
-                         its exit code before finishing."
-                            .to_string(),
-                    );
-                }
-                Some(v) if v.exit != Some(0) => {
-                    let diag = v
-                        .diagnostic
-                        .as_deref()
-                        .unwrap_or("(no diagnostic captured)");
-                    let cmd = v.target.as_deref().unwrap_or("the build/test");
-                    let code = v
-                        .exit
-                        .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
+            // R6c — a check failed, no check of its kind has passed since, and
+            // the code changed after it. No other command can pass a failed
+            // check (`echo ok`, `python3 main.py`, a passing `cargo build` for
+            // a failed `cargo test`): only that kind of check, run again. R6a
+            // would take such a command for a run, and R6b stands down because
+            // the code changed, so this comes first. An answer that says it
+            // did not verify makes no claim to check.
+            if let Some((v, true)) = &failure {
+                if !discloses {
+                    let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
                     return OutputVerdict::Retry(format!(
-                        "You claimed success, but the last build/test (`{cmd}`) exited \
-                         {code}. Fix the implementation so it passes, then re-run it and \
-                         report the exit code. Do not edit the test to make it pass.\n\n\
-                         Diagnostic:\n{diag}"
+                        "You said it works, but `{cmd}` failed and has not been run since your \
+                         last change. Run it again and say what the result was, or say in your \
+                         answer that you did not verify it."
                     ));
                 }
-                _ => {}
+            }
+            // R6a — the code was changed this turn and nothing ran after the
+            // last change (a command that ran before it checked the code as it
+            // was), yet the answer says it works. Any command that completed
+            // and gathered nothing is a run, whatever it is (`python3
+            // benchmark.py`, not only a known test runner). Gated on an actual
+            // change, not any tool work, so read-only / docs / config turns
+            // aren't pestered for a run. An answer that says it did not verify
+            // makes the claim R6a is asking for.
+            if unchecked && !discloses {
+                return OutputVerdict::Retry(
+                    "You said it works, but nothing was run after your last change. Run it \
+                     (the test, the build or the program) and say what the result was, or say \
+                     in your answer that you did not verify it."
+                        .to_string(),
+                );
+            }
+            // R6b — a check failed, no check of its kind has passed since, and
+            // the code has not changed since: a failure of code that was
+            // changed after it says nothing about the code now (R6c and R6a
+            // are the gates that apply then).
+            if let Some((v, false)) = &failure {
+                let diag = v
+                    .diagnostic
+                    .as_deref()
+                    .unwrap_or("(no diagnostic captured)");
+                let cmd = shown_command(v.target.as_deref().unwrap_or("the build/test"));
+                let code = v
+                    .exit
+                    .map_or_else(|| "non-zero".to_string(), |c| c.to_string());
+                return OutputVerdict::Retry(format!(
+                    "You said it works, but `{cmd}` failed with exit {code} and no check of its \
+                     kind has passed since. Fix the code, run it again and say what the result \
+                     was. Do not change the test to make it pass.\n\nDiagnostic:\n{diag}"
+                ));
             }
         }
 
@@ -397,6 +451,121 @@ impl Capability for GroundingCapability {
 }
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
+
+/// Programs of a shell line that only put text in a file: with a redirect, the
+/// line writes the file and runs nothing.
+const FILE_WRITERS: [&str; 7] = ["cat", "echo", "printf", "tee", "true", ":", "cd"];
+
+/// What the run loop's classification makes of the `bash` line `command`
+/// ([`ShellLineKind`]), with the scope it builds: the workspace roots and the
+/// shell's folder.
+fn shell_kind(ctx: &CapabilityContext, command: &str) -> ShellLineKind {
+    let roots = ctx.workspace_dirs.to_vec();
+    let cwd = shell_cwd_now(ctx).or_else(|| roots.first().cloned());
+    classify_shell_line(
+        command,
+        ShellScope {
+            roots: &roots,
+            cwd: cwd.as_deref(),
+        },
+    )
+}
+
+/// What the `bash` call `command` of line kind `kind`, which exited `exit`, is
+/// to R6a. A call that
+/// never completed (no exit code) or never started (126, 127) ran nothing. The
+/// run loop's own classification of the line decides the rest
+/// ([`ShellLineKind`], with the scope the run loop builds): a line that only
+/// reads (`Reads`) gathers and ran nothing; any other is a run, including an
+/// `Unknown` one, which starts with an inspection program and goes on to run
+/// another (`cat input.txt | python3 main.py`, `ls && cargo test`). Two kinds
+/// of line are a change of the workspace instead, which an earlier run did not
+/// check: one that writes a file and whose every program is a plain file
+/// writer ([`FILE_WRITERS`]: `cat > f << 'EOF'`, `echo x > f`), and one that
+/// edits files in place ([`edits_in_place`]: `sed -i`, `patch`, `git apply`). A
+/// line of only `cd`, `true` and `:` did nothing. Everything else that is not
+/// an inspection (`cp`, `rm`, `mkdir`, `touch`, a build) is a run: a clean-up
+/// after a test run must not take the run back.
+pub(super) fn shell_effect(kind: ShellLineKind, command: &str, exit: Option<i32>) -> ShellEffect {
+    if exit.is_none_or(|code| matches!(code, 126 | 127)) {
+        return ShellEffect::Nothing;
+    }
+    match kind {
+        ShellLineKind::Reads => ShellEffect::Nothing,
+        ShellLineKind::Unknown => ShellEffect::Ran,
+        ShellLineKind::NotInspection => match edits_in_place(command) {
+            Some(true) => ShellEffect::Wrote,
+            Some(false) => ShellEffect::Nothing,
+            None => ShellEffect::Ran,
+        },
+        ShellLineKind::WritesFile if only_writes_files(command) => ShellEffect::Wrote,
+        ShellLineKind::WritesFile => ShellEffect::Ran,
+    }
+}
+
+/// The program of a command's `words` and the words after it: the first word
+/// that is no assignment and no `sudo` or `env`, by its base name.
+fn program_of(words: &[String]) -> Option<(&str, &[String])> {
+    let at = words
+        .iter()
+        .position(|word| !word.contains('=') && !matches!(word.as_str(), "sudo" | "env"))?;
+    let program = words[at].rsplit('/').next().unwrap_or(&words[at]);
+    Some((program, &words[at + 1..]))
+}
+
+/// Whether every command of the line is one of [`FILE_WRITERS`].
+fn only_writes_files(command: &str) -> bool {
+    let line = ShellLine::parse(command);
+    !line.commands.is_empty()
+        && line.commands.iter().all(|words| {
+            program_of(words).is_some_and(|(program, _)| FILE_WRITERS.contains(&program))
+        })
+}
+
+/// What a line without an inspection program is, by its programs alone:
+/// `Some(true)` when it edits files in place and does nothing else (every
+/// command is `sed` with an in-place flag (`-i`, `-i.bak`, `--in-place`, a
+/// cluster with an `i`, or macOS's `-I`), `patch` or `git apply`, or `cd`,
+/// `true` or `:`, and one is an edit; a `patch --dry-run` and a `git apply
+/// --check`, `--stat`, `--numstat` or `--summary` change nothing and are not
+/// an edit); `Some(false)` when it only moves or does nothing (`cd`, `true`,
+/// `:`); `None` for anything else, which runs something.
+fn edits_in_place(command: &str) -> Option<bool> {
+    let line = ShellLine::parse(command);
+    if line.commands.is_empty() {
+        return None;
+    }
+    let mut edits = false;
+    for words in &line.commands {
+        let (program, args) = program_of(words)?;
+        let in_place = match program {
+            "sed" => args.iter().any(|arg| {
+                arg.starts_with("--in-place")
+                    || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains(['i', 'I']))
+            }),
+            "patch" => !args.iter().any(|arg| arg == "--dry-run"),
+            "git" => {
+                args.iter()
+                    .find(|arg| !arg.starts_with('-'))
+                    .map(String::as_str)
+                    == Some("apply")
+                    && !args.iter().any(|arg| {
+                        matches!(
+                            arg.as_str(),
+                            "--check" | "--stat" | "--numstat" | "--summary"
+                        )
+                    })
+            }
+            "cd" | "true" | ":" => false,
+            _ => return None,
+        };
+        edits |= in_place;
+        if !in_place && !matches!(program, "cd" | "true" | ":") {
+            return None;
+        }
+    }
+    Some(edits)
+}
 
 /// The files read this turn and unchanged since, for the end of the request;
 /// `None` with nothing to list.

@@ -93,6 +93,755 @@ async fn before_finish_bounces_unverified_success() {
     }
 }
 
+/// One tool call the capability hears about, as the run loop reports it.
+async fn heard(cap: &GroundingCapability, tool: &str, args: Value, result: &str) {
+    cap.after_tool(
+        &CapabilityContext::detached(),
+        tool,
+        &args,
+        &mut result.to_string(),
+    )
+    .await;
+}
+
+const OK: &str = r#"{"code":"ok"}"#;
+
+/// A `bash` call that ran `command` and exited `exit`.
+async fn ran(cap: &GroundingCapability, command: &str, exit: i32) {
+    let result = json!({"code": "ok", "data": {"exit": exit, "output": "out"}}).to_string();
+    heard(cap, "bash", json!({ "command": command }), &result).await;
+}
+
+async fn verdict(cap: &GroundingCapability, answer: &str) -> OutputVerdict {
+    cap.before_finish(&CapabilityContext::detached(), answer)
+        .await
+}
+
+const R6A: &str = "You said it works, but nothing was run after your last change. Run it (the \
+                   test, the build or the program) and say what the result was, or say in your \
+                   answer that you did not verify it.";
+
+/// The check the model ran is `python3 check.py`, which no list of runners
+/// knows: any command that completed after the last change is a run. The
+/// benchmark trial ran its check 48 times between three bounces.
+#[tokio::test]
+async fn it_works_is_accepted_after_any_command_ran_since_the_last_change() {
+    for command in [
+        "python3 check.py",
+        "python3 benchmark.py 2>&1 | tail -5",
+        "./run.sh",
+        "node main.js",
+        "cd app && go run .",
+    ] {
+        let cap = GroundingCapability::new();
+        heard(&cap, "edit", json!({"path": "check.py"}), OK).await;
+        ran(&cap, command, 0).await;
+        assert!(
+            matches!(verdict(&cap, "It works now.").await, OutputVerdict::Accept),
+            "{command}"
+        );
+    }
+    // Whatever the exit code: the model saw the result, and R6b is about the
+    // known runners.
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+    ran(&cap, "python3 check.py", 1).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+#[tokio::test]
+async fn it_works_is_bounced_when_nothing_ran_after_the_last_change() {
+    // Nothing ran at all, and the claim is not in the old list of phrases.
+    for answer in [
+        "The implementation is complete.",
+        "The task is complete, the file is in place.",
+        "All requirements are met.",
+        "The tests passed successfully.",
+        "It works now.",
+    ] {
+        let cap = GroundingCapability::new();
+        heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+        match verdict(&cap, answer).await {
+            OutputVerdict::Retry(text) => assert_eq!(text, R6A, "{answer}"),
+            OutputVerdict::Accept => panic!("accepted: {answer}"),
+        }
+    }
+    // A run, then another change: the run checked the code as it was.
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+    ran(&cap, "python3 check.py", 0).await;
+    heard(&cap, "edit", json!({"path": "check.py"}), OK).await;
+    match verdict(&cap, "It works now.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, R6A),
+        OutputVerdict::Accept => panic!("a change after the run is unchecked"),
+    }
+    // Run again: accepted.
+    ran(&cap, "python3 check.py", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+/// What does not count as a run: a call that gathered, one that never
+/// completed, one that never started, a change that landed on nothing.
+#[tokio::test]
+async fn gathering_and_failed_dispatches_are_no_run() {
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+    // Gathering through the shell, and through the tools.
+    for command in [
+        "cat check.py",
+        "ls -la",
+        "grep -n main check.py | head",
+        "cd app && cat check.py | head",
+    ] {
+        ran(&cap, command, 0).await;
+    }
+    heard(&cap, "read", json!({"path": "check.py"}), OK).await;
+    heard(&cap, "text_search", json!({"pattern": "main"}), OK).await;
+    // A denied call has no exit code; 126 and 127 never started the command.
+    heard(
+        &cap,
+        "bash",
+        json!({"command": "python3 check.py"}),
+        r#"{"error":"denied: not allowed"}"#,
+    )
+    .await;
+    ran(&cap, "python3 check.py", 127).await;
+    ran(&cap, "./check.sh", 126).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Retry(_)
+    ));
+    // A `write` of what the file already held changed nothing: the run before
+    // it still checks the file.
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+    ran(&cap, "python3 check.py", 0).await;
+    let unchanged = json!({
+        "code": "ok",
+        "summary": "UNCHANGED check.py: it already has exactly this content",
+        "data": {"path": "check.py", "unchanged": true}
+    })
+    .to_string();
+    heard(&cap, "write", json!({"path": "check.py"}), &unchanged).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+    // A failed edit changed nothing either.
+    heard(
+        &cap,
+        "edit",
+        json!({"path": "check.py"}),
+        r#"{"code":"error"}"#,
+    )
+    .await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+/// A shell line that only writes a file is a change, not a run; one that runs
+/// a program and sends its output to a file is a run.
+#[tokio::test]
+async fn a_shell_line_that_only_writes_a_file_is_a_change_not_a_run() {
+    let cap = GroundingCapability::new();
+    ran(&cap, "python3 check.py", 0).await;
+    ran(&cap, "cat > check.py << 'EOF'\nprint('hi')\nEOF", 0).await;
+    match verdict(&cap, "It works now.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, R6A),
+        OutputVerdict::Accept => panic!("the program was rewritten after its run"),
+    }
+    // The change made through a heredoc is a change even with no `write`.
+    let cap = GroundingCapability::new();
+    ran(&cap, "echo 'print(1)' > check.py", 0).await;
+    assert!(matches!(
+        verdict(&cap, "The implementation is complete.").await,
+        OutputVerdict::Retry(_)
+    ));
+    ran(&cap, "python3 check.py > out.txt 2>&1", 0).await;
+    assert!(matches!(
+        verdict(&cap, "The implementation is complete.").await,
+        OutputVerdict::Accept
+    ));
+    // `make` writing a log is a run.
+    let cap = GroundingCapability::new();
+    heard(&cap, "edit", json!({"path": "a.c"}), OK).await;
+    ran(&cap, "make > build.log 2>&1", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+    // A turn that changed nothing is never pestered for a run.
+    let cap = GroundingCapability::new();
+    heard(&cap, "read", json!({"path": "a.c"}), OK).await;
+    assert!(matches!(
+        verdict(&cap, "The task is complete.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+/// The way out the bounce offers works: an answer that says it did not verify
+/// makes no claim that nothing ran contradicts.
+#[tokio::test]
+async fn an_answer_that_says_it_did_not_verify_is_accepted() {
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "check.py"}), OK).await;
+    for answer in [
+        "The implementation is complete, but I did not run it.",
+        "The task is complete once the tests pass; I haven't run them.",
+        "It works now, though this is untested.",
+    ] {
+        assert!(
+            matches!(verdict(&cap, answer).await, OutputVerdict::Accept),
+            "{answer}"
+        );
+    }
+    // The same sentence with no such word is bounced.
+    assert!(matches!(
+        verdict(&cap, "The task is complete once the tests pass.").await,
+        OutputVerdict::Retry(_)
+    ));
+}
+
+#[tokio::test]
+async fn the_last_check_failing_is_told_with_its_command_and_diagnostic() {
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "a.rs"}), OK).await;
+    let command = format!(
+        "cd app && cargo test --workspace {}",
+        "-- --nocapture ".repeat(8)
+    );
+    let result =
+        json!({"code": "ok", "data": {"exit": 101, "output": "FAILED: 1 test"}}).to_string();
+    heard(&cap, "bash", json!({ "command": command }), &result).await;
+    let OutputVerdict::Retry(text) = verdict(&cap, "All tests pass now.").await else {
+        panic!("a failing check is bounced");
+    };
+    let shown = shown_command(&command);
+    assert!(
+        shown.ends_with('…') && shown.chars().count() <= 81,
+        "{shown}"
+    );
+    assert_eq!(
+        text,
+        format!(
+            "You said it works, but `{shown}` failed with exit 101 and no check of its kind has \
+             passed since. Fix the code, run it again and say what the result was. Do not \
+             change the test to make it pass.\n\nDiagnostic:\nFAILED: 1 test"
+        )
+    );
+    // A change after the failing run: it is the check that must run again.
+    heard(&cap, "edit", json!({"path": "a.rs"}), OK).await;
+    match verdict(&cap, "All tests pass now.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, r6c(&shown)),
+        OutputVerdict::Accept => panic!("bounced"),
+    }
+}
+
+/// The bounce for a failed check whose code changed after it (R6c).
+fn r6c(cmd: &str) -> String {
+    format!(
+        "You said it works, but `{cmd}` failed and has not been run since your last change. Run \
+         it again and say what the result was, or say in your answer that you did not verify it."
+    )
+}
+
+/// The failing check is told even when no file was changed this turn (R6b
+/// never depended on a change).
+#[tokio::test]
+async fn a_failed_check_is_told_without_any_change() {
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest -q", 1).await;
+    let OutputVerdict::Retry(text) = verdict(&cap, "The tests pass.").await else {
+        panic!("bounced");
+    };
+    assert!(
+        text.starts_with(
+            "You said it works, but `pytest -q` failed with exit 1 and no check of its kind has \
+             passed since."
+        ),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn the_check_that_did_not_run_is_told_in_the_new_words() {
+    let cap = GroundingCapability::new();
+    ran(&cap, "just verify", 127).await;
+    let OutputVerdict::Retry(text) = verdict(&cap, "Here is my report.").await else {
+        panic!("bounced");
+    };
+    assert_eq!(
+        text,
+        "`just verify` did not run (exit 127: the command was not found or could not start), \
+         so it checked nothing. Run a check that exists and say what the result was, or say in \
+         your answer that you did not verify it."
+    );
+    let cap = GroundingCapability::new();
+    ran(&cap, "cargo test", 126).await;
+    let OutputVerdict::Retry(text) = verdict(&cap, "Here is my report.").await else {
+        panic!("bounced");
+    };
+    assert!(text.contains("(exit 126: the command was not found or could not start)"));
+    // No exit code at all: the call never finished.
+    let cap = GroundingCapability::new();
+    heard(
+        &cap,
+        "bash",
+        json!({"command": "cargo test"}),
+        r#"{"code":"ok","data":{"output":"x"}}"#,
+    )
+    .await;
+    let OutputVerdict::Retry(text) = verdict(&cap, "Here is my report.").await else {
+        panic!("bounced");
+    };
+    assert_eq!(text, DID_NOT_FINISH);
+    // So is a call that was denied.
+    let cap = GroundingCapability::new();
+    heard(
+        &cap,
+        "bash",
+        json!({"command": "cargo test"}),
+        r#"{"error":"denied: needs approval"}"#,
+    )
+    .await;
+    let OutputVerdict::Retry(text) = verdict(&cap, "Here is my report.").await else {
+        panic!("bounced");
+    };
+    assert_eq!(text, DID_NOT_FINISH);
+}
+
+const DID_NOT_FINISH: &str = "`cargo test` did not finish (it was denied, timed out or could not \
+                              start), so it checked nothing. Run a check that can finish and say \
+                              what the result was, or say in your answer that you did not verify \
+                              it.";
+
+/// An answer that says it did not verify makes no claim R9 contradicts, as it
+/// makes none for R6a.
+#[tokio::test]
+async fn an_answer_that_says_it_could_not_verify_skips_the_check_that_did_not_run() {
+    for (exit, answer) in [
+        (
+            Some(127),
+            "I could not verify it: the test command is not installed.",
+        ),
+        (None, "The change is in, but I could not verify it."),
+        (
+            Some(127),
+            "It is done. I wasn’t able to run anything; unable to verify.",
+        ),
+        (None, "Done; it is unverified."),
+    ] {
+        let cap = GroundingCapability::new();
+        match exit {
+            Some(code) => ran(&cap, "cargo test", code).await,
+            None => {
+                heard(
+                    &cap,
+                    "bash",
+                    json!({"command": "cargo test"}),
+                    r#"{"error":"denied: needs approval"}"#,
+                )
+                .await;
+            }
+        }
+        assert!(
+            matches!(verdict(&cap, answer).await, OutputVerdict::Accept),
+            "{answer}"
+        );
+        // The same turn, answered with no such word, is bounced.
+        assert!(matches!(
+            verdict(&cap, "It is done.").await,
+            OutputVerdict::Retry(_)
+        ));
+    }
+}
+
+/// A line that starts with an inspection program and goes on to run another is
+/// a run: `Unknown` is not gathering for R6a.
+#[tokio::test]
+async fn a_line_that_reads_then_runs_something_is_a_run() {
+    for command in [
+        "cat input.txt | python3 main.py",
+        "ls && cargo test",
+        "head -3 data.csv && ./run.sh",
+        "cd app && ls && pytest",
+    ] {
+        let cap = GroundingCapability::new();
+        heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+        ran(&cap, command, 0).await;
+        assert!(
+            matches!(verdict(&cap, "It works now.").await, OutputVerdict::Accept),
+            "{command}"
+        );
+    }
+    // A line that only reads is not.
+    let cap = GroundingCapability::new();
+    heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+    ran(&cap, "cat main.py | head -5", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Retry(_)
+    ));
+}
+
+/// A line that edits code in place is a change, not a run; a clean-up after a
+/// run is no change, and a line of only `cd`, `true` and `:` did nothing.
+#[tokio::test]
+async fn an_in_place_edit_is_a_change_and_a_clean_up_is_not() {
+    for command in [
+        "sed -i 's/a/b/' f.py",
+        "sed -i.bak 's/a/b/' f.py",
+        "sed -i '' 's/a/b/' f.py",
+        "sed --in-place 's/a/b/' f.py",
+        "sed -I '' 's/a/b/' f.py",
+        "sed -I.bak 's/a/b/' f.py",
+        "git apply --index fix.diff",
+        "sed -ni 's/a/b/p' f.py",
+        "cd app && sed -i 's/a/b/' f.py",
+        "patch -p1 < fix.diff",
+        "git apply fix.diff",
+        "sed -i 's/a/b/' f.py && patch -p1 < fix.diff",
+        "sudo sed -i 's/a/b/' f.py",
+    ] {
+        let cap = GroundingCapability::new();
+        heard(&cap, "write", json!({"path": "f.py"}), OK).await;
+        ran(&cap, "python3 f.py", 0).await;
+        assert!(
+            matches!(verdict(&cap, "It works now.").await, OutputVerdict::Accept),
+            "checked"
+        );
+        ran(&cap, command, 0).await;
+        match verdict(&cap, "It works now.").await {
+            OutputVerdict::Retry(text) => assert_eq!(text, R6A, "{command}"),
+            OutputVerdict::Accept => panic!("an in-place edit is unchecked: {command}"),
+        }
+    }
+    // Not in place, or more than an edit: a run.
+    for command in [
+        "sed 's/a/b/' f.py",
+        "sed -n 's/a/b/p' f.py > out.txt",
+        "sed -i 's/a/b/' f.py && python3 f.py",
+        "git status",
+        "git diff",
+        "patch --dry-run -p1 < fix.diff",
+        "patch -p1 --dry-run < fix.diff",
+        "git apply --check fix.diff",
+        "git apply --stat fix.diff",
+        "git apply --numstat fix.diff",
+        "git apply --summary fix.diff",
+        "patch -p1 < fix.diff && make",
+    ] {
+        let cap = GroundingCapability::new();
+        heard(&cap, "write", json!({"path": "f.py"}), OK).await;
+        ran(&cap, command, 0).await;
+        assert!(
+            matches!(verdict(&cap, "It works now.").await, OutputVerdict::Accept),
+            "{command}"
+        );
+    }
+    // A clean-up after a passing run does not take the run back.
+    for command in [
+        "rm -f /tmp/x",
+        "mkdir -p out",
+        "touch done",
+        "chmod +x run.sh",
+        "cp a b",
+        "mv a b",
+    ] {
+        let cap = GroundingCapability::new();
+        heard(&cap, "write", json!({"path": "f.py"}), OK).await;
+        ran(&cap, "python3 f.py", 0).await;
+        ran(&cap, command, 0).await;
+        assert!(
+            matches!(verdict(&cap, "It works now.").await, OutputVerdict::Accept),
+            "{command}"
+        );
+    }
+    // A line of only `cd`, `true` and `:` did nothing: not a run, not a change.
+    let cap = GroundingCapability::new();
+    heard(&cap, "write", json!({"path": "f.py"}), OK).await;
+    ran(&cap, "cd app && true && :", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Retry(_)
+    ));
+    ran(&cap, "python3 f.py", 0).await;
+    ran(&cap, "cd app", 0).await;
+    ran(&cap, "true", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+/// The build tools' wrapper scripts are the tool: a failed `./gradlew test` is
+/// an outstanding failure that `echo ok` does not pass.
+#[tokio::test]
+async fn a_failed_gradle_wrapper_is_an_outstanding_failure() {
+    for (failing, answer) in [
+        ("./gradlew test", "gradle"),
+        ("./mvnw test", "mvn"),
+        ("timeout 60 pytest", "pytest"),
+        ("npm run test:unit", "npm run test"),
+    ] {
+        let cap = GroundingCapability::new();
+        ran(&cap, failing, 1).await;
+        heard(&cap, "edit", json!({"path": "src.kt"}), OK).await;
+        ran(&cap, "echo ok", 0).await;
+        match verdict(&cap, "All tests pass.").await {
+            OutputVerdict::Retry(text) => assert_eq!(text, r6c(failing), "{failing}"),
+            OutputVerdict::Accept => panic!("{failing} was not recognised as a check"),
+        }
+        // Its own tool passing it, through the same wrapper or not.
+        let again = match answer {
+            "gradle" => "gradle test",
+            "mvn" => "./mvnw verify",
+            "pytest" => "pytest -x",
+            _ => "yarn test",
+        };
+        // `yarn test` is not `npm run test`: only a check of its kind answers.
+        ran(&cap, again, 0).await;
+        let accepted = matches!(
+            verdict(&cap, "All tests pass.").await,
+            OutputVerdict::Accept
+        );
+        assert_eq!(accepted, answer != "npm run test", "{failing} then {again}");
+    }
+}
+
+/// A command that only mentions a runner (`cat Makefile`, `pip install
+/// pytest-mock`) is not that runner: it neither passes nor replaces the failed
+/// check, and a `grep -rn pytest src` that exits 1 is no failure of `pytest`.
+#[tokio::test]
+async fn a_command_that_only_mentions_a_runner_is_not_that_runner() {
+    for command in [
+        "pip install pytest-mock",
+        "cat pytest.ini",
+        "cat Makefile",
+        "grep -rn pytest src",
+        "echo pytest",
+    ] {
+        let cap = GroundingCapability::new();
+        ran(&cap, "pytest", 1).await;
+        ran(&cap, command, 0).await;
+        match verdict(&cap, "The tests pass.").await {
+            OutputVerdict::Retry(text) => {
+                assert!(
+                    text.contains("`pytest` failed with exit 1"),
+                    "{command}: {text}"
+                );
+            }
+            OutputVerdict::Accept => panic!("{command} passed the failed pytest"),
+        }
+        // With a change after it, the check is to run again.
+        heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+        match verdict(&cap, "The tests pass.").await {
+            OutputVerdict::Retry(text) => assert_eq!(text, r6c("pytest"), "{command}"),
+            OutputVerdict::Accept => panic!("{command} passed the failed pytest"),
+        }
+    }
+    // A failing line that mentions a runner is no failure of it.
+    for command in [
+        "grep -rn pytest src",
+        "cat Makefile.bak",
+        "ls cargo test",
+        "echo \"just a note\"",
+    ] {
+        let cap = GroundingCapability::new();
+        ran(&cap, command, 1).await;
+        heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+        ran(&cap, "pytest", 0).await;
+        assert!(
+            matches!(
+                verdict(&cap, "The tests pass.").await,
+                OutputVerdict::Accept
+            ),
+            "{command}"
+        );
+    }
+}
+
+/// A failed check stays the failure until a check of ITS KIND passes: the
+/// runner phrases the command holds (`pytest`, `cargo test`, `make`) are its
+/// kind, and a passing command answers only the phrases it holds itself.
+#[tokio::test]
+async fn a_failed_check_is_answered_only_by_a_check_of_its_kind() {
+    // Another kind: a passing `cargo build` does not pass a failed `cargo test`.
+    let cap = GroundingCapability::new();
+    ran(&cap, "cargo test", 101).await;
+    heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
+    ran(&cap, "cargo build", 0).await;
+    match verdict(&cap, "All tests pass.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, r6c("cargo test")),
+        OutputVerdict::Accept => panic!("a build is not the test"),
+    }
+    // Still R6b when the code did not change since: the build is no answer.
+    let cap = GroundingCapability::new();
+    ran(&cap, "cargo test", 101).await;
+    ran(&cap, "cargo build", 0).await;
+    match verdict(&cap, "All tests pass.").await {
+        OutputVerdict::Retry(text) => {
+            assert!(text.contains("`cargo test` failed with exit"), "{text}");
+        }
+        OutputVerdict::Accept => panic!("the failure stands"),
+    }
+    ran(&cap, "cargo test", 0).await;
+    assert!(matches!(
+        verdict(&cap, "All tests pass.").await,
+        OutputVerdict::Accept
+    ));
+
+    // The same kind in another spelling answers it.
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest -x", 1).await;
+    heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+    ran(&cap, "python -m pytest tests/", 0).await;
+    assert!(matches!(
+        verdict(&cap, "All tests pass.").await,
+        OutputVerdict::Accept
+    ));
+
+    // A command of two kinds that failed needs both to pass.
+    let cap = GroundingCapability::new();
+    ran(&cap, "cargo build && cargo test", 101).await;
+    heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
+    ran(&cap, "cargo test", 0).await;
+    match verdict(&cap, "All tests pass.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, r6c("cargo build && cargo test")),
+        OutputVerdict::Accept => panic!("the build is still outstanding"),
+    }
+    ran(&cap, "cargo build && cargo test", 0).await;
+    assert!(matches!(
+        verdict(&cap, "All tests pass.").await,
+        OutputVerdict::Accept
+    ));
+    // One kind at a time clears it as well.
+    let cap = GroundingCapability::new();
+    ran(&cap, "cargo build && cargo test", 101).await;
+    heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
+    ran(&cap, "cargo test", 0).await;
+    ran(&cap, "cargo build", 0).await;
+    assert!(matches!(
+        verdict(&cap, "All tests pass.").await,
+        OutputVerdict::Accept
+    ));
+
+    // `make test` and `make` hold the one phrase `make`, so the target is not
+    // told apart: a passing `make` answers a failed `make test`.
+    let cap = GroundingCapability::new();
+    ran(&cap, "make test", 2).await;
+    heard(&cap, "edit", json!({"path": "main.c"}), OK).await;
+    ran(&cap, "make", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+
+    // A passing command of no kind the failure holds, or of none at all, leaves
+    // the failure and what changed since as they are; a new failure replaces it.
+    let cap = GroundingCapability::new();
+    ran(&cap, "cargo test", 101).await;
+    ran(&cap, "python3 main.py", 0).await;
+    heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
+    ran(&cap, "pytest", 0).await;
+    match verdict(&cap, "All tests pass.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, r6c("cargo test")),
+        OutputVerdict::Accept => panic!("pytest is not cargo test"),
+    }
+    ran(&cap, "pytest", 1).await;
+    match verdict(&cap, "All tests pass.").await {
+        OutputVerdict::Retry(text) => assert!(text.contains("`pytest` failed with exit"), "{text}"),
+        OutputVerdict::Accept => panic!("the newest failure stands"),
+    }
+    ran(&cap, "pytest", 0).await;
+    assert!(matches!(
+        verdict(&cap, "All tests pass.").await,
+        OutputVerdict::Accept
+    ));
+}
+
+/// R6b is about the code the check ran on: a failure of code that was changed
+/// since says nothing about it now, and R6c asks for that check to run again.
+#[tokio::test]
+async fn a_failure_of_code_that_has_since_changed_is_not_told() {
+    // fails, edit, another command that works: no other command passes a failed
+    // check, so R6c bounces it, though R6a would see a run.
+    for command in ["echo ok", "python3 main.py"] {
+        let cap = GroundingCapability::new();
+        ran(&cap, "pytest", 1).await;
+        heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+        ran(&cap, command, 0).await;
+        match verdict(&cap, "All tests pass.").await {
+            OutputVerdict::Retry(text) => assert_eq!(text, r6c("pytest"), "{command}"),
+            OutputVerdict::Accept => panic!("accepted after {command}"),
+        }
+        // The same answer goes through once the check passes.
+        ran(&cap, "pytest", 0).await;
+        assert!(
+            matches!(
+                verdict(&cap, "All tests pass.").await,
+                OutputVerdict::Accept
+            ),
+            "{command}"
+        );
+    }
+    // fails, edit, pytest passes, tests pass: accepted.
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest", 1).await;
+    heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+    ran(&cap, "pytest", 0).await;
+    assert!(matches!(
+        verdict(&cap, "The tests pass.").await,
+        OutputVerdict::Accept
+    ));
+    // fails, edit, an answer that says the tests were not run again: accepted.
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest", 1).await;
+    heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+    assert!(matches!(
+        verdict(&cap, "It works now; I did not run the tests again.").await,
+        OutputVerdict::Accept
+    ));
+    // fails, no change: R6b.
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest", 1).await;
+    match verdict(&cap, "The tests pass.").await {
+        OutputVerdict::Retry(text) => assert!(text.contains("failed with exit 1"), "{text}"),
+        OutputVerdict::Accept => panic!("the failure stands"),
+    }
+    // fails, edit, fails again: R6b, the last check is the failure.
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest", 1).await;
+    heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
+    ran(&cap, "pytest", 1).await;
+    match verdict(&cap, "The tests pass.").await {
+        OutputVerdict::Retry(text) => assert!(text.contains("failed with exit 1"), "{text}"),
+        OutputVerdict::Accept => panic!("the failure stands"),
+    }
+    // A change through the shell is a change too: R6c, until the check passes.
+    let cap = GroundingCapability::new();
+    ran(&cap, "pytest", 1).await;
+    ran(&cap, "sed -i 's/a/b/' main.py", 0).await;
+    ran(&cap, "python3 main.py", 0).await;
+    match verdict(&cap, "It works now.").await {
+        OutputVerdict::Retry(text) => assert_eq!(text, r6c("pytest")),
+        OutputVerdict::Accept => panic!("the check has not run again"),
+    }
+    ran(&cap, "pytest", 0).await;
+    assert!(matches!(
+        verdict(&cap, "It works now.").await,
+        OutputVerdict::Accept
+    ));
+}
+
 #[tokio::test]
 async fn before_finish_bounces_command_not_found_verify() {
     let cap = GroundingCapability::new();

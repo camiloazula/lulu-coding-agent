@@ -142,7 +142,7 @@ fn parse_bash_extracts_exit_and_diagnostic() {
 
 /// Build a `Ledger` the same way `after_tool` does — through `record`, the
 /// single writer that maintains the incremental fields `read_paths`/
-/// `saw_failing_verify`/`last_verify` depend on — rather than a struct
+/// `changed_since_verify`/`last_verify` depend on — rather than a struct
 /// literal that would bypass it.
 fn ledger_of(obs: Vec<Observation>) -> Ledger {
     let mut ledger = Ledger::default();
@@ -171,6 +171,8 @@ fn edit_obs(path: &str, ok: bool) -> Observation {
         target: Some(path.into()),
         ok,
         unchanged: false,
+        effect: ShellEffect::Nothing,
+        hints: Vec::new(),
         exit: None,
         diagnostic: None,
         hits: None,
@@ -290,6 +292,105 @@ fn claim_detectors_are_tight() {
     ));
 }
 
+/// The phrases seen in the trials say it works: each is a claim, and a plain
+/// sentence that only looks like one is not.
+#[test]
+fn the_success_phrases_seen_in_trials_are_claims() {
+    for claim in [
+        "the implementation is complete.",
+        "the implementation is complete and handles edge cases",
+        "the task is complete.",
+        "all requirements are met",
+        "all requirements are met; see the file above",
+        "the script passed successfully",
+        "everything passed successfully",
+    ] {
+        assert!(claims_success(claim), "{claim}");
+    }
+    // A longer word, or a negation, is a different sentence.
+    for plain in [
+        "the implementation is completely separate from the parser",
+        "the implementation is completed by the scheduler",
+        "the task is completed once per day",
+        "the task is completely unrelated",
+        "not all requirements are met by the old code",
+        "the old code does not meet all requirements",
+        "the migration has not passed successfully yet",
+        "it hasn't passed successfully",
+        "the task is not complete",
+        "this implementation is incomplete",
+        "requirements are met in section 2",
+        "the implementation completes the task",
+    ] {
+        assert!(!claims_success(plain), "{plain}");
+    }
+    // A sentence with a phrase is a claim whatever else it says: the claim is
+    // checked against what ran, and `discloses_unverified` is the way out.
+    assert!(claims_success("the task is complete once the tests pass"));
+    assert!(discloses_unverified("i did not run the tests"));
+    assert!(discloses_unverified("this is untested"));
+    assert!(!discloses_unverified("the tests ran and passed"));
+}
+
+/// The phrases also start at a word boundary, and "never" negates like "not".
+#[test]
+fn a_claim_phrase_starts_a_word_and_never_negates() {
+    for plain in [
+        "the subtask is complete",
+        "reimplementation is complete",
+        "the new reimplementation is complete.",
+        "the script bypassed successfully the check",
+        "the log was bypassed successfully",
+        "it has never passed successfully",
+        "never all requirements are met",
+        "the migration never passed successfully",
+        "the build is not passed successfully",
+        "it isn't passed successfully",
+        "it isn\u{2019}t passed successfully",
+    ] {
+        assert!(!claims_success(plain), "{plain}");
+    }
+    for claim in [
+        "the implementation is complete",
+        "so, the task is complete",
+        "(all requirements are met)",
+        "\"passed successfully\"",
+        "it passed successfully",
+        "the task is complete\nand it works now",
+    ] {
+        assert!(claims_success(claim), "{claim}");
+    }
+}
+
+/// A curly apostrophe is a straight one, in a claim and in a disclosure.
+#[test]
+fn a_curly_apostrophe_is_read_as_a_straight_one() {
+    assert!(!claims_success("it hasn\u{2019}t passed successfully"));
+    assert!(!claims_success("it isn\u{2019}t passed successfully"));
+    assert!(discloses_unverified("i didn\u{2019}t run the tests"));
+    assert!(discloses_unverified("i couldn\u{2019}t run it"));
+    assert!(discloses_unverified("i haven\u{2019}t verified it"));
+    assert!(discloses_unverified("i didn't run the tests"));
+}
+
+#[test]
+fn the_disclosures_the_bounce_invites_are_all_read() {
+    for answer in [
+        "i was unable to verify the result",
+        "the result is not yet verified",
+        "this has not been verified",
+        "i did not actually run it",
+        "i didn't actually run the build",
+        "i could not run the tests here",
+        "i couldn't run the tests here",
+        "i could not verify it",
+    ] {
+        assert!(discloses_unverified(answer), "{answer}");
+    }
+    assert!(!discloses_unverified("i ran the tests and they passed"));
+    assert!(!discloses_unverified("it works now"));
+}
+
 #[test]
 fn a_zero_claim_needs_a_bare_zero() {
     assert!(claims_zero("found 0 matches"));
@@ -311,6 +412,256 @@ fn claimed_counts_reads_counts_not_positions() {
     assert!(claimed_counts("needle is in 2 files", "needle").is_empty());
     assert!(claimed_counts("needle2 matches", "needle").is_empty());
     assert!(claimed_counts("v1.5 matches needle", "needle").is_empty());
+}
+
+/// A command holds the runner it runs, word for word at the start of what is
+/// left after its wrappers, not the words it mentions.
+#[test]
+fn a_command_holds_the_runner_it_runs_not_the_words_it_mentions() {
+    for (command, hints) in [
+        ("cargo test", vec!["cargo test"]),
+        ("cargo test --workspace -- --nocapture", vec!["cargo test"]),
+        ("cargo build", vec!["cargo build"]),
+        (
+            "cargo build && cargo test",
+            vec!["cargo build", "cargo test"],
+        ),
+        ("cd app && python3 -m pytest -x", vec!["pytest"]),
+        ("python -m pytest tests/", vec!["pytest"]),
+        ("python3.11 -m pytest", vec!["pytest"]),
+        ("py -m pytest", vec!["pytest"]),
+        ("pytest -x", vec!["pytest"]),
+        ("uv run pytest", vec!["pytest"]),
+        ("poetry run pytest", vec!["pytest"]),
+        ("pdm run pytest", vec!["pytest"]),
+        ("pipenv run pytest", vec!["pytest"]),
+        ("npx vitest", vec!["vitest"]),
+        ("env CI=1 cargo test", vec!["cargo test"]),
+        ("CI=1 FOO=bar cargo test", vec!["cargo test"]),
+        ("sudo make", vec!["make"]),
+        ("sudo -E make install", vec!["make"]),
+        ("time cargo build", vec!["cargo build"]),
+        ("nice make -j4", vec!["make"]),
+        ("./node_modules/.bin/jest", vec!["jest"]),
+        ("/usr/bin/make", vec!["make"]),
+        ("npm run test", vec!["npm run test"]),
+        ("npm test", vec!["npm test"]),
+        ("go test ./...", vec!["go test"]),
+        ("just verify", vec!["just "]),
+        ("just", vec!["just "]),
+        ("pytest 2>&1 | tail -5", vec!["pytest"]),
+    ] {
+        assert_eq!(verify_hints(command), hints, "{command}");
+        assert!(is_verify_command(command), "{command}");
+    }
+    // `cargo test` is not `go test`, nor `cargo build` `go build`.
+    assert!(!verify_hints("cargo test").contains(&"go test"));
+    assert!(!verify_hints("cargo build").contains(&"go build"));
+    // Mentioned, not run.
+    for command in [
+        "grep -rn pytest src",
+        "cat Makefile",
+        "cat Makefile.bak",
+        "cat pytest.ini",
+        "ls cargo test",
+        "echo \"just a note\"",
+        "echo cargo test",
+        "pip install pytest-mock",
+        "git commit -m 'cargo test passes'",
+        "cmake .",
+        "python3 setup.py test",
+        "python3 -m venv pytest",
+        "uv run python main.py",
+        "sudo apt install make",
+        "sed -i 's/pytest/tox/' ci.yml",
+        "",
+    ] {
+        assert!(verify_hints(command).is_empty(), "{command}");
+        assert!(!is_verify_command(command), "{command}");
+    }
+    // A line the tokenizer cannot model keeps the substring match.
+    assert_eq!(
+        verify_hints("pytest() { echo FAILED; return 1; }; pytest -x"),
+        ["pytest"]
+    );
+    assert_eq!(verify_hints("echo $(date) && cargo test"), ["cargo test"]);
+}
+
+/// What the word-for-word match must still recognise, the wrappers it reads
+/// through, and what only mentions a runner.
+#[test]
+fn the_runners_a_model_runs_are_recognised_through_their_wrappers() {
+    for (command, hints) in [
+        // The wrapper scripts of the build tools.
+        ("./gradlew test", vec!["gradle"]),
+        ("./gradlew build", vec!["gradle"]),
+        ("./mvnw test", vec!["mvn"]),
+        ("gradle build", vec!["gradle"]),
+        ("mvn test", vec!["mvn"]),
+        // `timeout`, `nohup`, `stdbuf`, `xargs`, with flags and values.
+        ("timeout 60 pytest", vec!["pytest"]),
+        ("timeout -k 5 300 cargo test", vec!["cargo test"]),
+        ("timeout --preserve-status 10 make", vec!["make"]),
+        ("nohup make &", vec!["make"]),
+        ("stdbuf -oL pytest", vec!["pytest"]),
+        ("stdbuf -o L -e0 cargo test", vec!["cargo test"]),
+        ("find . -name 'test_*.py' | xargs pytest", vec!["pytest"]),
+        ("xargs -n1 -P4 pytest", vec!["pytest"]),
+        ("xargs -0 -r -I {} cargo test", vec!["cargo test"]),
+        // The package managers' own wrappers.
+        ("npm exec jest", vec!["jest"]),
+        ("npm exec -- jest", vec!["jest"]),
+        ("pnpm exec vitest", vec!["vitest"]),
+        ("yarn exec jest", vec!["jest"]),
+        ("yarn run jest", vec!["jest"]),
+        ("pnpm run vitest", vec!["vitest"]),
+        ("bunx vitest", vec!["vitest"]),
+        ("yarn jest", vec!["jest"]),
+        ("pnpm vitest", vec!["vitest"]),
+        ("npx jest", vec!["jest"]),
+        ("npx vitest run", vec!["vitest"]),
+        ("npx -y jest", vec!["jest"]),
+        // `sudo`, `nice` and `env` flags that take a value.
+        ("sudo -u bob make", vec!["make"]),
+        ("sudo -g g make", vec!["make"]),
+        ("sudo -ubob make", vec!["make"]),
+        ("sudo -E -H make", vec!["make"]),
+        ("nice -n 5 make", vec!["make"]),
+        ("nice -5 make", vec!["make"]),
+        ("env -u NAME make", vec!["make"]),
+        ("env -i CI=1 make", vec!["make"]),
+        // A shell run on a string reads the string as a line.
+        ("bash -c \"cargo test\"", vec!["cargo test"]),
+        ("sh -c 'pytest -x'", vec!["pytest"]),
+        ("zsh -c make", vec!["make"]),
+        ("bash -lc 'cd app && cargo build'", vec!["cargo build"]),
+        ("sudo bash -c 'make'", vec!["make"]),
+        // A script of a package manager that is a check.
+        ("npm run test:unit", vec!["npm run test"]),
+        ("npm run build:prod", vec!["npm run build"]),
+        ("npm run test -- --watch", vec!["npm run test"]),
+        ("yarn test:unit", vec!["yarn test"]),
+        ("yarn build:prod", vec!["yarn build"]),
+        ("yarn run test", vec!["yarn test"]),
+        ("yarn run build:ci", vec!["yarn build"]),
+        ("pnpm test:e2e", vec!["pnpm test"]),
+        ("pnpm build", vec!["pnpm build"]),
+        ("pnpm run test", vec!["pnpm test"]),
+        ("pnpm run build:prod", vec!["pnpm build"]),
+        // Runners that were never recognised.
+        ("python -m unittest", vec!["unittest"]),
+        ("python3 -m unittest discover -s tests", vec!["unittest"]),
+        ("dotnet test", vec!["dotnet test"]),
+        ("dotnet build -c Release", vec!["dotnet build"]),
+        // What stays recognised.
+        ("cargo test -p x", vec!["cargo test"]),
+        ("cargo nextest run", vec!["cargo nextest"]),
+        ("python -m pytest", vec!["pytest"]),
+        ("pytest -q tests/", vec!["pytest"]),
+        ("uv run pytest", vec!["pytest"]),
+        ("npm test", vec!["npm test"]),
+        ("npm run test", vec!["npm run test"]),
+        ("npm run build", vec!["npm run build"]),
+        ("yarn test", vec!["yarn test"]),
+        ("pnpm test", vec!["pnpm test"]),
+        ("./node_modules/.bin/jest", vec!["jest"]),
+        ("go test ./...", vec!["go test"]),
+        ("make", vec!["make"]),
+        ("make test", vec!["make"]),
+        ("just verify", vec!["just "]),
+        ("tox", vec!["tox"]),
+        ("cd x && cargo test 2>&1 | tail -20", vec!["cargo test"]),
+        ("cargo test > out.txt 2>&1", vec!["cargo test"]),
+        ("CI=1 npm test", vec!["npm test"]),
+        ("(cd app && pytest)", vec!["pytest"]),
+    ] {
+        assert_eq!(verify_hints(command), hints, "{command}");
+    }
+    // Mentioned, or run through a wrapper that runs something else.
+    for command in [
+        "grep -rn pytest src",
+        "cat Makefile",
+        "pip install pytest-mock",
+        "echo \"just a note\"",
+        "ls cargo test",
+        "echo pytest",
+        "timeout 60 ls",
+        "timeout 60 echo pytest",
+        "bash -c \"echo pytest\"",
+        "bash run_tests.sh",
+        "bash -x script.sh",
+        "xargs echo make",
+        "find . | xargs grep pytest",
+        "npm run lint",
+        "npm run testing",
+        "yarn lint",
+        "yarn add jest",
+        "pnpm run lint",
+        "npm exec cowsay",
+        "sudo -u bob ls",
+        "nice -n 5 ls",
+        "env -u NAME ls",
+        "python -m http.server",
+        "dotnet run",
+    ] {
+        assert!(verify_hints(command).is_empty(), "{command}");
+    }
+    // A flag of a wrapper that is not known is not guessed at: the line is
+    // read as one the tokenizer cannot model, by substring.
+    assert_eq!(verify_hints("sudo -X make"), ["make"]);
+    assert_eq!(verify_hints("timeout --signal=9 5 make"), ["make"]);
+    assert_eq!(verify_hints("timeout --some-flag 5 make"), ["make"]);
+    assert_eq!(verify_hints("xargs --max-chars 5 pytest"), ["pytest"]);
+}
+
+/// No wrapper step loops or indexes past the words of the command.
+#[test]
+fn a_wrapper_with_nothing_after_it_holds_nothing_and_does_not_panic() {
+    for command in [
+        "timeout",
+        "timeout 60",
+        "timeout -k",
+        "timeout -k 5",
+        "xargs",
+        "xargs -n",
+        "xargs -I",
+        "bash -c",
+        "bash",
+        "bash -lc",
+        "sh -o",
+        "sudo",
+        "sudo -u",
+        "sudo -u bob",
+        "nice",
+        "nice -n",
+        "nice -n 5",
+        "env",
+        "env -u",
+        "env FOO=1",
+        "nohup",
+        "stdbuf",
+        "stdbuf -o",
+        "time",
+        "npx",
+        "npx -p",
+        "bunx",
+        "npm exec",
+        "npm exec --",
+        "yarn run",
+        "pnpm run",
+        "yarn",
+        "pnpm",
+        "npm run",
+        "uv run",
+        "python -m",
+        "py -m",
+        "sudo timeout xargs nice env time nohup",
+        "sudo -- ",
+        "env --",
+        "sudo -",
+    ] {
+        assert!(verify_hints(command).is_empty(), "{command}");
+    }
 }
 
 #[test]

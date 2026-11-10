@@ -62,6 +62,44 @@ fn runner_with_tools(
     effort: Option<LiveSetting>,
     tools: Vec<Tool<CapabilityContext>>,
 ) -> Arc<Runner<CapabilityContext, String>> {
+    runner_with_grounding(
+        model,
+        dir,
+        extra,
+        effort,
+        tools,
+        capability_grounding::register(),
+    )
+}
+
+/// [`runner`] whose grounding asks `registry`, not `PyPI`, npm or crates.io,
+/// whether a package exists: a test that runs an install line never reaches
+/// the network through the capability's package check.
+#[cfg(unix)]
+fn runner_with_registry(
+    model: ScriptedModel,
+    dir: &tempfile::TempDir,
+    registry: Arc<dyn capability_grounding::PackageRegistry>,
+) -> Arc<Runner<CapabilityContext, String>> {
+    runner_with_grounding(
+        model,
+        dir,
+        Vec::new(),
+        None,
+        Vec::new(),
+        capability_grounding::register_with_registry(registry),
+    )
+}
+
+/// [`runner_with_tools`] with the `grounding` capability the test gives.
+fn runner_with_grounding(
+    model: ScriptedModel,
+    dir: &tempfile::TempDir,
+    extra: Vec<Arc<dyn Capability>>,
+    effort: Option<LiveSetting>,
+    tools: Vec<Tool<CapabilityContext>>,
+    grounding: Arc<dyn Capability>,
+) -> Arc<Runner<CapabilityContext, String>> {
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
         .expect("a workspace root")
         .without_sandbox();
@@ -78,7 +116,7 @@ fn runner_with_tools(
     let mut capabilities: Vec<Arc<dyn Capability>> =
         vec![Arc::new(io), capability_sanitizer::register()];
     capabilities.extend(extra);
-    capabilities.push(capability_grounding::register());
+    capabilities.push(grounding);
     capabilities.push(Arc::new(PermissionCapability::default()));
     Arc::new(
         builder
@@ -1570,6 +1608,7 @@ mod recovery;
 mod session_image;
 mod stable_prefix;
 mod undecodable_args;
+mod unverified_claims;
 mod url_guard;
 
 /// A server out of memory is not an overflow: the run does not shed tool

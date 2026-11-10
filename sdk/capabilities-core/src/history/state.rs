@@ -549,7 +549,8 @@ fn push_errors(lines: &mut Vec<String>, label: &str, errors: &[String]) {
 /// ([`mark_hostile`]), as in a path, so the command stays on its own line.
 /// Nothing else is replaced: a heredoc of thousands of lines is one short
 /// line, and the whole command stays in the events file.
-fn shown_command(command: &str) -> String {
+#[must_use]
+pub fn shown_command(command: &str) -> String {
     let command = command.trim();
     let lines: Vec<&str> = command
         .split(is_line_break)

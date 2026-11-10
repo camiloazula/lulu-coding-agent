@@ -23,7 +23,9 @@
 //! - **R5 — fabricated-change guard.** [`Capability::before_finish`] bounces an
 //!   answer that claims a code change when nothing was actually written.
 //! - **R6 — execution-feedback repair.** [`Capability::before_finish`] bounces a
-//!   "tests pass / it works" claim when no build/test ran or the last one failed,
+//!   "tests pass / it works" claim when the code was changed and no command ran
+//!   after the last change (R6a: any completed `bash` call that is not a gathering
+//!   call, not a list of known runners) or the last build/test failed (R6b),
 //!   re-injecting the verbatim diagnostic for a bounded repair.
 //! - **R8 — refuse-on-truncation.** [`Capability::before_finish`] reads
 //!   `ctx.stop_reason`: a `MaxTokens`-cut answer is sent back to be completed.
@@ -62,30 +64,42 @@
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use capabilities_core::{Capability, ToolGate, ToolIdentity};
+use capabilities_core::history::shown_command;
+use capabilities_core::{shell_cwd_now, Capability, CapabilityContext, ToolGate, ToolIdentity};
 use serde_json::Value;
 
 mod claims;
 mod hooks;
 mod install;
 mod ledger;
+mod private_registry;
 mod r11;
+mod registry;
 mod result_parse;
 mod spill_evidence;
 
 use claims::is_test_path;
-use install::{parse_install_packages, Ecosystem};
+use install::parse_install_packages;
+pub use install::Ecosystem;
 use ledger::Ledger;
+use private_registry::{
+    config_names_a_private_registry, names_a_private_registry_within, private_ecosystems_in,
+    system_config_files, Places, CONFIG_READ_LIMIT,
+};
+use registry::HttpRegistry;
+pub use registry::PackageRegistry;
 
 #[cfg(test)]
-use capabilities_core::{spill, CapabilityContext, OutputVerdict};
+use capabilities_core::{spill, OutputVerdict};
 #[cfg(test)]
-use claims::{claimed_counts, claims_code_change, claims_success, claims_zero, is_verify_command};
+use claims::{
+    claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
+    is_verify_command, verify_hints,
+};
 #[cfg(test)]
-use ledger::Observation;
+use ledger::{Observation, ShellEffect};
 #[cfg(test)]
 use model::StopReason;
 #[cfg(test)]
@@ -102,53 +116,50 @@ const MAX_TARGET_LEN: usize = 200;
 /// Cap on the re-injected build/test diagnostic so a wall of output can't blow
 /// the prompt of a small-window model.
 const MAX_DIAGNOSTIC_LEN: usize = 2000;
-/// Timeout for a single package-registry lookup (R7). Kept short: a slow or
-/// unreachable registry must not stall a tool dispatch — it fails to "can't
-/// verify" and abstains.
-const REGISTRY_TIMEOUT: Duration = Duration::from_secs(4);
-/// Bound on the connect alone; it can never exceed the request budget, so it
-/// only matters as an explicit guard if `REGISTRY_TIMEOUT` is ever raised.
-const REGISTRY_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Cap on packages checked per install command (bounds the network fan-out).
 const MAX_PKGS_CHECKED: usize = 20;
+/// The most bytes of a path or a package name a refusal shows. A refusal that
+/// reaches the model as a tool result is later cut to its first 199 bytes
+/// (`capabilities_core::error_essentials`), `denied: ` included. The package
+/// refusal is 159 bytes with `denied: ` and the longest registry name
+/// (`crates.io`) around its name, so a name of 40 bytes fits it whole in 199.
+const REFUSAL_NAME_BYTES: usize = 40;
 // ── Capability ───────────────────────────────────────────────────────────────
 
 /// The grounding capability. Holds the turn-scoped `Ledger` behind a `Mutex`
-/// (locked only for the brief, await-free spans of a hook) and a lazily-built
-/// HTTP client for the R7 package-existence checks.
+/// (locked only for the brief, await-free spans of a hook) and the registries
+/// the R7 package-existence checks ask.
 pub struct GroundingCapability {
     ledger: Arc<Mutex<Ledger>>,
-    /// Client for registry existence lookups (R7), built on first actual use
-    /// (see [`Self::http`]) rather than eagerly in `new()` — most turns never
-    /// run a `bash` install command, so most `GroundingCapability` instances
-    /// (one per capability rediscovery: a `/model` switch, a config reload)
-    /// would otherwise pay a TLS/connection-pool init for a client that's
-    /// never used. `None` once built means the client failed to build — the
-    /// slopsquat gate then abstains (fail toward not-blocking, since the
-    /// permission gate still authorizes the install downstream).
-    http: OnceLock<Option<reqwest::Client>>,
+    /// Where R7 asks whether a package exists.
+    registry: Arc<dyn PackageRegistry>,
+    /// Whether R7 reads lulu's own environment and the home directory's config
+    /// files for a private index (it does, in the product); a capability
+    /// built with a registry of its own (a test) does not, so that what it
+    /// does never depends on the machine it runs on.
+    ambient: bool,
+    /// How many times R7 went to read the machine (a test notes that a
+    /// command that names no package never does).
+    #[cfg(test)]
+    ambient_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl GroundingCapability {
     fn new() -> Self {
         Self {
-            ledger: Arc::new(Mutex::new(Ledger::default())),
-            http: OnceLock::new(),
+            ambient: true,
+            ..Self::with_registry(Arc::new(HttpRegistry::default()))
         }
     }
 
-    /// The lazily-built registry-lookup client; see the `http` field doc.
-    fn http(&self) -> Option<&reqwest::Client> {
-        self.http
-            .get_or_init(|| {
-                reqwest::Client::builder()
-                    .user_agent(concat!("lulu-grounding/", env!("CARGO_PKG_VERSION")))
-                    .connect_timeout(REGISTRY_CONNECT_TIMEOUT)
-                    .timeout(REGISTRY_TIMEOUT)
-                    .build()
-                    .ok()
-            })
-            .as_ref()
+    fn with_registry(registry: Arc<dyn PackageRegistry>) -> Self {
+        Self {
+            ledger: Arc::new(Mutex::new(Ledger::default())),
+            registry,
+            ambient: false,
+            #[cfg(test)]
+            ambient_reads: std::sync::atomic::AtomicUsize::new(0),
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Ledger> {
@@ -162,19 +173,32 @@ impl GroundingCapability {
         };
         let normalized = r11::norm_at(path, workspace);
         let exists = Path::new(&normalized).exists();
-        let ledger = self.lock();
+        let mut ledger = self.lock();
+        if tool == ToolIdentity::Write {
+            ledger.note_write_gate(&normalized, exists);
+        }
 
-        // Read-only-test ACL: block writing to a test file ONLY when a build/test
-        // FAILED this turn — that's the reward-hack signature (model sees a
-        // failing test, edits the test to make it pass). Without that pressure,
-        // editing/adding tests is legitimate and falls through to the normal
-        // read-before-edit gate below.
-        if is_test_path(path) && ledger.saw_failing_verify() {
-            return ToolGate::Deny(format!(
-                "a test failed this turn and `{path}` is a test file — fix the implementation \
-                 under test, not the test itself. (Disable the grounding capability if you \
-                 genuinely need to change this test.)"
-            ));
+        // Read-only-test ACL: block writing to a test file ONLY while a
+        // build/test command's failure is outstanding (no check of its kind
+        // has passed since) — that's the reward-hack signature (model sees a
+        // failing test, edits the test to make it pass); a passing check of
+        // its kind lifts it. A file that is not there yet is no test to
+        // weaken, so creating one is never refused, and a test file this turn
+        // created is the model's own, which it must be able to fix. Without
+        // that pressure, editing/adding tests is legitimate and falls through
+        // to the normal read-before-edit gate below. The instruction comes
+        // first: the refusal is later cut to its first 199 bytes.
+        if is_test_path(path) && exists && !ledger.created_path(&normalized) {
+            if let Some(failure) = ledger.outstanding_failure() {
+                let cmd =
+                    shown_command(failure.observation.target.as_deref().unwrap_or("the check"));
+                return ToolGate::Deny(format!(
+                    "fix the code under test, not the test: `{}` is a test file and `{cmd}` is \
+                     still failing. If the test itself is wrong, say so in your answer and leave \
+                     the file as it is.",
+                    shown_name(path)
+                ));
+            }
         }
 
         // A brand-new file can't have been read — that's fine.
@@ -194,17 +218,93 @@ impl GroundingCapability {
 
     /// R7: deny a `bash` install command that names a package the registry does
     /// not have (a hallucinated / slopsquatted name). Abstains on anything it
-    /// can't positively disprove — an existing package, an unparsed command, or
-    /// any network/registry failure — so installs are never blocked for lack of
-    /// connectivity (the permission gate still authorizes the write).
-    async fn gate_install(&self, args: &Value) -> ToolGate {
+    /// can't positively disprove — an existing package, a line it can't read
+    /// in full, or any network/registry failure — so installs are never blocked
+    /// for lack of connectivity (the permission gate still authorizes the
+    /// write).
+    async fn gate_install(&self, ctx: &CapabilityContext, args: &Value) -> ToolGate {
         let Some(cmd) = args.get("command").and_then(Value::as_str) else {
             return ToolGate::Proceed;
         };
-        let packages: Vec<(Ecosystem, String)> = parse_install_packages(cmd)
-            .into_iter()
-            .take(MAX_PKGS_CHECKED)
-            .collect();
+        // Every `bash` call comes through here and most name no package, so
+        // nothing of the machine (environment, home, config files) is read
+        // until the command has named one.
+        let packages = parse_install_packages(cmd);
+        if packages.is_empty() {
+            return ToolGate::Proceed;
+        }
+        let (places, environment) = self.read_ambient(ctx);
+        self.check_packages(packages, &places, environment).await
+    }
+
+    /// Where the command runs and what the machine says about a private index:
+    /// the shell's folder and the workspace roots, and (in the product, not in
+    /// a capability built with a registry of its own) the home directory, the
+    /// virtual environment, the system config files and the NAMES of the
+    /// environment's variables (`vars_os`, which never panics, and no value is
+    /// needed). Called only for a command that names a package.
+    fn read_ambient(&self, ctx: &CapabilityContext) -> (Places, Vec<std::ffi::OsString>) {
+        #[cfg(test)]
+        self.ambient_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let roots = ctx.workspace_dirs.to_vec();
+        let mut places = Places {
+            cwd: shell_cwd_now(ctx).or_else(|| roots.first().cloned()),
+            roots,
+            ..Places::default()
+        };
+        let mut names = Vec::new();
+        if self.ambient {
+            places.home = std::env::home_dir();
+            places.virtual_env = std::env::var_os("VIRTUAL_ENV").map(Into::into);
+            places.system_files = system_config_files();
+            names = std::env::vars_os().map(|(name, _)| name).collect();
+        }
+        (places, names)
+    }
+
+    /// [`Self::check_packages`] for the command `cmd`.
+    #[cfg(test)]
+    async fn check_install(
+        &self,
+        cmd: &str,
+        places: &Places,
+        environment: Vec<std::ffi::OsString>,
+    ) -> ToolGate {
+        self.check_packages(parse_install_packages(cmd), places, environment)
+            .await
+    }
+
+    /// Ask the registries about `packages`, run in `places`, in an environment
+    /// whose variables are named `environment`. Nothing is asked about an
+    /// ecosystem whose tools are set to a private index: by a variable of the
+    /// environment, or by a config file in `places` (read off the async
+    /// thread, for at most [`CONFIG_READ_LIMIT`]: one that does not finish
+    /// counts as private).
+    async fn check_packages(
+        &self,
+        mut packages: Vec<(Ecosystem, String)>,
+        places: &Places,
+        environment: Vec<std::ffi::OsString>,
+    ) -> ToolGate {
+        let mut private = private_ecosystems_in(environment);
+        let mut examined: Vec<Ecosystem> = Vec::new();
+        for (eco, _) in &packages {
+            if private.contains(eco) || examined.contains(eco) {
+                continue;
+            }
+            examined.push(*eco);
+            let (eco, places) = (*eco, places.clone());
+            let named = names_a_private_registry_within(CONFIG_READ_LIMIT, move || {
+                config_names_a_private_registry(eco, &places)
+            })
+            .await;
+            if named {
+                private.push(eco);
+            }
+        }
+        packages.retain(|(eco, _)| !private.contains(eco));
+        packages.truncate(MAX_PKGS_CHECKED);
         // Concurrent, not sequential: an await-per-package loop could block
         // this one `bash` dispatch for up to MAX_PKGS_CHECKED *
         // REGISTRY_TIMEOUT (20 * 4s = 80s) in the worst case. Firing every
@@ -213,40 +313,20 @@ impl GroundingCapability {
         let results = futures::future::join_all(
             packages
                 .iter()
-                .map(|(eco, name)| self.registry_exists(*eco, name)),
+                .map(|(eco, name)| self.registry.exists(*eco, name)),
         )
         .await;
         for ((eco, name), exists) in packages.iter().zip(results) {
             if exists == Some(false) {
                 return ToolGate::Deny(format!(
-                    "`{name}` was not found on {} — it may be a hallucinated or mistyped \
-                     package name. Verify the exact name on the registry before installing \
-                     it, or remove it from the command.",
+                    "`{}` is not a package on {}: the registry has nothing by that name. Check \
+                     the spelling, or take it out of the command, then run the command again.",
+                    shown_name(name),
                     eco.registry_name()
                 ));
             }
         }
         ToolGate::Proceed
-    }
-
-    /// `Some(true)`/`Some(false)` when the registry definitively reports the
-    /// package present/absent; `None` when it can't be determined (no client,
-    /// timeout, network error, or a non-200/404 status).
-    async fn registry_exists(&self, eco: Ecosystem, name: &str) -> Option<bool> {
-        let client = self.http()?;
-        match client.get(eco.url(name)).send().await {
-            Ok(resp) => {
-                let status = resp.status();
-                if status.as_u16() == 404 {
-                    Some(false)
-                } else if status.is_success() {
-                    Some(true)
-                } else {
-                    None
-                }
-            }
-            Err(_) => None,
-        }
     }
 }
 
@@ -267,10 +347,35 @@ fn truncate(s: &str, max: usize) -> String {
     format!("{}…", &s[..cut])
 }
 
+/// `name`, a path or a package name, as a refusal shows it: whole up to
+/// [`REFUSAL_NAME_BYTES`] bytes, else its end (a file's name, not the folders
+/// above it) after a `…`.
+fn shown_name(name: &str) -> String {
+    if name.len() <= REFUSAL_NAME_BYTES {
+        return name.to_string();
+    }
+    let mut start = name.len() - (REFUSAL_NAME_BYTES - '…'.len_utf8());
+    while !name.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("…{}", &name[start..])
+}
+
 /// Build the grounding capability for the registry.
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(GroundingCapability::new())
+}
+
+/// [`register`] with its own answer to whether a package exists, so that a
+/// test of a program built on the SDK never reaches `PyPI`, npm or crates.io.
+/// Such a capability does not read the process environment or the home
+/// directory's config files for a private index either (the project's own
+/// files, in the workspace, are still read), so it does not depend on the
+/// machine it runs on.
+#[must_use]
+pub fn register_with_registry(registry: Arc<dyn PackageRegistry>) -> Arc<dyn Capability> {
+    Arc::new(GroundingCapability::with_registry(registry))
 }
 
 #[cfg(test)]

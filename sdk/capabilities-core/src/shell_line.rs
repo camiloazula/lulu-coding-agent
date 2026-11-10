@@ -170,18 +170,26 @@ const FILE_OUTPUT_OPS: [&str; 5] = [">", ">>", ">|", "&>", "&>>"];
 /// Folders a command may write to without touching the workspace.
 const SCRATCH_FOLDERS: [&str; 4] = ["/tmp", "/var/tmp", "/private/tmp", "/private/var/tmp"];
 
-/// A descriptor number, or `-` (close it): what `>&` and `<&` take besides a
-/// file.
+/// A descriptor number, `-` (close it) or a number and `-` (`2>&1-` moves
+/// descriptor 1 to 2): what `>&` and `<&` take besides a file.
 fn is_descriptor(word: &str) -> bool {
-    word == "-" || (!word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()))
+    let number = word.strip_suffix('-').unwrap_or(word);
+    word == "-" || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A device, which is no file to write: the null device, the standard
-/// streams, the terminal and `/dev/fd/N`.
+/// streams, the terminal, the sources of bytes and `/dev/fd/N`.
 fn is_device(target: &str) -> bool {
     matches!(
         target,
-        "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty"
+        "/dev/null"
+            | "/dev/stdout"
+            | "/dev/stderr"
+            | "/dev/stdin"
+            | "/dev/tty"
+            | "/dev/zero"
+            | "/dev/random"
+            | "/dev/urandom"
     ) || target
         .strip_prefix("/dev/fd/")
         .is_some_and(|fd| !fd.is_empty() && fd.bytes().all(|b| b.is_ascii_digit()))
@@ -335,6 +343,29 @@ fn at_command_start(tokens: &[Token]) -> bool {
     }
 }
 
+/// Words after which a command starts: `if [[ a > b ]]` and `while [[ … ]]`
+/// open a test as `[[ … ]]` at the start of a line does.
+const COMMAND_KEYWORDS: [&str; 9] = [
+    "if", "while", "until", "do", "then", "else", "elif", "!", "{",
+];
+
+/// Whether the next word, a `[[`, opens a test: where a command would start,
+/// or after the keywords that are followed by one (`if`, `while`, `until`,
+/// `do`, `then`, `else`, `elif`, `!`, `{`), each itself where a command would
+/// start. `echo if [[` is an argument, not a test.
+fn at_test_start(tokens: &[Token]) -> bool {
+    let mut end = tokens.len();
+    loop {
+        if at_command_start(&tokens[..end]) {
+            return true;
+        }
+        match end.checked_sub(1).map(|last| &tokens[last]) {
+            Some(Token::Word(word)) if COMMAND_KEYWORDS.contains(&word.as_str()) => end -= 1,
+            _ => return false,
+        }
+    }
+}
+
 /// From `chars[from]`, a `(`, the index just past its matching `)`: what
 /// `$(( … ))` and `(( … ))` cover, with a `<<` inside it no heredoc.
 fn skip_parenthesised(chars: &[char], from: usize) -> usize {
@@ -385,7 +416,7 @@ fn tokenize(command: &str) -> (Vec<Token>, bool) {
                         strip_tabs,
                     });
                 }
-                if text == "[[" && at_command_start(&tokens) {
+                if text == "[[" && at_test_start(&tokens) {
                     in_test = true;
                 } else if text == "]]" {
                     in_test = false;
@@ -698,9 +729,61 @@ mod tests {
             "ls tee",
             "[[ a > b ]]",
             "[[ 3 -gt 2 && a < b ]] && ls",
+            // A descriptor moved, and devices.
+            "ls 2>&1-",
+            "ls >&2-",
+            "ls > /dev/stdin",
+            "ls > /dev/zero",
+            "ls > /dev/random",
+            "ls > /dev/urandom",
         ] {
             assert!(!shell_line_writes_file(line), "{line}");
         }
+    }
+
+    /// A `[[ … ]]` compares with `<` and `>` wherever a command may start: after
+    /// `if`, `while`, `until`, `do`, `then`, `else`, `elif`, `!` and `{` too,
+    /// not only at the start of a line.
+    #[test]
+    fn a_test_after_a_keyword_compares() {
+        for line in [
+            "if [[ $a > $b ]]; then echo bigger; fi",
+            "if [[ $a > $b ]]\nthen\n  ls\nfi",
+            "while [[ $a < $b ]]; do ls; done",
+            "until [[ $a > $b ]]; do ls; done",
+            "for f in a b; do [[ $f > a ]] && ls; done",
+            "if ls; then [[ a > b ]]; else [[ c > d ]]; fi",
+            "if ls; then :; elif [[ a > b ]]; then :; fi",
+            "if ! [[ a > b ]]; then ls; fi",
+            "{ [[ a > b ]]; }",
+            "ls && if [[ a > b ]]; then ls; fi",
+        ] {
+            assert!(!shell_line_writes_file(line), "{line}");
+            assert!(!shell_line_redirects_to_file(line), "{line}");
+        }
+        // The test ends at `]]`: a redirect after it writes.
+        assert!(shell_line_writes_file("if [[ a > b ]]; then ls > out; fi"));
+        // `[[` that is no command (an argument) is no test: its `>` redirects.
+        assert!(shell_line_writes_file("echo if [[ a > b ]]"));
+        assert!(shell_line_writes_file("ls [[ a > b ]]"));
+        // A comparison that is read as one is still one command's words.
+        assert_eq!(
+            ShellLine::parse("if [[ $a > $b ]]; then ls; fi").commands,
+            [
+                vec!["if", "[[", "$a", ">", "$b", "]]"],
+                vec!["then", "ls"],
+                vec!["fi"]
+            ]
+        );
+    }
+
+    /// A descriptor moved (`2>&1-`) is no file, and `>&file` still is one.
+    #[test]
+    fn a_descriptor_move_is_not_a_file() {
+        assert!(!shell_line_redirects_to_file("ls 2>&1-"));
+        assert!(!shell_line_redirects_to_file("ls 1>&2-"));
+        assert!(shell_line_redirects_to_file("ls >&out-"));
+        assert!(shell_line_redirects_to_file("ls >&1x"));
     }
 
     /// A scratch folder is no workspace: a line whose only files are there
