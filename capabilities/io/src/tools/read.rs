@@ -124,6 +124,49 @@ pub(crate) async fn run_read(
     }
 }
 
+/// The answer to a `read` of one of this session's saved outputs asked for in
+/// the wrong folder, or `None` when `path` is not that. A spill marker names
+/// its file relative to the workspace (`.lulu/sessions/<id>/tool-cache/…`),
+/// and a model reads the leading `.lulu` as the home folder's, where the same
+/// session id has a transcript and no tool cache. The read is refused with the
+/// path to pass, not served: the gate judged the path as written.
+///
+/// It is that case only when `path` ends with a spill path of `layout`, there
+/// is nothing at `path`, and the spill is a file in the workspace.
+pub(crate) async fn misplaced_spill(
+    inner: &Arc<Inner>,
+    layout: Option<&capabilities_core::SessionLayout>,
+    path: &str,
+) -> Option<ToolResponse<ReadData>> {
+    let layout = layout?;
+    let parts: Vec<&str> = Path::new(path)
+        .components()
+        .filter_map(|part| part.as_os_str().to_str())
+        .collect();
+    // A proper tail of the path: the spill path itself is read as it is.
+    let spill = (1..parts.len())
+        .map(|from| parts[from..].join("/"))
+        .find(|tail| layout.is_spill_path(tail))?;
+    let is_file = |at: std::path::PathBuf| async move {
+        tokio::fs::symlink_metadata(at)
+            .await
+            .is_ok_and(|found| found.is_file())
+    };
+    let asked = inner.resolve(Path::new(path));
+    let saved = inner.resolve(Path::new(&spill));
+    if asked == saved || tokio::fs::symlink_metadata(&asked).await.is_ok() || !is_file(saved).await
+    {
+        return None;
+    }
+    let error = format!(
+        "No file at that path: the saved output is in the workspace, not there. Pass path \
+         \"{spill}\"."
+    );
+    // A path that cannot arrive whole is not written cut: the plain error.
+    (error.len() <= capabilities_core::MAX_ERROR_BYTES)
+        .then(|| ToolResponse::error("file not found", error))
+}
+
 /// Whether `response` ends with a shell line for the model to run through
 /// `bash`: the three remedies below (a file too large for `read` at all, a
 /// large one with a `grep -n` to find the line, one line too long to show).
@@ -701,5 +744,64 @@ mod tests {
         .await;
         assert_eq!(outside.code, ToolCode::Ok, "{:?}", outside.error);
         assert!(outside.data.expect("a file").excerpt.contains("beside"));
+    }
+
+    /// A saved output asked for under another folder (the home folder's
+    /// `.lulu`, as a model reads the marker's relative path) is answered with
+    /// the path to pass. Nothing else is: a spill that is not there, a file
+    /// that is at the path asked for, another session's spill, the right path.
+    #[tokio::test]
+    async fn a_saved_output_asked_for_in_the_wrong_folder_names_the_path_to_pass() {
+        let (inner, dir) = workspace();
+        let layout =
+            capabilities_core::SessionLayout::under(Path::new(".lulu/sessions"), "s1").unwrap();
+        let spill = ".lulu/sessions/s1/tool-cache/run-1-call_1.txt";
+        std::fs::create_dir_all(dir.0.join(".lulu/sessions/s1/tool-cache")).unwrap();
+        std::fs::write(dir.0.join(spill), "{}\n").unwrap();
+        let home = TempDir::new();
+        let asked = |tail: &str| home.0.join(tail).display().to_string();
+
+        let refused = misplaced_spill(&inner, Some(&layout), &asked(spill))
+            .await
+            .expect("a misplaced spill is refused");
+        assert_eq!(refused.code, ToolCode::Error);
+        assert_eq!(refused.summary, "file not found");
+        assert_eq!(
+            refused.error.as_deref(),
+            Some(
+                "No file at that path: the saved output is in the workspace, not there. Pass \
+                 path \".lulu/sessions/s1/tool-cache/run-1-call_1.txt\"."
+            )
+        );
+
+        // The path as the marker gives it, relative or in full, is read.
+        let in_full = dir.0.join(spill).display().to_string();
+        for right in [spill, in_full.as_str()] {
+            assert!(misplaced_spill(&inner, Some(&layout), right)
+                .await
+                .is_none());
+        }
+        // No spill of that name in the workspace: nothing to point at.
+        let gone = asked(".lulu/sessions/s1/tool-cache/run-9-call_9.txt");
+        assert!(misplaced_spill(&inner, Some(&layout), &gone)
+            .await
+            .is_none());
+        // Another session's spill, and a path that is no spill, are not ours.
+        for other in [
+            asked(".lulu/sessions/s2/tool-cache/run-1-call_1.txt"),
+            asked("src/lib.rs"),
+        ] {
+            assert!(misplaced_spill(&inner, Some(&layout), &other)
+                .await
+                .is_none());
+        }
+        // A file that is where the model asked is the one it gets.
+        std::fs::create_dir_all(home.0.join(".lulu/sessions/s1/tool-cache")).unwrap();
+        std::fs::write(home.0.join(spill), "there\n").unwrap();
+        assert!(misplaced_spill(&inner, Some(&layout), &asked(spill))
+            .await
+            .is_none());
+        // Without a session there is no layout, and no answer of this kind.
+        assert!(misplaced_spill(&inner, None, &gone).await.is_none());
     }
 }

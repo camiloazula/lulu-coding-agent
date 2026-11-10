@@ -729,3 +729,29 @@ async fn a_burst_of_writes_to_one_file_is_told_as_it_ends() {
     assert!(told < 5, "the burst is not told write by write: {told}");
     assert_eq!((last.path.as_str(), last.added), ("a.txt", 1));
 }
+
+/// The `read` tool itself, with the session's layout from its context: a saved
+/// output asked for under another folder is refused with the path to pass,
+/// and that path is then read.
+#[tokio::test]
+async fn read_answers_a_saved_output_asked_for_elsewhere_with_its_path() {
+    let session = Session::new();
+    let ctx = session.ctx(SessionState::default());
+    let spill = ".lulu/sessions/s1/tool-cache/run-1-call_1.txt";
+    std::fs::create_dir_all(session.file(".lulu/sessions/s1/tool-cache")).unwrap();
+    session.put(spill, "saved line\n");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let asked = elsewhere.path().join(spill).display().to_string();
+
+    let refused = session
+        .call(&ctx, "read", serde_json::json!({"path": asked}))
+        .await;
+    assert!(
+        refused.contains(&format!("Pass path \\\"{spill}\\\".")),
+        "{refused}"
+    );
+    let read = session
+        .call(&ctx, "read", serde_json::json!({"path": spill}))
+        .await;
+    assert!(read.contains("saved line"), "{read}");
+}
