@@ -199,7 +199,15 @@ else in it. Beside it the memory capability already owns, in
   errored, was cancelled or ended incomplete, by `run_id`. It is
   schema-versioned and bounded (400 lines, 512 KiB). The command line is not
   scrubbed;
-- `tool-cache/`, the full output of any tool result over the spill threshold;
+- `tool-cache/`, the full output of any tool result over the spill threshold. The
+  marker in the result names the file relative to the workspace, and a model
+  may read the leading `.lulu` as the home folder's, where the same id has a
+  transcript and no tool cache. A `read` of a path that ends with one of this
+  session's spill paths, with nothing at it and the spill in the workspace, is
+  refused with the path to pass (`read::misplaced_spill`): `No file at that
+  path: the saved output is in the workspace, not there. Pass path
+  ".lulu/sessions/<id>/tool-cache/<file>".` It is not served from the
+  workspace instead: the gate judged the path as written;
 - `changes/`, the io record's bases ([above](#the-working-set-the-files-a-sessions-tools-wrote)).
 
 Memory's recall puts the session's task state and its spills back in front of

@@ -410,14 +410,22 @@ impl LocalIo {
             .resolve(std::path::Path::new(&args.path))
             .display()
             .to_string();
-        let response = tools::read::run_read(
-            &self.inner,
-            &record,
-            args.path,
-            args.start_line,
-            args.end_line,
-        )
-        .await;
+        let misplaced =
+            tools::read::misplaced_spill(&self.inner, ctx.session_layout().as_ref(), &args.path)
+                .await;
+        let response = match misplaced {
+            Some(refused) => refused,
+            None => {
+                tools::read::run_read(
+                    &self.inner,
+                    &record,
+                    args.path,
+                    args.start_line,
+                    args.end_line,
+                )
+                .await
+            }
+        };
         // A `read` that ends with a shell line to run: `bash` does not tell the
         // model to use `read` for the very line `read` asked for.
         ctx.session_state
