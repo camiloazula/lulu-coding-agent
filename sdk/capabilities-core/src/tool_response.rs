@@ -177,16 +177,39 @@ impl<T: JsonSchema + Serialize + Clone> ToolResponse<T> {
     }
 }
 
+/// The wire form of [`error_envelope`]: `code` first, then `error`.
+#[derive(Serialize)]
+struct Refusal<'a> {
+    code: ToolCode,
+    error: &'a str,
+}
+
+/// The result of a call that did not run or failed outside its tool: `{"code":"error","error":"…"}`.
+///
+/// `why` is serialized whole. Unlike [`ToolResponse::error`], this cuts
+/// nothing: the words are the run loop's, a denial's, a tool's own `Err` or
+/// the person's own deny reason, and the person reads the same string. A
+/// caller puts what the model must act on first, and bounds what it can.
+#[must_use]
+pub fn error_envelope(why: &str) -> String {
+    serde_json::to_string(&Refusal {
+        code: ToolCode::Error,
+        error: why,
+    })
+    .unwrap_or_default()
+}
+
 /// Whether a serialized tool-result envelope reports a FAILURE — the single
 /// classifier every frontend (TUI status glyph, ACP `tool_call_update` status)
 /// shares, so they can't drift.
 ///
 /// A tool failure reaches a frontend in one of two envelope shapes, and both
 /// count:
-///   - the canonical [`ToolResponse`] with `code` = `error` / `denied`; or
-///   - the bare `{"error": "…"}` envelope the runtime emits for a handler that
-///     returned `Err` (argument-decode failures, tool internals, permission
-///     denials), which carries NO `code`.
+///   - the canonical [`ToolResponse`] with `code` = `error`, which is also
+///     what the run loop answers with for a call that did not run
+///     ([`error_envelope`]); or
+///   - an `{"error": "…"}` object with NO `code`, which an external plain-JSON
+///     tool may return.
 ///
 /// So a present, non-null *top-level* `error` field is itself proof of failure:
 /// a successful [`ToolResponse`] never serializes `error` (it is
@@ -198,15 +221,15 @@ pub fn is_error_result(result: &str) -> bool {
         return false;
     };
     let code = value.get("code").and_then(serde_json::Value::as_str);
-    matches!(code, Some("error" | "denied")) || value.get("error").is_some_and(|e| !e.is_null())
+    code == Some("error") || value.get("error").is_some_and(|e| !e.is_null())
 }
 
 /// A failed call's `result` cut to its `code` and `summary`: what failed and
 /// in one line why, without the detail (`error`, partial `data`) the model
-/// read once already. A bare `{"error": "…"}` envelope, which has no
-/// summary, keeps the first line of its error as one, trimmed like every
-/// summary. `None` for a result that is not a failure, or not a JSON object;
-/// a cut result cuts to itself.
+/// read once already. A refusal ([`error_envelope`]), which has no summary,
+/// keeps the first line of its error as one, trimmed like every summary.
+/// `None` for a result that is not a failure, or not a JSON object; a cut
+/// result cuts to itself.
 #[must_use]
 pub fn error_essentials(result: &str) -> Option<String> {
     if !is_error_result(result) {
@@ -261,9 +284,9 @@ pub fn is_unchanged_result(result: &str) -> bool {
 }
 
 /// One line of what `result` says, at most `max_bytes` long (a cut one ends
-/// in `…`): the envelope's `summary`, else the first line of a bare
-/// `{"error": …}`. `None` for a result that says neither, or is not a JSON
-/// object. For a result the model is reminded of later, not for deciding
+/// in `…`): the envelope's `summary`, else the first line of its `error`
+/// (a refusal has no summary). `None` for a result that says neither, or is
+/// not a JSON object. For a result the model is reminded of later, not for deciding
 /// anything.
 #[must_use]
 pub fn result_summary_line(result: &str, max_bytes: usize) -> Option<String> {
@@ -381,8 +404,8 @@ fn lift_texts(value: &mut serde_json::Value, at: &mut String, texts: &mut Vec<(S
 #[cfg(test)]
 mod tests {
     use super::{
-        error_essentials, is_error_result, is_unchanged_result, model_body, result_summary_line,
-        spill_body, unchanged_summary,
+        error_envelope, error_essentials, is_error_result, is_unchanged_result, model_body,
+        result_summary_line, spill_body, unchanged_summary, ToolResponse,
     };
 
     /// The summary of a write that changed nothing is read back as one.
@@ -414,7 +437,7 @@ mod tests {
             Some("exit=0: built")
         );
         assert_eq!(
-            line(r#"{"error":"denied: no\nmore"}"#, 200).as_deref(),
+            line(r#"{"code":"error","error":"denied: no\nmore"}"#, 200).as_deref(),
             Some("denied: no")
         );
         assert_eq!(line(r#"{"code":"ok"}"#, 200), None);
@@ -453,10 +476,10 @@ mod tests {
         assert_eq!(cut, r#"{"code":"error","summary":"pattern not found"}"#);
         assert_eq!(error_essentials(&cut).as_deref(), Some(cut.as_str()));
 
-        let bare =
-            error_essentials("{\"error\":\"repeated tool call: stop.\\nmore\"}").expect("bare");
+        let refusal = error_essentials(&error_envelope("repeated tool call: stop.\nmore"))
+            .expect("a refusal");
         assert_eq!(
-            bare,
+            refusal,
             r#"{"code":"error","summary":"repeated tool call: stop."}"#
         );
 
@@ -465,6 +488,24 @@ mod tests {
             None
         );
         assert_eq!(error_essentials("plain text"), None);
+    }
+
+    /// A refusal is `code` then `error` and nothing else, and its error is
+    /// whole: a `ToolResponse` cuts its own, a refusal does not.
+    #[test]
+    fn a_refusal_is_one_envelope_and_its_error_is_whole() {
+        assert_eq!(
+            error_envelope("denied: no"),
+            r#"{"code":"error","error":"denied: no"}"#
+        );
+        assert!(is_error_result(&error_envelope("denied: no")));
+        let reason = format!("é{}", "x".repeat(1_998));
+        assert_eq!(reason.len(), 2_000);
+        let long = error_envelope(&reason);
+        let value: serde_json::Value = serde_json::from_str(&long).expect("JSON");
+        assert_eq!(value["error"].as_str(), Some(reason.as_str()));
+        let own = ToolResponse::<()>::error("s", reason.clone());
+        assert!(own.error.expect("an error").len() < reason.len());
     }
 
     /// The declared keys go from `data` and nothing else moves, on one
@@ -546,12 +587,13 @@ mod tests {
     fn classifies_both_error_envelope_shapes() {
         // Canonical ToolResponse failure (code present).
         assert!(is_error_result(r#"{"code":"error","error":"boom"}"#));
-        assert!(is_error_result(r#"{"code":"denied"}"#));
-        // Bare {"error":…} envelope (handler Err / arg-decode / denial), no code.
-        assert!(is_error_result(
-            r#"{"error":"tool argument decode failed: missing field `path`"}"#
-        ));
-        assert!(is_error_result(r#"{"error":"denied: not allowed"}"#));
+        // A refusal by the run loop (handler Err / arg-decode / denial).
+        assert!(is_error_result(&error_envelope(
+            "tool argument decode failed: missing field `path`"
+        )));
+        assert!(is_error_result(&error_envelope("denied: not allowed")));
+        // An external tool's `{"error":…}` object, no code.
+        assert!(is_error_result(r#"{"error":"boom"}"#));
     }
 
     #[test]

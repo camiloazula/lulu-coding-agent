@@ -451,7 +451,7 @@ async fn history_lookup_reads_the_session_journal() {
         1,
         "bash",
         &serde_json::json!({"command": "cargo check"}),
-        r#"{"error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
+        r#"{"code":"error","error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
     );
     history::append_event_nofollow(workspace.path(), &layout(SESSION), &event).unwrap();
 
@@ -509,7 +509,7 @@ async fn history_lookup_answers_each_kind() {
             2,
             "bash",
             &serde_json::json!({"command": "cargo check"}),
-            r#"{"error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
+            r#"{"code":"error","error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
         ),
         history::tool_event_from_result(
             SESSION,
@@ -604,7 +604,7 @@ async fn history_lookup_reads_the_forms_a_weak_model_sends() {
             2,
             "bash",
             &serde_json::json!({"command": "make"}),
-            r#"{"error":"failed","data":{"command":"make","exit_code":101}}"#,
+            r#"{"code":"error","error":"failed","data":{"command":"make","exit_code":101}}"#,
         ),
         history::tool_event_from_result(
             SESSION,

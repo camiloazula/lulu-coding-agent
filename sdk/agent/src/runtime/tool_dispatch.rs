@@ -388,9 +388,10 @@ pub(super) enum Dispatch {
     Deferred(Vec<model::RiskFinding>),
 }
 
-/// Serialize an error message as the `{"error": "<msg>"}` JSON envelope the
-/// model receives in place of a tool result, so a failure/refusal feeds back
-/// as structured data it can adapt to.
+/// The result the model receives in place of one when a call did not run or
+/// failed outside its tool: the envelope every tool answers with
+/// ([`capabilities_core::error_envelope`]), so a refusal reads as a failure
+/// it can adapt to.
 pub(super) fn error_result(msg: impl Into<String>) -> String {
-    serde_json::json!({ "error": msg.into() }).to_string()
+    capabilities_core::error_envelope(&msg.into())
 }

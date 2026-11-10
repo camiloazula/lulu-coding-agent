@@ -100,8 +100,8 @@ pub(crate) fn switch_key_for_dir(dir: &Path) -> String {
     dir.display().to_string()
 }
 
-/// What a client says when an off skill is asked for, by `/name` or by the
-/// model's `use_skill`.
+/// What a client says to the person who asked for an off skill by `/name`.
+/// The model's `use_skill` gets words of its own (it cannot open `/skills`).
 #[must_use]
 pub fn off_words(name: &str) -> String {
     format!("Skill {name} is off; turn it on in /skills.")

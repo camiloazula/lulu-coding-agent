@@ -350,7 +350,7 @@ async fn published_tool_observes_reloaded_skill_inventory() {
     )
     .await
     .expect_err("removed skill must no longer be visible");
-    assert!(error.contains("Unknown skill 'old'"), "error={error}");
+    assert_eq!(error, "There is no skill named `old`. The skills are: new.");
 }
 
 #[tokio::test]
@@ -375,7 +375,136 @@ async fn unknown_skill_lists_valid_names() {
         )
         .await
         .unwrap_err();
-    assert!(error.contains("global"));
+    assert_eq!(
+        error,
+        "There is no skill named `missing`. The skills are: global."
+    );
+}
+
+/// Each refusal the model reads is one text, and fits what a result may say
+/// for the longest name a skill can have.
+#[tokio::test]
+async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
+    let workspace = tempfile::tempdir().unwrap();
+    let name = "n".repeat(64);
+    let unknown = "u".repeat(64);
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![
+        skill(SkillRoot::Global, workspace.path(), "a", "A desc", "a"),
+        skill(SkillRoot::Global, workspace.path(), "b", "B desc", "b"),
+    ]);
+    let ask = |cap: &SkillsCapability, ctx: CapabilityContext, name: &str| {
+        let cap = cap.clone();
+        let args = UseSkillArgs {
+            name: name.to_string(),
+            file: None,
+        };
+        async move { cap.use_skill(ctx, args).await.unwrap_err() }
+    };
+    let bounded = |text: &str| {
+        assert!(
+            text.len() <= capabilities_core::MAX_ERROR_BYTES,
+            "{} bytes: {text}",
+            text.len()
+        );
+    };
+
+    let said = ask(&cap, CapabilityContext::detached(), &unknown).await;
+    assert_eq!(
+        said,
+        format!("There is no skill named `{unknown}`. The skills are: a, b.")
+    );
+    bounded(&said);
+
+    let none = SkillsCapability::default();
+    let said = ask(&none, CapabilityContext::detached(), &unknown).await;
+    assert_eq!(
+        said,
+        format!(
+            "There is no skill named `{unknown}`, and no other skill either. Do the task without one."
+        )
+    );
+    bounded(&said);
+
+    // A skill that is off: the model is told what to do, the person typing
+    // `/name` keeps `off_words`.
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Global,
+        workspace.path(),
+        &name,
+        "Off desc",
+        "o",
+    )]);
+    let mut cfg = config::Config::default();
+    cfg.set_skill_on(
+        &crate::switch_key(&cap.state.skills_of(config::DEFAULT_PROFILE)[0]),
+        false,
+    );
+    *cap.state
+        .off
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = cfg.skills_off();
+    let said = ask(&cap, CapabilityContext::detached(), &name).await;
+    assert_eq!(
+        said,
+        format!(
+            "The `{name}` skill is switched off, so it did not load. Do the task without it, and say in your answer that the skill is off."
+        )
+    );
+    bounded(&said);
+    let SlashOutcome::SysMsg(person) = cap
+        .handle_slash(&name, "", &CapabilityContext::detached())
+        .await
+    else {
+        panic!("an off skill's command is answered, not run");
+    };
+    assert_eq!(
+        person,
+        format!("Skill {name} is off; turn it on in /skills.")
+    );
+
+    // A project skill the user has not trusted.
+    cap.set_test_skills(vec![skill(
+        SkillRoot::Project,
+        workspace.path(),
+        &name,
+        "Project desc",
+        "p",
+    )]);
+    *cap.state
+        .off
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = std::collections::HashSet::default();
+    *cap.state
+        .trust_mode
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = TrustMode::Never;
+    let said = ask(&cap, CapabilityContext::detached(), &name).await;
+    assert_eq!(
+        said,
+        format!(
+            "The project skill `{name}` is not trusted by the user, so it did not load. Do the task without it, and say in your answer that the user can trust it in /skills."
+        )
+    );
+    bounded(&said);
+
+    // A channel that can only defer.
+    *cap.state
+        .trust_mode
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = TrustMode::Prompt;
+    let ctx = ctx_with_approval(Arc::new(CountingApproval {
+        calls: Arc::new(AtomicUsize::new(0)),
+        decision: ApprovalDecision::Defer,
+    }));
+    let said = ask(&cap, ctx, &name).await;
+    assert_eq!(
+        said,
+        format!(
+            "The project skill `{name}` needs the user's approval and this run has nobody to ask, so it did not load. Do the task without it, and say in your answer what you could not do."
+        )
+    );
+    bounded(&said);
 }
 
 #[tokio::test]
@@ -465,7 +594,10 @@ async fn project_skill_never_mode_denies() {
         )
         .await
         .unwrap_err();
-    assert!(error.contains("Open `/skills`"));
+    assert!(
+        error.contains("is not trusted by the user") && error.contains("trust it in /skills"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -684,7 +816,7 @@ async fn an_untrusted_skill_is_refused_when_the_channel_can_only_defer() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("needs your approval") && error.contains("/skills"),
+        error.contains("needs the user's approval") && error.contains("nobody to ask"),
         "{error}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -827,7 +959,7 @@ async fn each_session_reads_its_own_profiles_skills() {
         assert!(cap.use_skill(ctx.clone(), args(own)).await.is_ok());
         let error = cap.use_skill(ctx.clone(), args(other)).await.unwrap_err();
         assert!(
-            error.contains(&format!("Available skills: {own}.")),
+            error.contains(&format!("The skills are: {own}.")),
             "{error}"
         );
         assert!(matches!(
@@ -1059,7 +1191,10 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
         )
         .await
         .unwrap_err();
-    assert_eq!(refused, crate::off_words("quiet"));
+    assert_eq!(
+        refused,
+        "The `quiet` skill is switched off, so it did not load. Do the task without it, and say in your answer that the skill is off."
+    );
 }
 
 /// A switch a client writes reaches the agent: `/skills off` saved to the

@@ -60,8 +60,8 @@ impl Advertised {
             String::new()
         };
         format!(
-            "unknown tool: {name}. The tools you can call now: {}. Call one of these by its \
-             exact name, or answer if you already have enough.{more}",
+            "unknown tool: {name}. Call a tool by its exact name, or answer if you already \
+             have enough.{more} The tools you can call now: {}.",
             self.list()
         )
     }
@@ -312,9 +312,9 @@ mod tests {
         let loadable = Advertised::of_request(&no_read, &all);
         assert_eq!(
             loadable.unknown_tool("frob"),
-            "unknown tool: frob. The tools you can call now: bash, search_tools. Call one of \
-             these by its exact name, or answer if you already have enough. More can be loaded \
-             with `search_tools`."
+            "unknown tool: frob. Call a tool by its exact name, or answer if you already have \
+             enough. More can be loaded with `search_tools`. The tools you can call now: bash, \
+             search_tools."
         );
 
         // The deferred tool is loaded: nothing is left to load but the
@@ -322,8 +322,8 @@ mod tests {
         let loaded = [all[1].clone(), all[2].clone(), all[3].clone()];
         assert_eq!(
             Advertised::of_request(&loaded, &all).unknown_tool("frob"),
-            "unknown tool: frob. The tools you can call now: bash, search_tools, page_open. \
-             Call one of these by its exact name, or answer if you already have enough."
+            "unknown tool: frob. Call a tool by its exact name, or answer if you already have \
+             enough. The tools you can call now: bash, search_tools, page_open."
         );
 
         // Without `search_tools` among the advertised there is no way to load.
@@ -336,6 +336,31 @@ mod tests {
             Advertised::before_the_first_request(&all).list(),
             "read, bash, search_tools"
         );
+    }
+
+    /// What the model must act on comes first and the list, which can be
+    /// long, comes last, so a frontend or a later cut that keeps the start of
+    /// the refusal keeps the instruction: with 60 names of 20 characters the
+    /// instruction sentence is still before the list.
+    #[test]
+    fn the_instruction_comes_before_a_long_list() {
+        let tools: Vec<ToolDef> = (0..60)
+            .map(|i| tool(&format!("tool_{i:010}_name"), false, false))
+            .collect();
+        assert!(tools.iter().all(|tool| tool.name.len() == 20));
+        let said = Advertised::of_request(&tools, &tools).unknown_tool("frob");
+        assert!(said.len() > capabilities_core::MAX_ERROR_BYTES, "{said}");
+        let envelope = capabilities_core::error_envelope(&said);
+        let value: serde_json::Value = serde_json::from_str(&envelope).expect("JSON");
+        let error = value["error"].as_str().expect("an error");
+        assert_eq!(error, said, "the refusal is whole");
+        let instruction = error
+            .find("Call a tool by its exact name")
+            .expect("the instruction");
+        let list = error
+            .find("The tools you can call now: ")
+            .expect("the list");
+        assert!(instruction < list, "{error}");
     }
 
     /// One notice a budget: not before two thirds, once, not when the budget

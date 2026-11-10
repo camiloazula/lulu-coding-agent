@@ -208,7 +208,7 @@ async fn gathering_and_failed_dispatches_are_no_run() {
         &cap,
         "bash",
         json!({"command": "python3 check.py"}),
-        r#"{"error":"denied: not allowed"}"#,
+        r#"{"code":"error","error":"denied: not allowed"}"#,
     )
     .await;
     ran(&cap, "python3 check.py", 127).await;
@@ -409,7 +409,7 @@ async fn the_check_that_did_not_run_is_told_in_the_new_words() {
         &cap,
         "bash",
         json!({"command": "cargo test"}),
-        r#"{"error":"denied: needs approval"}"#,
+        r#"{"code":"error","error":"denied: needs approval"}"#,
     )
     .await;
     let OutputVerdict::Retry(text) = verdict(&cap, "Here is my report.").await else {
@@ -447,7 +447,7 @@ async fn an_answer_that_says_it_could_not_verify_skips_the_check_that_did_not_ru
                     &cap,
                     "bash",
                     json!({"command": "cargo test"}),
-                    r#"{"error":"denied: needs approval"}"#,
+                    r#"{"code":"error","error":"denied: needs approval"}"#,
                 )
                 .await;
             }

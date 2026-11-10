@@ -112,9 +112,9 @@ pub use tool_identity::{
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};
 pub use tool_response::{
-    error_essentials, is_error_result, is_unchanged_result, model_body, result_summary_line,
-    spill_body, unchanged_summary, ToolCode, ToolResponse, MAX_ERROR_BYTES, MAX_NEXT_BYTES,
-    MAX_SUMMARY_BYTES,
+    error_envelope, error_essentials, is_error_result, is_unchanged_result, model_body,
+    result_summary_line, spill_body, unchanged_summary, ToolCode, ToolResponse, MAX_ERROR_BYTES,
+    MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
 };
 pub use turn_frozen::TurnFrozen;
 pub use turn_markers::TURN_MARKER_TAGS;

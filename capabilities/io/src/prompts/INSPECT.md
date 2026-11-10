@@ -1,4 +1,3 @@
-`read` shows a file as `N: text` lines, or lists a directory.
-`text_search` finds text across the workspace.
-Look with `read` and `text_search`, not with `cat`, `ls` or `grep` through `bash`: shell output comes back clamped.
+`read` shows a file as `N: text` lines, or lists a directory; `text_search` finds text across the workspace.
+Look at a file with `read`, not with `cat` in `bash`: `edit` works from the lines `read` returned.
 Relative paths start at the workspace root, the directory lulu was started in.

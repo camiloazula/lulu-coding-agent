@@ -156,6 +156,7 @@ async fn an_identical_read_is_refused_with_the_earlier_summary() {
     assert_eq!(
         result_of(&result.new_messages, "r2"),
         serde_json::json!({
+            "code": "error",
             "error": "repeated call: you already made this exact `read` call and nothing has \
                       changed since, so it was not run again. Its result was: FILE notes.md \
                       (lines 1-1 of 1). Use that, or make a different call."
@@ -183,6 +184,7 @@ async fn a_repeated_command_is_refused_with_its_exit_and_first_line() {
     assert_eq!(
         result_of(&result.new_messages, "l2"),
         serde_json::json!({
+            "code": "error",
             "error": "repeated call: you already made this exact `bash` call and nothing has \
                       changed since, so it was not run again. Its result was: exit=0: \
                       notes.md. Use that, or make a different call."
@@ -227,6 +229,7 @@ async fn an_identical_write_is_unchanged_and_the_same_write_again_is_a_repeat() 
     assert_eq!(
         result_of(&result.new_messages, "w2"),
         serde_json::json!({
+            "code": "error",
             "error": "repeated call: you already made this exact `write` call and nothing has \
                       changed since, so it was not run again. Its result was: UNCHANGED \
                       notes.md: it already has exactly this content. Use that, or make a \
@@ -656,7 +659,7 @@ async fn an_undecodable_read_the_retry_guard_waits_for_is_still_a_repeat() {
     let decode_errors = events
         .iter()
         .filter(|event| {
-            matches!(event, RunEvent::ToolEnd { result, .. } if result.starts_with(r#"{"error":"tool argument decode failed"#))
+            matches!(event, RunEvent::ToolEnd { result, .. } if result.starts_with(r#"{"code":"error","error":"tool argument decode failed"#))
         })
         .count();
     assert_eq!(decode_errors, 1, "it decoded badly once, then was a repeat");
@@ -1174,9 +1177,10 @@ async fn an_unknown_tool_lists_the_tools_the_request_advertised() {
     assert_eq!(
         result_of(&result.new_messages, "u1"),
         serde_json::json!({
+            "code": "error",
             "error": format!(
-                "unknown tool: frobnicate. The tools you can call now: {listed}. Call one of \
-                 these by its exact name, or answer if you already have enough."
+                "unknown tool: frobnicate. Call a tool by its exact name, or answer if you \
+                 already have enough. The tools you can call now: {listed}."
             )
         })
         .to_string()

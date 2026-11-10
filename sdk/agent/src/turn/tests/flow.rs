@@ -77,7 +77,7 @@ fn an_end_with_no_start_adds_nothing() {
 fn a_call_the_gate_refused_ends_as_a_failed_step_that_says_why() {
     let mut turn = turn();
     turn.apply(&start_bash("c1"));
-    let result = r#"{"error":"denied: deletes your home directory (~)"}"#;
+    let result = r#"{"code":"error","error":"denied: deletes your home directory (~)"}"#;
     turn.apply(&AgentEvent::ToolEnd {
         call_id: "c1".to_string(),
         result: result.to_string(),
@@ -119,7 +119,7 @@ fn a_denied_call_settles_in_either_order() {
         }
         turn.apply(&AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
-            result: r#"{"error":"denied"}"#.to_string(),
+            result: r#"{"code":"error","error":"denied"}"#.to_string(),
         });
         turn.apply(&stopped());
         turn.apply(&AgentEvent::TurnIdle);

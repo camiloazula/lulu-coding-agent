@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-11-10, after the tool metadata for local models (the last section); before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-11-10, after the prompts for local models (the last section); before it, the tool metadata for local models; before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -1046,3 +1046,44 @@ limit that was known and left, with the reason under it.
   on, and the 8 MiB refusal is rare enough that its words were not worth the
   tokens of every load. *Done when:* a `start` offset exists, or the
   description names the limit and a test ties its number to `MAX_BYTES`.
+
+## Left by the prompts for local models (2026-11-10)
+
+*From:* the change that made the static prompt say only true things and gave
+every refusal one shape ([system prompt](design/system-prompt.md)). Each is
+something seen in the traces and left.
+
+- **A `summary` still carries the instruction in three results**: the folded
+  `repo_map` digest, the `write` shrink note and `search_tools`. The model is
+  told to take facts from `data` and the next step from `next`, and an `ok`
+  result has no `next`. *Where:* `capabilities/io/src/tools/repo_map.rs`,
+  `write.rs`, `capabilities/tool-search/src/lib.rs`. *Why left:* only a
+  `truncated` result carries a `next` today. *Done when:* an `ok` result may
+  carry a `next`, and these three put the instruction there.
+- **The turn markers (`<turn_cancelled>` and the like) stay in the saved
+  conversation and nothing tells the model what they are.** *Where:*
+  `TURN_MARKER_TAGS` in `sdk/capabilities-core/src/turn_markers.rs`. *Why
+  left:* no rule has been written for them and the prompt is sized by bytes.
+  *Done when:* a one-line rule names them, or they are taken out of what the
+  model reads, with the request-size pin updated.
+- **An email in the user's own message is redacted before the model sees it,
+  so the model cannot use it.** *Where:* the request-boundary scrub in
+  `sdk/redaction`. *Why left:* the engine does not tell a person's own words
+  from a file's, and `email` is one of its structured rules. *Done when:* a
+  decision is recorded: the user's own message is left unscrubbed for the
+  email rule, or the loss is accepted.
+- **A `grep -r` or `find` through `bash` reads lulu's own `.lulu/sessions`
+  journal.** *Where:* the shell's read paths (`capabilities/io`), beside the
+  hidden-files rule in the prompt, which `read` and `text_search` follow and a
+  shell line does not. *Why left:* the OS sandbox lets the shell read the
+  workspace, which holds the journal. *Done when:* a shell line that searches
+  the whole workspace leaves the journal out, or a decision to accept it is
+  recorded.
+- **Whether to tell the model to write inline code to a file first is an open
+  decision.** Inline Python was 88% of the denials in the traces. *Where:* the
+  script rules in `capabilities/permission/src/policy/scripts.rs` and the
+  denial words in `sdk/agent/src/denial.rs`. *Why left:* it is a policy
+  decision, not a wording one; the denial already says why the call did not
+  run and to do the task another way.
+  *Done when:* a rule is added and its effect on the denial rate is measured,
+  or the decision not to is recorded.

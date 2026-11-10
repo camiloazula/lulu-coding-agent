@@ -9,6 +9,11 @@
 
 use model::{Message, Part, Role};
 
+/// What the summary says to the model in place of the head of the
+/// conversation, as a user message: the one text both compactors use.
+pub(crate) const SUMMARY_PROMPT: &str =
+    "Here is a summary of the conversation so far. Please continue from where we left off.";
+
 const COMPACT_THRESHOLD: usize = 6;
 pub(crate) const TAIL_KEEP: usize = 4;
 
@@ -127,10 +132,6 @@ pub(crate) fn compact(messages: Vec<Message>) -> Vec<Message> {
 
     let transcript = render_transcript(head, MECHANICAL_TOOL_RESULT_CAP, false);
 
-    let summary_prompt =
-        "Here is a summary of the conversation so far.\n\nPlease continue from where we left off."
-            .to_string();
-
     // Keep the transcript in causal order. The former implementation grouped
     // every USER line before every ASSISTANT/TOOL line, destroying which answer
     // belonged to which request. The hard cap guarantees this fallback cannot
@@ -141,7 +142,7 @@ pub(crate) fn compact(messages: Vec<Message>) -> Vec<Message> {
     );
 
     let mut result = vec![
-        Message::user(summary_prompt),
+        Message::user(SUMMARY_PROMPT.to_string()),
         Message::assistant_text(summary_text),
     ];
     result.extend_from_slice(tail);
@@ -236,6 +237,11 @@ mod tests {
         assert!(
             summary.chars().count() <= MECHANICAL_SUMMARY_MAX_CHARS + 64,
             "summary envelope plus body stays bounded"
+        );
+        assert_eq!(
+            compacted[0].text_content(),
+            SUMMARY_PROMPT,
+            "the mechanical summary opens with the one shared prompt"
         );
     }
 

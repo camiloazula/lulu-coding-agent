@@ -567,7 +567,7 @@ mod tests {
         conversation.apply(&step("a"));
         conversation.apply(&AgentEvent::ToolEnd {
             call_id: "a".to_string(),
-            result: "{\"error\":\"no such file\"}".to_string(),
+            result: "{\"code\":\"error\",\"error\":\"no such file\"}".to_string(),
         });
         conversation.apply(&AgentEvent::Error {
             message: "connection refused".to_string(),

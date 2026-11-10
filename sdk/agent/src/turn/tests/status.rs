@@ -7,19 +7,25 @@ fn tool_status_flags_both_error_envelope_shapes() {
         status_of(r#"{"code":"error","error":"boom"}"#),
         ToolStatus::Error,
     );
-    // Bare {"error":...} envelope (handler Err / arg-decode) — NO code.
+    // The run loop's refusal (handler Err / arg-decode): `code` and `error`.
     assert_eq!(
-        status_of(r#"{"error":"tool argument decode failed: missing field `path`"}"#),
+        status_of(&capabilities_core::error_envelope(
+            "tool argument decode failed: missing field `path`"
+        )),
         ToolStatus::Error,
-        "a bare error envelope with no `code` must render as failed",
+        "a refusal must render as failed",
     );
-    // Permission denial arrives as a bare error envelope too.
+    // Permission denial arrives as the same envelope.
     assert_eq!(
-        status_of(r#"{"error":"denied: not allowed"}"#),
+        status_of(&capabilities_core::error_envelope("denied: not allowed")),
         ToolStatus::Error,
     );
-    // A legacy/explicit denied code still counts.
-    assert_eq!(status_of(r#"{"code":"denied"}"#), ToolStatus::Error,);
+    // A plain-JSON `{"error": …}` an external tool returns has no `code`.
+    assert_eq!(
+        status_of(r#"{"error":"boom"}"#),
+        ToolStatus::Error,
+        "an `error` with no `code` must render as failed",
+    );
 }
 
 #[test]

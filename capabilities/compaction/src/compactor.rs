@@ -20,7 +20,7 @@ use capabilities_core::CompactionEstimate;
 use model::{CompletionRequest, Message, Model, Part, Role};
 use tracing::{warn, Instrument};
 
-use crate::compact::compact as mechanical_compact;
+use crate::compact::{compact as mechanical_compact, SUMMARY_PROMPT};
 
 /// LLM-backed compaction strategy. Calls the supplied model to produce a concise
 /// prose summary of the head of the conversation, then returns a
@@ -50,11 +50,6 @@ const LLM_TOOL_RESULT_CAP: usize = 1200;
 /// 6000 chars — well over the 200-400 word target we ask for, generous so the
 /// model doesn't get cut off mid-summary.
 const SUMMARY_MAX_TOKENS: u32 = 2000;
-
-/// What the summary says to the model in place of the head of the
-/// conversation, as a user message.
-const SUMMARY_PROMPT: &str =
-    "Here is a summary of the conversation so far. Please continue from where we left off.";
 
 /// What opens the summary the model wrote, as an assistant message.
 const SUMMARY_HEADING: &str = "## Conversation Summary\n\n";

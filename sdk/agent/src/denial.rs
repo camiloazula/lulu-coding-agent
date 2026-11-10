@@ -332,7 +332,7 @@ mod tests {
     /// loop wraps the reason as `denied: {reason}`, and a later request
     /// carries the failure cut to the first 199 bytes of its first line.
     fn after_the_cut(reason: &str) -> String {
-        let result = serde_json::json!({ "error": format!("denied: {reason}") }).to_string();
+        let result = capabilities_core::error_envelope(&format!("denied: {reason}"));
         let essentials = capabilities_core::error_essentials(&result).expect("a failure");
         let cut: serde_json::Value = serde_json::from_str(&essentials).expect("JSON");
         cut["summary"].as_str().expect("a summary").to_string()

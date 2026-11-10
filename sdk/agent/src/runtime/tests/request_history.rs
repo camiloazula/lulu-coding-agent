@@ -138,7 +138,7 @@ fn work_ledger_dedups_varied_args_and_skips_errors() {
     led.record(
         "text_search",
         r#"{"query":"x"}"#,
-        r#"{"error":"bad pattern"}"#,
+        r#"{"code":"error","error":"bad pattern"}"#,
     );
     // `_return_output` is never a gather action.
     led.record("_return_output", "{}", r#"{"code":"ok","summary":"done"}"#);

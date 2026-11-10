@@ -105,7 +105,7 @@ repeated call: you already made this exact `{name}` call and nothing has changed
 ```
 
 `{summary}` is the earlier result's envelope `summary` (for `bash`,
-`exit=N: first line of output`), else the first line of a bare `{"error": …}`
+`exit=N: first line of output`), else the first line of a refusal's `error`
 (a denial's words, a decode error's): one line, at most 200 bytes, a cut one
 ending in `…`. The second text is for a result that says neither. The run loop
 keeps it beside the repeat guard's count, keyed by the same signature, so the
@@ -228,8 +228,8 @@ the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
   ([the system prompt](system-prompt.md#the-files-read-are-the-files-read-and-not-changed)).
 - **A failure is read whole once.** A failed result older than the newest
   tool results is cut to its `code` and `summary`
-  (`capabilities_core::error_essentials`; a bare `{"error": …}` keeps the
-  first line of its error as the summary). The model has answered the
+  (`capabilities_core::error_essentials`; a refusal, which has no `summary`,
+  keeps the first line of its error as the summary). The model has answered the
   detail already; on every later request it only repeats a dead end (the
   third slightly-varied failing edit carried three hints). A failure that
   carries `data` is not cut: that is the output of something that ran (a
@@ -399,10 +399,12 @@ answering, not every tool the run registered: the gathering tools are gone
 once their budget is spent, and a deferred tool is not advertised until it is
 loaded.
 
-- A call to a tool that does not exist: `unknown tool: {name}. The tools you
-  can call now: {advertised}. Call one of these by its exact name, or answer
-  if you already have enough.` When a deferred, listed tool is not advertised
-  and `search_tools` is, it adds ` More can be loaded with `search_tools`.`
+- A call to a tool that does not exist: `unknown tool: {name}. Call a tool by
+  its exact name, or answer if you already have enough. The tools you can call
+  now: {advertised}.` The instruction comes first and the list last, so the
+  cut of a long list loses only names. When a deferred, listed tool is not
+  advertised and `search_tools` is, it adds ` More can be loaded with
+  `search_tools`.` after the instruction.
 - A reply that is a tool call written as text: the text under
   [Unfinished replies](#unfinished-replies).
 

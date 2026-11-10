@@ -608,6 +608,6 @@ mod tests {
         .to_string();
         assert!(EditInfo::of("write", &unchanged).is_none());
         assert!(EditInfo::of("read", &result).is_none());
-        assert!(EditInfo::of("edit", "{\"error\":\"no\"}").is_none());
+        assert!(EditInfo::of("edit", "{\"code\":\"error\",\"error\":\"no\"}").is_none());
     }
 }

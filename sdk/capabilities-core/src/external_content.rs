@@ -102,10 +102,10 @@ mod tests {
         for failure in [
             // A backend's own error: a range the model must fix.
             r#"{"code":"error","summary":"web_search failed","error":"max_results must be between 1 and 50 (got 99)"}"#,
-            // A bare handler failure, and the user's deny reason.
-            r#"{"error":"tool argument decode failed"}"#,
-            r#"{"error":"denied: use the local docs in vendor/ instead"}"#,
-            r#"{"code":"denied"}"#,
+            // A handler failure, and the user's deny reason.
+            r#"{"code":"error","error":"tool argument decode failed"}"#,
+            r#"{"code":"error","error":"denied: use the local docs in vendor/ instead"}"#,
+            r#"{"code":"error","error":"denied"}"#,
         ] {
             let mut result = failure.to_string();
             mark_external_content(&mut result);
