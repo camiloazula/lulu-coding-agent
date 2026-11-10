@@ -61,7 +61,8 @@ pub use capability::{
 };
 pub use code_fence::CodeFence;
 pub use code_intelligence::{
-    AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
+    AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest,
+    RepoMapRequest, AST_SEARCH_DEFAULT_LIMIT, AST_SEARCH_MAX_LIMIT, CODE_LANGUAGES,
 };
 pub use context::{AsyncCleanupTracker, CapabilityContext};
 pub use defaults::materialize_defaults;

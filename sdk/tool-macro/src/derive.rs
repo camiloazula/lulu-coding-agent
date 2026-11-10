@@ -113,6 +113,10 @@ struct FieldSpec {
     min: Option<Expr>,
     max: Option<Expr>,
     default: Option<Expr>,
+    /// Any expression `serde_json::json!` takes, written into the property as
+    /// its `enum`. The macro does not look at it or at the field's type: the
+    /// author keeps the two in step.
+    values: Option<Expr>,
 }
 
 impl FieldSpec {
@@ -141,6 +145,7 @@ impl FieldSpec {
         let mut min = None;
         let mut max = None;
         let mut default = None;
+        let mut values = None;
         attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("description") {
                 let value: LitStr = meta.value()?.parse()?;
@@ -154,9 +159,12 @@ impl FieldSpec {
                 set_once(&mut max, meta.value()?.parse::<Expr>()?, &meta)
             } else if meta.path.is_ident("default") {
                 set_once(&mut default, meta.value()?.parse::<Expr>()?, &meta)
+            } else if meta.path.is_ident("values") {
+                set_once(&mut values, meta.value()?.parse::<Expr>()?, &meta)
             } else {
                 Err(meta.error(
-                    "unknown `#[field]` key: expected `description`, `min`, `max` or `default`",
+                    "unknown `#[field]` key: expected `description`, `min`, `max`, `default` \
+                     or `values`",
                 ))
             }
         })?;
@@ -172,10 +180,12 @@ impl FieldSpec {
             min,
             max,
             default,
+            values,
         })
     }
 
-    /// `#[schemars(description = "...", range(min = .., max = ..), extend("default" = ..))]`.
+    /// `#[schemars(description = "...", range(min = .., max = ..), extend("default" = ..))]`,
+    /// with `extend("enum" = ..)` for `values`.
     fn schemars_attr(&self) -> TokenStream {
         let mut parts = vec![{
             let description = &self.description;
@@ -189,6 +199,9 @@ impl FieldSpec {
         }
         if let Some(default) = &self.default {
             parts.push(quote!(extend("default" = #default)));
+        }
+        if let Some(values) = &self.values {
+            parts.push(quote!(extend("enum" = #values)));
         }
         quote!(#[schemars(#(#parts),*)])
     }
@@ -271,6 +284,36 @@ mod tests {
             }
         };
         assert!(error_of(&repeated, Kind::Args).contains("given twice"));
+    }
+
+    #[test]
+    fn values_becomes_the_schemas_enum_as_written() {
+        let input: syn::DeriveInput = parse_quote! {
+            struct Args {
+                #[field(description = "A language.", values = NAMES)]
+                language: String,
+            }
+        };
+        let expanded = expand(&input, Kind::Args)
+            .expect("a valid struct expands")
+            .to_string();
+        assert!(
+            expanded.contains(
+                r#"# [schemars (description = "A language." , extend ("enum" = NAMES))]"#
+            ),
+            "{expanded}"
+        );
+    }
+
+    #[test]
+    fn item_values_is_not_a_key() {
+        let input: syn::DeriveInput = parse_quote! {
+            struct Args {
+                #[field(description = "Languages.", item_values = NAMES)]
+                languages: Vec<String>,
+            }
+        };
+        assert!(error_of(&input, Kind::Args).contains("unknown `#[field]` key"));
     }
 
     #[test]

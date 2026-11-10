@@ -3,12 +3,41 @@
     "arguments": {
       "properties": {
         "language": {
-          "description": "Language identifier: rust, python, typescript, tsx, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl. Aliases like `rs` work; any other name is an error.",
+          "description": "The language of the code to search.",
+          "enum": [
+            "rust",
+            "python",
+            "typescript",
+            "tsx",
+            "javascript",
+            "go",
+            "ruby",
+            "java",
+            "c",
+            "cpp",
+            "csharp",
+            "bash",
+            "lua",
+            "php",
+            "scala",
+            "swift",
+            "kotlin",
+            "html",
+            "css",
+            "json",
+            "yaml",
+            "elixir",
+            "haskell",
+            "nix",
+            "solidity",
+            "hcl"
+          ],
           "type": "string"
         },
         "limit": {
-          "description": "Max hits to return (default 50; larger values are lowered to 500).",
-          "minimum": 0,
+          "description": "Most hits to return (default 50).",
+          "maximum": 500,
+          "minimum": 1,
           "type": "integer"
         },
         "path": {
@@ -16,7 +45,7 @@
           "type": "string"
         },
         "pattern": {
-          "description": "ast-grep pattern in the source language's syntax. Use $NAME for captures, $$$ for wildcards.",
+          "description": "The ast-grep pattern, written as code of `language`. `$NAME` matches one node, `$$$` any number.",
           "type": "string"
         }
       },
@@ -286,14 +315,14 @@
       "properties": {
         "languages": {
           "default": [],
-          "description": "Languages to scan, e.g. `[\"rust\", \"typescript\"]`. Empty scans the default languages, not all; an unknown name is dropped.",
+          "description": "Languages to map, such as `[\"rust\", \"typescript\"]`. Omit for all the usual code languages.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "limit_per_pattern": {
-          "description": "Max hits per language pattern (default 200); past it the map is `truncated`. Raise for very large repos.",
+          "description": "Most symbols one language pattern may add (default 200). Raise it when the result says symbols are missing.",
           "minimum": 0,
           "type": "integer"
         },

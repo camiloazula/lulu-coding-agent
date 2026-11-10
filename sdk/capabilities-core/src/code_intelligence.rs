@@ -5,6 +5,46 @@ use async_trait::async_trait;
 
 use crate::{PluginMcpServers, PluginSkillRoots, SessionMemory};
 
+/// The canonical names of the languages `ast_search` and `repo_map` take, the
+/// closed set the tools' schemas advertise as an `enum`. A backend accepts
+/// each of them (and may accept aliases such as `rs`, which the schema does not
+/// advertise); `capability-io`'s language table is checked against this list in
+/// both directions, so the list and the backend cannot drift apart.
+pub const CODE_LANGUAGES: &[&str] = &[
+    "rust",
+    "python",
+    "typescript",
+    "tsx",
+    "javascript",
+    "go",
+    "ruby",
+    "java",
+    "c",
+    "cpp",
+    "csharp",
+    "bash",
+    "lua",
+    "php",
+    "scala",
+    "swift",
+    "kotlin",
+    "html",
+    "css",
+    "json",
+    "yaml",
+    "elixir",
+    "haskell",
+    "nix",
+    "solidity",
+    "hcl",
+];
+
+/// The hits an `ast_search` returns when the call gives no `limit`.
+pub const AST_SEARCH_DEFAULT_LIMIT: usize = 50;
+
+/// The most hits an `ast_search` returns: a larger `limit` is lowered to it.
+pub const AST_SEARCH_MAX_LIMIT: usize = 500;
+
 /// Backend-neutral request for a structural repository map.
 #[derive(Debug, Clone)]
 pub struct RepoMapRequest {

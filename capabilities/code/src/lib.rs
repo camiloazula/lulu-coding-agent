@@ -30,6 +30,7 @@ use async_trait::async_trait;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
     DetectLanguagesRequest, Instruction, RawEnvelope, RepoMapRequest, WorkflowStep,
+    AST_SEARCH_MAX_LIMIT, CODE_LANGUAGES,
 };
 use model::Tool;
 use serde::Deserialize;
@@ -94,12 +95,12 @@ struct RepoMapArgs {
     )]
     path: Option<String>,
     #[field(
-        description = "Languages to scan, e.g. `[\"rust\", \"typescript\"]`. Empty scans the default languages, not all; an unknown name is dropped."
+        description = "Languages to map, such as `[\"rust\", \"typescript\"]`. Omit for all the usual code languages."
     )]
     #[serde(default)]
     languages: Vec<String>,
     #[field(
-        description = "Max hits per language pattern (default 200); past it the map is `truncated`. Raise for very large repos."
+        description = "Most symbols one language pattern may add (default 200). Raise it when the result says symbols are missing."
     )]
     limit_per_pattern: Option<usize>,
 }
@@ -115,18 +116,23 @@ struct DetectLanguagesArgs {
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 struct AstSearchArgs {
     #[field(
-        description = "ast-grep pattern in the source language's syntax. Use $NAME for captures, $$$ for wildcards."
+        description = "The ast-grep pattern, written as code of `language`. `$NAME` matches one node, `$$$` any number."
     )]
     pattern: String,
     #[field(
-        description = "Language identifier: rust, python, typescript, tsx, javascript, go, ruby, java, cpp, c, csharp, bash, lua, php, scala, swift, kotlin, html, css, json, yaml, elixir, haskell, nix, solidity, hcl. Aliases like `rs` work; any other name is an error."
+        description = "The language of the code to search.",
+        values = CODE_LANGUAGES
     )]
     language: String,
     #[field(
         description = "Directory to search, relative to the workspace root. Defaults to the workspace root."
     )]
     path: Option<String>,
-    #[field(description = "Max hits to return (default 50; larger values are lowered to 500).")]
+    #[field(
+        description = "Most hits to return (default 50).",
+        min = 1,
+        max = AST_SEARCH_MAX_LIMIT
+    )]
     limit: Option<usize>,
 }
 
@@ -182,7 +188,7 @@ impl CodeCapability {
     #[tool(
         name = "ast_search",
         canonical,
-        description = "Structural code search with an ast-grep pattern. Patterns look like real code in the chosen language, with $NAME for single-node captures and $$$ for zero-or-more wildcards. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TS named exports). Returns matched nodes with file:line context.",
+        description = "Structural code search with an ast-grep pattern. The pattern is written as code of `language`, with `$NAME` for one node and `$$$` for any number of them. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TypeScript exports). For a plain name or string use `text_search`.",
         read_only,
         deferred
     )]
@@ -209,7 +215,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::{Mutex, PoisonError};
 
-    use capabilities_core::ToolIdentity;
+    use capabilities_core::{ToolIdentity, AST_SEARCH_DEFAULT_LIMIT};
     use capability_io::LocalIo;
 
     #[test]
@@ -340,6 +346,213 @@ mod tests {
         assert_eq!(request.path.as_deref(), Some("src"));
         assert_eq!(request.languages, ["rust"]);
         assert_eq!(request.limit_per_pattern, Some(17));
+    }
+
+    fn arguments_of(name: &str) -> serde_json::Value {
+        CodeCapability::default()
+            .tools()
+            .into_iter()
+            .find(|tool| tool.def.name == name)
+            .unwrap_or_else(|| panic!("tool {name}"))
+            .def
+            .parameters
+    }
+
+    /// `ast_search`'s `language` is sent as an `enum` of the one list
+    /// `capabilities-core` owns. `repo_map`, advertised on every request,
+    /// carries no list: its `languages` items are plain strings, so the 26
+    /// names are not paid for on each request.
+    #[test]
+    fn the_language_names_are_an_enum_on_ast_search_only() {
+        let names = serde_json::json!(CODE_LANGUAGES);
+        let ast = arguments_of("ast_search");
+        assert_eq!(ast["properties"]["language"]["enum"], names, "{ast}");
+        assert_eq!(ast["properties"]["language"]["type"], "string", "{ast}");
+        let map = arguments_of("repo_map");
+        assert_eq!(
+            map["properties"]["languages"]["items"],
+            serde_json::json!({"type": "string"}),
+            "{map}"
+        );
+        assert_eq!(map["properties"]["languages"]["type"], "array", "{map}");
+        // 26 names, and no alias among them.
+        assert_eq!(CODE_LANGUAGES.len(), 26);
+        for alias in ["rs", "py", "ts", "js", "golang", "c++"] {
+            assert!(!CODE_LANGUAGES.contains(&alias), "{alias}");
+        }
+    }
+
+    /// `limit`'s range is the constant the backend clamps with, in the schema.
+    /// The schema carries no `default`: under `OpenAI` strict tools an optional
+    /// field with a non-null default becomes required, and the model would
+    /// have to invent a limit on every call. The default is said in the
+    /// description, and is held to the constant here.
+    #[test]
+    fn the_limit_bounds_are_the_constants() {
+        let ast = arguments_of("ast_search");
+        let limit = &ast["properties"]["limit"];
+        assert_eq!(limit["maximum"], serde_json::json!(AST_SEARCH_MAX_LIMIT));
+        assert_eq!(limit["minimum"], serde_json::json!(1));
+        assert!(limit.get("default").is_none(), "{limit}");
+        assert_eq!(
+            limit["description"],
+            format!("Most hits to return (default {AST_SEARCH_DEFAULT_LIMIT}).")
+        );
+        assert!(
+            !ast["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|name| name == "limit"),
+            "{ast}"
+        );
+    }
+
+    /// The discovery note shows a deferred tool's first sentence, cut at 100
+    /// characters, so a description opens with a complete one-liner.
+    #[test]
+    fn a_description_opens_with_a_one_liner_the_discovery_note_can_show() {
+        for tool in CodeCapability::default()
+            .tools()
+            .into_iter()
+            .filter(|tool| tool.def.deferred)
+        {
+            let first = tool.def.description.split(". ").next().unwrap();
+            assert!(first.chars().count() <= 100, "{}: {first}", tool.def.name);
+        }
+    }
+
+    #[test]
+    fn the_model_facing_text_of_ast_search_and_repo_map() {
+        let tools = CodeCapability::default().tools();
+        let description = |name: &str| {
+            tools
+                .iter()
+                .find(|tool| tool.def.name == name)
+                .unwrap()
+                .def
+                .description
+                .clone()
+        };
+        assert_eq!(
+            description("ast_search"),
+            "Structural code search with an ast-grep pattern. The pattern is written as code of `language`, with `$NAME` for one node and `$$$` for any number of them. Examples: `fn $NAME($$$) { $$$ }` (Rust functions), `class $NAME:` (Python classes), `export function $NAME` (TypeScript exports). For a plain name or string use `text_search`."
+        );
+        let ast = arguments_of("ast_search");
+        assert_eq!(
+            ast["properties"]["pattern"]["description"],
+            "The ast-grep pattern, written as code of `language`. `$NAME` matches one node, `$$$` any number."
+        );
+        assert_eq!(
+            ast["properties"]["language"]["description"],
+            "The language of the code to search."
+        );
+        let map = arguments_of("repo_map");
+        assert_eq!(
+            map["properties"]["languages"]["description"],
+            "Languages to map, such as `[\"rust\", \"typescript\"]`. Omit for all the usual code languages."
+        );
+        assert_eq!(
+            map["properties"]["limit_per_pattern"]["description"],
+            "Most symbols one language pattern may add (default 200). Raise it when the result says symbols are missing."
+        );
+    }
+
+    /// The real io backend behind the real tool handler, over this crate's own
+    /// source: the path a call takes (loose-argument coercion, serde, then
+    /// `parse_language`).
+    async fn call_on_own_source(name: &str, args: serde_json::Value) -> serde_json::Value {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let io = Arc::new(LocalIo::with_workspace(vec![source]).expect("a workspace"));
+        let cap = CodeCapability::default();
+        cap.bind_resources(&CapabilityResources::new(Some(io)));
+        let tool = cap
+            .tools()
+            .into_iter()
+            .find(|tool| tool.def.name == name)
+            .unwrap_or_else(|| panic!("tool {name}"));
+        let output = (tool.handler)(CapabilityContext::detached(), args)
+            .await
+            .expect("the call decodes");
+        serde_json::from_str(&output).expect("an envelope")
+    }
+
+    /// An alias is not advertised and is not refused: any case of `rs` is Rust,
+    /// before and after the loose-argument coercion.
+    #[tokio::test]
+    async fn an_alias_of_a_language_works_end_to_end() {
+        for alias in ["rs", "RS", "Rust"] {
+            let envelope = call_on_own_source(
+                "ast_search",
+                serde_json::json!({"pattern": "pub fn register() -> $R { $$$ }", "language": alias}),
+            )
+            .await;
+            assert_ne!(envelope["code"], "error", "{alias}: {envelope}");
+            assert_eq!(envelope["data"]["count"], 1, "{alias}: {envelope}");
+        }
+        // The loose forms a weak model sends for the other arguments still
+        // work beside the new schema: `"None"` for the defaulted limit.
+        let envelope = call_on_own_source(
+            "ast_search",
+            serde_json::json!({
+                "pattern": "pub fn register() -> $R { $$$ }",
+                "language": "rs",
+                "limit": "None"
+            }),
+        )
+        .await;
+        assert_ne!(envelope["code"], "error", "{envelope}");
+        // `repo_map` takes the aliases in its list too.
+        let map = call_on_own_source("repo_map", serde_json::json!({"languages": ["rs"]})).await;
+        assert!(
+            map["data"]["map"].as_str().unwrap().contains("lib.rs"),
+            "{map}"
+        );
+    }
+
+    /// An unknown language is an error for `ast_search` that lists the names
+    /// to use, within the bytes an error keeps. `repo_map` drops an unknown
+    /// name beside known ones, and when every name is unknown it is the same
+    /// error: a map of nothing would read as "no code here".
+    #[tokio::test]
+    async fn an_unknown_language_is_an_error_that_lists_the_names() {
+        let envelope = call_on_own_source(
+            "ast_search",
+            serde_json::json!({"pattern": "fn $NAME() {}", "language": "klingon"}),
+        )
+        .await;
+        assert_eq!(envelope["code"], "error", "{envelope}");
+        let error = envelope["error"].as_str().unwrap();
+        assert!(error.contains("`klingon`"), "{error}");
+        assert!(error.len() <= capabilities_core::MAX_ERROR_BYTES, "{error}");
+        for name in CODE_LANGUAGES {
+            assert!(error.contains(name), "`{name}` missing: {error}");
+        }
+
+        let map = call_on_own_source(
+            "repo_map",
+            serde_json::json!({"languages": ["klingon", "elvish"]}),
+        )
+        .await;
+        assert_eq!(map["code"], "error", "{map}");
+        let error = map["error"].as_str().unwrap();
+        assert!(error.contains("klingon"), "{error}");
+        assert!(error.len() <= capabilities_core::MAX_ERROR_BYTES, "{error}");
+        for name in CODE_LANGUAGES {
+            assert!(error.contains(name), "`{name}` missing: {error}");
+        }
+
+        // A known name beside an unknown one: the unknown one is dropped.
+        let map = call_on_own_source(
+            "repo_map",
+            serde_json::json!({"languages": ["klingon", "rs"]}),
+        )
+        .await;
+        assert_ne!(map["code"], "error", "{map}");
+        assert!(
+            map["data"]["map"].as_str().unwrap().contains("lib.rs"),
+            "{map}"
+        );
     }
 
     #[tokio::test]

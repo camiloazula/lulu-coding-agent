@@ -11,7 +11,8 @@ enforces it.
 - Both derive on a non-generic struct with named fields. Each field needs
   `#[field(description = "...")]`. A field without one is a compile error, and
   so is a `#[field]` with an empty description. `#[field]` also takes `min`,
-  `max` and `default`, which feed the schema.
+  `max` and `default`, which feed the schema, and `values`
+  ([below](#closed-sets-of-values)).
 - The traits (`capabilities_core::ToolArgs`, `capabilities_core::ToolResult`)
   are sealed: they have a hidden supertrait, `sealed::Sealed`. The derives
   implement it for a tool's own types. Inside `capabilities-core` it is also
@@ -46,6 +47,50 @@ enforces it.
   tokens and costs about 80 (Nemotron 3.5 Lightning's tokenizer,
   2026-11-06). The bad-model suite pins it
   (`an_edits_diff_copies_reach_the_frontend_and_not_the_model`).
+
+## Closed sets of values
+
+A small model follows a schema better than prose, and an engine that decodes
+under a grammar can enforce an `enum`, so an argument that takes one of a few
+words says so in its schema and not in its description.
+
+- A string field whose values are a fixed list is `values = LIST` on its
+  `#[field]`. `LIST` is any expression `serde_json::json!` takes, usually a
+  `&[&str]` constant, and becomes the property's `enum` as written. The macro
+  does not check it against the field's type: the author keeps the two in
+  step. Only a deferred tool carries a long list: `repo_map`, advertised on
+  every request, takes `languages` as plain strings, since 26 names would be
+  paid for each time.
+- A field whose values are a Rust enum is typed by it. The enum derives
+  `JsonSchema` with `#[schemars(inline)]` (the property carries the `enum`
+  itself, not a `$ref` to a definition), and carries no doc comment, which
+  would become model-facing text.
+- Where the list lives is decided by who owns it. `ast_search.language` and
+  `repo_map.languages` name the languages in
+  `capabilities_core::CODE_LANGUAGES`: the code capability is
+  backend-agnostic and reaches the io backend through
+  `capabilities_core::CodeIntelligence`, so the contract of the request owns
+  the list, and `capability-io`'s language table (`LANGUAGES`, whose `short`
+  is the spelling) is held equal to it, in either direction and in order, by
+  `the_advertised_language_names_are_the_tables_canonical_names`. Only
+  `ast_search.language` carries it as an `enum`. `ast_search.limit` takes its
+  range from `capabilities_core::AST_SEARCH_MAX_LIMIT` (1 to 500), which the
+  io backend clamps with: a `limit` of 0 is read as 1. The schema has no
+  `default` for it, since under OpenAI strict tools an optional field with a
+  non-null default becomes required; the description says the default, and a
+  test ties its number to `AST_SEARCH_DEFAULT_LIMIT`.
+  `history_lookup.kind` is `capabilities_core::history::LookupKind`, the one
+  enum the argument, the echoed result and the lookup share.
+- An unadvertised form is not refused. The schema's `enum` is guidance and a
+  grammar's constraint, never checked by lulu: `language` is decoded into a
+  `String`, and the backend's parser (`parse_language`, case-insensitive, with
+  `rs`, `py`, `ts` and the rest) decides. A name that parser does not know is
+  an error for `ast_search`, whose text lists the names to use within
+  `MAX_ERROR_BYTES`. `repo_map` drops an unknown name beside known ones, and
+  when every name is unknown returns the same error, since a map of nothing
+  (`file_count: 0`) reads as "no code here". `history_lookup` reads `kind` in
+  any case and `last_passed_command` as `last_successful_test`, and reads a
+  numeric `value` as its text; the schema shows the four names only.
 
 ## What the model reads
 
@@ -138,6 +183,10 @@ compact.
 - A field's text is its `#[field(description)]`. A struct or enum's text is
   `#[schemars(description = "...")]` on the item; on an enum, each variant with
   text carries its own.
+- A description's first sentence is what the discovery note shows for a
+  deferred tool, cut at 100 characters (`short_desc` in `capability-tool-search`).
+  So it is a complete one-liner of at most 100 characters, and the rest of the
+  description follows in later sentences.
 - Rustdoc (`///`) is for developers. The derive does not copy doc comments
   into the schema, and where a schemars description is present it wins over
   rustdoc, so a doc comment is never what the model reads.
@@ -221,7 +270,7 @@ before `data`, and the system prompt names it once.
 | `web_fetch` | page over 50,000 characters | the rest cannot be fetched: say so, or fetch the sub-page that holds it (not the same address with another `#`) |
 | `describe_image` | reply cut at its token limit | a `prompt` that asks for one thing |
 | `use_skill` | body or support file cut | `read` the file on disk by line range |
-| `history_lookup` | more matches than it lists | the older ones cannot be paged: a `query` that fewer events match |
+| `history_lookup` | more matches than it lists | the older ones cannot be paged: `history_lookup` again with `kind` "search" and a `value` only that event holds, or `kind` "file" and one file's path |
 | `mcp_list_tools` | every server's lines too long | `mcp_list_tools` again with `server` set to one of the ids, each with its number of tools, as many as fit whole in `MAX_NEXT_BYTES` and the rest counted |
 
 A remedy is cut at `MAX_NEXT_BYTES` (600), so a tool that builds a list into
@@ -255,6 +304,29 @@ the rest was not seen, `total_bytes` says how to measure the omitted part, and
 `inspection_hint` names the structured tool to use next time. `bash` carries
 no separate list of its error lines, which would repeat lines of `output`. The envelope's `summary` is orientation only; facts come from
 `data`.
+
+## `history_lookup`
+
+The tool takes two arguments, not a command language in one string: `kind`,
+required, one of `last_failed_command`, `last_successful_test`, `file` and
+`search`; and `value`, the file path for `file` or the exact text for
+`search`. A `value` given with the other two kinds is ignored, and `file` or
+`search` without one (or with an empty one) is an error that says to add
+`value`, with a call to copy. `value` is a plain string with an empty default,
+not an `Option`: argument coercion reads the words "None", "null" and "nil" as
+null for an optional field with no default, and a search for the text `None`
+is a real one, so the default keeps them as text. A real `null` is no value.
+The schema says `type: string, default: ""` and the field is not required
+(under OpenAI strict tools a field with a default is sent as required, and the
+model sends an empty `value` for the kinds that take none). The result echoes what was looked up (`kind`,
+and `value` when the kind took one) beside `result`.
+
+The kinds are one enum, `capabilities_core::history::LookupKind`: the tool's
+`kind` argument, its echoed `kind` and the lookup all use it. The lookup itself
+takes a typed query (`LookupQuery`, built by `LookupQuery::new(kind, value)`),
+and there is no parser from a string: nobody types one, since the slash
+commands and recall read the journal through `task_state_from_events` and
+never look a query up. The tool's display target is `Recall` + `{kind}[ {value}]`.
 
 ## Exemptions
 

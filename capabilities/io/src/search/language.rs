@@ -236,6 +236,35 @@ pub(crate) fn parse_language(name: &str) -> Option<Language> {
         .map(|row| row.lang)
 }
 
+/// The canonical names, in table order: what the tools' schemas advertise as
+/// the closed set (`capabilities_core::CODE_LANGUAGES`, which a test holds
+/// equal to this).
+pub(crate) fn canonical_names() -> impl Iterator<Item = &'static str> {
+    LANGUAGES.iter().map(|row| row.short)
+}
+
+/// The most characters of a rejected name an error repeats, so a long wrong
+/// value cannot push the list of valid names out of `MAX_ERROR_BYTES`.
+const ECHOED_NAME_CHARS: usize = 40;
+
+/// What `ast_search` and `repo_map` say of a language name `parse_language`
+/// does not know: the name it was given (for `repo_map`, the unknown names
+/// joined) and every name the tools take. Aliases are not listed.
+#[must_use]
+pub(crate) fn unknown_language_message(name: &str) -> String {
+    let echoed: String = name.chars().take(ECHOED_NAME_CHARS).collect();
+    let cut = if name.chars().count() > ECHOED_NAME_CHARS {
+        "…"
+    } else {
+        ""
+    };
+    let names: Vec<&str> = canonical_names().collect();
+    format!(
+        "unknown language `{echoed}{cut}`. Use one of: {}.",
+        names.join(", ")
+    )
+}
+
 /// The canonical lowercase short name for a language (`rust`, `cpp`, …), as
 /// emitted in tool JSON. Falls back to `"other"` for languages not in the
 /// table. This is the SINGLE source for the wire spelling — both `repo_map`
@@ -286,5 +315,60 @@ mod tests {
         assert_eq!(parse_language("py"), Some(Language::Python));
         assert_eq!(parse_language("c++"), Some(Language::Cpp));
         assert_eq!(parse_language("nonsense"), None);
+    }
+
+    /// The names the schemas advertise (`capabilities_core::CODE_LANGUAGES`)
+    /// are the table's canonical names, in the same order: a language added to
+    /// one and not the other fails here, in either direction.
+    #[test]
+    fn the_advertised_language_names_are_the_tables_canonical_names() {
+        let table: Vec<&str> = canonical_names().collect();
+        assert_eq!(
+            table,
+            capabilities_core::CODE_LANGUAGES,
+            "capabilities_core::CODE_LANGUAGES and the LANGUAGES table must list the same \
+             names in the same order"
+        );
+    }
+
+    /// Every advertised name is accepted as written, and is its own canonical
+    /// spelling, so a model that copies one from the schema is never refused.
+    #[test]
+    fn every_advertised_name_parses_to_itself() {
+        for name in capabilities_core::CODE_LANGUAGES {
+            let lang = parse_language(name).unwrap_or_else(|| panic!("`{name}` does not parse"));
+            assert_eq!(short_name(lang), *name);
+        }
+    }
+
+    #[test]
+    fn the_unknown_language_message_lists_the_names_within_the_error_limit() {
+        let message = unknown_language_message("klingon");
+        assert!(
+            message.starts_with("unknown language `klingon`."),
+            "{message}"
+        );
+        for name in capabilities_core::CODE_LANGUAGES {
+            assert!(message.contains(name), "`{name}` missing: {message}");
+        }
+        assert!(
+            !message.contains("rs,"),
+            "aliases are not listed: {message}"
+        );
+        // A long wrong value cannot push the names out of the limit.
+        let long = unknown_language_message(&"x".repeat(5_000));
+        assert!(
+            long.len() <= capabilities_core::MAX_ERROR_BYTES,
+            "{}",
+            long.len()
+        );
+        assert!(long.contains("hcl"), "{long}");
+        let multibyte = unknown_language_message(&"é".repeat(5_000));
+        assert!(
+            multibyte.len() <= capabilities_core::MAX_ERROR_BYTES,
+            "{}",
+            multibyte.len()
+        );
+        assert!(multibyte.contains("hcl"), "{multibyte}");
     }
 }

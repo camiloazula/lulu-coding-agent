@@ -452,7 +452,7 @@ sentence case and the rule that takes its target from the call's arguments.
 | `repo_map`, `detect_languages` | `Map` + the folder; `Detect languages` |
 | `web_search`, `web_fetch` | `Search web: <query>`; `Fetch` + host and path |
 | `search_tools`, `use_skill` | `Load tools: <query>`; `Use <name> skill` |
-| `describe_image`, `history_lookup` | `Describe` + the path; `Recall` + the query |
+| `describe_image`, `history_lookup` | `Describe` + the path; `Recall` + the kind and, when it has one, the value (`file src/lib.rs`) |
 | `mcp_*` | `List MCP tools on <server>`, `Read <uri> on <server>`, `Get prompt <name> on <server>` |
 | an MCP server's tool | its name made readable (`search_issues` → `Search issues`) + `<server>: <main argument>` |
 

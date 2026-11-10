@@ -4,6 +4,11 @@ fn layout(session_id: &str) -> SessionLayout {
     SessionLayout::under(Path::new(".lulu/sessions"), session_id).unwrap()
 }
 
+/// What a lookup of `query` says, without its cap flag.
+fn lookup(events: &[HistoryEvent], query: LookupQuery) -> String {
+    lookup_result(events, &query).text
+}
+
 #[test]
 fn task_state_derives_observed_facts() {
     let mut events = Vec::new();
@@ -58,7 +63,7 @@ fn search_patterns_are_not_reported_as_inspected_files() {
     assert!(state.inspected_files.is_empty());
     assert_eq!(events[0].target.as_deref(), Some("fn important_symbol"));
     assert_eq!(
-        lookup(&events, "file important_symbol"),
+        lookup(&events, LookupQuery::File("important_symbol".into())),
         "No matching history events recorded."
     );
 }
@@ -110,7 +115,8 @@ fn failed_write_or_edit_is_not_reported_as_modified() {
     assert!(state.modified_files.is_empty());
     assert!(state.cancelled_effects.is_empty());
     assert!(
-        lookup(&events, "file src/not_changed.rs").contains("src/not_changed.rs"),
+        lookup(&events, LookupQuery::File("src/not_changed.rs".into()))
+            .contains("src/not_changed.rs"),
         "failed path should remain discoverable in history lookup"
     );
 }
@@ -126,7 +132,7 @@ fn bash_exit_field_populates_exit_code() {
         r#"{"code":"error","summary":"exit=101","data":{"exit":101}}"#,
     )];
     assert_eq!(events[0].exit_code, Some(101));
-    assert!(lookup(&events, "last_failed_command").contains("cargo check"));
+    assert!(lookup(&events, LookupQuery::LastFailedCommand).contains("cargo check"));
 }
 
 #[test]
@@ -139,7 +145,7 @@ fn lookup_finds_last_failed_command() {
         &serde_json::json!({"command":"cargo check"}),
         r#"{"error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
     )];
-    assert!(lookup(&events, "last_failed_command").contains("cargo check"));
+    assert!(lookup(&events, LookupQuery::LastFailedCommand).contains("cargo check"));
 }
 
 #[test]
@@ -262,7 +268,7 @@ fn finish_rejection_is_searchable_and_not_an_error() {
         "a rejected draft is not a turn error"
     );
     assert_eq!(
-        lookup(&events, "search grounding"),
+        lookup(&events, LookupQuery::Search("grounding".into())),
         "answer rejected (grounding: the count is unsupported)"
     );
 }
@@ -281,7 +287,7 @@ fn stall_nudge_is_searchable_and_ignored_by_task_state() {
         "task-state derivation ignores a stall nudge"
     );
     assert_eq!(
-        lookup(&events, "search remaining crates"),
+        lookup(&events, LookupQuery::Search("remaining crates".into())),
         "stall nudged (ends_with_colon: Let me read the remaining crates:)"
     );
 }
@@ -300,7 +306,7 @@ fn an_incomplete_turn_is_searchable_and_not_a_turn_error() {
         "an incomplete turn is not an error in the task state"
     );
     assert_eq!(
-        lookup(&events, "search remaining crates"),
+        lookup(&events, LookupQuery::Search("remaining crates".into())),
         "turn incomplete (stalled: Let me read the remaining crates:)"
     );
 }
@@ -478,7 +484,7 @@ fn a_recovered_turn_is_searchable_and_works_on_its_question() {
         "the request being worked on is the restated question"
     );
     assert_eq!(
-        lookup(&events, "search crates"),
+        lookup(&events, LookupQuery::Search("crates".into())),
         "turn recovered (what is in the crates?)"
     );
 }
@@ -493,13 +499,146 @@ fn a_lookup_past_its_item_limit_says_it_is_capped() {
         event
     };
     let nine: Vec<HistoryEvent> = (1..=9).map(matching).collect();
-    let capped = lookup_result(&nine, "search needle");
+    let needle = LookupQuery::Search("needle".into());
+    let capped = lookup_result(&nine, &needle);
     assert!(capped.capped);
     assert_eq!(capped.text.lines().count(), 8, "{}", capped.text);
-    assert_eq!(lookup(&nine, "search needle"), capped.text);
+    assert_eq!(lookup(&nine, needle.clone()), capped.text);
 
     let eight: Vec<HistoryEvent> = (1..=8).map(matching).collect();
-    let whole = lookup_result(&eight, "search needle");
+    let whole = lookup_result(&eight, &needle);
     assert!(!whole.capped);
     assert_eq!(whole.text.lines().count(), 8, "{}", whole.text);
+}
+
+fn bash_event(n: u32, command: &str, exit: i32) -> HistoryEvent {
+    tool_event_from_result(
+        "s1",
+        "r1",
+        n,
+        "bash",
+        &serde_json::json!({ "command": command }),
+        &format!(r#"{{"data":{{"command":"{command}","exit_code":{exit}}}}}"#),
+    )
+}
+
+#[test]
+fn each_kind_of_lookup_answers_from_the_journal() {
+    let events = vec![
+        bash_event(1, "cargo test", 0),
+        bash_event(2, "cargo check", 101),
+        tool_event_from_result(
+            "s1",
+            "r1",
+            3,
+            "read",
+            &serde_json::json!({"path":"src/lib.rs"}),
+            r#"{"summary":"FILE src/lib.rs","data":{"path":"src/lib.rs"}}"#,
+        ),
+        bash_event(4, "cargo build", 0),
+    ];
+    let text = |query: LookupQuery| lookup(&events, query);
+    // The newest of each: `cargo check` failed, `cargo build` passed.
+    assert!(text(LookupQuery::LastFailedCommand).contains("cargo check"));
+    assert!(text(LookupQuery::LastSuccessfulTest).contains("cargo build"));
+    assert!(text(LookupQuery::File("src/lib.rs".into())).starts_with("read src/lib.rs"));
+    // `search` reads the whole recorded event, in any case.
+    assert!(text(LookupQuery::Search("CARGO TEST".into())).contains("cargo test"));
+    assert_eq!(
+        text(LookupQuery::Search("nothing like it".into())),
+        "No matching history events recorded."
+    );
+    assert_eq!(
+        lookup(&[], LookupQuery::LastFailedCommand),
+        "No failed command recorded."
+    );
+    assert_eq!(
+        lookup(&[], LookupQuery::LastSuccessfulTest),
+        "No successful command recorded."
+    );
+}
+
+#[test]
+fn a_query_is_a_kind_and_a_value_and_only_file_and_search_need_one() {
+    let query = |kind, value| LookupQuery::new(kind, value);
+    assert_eq!(
+        query(LookupKind::File, Some("  src/a.rs ")),
+        Ok(LookupQuery::File("src/a.rs".into())),
+        "the value is trimmed"
+    );
+    assert_eq!(
+        query(LookupKind::Search, Some("boom")),
+        Ok(LookupQuery::Search("boom".into()))
+    );
+    for kind in [LookupKind::File, LookupKind::Search] {
+        assert_eq!(query(kind, None), Err(MissingValue(kind)));
+        assert_eq!(query(kind, Some("  ")), Err(MissingValue(kind)), "empty");
+        assert!(kind.takes_value());
+    }
+    // A value given to a kind that takes none is ignored.
+    for (kind, expected) in [
+        (
+            LookupKind::LastFailedCommand,
+            LookupQuery::LastFailedCommand,
+        ),
+        (
+            LookupKind::LastSuccessfulTest,
+            LookupQuery::LastSuccessfulTest,
+        ),
+    ] {
+        assert_eq!(query(kind, Some("ignored")), Ok(expected.clone()));
+        assert_eq!(expected.value(), None);
+        assert!(!kind.takes_value());
+    }
+    assert_eq!(LookupQuery::File("a".into()).value(), Some("a"));
+    assert_eq!(LookupQuery::Search("a".into()).kind(), LookupKind::Search);
+}
+
+/// A kind is read in any case, and `last_passed_command` is read as
+/// `last_successful_test`; the schema still lists the four names only.
+#[test]
+fn a_kind_is_read_in_any_case_and_an_old_name_is_accepted() {
+    let read = |text: &str| serde_json::from_value::<LookupKind>(serde_json::json!(text));
+    assert_eq!(read("Search").unwrap(), LookupKind::Search);
+    assert_eq!(read("FILE").unwrap(), LookupKind::File);
+    assert_eq!(
+        read(" Last_Failed_Command ").unwrap(),
+        LookupKind::LastFailedCommand
+    );
+    assert_eq!(
+        read("last_passed_command").unwrap(),
+        LookupKind::LastSuccessfulTest
+    );
+    assert_eq!(LookupKind::parse("nonsense"), None);
+    let schema = serde_json::to_value(schemars::schema_for!(LookupKind)).unwrap();
+    assert!(
+        !schema.to_string().contains("last_passed_command"),
+        "{schema}"
+    );
+}
+
+/// The kinds are one enum: the name a model sends, the name the echoed result
+/// carries and the schema's `enum` are its serde names, which `as_str` spells.
+#[test]
+fn the_kinds_spell_the_same_in_serde_and_in_as_str() {
+    for kind in LookupKind::ALL {
+        assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
+        assert_eq!(
+            serde_json::from_value::<LookupKind>(serde_json::json!(kind.as_str())).unwrap(),
+            kind
+        );
+    }
+    // A kind this reader does not know is refused with the four names.
+    let error = serde_json::from_value::<LookupKind>(serde_json::json!("query"))
+        .unwrap_err()
+        .to_string();
+    for kind in LookupKind::ALL {
+        assert!(error.contains(kind.as_str()), "{error}");
+    }
+    let schema = serde_json::to_value(schemars::schema_for!(LookupKind)).unwrap();
+    assert_eq!(
+        schema["enum"],
+        serde_json::json!(LookupKind::ALL.map(LookupKind::as_str)),
+        "{schema}"
+    );
 }

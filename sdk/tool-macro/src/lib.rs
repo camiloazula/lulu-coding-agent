@@ -19,9 +19,11 @@
 //! `MyArgs` and the result payload carry their model-facing schema as attributes:
 //! `#[derive(ToolArgs)]` (arguments) and `#[derive(ToolResult)]` (a payload
 //! inside `ToolResponse`), each field with `#[field(description = "...")]` and
-//! optional `min`, `max`, `default`; a field without a description does not
-//! compile. `#[tool]` requires `MyArgs: capabilities_core::ToolArgs` and the
-//! method's `Ok` type `ToolResult`.
+//! optional `min`, `max`, `default`, and `values` (an expression written into
+//! the schema as the property's `enum`; the macro does not check it against the
+//! field's type); a field without a description does not compile. `#[tool]`
+//! requires `MyArgs: capabilities_core::ToolArgs` and the method's `Ok` type
+//! `ToolResult`.
 //!
 //! `name` and `description` are REQUIRED and must be non-empty string literals
 //! — a missing or empty one is a compile error, so a tool can never silently
@@ -62,7 +64,9 @@ use syn::{
 /// Derive the model-facing argument schema: `capabilities_core::ToolArgs` and
 /// `schemars::JsonSchema` for a struct whose every field has
 /// `#[field(description = "...")]`, with optional `min`, `max` and `default`
-/// (the expressions become `#[schemars(range(..), extend("default" = ..))]`).
+/// (the expressions become `#[schemars(range(..), extend("default" = ..))]`),
+/// and `values = LIST`, which becomes `extend("enum" = LIST)` as written (the
+/// macro does not check `LIST` against the field's type).
 /// Derive `serde::Deserialize` alongside it.
 #[proc_macro_derive(ToolArgs, attributes(field, schemars))]
 pub fn derive_tool_args(input: TokenStream) -> TokenStream {

@@ -20,7 +20,8 @@ mod searcher;
 mod text_search;
 
 pub(crate) use language::{
-    default_languages, detect_from_path, parse_language, short_name, Language,
+    default_languages, detect_from_path, parse_language, short_name, unknown_language_message,
+    Language,
 };
 pub(crate) use query::Query;
 pub(crate) use searcher::{search, search_all, SearchOptions, SearchOutcome};

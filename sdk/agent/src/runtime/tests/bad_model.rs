@@ -49,6 +49,19 @@ fn runner_with_effort(
     extra: Vec<Arc<dyn Capability>>,
     effort: Option<LiveSetting>,
 ) -> Arc<Runner<CapabilityContext, String>> {
+    runner_with_tools(model, dir, extra, effort, Vec::new())
+}
+
+/// [`runner_with_effort`] with `tools` registered beside io's: the tools of a
+/// capability the test builds itself (code's `ast_search`, memory's
+/// `history_lookup`), as `lulu` registers them.
+fn runner_with_tools(
+    model: ScriptedModel,
+    dir: &tempfile::TempDir,
+    extra: Vec<Arc<dyn Capability>>,
+    effort: Option<LiveSetting>,
+    tools: Vec<Tool<CapabilityContext>>,
+) -> Arc<Runner<CapabilityContext, String>> {
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
         .expect("a workspace root")
         .without_sandbox();
@@ -59,7 +72,7 @@ fn runner_with_effort(
     if let Some(effort) = effort {
         builder = builder.effort(effort);
     }
-    for tool in io.tools() {
+    for tool in io.tools().into_iter().chain(tools) {
         builder = builder.tool(tool);
     }
     let mut capabilities: Vec<Arc<dyn Capability>> =
@@ -2142,4 +2155,99 @@ async fn an_edits_diff_copies_reach_the_frontend_and_not_the_model() {
             .contains("line seven"),
         "the edit landed"
     );
+}
+
+/// A weak model writes the language the way it writes it everywhere else:
+/// `rs`. The schema advertises only the canonical names, and the call is not
+/// refused for the spelling. A name the tool does not know is an error that
+/// lists the names to use, which the model reads back.
+#[tokio::test]
+async fn ast_search_takes_an_alias_and_an_unknown_language_lists_the_names() {
+    let (dir, ctx) = workspace(&[("lib.rs", "fn one() {}\nfn two() {}\n")]);
+    let code = capability_code::register();
+    let backend = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
+    code.bind_resources(&capabilities_core::CapabilityResources::new(Some(
+        Arc::new(backend),
+    )));
+    let search = |language: &str| {
+        serde_json::json!({ "pattern": "fn $NAME() {}", "language": language }).to_string()
+    };
+    let turns = vec![
+        call_turn("a1", "ast_search", &search("rs")),
+        call_turn("a2", "ast_search", &search("RUST")),
+        call_turn("a3", "ast_search", &search("klingon")),
+        text_turn("Two functions."),
+    ];
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+    let agent = runner_with_tools(model, &dir, Vec::new(), None, code.tools());
+    agent
+        .run(ctx, "list the functions", &[])
+        .await
+        .expect("the run ends");
+    let results = results_as_sent(&requests.lock().unwrap());
+    assert_eq!(results.len(), 3, "{results:?}");
+
+    for alias in &results[..2] {
+        assert!(alias.contains("\"code\":\"ok\""), "{alias}");
+        assert!(alias.contains("\"count\":2"), "{alias}");
+        assert!(alias.contains("lib.rs:1: fn one() {}"), "{alias}");
+    }
+    let refused = &results[2];
+    assert!(refused.contains("\"code\":\"error\""), "{refused}");
+    assert!(refused.contains("unknown language `klingon`"), "{refused}");
+    for name in capabilities_core::CODE_LANGUAGES {
+        assert!(refused.contains(name), "`{name}` missing: {refused}");
+    }
+}
+
+/// `history_lookup` for a file or a text with nothing to look for: the model
+/// reads which argument to add, with a call to copy, and the call it then
+/// makes is answered with what was looked up.
+#[tokio::test]
+async fn a_history_lookup_of_a_file_without_a_value_says_to_add_one() {
+    let (dir, ctx, _layout) = journaled_workspace("lookup-file");
+    let memory =
+        capability_memory::MemoryCapability::with_file_backend(dir.path().join(".memory-home"));
+    let turns = vec![
+        call_turn("r1", "read", &read_args("notes.md")),
+        call_turn(
+            "h1",
+            "history_lookup",
+            &serde_json::json!({ "kind": "file" }).to_string(),
+        ),
+        call_turn(
+            "h2",
+            "history_lookup",
+            &serde_json::json!({ "kind": "file", "value": "notes.md" }).to_string(),
+        ),
+        text_turn("notes.md was read."),
+    ];
+    let model = ScriptedModel::new(turns);
+    let requests = model.requests.clone();
+    let agent = runner_with_tools(model, &dir, Vec::new(), None, memory.tools());
+    agent
+        .run(ctx, "what did I read?", &[])
+        .await
+        .expect("the run ends");
+    let results = results_as_sent(&requests.lock().unwrap());
+    assert_eq!(results.len(), 3, "{results:?}");
+
+    let missing = &results[1];
+    assert!(missing.contains("\"code\":\"error\""), "{missing}");
+    assert!(
+        missing.contains("`kind` \\\"file\\\" needs `value`"),
+        "{missing}"
+    );
+    assert!(
+        missing.contains("{\\\"kind\\\": \\\"file\\\", \\\"value\\\": \\\"src/main.rs\\\"}"),
+        "{missing}"
+    );
+    let found = &results[2];
+    assert!(found.contains("\"code\":\"ok\""), "{found}");
+    assert!(found.contains("\"kind\":\"file\""), "{found}");
+    assert!(found.contains("\"value\":\"notes.md\""), "{found}");
+    assert!(found.contains("read notes.md"), "{found}");
 }
