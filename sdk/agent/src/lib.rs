@@ -112,6 +112,7 @@ pub mod commands;
 pub mod config_writer;
 pub mod context_report;
 pub mod conversation;
+mod denial;
 pub mod effort;
 pub mod field;
 pub mod file_picker;

@@ -16,10 +16,10 @@ use tokio::sync::{mpsc, Notify};
 use super::*;
 
 /// The reasoning effort each request carried, in order.
-type SeenEfforts = Arc<Mutex<Vec<Option<model::Reasoning>>>>;
+pub(super) type SeenEfforts = Arc<Mutex<Vec<Option<model::Reasoning>>>>;
 
 /// Every request the model was sent, in order.
-type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
+pub(super) type SeenRequests = Arc<Mutex<Vec<model::CompletionRequest>>>;
 
 /// A model that replays one scripted turn per request and records the
 /// effort each request carried, and the request.
@@ -82,7 +82,7 @@ impl model::Model for ScriptedTurns {
     }
 }
 
-fn write_call(id: &str) -> Vec<StreamEvent> {
+pub(super) fn write_call(id: &str) -> Vec<StreamEvent> {
     vec![
         StreamEvent::ToolCallStart {
             id: id.into(),
@@ -100,7 +100,7 @@ fn write_call(id: &str) -> Vec<StreamEvent> {
     ]
 }
 
-fn bash_call(id: &str, command: &str) -> Vec<StreamEvent> {
+pub(super) fn bash_call(id: &str, command: &str) -> Vec<StreamEvent> {
     vec![
         StreamEvent::ToolCallStart {
             id: id.into(),
@@ -118,7 +118,7 @@ fn bash_call(id: &str, command: &str) -> Vec<StreamEvent> {
     ]
 }
 
-fn text(answer: &str) -> Vec<StreamEvent> {
+pub(super) fn text(answer: &str) -> Vec<StreamEvent> {
     vec![
         StreamEvent::TextDelta(answer.into()),
         StreamEvent::Done {
@@ -137,7 +137,7 @@ struct SaveTool {
 
 /// What [`start`] and [`start_in`] return: the op sender, the event
 /// receiver, the task, and the count of `save` runs.
-type Started = (
+pub(super) type Started = (
     mpsc::Sender<AgentOp>,
     mpsc::Receiver<AgentEvent>,
     AgentTask,
@@ -146,7 +146,7 @@ type Started = (
 
 /// A started agent whose model plays `turns`, with the `save` tool and the
 /// real permission capability at the `manual` mode.
-fn start(turns: Vec<Vec<StreamEvent>>, release: Option<Arc<Notify>>) -> Started {
+pub(super) fn start(turns: Vec<Vec<StreamEvent>>, release: Option<Arc<Notify>>) -> Started {
     start_in("manual", turns, release)
 }
 
@@ -172,7 +172,7 @@ fn start_recording(
 
 /// [`start_recording`], also returning every request the model is sent, in
 /// `workspace` with its memory capability when one is given.
-fn start_with(
+pub(super) fn start_with(
     default_mode: &str,
     turns: Vec<Vec<StreamEvent>>,
     release: Option<Arc<Notify>>,
@@ -267,7 +267,7 @@ fn permission_in(default_mode: &str) -> Arc<PermissionCapability> {
     Arc::new(permission)
 }
 
-async fn set_mode(op_tx: &mpsc::Sender<AgentOp>, session_id: &str, mode: &str) {
+pub(super) async fn set_mode(op_tx: &mpsc::Sender<AgentOp>, session_id: &str, mode: &str) {
     assert_eq!(
         set_setting(op_tx, session_id, "mode", mode).await,
         Ok(mode.to_string())
@@ -293,7 +293,7 @@ async fn set_setting(
     answer.await.unwrap()
 }
 
-async fn chat(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
+pub(super) async fn chat(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
     op_tx
         .send(AgentOp::Chat {
             session_id: session_id.to_string(),
@@ -305,7 +305,7 @@ async fn chat(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
 }
 
 /// Read events until one matches `wanted`, returning it and the ones before.
-async fn until(
+pub(super) async fn until(
     event_rx: &mut mpsc::Receiver<AgentEvent>,
     wanted: impl Fn(&AgentEvent) -> bool,
 ) -> (AgentEvent, Vec<AgentEvent>) {
@@ -323,22 +323,26 @@ async fn until(
     .expect("the event arrives")
 }
 
-fn is_approval(event: &AgentEvent) -> bool {
+pub(super) fn is_approval(event: &AgentEvent) -> bool {
     matches!(event, AgentEvent::ApprovalRequest { .. })
 }
 
-fn is_idle(event: &AgentEvent) -> bool {
+pub(super) fn is_idle(event: &AgentEvent) -> bool {
     matches!(event, AgentEvent::TurnIdle)
 }
 
-fn approval_id(event: &AgentEvent) -> u64 {
+pub(super) fn approval_id(event: &AgentEvent) -> u64 {
     match event {
         AgentEvent::ApprovalRequest { approval_id, .. } => *approval_id,
         other => panic!("expected an approval request, got {other:?}"),
     }
 }
 
-async fn answer(op_tx: &mpsc::Sender<AgentOp>, approval_id: u64, answer: ApprovalAnswer) {
+pub(super) async fn answer(
+    op_tx: &mpsc::Sender<AgentOp>,
+    approval_id: u64,
+    answer: ApprovalAnswer,
+) {
     op_tx
         .send(AgentOp::ApprovalResponse {
             approval_id,
@@ -348,7 +352,7 @@ async fn answer(op_tx: &mpsc::Sender<AgentOp>, approval_id: u64, answer: Approva
         .unwrap();
 }
 
-async fn stop(task: AgentTask) {
+pub(super) async fn stop(task: AgentTask) {
     task.request_shutdown();
     task.await.unwrap();
 }

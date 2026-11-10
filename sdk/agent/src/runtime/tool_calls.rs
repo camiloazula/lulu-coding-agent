@@ -11,7 +11,7 @@ use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
 use super::poison::EditStreaks;
 use super::run_state::{Gathering, RunState};
-use super::tool_dispatch::{error_result, Dispatch};
+use super::tool_dispatch::{error_result, CallEnd, Dispatch};
 use super::turn_history::TurnHistory;
 use super::work_ledger::WorkLedger;
 use super::{
@@ -309,12 +309,28 @@ where
                 .instrument(tool_span)
                 .await
             {
-                Dispatch::Settled { body, hash, denied } => {
-                    edit_streaks.record(identity, &args, &body, denied);
-                    if denied {
-                        call_counts.insert(denied_mark, 0);
-                    } else {
-                        forgive_denied(call_counts);
+                Dispatch::Settled { body, hash, end } => {
+                    match end {
+                        CallEnd::Denied => {
+                            edit_streaks.record(identity, &args, &body, true);
+                            call_counts.insert(denied_mark, 0);
+                        }
+                        CallEnd::Ran => {
+                            edit_streaks.record(identity, &args, &body, false);
+                            forgive_denied(call_counts);
+                        }
+                        // The call could not run, and no gate refused it: it
+                        // changed nothing and answered nothing. It forgives
+                        // no denial (no call ran), marks none, is no failed
+                        // edit and lifts no edit guard (no read happened),
+                        // finds nothing for the ledger or the redundant-result
+                        // guard, and is no gathering (nothing was gathered).
+                        // Its repeats are still counted above, and it does not
+                        // count as a refused call for the streak.
+                        CallEnd::Undecodable => {
+                            tool_results.push((id.clone(), body));
+                            continue;
+                        }
                     }
                     (body, hash)
                 }

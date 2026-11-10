@@ -1521,6 +1521,7 @@ mod poisoned_results;
 mod recovery;
 mod session_image;
 mod stable_prefix;
+mod undecodable_args;
 mod url_guard;
 
 /// A server out of memory is not an overflow: the run does not shed tool

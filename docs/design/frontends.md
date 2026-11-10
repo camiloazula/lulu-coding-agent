@@ -206,7 +206,11 @@ own, so some of what the TUI and the app draw is not theirs to show:
   hosts its own sessions and notifications; one-shot is one run.
 - **The question card.** ACP asks over `session/request_permission`, with the
   card's choices in its words; one-shot never asks: a gated call the permission
-  mode (`--permission-mode`) does not allow is denied.
+  mode (`--permission-mode`) does not allow is denied, and one-shot answers the
+  question `ApprovalAnswer::Unattended`, not a person's `Deny`, so the model
+  reads that nobody could be asked and why, not that a user said no
+  ([approvals.md](approvals.md#what-the-model-reads-when-a-call-is-denied)). The
+  words are built in the SDK; a frontend sends the answer only.
 - **Queued messages and the esc ladder.** An editor sends one prompt at a time
   and cancels with `session/cancel`; one-shot has one prompt.
 

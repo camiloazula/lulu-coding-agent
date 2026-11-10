@@ -20,7 +20,7 @@ impl Agent {
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &mpsc::Sender<AgentEvent>,
     ) -> BusyResult<Result<String, ShellError>> {
-        let approval = self.approval_channel(event_tx);
+        let approval = self.frontend_approval_channel(event_tx);
         // The future borrows the bundle handle, not `self`, so `self` is free
         // for the busy-op arm.
         let bundle = self.bundle.clone();

@@ -64,6 +64,11 @@ pub(crate) struct FinishVeto {
 pub(crate) enum GateOutcome {
     Allowed,
     Denied(String),
+    /// The call's arguments do not decode into the tool's argument type, so
+    /// the call cannot run: the decode error, which the model reads as the
+    /// tool's own result. No approval question was asked about it. It is not
+    /// a gate's refusal, so it is not counted as one.
+    Undecodable(String),
     /// A gate needs a decision this run cannot obtain: the call must not run,
     /// and the run ends with it deferred to the caller.
     Deferred(Vec<model::RiskFinding>),
@@ -159,6 +164,13 @@ impl CapabilitySet {
     /// read-only tool run past the permission gate that panicked. Egress runs
     /// only for a read-only call or an authorized writable one. If nobody adjudicated, a read-only tool
     /// runs and a writable tool is denied (fail-safe).
+    ///
+    /// Between the pure phase and the interactive one, [`Self::gate_announcing`]
+    /// makes one more stop that is not a gate: whether the arguments the pure
+    /// phase settled on decode into the tool's argument type. A call that does
+    /// not ends [`GateOutcome::Undecodable`], so nobody is asked about it. This
+    /// plain `gate` has no such check (a frontend's own shell run and revert
+    /// build their arguments themselves).
     pub(crate) async fn gate(
         &self,
         ctx: &CapabilityContext,
@@ -166,25 +178,43 @@ impl CapabilitySet {
         read_only: bool,
         args: &mut serde_json::Value,
     ) -> GateOutcome {
-        self.gate_announcing(ctx, name, read_only, args, |_| std::future::ready(()))
-            .await
+        self.gate_announcing(
+            ctx,
+            name,
+            read_only,
+            args,
+            |_| std::future::ready(()),
+            |_| Ok(()),
+        )
+        .await
     }
 
     /// [`Self::gate`], calling `rewritten` with the arguments the pure phase
     /// settled on when a gate changed them, before the interactive phase
     /// asks anyone: the run loop tells the frontend, so the step and the
     /// question show the arguments that would run.
-    pub(crate) async fn gate_announcing<F, Fut>(
+    ///
+    /// `decodes` says whether the arguments the pure phase settled on decode
+    /// into the tool's argument type. When they do not the call cannot run
+    /// whatever anyone answers, so it ends [`GateOutcome::Undecodable`] with
+    /// the decode error, before the interactive phase: nobody is asked about
+    /// it. It is a check on top of the gates, never instead of one: the pure
+    /// gates (a plugin's among them, which may rewrite the arguments) have
+    /// already judged the call, and the call does not run on this outcome. A
+    /// caller's own `Deny` for the call keeps its reason.
+    pub(crate) async fn gate_announcing<F, Fut, C>(
         &self,
         ctx: &CapabilityContext,
         name: &str,
         read_only: bool,
         args: &mut serde_json::Value,
         rewritten: F,
+        decodes: C,
     ) -> GateOutcome
     where
         F: FnOnce(serde_json::Value) -> Fut,
         Fut: Future<Output = ()>,
+        C: FnOnce(&serde_json::Value) -> Result<(), String>,
     {
         let mut authorized = false;
 
@@ -234,6 +264,12 @@ impl CapabilitySet {
                 );
             }
             rewritten(args.clone()).await;
+        }
+
+        if !matches!(ctx.call_decision, Some(model::Decision::Deny { .. })) {
+            if let Err(why) = decodes(args) {
+                return GateOutcome::Undecodable(why);
+            }
         }
 
         for cap in self.caps.iter() {

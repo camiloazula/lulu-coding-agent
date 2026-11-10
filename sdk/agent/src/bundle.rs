@@ -303,7 +303,11 @@ impl AgentBundle {
             .await
         {
             crate::runtime::GateOutcome::Allowed => {}
-            crate::runtime::GateOutcome::Denied(reason) => return Err(RevertError::Denied(reason)),
+            // Never `Undecodable`: this gate is given no argument check.
+            crate::runtime::GateOutcome::Denied(reason)
+            | crate::runtime::GateOutcome::Undecodable(reason) => {
+                return Err(RevertError::Denied(reason))
+            }
             crate::runtime::GateOutcome::Deferred(_) => return Err(RevertError::Deferred),
         }
         working_set.revert(&ctx, path).await?;
@@ -351,7 +355,10 @@ impl AgentBundle {
             .await
         {
             crate::runtime::GateOutcome::Allowed => {}
-            crate::runtime::GateOutcome::Denied(reason) => return Err(ShellError::Denied(reason)),
+            crate::runtime::GateOutcome::Denied(reason)
+            | crate::runtime::GateOutcome::Undecodable(reason) => {
+                return Err(ShellError::Denied(reason))
+            }
             crate::runtime::GateOutcome::Deferred(_) => return Err(ShellError::Deferred),
         }
         // The gate may rewrite the arguments: run what it left.

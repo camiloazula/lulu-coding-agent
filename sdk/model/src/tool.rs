@@ -229,9 +229,19 @@ pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 pub type ToolHandler<D> =
     Arc<dyn Fn(D, serde_json::Value) -> BoxFuture<Result<String, String>> + Send + Sync>;
 
+/// Whether a tool's arguments decode into its argument type: `Err` is the
+/// message the tool's own handler gives for them.
+type ArgsCheck = Arc<dyn Fn(&serde_json::Value) -> Result<(), String> + Send + Sync>;
+
 pub struct Tool<D> {
     pub def: ToolDef,
     pub handler: ToolHandler<D>,
+    /// Decodes a call's arguments the way the handler does, without running
+    /// it. Only a typed tool ([`Tool::typed`]) has one: the run loop asks it
+    /// before a call is put to anyone for approval, so a call that can never
+    /// run is answered with its decode error and not with a question. See
+    /// [`Tool::check_args`].
+    args_check: Option<ArgsCheck>,
     /// Whether the tool only observes the environment and never mutates it
     /// (no writes, no shell, no side effects). This single bit drives the
     /// permission gateway — read-only tools run without confirmation in any
@@ -259,6 +269,7 @@ impl<D> Clone for Tool<D> {
         Self {
             def: self.def.clone(),
             handler: self.handler.clone(),
+            args_check: self.args_check.clone(),
             read_only: self.read_only,
             external_content: self.external_content,
         }
@@ -277,6 +288,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
         Self {
             def,
             handler: Arc::new(move |deps, args| Box::pin(f(deps, args))),
+            args_check: None,
             read_only: false,
             external_content: false,
         }
@@ -305,12 +317,10 @@ impl<D: Clone + Send + 'static> Tool<D> {
         // weak-model-style literals (`"false"`, `"None"`) to the declared types
         // before the strict decode — see [`coerce_loose_args`].
         let schema = Arc::new(def.parameters.clone());
-        Self::from_def(def, move |deps, args| {
+        let check_schema = Arc::clone(&schema);
+        let mut tool = Self::from_def(def, move |deps, args| {
             let f = f.clone();
-            let args = coerce_loose_args(args, &schema);
-            let parsed = serde_json::from_value::<A>(args)
-                .map_err(|e| format!("tool argument decode failed: {e}"));
-            let fut: BoxFuture<Result<String, String>> = match parsed {
+            let fut: BoxFuture<Result<String, String>> = match decode_args::<A>(args, &schema) {
                 Ok(parsed) => Box::pin(async move {
                     let out = (f)(deps, parsed).await?;
                     serde_json::to_string_pretty(&out)
@@ -319,8 +329,25 @@ impl<D: Clone + Send + 'static> Tool<D> {
                 Err(err) => Box::pin(async move { Err(err) }),
             };
             fut
-        })
+        });
+        // The same decode the handler does, so the two never disagree on
+        // which arguments are acceptable.
+        tool.args_check = Some(Arc::new(move |args| {
+            decode_args::<A>(args.clone(), &check_schema).map(drop)
+        }));
+        tool
     }
+}
+
+/// Decode a call's arguments into the tool's argument type `A`, after the
+/// loose-literal coercion. The one decode of [`Tool::typed`]: its handler runs
+/// it, and so does [`Tool::check_args`].
+fn decode_args<A: DeserializeOwned>(
+    args: serde_json::Value,
+    schema: &serde_json::Value,
+) -> Result<A, String> {
+    serde_json::from_value::<A>(coerce_loose_args(args, schema))
+        .map_err(|e| format!("tool argument decode failed: {e}"))
 }
 
 /// Drop from a generated JSON schema what a model never reads, and what only
@@ -573,6 +600,20 @@ fn parse_loose_bool(s: &str) -> Option<bool> {
 }
 
 impl<D> Tool<D> {
+    /// Whether `args` decode into this tool's argument type, as its handler
+    /// would decode them: `Err` carries the handler's own message. Only a
+    /// typed tool ([`Tool::typed`], so every `#[tool]`) can say; a tool built
+    /// with [`Tool::from_def`] decodes its own arguments inside its handler and
+    /// answers `Ok` here. This never runs the tool: a call that fails it
+    /// cannot run, and the run loop answers it with this message before any
+    /// approval question.
+    ///
+    /// # Errors
+    /// The decode error, when the arguments do not fit.
+    pub fn check_args(&self, args: &serde_json::Value) -> Result<(), String> {
+        self.args_check.as_ref().map_or(Ok(()), |check| check(args))
+    }
+
     /// Declare that this tool only observes and never mutates the
     /// environment. This flag is the sole access control (see the `read_only`
     /// field): read-only tools run without confirmation at the approval gate —
@@ -882,5 +923,70 @@ mod slim_coercion_tests {
     fn an_optional_number_written_as_text_is_still_a_number() {
         let args = coerce_loose_args(json!({ "path": "a", "limit": "30" }), &slimmed());
         assert_eq!(args["limit"], 30);
+    }
+}
+
+#[cfg(test)]
+mod args_check_tests {
+    use super::{Tool, ToolDef};
+    use serde_json::json;
+
+    #[derive(serde::Deserialize)]
+    struct Args {
+        command: String,
+        #[serde(default)]
+        timeout: Option<u32>,
+    }
+
+    fn typed() -> Tool<()> {
+        let def = ToolDef::new(
+            "run",
+            "runs",
+            json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string" },
+                    "timeout": { "type": ["integer", "null"] },
+                },
+                "required": ["command"],
+            }),
+        );
+        Tool::typed(def, |(), args: Args| async move {
+            Ok::<_, String>(format!("{}:{:?}", args.command, args.timeout))
+        })
+    }
+
+    /// The check decodes as the handler does: the same message for the same
+    /// arguments, and the loose literals the handler accepts pass.
+    #[tokio::test]
+    async fn a_typed_tool_checks_its_arguments_as_its_handler_decodes_them() {
+        let tool = typed();
+        assert_eq!(tool.check_args(&json!({"command": "ls"})), Ok(()));
+        assert_eq!(
+            tool.check_args(&json!({"command": "ls", "timeout": "None"})),
+            Ok(())
+        );
+        for bad in [json!({}), json!({"command": 5}), json!("ls"), json!(null)] {
+            let checked = tool.check_args(&bad).expect_err("does not decode");
+            assert!(
+                checked.starts_with("tool argument decode failed:"),
+                "{checked}"
+            );
+            let ran = (tool.handler)((), bad.clone())
+                .await
+                .expect_err("the handler refuses it too");
+            assert_eq!(checked, ran, "{bad}");
+        }
+    }
+
+    /// A tool that decodes inside its own handler has nothing to check
+    /// ahead of it: it answers `Ok` and its handler judges the call.
+    #[test]
+    fn a_tool_with_its_own_handler_has_no_check() {
+        let def = ToolDef::new("raw", "raw", json!({"type": "object"}));
+        let tool = Tool::from_def(def, |(): (), _args: serde_json::Value| async {
+            Ok::<_, String>(String::new())
+        });
+        assert_eq!(tool.check_args(&json!(null)), Ok(()));
     }
 }

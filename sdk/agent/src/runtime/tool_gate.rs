@@ -62,8 +62,16 @@ where
                     .find(|t| t.def.name.as_str() == name)
                     .map(|t| t.def.guarded.clone())
                     .unwrap_or_default();
+                // Whether the arguments decode into the tool's argument type
+                // is asked of the tool itself once the pure gates have
+                // settled them: a call that can never run is not put to
+                // anyone for approval.
+                let tool = self.tools.iter().find(|t| t.def.name.as_str() == name);
+                let decodes = |settled: &serde_json::Value| {
+                    tool.map_or(Ok(()), |tool| tool.check_args(settled))
+                };
                 self.capabilities
-                    .gate_announcing(&context, name, read_only, args, announce)
+                    .gate_announcing(&context, name, read_only, args, announce, decodes)
                     .await
             }
             None if read_only => GateOutcome::Allowed,
@@ -78,6 +86,7 @@ where
             match &outcome {
                 GateOutcome::Allowed => "allow",
                 GateOutcome::Denied(_) => "deny",
+                GateOutcome::Undecodable(_) => "undecodable",
                 GateOutcome::Deferred(_) => "defer",
             },
         );

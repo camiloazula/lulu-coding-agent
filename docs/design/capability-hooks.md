@@ -36,6 +36,17 @@ order dependency gets a pin there.
 then `before_tool_egress`. Network-backed checks belong in egress. Phase order
 is enforced by the control flow, not by registration order.
 
+Between the pure phase and the interactive one the dispatcher puts one stop
+that is not a gate: it asks the tool whether the arguments the pure phase
+settled on decode into the tool's argument type (`Tool::check_args`). A call
+that does not ends there with `GateOutcome::Undecodable`, the tool's decode
+error, so the interactive phase (where the user is asked) and the egress phase
+never run for a call that could not run. The pure gates have already judged it,
+so a refusal of theirs wins; the stop never allows anything; and a caller's
+`Deny` for the call keeps its reason. The outcome is neither a denial nor a
+call that ran: the guards that follow a dispatch treat it as neither
+([approvals.md](approvals.md#a-call-that-cannot-decode-is-not-asked-about)).
+
 A gate answers `Allow`, `Deny`, `Proceed` (abstain), or `Defer` (it needs a
 decision this run cannot obtain). The first `Deny` or `Defer` ends the walk.
 How a deferred call is decided is in [approvals.md](approvals.md).

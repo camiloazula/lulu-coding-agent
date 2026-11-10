@@ -304,13 +304,27 @@ impl Agent {
     /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
     /// and pending map.
     fn approval_channel(&self, event_tx: &mpsc::Sender<AgentEvent>) -> Arc<dyn ApprovalProvider> {
+        Arc::new(self.inline_approval(event_tx))
+    }
+
+    /// [`Self::approval_channel`] for a frontend's own gated action (its
+    /// shell run, a revert), where a denial is shown to the person who
+    /// started it and not read by the model.
+    fn frontend_approval_channel(
+        &self,
+        event_tx: &mpsc::Sender<AgentEvent>,
+    ) -> Arc<dyn ApprovalProvider> {
+        Arc::new(self.inline_approval(event_tx).for_frontend())
+    }
+
+    fn inline_approval(&self, event_tx: &mpsc::Sender<AgentEvent>) -> InlineApprovalProvider {
         let runner = Arc::clone(&self.bundle.runner);
-        Arc::new(InlineApprovalProvider::new(
+        InlineApprovalProvider::new(
             event_tx.clone(),
             self.approval_pending.clone(),
             self.approval_next_id.clone(),
             Arc::new(move |name, args| runner.tool_label(name, args)),
-        ))
+        )
     }
 
     /// Build a fresh bundle off the reactor and adopt it. Expected model/config
