@@ -415,6 +415,58 @@ fn tool_path_places_a_path_as_the_tools_do() {
     );
 }
 
+/// `ToolSpelling` writes a place as the file tools take it: relative to the
+/// primary root under it, `.` for the root, absolute elsewhere, and a first
+/// component of `~` is not left to be read as the home folder.
+#[test]
+fn a_result_names_a_place_as_the_file_tools_take_it() {
+    let spelling = ToolSpelling::new(Path::new("/work/app"));
+    assert_eq!(spelling.of(Path::new("/work/app/src/a.rs")), "src/a.rs");
+    assert_eq!(spelling.of(Path::new("/work/app/./src/../b.rs")), "b.rs");
+    assert_eq!(spelling.of(Path::new("/work/app")), ".");
+    assert_eq!(spelling.of(Path::new("/work/app/~/x.rs")), "./~/x.rs");
+    assert_eq!(spelling.of(Path::new("/work/app/~x/y.rs")), "~x/y.rs");
+    assert_eq!(
+        spelling.of(Path::new("/work/other/a.rs")),
+        "/work/other/a.rs"
+    );
+    assert_eq!(
+        spelling.of(Path::new("/work/application/a.rs")),
+        "/work/application/a.rs"
+    );
+    assert_eq!(spelling.of(Path::new("/work")), "/work");
+    // What it writes is what `tool_path` places, back at the same file.
+    let home = Path::new("/home/me");
+    for place in ["/work/app/src/a.rs", "/work/app/~/x.rs", "/work/app"] {
+        let written = spelling.of(Path::new(place));
+        assert_eq!(
+            tool_path(Path::new("/work/app"), Some(home), Path::new(&written)),
+            Path::new(place),
+            "{written}"
+        );
+    }
+}
+
+/// A root has two spellings where a link leads to it (`/var` on macOS): a
+/// place is relative to it whichever spelling the root or the place carries.
+#[cfg(unix)]
+#[test]
+fn a_place_is_relative_to_the_root_in_either_spelling() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap();
+    let alias = dir.path().join("alias");
+    symlink(&real, &alias).unwrap();
+    std::fs::create_dir(real.join("sub")).unwrap();
+    // The root as the link spells it; a place as the disk names it.
+    let by_link = ToolSpelling::new(&alias);
+    assert_eq!(by_link.of(&real.join("sub/a.rs")), "sub/a.rs");
+    assert_eq!(by_link.of(&alias.join("sub/a.rs")), "sub/a.rs");
+    // The root as the disk names it.
+    let by_disk = ToolSpelling::new(&real);
+    assert_eq!(by_disk.of(&real.join("sub/a.rs")), "sub/a.rs");
+    assert_eq!(by_disk.of(&real), ".");
+}
+
 /// The anywhere resolvers place a path outside every root where the disk
 /// puts it, with its folder as the root, and still refuse a symlink as the
 /// last part; the workspace resolvers still refuse it.

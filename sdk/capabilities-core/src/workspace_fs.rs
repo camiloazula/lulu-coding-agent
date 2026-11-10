@@ -15,6 +15,7 @@ pub use locked_jsonl::{append_jsonl_locked, LockedJsonlOptions, LockedJsonlOutco
 pub use path::{
     normalize_absolute, resolve_candidate_anywhere, resolve_existing, resolve_existing_anywhere,
     resolve_workspace_candidate, tool_path, workspace_root_for, ResolvedWorkspacePath,
+    ToolSpelling,
 };
 pub use walk::{walk_nofollow, WalkEntry, WalkEntryKind, WalkOptions, WorkspaceWalk};
 

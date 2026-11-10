@@ -2102,6 +2102,91 @@ async fn a_capped_search_names_where_the_rest_is_and_its_spill_pages_by_line() {
     }
 }
 
+/// A workspace holding `sdk/agent/lib.rs`, the file a search of `sdk` finds,
+/// and a decoy at `agent/lib.rs`: the path the search engine alone calls the
+/// first one, which a model that reads it as written would get instead.
+fn workspace_with_a_decoy() -> (tempfile::TempDir, CapabilityContext) {
+    let (dir, ctx) = workspace(&[]);
+    for (path, body) in [
+        ("sdk/agent/lib.rs", "pub fn real_marker() {}\n"),
+        ("agent/lib.rs", "pub fn decoy_marker() {}\n"),
+    ] {
+        std::fs::create_dir_all(dir.path().join(path).parent().expect("a parent"))
+            .expect("a directory");
+        std::fs::write(dir.path().join(path), body).expect("a fixture");
+    }
+    (dir, ctx)
+}
+
+/// The file the first line of `rows` (`file:line: text` or `file: symbols`)
+/// names, as the result wrote it.
+fn first_file(result: &str, field: &str) -> String {
+    let result: serde_json::Value = serde_json::from_str(result).expect("a JSON result");
+    let rows = result["data"][field].as_str().expect("rows of text");
+    let row = rows.lines().next().expect("a row");
+    row.split(':').next().expect("a file").to_string()
+}
+
+/// A model searches a folder of the workspace, then reads the first hit with
+/// the path as the result wrote it, and gets that file: the result is usable
+/// as it stands, with no rule about the folder it was searched from, which
+/// the model is never sent a schema to learn.
+#[tokio::test]
+async fn a_search_of_a_sub_path_names_a_file_that_reads_as_written() {
+    let (dir, ctx) = workspace_with_a_decoy();
+    let code = capability_code::register();
+    let backend = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
+        .expect("a workspace root")
+        .without_sandbox();
+    code.bind_resources(&capabilities_core::CapabilityResources::new(Some(
+        Arc::new(backend),
+    )));
+    let searches = [
+        (
+            "text_search",
+            serde_json::json!({ "pattern": "marker", "path": "sdk" }),
+            "hits",
+        ),
+        (
+            "ast_search",
+            serde_json::json!({ "pattern": "pub fn $N() {}", "language": "rust", "path": "sdk" }),
+            "hits",
+        ),
+        ("repo_map", serde_json::json!({ "path": "sdk" }), "map"),
+    ];
+    for (tool, args, field) in searches {
+        let turns = vec![
+            call_turn("c1", tool, &args.to_string()),
+            text_turn("Found it."),
+        ];
+        let model = ScriptedModel::new(turns);
+        let requests = model.requests.clone();
+        runner_with_tools(model, &dir, Vec::new(), None, code.tools())
+            .run(ctx.clone(), "where is the marker?", &[])
+            .await
+            .expect("the run ends");
+        let result = results_as_sent(&requests.lock().unwrap()).remove(0);
+        let file = first_file(&result, field);
+        assert_eq!(file, "sdk/agent/lib.rs", "{tool}: {result}");
+
+        // The next call is the read of that path, exactly as written.
+        let turns = vec![
+            call_turn("r1", "read", &read_args(&file)),
+            text_turn("Read it."),
+        ];
+        let model = ScriptedModel::new(turns);
+        let requests = model.requests.clone();
+        runner(model, &dir)
+            .run(ctx.clone(), "read the first hit", &[])
+            .await
+            .expect("the run ends");
+        let read = results_as_sent(&requests.lock().unwrap()).remove(0);
+        assert!(read.contains("\"code\":\"ok\""), "{tool}: {read}");
+        assert!(read.contains("real_marker"), "{tool}: {read}");
+        assert!(!read.contains("decoy_marker"), "{tool}: {read}");
+    }
+}
+
 /// An edit's result reaches a frontend with the file before and after (the
 /// diff it draws), and the model without them: two copies of the file would
 /// cost the model more than reading it did, for nothing it can use.

@@ -158,6 +158,24 @@ per item:
 | `ast_search` | `hits` | `file:line: code`, or `file:line-end: code` for a match over several lines, its whitespace run together |
 | `mcp_list_tools` | `tools` and `via_mcp_call_tool`, for each server | `<name>: <what it does>`, then ` [read-only]` for a tool that only reads ([below](#the-mcp-management-tools)) |
 
+A file or directory a result names is written as the path the file tools
+take, so that the next call can send it as it stands: relative to the primary
+workspace root when it lies under that root (`.` for the root itself), and
+absolute otherwise (a second source folder of a project, or a path outside the
+workspace). This holds for every path the model reads out of a result of
+`text_search` (hits and their context lines, and the places `next` names),
+`ast_search`, `repo_map` (the rows of `map` and `directories`, and the example
+`next` and the summary write out) and `detect_languages` (`location`), whatever
+`path` the call searched. `ResultPaths` (`capabilities/io/src/tools/result_paths.rs`)
+is the one place that applies it, through `workspace_fs::ToolSpelling`, the
+inverse of `workspace_fs::tool_path`: the engine finds a file relative to the
+directory it searched, which is all it knows and what `is_test_context` opens
+the file by, and a formatter writes each path it shows through `ResultPaths`.
+A place under the root counts in either spelling of it (`/var/…` and
+`/private/var/…` on macOS), and a first component of `~` is written `./~` so
+the tools do not read it as the home folder. The echoes of the directory
+searched (`scanned_root`, `root`) are the resolved path, as before.
+
 A hit in test code reads `file:line [test]: text`. The counts and flags beside
 the lines (`count`, `truncated`, `file_count`, `symbol_count`) stay fields, so
 a check such as grounding's R10 reads them as numbers. For Rust, `repo_map`
@@ -269,7 +287,7 @@ before `data`, and the system prompt names it once.
 | `bash` | output clamped | only when running it twice changes nothing: the command again into a file to `read`, or through `grep`; otherwise not again |
 | `text_search` | more matches than it keeps | the same `pattern` with `path` set to one of the places the matches are in, each with its count |
 | `ast_search` | hit limit | `limit` 500 below the ceiling; at it, a narrower `path` or `pattern` |
-| `repo_map` | a pattern's limit, or a map cut at a row | `path` set to a directory, one row of `directories` written out as the value to send (under the `path` the call gave, since the rows are relative to the scanned root), or a larger `limit_per_pattern` |
+| `repo_map` | a pattern's limit, or a map cut at a row | `path` set to a directory, one row of `directories` written out as the value to send, or a larger `limit_per_pattern` |
 | `web_fetch` | page over 50,000 characters | the rest cannot be fetched: say so, or fetch the sub-page that holds it (not the same address with another `#`) |
 | `describe_image` | reply cut at its token limit | a `prompt` that asks for one thing |
 | `use_skill` | body or support file cut | `read` the file on disk by line range |
@@ -292,9 +310,10 @@ mixed them up with `path`), so a capped search would have no exit. Its search
 does not stop at the limit: past it, it counts matching lines and keeps none,
 which costs the full walk a search with no hit already makes. The result then
 holds `total`, and `next` lists up to six places one level under the deepest
-directory that holds every match, most matches first, written under the
-`path` the call gave so that each can be sent as it stands. One file holding
-every match has no narrower `path`, and `next` says to `read` it.
+directory that holds every match, most matches first, each written as a
+`path` that can be sent as it stands. One file holding every match (the
+search of one file is that case) has no narrower `path`, and `next` says to
+`read` it, by the path the file tools take.
 
 A search that finds nothing keeps the scope it ran under in
 `zero_result_scope`; its `globs` and `exclude` are left out when empty, which
@@ -304,10 +323,11 @@ they always are, since the tool passes no glob.
 keeps to the facts (the counts, how many directories or files are listed, a
 pattern that stopped at its limit). The one map with no `next` is a map folded
 whole, which is `ok`: its summary is the only place that tells the model to call
-again, with one directory written out as the value to send, under the `path` the
-call gave, as `next` writes it. The summary is cut at 200 bytes, so the
-example is the first directory whose sentence fits, and a sentence with no
-example is used when none does; a path is never cut in two.
+again, with one directory written out as the value to send, as `next` writes
+it. The row of the directory scanned is never the example: it is the `path`
+the call gave. The summary is cut at 200 bytes, so the example is the first
+directory whose sentence fits, and a sentence with no example is used when
+none does; a path is never cut in two.
 
 A failed call has no `next`: its `error` says why, also when it carries
 clamped `data`.

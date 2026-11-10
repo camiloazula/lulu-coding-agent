@@ -11,9 +11,12 @@ use std::path::Path;
 
 use crate::response::ToolResponse;
 use crate::search::{default_languages, search_all, Language, Query, SearchOptions};
+use crate::tools::result_paths::ResultPaths;
 
 /// One file's public symbols, as the scan collects them: each name with the
-/// line it is declared on, in line order.
+/// line it is declared on, in line order. `file` is as the engine finds it,
+/// relative to the scanned directory; the rows written from it name it as the
+/// path the file tools take ([`ResultPaths`]).
 struct FileSymbols {
     file: String,
     symbols: Vec<(String, usize)>,
@@ -57,16 +60,19 @@ pub struct RepoMapData {
     pub symbol_count: usize,
     #[field(
         description = "The public symbols, one row per file: `file: name:line, name:line, …`, in \
-                       line order, paths relative to the scanned root. Empty when `directories` \
-                       is present."
+                       line order. The file is written as the path `read` takes: relative to the \
+                       workspace root, or absolute for a file outside it. Empty when \
+                       `directories` is present."
     )]
     pub map: String,
     #[field(
         description = "Present when the file-by-file map is larger than the result budget: one row \
-                       per directory, `directory: N files, M symbols` (two levels under the scanned \
-                       root, one when that is still too many), and `map` is empty; `file_count` \
-                       and `symbol_count` stay the totals. Call `repo_map` again with `path` set \
-                       to one of these directories to list its symbols."
+                       per directory, `directory: N files, M symbols` (two levels under the \
+                       directory scanned, one when that is still too many), and `map` is empty; \
+                       `file_count` and `symbol_count` stay the totals. The directory is written as \
+                       the path to send as `path`: relative to the workspace root, or absolute \
+                       outside it. Call `repo_map` again with `path` set to one of these \
+                       directories to list its symbols."
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub directories: Option<String>,
@@ -154,8 +160,8 @@ struct FittedMap {
 /// many rows. The digest fits whole, and the next call narrows with `path`. A
 /// digest of a single row is no map, so the files are kept in that case. What
 /// still does not fit is cut at a row boundary, and the call is `truncated`.
-fn fit_to_budget(files: &[FileSymbols]) -> FittedMap {
-    let rows = file_rows(files);
+fn fit_to_budget(files: &[FileSymbols], paths: &ResultPaths) -> FittedMap {
+    let rows = file_rows(files, paths);
     if rows.chars().count() <= MAP_BUDGET_CHARS {
         return FittedMap {
             map: rows,
@@ -164,7 +170,7 @@ fn fit_to_budget(files: &[FileSymbols]) -> FittedMap {
         };
     }
     for depth in [2, 1] {
-        let digest = directory_rows(files, depth);
+        let digest = directory_rows(files, paths, depth);
         if digest.lines().count() >= 2 && digest.chars().count() <= MAP_BUDGET_CHARS {
             return FittedMap {
                 map: String::new(),
@@ -174,7 +180,7 @@ fn fit_to_budget(files: &[FileSymbols]) -> FittedMap {
         }
     }
     // Nothing fits whole. Directories to narrow to beat a head of files.
-    let digest = directory_rows(files, 2);
+    let digest = directory_rows(files, paths, 2);
     if digest.lines().count() >= 2 {
         return FittedMap {
             map: String::new(),
@@ -190,7 +196,7 @@ fn fit_to_budget(files: &[FileSymbols]) -> FittedMap {
 }
 
 /// One row per file: `file: name:line, name:line, …`.
-fn file_rows(files: &[FileSymbols]) -> String {
+fn file_rows(files: &[FileSymbols], paths: &ResultPaths) -> String {
     files
         .iter()
         .map(|file| {
@@ -200,7 +206,7 @@ fn file_rows(files: &[FileSymbols]) -> String {
                 .map(|(name, line)| format!("{name}:{line}"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("{}: {symbols}", file.file)
+            format!("{}: {symbols}", paths.name(&file.file))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -223,9 +229,10 @@ fn clamp_rows(text: &str) -> String {
 }
 
 /// Fold files into their directories, keeping at most `depth` path components
-/// of each file's parent; a file at the root itself counts under `.`. One row
-/// per directory: `directory: N files, M symbols`.
-fn directory_rows(files: &[FileSymbols], depth: usize) -> String {
+/// of each file's parent under the scanned directory; a file directly in it
+/// counts under the directory itself. One row per directory, written as the
+/// path to send as `path`: `directory: N files, M symbols`.
+fn directory_rows(files: &[FileSymbols], paths: &ResultPaths, depth: usize) -> String {
     let mut rows: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for file in files {
         let parent: Vec<String> = Path::new(&file.file)
@@ -238,11 +245,7 @@ fn directory_rows(files: &[FileSymbols], depth: usize) -> String {
                     .collect()
             })
             .unwrap_or_default();
-        let key = if parent.is_empty() {
-            ".".to_string()
-        } else {
-            parent.join("/")
-        };
+        let key = paths.name(&parent.join("/"));
         let row = rows.entry(key).or_default();
         row.0 += 1;
         row.1 += file.symbols.len();
@@ -258,47 +261,34 @@ fn directory_rows(files: &[FileSymbols], depth: usize) -> String {
 /// The hits one language pattern may add when the call names no limit.
 const DEFAULT_LIMIT_PER_PATTERN: usize = 200;
 
-/// `path_arg` without its trailing slash, when it names a sub-path: the part
-/// the rows of `directories` are under.
-fn path_under(path_arg: Option<&str>) -> Option<&str> {
-    path_arg
-        .map(|path| path.trim_end_matches('/'))
-        .filter(|path| !path.is_empty() && *path != ".")
-}
-
-/// The directories a digest lists, as the rows name them. The `.` row is the
-/// scanned root itself, never a narrower `path`.
-fn digest_directories(directories: &str) -> impl Iterator<Item = &str> {
+/// The directories a digest lists, as the rows name them, each a `path` the
+/// next call can send. The row for the scanned directory itself (`root`, as
+/// [`ResultPaths::name`] writes it) is never a narrower `path`.
+fn digest_directories<'a>(
+    directories: &'a str,
+    root: &'a str,
+) -> impl Iterator<Item = &'a str> + 'a {
     directories
         .lines()
         .filter_map(|row| row.split_once(": ").map(|(directory, _)| directory))
-        .filter(|directory| *directory != ".")
+        .filter(move |directory| *directory != root)
 }
 
-/// How a capped map says to narrow: `path` set to a directory. The rows of
-/// `directories` are relative to the scanned root and `path` is relative to
-/// the workspace, so a map of a sub-path says what to write before a row,
-/// with one row written out as the value to send.
-fn narrow_to(directories: Option<&str>, path_arg: Option<&str>) -> String {
-    let under = path_under(path_arg);
-    let Some(row) = directories.and_then(|rows| digest_directories(rows).next()) else {
-        return match under {
-            Some(path) => {
-                format!("Call `repo_map` again with `path` set to one subdirectory of `{path}`")
-            }
-            None => "Call `repo_map` again with `path` set to one subdirectory".to_string(),
+/// How a capped map says to narrow: `path` set to a directory, with one row
+/// of `directories` written out as the value to send. `root` is the scanned
+/// directory, written as a `path`.
+fn narrow_to(directories: Option<&str>, root: &str) -> String {
+    let Some(row) = directories.and_then(|rows| digest_directories(rows, root).next()) else {
+        return if root == "." {
+            "Call `repo_map` again with `path` set to one subdirectory".to_string()
+        } else {
+            format!("Call `repo_map` again with `path` set to one subdirectory of `{root}`")
         };
     };
-    match under {
-        Some(path) => format!(
-            "Call `repo_map` again with `path` set to `{path}/` followed by one of the \
-             directories listed in `directories`, such as `{path}/{row}`"
-        ),
-        None => format!(
-            "Call `repo_map` again with `path` set to one of the directories listed in \
-             `directories`, such as `{row}`"
-        ),
-    }
+    format!(
+        "Call `repo_map` again with `path` set to one of the directories listed in \
+         `directories`, such as `{row}`"
+    )
 }
 
 /// The most bytes a summary keeps (`ToolResponse`'s own cut).
@@ -309,23 +299,13 @@ const SUMMARY_BYTES: usize = 200;
 /// The summary is cut at `SUMMARY_BYTES` after `facts` and its full stop, and
 /// a path cut in two is one the model may send, so the example is the first
 /// directory whose sentence fits; none does, the sentence names no example.
-fn narrow_in_summary(facts: &str, directories: &str, path_arg: Option<&str>) -> String {
-    let under = path_under(path_arg);
+fn narrow_in_summary(facts: &str, directories: &str, root: &str) -> String {
     let room = SUMMARY_BYTES.saturating_sub(facts.len() + 2);
-    let examples = digest_directories(directories).map(|row| match under {
-        Some(path) => {
-            format!("Call `repo_map` again with `path` set to one of them, such as `{path}/{row}`")
-        }
-        None => format!("Call `repo_map` again with `path` set to one of them, such as `{row}`"),
+    let examples = digest_directories(directories, root).map(|row| {
+        format!("Call `repo_map` again with `path` set to one of them, such as `{row}`")
     });
-    let general = match under {
-        Some(path) => {
-            format!("Call `repo_map` again with `path` set to `{path}/` followed by one of them")
-        }
-        None => "Call `repo_map` again with `path` set to one of them".to_string(),
-    };
     examples
-        .chain([general])
+        .chain(["Call `repo_map` again with `path` set to one of them".to_string()])
         .find(|sentence| sentence.len() <= room)
         .unwrap_or_else(|| "Call `repo_map` again with `path` set to one directory".to_string())
 }
@@ -425,7 +405,9 @@ pub fn run_repo_map(
 
     let total_symbols: usize = files.iter().map(|f| f.symbols.len()).sum();
     let file_count = files.len();
-    let fitted = fit_to_budget(&files);
+    let paths = ResultPaths::new(workspace, &root);
+    let fitted = fit_to_budget(&files, &paths);
+    let root_name = paths.name(".");
     // Self-diagnostic for the recurring "empty repo_map" report: a code repo
     // with zero symbols is suspicious, so surface the resolved root and whether
     // the caller supplied authoritative roots as a typed caveat.
@@ -458,7 +440,7 @@ pub fn run_repo_map(
     let facts = format!("{total_symbols} symbol(s) across {file_count} file(s){digest_note}");
     let summary = match &fitted.directories {
         Some(digest) if !fitted.cut && !capped => {
-            format!("{facts}. {}", narrow_in_summary(&facts, digest, path_arg))
+            format!("{facts}. {}", narrow_in_summary(&facts, digest, &root_name))
         }
         _ => format!("{facts}{capped_note}"),
     };
@@ -474,7 +456,7 @@ pub fn run_repo_map(
         // Where to narrow to: the directories the result lists, when it lists
         // any. A narrower `path` is the remedy for both caps, and a pattern
         // that filled its limit can also be given a larger one.
-        let narrow = narrow_to(data.directories.as_deref(), path_arg);
+        let narrow = narrow_to(data.directories.as_deref(), &root_name);
         let next = if capped {
             // At least twice the default, so a tiny limit is not doubled to
             // another tiny one.
@@ -737,6 +719,11 @@ mod tests {
         serde_json::from_str(&out).unwrap()
     }
 
+    /// The result paths of a scan of the workspace root (which need not exist).
+    fn at_root() -> ResultPaths {
+        ResultPaths::new(&[std::path::PathBuf::from("/ws")], Path::new("/ws"))
+    }
+
     /// `files` files under `dirs` directories, each with `symbols` symbols.
     fn scan(dirs: &[&str], files: usize, symbols: usize) -> Vec<FileSymbols> {
         dirs.iter()
@@ -837,7 +824,9 @@ mod tests {
         let facts = "1234567 symbol(s) across 7654321 file(s) in 1234 directories";
         let rows = "crates/agent/src/runtime: 3 files, 9 symbols";
 
-        let at_root = narrow_in_summary(facts, rows, None);
+        // The rows are already the paths to send, whatever the scanned
+        // directory is.
+        let at_root = narrow_in_summary(facts, rows, ".");
         assert_eq!(
             at_root,
             "Call `repo_map` again with `path` set to one of them, such as \
@@ -845,7 +834,8 @@ mod tests {
         );
         fits(&at_root, facts);
 
-        let below = narrow_in_summary(facts, rows, Some("sdk/"));
+        let rows_below = "sdk/crates/agent/src/runtime: 3 files, 9 symbols";
+        let below = narrow_in_summary(facts, rows_below, "sdk");
         assert!(
             below.ends_with("such as `sdk/crates/agent/src/runtime`"),
             "{below}"
@@ -856,28 +846,27 @@ mod tests {
         // that fits is, and with none the sentence names no example.
         let long = "d".repeat(150);
         let rows = format!("{long}: 1 files, 1 symbols\nshort: 1 files, 1 symbols");
-        let skipped = narrow_in_summary(facts, &rows, None);
+        let skipped = narrow_in_summary(facts, &rows, ".");
         assert!(skipped.ends_with("such as `short`"), "{skipped}");
         fits(&skipped, facts);
         let rows = format!("{long}: 1 files, 1 symbols");
-        let general = narrow_in_summary(facts, &rows, None);
+        let general = narrow_in_summary(facts, &rows, ".");
         assert_eq!(
             general,
             "Call `repo_map` again with `path` set to one of them"
         );
-        let general = narrow_in_summary(facts, &rows, Some("sdk"));
-        assert!(!general.contains(&long), "{general}");
-        assert!(
-            general.contains("`path` set to `sdk/` followed by"),
-            "{general}"
-        );
         fits(&general, facts);
-        // Only the root row: nothing to write out.
-        let root_only = narrow_in_summary(facts, ".: 1 files, 1 symbols", None);
-        assert_eq!(
-            root_only,
-            "Call `repo_map` again with `path` set to one of them"
-        );
+        // Only the scanned directory's own row: nothing to write out, at the
+        // workspace root or below it.
+        for (rows, root) in [
+            (".: 1 files, 1 symbols", "."),
+            ("sdk: 1 files, 1 symbols", "sdk"),
+        ] {
+            assert_eq!(
+                narrow_in_summary(facts, rows, root),
+                "Call `repo_map` again with `path` set to one of them"
+            );
+        }
 
         // End to end: the summary of a real folded map holds the instruction
         // whole whatever the sub-path, and is not cut.
@@ -947,7 +936,7 @@ mod tests {
             .flat_map(|d| (0..600).map(move |s| format!("d{d}/s{s}")))
             .collect();
         let refs: Vec<&str> = dirs.iter().map(String::as_str).collect();
-        let fitted = fit_to_budget(&scan(&refs, 1, 1));
+        let fitted = fit_to_budget(&scan(&refs, 1, 1), &at_root());
         assert!(!fitted.cut);
         assert!(fitted.map.is_empty());
         let digest = fitted.directories.expect("a digest");
@@ -962,7 +951,7 @@ mod tests {
     /// rows only, and the call is `truncated`.
     #[test]
     fn a_single_directory_too_large_to_list_is_cut_at_a_row() {
-        let fitted = fit_to_budget(&scan(&["only"], 40, 40));
+        let fitted = fit_to_budget(&scan(&["only"], 40, 40), &at_root());
         assert!(fitted.cut);
         assert!(fitted.directories.is_none());
         assert!(fitted.map.chars().count() <= MAP_BUDGET_CHARS);
@@ -981,23 +970,26 @@ mod tests {
         assert!(next.contains("too large to list whole"), "{next}");
         assert!(next.contains("`path` set to one subdirectory"), "{next}");
 
-        // A row of `directories` is relative to the scanned root, and `path`
-        // to the workspace: the remedy writes one row out as the value to send.
+        // A row of `directories` is already the `path` to send: the remedy
+        // writes one row out as the value.
         let rows = "agent/src: 3 files, 9 symbols\n.: 1 files, 2 symbols";
-        let at_root = narrow_to(Some(rows), None);
+        let at_root = narrow_to(Some(rows), ".");
         assert!(at_root.ends_with("such as `agent/src`"), "{at_root}");
-        let below = narrow_to(Some(rows), Some("sdk/"));
-        assert!(
-            below.contains("`path` set to `sdk/` followed by"),
-            "{below}"
-        );
+        let rows = "sdk: 1 files, 2 symbols\nsdk/agent/src: 3 files, 9 symbols";
+        let below = narrow_to(Some(rows), "sdk");
         assert!(below.ends_with("such as `sdk/agent/src`"), "{below}");
-        // The `.` row is the scanned root itself, never a narrower `path`.
-        let only_root = narrow_to(Some(".: 1 files, 2 symbols"), Some("sdk"));
-        assert!(
-            only_root.ends_with("one subdirectory of `sdk`"),
-            "{only_root}"
-        );
+        // The row of the scanned directory itself is never a narrower `path`.
+        for (rows, root, said) in [
+            (".: 1 files, 2 symbols", ".", "one subdirectory"),
+            (
+                "sdk: 1 files, 2 symbols",
+                "sdk",
+                "one subdirectory of `sdk`",
+            ),
+        ] {
+            let only_root = narrow_to(Some(rows), root);
+            assert!(only_root.ends_with(said), "{only_root}");
+        }
     }
 
     /// A digest too wide even at one level is cut at a row as well.
@@ -1007,7 +999,7 @@ mod tests {
             .map(|d| format!("top_level_directory_{d}"))
             .collect();
         let refs: Vec<&str> = dirs.iter().map(String::as_str).collect();
-        let fitted = fit_to_budget(&scan(&refs, 1, 1));
+        let fitted = fit_to_budget(&scan(&refs, 1, 1), &at_root());
         assert!(fitted.cut);
         let digest = fitted.directories.expect("a digest");
         assert!(digest.chars().count() <= MAP_BUDGET_CHARS);

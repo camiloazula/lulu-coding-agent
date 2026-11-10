@@ -8,7 +8,8 @@
 //! model-facing formatting (line numbers, truncation, error summarization).
 //! The code-intel tools (`repo_map`/`ast_search`/`text_search`) receive the
 //! active backend's explicit workspace roots; the path helper they share
-//! lives here.
+//! lives here. The files and directories their results name are written as
+//! the path the file tools take, in one place ([`result_paths`]).
 //!
 //! Where a call may reach is the permission gate's to decide, never the
 //! tool's: the gate judges each path, in each mode, before the call runs (a
@@ -24,6 +25,7 @@ pub(crate) mod detect_languages;
 pub(crate) mod edit;
 pub(crate) mod read;
 pub(crate) mod repo_map;
+pub(crate) mod result_paths;
 pub(crate) mod text_search;
 pub(crate) mod write;
 

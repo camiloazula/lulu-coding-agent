@@ -3,7 +3,6 @@
 //! the `#[tool] ast_search` method in `lib.rs`.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -11,6 +10,7 @@ use tool_macro::ToolResult;
 
 use crate::response::ToolResponse;
 use crate::search::{search, Query, SearchOptions, SearchOutcome};
+use crate::tools::result_paths::ResultPaths;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -47,7 +47,8 @@ pub struct AstSearchData {
                        `file:line-end: code` for a match over several lines, its code on one line \
                        with runs of whitespace as one space and cut at 256 characters; `[test]` \
                        follows the line when the match sits in test code, as in \
-                       `file:line [test]: code`."
+                       `file:line [test]: code`. The file is written as the path `read` takes: \
+                       relative to the workspace root, or absolute for a file outside it."
     )]
     pub hits: String,
     #[field(description = "Number of hits in `hits`.")]
@@ -119,7 +120,12 @@ pub fn run_ast_search(
         ..SearchOptions::default()
     };
     let outcome = search(&query, &root, &opts);
-    format_hits_json(&outcome, &root, language_str, limit)
+    format_hits_json(
+        &outcome,
+        &ResultPaths::new(workspace, &root),
+        language_str,
+        limit,
+    )
 }
 
 /// What a search that stopped at `limit` hits says to do next: a larger
@@ -140,9 +146,11 @@ fn capped_next(limit: usize) -> String {
     }
 }
 
+/// Every file the result names is written as the path the file tools take
+/// ([`ResultPaths`]).
 fn format_hits_json(
     outcome: &SearchOutcome,
-    root: &Path,
+    paths: &ResultPaths,
     language: &str,
     limit: usize,
 ) -> ToolResponse<AstSearchData> {
@@ -159,14 +167,19 @@ fn format_hits_json(
                 h.line.to_string()
             };
             // Inline the test/production fact so the model needn't infer it.
-            let marker =
-                if crate::format::is_test_context(root, &h.file, h.line, &mut cfg_test_cache) {
-                    " [test]"
-                } else {
-                    ""
-                };
+            // The file is opened from where the engine found it.
+            let marker = if crate::format::is_test_context(
+                paths.root(),
+                &h.file,
+                h.line,
+                &mut cfg_test_cache,
+            ) {
+                " [test]"
+            } else {
+                ""
+            };
             let code = h.text.split_whitespace().collect::<Vec<_>>().join(" ");
-            format!("{}:{lines}{marker}: {code}", h.file)
+            format!("{}:{lines}{marker}: {code}", paths.name(&h.file))
         })
         .collect();
 
@@ -198,7 +211,7 @@ fn format_hits_json(
         truncated,
         files_scanned: outcome.files_scanned,
         language: language.to_string(),
-        scanned_root: root.to_string_lossy().into_owned(),
+        scanned_root: paths.root().to_string_lossy().into_owned(),
         zero_result_reason,
     };
     if truncated {
@@ -212,8 +225,15 @@ fn format_hits_json(
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+    use std::path::{Path, PathBuf};
 
-    fn workspace_dirs() -> Vec<std::path::PathBuf> {
+    /// The result paths of a search of `root`, in a workspace whose primary
+    /// root is `primary` (neither has to exist).
+    fn paths(primary: &Path, root: &Path) -> ResultPaths {
+        ResultPaths::new(&[PathBuf::from(primary)], root)
+    }
+
+    fn workspace_dirs() -> Vec<PathBuf> {
         vec![Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("crate parent")
@@ -408,7 +428,7 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             hits: vec![hit(rel, cfg + 1), multi_line, hit("tests/it.rs", 1)],
             files_scanned: 2,
         };
-        let data = format_hits_json(&outcome, root, "rust", DEFAULT_HITS)
+        let data = format_hits_json(&outcome, &paths(root, root), "rust", DEFAULT_HITS)
             .data
             .expect("data");
         assert_eq!(
@@ -432,7 +452,8 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             hits: Vec::new(),
             files_scanned: 7,
         };
-        let out = format_hits_json(&outcome, Path::new("/ws"), "rust", DEFAULT_HITS).to_json();
+        let ws = Path::new("/ws");
+        let out = format_hits_json(&outcome, &paths(ws, ws), "rust", DEFAULT_HITS).to_json();
         let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
         let data = env.data.expect("ok envelope carries data");
         assert_eq!(data.count, 0);
@@ -461,7 +482,8 @@ fn exercise(value: Option<u8>, ptr: *const u8) {
             hits: Vec::new(),
             files_scanned: 0,
         };
-        let out = format_hits_json(&outcome, Path::new("/ws"), "python", DEFAULT_HITS).to_json();
+        let ws = Path::new("/ws");
+        let out = format_hits_json(&outcome, &paths(ws, ws), "python", DEFAULT_HITS).to_json();
         let env: ToolResponse<AstSearchData> = serde_json::from_str(&out).unwrap();
         let data = env.data.expect("ok envelope carries data");
         assert_eq!(data.language, "python");
