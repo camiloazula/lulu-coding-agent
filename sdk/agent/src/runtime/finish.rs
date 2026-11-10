@@ -432,7 +432,7 @@ where
                         "Your `{finish_tool}` call did not match the required JSON \
                          schema. The exact error was: {e}. Call `{finish_tool}` ONE more \
                          time with ALL fields in a SINGLE call: include every REQUIRED \
-                         field (e.g. `summary`), put array/object fields as real JSON \
+                         field, put array/object fields as real JSON \
                          arrays/objects (not strings), and match the `{finish_tool}` JSON \
                          schema exactly."
                     )));

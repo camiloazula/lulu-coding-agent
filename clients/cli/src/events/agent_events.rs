@@ -1115,7 +1115,7 @@ mod tests {
                 &mut app,
                 AgentEvent::ToolEnd {
                     call_id: "c1".to_string(),
-                    result: r#"{"error":"denied"}"#.to_string(),
+                    result: r#"{"code":"error","error":"denied"}"#.to_string(),
                 },
             )
             .await;

@@ -104,13 +104,24 @@ impl SkillsCapability {
                 .collect::<Vec<_>>()
                 .join(", ");
             if names.is_empty() {
-                "Unknown skill; no skills are currently loaded.".to_string()
+                format!(
+                    "There is no skill named `{}`, and no other skill either. Do the task without one.",
+                    args.name
+                )
             } else {
-                format!("Unknown skill '{}'. Available skills: {names}.", args.name)
+                format!(
+                    "There is no skill named `{}`. The skills are: {names}.",
+                    args.name
+                )
             }
         })?;
+        // `off_words` is for the person who typed `/name`; the model cannot
+        // open `/skills`, so it is told what to do instead.
         if !self.is_on(&skill) {
-            return Err(crate::trust::off_words(&skill.name));
+            return Err(format!(
+                "The `{}` skill is switched off, so it did not load. Do the task without it, and say in your answer that the skill is off.",
+                skill.name
+            ));
         }
         self.ensure_skill_trusted(&ctx, &skill).await?;
 

@@ -998,7 +998,13 @@ mod guide_guard {
             r#"{"code":"error","error":"no such file"}"#,
         )
         .await;
-        read(&cap, &ctx, TEST_GUIDE_FILE, r#"{"error":"denied"}"#).await;
+        read(
+            &cap,
+            &ctx,
+            TEST_GUIDE_FILE,
+            r#"{"code":"error","error":"denied"}"#,
+        )
+        .await;
         cap.after_tool(
             &ctx,
             "bash",

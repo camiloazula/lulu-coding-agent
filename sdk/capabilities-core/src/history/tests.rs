@@ -107,7 +107,7 @@ fn failed_write_or_edit_is_not_reported_as_modified() {
             1,
             "edit",
             &serde_json::json!({"path":"src/not_changed.rs"}),
-            r#"{"error":"denied"}"#,
+            r#"{"code":"error","error":"denied"}"#,
         ),
         HistoryEvent::new("s1", "failed-run", 2, HistoryKind::TurnCancelled),
     ];
@@ -143,7 +143,7 @@ fn lookup_finds_last_failed_command() {
         1,
         "bash",
         &serde_json::json!({"command":"cargo check"}),
-        r#"{"error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
+        r#"{"code":"error","error":"failed","data":{"command":"cargo check","exit_code":101}}"#,
     )];
     assert!(lookup(&events, LookupQuery::LastFailedCommand).contains("cargo check"));
 }

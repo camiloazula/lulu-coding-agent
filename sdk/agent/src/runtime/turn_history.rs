@@ -185,7 +185,9 @@ pub(super) fn backfill_placeholder(history: &mut TurnHistory) {
 /// short-circuited as superseded. Without this pairing the assistant turn
 /// carries orphaned `tool_use` parts and the next request 400s. Shared by both
 /// `_return_output` repair branches (the `before_finish` veto and the
-/// invalid-output retry).
+/// invalid-output retry). Each result is a refusal envelope
+/// ([`capabilities_core::error_envelope`]) of the words: the finish call's
+/// `ret_reason`, and for a sibling that it was skipped.
 pub(super) fn pair_superseded(
     tc_order: &[String],
     ret_id: &str,
@@ -196,9 +198,14 @@ pub(super) fn pair_superseded(
         .iter()
         .map(|id| {
             let content = if id == ret_id {
-                ret_reason.to_string()
+                capabilities_core::error_envelope(ret_reason)
             } else {
-                format!("skipped: superseded by {finish_tool}")
+                // It never ran, so the repeat rule's "the result is the same"
+                // is not true of it: the text says it may be sent again.
+                capabilities_core::error_envelope(&format!(
+                    "not run: `{finish_tool}` was called in the same step. Send this call \
+                     again if it is still needed."
+                ))
             };
             Part::ToolResult {
                 call_id: id.clone(),
@@ -221,4 +228,47 @@ pub(super) fn without_runs(messages: &[Message], runs: &[Arc<str>]) -> Vec<Messa
         })
         .cloned()
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every call of the assistant turn is answered, in the one refusal shape:
+    /// the finish call with the reason, each sibling as skipped.
+    #[test]
+    fn a_superseded_turn_answers_every_call_with_a_refusal_envelope() {
+        let calls = ["a".to_string(), "b".to_string()];
+        let paired = pair_superseded(
+            &calls,
+            "b",
+            "invalid structured output: x",
+            "_return_output",
+        );
+        let results: Vec<(String, String)> = paired
+            .parts
+            .iter()
+            .map(|part| match part {
+                Part::ToolResult { call_id, content } => (call_id.clone(), content.to_string()),
+                other => panic!("a result, not {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            results,
+            [
+                (
+                    "a".to_string(),
+                    concat!(
+                        r#"{"code":"error","error":"not run: `_return_output` was called in "#,
+                        r#"the same step. Send this call again if it is still needed."}"#
+                    )
+                    .to_string()
+                ),
+                (
+                    "b".to_string(),
+                    r#"{"code":"error","error":"invalid structured output: x"}"#.to_string()
+                ),
+            ]
+        );
+    }
 }

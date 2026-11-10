@@ -460,7 +460,7 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
     assert_eq!(result_ids(&second.new_messages[0]), ["c4"]);
     assert_eq!(
         result_body(&second.new_messages[0], "c4"),
-        r#"{"error":"denied: not that one"}"#
+        r#"{"code":"error","error":"denied: not that one"}"#
     );
     assert!(saved.lock().unwrap().is_empty());
 

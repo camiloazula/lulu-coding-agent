@@ -641,7 +641,8 @@ mod cap_metadata_tests {
         let inspect = text(WorkflowStep::Inspect);
         assert!(inspect.contains("`read`") && inspect.contains("`text_search`"));
         assert!(
-            inspect.contains("not with `cat`, `ls` or `grep` through `bash`"),
+            inspect
+                .contains("not with `cat` in `bash`: `edit` works from the lines `read` returned"),
             "looking at files is an inspect rule, said where the model looks: {inspect}"
         );
         assert!(
@@ -652,9 +653,7 @@ mod cap_metadata_tests {
         assert!(modify.contains("`edit`") && modify.contains("`write`"));
         assert!(modify.contains("copy `old_str` exactly from the numbered lines a `read` returned"));
         let test = text(WorkflowStep::Test);
-        assert!(test.contains(
-            "`bash` runs builds, tests and scripts on the real machine, not in a sandbox"
-        ));
+        assert_eq!(test, "`bash` runs builds, tests and scripts.");
         assert!(
             !test.contains("`read`"),
             "the boundary is said once, in inspect: {test}"

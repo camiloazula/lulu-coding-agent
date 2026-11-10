@@ -328,7 +328,7 @@ pub fn stopped_by_you(elapsed_ms: u64) -> String {
 /// its `└` row reads it the way a failed call's does, in every frontend.
 #[must_use]
 pub fn unfinished_step(why: &str) -> String {
-    serde_json::json!({ "error": why }).to_string()
+    capabilities_core::error_envelope(why)
 }
 
 /// Whether `result` is one a step settled without its own end carries

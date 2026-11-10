@@ -4,9 +4,10 @@ use serde_json::Value;
 use super::ledger::SearchHits;
 use super::MAX_DIAGNOSTIC_LEN;
 
-/// Whether a tool-result envelope reports success. Two failure shapes exist: the
-/// tool's own `{"code":"error",...}` and the agent-level `{"error":...}` (a gate
-/// denial or dispatch failure, which has NO `code` field) — both must read as
+/// Whether a tool-result envelope reports success. A failure is the tool's own
+/// `{"code":"error",...}` or the run loop's refusal (a gate denial or dispatch
+/// failure, `{"code":"error","error":...}`); a plain-JSON body with an `error`
+/// and no `code` reads as a failure too. All must read as
 /// NOT ok, or denied writes/reads would falsely count as grounded. An
 /// unparseable / plain-text body defaults to ok so the ledger never *invents* a
 /// failure.

@@ -236,7 +236,8 @@ trusts and reloads, the rest is the file system.
   `roots_for_profile_in` lists lulu's two before the profile's. The on/off
   switch of §3 is read in one place: the capability drops a skill that is
   off from the index it gives the prompt and from the names `/name`
-  completes, and `use_skill` refuses it by name with the words above, so a
+  completes, and `use_skill` refuses it by name (the model is told the skill is switched off and
+  to do the task without it, since it cannot open Settings), so a
   model that remembers a name from an earlier turn cannot run it. Trust is
   untouched.
 

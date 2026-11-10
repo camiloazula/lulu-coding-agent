@@ -222,7 +222,10 @@ mod tests {
 
     #[test]
     fn summary_prefers_error_then_summary_over_raw() {
-        assert_eq!(tool_result_summary(r#"{"error":"boom"}"#), "boom");
+        assert_eq!(
+            tool_result_summary(r#"{"code":"error","error":"boom"}"#),
+            "boom"
+        );
         assert_eq!(tool_result_summary(r#"{"summary":"3 hits"}"#), "3 hits");
         // Non-JSON body falls back to the raw text, returned verbatim when short.
         assert_eq!(tool_result_summary("plain text"), "plain text");

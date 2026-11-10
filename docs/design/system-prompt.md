@@ -18,6 +18,42 @@
 
 `sdk/agent/src/system_prompt.rs` pins it.
 
+## Every sentence is true of the run it is sent to
+
+The reader is a small local model that takes each sentence literally, so a
+sentence that is false in some run teaches it to disbelieve the rest. The
+prompt says only what holds:
+
+- `# Tool results` explains the envelope once. `error` is "it failed or was
+  refused": a call the run loop did not run is the same envelope (`code`
+  `error`, an `error`, no `summary`; see
+  [tool metadata](tool-metadata.md)).
+- `# Rules` ends the loop's two faults with what is true of them. The model
+  reads and runs things itself and does not ask the user to paste code or run
+  a command. It sends the same call again only when something changed or a
+  result tells it to (a shed result's stub says to run it again), since
+  otherwise its result, or its refusal, is the same: a test run again after a
+  fix is the same call, and what changed is the workspace. When a call is
+  refused or denied, it does what the result says, or does the task another
+  way (the rule does not say the call did not run: a result replaced after the
+  call ran is not a refusal of that kind).
+- The io capability says what `read` shows (`N: text` lines, a directory
+  listing) and the one reason to use it over `cat` in `bash`: `edit` works
+  from the lines `read` returned. `bash` runs builds, tests and scripts; the
+  prompt says nothing of where, because the OS sandbox is on by default and
+  what it stopped is said in the result that it stopped.
+- The grounding capability says that a search with no hits is "I did not
+  find X". It says nothing of a spilled result: the marker in the result
+  carries the path and the instruction, and an answer that quotes an unread
+  spill is bounced.
+- `# Rules` says that `[redacted:…]` stands for a value hidden from the model,
+  that it never types it into a file or a command, and that when the real
+  value is needed it lets a command pass it along (a pipe or `>`). The rule is
+  in the base prompt and not in the redaction capability: the redaction at the
+  request boundary runs in the SDK whether or not that capability is
+  registered, so the markers reach the model either way. The engine, which
+  scrubs every request, leaves that sentence as it is (a test pins it).
+
 ## A request keeps its start
 
 Same-all-turn text goes in the system prompt (`append_system_context`). What

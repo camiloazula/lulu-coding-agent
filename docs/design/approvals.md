@@ -200,7 +200,7 @@ run waits.
 ## What the model reads when a call is denied
 
 A question that ends without an allow comes back to the model as the tool's
-result, `{"error": "denied: …"}`, and the reason is built once, in the SDK
+result, `{"code": "error", "error": "denied: …"}`, and the reason is built once, in the SDK
 (`agent::denial`, from the findings the gate put on the request). How the
 question ended decides the words, because it is not the same thing to the
 model:
@@ -258,8 +258,8 @@ a tool that decodes in its own handler has none) once the pure gates have
 judged the call and settled its arguments, and **before the interactive phase**
 where the user is asked. A call that does not decode (`bash {}`, a `path` that
 is a number) comes back with the tool's own decode error in every mode, with
-nobody asked and nothing run: `{"error": "tool argument decode failed: missing
-field `command`"}`. The pure gates still run first, so a refusal of theirs
+nobody asked and nothing run: `{"code": "error", "error": "tool argument
+decode failed: missing field `command`"}`. The pure gates still run first, so a refusal of theirs
 (grounding's `read it before editing it`, a plugin's) wins and no gate is
 skipped; the check never allows anything, it only ends a call that could not
 run. A caller's `Deny` for the call keeps its reason, and the frontend's own

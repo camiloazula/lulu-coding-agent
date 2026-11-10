@@ -227,7 +227,7 @@ impl SkillsCapability {
 
         if self.trust_mode() == TrustMode::Never {
             return Err(format!(
-                "Project skill '{}' is not trusted. Open `/skills` and select it to pin this SKILL.md hash.",
+                "The project skill `{}` is not trusted by the user, so it did not load. Do the task without it, and say in your answer that the user can trust it in /skills.",
                 skill.name
             ));
         }
@@ -275,8 +275,7 @@ impl SkillsCapability {
             // A tool handler cannot end the run to wait for a decision, so
             // a channel that can only defer is a refusal here.
             ApprovalDecision::Defer => Err(format!(
-                "Project skill '{}' needs your approval, and this run has no \
-                 interactive approval channel. Open `/skills` to trust it.",
+                "The project skill `{}` needs the user's approval and this run has nobody to ask, so it did not load. Do the task without it, and say in your answer what you could not do.",
                 skill.name
             )),
         }

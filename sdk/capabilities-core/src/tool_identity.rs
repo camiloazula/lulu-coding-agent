@@ -417,8 +417,8 @@ pub fn tool_label(name: &str, args: &serde_json::Value) -> ToolLabel {
 /// Shell programs that inspect the tree or file contents (`ls`, `cat`,
 /// `grep`, …). A `bash` line that starts with one of these is the model
 /// reaching for the shell to *read*, which the structured tools do better:
-/// `read` returns numbered lines, `text_search` every match with `file:line`,
-/// while shell output comes back clamped. One list serves the io capability's
+/// `read` returns the numbered lines `edit` works from, and `text_search`
+/// every match with `file:line`. One list serves the io capability's
 /// hint and the run loop's gathering budget, so both agree on what "reading
 /// through the shell" means ([`classify_shell_line`]; a line made only of
 /// these and the filters of [`SHELL_FILTER_COMMANDS`] is [`ShellLineKind::Reads`]).

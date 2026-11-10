@@ -105,12 +105,16 @@ fn envelope_ok_reads_the_code() {
     assert!(envelope_ok(r#"{"code":"ok"}"#));
     assert!(envelope_ok(r#"{"code":"truncated"}"#));
     assert!(!envelope_ok(r#"{"code":"error","error":"no such file"}"#));
-    // Agent-level failure shape: `{"error": ...}` with NO `code` field
-    // (a gate denial or dispatch failure) must read as NOT ok.
+    // The run loop's refusal (a gate denial or dispatch failure) must read
+    // as NOT ok.
     assert!(!envelope_ok(
-        r#"{"error":"denied: read `x` before editing it"}"#
+        r#"{"code":"error","error":"denied: read `x` before editing it"}"#
     ));
-    assert!(!envelope_ok(r#"{"error":"some dispatch failure"}"#));
+    assert!(!envelope_ok(
+        r#"{"code":"error","error":"some dispatch failure"}"#
+    ));
+    // A plain-JSON `{"error": ...}` with no `code` is a failure too.
+    assert!(!envelope_ok(r#"{"error":"some tool failure"}"#));
     // unparseable / plain-text → never invent a failure
     assert!(envelope_ok("not json"));
 }

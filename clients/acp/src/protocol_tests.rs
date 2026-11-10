@@ -1272,7 +1272,7 @@ fn scripted_agent(
                     let result = if allow {
                         r#"{"summary":"exit=0: hi"}"#
                     } else {
-                        r#"{"error":"denied"}"#
+                        r#"{"code":"error","error":"denied"}"#
                     };
                     let _ = event_tx
                         .send(AgentEvent::ToolEnd {

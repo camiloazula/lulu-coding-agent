@@ -25,12 +25,12 @@ async fn write_then_edit_is_allowed() {
 async fn denied_write_does_not_count_as_a_change() {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    // a read so the turn "did work", then a DENIED write (agent-level
-    // `{"error":...}` envelope) — must not satisfy wrote_anything()
+    // a read so the turn "did work", then a DENIED write (the run loop's
+    // `{"code":"error","error":...}` refusal) — must not satisfy wrote_anything()
     let mut rd = r#"{"code":"ok"}"#.to_string();
     cap.after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut rd)
         .await;
-    let mut denied = r#"{"error":"denied: needs approval"}"#.to_string();
+    let mut denied = r#"{"code":"error","error":"denied: needs approval"}"#.to_string();
     cap.after_tool(&ctx, "write", &json!({"path": "x.rs"}), &mut denied)
         .await;
     // claims an edit, but the only write was denied → bounce
@@ -468,7 +468,7 @@ async fn the_package_gate_refuses_a_name_the_registry_does_not_have() {
 #[tokio::test]
 async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     fn kept(reason: &str) -> String {
-        let result = json!({ "error": format!("denied: {reason}") }).to_string();
+        let result = capabilities_core::error_envelope(&format!("denied: {reason}"));
         let essentials = capabilities_core::error_essentials(&result).expect("a failure");
         let value: Value = serde_json::from_str(&essentials).unwrap();
         value["summary"].as_str().unwrap().to_string()

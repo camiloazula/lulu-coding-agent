@@ -1092,8 +1092,9 @@ fn keeps_partial(status: ToolStatus, result: &str) -> bool {
             .is_none_or(|data| data.is_null())
 }
 
-/// The state of a settled step from its result: a failure (both envelope
-/// shapes, the bare `{"error":…}` of a handler error included) is
+/// The state of a settled step from its result: a failure (a tool's own
+/// envelope, the run loop's refusal `{"code":"error","error":…}`, or an
+/// external tool's plain `{"error":…}`) is
 /// [`ToolStatus::Error`]; the classification is shared with every frontend by
 /// [`capabilities_core::is_error_result`].
 #[must_use]

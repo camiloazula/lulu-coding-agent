@@ -293,6 +293,18 @@ The envelope's `code` (`ToolCode`) means one thing for every tool:
 - `error`: the call did not succeed. It wins over `truncated`: a failed call
   that still carries partial `data` (a command that exited non-zero) is `error`.
 
+A call the run loop did not run, or whose tool failed outside its result (an
+argument that did not decode, a denial, a refused repeat, an unknown tool, an
+`Err` a tool returned), answers in the same envelope: `code` `error` and an
+`error`, with no `summary`. `capabilities_core::error_envelope` is the one
+place that shape is built. It cuts nothing, unlike `ToolResponse::error`: the
+text is whole, the person reads the same string, and a caller puts what the
+model must act on first (the unknown-tool refusal, before its list of tools)
+and bounds what it can (a denial's findings). A refusal by the run loop is not a result a
+tool made, so it has no `summary`. A frontend shows it as any other failure,
+and a later request carries it cut to its `code` and the first line of its
+`error`.
+
 A flag in `data` may repeat the code where a consumer or the model reads it
 (`truncated` on `bash`, `text_search`, `ast_search`, `web_fetch`). The flag and the code must agree; a test pins the code of a
 clamped result for each tool that can clamp. A frontend (TUI, ACP, one-shot)
