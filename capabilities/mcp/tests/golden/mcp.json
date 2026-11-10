@@ -5,15 +5,15 @@
         "arguments": {
           "additionalProperties": true,
           "default": {},
-          "description": "JSON object passed as MCP tool arguments.",
+          "description": "The tool's arguments as a JSON object, matching its argument schema.",
           "type": "object"
         },
         "server": {
-          "description": "Configured MCP server id.",
+          "description": "MCP server id, as `mcp_list_tools` shows it.",
           "type": "string"
         },
         "tool": {
-          "description": "MCP tool name as reported by the server.",
+          "description": "The tool's name, as `mcp_list_tools` lists it.",
           "type": "string"
         }
       },
@@ -93,15 +93,15 @@
         "arguments": {
           "additionalProperties": true,
           "default": {},
-          "description": "JSON object passed as MCP prompt arguments.",
+          "description": "The prompt's arguments as a JSON object.",
           "type": "object"
         },
         "prompt": {
-          "description": "MCP prompt name.",
+          "description": "The prompt's name, as `mcp_list_prompts` lists it.",
           "type": "string"
         },
         "server": {
-          "description": "Configured MCP server id.",
+          "description": "MCP server id, as `mcp_list_prompts` shows it.",
           "type": "string"
         }
       },
@@ -179,7 +179,7 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "Optional configured MCP server id. Omit to list across every server.",
+          "description": "One MCP server's id. Omit for every server.",
           "type": "string"
         }
       },
@@ -250,7 +250,7 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "Optional configured MCP server id. Omit to list across every server.",
+          "description": "One MCP server's id. Omit for every server.",
           "type": "string"
         }
       },
@@ -439,11 +439,11 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "Optional configured MCP server id. Omit to list across every server.",
+          "description": "One MCP server's id. Omit for every server.",
           "type": "string"
         },
         "tool": {
-          "description": "Optional tool name as the server reports it. Give it to get that one tool with its input schema; without it the listing has no schemas.",
+          "description": "One tool's name, as listed. Give it to get that tool's argument schema.",
           "type": "string"
         }
       },
@@ -451,56 +451,28 @@
     },
     "result": {
       "$defs": {
-        "ListedTool": {
-          "description": "One tool a server listed.",
+        "ServerTools": {
+          "description": "The tools of one server, one line each.",
           "properties": {
-            "call_only": {
-              "description": "Present and true when the tool has no `mcp__` wrapper though its server has others: call it with `mcp_call_tool`.",
-              "type": "boolean"
-            },
-            "description": {
-              "description": "What the tool does, in a line.",
-              "type": "string"
+            "count": {
+              "description": "How many tools the server has in this answer, `tools` and `via_mcp_call_tool` together.",
+              "minimum": 0,
+              "type": "integer"
             },
             "input_schema": {
-              "description": "The tool's input schema, given only when the call named this tool."
+              "description": "The input schema of the one tool the call named; absent when the call named none, or this server has no tool of that name."
             },
-            "name": {
-              "description": "The tool's name on its server, as `mcp_call_tool` takes it.",
-              "type": "string"
-            },
-            "read_only": {
-              "description": "Present and true when the tool only reads; absent otherwise.",
-              "type": "boolean"
-            },
-            "wrapper": {
-              "description": "The exact name of the tool's loadable `mcp__` wrapper, given only when it is not the server's `wrapper_prefix` followed by `name`.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "name",
-            "description"
-          ],
-          "type": "object"
-        },
-        "ServerTools": {
-          "description": "The tools of one server.",
-          "properties": {
             "tools": {
-              "description": "The server's tools.",
-              "items": {
-                "$ref": "#/$defs/ListedTool"
-              },
-              "type": "array"
+              "description": "The tools that have an `mcp__` name, one a line: `<name>: <what it does>`, the name being that `mcp__` name; ` [read-only]` at the end of a line marks a tool that only reads. Absent when none has one, and when the answer gives counts only.",
+              "type": "string"
             },
-            "wrapper_prefix": {
-              "description": "Put this before a tool's `name` to get the `mcp__` tool you can call or load with `search_tools`. Absent while the server's tools are not loadable as `mcp__` tools yet; `mcp_call_tool` always works.",
+            "via_mcp_call_tool": {
+              "description": "The tools that have no `mcp__` name, one a line in the same form, the name being the server's own: call them with `mcp_call_tool`. Absent when none, and when the answer gives counts only.",
               "type": "string"
             }
           },
           "required": [
-            "tools"
+            "count"
           ],
           "type": "object"
         },
@@ -527,7 +499,7 @@
               "additionalProperties": {
                 "$ref": "#/$defs/ServerTools"
               },
-              "description": "The tools each server that answered listed, keyed by server id.",
+              "description": "Each server that answered, keyed by server id: how many tools it has and its tools, one line each.",
               "type": "object"
             }
           },
@@ -576,11 +548,11 @@
     "arguments": {
       "properties": {
         "server": {
-          "description": "Configured MCP server id.",
+          "description": "MCP server id, as `mcp_list_resources` shows it.",
           "type": "string"
         },
         "uri": {
-          "description": "MCP resource URI.",
+          "description": "The resource's URI, as `mcp_list_resources` lists it.",
           "type": "string"
         }
       },
