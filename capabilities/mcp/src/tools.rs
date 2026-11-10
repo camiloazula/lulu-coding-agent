@@ -143,6 +143,33 @@ pub(super) fn unknown_tool(server: &str, tool: &str) -> String {
     ])
 }
 
+/// The error of a call that names a server that is not configured. When
+/// `given` reads as exactly one of `ids` (a plugin's name, the server's name
+/// inside its plugin, or the id as an `mcp__` tool name spells it) the error
+/// says the id to pass; otherwise it sends the model to the list, since a
+/// guess between two servers is a call to the wrong one.
+pub(super) fn unknown_server<'a>(given: &str, ids: impl Iterator<Item = &'a str>) -> String {
+    let spelled = crate::dynamic_tools::sanitize_name(given);
+    let meant: Vec<&str> = ids
+        .filter(|id| {
+            let parts = id.split_once('/');
+            parts.is_some_and(|(plugin, server)| plugin == given || server == given)
+                || crate::dynamic_tools::sanitize_name(id) == spelled
+        })
+        .collect();
+    match meant.as_slice() {
+        [id] => first_fitting(vec![
+            format!("No MCP server \"{given}\". Pass server \"{id}\"."),
+            format!("No such MCP server. Pass server \"{id}\"."),
+            format!("No such MCP server. Next: {SERVERS_CALL}."),
+        ]),
+        _ => first_fitting(vec![
+            format!("No MCP server \"{given}\". Next: {SERVERS_CALL}."),
+            format!("No such MCP server. Next: {SERVERS_CALL}."),
+        ]),
+    }
+}
+
 /// The error of a call whose `tool` is a line of a listing, or quoted: refused
 /// before anything is sent, since the approval was drawn from the text as
 /// given, with the name to pass.
@@ -1254,11 +1281,10 @@ impl McpCapability {
             return Err("MCP operation superseded by lifecycle change".to_string());
         }
         if let Some(server) = server {
-            let cfg = state
-                .servers
-                .get(&server)
-                .cloned()
-                .ok_or_else(|| format!("unknown MCP server `{server}`"))?;
+            let cfg =
+                state.servers.get(&server).cloned().ok_or_else(|| {
+                    unknown_server(&server, state.servers.keys().map(String::as_str))
+                })?;
             Ok(BTreeMap::from([(server, cfg)]))
         } else {
             Ok(state.servers.clone())
@@ -1274,6 +1300,6 @@ impl McpCapability {
             .servers
             .get(server)
             .cloned()
-            .ok_or_else(|| format!("unknown MCP server `{server}`"))
+            .ok_or_else(|| unknown_server(server, state.servers.keys().map(String::as_str)))
     }
 }

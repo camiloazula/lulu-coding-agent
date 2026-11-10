@@ -621,6 +621,13 @@ can pick wrongly. So the seven tools are written for it:
   server failed, none was asked and none is listed: the summary says that no
   server answered and points at `failed`. With no server configured nothing
   failed either, and the summary says that no MCP server is configured.
+- **A `server` that is not configured says which one was meant.** A plugin's
+  server goes by `<plugin>/<server>`, and a model passes what it saw more
+  often: the plugin's name, the server's name alone, or the id as an `mcp__`
+  tool name spells it (`lulu-tavily_tavily`). When the name reads as exactly
+  one configured server: `No MCP server "<given>". Pass server "<id>".` When
+  it fits two, or none, nothing is guessed: `No MCP server "<given>". Next:
+  call mcp_list_servers to see the servers.`
 - **A call the server refused says what to do next.** A server answers
   JSON-RPC invalid params to bad arguments and to a tool it does not have.
   When `mcp_call_tool` gets that code, it asks the server for its tools (only
