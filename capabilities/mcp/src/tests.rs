@@ -1884,6 +1884,81 @@ fn list_tools_tool(capability: &McpCapability) -> model::Tool<CapabilityContext>
         .unwrap()
 }
 
+/// A `tool` that matches nothing while every selected server failed is not
+/// "no tool on any of the 0 servers": no server was asked, and the summary
+/// points at `failed`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tool_asked_of_servers_that_all_failed_points_at_the_failures() {
+    let mut cfg = serde_json::to_value(fixture_and_dead_config()).unwrap();
+    cfg["capabilities"]["mcp"]["configurations"]["servers"]
+        .as_object_mut()
+        .unwrap()
+        .remove("fixture");
+    let cfg: config::Config = serde_json::from_value(cfg).unwrap();
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    let list = list_tools_tool(&capability);
+
+    let body = run_json(&list, json!({"tool": "nope"})).await;
+    assert_eq!(body["code"], "ok", "{body}");
+    assert_eq!(
+        body["summary"], "no tool \"nope\" listed: no server answered, see `failed`",
+        "{body}"
+    );
+    assert!(body["data"]["failed"]["down"].is_string(), "{body}");
+    assert!(
+        body["data"]["servers"].as_object().unwrap().is_empty(),
+        "{body}"
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
+/// With no server configured nothing failed either, so the summary does not
+/// point at a `failed` field that is not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tool_asked_with_no_server_configured_says_so() {
+    let mut cfg = serde_json::to_value(fixture_and_dead_config()).unwrap();
+    cfg["capabilities"]["mcp"]["configurations"]["servers"]
+        .as_object_mut()
+        .unwrap()
+        .clear();
+    let cfg: config::Config = serde_json::from_value(cfg).unwrap();
+    let capability = McpCapability::default();
+    configure_mcp_state(
+        &cfg,
+        capability.manager.clone(),
+        capability.state.clone(),
+        false,
+    );
+    wait_for_refresh(&capability.state).await;
+    let list = list_tools_tool(&capability);
+
+    let body = run_json(&list, json!({"tool": "nope"})).await;
+    assert_eq!(body["code"], "ok", "{body}");
+    assert_eq!(
+        body["summary"], "no tool \"nope\" listed: no MCP server is configured",
+        "{body}"
+    );
+    assert!(body["data"].get("failed").is_none(), "{body}");
+    assert!(
+        body["data"]["servers"].as_object().unwrap().is_empty(),
+        "{body}"
+    );
+
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
 /// One server down must not fail the listing: the healthy ones are listed and
 /// the failing one is named with its reason. Asking for the failing server
 /// alone is still an error. The listing carries no schema unless a tool is

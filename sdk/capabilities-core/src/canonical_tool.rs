@@ -31,9 +31,7 @@ use crate::ToolIdentity;
 pub struct WebSearchArgs {
     #[field(description = "Search query.")]
     pub query: String,
-    #[field(
-        description = "Results to return, within the schema's range; a count outside it is an error."
-    )]
+    #[field(description = "How many results to return.")]
     pub max_results: Option<u64>,
 }
 
@@ -60,7 +58,7 @@ pub const WEB_SEARCH_RESULTS: ResultRange = ResultRange {
 /// The contract of `web_search`.
 pub const WEB_SEARCH: ToolContract<WebSearchArgs> = ToolContract {
     tool: CanonicalTool::WebSearch,
-    description: "Search the web for information.",
+    description: "Search the web for information. Use it for what the workspace cannot tell you.",
     read_only: true,
     external_content: true,
     deferred: true,
@@ -682,6 +680,22 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/canonical_tools/web_search.json");
         check_golden(&path, &render_golden(contract)).unwrap();
+    }
+
+    /// The words the model reads of `web_search`. The tool is deferred, so its
+    /// first sentence is also its line of the discovery note.
+    #[test]
+    fn the_model_facing_text_of_web_search() {
+        let def = WEB_SEARCH.tool_def();
+        assert_eq!(
+            def.description,
+            "Search the web for information. Use it for what the workspace cannot tell you."
+        );
+        assert!(def.description.split(". ").next().unwrap().chars().count() <= 100);
+        assert_eq!(
+            def.parameters["properties"]["max_results"]["description"],
+            "How many results to return."
+        );
     }
 
     /// The `tools` stanza of `hooks.json`, as a plugin author validates it.

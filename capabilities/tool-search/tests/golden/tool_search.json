@@ -3,8 +3,7 @@
     "arguments": {
       "properties": {
         "query": {
-          "default": "",
-          "description": "What you need to do, in a few words (e.g. \"fetch a web page\").",
+          "description": "Words for what you need to do, such as \"fetch a web page\".",
           "type": "string"
         }
       },
@@ -41,7 +40,7 @@
               "type": "array"
             },
             "not_loaded": {
-              "description": "Tools that matched too, past the most one search loads, best first. Call one by name and it loads, or search with words that name it; absent when every match loaded.",
+              "description": "Tools that can be loaded and were not: matches past the most one search loads or far weaker than the best, best first, or every tool that can be loaded when `query` had no word to match or matched nothing; at most 40, and the summary counts the rest. Call one by name and it loads, or search with words that name it; absent when every match loaded.",
               "items": {
                 "type": "string"
               },

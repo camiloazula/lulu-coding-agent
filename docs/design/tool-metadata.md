@@ -88,7 +88,10 @@ words says so in its schema and not in its description.
   an error for `ast_search`, whose text lists the names to use within
   `MAX_ERROR_BYTES`. `repo_map` drops an unknown name beside known ones, and
   when every name is unknown returns the same error, since a map of nothing
-  (`file_count: 0`) reads as "no code here". `history_lookup` reads `kind` in
+  (`file_count: 0`) reads as "no code here". A blank name (`""`, `"  "`) is no
+  name: a list of only blanks is an empty list, which maps the default
+  languages, and a blank beside a real unknown name is not in the error.
+  `history_lookup` reads `kind` in
   any case and `last_passed_command` as `last_successful_test`, and reads a
   numeric `value` as its text; the schema shows the four names only.
 
@@ -293,6 +296,19 @@ directory that holds every match, most matches first, written under the
 `path` the call gave so that each can be sent as it stands. One file holding
 every match has no narrower `path`, and `next` says to `read` it.
 
+A search that finds nothing keeps the scope it ran under in
+`zero_result_scope`; its `globs` and `exclude` are left out when empty, which
+they always are, since the tool passes no glob.
+
+`next` is the capped result's remedy, so the summary of a capped `repo_map`
+keeps to the facts (the counts, how many directories or files are listed, a
+pattern that stopped at its limit). The one map with no `next` is a map folded
+whole, which is `ok`: its summary is the only place that tells the model to call
+again, with one directory written out as the value to send, under the `path` the
+call gave, as `next` writes it. The summary is cut at 200 bytes, so the
+example is the first directory whose sentence fits, and a sentence with no
+example is used when none does; a path is never cut in two.
+
 A failed call has no `next`: its `error` says why, also when it carries
 clamped `data`.
 
@@ -304,6 +320,107 @@ the rest was not seen, `total_bytes` says how to measure the omitted part, and
 `inspection_hint` names the structured tool to use next time. `bash` carries
 no separate list of its error lines, which would repeat lines of `output`. The envelope's `summary` is orientation only; facts come from
 `data`.
+
+## `search_tools`
+
+Every tool a search loads is advertised, schema and all, on every later
+request, so the cheapest call must not be the one that loads the most.
+`search_tools` takes one optional argument, `query`: words for what the model
+needs to do. The matching is `find` in `capability-tool-search`, in seven rules:
+
+1. **Tokens.** A tool's name tokens are the lowercase runs of letters and digits
+   of its name, camelCase also split (`mcp__chrome__list_pages` is `mcp`,
+   `chrome`, `list`, `pages`). Its description tokens are the runs of its
+   description. An unlisted tool (`ToolDef::unlisted`, a capability with
+   nothing configured) can only report that, so a worded search is not for
+   it: it has no tokens, is not counted in the catalog's size in rule 4, and
+   is found by its exact name only (rule 3), so "list the files" loads no
+   `mcp_list_*` tool and none of the tools it matches is pushed out by one. A
+   call by its name outside `search_tools` still runs and loads it. The words
+   of `query` are its lowercase runs, not split at camelCase (`GitHub` is
+   `github`, and finds a server named `github`); a word of fewer than 3
+   characters is dropped, and only the first 16 distinct words are used, so a
+   pasted file as `query` costs no more than a sentence.
+2. **A word matches a token** when they are equal once one trailing `s` is
+   dropped from each (`page`, `pages`), or when the word has 4 or more
+   characters and the token starts with it (`screen` is `screenshot`). Nothing
+   else matches, in a name either: `use` is not in `use_skill`'s `skill`, `web`
+   is not in `webp`, `read` is not in `already`.
+3. **An exact name wins.** A query that, trimmed of whitespace and backticks, is
+   the name of a hidden tool (`use_skill`, `` `use_skill` ``,
+   `mcp__chrome__take_screenshot`) loads that tool and nothing else.
+4. **Common words.** A word is common when it matches (a name token or a
+   description token of) more than half of the hidden catalog (every tool a
+   worded search can load: the unlisted ones are not counted); with fewer than
+   two tools none is.
+   A common word such as "the" would otherwise reach tools nobody asked for, and
+   each tool loaded is paid for on every later request.
+5. **Score.** A tool scores 2 for every word that matches one of its name
+   tokens, else 1 for every word that matches one of its description tokens.
+   First with the words that are not common. Only if no tool scored, again with
+   the common words, counting name tokens only: a server's name alone still
+   finds its tools, and "the" alone finds nothing.
+6. **Load** the tools whose score is more than half of the best score
+   (`score * 2 > best`), best first, at most `MAX_LOADED_PER_SEARCH` (8). Every
+   other tool that scored is named under `not_loaded`, best first.
+7. **Nothing scored** is the no-match answer below.
+
+What loads, on the real descriptions of the deferred built-in tools, the MCP
+management tools of a configured server, and a browser server of thirty tools
+(42 hidden tools), pinned by `the_acceptance_queries_on_a_real_catalog`:
+
+| Query | Loads | Named |
+| --- | --- | --- |
+| `read the web page` | `web_fetch` (4: "web" in its name 2, "read" and "page" in its description 1 each) | `web_search` and `mcp_read_resource` (2), the browser's page tools (2), and the rest that scored |
+| `search the web` | `web_search` | `ast_search`, `web_fetch`, `history_lookup` |
+| `image` | `describe_image` | `web_fetch` |
+| `screenshot` | `mcp__chrome__take_screenshot` (2) | `describe_image` (1, not more than half), `take_snapshot` |
+| `the` | nothing: the no-match answer, with the names listed | |
+| `use the` | `use_skill` ("the" is common; "use" is not, and is in its name) | the tools whose description says "use" |
+| `use_skill`, `` `use_skill` `` | `use_skill` | |
+| `mcp__chrome__take_screenshot` | that tool | |
+| `chrome` | the first 8 of its 30 tools | the other 22 |
+| `chrome navigate` | `mcp__chrome__navigate_page` | |
+| `pages` | the 7 tools whose name has `page` or `pages` | `web_fetch` and the tools whose description says `page` |
+| `db` | nothing: the answer says a word needs 3 or more letters | |
+
+Two rows depend on the catalog. With a browser server, "page" is a browser word
+and `the page` loads its page tools, not `web_fetch`; without one it loads
+`web_fetch`, and `screenshot` loads `describe_image`. And "use" is common only
+when more than half of the descriptions hold it: with the 12 built-in tools
+`use a screenshot` is `screenshot`, but with 42 "use" is not common and scores
+for `use_skill`, whose name has it, and for every description that says "Use
+it".
+
+A `query` that is missing, empty, blank or made only of words under three
+characters loads nothing (the last says that a word needs 3 or more letters).
+So does one that matches nothing, which includes a query of only common words.
+Both answer with code `ok`, no `loaded`, and
+`not_loaded` holding the names of the tools that can be loaded (those the
+discovery note lists; a tool left out of the note, `ToolDef::unlisted`, is
+neither found by words nor offered by name). The summary says what to do: call
+one of them by name, or search with words (and, for a query that matched
+nothing, quotes the query, cut at 40 bytes). When only unlisted tools are
+hidden, there is nothing to list: the summary says that no tool can be listed
+and that a tool can still be called by its name. With nothing hidden, the
+summary says that everything is already available. Calling a hidden tool by
+name loads it too
+([`Capability::after_tool`](capability-hooks.md)), so the list is enough to go
+on.
+
+`not_loaded` holds at most 40 names (`MAX_NAMED`) in every answer, matched-too
+and listing alike, and the summary says how many were left out (`(and N more)`
+in a listing, `names the first 40 (and N more)` after a load): with a hundred
+tools hidden the whole list would pass the offload threshold and be spilled.
+The summary of a load names no tool, since the names are in `data.loaded` and a
+summary is cut at 200 bytes: `Loaded N tool(s), callable now.`, then how many
+more matched and are named under `not_loaded`.
+
+`query` is `Option<String>` with no serde default, so its schema is `type:
+string`, with no `default` key: under OpenAI strict tools a field with a schema
+default is sent as required. Pinned by `the_query_is_optional_and_has_no_schema_default`
+and the capability's golden snapshot; the words the model reads are pinned by
+`search_tools_says_what_an_empty_query_does`.
 
 ## `history_lookup`
 
@@ -415,7 +532,10 @@ can pick wrongly. So the seven tools are written for it:
   which is still what the person approved.
 - **A `tool` no server lists is never an empty answer.** `mcp_list_tools`
   then lists the selected servers whole, without a schema, and the summary
-  says so: `no tool "X" on "S": its N tools are listed`.
+  says so: `no tool "X" on "S": its N tools are listed`. When every selected
+  server failed, none was asked and none is listed: the summary says that no
+  server answered and points at `failed`. With no server configured nothing
+  failed either, and the summary says that no MCP server is configured.
 - **A call the server refused says what to do next.** A server answers
   JSON-RPC invalid params to bad arguments and to a tool it does not have.
   When `mcp_call_tool` gets that code, it asks the server for its tools (only

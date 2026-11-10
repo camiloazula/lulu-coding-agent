@@ -45,12 +45,12 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The system message's bytes, with the workspace path as [`WORKSPACE`].
-const SYSTEM_BYTES: usize = 3_914;
+const SYSTEM_BYTES: usize = 3_864;
 /// The tool-search note's bytes, inside the system message: the hidden tools
 /// by name.
-const NOTE_BYTES: usize = 541;
+const NOTE_BYTES: usize = 491;
 /// The `tools` array's bytes, as compact JSON: the advertised schemas.
-const TOOLS_BYTES: usize = 4_557;
+const TOOLS_BYTES: usize = 4_438;
 /// How far a part may move from its constant, either way, before this fails.
 const MARGIN_PERCENT: usize = 1;
 

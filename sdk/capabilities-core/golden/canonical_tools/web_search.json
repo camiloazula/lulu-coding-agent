@@ -1,6 +1,6 @@
 {
   "deferred": true,
-  "description": "Search the web for information.",
+  "description": "Search the web for information. Use it for what the workspace cannot tell you.",
   "display": "Search web: rust async",
   "external_content": true,
   "name": "web_search",
@@ -8,7 +8,7 @@
     "properties": {
       "max_results": {
         "default": 10,
-        "description": "Results to return, within the schema's range; a count outside it is an error.",
+        "description": "How many results to return.",
         "maximum": 20,
         "minimum": 1,
         "type": "integer"

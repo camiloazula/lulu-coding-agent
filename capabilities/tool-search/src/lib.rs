@@ -13,14 +13,19 @@
 //! a deferred tool it can't see is one it never loads.
 //!
 //! It also contributes the always-on **`search_tools`** meta-tool: given a
-//! query it matches the hidden tools and ACTIVATES the best few matches (all of
-//! them for an empty query), so the next request advertises their full schema
-//! and the model can call them; the other matches are named in its answer.
+//! query it matches the hidden tools and ACTIVATES the best few matches, so the
+//! next request advertises their full schema and the model can call them; the
+//! other matches are named in its answer ([`find`] is the matching). A query
+//! with no word to match (empty, missing, or only words under three characters)
+//! or one that matches nothing loads nothing: every tool loaded stays in every
+//! later request, so the cheapest call must not be the one that loads the most.
+//! It names the tools that can be loaded instead.
 //!
 //! A model that skips `search_tools` and calls a hidden tool by name still gets
 //! its result, and the call loads the tool ([`Capability::after_tool`]). A tool
 //! marked [`ToolDef::unlisted`] (a capability with nothing configured) is left
-//! out of the note but stays searchable and loadable.
+//! out of the note and out of every worded search; its exact name still loads
+//! it, and so does a call by name.
 //!
 //! Deferred ≠ unregistered: every tool's handler stays registered and
 //! dispatchable. Deferral controls only *advertisement*; activation lives in the
@@ -69,8 +74,8 @@ struct CatalogEntry {
     /// The tool's full description (matched against for search); the discovery
     /// note shows only a shortened form via [`short_desc`].
     description: String,
-    /// Whether the discovery note names the tool; an unlisted one stays
-    /// searchable and loadable (see [`ToolDef::unlisted`]).
+    /// Whether the discovery note names the tool; an unlisted one is found
+    /// only by its exact name (see [`ToolDef::unlisted`]).
     listed: bool,
     /// The note line it shares with its capability's other hidden tools
     /// ([`ToolDef::group`]); `None` for a line of its own.
@@ -179,9 +184,8 @@ impl Capability for ToolSearchCapability {
 /// Arguments for `search_tools`.
 #[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
 struct SearchToolsArgs {
-    #[field(description = "What you need to do, in a few words (e.g. \"fetch a web page\").")]
-    #[serde(default)]
-    query: String,
+    #[field(description = "Words for what you need to do, such as \"fetch a web page\".")]
+    query: Option<String>,
 }
 
 /// A tool that `search_tools` just loaded.
@@ -201,7 +205,7 @@ struct SearchToolsData {
     #[field(description = "Tools now loaded and callable on your next step.")]
     loaded: Vec<LoadedTool>,
     #[field(
-        description = "Tools that matched too, past the most one search loads, best first. Call one by name and it loads, or search with words that name it; absent when every match loaded."
+        description = "Tools that can be loaded and were not: matches past the most one search loads or far weaker than the best, best first, or every tool that can be loaded when `query` had no word to match or matched nothing; at most 40, and the summary counts the rest. Call one by name and it loads, or search with words that name it; absent when every match loaded."
     )]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     not_loaded: Vec<String>,
@@ -211,18 +215,38 @@ struct SearchToolsData {
 /// server matches every tool it has (a browser server has thirty), and each
 /// tool loaded stays in every later request with its whole schema: a long list
 /// costs tokens on every turn and a weak model picks from it poorly. The best
-/// matches load and the rest are named. An empty query still loads them all.
+/// matches load (those scoring more than half of the best one, see [`find`])
+/// and the rest are named.
 const MAX_LOADED_PER_SEARCH: usize = 8;
+
+/// The most tool names `not_loaded` holds, in every answer: with a hundred
+/// tools hidden the whole list would pass the offload threshold and be spilled
+/// to a file. The answer says how many are left out.
+const MAX_NAMED: usize = 40;
+
+/// `names` cut to [`MAX_NAMED`], and how many were left out.
+fn capped_names(mut names: Vec<String>) -> (Vec<String>, usize) {
+    let left_out = names.len().saturating_sub(MAX_NAMED);
+    names.truncate(MAX_NAMED);
+    (names, left_out)
+}
+
+/// The answer when no tool is left to load.
+const NOTHING_TO_LOAD: &str = "No additional tools to load — everything is already available.";
+
+/// The most bytes of a query a summary quotes: the summary is cut at 200 bytes,
+/// and what to do next comes after the query.
+const MAX_QUOTED_QUERY: usize = 40;
 
 impl ToolSearchCapability {
     #[tool(
         name = "search_tools",
         verb = "Load",
         target = "tools[: {query}]",
-        description = "Load tools that are not loaded yet: the ones whose name or description has a word of the query. Leave it empty to load them all.",
+        description = "Load more tools by what you need to do. The tools whose name or description has a word of `query` become callable; with no `query` it lists their names and loads none.",
         read_only
     )]
-    #[tracing::instrument(name = "tool.search_tools", skip_all, fields(tool.query = %args.query))]
+    #[tracing::instrument(name = "tool.search_tools", skip_all, fields(tool.query = %args.query.as_deref().unwrap_or_default()))]
     async fn search_tools(
         &self,
         ctx: CapabilityContext,
@@ -234,7 +258,7 @@ impl ToolSearchCapability {
             .clone();
         if cat.is_empty() {
             return Ok(ToolResponse::ok(
-                "No additional tools to load — everything is already available.",
+                NOTHING_TO_LOAD,
                 SearchToolsData {
                     loaded: vec![],
                     not_loaded: vec![],
@@ -242,33 +266,65 @@ impl ToolSearchCapability {
             ));
         }
 
-        let mut matches = search_catalog(&cat, &args.query);
-        let not_loaded: Vec<String> = if args.query.trim().is_empty() {
-            Vec::new()
-        } else {
-            matches
-                .split_off(MAX_LOADED_PER_SEARCH.min(matches.len()))
-                .into_iter()
-                .map(|e| e.name)
-                .collect()
-        };
-        if matches.is_empty() {
-            let names = cat
-                .iter()
-                .map(|e| e.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Ok(ToolResponse::ok(
-                format!(
-                    "No loadable tool matched \"{}\". Available: {names}.",
-                    args.query
+        let query = args.query.as_deref().unwrap_or_default().trim();
+        let found = find(&cat, query);
+        if found.loaded.is_empty() {
+            // Nothing loads, and the answer is not a dead end: it names what
+            // can be loaded. An unlisted tool stays out, as it does of the note.
+            let (names, left_out) = capped_names(
+                cat.iter()
+                    .filter(|e| e.listed)
+                    .map(|e| e.name.clone())
+                    .collect(),
+            );
+            // With none listed (only unlisted tools are hidden) there is
+            // nothing to name, but a call by a tool's name still runs it.
+            let and_more = if left_out == 0 {
+                String::new()
+            } else {
+                format!(" (and {left_out} more)")
+            };
+            let summary = match (no_words(query), names.is_empty()) {
+                (Some(NoWords::Empty), false) => format!(
+                    "Nothing loaded. Call one of the tools in `not_loaded`{and_more} by its \
+                     name, or search with words for what you need."
                 ),
+                (Some(NoWords::Empty), true) => "Nothing loaded, and no tool can be listed. A \
+                                                 tool can still be called by its name."
+                    .to_string(),
+                (Some(NoWords::TooShort), false) => format!(
+                    "Nothing loaded: a word needs 3 or more letters. Call one of the tools in \
+                     `not_loaded`{and_more} by its name, or search with longer words."
+                ),
+                (Some(NoWords::TooShort), true) => "Nothing loaded: a word needs 3 or more \
+                                                    letters. No tool can be listed; a tool can \
+                                                    still be called by its name."
+                    .to_string(),
+                (None, false) => format!(
+                    "No tool matched \"{}\", and nothing loaded. Call one of the tools in \
+                     `not_loaded`{and_more} by its name, or search with other words.",
+                    shown_query(query)
+                ),
+                (None, true) => format!(
+                    "No tool matched \"{}\", and nothing loaded. No tool can be listed; a tool \
+                     can still be called by its name.",
+                    shown_query(query)
+                ),
+            };
+            return Ok(ToolResponse::ok(
+                summary,
                 SearchToolsData {
                     loaded: vec![],
-                    not_loaded: vec![],
+                    not_loaded: names,
                 },
             ));
         }
+        // The best matches load; those past the cap, and those that matched far
+        // less than the best, are named, best first.
+        let matches = found.loaded;
+        let matched_too = found.named.len();
+        let (not_loaded, left_out) =
+            capped_names(found.named.into_iter().map(|e| e.name).collect());
 
         // Activate the matches so the next request advertises their schema.
         {
@@ -286,25 +342,21 @@ impl ToolSearchCapability {
                 description: e.description.clone(),
             })
             .collect();
-        let names = loaded
-            .iter()
-            .map(|t| t.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        // The summary is cut short, so what did not load is said first.
-        let more = if not_loaded.is_empty() {
+        // The names are in `data.loaded`, and a summary is cut at 200 bytes: it
+        // says how many loaded and how many more matched.
+        let more = if matched_too == 0 {
             String::new()
+        } else if left_out == 0 {
+            format!(" {matched_too} more matched and are named under `not_loaded`.")
         } else {
             format!(
-                " ({} more matched and are named under `not_loaded`)",
+                " {matched_too} more matched; `not_loaded` names the first {} (and {left_out} \
+                 more).",
                 not_loaded.len()
             )
         };
         Ok(ToolResponse::ok(
-            format!(
-                "Loaded {} tool(s){more}: {names}. Call them directly now.",
-                loaded.len()
-            ),
+            format!("Loaded {} tool(s), callable now.{more}", loaded.len()),
             SearchToolsData { loaded, not_loaded },
         ))
     }
@@ -376,58 +428,207 @@ fn discovery_note(hidden: &[CatalogEntry]) -> Option<String> {
     Some(s)
 }
 
-/// Match a query against the hidden-tool catalog. An empty query loads
-/// everything; otherwise a tool matches when any significant query word (≥3
-/// chars) is a case-insensitive substring of its name or description, with
-/// `-`, `_` and `/` between words counting as the same separator. The best
-/// matches come first: a word found in the name counts twice one found only
-/// in the description; equal ones keep the catalog's order.
-fn search_catalog(cat: &[CatalogEntry], query: &str) -> Vec<CatalogEntry> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return cat.to_vec();
+/// The tokens of a text: its lowercase runs of letters and digits. With `camel`
+/// a lowercase letter followed by an uppercase one also ends a run, so
+/// `takeScreenshot` is `take` and `screenshot`.
+fn tokens(text: &str, camel: bool) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut run = String::new();
+    let mut after_lower = false;
+    for c in text.chars() {
+        if !c.is_alphanumeric() {
+            if !run.is_empty() {
+                found.push(std::mem::take(&mut run));
+            }
+            after_lower = false;
+            continue;
+        }
+        if camel && c.is_uppercase() && after_lower && !run.is_empty() {
+            found.push(std::mem::take(&mut run));
+        }
+        run.extend(c.to_lowercase());
+        after_lower = c.is_lowercase();
     }
-    let words: Vec<String> = q
-        .split_whitespace()
-        .filter(|w| w.chars().count() >= 3)
-        .map(str::to_string)
-        .collect();
-    if words.is_empty() {
-        return Vec::new();
+    if !run.is_empty() {
+        found.push(run);
     }
-    let spelled: Vec<String> = words.iter().map(|w| spaced(w)).collect();
-    let found_in = |text: &str, word: &str, spelled: &str| {
-        let text = text.to_lowercase();
-        text.contains(word) || spaced(&text).contains(spelled)
-    };
-    let mut scored: Vec<(usize, &CatalogEntry)> = cat
-        .iter()
-        .filter_map(|e| {
-            let all = format!("{} {}", e.name, e.description);
-            // A word in the name is in the whole text too: it counts twice.
-            let score: usize = words
-                .iter()
-                .zip(&spelled)
-                .map(|(w, sp)| {
-                    usize::from(found_in(&e.name, w, sp)) + usize::from(found_in(&all, w, sp))
-                })
-                .sum();
-            (score > 0).then_some((score, e))
-        })
-        .collect();
-    // Stable: equal scores keep the catalog's order.
-    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    scored.into_iter().map(|(_, e)| e.clone()).collect()
+    found
 }
 
-/// `text` with every run of characters that are not letters or digits made one
-/// space, so `lulu-chrome/chrome` and `lulu_chrome_chrome` read the same: a
-/// plugin's server id is joined into its tools' names by such characters.
-fn spaced(text: &str) -> String {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+/// The most words of a query that are used: the first distinct ones. The rest
+/// are ignored, so a pasted file as the `query` costs no more than a sentence.
+const MAX_QUERY_WORDS: usize = 16;
+
+/// The words of a query: its tokens (a query is not split at camelCase, so
+/// `GitHub` is `github`) of at least 3 characters, each once, the first
+/// [`MAX_QUERY_WORDS`].
+fn query_words(query: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for word in tokens(query, false) {
+        if word.chars().count() >= 3 && !words.contains(&word) {
+            words.push(word);
+            if words.len() == MAX_QUERY_WORDS {
+                break;
+            }
+        }
+    }
+    words
+}
+
+/// Why a query has no word to search with, when it has none.
+enum NoWords {
+    /// Nothing to search for: empty, blank, or no letter or digit in it.
+    Empty,
+    /// Words, all shorter than 3 characters.
+    TooShort,
+}
+
+fn no_words(query: &str) -> Option<NoWords> {
+    if !query_words(query).is_empty() {
+        None
+    } else if tokens(query, false).is_empty() {
+        Some(NoWords::Empty)
+    } else {
+        Some(NoWords::TooShort)
+    }
+}
+
+/// A query as a summary quotes it: at most `MAX_QUOTED_QUERY` bytes, cut at a
+/// character.
+fn shown_query(query: &str) -> String {
+    if query.len() <= MAX_QUOTED_QUERY {
+        return query.to_string();
+    }
+    let mut end = MAX_QUOTED_QUERY;
+    while !query.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &query[..end])
+}
+
+/// A hidden tool with the tokens a query is matched against.
+struct Tokenized<'a> {
+    entry: &'a CatalogEntry,
+    /// The name's tokens, camelCase split: `mcp__chrome__list_pages` is `mcp`,
+    /// `chrome`, `list`, `pages`.
+    name: Vec<String>,
+    /// The description's tokens.
+    description: Vec<String>,
+}
+
+/// Whether a query word matches a token: equal once one trailing `s` is
+/// dropped from each (`page`, `pages`), or, for a word of 4 or more characters,
+/// a prefix of the token (`screen` is `screenshot`). Nothing else: no substring
+/// of a token matches, so `use` is not in `use_skill`'s `skill` nor `web` in
+/// `webp`.
+fn word_matches(word: &str, token: &str) -> bool {
+    let singular = |text: &'_ str| text.strip_suffix('s').unwrap_or(text).to_string();
+    singular(word) == singular(token) || (word.chars().count() >= 4 && token.starts_with(word))
+}
+
+fn matches_any(word: &str, tokens: &[String]) -> bool {
+    tokens.iter().any(|token| word_matches(word, token))
+}
+
+/// What a search found: the tools it loads, and the others that scored.
+struct Found {
+    loaded: Vec<CatalogEntry>,
+    named: Vec<CatalogEntry>,
+}
+
+/// Search the hidden-tool catalog for a query.
+///
+/// An unlisted tool ([`ToolDef::unlisted`]) can only report that its capability
+/// has nothing configured, so a worded search is not for it: it takes no part
+/// in rules 1, 3 and 4 (no name or description tokens, and it is not counted in
+/// the catalog's size), and only rule 2 loads it.
+///
+/// 1. Tokens: a name's are the lowercase runs of letters and digits of it, with
+///    camelCase split; a description's the runs of it. A query's words are its
+///    lowercase runs (not split at camelCase), those under 3 characters
+///    dropped, the first [`MAX_QUERY_WORDS`] distinct ones kept. A word matches
+///    a token by [`word_matches`], and nothing else matches, in a name either.
+/// 2. An exact name wins: a query that, trimmed of whitespace and backticks, is
+///    the name of a hidden tool, unlisted or not, loads that tool and nothing
+///    else.
+/// 3. A word is common when it matches (a name or a description token of) more
+///    than half of the catalog; with fewer than two tools none is. A common
+///    word such as "the" or "use" would otherwise reach nearly every tool, and
+///    each tool loaded stays in every later request.
+/// 4. A tool scores 2 for each word that matches one of its name tokens, else 1
+///    for each that matches one of its description tokens. Only the words that
+///    are not common count; if no tool scores, the common words count again, by
+///    name tokens only (so a server's name alone still finds its tools).
+/// 5. The tools whose score is more than half of the best load, best first, at
+///    most [`MAX_LOADED_PER_SEARCH`]. Every other tool that scored is named.
+fn find(cat: &[CatalogEntry], query: &str) -> Found {
+    let exact = query.trim_matches(|c: char| c.is_whitespace() || c == '`');
+    if let Some(entry) = cat.iter().find(|e| e.name == exact) {
+        return Found {
+            loaded: vec![entry.clone()],
+            named: Vec::new(),
+        };
+    }
+    let words = query_words(query);
+    // An unlisted tool takes no part in word matching, nor in the catalog's size.
+    let tools: Vec<Tokenized> = cat
+        .iter()
+        .filter(|entry| entry.listed)
+        .map(|entry| Tokenized {
+            entry,
+            name: tokens(&entry.name, true),
+            description: tokens(&entry.description, false),
+        })
+        .collect();
+    let is_common = |word: &str| {
+        tools.len() >= 2
+            && tools
+                .iter()
+                .filter(|t| matches_any(word, &t.name) || matches_any(word, &t.description))
+                .count()
+                * 2
+                > tools.len()
+    };
+    let (common, plain): (Vec<&String>, Vec<&String>) = words.iter().partition(|w| is_common(w));
+
+    let score = |tool: &Tokenized, words: &[&String], names_only: bool| -> usize {
+        words
+            .iter()
+            .map(|word| {
+                if matches_any(word, &tool.name) {
+                    2
+                } else {
+                    usize::from(!names_only && matches_any(word, &tool.description))
+                }
+            })
+            .sum()
+    };
+    let rank = |words: &[&String], names_only: bool| -> Vec<(usize, &CatalogEntry)> {
+        let mut scored: Vec<(usize, &CatalogEntry)> = tools
+            .iter()
+            .map(|tool| (score(tool, words, names_only), tool.entry))
+            .filter(|(score, _)| *score > 0)
+            .collect();
+        // Stable: equal scores keep the catalog's order.
+        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+        scored
+    };
+    let mut scored = rank(&plain, false);
+    if scored.is_empty() {
+        scored = rank(&common, true);
+    }
+
+    let best = scored.first().map_or(0, |(score, _)| *score);
+    let strong = scored
+        .iter()
+        .take_while(|(score, _)| score * 2 > best)
+        .count()
+        .min(MAX_LOADED_PER_SEARCH);
+    let named = scored.split_off(strong);
+    Found {
+        loaded: scored.into_iter().map(|(_, e)| e.clone()).collect(),
+        named: named.into_iter().map(|(_, e)| e.clone()).collect(),
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────

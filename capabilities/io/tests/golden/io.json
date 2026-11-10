@@ -8,7 +8,7 @@
         },
         "timeout": {
           "default": 30,
-          "description": "Seconds before the command is killed with SIGKILL, its output discarded. Set higher for builds, test suites and installs.",
+          "description": "Seconds the command may run before it is stopped and its output lost. Give more for builds, test suites and installs.",
           "maximum": 600,
           "minimum": 1,
           "type": "integer"
@@ -415,7 +415,7 @@
           "description": "The scope a `text_search` actually ran under — the inputs that decided a\nzero-hit outcome. Replaces the free-prose `note`: a zero from this engine\nis routinely misread as \"the symbol isn't here\" when the real cause is a\nglob, a sub-path, or .gitignore, so we surface those facts as typed fields.",
           "properties": {
             "exclude": {
-              "description": "Effective exclude globs.",
+              "description": "Effective exclude globs. Absent when there are none.",
               "items": {
                 "type": "string"
               },
@@ -426,7 +426,7 @@
               "type": "boolean"
             },
             "globs": {
-              "description": "Effective include globs (empty = all files).",
+              "description": "Effective include globs. Absent when there are none (all files).",
               "items": {
                 "type": "string"
               },
@@ -443,8 +443,6 @@
           },
           "required": [
             "scanned_root",
-            "globs",
-            "exclude",
             "narrowed",
             "gitignore_respected"
           ],

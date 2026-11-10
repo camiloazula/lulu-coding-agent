@@ -394,9 +394,10 @@ canonical name, and lulu publishes it with the canonical contract.
 - **The contract.** The names are a closed list in `capabilities-core`
   (`CanonicalTool`), `web_search` only for now, each with its contract
   (`capabilities_core::WEB_SEARCH`): the description `Search the web for
-  information.`, the arguments `query` (required, a string) and `max_results`
-  (an integer), read-only, external content (the run loop puts the evidence
-  notice on each result), deferred, shown as `Search web: <query>`, and the
+  information. Use it for what the workspace cannot tell you.`, the arguments
+  `query` (required, a string) and `max_results` (an integer, described as
+  `How many results to return.`), read-only, external content (the run loop
+  puts the evidence notice on each result), deferred, shown as `Search web: <query>`, and the
   result range `1` to `20`, `10` by default, published in the schema (twenty
   is the most each wrapped vendor takes: Brave's `count` is 1–20, Tavily's
   `max_results` stops at 20). Lulu ships no search of its own: `web_search`
