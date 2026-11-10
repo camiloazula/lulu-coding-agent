@@ -118,7 +118,7 @@ impl MemoryCapability {
 impl Capability for MemoryCapability {
     /// The one exception to "skip hidden files": a path under the folder this
     /// backend keeps session state in, when one of lulu's own notes (a
-    /// truncated or elided output, the list of spilled outputs) names it. The
+    /// truncated or elided output, the list of outputs saved to files) names it. The
     /// folder is read from the backend, so the text follows a relocated or
     /// replaced layout, and a backend with no such folder adds nothing.
     fn instructions(&self) -> Vec<Instruction> {
@@ -131,7 +131,7 @@ impl Capability for MemoryCapability {
             WorkflowStep::Inspect,
             format!(
                 "Files under `{dir}/` are hidden, but `read` one when a note from lulu \
-                 (a truncated or elided output, the list of spilled outputs) names its path."
+                 (a truncated or elided output, the list of outputs saved to files) names its path."
             ),
         )
         .last()]

@@ -8,9 +8,9 @@ async fn before_turn_resets_ledger() {
     let mut result = r#"{"code":"ok"}"#.to_string();
     cap.after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut result)
         .await;
-    assert_eq!(cap.lock().read_paths(), vec!["x.rs"]);
+    assert_eq!(cap.lock().unchanged_reads(), vec!["x.rs"]);
     cap.before_turn(&ctx).await.unwrap();
-    assert!(cap.lock().read_paths().is_empty());
+    assert!(cap.lock().unchanged_reads().is_empty());
 }
 
 #[tokio::test]

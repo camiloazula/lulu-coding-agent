@@ -96,7 +96,7 @@ async fn the_files_read_still_reach_the_model_at_the_end_of_the_request() {
     let tail = last.messages.last().expect("a message");
     let text = tail.text_content();
     assert!(
-        text.contains("Files you have read this turn") && text.contains("a.md, b.md, c.md"),
+        text.contains("Files you read this turn, unchanged since: a.md, b.md, c.md"),
         "the list of files read rides at the end of the request: {text}"
     );
     assert!(

@@ -1501,6 +1501,20 @@ async fn a_tool_use_stop_with_no_call_is_nudged() {
     }
 }
 
+/// The context the capabilities added at the end of `request`: what follows
+/// the tail header in its last message, empty when there is none.
+fn tail_of(request: &CompletionRequest) -> String {
+    let text = request
+        .messages
+        .last()
+        .map(Message::text_content)
+        .unwrap_or_default();
+    let header = format!("\n\n{}", capabilities_core::TAIL_CONTEXT_HEADER);
+    text.split_once(&header)
+        .map(|(_, tail)| tail.to_string())
+        .unwrap_or_default()
+}
+
 mod alias_gates;
 mod guide_guard;
 mod poisoned_results;

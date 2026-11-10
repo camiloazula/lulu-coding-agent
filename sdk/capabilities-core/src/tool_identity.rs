@@ -435,18 +435,48 @@ pub fn is_shell_inspection_command(command: &str) -> bool {
         .is_some_and(|program| SHELL_INSPECTION_COMMANDS.contains(program))
 }
 
+/// `command` without a leading `cd <dir> &&` (or `cd <dir>;`): what follows
+/// it, which may be empty. A command that does not start with `cd` is returned
+/// as it is (less leading whitespace). `None` for a `cd` that is not followed
+/// by `&&` or `;`: the command is only a change of directory.
+#[must_use]
+pub fn strip_leading_cd(command: &str) -> Option<&str> {
+    let command = command.trim_start();
+    let mut offset = 0;
+    let mut first = true;
+    loop {
+        // The next whitespace-separated word, and where it ends.
+        let rest = command[offset..].trim_start();
+        if rest.is_empty() {
+            // Only `cd …` and nothing after it, or no command at all.
+            return if first { Some(command) } else { None };
+        }
+        let start = command.len() - rest.len();
+        let end = start + rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let word = &command[start..end];
+        offset = end;
+        if first {
+            if word != "cd" {
+                return Some(command);
+            }
+            first = false;
+        } else if word == "&&" || word.ends_with(';') {
+            return Some(&command[end..]);
+        }
+    }
+}
+
 /// The words of `command`'s first command: its program and arguments, up to
 /// the first `|`, `&&`, `||` or `;`. A leading `cd <dir> &&` (or `cd <dir>;`)
 /// is skipped, so `cd src && nl -ba f | head` gives `["nl", "-ba", "f"]`.
 /// Empty for an empty command or a bare `cd`.
 #[must_use]
 pub fn first_shell_command(command: &str) -> Vec<&str> {
-    let mut tokens = command.split_whitespace().peekable();
-    if tokens.peek() == Some(&"cd") && !tokens.any(|t| t == "&&" || t.ends_with(';')) {
+    let Some(rest) = strip_leading_cd(command) else {
         return Vec::new();
-    }
+    };
     let mut words = Vec::new();
-    for token in tokens {
+    for token in rest.split_whitespace() {
         if matches!(token, "|" | "&&" | "||" | ";") {
             break;
         }
@@ -463,7 +493,7 @@ pub fn first_shell_command(command: &str) -> Vec<&str> {
 mod tests {
     use super::{
         fetches_url, first_shell_command, is_shell_inspection_command, mcp_addresses, mcp_commands,
-        mcp_paths, mcp_texts, tool_label, ToolIdentity,
+        mcp_paths, mcp_texts, strip_leading_cd, tool_label, ToolIdentity,
     };
 
     #[test]
@@ -663,6 +693,27 @@ mod tests {
         assert_eq!(first_shell_command("a || b"), ["a"]);
         assert!(first_shell_command("cd src").is_empty());
         assert!(first_shell_command("   ").is_empty());
+    }
+
+    #[test]
+    fn a_leading_cd_is_stripped_and_a_bare_one_is_none() {
+        assert_eq!(strip_leading_cd("cd /app && pytest -x"), Some(" pytest -x"));
+        assert_eq!(strip_leading_cd("  cd /app; ls"), Some(" ls"));
+        assert_eq!(strip_leading_cd("cd /app &&"), Some(""));
+        assert_eq!(strip_leading_cd("pytest -x"), Some("pytest -x"));
+        assert_eq!(strip_leading_cd("  pytest -x"), Some("pytest -x"));
+        // Extra spaces and tabs around `&&`, and a multi-byte directory name.
+        assert_eq!(strip_leading_cd("cd  /app   &&\t ls"), Some("\t ls"));
+        assert_eq!(
+            strip_leading_cd("cd /répertoire/日本 && ls é"),
+            Some(" ls é")
+        );
+        assert_eq!(strip_leading_cd("cd /日本; ls"), Some(" ls"));
+        assert_eq!(strip_leading_cd("cd /app&&ls"), None);
+        assert_eq!(strip_leading_cd("cd /app"), None);
+        assert_eq!(strip_leading_cd("cd"), None);
+        assert_eq!(strip_leading_cd("cdx /app && ls"), Some("cdx /app && ls"));
+        assert_eq!(strip_leading_cd(""), Some(""));
     }
 
     #[test]

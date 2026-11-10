@@ -1,6 +1,74 @@
 use super::claims::is_verify_command;
 use super::r11::norm_at;
-use capabilities_core::ToolIdentity;
+use capabilities_core::{workspace_fs, ToolIdentity};
+use std::path::Path;
+use std::time::SystemTime;
+
+/// Length and modification time of a file or folder: a cheap fingerprint that
+/// changes when the file is rewritten by anything (a `bash` redirect, `sed
+/// -i`, a formatter, `git checkout`), though not for a rewrite that keeps the
+/// length and lands inside the file system's time resolution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Fingerprint {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Fingerprint {
+    /// The fingerprint of `path` now; `None` when it cannot be examined (gone,
+    /// unreadable, or a symlink, which is never followed).
+    pub(super) fn of(path: &Path) -> Option<Self> {
+        let metadata = workspace_fs::metadata_nofollow(path, "read file").ok()?;
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+
+    /// [`Self::of`] on a blocking thread, so the async worker never waits on
+    /// the file system.
+    pub(super) async fn of_blocking(path: String) -> Option<Self> {
+        tokio::task::spawn_blocking(move || Self::of(Path::new(&path)))
+            .await
+            .ok()
+            .flatten()
+    }
+}
+
+/// A path read this turn and not changed by a `write` or `edit` since, with
+/// the fingerprint of the file when it was read.
+#[derive(Clone, Debug)]
+pub(super) struct ReadCandidate {
+    /// The path as the model spelled it.
+    pub(super) shown: String,
+    /// The path as the ledger keys it: absolute and normalized.
+    pub(super) normalized: String,
+    pub(super) fingerprint: Option<Fingerprint>,
+}
+
+impl ReadCandidate {
+    /// Whether the file is still what it was when read: it can be examined
+    /// and its fingerprint is the one taken then.
+    fn is_unchanged(&self) -> bool {
+        self.fingerprint
+            .is_some_and(|read| Fingerprint::of(Path::new(&self.normalized)) == Some(read))
+    }
+
+    /// The paths, as the model spelled them, of the `candidates` whose file is
+    /// still what it was when read. The files are examined together on one
+    /// blocking thread; a lost thread lists nothing.
+    pub(super) async fn unchanged_shown(candidates: Vec<Self>) -> Vec<String> {
+        tokio::task::spawn_blocking(move || {
+            candidates
+                .into_iter()
+                .filter(Self::is_unchanged)
+                .map(|candidate| candidate.shown)
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+}
 
 /// One observed tool call this run — the ledger's atom.
 #[derive(Clone, Debug)]
@@ -53,10 +121,21 @@ pub(super) struct Ledger {
     /// Distinct successfully-read paths, first-seen order — maintained
     /// incrementally by `record` instead of rescanned (with an O(n)
     /// `Vec::contains` per insert) on every `before_request` iteration of a
-    /// long tool-heavy turn. See [`Ledger::read_paths`].
-    read_paths: Vec<String>,
+    /// long tool-heavy turn. See [`Ledger::unchanged_reads`]. Each entry is the
+    /// path as the model spelled it and its normalized form.
+    read_paths: Vec<(String, String)>,
     /// O(1) membership test backing the dedup above.
     read_paths_seen: std::collections::HashSet<String>,
+    /// Normalized paths a `write` or `edit` changed (successfully) after the
+    /// path's last successful `read` this run. A `read` takes a path out
+    /// again: the model has the file as it is.
+    changed_since_read: std::collections::HashSet<String>,
+    /// What each read path looked like on disk when it was last read, by
+    /// normalized path. A path whose file could not be examined then has none.
+    /// The write/edit bookkeeping above cannot see a change made any other way
+    /// (`sed -i`, a heredoc, a formatter, `git checkout`); a comparison with
+    /// the file as it is now can.
+    fingerprints: std::collections::HashMap<String, Fingerprint>,
     /// Normalized paths successfully READ this run — the O(1) set backing
     /// [`Ledger::is_read`]. `gate_write` runs on every `edit`/`write`; without
     /// this it re-`norm()`ed (`RwLock` read + `Vec` clone) and linear-scanned
@@ -100,17 +179,22 @@ impl Ledger {
         let tool = ToolIdentity::parse(&obs.tool);
         if obs.ok && tool == Some(ToolIdentity::Read) {
             if let Some(p) = obs.target.as_deref() {
-                if self.read_paths_seen.insert(p.to_string()) {
-                    self.read_paths.push(p.to_string());
-                }
                 // Normalize once here (at record time) instead of once per
                 // observation on every `gate_write` call.
-                self.read_norm.insert(norm_at(p, &self.workspace));
+                let normalized = norm_at(p, &self.workspace);
+                if self.read_paths_seen.insert(p.to_string()) {
+                    self.read_paths.push((p.to_string(), normalized.clone()));
+                }
+                self.changed_since_read.remove(&normalized);
+                self.fingerprints.remove(&normalized);
+                self.read_norm.insert(normalized);
             }
         }
         if obs.ok && tool.is_some_and(ToolIdentity::writes_file) {
             if let Some(p) = obs.target.as_deref() {
-                self.wrote_norm.insert(norm_at(p, &self.workspace));
+                let normalized = norm_at(p, &self.workspace);
+                self.changed_since_read.insert(normalized.clone());
+                self.wrote_norm.insert(normalized);
             }
         }
         if tool == Some(ToolIdentity::Bash) && obs.target.as_deref().is_some_and(is_verify_command)
@@ -123,9 +207,51 @@ impl Ledger {
         self.observations.push(obs);
     }
 
-    /// Distinct file paths successfully READ this run, first-seen order.
-    pub(super) fn read_paths(&self) -> Vec<&str> {
-        self.read_paths.iter().map(String::as_str).collect()
+    /// Distinct file paths successfully READ this run, first-seen order, less
+    /// those a successful `write` or `edit` changed after their last read: the
+    /// model's copy of such a file is out of date (the run loop supersedes its
+    /// `read` result), so it is not one it has "read" any more. A path read
+    /// again after the change is listed again. What `bash` or anything else
+    /// did to the files is not known here: `before_request` compares each with
+    /// the file on disk ([`ReadCandidate::is_unchanged`]).
+    #[cfg(test)]
+    pub(super) fn unchanged_reads(&self) -> Vec<String> {
+        self.read_candidates(usize::MAX)
+            .into_iter()
+            .map(|candidate| candidate.shown)
+            .collect()
+    }
+
+    /// `path` as the model spelled it, the way the ledger keys it.
+    pub(super) fn normalize(&self, path: &str) -> String {
+        norm_at(path, &self.workspace)
+    }
+
+    /// Remember what the file at `normalized` looked like when it was read.
+    /// Called after [`Ledger::record`] of the successful `read`, which forgets
+    /// the earlier one. A file that could not be examined has no fingerprint,
+    /// and is never listed.
+    pub(super) fn set_fingerprint(&mut self, normalized: String, fingerprint: Option<Fingerprint>) {
+        if let Some(fingerprint) = fingerprint {
+            self.fingerprints.insert(normalized, fingerprint);
+        }
+    }
+
+    /// The first `limit` of [`Self::unchanged_reads`], each with its
+    /// normalized path and the fingerprint taken when it was read: what
+    /// `before_request` examines on disk, one file at a time, before it lists
+    /// any of them.
+    pub(super) fn read_candidates(&self, limit: usize) -> Vec<ReadCandidate> {
+        self.read_paths
+            .iter()
+            .filter(|(_, normalized)| !self.changed_since_read.contains(normalized))
+            .take(limit)
+            .map(|(shown, normalized)| ReadCandidate {
+                shown: shown.clone(),
+                normalized: normalized.clone(),
+                fingerprint: self.fingerprints.get(normalized).copied(),
+            })
+            .collect()
     }
 
     /// Whether a (normalized) path was successfully read this run. O(1) via the

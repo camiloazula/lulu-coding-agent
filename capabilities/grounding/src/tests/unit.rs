@@ -161,8 +161,75 @@ fn ledger_read_paths_dedupes_skips_errors_and_non_reads() {
         write_obs("b.rs", true),
         read_obs("c.rs", true),
     ]);
-    assert_eq!(ledger.read_paths(), vec!["a.rs", "c.rs"]);
+    assert_eq!(ledger.unchanged_reads(), vec!["a.rs", "c.rs"]);
     assert!(ledger.wrote_anything());
+}
+
+fn edit_obs(path: &str, ok: bool) -> Observation {
+    Observation {
+        tool: "edit".into(),
+        target: Some(path.into()),
+        ok,
+        exit: None,
+        diagnostic: None,
+        hits: None,
+    }
+}
+
+#[test]
+fn a_read_file_changed_after_the_read_is_not_unchanged() {
+    let ledger = ledger_of(vec![
+        read_obs("a.rs", true),
+        read_obs("b.rs", true),
+        edit_obs("a.rs", true),
+    ]);
+    assert_eq!(ledger.unchanged_reads(), vec!["b.rs"]);
+    // The R4 gate is not touched by it: a changed file still counts as read.
+    assert!(ledger.is_read("a.rs"));
+    assert!(ledger.wrote_path("a.rs"));
+}
+
+#[test]
+fn a_file_read_again_after_a_change_is_listed_again() {
+    let ledger = ledger_of(vec![
+        read_obs("a.rs", true),
+        edit_obs("a.rs", true),
+        read_obs("a.rs", true),
+    ]);
+    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+    // And a later change takes it out again.
+    let changed_again = ledger_of(vec![
+        read_obs("a.rs", true),
+        edit_obs("a.rs", true),
+        read_obs("a.rs", true),
+        write_obs("a.rs", true),
+    ]);
+    assert!(changed_again.unchanged_reads().is_empty());
+}
+
+#[test]
+fn a_failed_change_leaves_the_read_unchanged() {
+    let ledger = ledger_of(vec![
+        read_obs("a.rs", true),
+        edit_obs("a.rs", false),
+        write_obs("a.rs", false),
+    ]);
+    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+}
+
+#[test]
+fn a_write_of_a_file_never_read_is_not_listed() {
+    let ledger = ledger_of(vec![write_obs("new.rs", true), read_obs("a.rs", true)]);
+    assert_eq!(ledger.unchanged_reads(), vec!["a.rs"]);
+}
+
+#[test]
+fn a_change_is_matched_to_the_read_by_the_path_it_names() {
+    let mut ledger = Ledger::default();
+    ledger.workspace = std::path::PathBuf::from("/w");
+    ledger.record(read_obs("src/a.rs", true));
+    ledger.record(edit_obs("./src/../src/a.rs", true));
+    assert!(ledger.unchanged_reads().is_empty());
 }
 
 #[test]
