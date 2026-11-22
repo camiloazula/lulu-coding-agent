@@ -222,7 +222,8 @@ allow list in `deny.toml` (permissive ones such as MIT, Apache-2.0, BSD, ISC and
 Zlib, and MPL-2.0); no GPL, AGPL, LGPL or source-available licence; no web view (the app is drawn by GPUI,
 never a web engine) and no OpenSSL; every RustSec advisory fails, bar the ones
 `deny.toml` ignores, each with a reason and a re-check date or the event that
-reopens it (the three zbus notices: 2026-11-18, or a release on zbus 6). MPL-2.0 is allowed
+reopens it (the three zbus notices: 2026-12-20, or a release of the keyring store on
+`secret-service` 6). MPL-2.0 is allowed
 because its larger-work clause lets lulu keep its own licence for a program that
 links an MPL crate unmodified (the app's GPUI tree has cbindgen, a build tool,
 and `option-ext`); what it asks is attribution. That is the notices files:

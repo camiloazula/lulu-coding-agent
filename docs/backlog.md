@@ -678,13 +678,26 @@ badge and its notifications are written against the Metal path.
     Deny; a taskbar overlay or launcher count if the missing badge is missed.
   *Done when:* `just verify` passes on Linux (the boards compared, or a Linux
   set of references) and on Windows.
-- **Re-check the zbus advisories on 2026-11-18.** `deny.toml` ignores
+- **Re-check the zbus advisories on 2026-12-20.** `deny.toml` ignores
   RUSTSEC-2026-0370 (`zvariant`), -0371 (`zbus_names`) and -0372
   (`zvariant_derive`): unmaintained, merged into zbus 6, reached through
   `secret-service` and `zbus-secret-service-keyring-store` (on zbus 5) from
-  `credential-store` on Linux. *From:* #478 (PR #479). *Done when:* either
-  crate releases on zbus 6 (bump it, drop the three ignores), or the date has
-  come and the ignores are renewed with a reason.
+  `credential-store` on Linux. Renewed once, on 2026-11-22 (#497):
+  `secret-service` had only a pre-release on zbus 6 (6.0.0-rc.1) and the
+  keyring store had not moved. *From:* #478 (PR #479), #497. *Done when:* the
+  keyring store releases on a stable `secret-service` 6 (bump both, drop the
+  three ignores), or the date has come and the ignores are renewed with a
+  reason.
+- **Move off chrono.** RUSTSEC-2026-0543 names `chrono` unmaintained, every
+  version, with `jiff` and `time` as the alternatives; `deny.toml` ignores it
+  since 2026-11-22 so the gate can pass. Seven crates name it (`agent`,
+  `telemetry`, `capability-memory`, `capability-sessions`,
+  `capability-workspace-context`, `lulu`, `lulu-app`), in about 77 places:
+  the time now, the timestamps written into sessions and logs, and the app's
+  day arithmetic. The move has to write and read those timestamps as they are
+  on disk today. *From:* #497's PR. *Done when:* no lulu crate
+  depends on `chrono` and the ignore is gone (a dependency may still bring it
+  in; then the ignore's reason says which).
 - **The boards' stand-in agent keeps sessions from one run to the next.**
   `sessions::stand_in` makes `/tmp/lulu-boards/stand-in` with
   `create_dir_all` and its memory file backend keeps the sessions it saves in
