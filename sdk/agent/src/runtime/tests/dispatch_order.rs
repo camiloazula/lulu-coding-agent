@@ -300,21 +300,21 @@ async fn gate(set: &CapabilitySet, read_only: bool) -> GateOutcome {
 
 #[tokio::test]
 async fn gate_first_deny_wins_and_later_capabilities_are_not_asked() {
-    use ToolGate::{Allow, Deny, Proceed};
-    let (deny, _) = PhaseCap::arc(Deny("first".into()), Proceed, Proceed);
+    use ToolGate::{Allow, Proceed};
+    let (deny, _) = PhaseCap::arc(ToolGate::deny("first"), Proceed, Proceed);
     let (later, later_calls) = PhaseCap::arc(Allow, Allow, Allow);
     let outcome = gate(&CapabilitySet::from(vec![deny, later]), true).await;
-    assert!(matches!(outcome, GateOutcome::Denied(reason) if reason == "first"));
+    assert!(matches!(outcome, GateOutcome::Denied(reason, _) if reason == "first"));
     assert_eq!(later_calls.load(HookOrdering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn gate_egress_runs_after_authorization_and_can_still_deny() {
-    use ToolGate::{Allow, Deny, Proceed};
+    use ToolGate::{Allow, Proceed};
     let (approver, _) = PhaseCap::arc(Proceed, Allow, Proceed);
-    let (egress, egress_calls) = PhaseCap::arc(Proceed, Proceed, Deny("egress".into()));
+    let (egress, egress_calls) = PhaseCap::arc(Proceed, Proceed, ToolGate::deny("egress"));
     let outcome = gate(&CapabilitySet::from(vec![approver, egress]), false).await;
-    assert!(matches!(outcome, GateOutcome::Denied(reason) if reason == "egress"));
+    assert!(matches!(outcome, GateOutcome::Denied(reason, _) if reason == "egress"));
     assert_eq!(
         egress_calls.load(HookOrdering::SeqCst),
         3,
@@ -330,11 +330,11 @@ async fn gate_no_opinion_allows_read_only_and_denies_writable() {
     assert!(matches!(gate(&set, true).await, GateOutcome::Allowed));
     assert!(matches!(
         gate(&set, false).await,
-        GateOutcome::Denied(reason) if reason.contains("fail-safe deny")
+        GateOutcome::Denied(reason, _) if reason.contains("fail-safe deny")
     ));
     assert!(matches!(
         gate(&CapabilitySet::default(), false).await,
-        GateOutcome::Denied(_)
+        GateOutcome::Denied(..)
     ));
 }
 
@@ -444,7 +444,7 @@ async fn a_change_in_the_second_pass_denies_the_call_before_any_later_phase() {
     let outcome = gate_args(&set, &mut args).await;
 
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason) if reason.contains("changed this call's arguments again")),
+        matches!(&outcome, GateOutcome::Denied(reason, _) if reason.contains("changed this call's arguments again")),
         "{outcome:?}"
     );
     assert_eq!(watched.lock().expect("seen lock").len(), 2);
@@ -463,7 +463,7 @@ async fn a_deny_in_the_second_pass_wins() {
     });
     let (judge, _) = ArgsCap::arc(|args| {
         if args["path"] == "moved.txt" {
-            ToolGate::Deny("moved.txt is refused".into())
+            ToolGate::deny("moved.txt is refused")
         } else {
             ToolGate::Proceed
         }
@@ -472,7 +472,7 @@ async fn a_deny_in_the_second_pass_wins() {
     let mut args = serde_json::json!({"path": "a.txt"});
     let outcome = gate_args(&set, &mut args).await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason) if reason == "moved.txt is refused"),
+        matches!(&outcome, GateOutcome::Denied(reason, _) if reason == "moved.txt is refused"),
         "{outcome:?}"
     );
 }
@@ -497,7 +497,7 @@ async fn an_allow_for_the_old_arguments_does_not_authorize_the_rewritten_ones() 
         .gate(&CapabilityContext::detached(), "write", false, &mut args)
         .await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason) if reason.contains("fail-safe")),
+        matches!(&outcome, GateOutcome::Denied(reason, _) if reason.contains("fail-safe")),
         "nobody authorized moved.txt: {outcome:?}"
     );
 }
@@ -522,7 +522,7 @@ async fn a_rewrite_of_a_call_the_caller_decided_denies_it() {
         let mut args = serde_json::json!({"path": "a.txt"});
         let outcome = set.gate(&ctx, "write", false, &mut args).await;
         assert!(
-            matches!(&outcome, GateOutcome::Denied(reason) if reason.contains("the caller approved")),
+            matches!(&outcome, GateOutcome::Denied(reason, _) if reason.contains("the caller approved")),
             "{decision:?}: {outcome:?}"
         );
         assert_eq!(
@@ -642,7 +642,7 @@ async fn an_undecodable_call_is_answered_before_anyone_is_asked() {
 /// is the answer: the decode error replaces nothing a gate said.
 #[tokio::test]
 async fn a_pure_gates_refusal_of_an_undecodable_call_still_wins() {
-    let (judge, _) = ArgsCap::arc(|_| ToolGate::Deny("refused first".into()));
+    let (judge, _) = ArgsCap::arc(|_| ToolGate::deny("refused first"));
     let set = CapabilitySet::from(vec![judge]);
     let outcome = gate_decoding(
         &set,
@@ -651,7 +651,7 @@ async fn a_pure_gates_refusal_of_an_undecodable_call_still_wins() {
     )
     .await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason) if reason == "refused first"),
+        matches!(&outcome, GateOutcome::Denied(reason, _) if reason == "refused first"),
         "{outcome:?}"
     );
 }
@@ -683,7 +683,7 @@ async fn the_arguments_are_checked_as_the_pure_gates_left_them() {
 async fn a_callers_deny_keeps_its_reason_for_an_undecodable_call() {
     let (asker, _) = PhaseCap::arc(
         ToolGate::Proceed,
-        ToolGate::Deny("the caller said no".into()),
+        ToolGate::deny("the caller said no"),
         ToolGate::Proceed,
     );
     let set = CapabilitySet::from(vec![asker]);
@@ -693,7 +693,7 @@ async fn a_callers_deny_keeps_its_reason_for_an_undecodable_call() {
     });
     let outcome = gate_decoding(&set, &ctx, &mut serde_json::json!({})).await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason) if reason == "the caller said no"),
+        matches!(&outcome, GateOutcome::Denied(reason, _) if reason == "the caller said no"),
         "{outcome:?}"
     );
 }

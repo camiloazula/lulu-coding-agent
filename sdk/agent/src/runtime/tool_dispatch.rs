@@ -225,12 +225,15 @@ where
         // Exhaustive on purpose: an outcome that is not `Allowed` must never
         // reach the execute arm (fail-safe, never fail-open). A deferred call
         // leaves here, listed for the caller: it has no end and no result.
-        let (end, result, freshness_basis) = match gate {
+        // `found` is what a guard found in a call the gate refused: the
+        // call's journal line carries it.
+        let (end, result, freshness_basis, found) = match gate {
             GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
-            GateOutcome::Denied(reason) => (
+            GateOutcome::Denied(reason, risks) => (
                 CallEnd::Denied,
                 error_result(format!("denied: {reason}")),
                 capabilities_core::spill::FreshnessBasis::Historical,
+                risks,
             ),
             // The call cannot run and nobody was asked: the tool's own
             // decode error, as the model got it when the handler decoded
@@ -239,6 +242,7 @@ where
                 CallEnd::Undecodable,
                 error_result(why),
                 capabilities_core::spill::FreshnessBasis::Historical,
+                Vec::new(),
             ),
             GateOutcome::Allowed => {
                 let workspace_dirs = self
@@ -283,7 +287,7 @@ where
                         error_result(e)
                     }
                 };
-                (CallEnd::Ran, result, freshness_basis)
+                (CallEnd::Ran, result, freshness_basis, Vec::new())
             }
         };
 
@@ -299,6 +303,7 @@ where
                 tx,
                 run_id,
                 freshness_basis,
+                found,
             )
             .await;
         Dispatch::Settled { body, hash, end }

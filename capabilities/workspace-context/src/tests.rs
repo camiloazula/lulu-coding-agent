@@ -936,7 +936,7 @@ mod guide_guard {
     async fn the_first_write_or_edit_is_refused_until_the_guide_is_read() {
         let (_dir, cap, ctx) = guarded(true);
         for tool in ["write", "edit"] {
-            let ToolGate::Deny(reason) = gate(&cap, &ctx, tool).await else {
+            let ToolGate::Deny { reason, .. } = gate(&cap, &ctx, tool).await else {
                 panic!("{tool} must be refused before the guide is read");
             };
             assert!(reason.contains(TEST_GUIDE_FILE), "names the file: {reason}");
@@ -977,7 +977,10 @@ mod guide_guard {
             absolute,
         ] {
             ctx.session_state.clear();
-            assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+            assert!(matches!(
+                gate(&cap, &ctx, "write").await,
+                ToolGate::Deny { .. }
+            ));
             read(&cap, &ctx, &path, OK).await;
             assert!(
                 matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed),
@@ -1012,7 +1015,10 @@ mod guide_guard {
             &mut OK.to_string(),
         )
         .await;
-        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+        assert!(matches!(
+            gate(&cap, &ctx, "write").await,
+            ToolGate::Deny { .. }
+        ));
     }
 
     #[tokio::test]
@@ -1023,16 +1029,22 @@ mod guide_guard {
         assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
         assert!(matches!(
             gate(&cap, &other, "write").await,
-            ToolGate::Deny(_)
+            ToolGate::Deny { .. }
         ));
         ctx.session_state.clear();
-        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+        assert!(matches!(
+            gate(&cap, &ctx, "write").await,
+            ToolGate::Deny { .. }
+        ));
     }
 
     #[tokio::test]
     async fn a_guide_that_is_gone_since_configure_does_not_lock_writes() {
         let (dir, cap, ctx) = guarded(true);
-        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+        assert!(matches!(
+            gate(&cap, &ctx, "write").await,
+            ToolGate::Deny { .. }
+        ));
         std::fs::remove_file(dir.path().join(TEST_GUIDE_FILE)).unwrap();
         assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
     }
@@ -1045,7 +1057,10 @@ mod guide_guard {
         ctx.call_decision = Some(model::Decision::Deny {
             reason: "no".into(),
         });
-        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+        assert!(matches!(
+            gate(&cap, &ctx, "write").await,
+            ToolGate::Deny { .. }
+        ));
     }
 
     #[tokio::test]
@@ -1054,9 +1069,12 @@ mod guide_guard {
         let edit = cap
             .before_tool(&ctx, "edit", false, &mut json!({ "path": TEST_GUIDE_FILE }))
             .await;
-        assert!(matches!(edit, ToolGate::Deny(_)));
+        assert!(matches!(edit, ToolGate::Deny { .. }));
         read(&cap, &ctx, "CLAUDE.md", OK).await;
-        assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Deny(_)));
+        assert!(matches!(
+            gate(&cap, &ctx, "write").await,
+            ToolGate::Deny { .. }
+        ));
     }
 
     #[tokio::test]
@@ -1165,7 +1183,7 @@ mod off_profile {
         let gate = cap
             .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
             .await;
-        assert!(matches!(gate, ToolGate::Deny(_)), "{gate:?}");
+        assert!(matches!(gate, ToolGate::Deny { .. }), "{gate:?}");
     }
 
     #[tokio::test]
@@ -1200,6 +1218,6 @@ mod off_profile {
         let gate = cap
             .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
             .await;
-        assert!(matches!(gate, ToolGate::Deny(_)), "{gate:?}");
+        assert!(matches!(gate, ToolGate::Deny { .. }), "{gate:?}");
     }
 }

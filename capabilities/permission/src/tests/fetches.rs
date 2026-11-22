@@ -262,7 +262,7 @@ async fn a_deferred_fetch_carries_its_findings_and_a_decision_comes_first() {
     });
     assert!(matches!(
         fetch(&ctx, "web_fetch", true, PUBLIC).await,
-        ToolGate::Deny(reason) if reason == "not that"
+        ToolGate::Deny { reason, .. } if reason == "not that"
     ));
     ctx.call_decision = Some(Decision::Approve);
     assert!(matches!(

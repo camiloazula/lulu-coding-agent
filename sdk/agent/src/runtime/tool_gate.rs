@@ -79,17 +79,56 @@ where
                 "no capability context available to authorize this writable tool \
                  (fail-safe deny)"
                     .to_string(),
+                Vec::new(),
             ),
         };
         tracing::Span::current().record(
             "approval.decision",
             match &outcome {
                 GateOutcome::Allowed => "allow",
-                GateOutcome::Denied(_) => "deny",
+                GateOutcome::Denied(..) => "deny",
                 GateOutcome::Undecodable(_) => "undecodable",
                 GateOutcome::Deferred(_) => "defer",
             },
         );
+        if let GateOutcome::Denied(_, risks) = &outcome {
+            let whole = providers::trace_payloads_enabled();
+            if let Some((rules, findings)) = span_findings(risks, whole) {
+                let span = tracing::Span::current();
+                span.record("approval.rules", rules.as_str());
+                if let Some(findings) = findings {
+                    span.record("approval.findings", findings.as_str());
+                }
+            }
+        }
         outcome
     }
+}
+
+/// What the `tool.call` span records of the findings in a call the gate
+/// refused, whoever said no; `None` when the refusal came with none.
+///
+/// First the rule names, comma-separated (`approval.rules`): stable
+/// identifiers that hold nothing of the call, so they are always recorded.
+/// Then the findings whole, as JSON (`approval.findings`), only as a payload:
+/// a finding quotes the call (its target), so it follows the rule of the
+/// arguments ([`super::tool_calls::span_payload`]): recorded only when
+/// `payloads` says payload capture is on, and then after the mandatory
+/// redaction pass.
+pub(super) fn span_findings(
+    risks: &[model::RiskFinding],
+    payloads: bool,
+) -> Option<(String, Option<String>)> {
+    if risks.is_empty() {
+        return None;
+    }
+    let rules: Vec<&str> = risks.iter().map(|risk| risk.rule.as_str()).collect();
+    let findings = payloads
+        .then(|| serde_json::to_string(risks).ok())
+        .flatten()
+        .map(|mut findings| {
+            redaction::scrub_text(&mut findings);
+            findings
+        });
+    Some((rules.join(","), findings))
 }

@@ -1074,7 +1074,7 @@ async fn before_tool_blocks_edit_without_read() {
     // never read → denied
     assert!(matches!(
         cap.before_tool(&ctx, "edit", false, &mut args).await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     // a non-edit tool is never gated here
     let mut bargs = json!({"command": "ls"});

@@ -49,7 +49,10 @@ call that ran: the guards that follow a dispatch treat it as neither
 
 A gate answers `Allow`, `Deny`, `Proceed` (abstain), or `Defer` (it needs a
 decision this run cannot obtain). The first `Deny` or `Defer` ends the walk.
-How a deferred call is decided is in [approvals.md](approvals.md).
+How a deferred call is decided is in [approvals.md](approvals.md). A `Deny`
+carries the reason the model reads and, from the permission gate, what a guard
+found in the call, which the run's records keep
+([approvals.md](approvals.md#what-the-records-keep-of-a-refused-call)).
 
 A `before_tool` gate may rewrite the call's arguments. A gate that ran before
 the rewrite judged the old ones, so when any gate changed them the dispatcher

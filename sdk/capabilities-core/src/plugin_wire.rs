@@ -1060,7 +1060,7 @@ impl ToolGateReply {
             Self::Proceed { updated_args, .. } => {
                 (ToolGate::Proceed, updated_args.map(Value::Object))
             }
-            Self::Deny { reason, .. } => (ToolGate::Deny(reason), None),
+            Self::Deny { reason, .. } => (ToolGate::deny(reason), None),
         }
     }
 }
@@ -1086,7 +1086,7 @@ impl EgressGateReply {
     pub fn into_gate(self) -> ToolGate {
         match self {
             Self::Proceed { .. } => ToolGate::Proceed,
-            Self::Deny { reason, .. } => ToolGate::Deny(reason),
+            Self::Deny { reason, .. } => ToolGate::deny(reason),
         }
     }
 }
@@ -1130,7 +1130,7 @@ impl TryFrom<&ToolGate> for ToolGateReply {
                 protocol: Protocol,
                 updated_args: None,
             }),
-            ToolGate::Deny(reason) => Ok(Self::Deny {
+            ToolGate::Deny { reason, .. } => Ok(Self::Deny {
                 protocol: Protocol,
                 reason: reason.clone(),
             }),
@@ -1146,7 +1146,7 @@ impl TryFrom<&ToolGate> for EgressGateReply {
     fn try_from(gate: &ToolGate) -> Result<Self, Unrepresentable> {
         match gate {
             ToolGate::Proceed => Ok(Self::Proceed { protocol: Protocol }),
-            ToolGate::Deny(reason) => Ok(Self::Deny {
+            ToolGate::Deny { reason, .. } => Ok(Self::Deny {
                 protocol: Protocol,
                 reason: reason.clone(),
             }),
@@ -1558,7 +1558,7 @@ mod tests {
             json!({"protocol":1,"action":"deny","reason":"no"}),
         )
         .unwrap();
-        assert!(matches!(gate, ToolGate::Deny(reason) if reason == "no"));
+        assert!(matches!(gate, ToolGate::Deny { reason, .. } if reason == "no"));
         assert!(args.is_none());
     }
 
@@ -1882,7 +1882,7 @@ mod tests {
             Err(Unrepresentable("allow"))
         );
         assert!(matches!(
-            ToolGateReply::try_from(&ToolGate::Deny("no".into())),
+            ToolGateReply::try_from(&ToolGate::deny("no")),
             Ok(ToolGateReply::Deny { reason, .. }) if reason == "no"
         ));
         assert!(matches!(

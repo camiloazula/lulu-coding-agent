@@ -558,7 +558,14 @@ async fn a_denied_write_with_a_key_is_denied() {
     let (provider, asked) = pathing(ApprovalDecision::Deny("no keys in source".to_string()));
     let (ctx, _workspace, _) = context(provider, Mode::Auto);
     let gate = call(&ctx, WRITE, write("src/keys.rs", &aws_key())).await;
-    assert!(matches!(gate, ToolGate::Deny(reason) if reason == "no keys in source"));
+    // The refusal carries the finding, and the finding never holds the key.
+    let ToolGate::Deny { reason, risks } = gate else {
+        panic!("a denied write with a key is a refusal with its finding: {gate:?}");
+    };
+    assert_eq!(reason, "no keys in source");
+    assert_eq!(risks.len(), 1, "{risks:?}");
+    assert_eq!(risks[0].rule, "cloud_key");
+    assert!(!format!("{risks:?}").contains(&aws_key()), "{risks:?}");
     assert_masked(&only(&asked), &aws_key());
 }
 

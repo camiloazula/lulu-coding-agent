@@ -195,7 +195,9 @@ else in it. Beside it the memory capability already owns, in
 
 - `events.jsonl`, the execution journal: a line per tool run (the tool, its
   target (a command line or a path, up to 160 characters), exit code, status, a
-  180-character summary of the result, a timestamp), and a line for a turn that
+  180-character summary of the result, a timestamp, and for a call the gate
+  refused what the guard found in it,
+  [approvals.md](approvals.md#what-the-records-keep-of-a-refused-call)), and a line for a turn that
   errored, was cancelled or ended incomplete, by `run_id`. It is
   schema-versioned and bounded (400 lines, 512 KiB). The command line is not
   scrubbed;

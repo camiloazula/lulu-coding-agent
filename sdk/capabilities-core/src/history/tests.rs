@@ -1114,3 +1114,48 @@ fn the_block_has_a_size_of_its_own_whatever_the_session_did() {
     // far under it.
     assert!(size > 32 * path_chars, "{size}");
 }
+
+/// A journal line keeps a bounded part of a refused call's findings: the
+/// first eight, each text cut, and a `more` finding for the rest. Few and
+/// short findings are kept as they are.
+#[test]
+fn a_lines_findings_are_bounded() {
+    let finding = |n: usize, text: &str| model::RiskFinding {
+        rule: format!("rule_{n}"),
+        reason: text.to_string(),
+        target: Some(text.to_string()),
+        instead: Some(text.to_string()),
+    };
+
+    let few = vec![finding(0, "short"), finding(1, "short")];
+    assert_eq!(journal_findings(few.clone()), few);
+    assert!(journal_findings(Vec::new()).is_empty());
+
+    let long = "é".repeat(5_000);
+    let kept = journal_findings((0..40).map(|n| finding(n, &long)).collect());
+    assert_eq!(kept.len(), 9, "eight findings and the count of the rest");
+    for (n, finding) in kept[..8].iter().enumerate() {
+        assert_eq!(
+            finding.rule,
+            format!("rule_{n}"),
+            "the first eight, in order"
+        );
+        for text in [
+            Some(&finding.reason),
+            finding.target.as_ref(),
+            finding.instead.as_ref(),
+        ] {
+            let text = text.expect("every text is kept");
+            assert!(text.chars().count() <= 162, "{}", text.chars().count());
+            assert!(text.ends_with("..."), "a cut says so: {text}");
+        }
+    }
+    assert_eq!(kept[8].rule, "more");
+    assert_eq!(kept[8].reason, "and 32 more findings");
+    let line = serde_json::to_string(&kept).expect("findings serialize");
+    assert!(
+        line.len() < 16 * 1024,
+        "one line stays small: {}",
+        line.len()
+    );
+}

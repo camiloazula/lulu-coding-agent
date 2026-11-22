@@ -23,6 +23,10 @@ const JOURNAL_LOCK_TIMEOUT: Duration = Duration::from_millis(250);
 const JOURNAL_LOCK_RETRY: Duration = Duration::from_millis(10);
 const HISTORY_EVENT_VERSION: u32 = 2;
 const DELIVERABLE_LINEAGE_MAX: usize = 64;
+/// The most findings one journal line keeps, and the longest each of a
+/// finding's texts may be: a line stays small whatever the call held.
+const JOURNAL_FINDINGS_MAX: usize = 8;
+const JOURNAL_FINDING_CHARS: usize = 160;
 
 static HISTORY_RECORD_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -92,6 +96,13 @@ pub struct HistoryEvent {
     /// Generation-time input/content fingerprints for this observation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provenance: Option<spill::SpillProvenance>,
+    /// What the guard found in a call the gate refused: the rule, what the
+    /// call would do, the argument it is about and the way out. Empty for a
+    /// call that ran, and for a refusal no guard had a finding for; a line
+    /// written before this field reads as empty. Bounded by
+    /// [`journal_findings`]; the run loop scrubs it first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<model::RiskFinding>,
 }
 
 impl HistoryEvent {
@@ -113,6 +124,7 @@ impl HistoryEvent {
             command: None,
             exit_code: None,
             provenance: None,
+            findings: Vec::new(),
         }
     }
 }
@@ -321,6 +333,39 @@ fn summary_from_result(result: &str) -> String {
 
 fn parse_tool_response(result: &str) -> Option<ToolResponse<Value>> {
     serde_json::from_str(result).ok()
+}
+
+/// What a journal line keeps of a refused call's findings: the first
+/// [`JOURNAL_FINDINGS_MAX`], each text cut to [`JOURNAL_FINDING_CHARS`]
+/// characters, and where some were left out a last finding, rule `more`,
+/// that says how many. A finding quotes the call, which the model wrote, so
+/// neither their number nor their length is the journal's to trust: the other
+/// fields of a line are cut the same way.
+#[must_use]
+pub fn journal_findings(mut findings: Vec<model::RiskFinding>) -> Vec<model::RiskFinding> {
+    let left_out = findings.len().saturating_sub(JOURNAL_FINDINGS_MAX);
+    findings.truncate(JOURNAL_FINDINGS_MAX);
+    for finding in &mut findings {
+        finding.rule = truncate(std::mem::take(&mut finding.rule), JOURNAL_FINDING_CHARS);
+        finding.reason = truncate(std::mem::take(&mut finding.reason), JOURNAL_FINDING_CHARS);
+        finding.target = finding
+            .target
+            .take()
+            .map(|target| truncate(target, JOURNAL_FINDING_CHARS));
+        finding.instead = finding
+            .instead
+            .take()
+            .map(|instead| truncate(instead, JOURNAL_FINDING_CHARS));
+    }
+    if left_out > 0 {
+        findings.push(model::RiskFinding {
+            rule: "more".to_string(),
+            reason: format!("and {left_out} more findings"),
+            target: None,
+            instead: None,
+        });
+    }
+    findings
 }
 
 fn truncate(mut s: String, max: usize) -> String {

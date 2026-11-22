@@ -100,8 +100,19 @@ pub enum ToolGate {
     /// writable tool). Distinct from `Proceed` so the run loop can tell
     /// "authorized" from "nobody adjudicated".
     Allow,
-    /// Block the call; the string is surfaced to the model as the denial reason.
-    Deny(String),
+    /// Block the call. `reason` is surfaced to the model as the denial
+    /// reason. `risks` is what a guard found in the call, whoever said no
+    /// (the mode, or the person asked); empty for a refusal no guard had a
+    /// finding for, which is what [`ToolGate::deny`] builds. The model reads
+    /// the reason alone; the findings go to the records of the run (the
+    /// session journal and the `tool.call` span), so a reader of either can
+    /// name the rule without running the guard again. One variant for every
+    /// refusal, so no code can take a refusal with findings for anything
+    /// but a refusal.
+    Deny {
+        reason: String,
+        risks: Vec<RiskFinding>,
+    },
     /// The call needs a decision this run cannot obtain (no interactive
     /// approval channel reached the user). Stops every gate phase like `Deny`,
     /// but instead of refusing, the run ends with the call deferred and the
@@ -109,6 +120,17 @@ pub enum ToolGate {
     /// gate ask (empty when it found nothing), for the caller to show with
     /// the question.
     Defer(Vec<RiskFinding>),
+}
+
+impl ToolGate {
+    /// A refusal with no guard's finding behind it: the reason alone.
+    #[must_use]
+    pub fn deny(reason: impl Into<String>) -> Self {
+        Self::Deny {
+            reason: reason.into(),
+            risks: Vec::new(),
+        }
+    }
 }
 
 /// A capability's verdict on the final turn output from

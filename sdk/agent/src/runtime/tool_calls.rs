@@ -292,6 +292,8 @@ where
                 tool.result_size_bytes = tracing::field::Empty,
                 tool.result = tracing::field::Empty,
                 approval.decision = tracing::field::Empty,
+                approval.rules = tracing::field::Empty,
+                approval.findings = tracing::field::Empty,
                 mlflow.spanType = "TOOL",
             );
             if let Some(arguments) = span_payload(args_str) {

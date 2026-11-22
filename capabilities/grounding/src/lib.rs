@@ -192,7 +192,7 @@ impl GroundingCapability {
             if let Some(failure) = ledger.outstanding_failure() {
                 let cmd =
                     shown_command(failure.observation.target.as_deref().unwrap_or("the check"));
-                return ToolGate::Deny(format!(
+                return ToolGate::deny(format!(
                     "fix the code under test, not the test: `{}` is a test file and `{cmd}` is \
                      still failing. If the test itself is wrong, say so in your answer and leave \
                      the file as it is.",
@@ -210,7 +210,7 @@ impl GroundingCapability {
         if ledger.is_read(&normalized) || ledger.wrote_path(&normalized) {
             return ToolGate::Proceed;
         }
-        ToolGate::Deny(format!(
+        ToolGate::deny(format!(
             "read `{path}` before editing it, so your change is grounded in its current \
              contents. Call the `read` tool on it first, then retry the edit."
         ))
@@ -318,7 +318,7 @@ impl GroundingCapability {
         .await;
         for ((eco, name), exists) in packages.iter().zip(results) {
             if exists == Some(false) {
-                return ToolGate::Deny(format!(
+                return ToolGate::deny(format!(
                     "`{}` is not a package on {}: the registry has nothing by that name. Check \
                      the spelling, or take it out of the command, then run the command again.",
                     shown_name(name),

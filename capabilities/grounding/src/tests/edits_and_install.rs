@@ -76,7 +76,7 @@ async fn test_acl_only_blocks_after_a_failing_test() {
         .await;
     assert!(matches!(
         cap.before_tool(&ctx, "edit", false, &mut eargs).await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
 }
 
@@ -446,7 +446,8 @@ async fn the_package_gate_asks_about_the_packages_and_nothing_else() {
 #[tokio::test]
 async fn the_package_gate_refuses_a_name_the_registry_does_not_have() {
     let registry = Registry::new(&["numpyy"]);
-    let ToolGate::Deny(reason) = install_gate(&registry, "pip install numpyy 2>&1 | tail").await
+    let ToolGate::Deny { reason, .. } =
+        install_gate(&registry, "pip install numpyy 2>&1 | tail").await
     else {
         panic!("a package the registry does not have is refused");
     };
@@ -456,7 +457,7 @@ async fn the_package_gate_refuses_a_name_the_registry_does_not_have() {
          spelling, or take it out of the command, then run the command again."
     );
     let registry = Registry::new(&["serdee"]);
-    let ToolGate::Deny(reason) = install_gate(&registry, "cargo add serdee").await else {
+    let ToolGate::Deny { reason, .. } = install_gate(&registry, "cargo add serdee").await else {
         panic!("refused");
     };
     assert!(reason.contains("not a package on crates.io"), "{reason}");
@@ -477,7 +478,8 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     // The package refusal, with a name as long as npm allows.
     let long_name = "a".repeat(214);
     let registry = Registry::new(&[long_name.as_str()]);
-    let ToolGate::Deny(reason) = install_gate(&registry, &format!("npm install {long_name}")).await
+    let ToolGate::Deny { reason, .. } =
+        install_gate(&registry, &format!("npm install {long_name}")).await
     else {
         panic!("refused");
     };
@@ -510,7 +512,8 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     )
     .await;
     let mut args = json!({ "path": path, "old_str": "a", "new_str": "b" });
-    let ToolGate::Deny(reason) = cap.before_tool(&ctx, "edit", false, &mut args).await else {
+    let ToolGate::Deny { reason, .. } = cap.before_tool(&ctx, "edit", false, &mut args).await
+    else {
         panic!("a test file is refused after a failing test");
     };
     let summary = kept(&reason);
@@ -535,7 +538,8 @@ async fn the_gate_refusals_keep_their_instruction_when_the_result_is_cut() {
     )
     .await;
     let mut args = json!({ "path": "tests/it.rs", "old_str": "a", "new_str": "b" });
-    let ToolGate::Deny(reason) = cap.before_tool(&ctx, "edit", false, &mut args).await else {
+    let ToolGate::Deny { reason, .. } = cap.before_tool(&ctx, "edit", false, &mut args).await
+    else {
         panic!("refused");
     };
     assert_eq!(
@@ -557,7 +561,7 @@ async fn the_package_refusal_fits_the_cut_whole_on_every_registry() {
         (format!("cargo add {name}"), "crates.io"),
     ] {
         let registry = Registry::new(&[name.as_str()]);
-        let ToolGate::Deny(reason) = install_gate(&registry, &command).await else {
+        let ToolGate::Deny { reason, .. } = install_gate(&registry, &command).await else {
             panic!("refused: {command}");
         };
         assert!(reason.len() <= 199, "{} bytes: {reason}", reason.len());
@@ -611,19 +615,19 @@ async fn the_test_file_refusal_lifts_when_a_check_of_its_kind_passes() {
     bash_exited(&cap, "cargo test", 101).await;
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     // Another kind of check passing does not lift it.
     bash_exited(&cap, "cargo build", 0).await;
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     // A check that never ran is no answer either.
     bash_exited(&cap, "just verify", 127).await;
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     // The kind that failed, passing, lifts it.
     bash_exited(&cap, "cargo test --workspace", 0).await;
@@ -635,14 +639,14 @@ async fn the_test_file_refusal_lifts_when_a_check_of_its_kind_passes() {
     bash_exited(&cap, "cargo clippy", 101).await;
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     // A new failure replaces the old one: only its kind lifts it.
     bash_exited(&cap, "cargo test", 101).await;
     bash_exited(&cap, "cargo clippy", 0).await;
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     bash_exited(&cap, "cargo test", 0).await;
     assert!(matches!(
@@ -694,7 +698,7 @@ async fn a_failing_command_that_mentions_a_runner_does_not_hold_the_test_file() 
     bash_exited(&cap, "pip install pytest-mock", 0).await;
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
 }
 
@@ -729,7 +733,7 @@ async fn a_passing_build_leaves_the_failed_test_standing() {
     );
     assert!(matches!(
         edit_gate(&cap, &ctx, "edit", "tests/it.rs").await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     bash_exited(&cap, "cargo test", 0).await;
     assert!(matches!(
@@ -787,12 +791,12 @@ async fn a_test_file_the_turn_created_is_never_refused() {
     let mut old = json!({ "path": "old_test.py", "old_str": "x", "new_str": "y" });
     assert!(matches!(
         cap.before_tool(&ctx, "edit", false, &mut old).await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
     let mut rewrite = other.clone();
     assert!(matches!(
         cap.before_tool(&ctx, "write", false, &mut rewrite).await,
-        ToolGate::Deny(_)
+        ToolGate::Deny { .. }
     ));
 }
 
@@ -832,7 +836,7 @@ async fn creating_a_new_test_file_is_never_refused() {
         assert!(
             matches!(
                 cap.before_tool(&ctx, tool, false, &mut old).await,
-                ToolGate::Deny(_)
+                ToolGate::Deny { .. }
             ),
             "{tool}"
         );

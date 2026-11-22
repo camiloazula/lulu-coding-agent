@@ -63,7 +63,10 @@ pub(crate) struct FinishVeto {
 #[derive(Debug)]
 pub(crate) enum GateOutcome {
     Allowed,
-    Denied(String),
+    /// A gate refused the call: the reason the model reads, and what a guard
+    /// found in the call where the refusal came with findings
+    /// ([`ToolGate::Deny`]'s `risks`); empty for every other refusal.
+    Denied(String, Vec<model::RiskFinding>),
     /// The call's arguments do not decode into the tool's argument type, so
     /// the call cannot run: the decode error, which the model reads as the
     /// tool's own result. No approval question was asked about it. It is not
@@ -247,6 +250,7 @@ impl CapabilitySet {
                      rewritten, so no gate has judged the arguments that would run; \
                      the call was not run"
                         .to_string(),
+                    Vec::new(),
                 );
             }
             // The caller decided this call on the arguments it was shown (a
@@ -261,6 +265,7 @@ impl CapabilitySet {
                      so the approval does not cover what would run; the call was not run. \
                      Approve it with the arguments to run instead"
                         .to_string(),
+                    Vec::new(),
                 );
             }
             rewritten(args.clone()).await;
@@ -305,6 +310,7 @@ impl CapabilitySet {
         } else {
             GateOutcome::Denied(
                 "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
+                Vec::new(),
             )
         }
     }
@@ -726,7 +732,7 @@ impl ShutdownBoundary {
 /// let a read-only call run although the permission gate never judged it, and
 /// is not an authorization either.
 fn gate_failed(cap_name: &str, hook: &str) -> ToolGate {
-    ToolGate::Deny(format!(
+    ToolGate::deny(format!(
         "the {cap_name} gate failed ({hook} panicked) and did not clear this call, \
          so it was not run"
     ))
@@ -736,7 +742,7 @@ fn gate_failed(cap_name: &str, hook: &str) -> ToolGate {
 /// returned outcome); `Allow` marks the call authorized; `Proceed` abstains.
 fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
     match gate {
-        ToolGate::Deny(reason) => Some(GateOutcome::Denied(reason)),
+        ToolGate::Deny { reason, risks } => Some(GateOutcome::Denied(reason, risks)),
         ToolGate::Defer(risks) => Some(GateOutcome::Deferred(risks)),
         ToolGate::Allow => {
             *authorized = true;
