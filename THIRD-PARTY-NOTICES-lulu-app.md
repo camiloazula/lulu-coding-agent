@@ -197,7 +197,7 @@ file no longer matches.
 | foreign-types | 0.5.0 | MIT OR Apache-2.0 |
 | foreign-types-macros | 0.2.4 | MIT OR Apache-2.0 |
 | foreign-types-shared | 0.3.1 | MIT OR Apache-2.0 |
-| form_urlencoded | 1.2.2 | MIT OR Apache-2.0 |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | freetype-sys | 0.20.1 | MIT |
 | fsevent-sys | 4.1.0 | MIT |
 | futf | 0.1.5 | MIT  OR  Apache-2.0 |
@@ -511,7 +511,7 @@ file no longer matches.
 | rustc-demangle | 0.1.28 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0 OR MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
-| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT |
 | rustls-native-certs | 0.8.4 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 |
@@ -706,7 +706,7 @@ file no longer matches.
 | unsafe-libyaml-norway | 0.2.15 | MIT |
 | untrusted | 0.7.1 | ISC |
 | untrusted | 0.9.0 | ISC |
-| url | 2.5.8 | MIT OR Apache-2.0 |
+| url | 2.5.9 | MIT OR Apache-2.0 |
 | usvg | 0.45.1 | Apache-2.0 OR MIT |
 | usvg | 0.46.0 | Apache-2.0 OR MIT |
 | utf-8 | 0.7.6 | MIT OR Apache-2.0 |
@@ -765,6 +765,7 @@ file no longer matches.
 | windows-strings | 0.3.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
 | windows-sys | 0.48.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.52.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.48.5 | MIT OR Apache-2.0 |
@@ -4368,7 +4369,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- form_urlencoded 1.2.2
+- form_urlencoded 1.2.3
 
 ```text
 Copyright (c) 2013-2016 The rust-url developers
@@ -4405,7 +4406,7 @@ Used by:
 - data-url 0.3.2
 - idna 1.1.0
 - percent-encoding 2.3.2
-- url 2.5.8
+- url 2.5.9
 
 ```text
 Copyright (c) 2013-2025 The rust-url developers
@@ -11309,6 +11310,7 @@ Used by:
 - windows-strings 0.3.1
 - windows-strings 0.5.1
 - windows-sys 0.48.0
+- windows-sys 0.52.0
 - windows-sys 0.60.2
 - windows-sys 0.61.2
 - windows-targets 0.48.5
@@ -11900,7 +11902,7 @@ Used by:
 - ref-cast-impl 1.0.27
 - ref-cast 1.0.27
 - rustc-hash 1.1.0
-- rustix 1.1.5
+- rustix 1.1.6
 - rustversion 1.0.23
 - semver 1.0.28
 - serde-saphyr 1.3.0

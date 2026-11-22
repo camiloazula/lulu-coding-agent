@@ -1272,7 +1272,7 @@ async fn run_one_shot_to(
             Some(agent::AgentEvent::TurnIncomplete { .. }) => {
                 let mut blocks = turn.release();
                 turn.take_narration(&mut blocks);
-                wrote_text |= print_segment(out, &mut answer_of(&blocks));
+                wrote_text |= print_segment(out, &mut answer_of(&blocks), wrote_text);
                 // The problem every frontend shows (§9.10): its title and its
                 // cause, on one line as one-shot's other errors.
                 incomplete = blocks.iter().find_map(|block| match block {
@@ -1285,10 +1285,10 @@ async fn run_one_shot_to(
                 });
             }
             Some(agent::AgentEvent::ToolStart { .. }) => {
-                wrote_text |= print_segment(out, &mut answer_of(&turn.take_final()));
+                wrote_text |= print_segment(out, &mut answer_of(&turn.take_final()), wrote_text);
             }
             Some(agent::AgentEvent::Done { .. }) => {
-                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
+                wrote_text |= print_segment(out, &mut answer_of(&turn.release()), wrote_text);
                 if !output_done {
                     if wrote_text || incomplete.is_none() {
                         let _ = writeln!(out);
@@ -1310,7 +1310,7 @@ async fn run_one_shot_to(
             // instead of finishing with a clean refusal the model can
             // explain.
             Some(agent::AgentEvent::ApprovalRequest { approval_id, .. }) => {
-                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
+                wrote_text |= print_segment(out, &mut answer_of(&turn.release()), wrote_text);
                 let _ = op_tx
                     .send(AgentOp::ApprovalResponse {
                         approval_id,
@@ -1321,7 +1321,7 @@ async fn run_one_shot_to(
             // The problem's title every frontend shows (§9.10), then its
             // cause.
             Some(agent::AgentEvent::Error { message, source }) => {
-                wrote_text |= print_segment(out, &mut answer_of(&turn.release()));
+                wrote_text |= print_segment(out, &mut answer_of(&turn.release()), wrote_text);
                 if wrote_text && !output_done {
                     let _ = writeln!(out);
                 }
@@ -1370,8 +1370,23 @@ fn answer_of(blocks: &[agent::turn::Block]) -> String {
         .collect()
 }
 
-/// Print a held answer segment to `out`; `true` when there was one.
-fn print_segment(out: &mut impl Write, pending: &mut String) -> bool {
+/// Print a held answer segment to `out`; `true` when something was printed.
+///
+/// Until the run has printed something (`started` is false), the blank lines
+/// a segment opens with are not printed, and a segment that is only white
+/// space prints nothing: a model's newline before a tool call is not the
+/// answer, and stdout must start with the answer's first line (#759). That
+/// line keeps its indentation, which may be Markdown's.
+fn print_segment(out: &mut impl Write, pending: &mut String, started: bool) -> bool {
+    if !started {
+        let lead = pending.len() - pending.trim_start().len();
+        let blank = if lead == pending.len() {
+            lead
+        } else {
+            pending[..lead].rfind('\n').map_or(0, |at| at + 1)
+        };
+        pending.drain(..blank);
+    }
     if pending.is_empty() {
         return false;
     }
@@ -2010,6 +2025,78 @@ mod cli_tests {
         .expect("the turn answers");
         assert_eq!(String::from_utf8(out).unwrap(), "Looking. Done.\n");
         assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
+    }
+
+    /// A model's newline before each tool call is not the answer: stdout
+    /// starts with the answer's first word (#759). White space after the
+    /// answer has begun is the model's own and is kept.
+    #[tokio::test]
+    async fn one_shot_prints_no_blank_segment_before_the_answer() {
+        let (op_tx, _op_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(16);
+        let call = |id: &str| AgentEvent::ToolStart {
+            label: registration::label_of("read", &serde_json::json!({"path": "a.rs"})),
+            name: "read".to_string(),
+            args: serde_json::json!({"path": "a.rs"}),
+            call_id: id.to_string(),
+        };
+        let text = |data: &str| AgentEvent::TextDelta {
+            data: data.to_string(),
+        };
+        for event in [
+            text("\n"),
+            call("call_1"),
+            text("\n\n"),
+            call("call_2"),
+            text("\n\nThe file has"),
+            call("call_3"),
+            text("\n"),
+            call("call_4"),
+            text(" 12 bytes."),
+            AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
+            },
+            AgentEvent::TurnIdle,
+        ] {
+            event_tx.send(event).await.unwrap();
+        }
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_one_shot_to(
+            &op_tx,
+            &mut event_rx,
+            String::new(),
+            "count".to_string(),
+            &mut out,
+            &mut err,
+        )
+        .await
+        .expect("the turn answers");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "The file has\n 12 bytes.\n"
+        );
+        assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
+    }
+
+    /// Only the blank lines go: the answer's first line keeps its indentation
+    /// (an indented code block), and a segment of spaces alone prints nothing.
+    #[test]
+    fn a_first_segment_loses_its_blank_lines_and_keeps_its_indent() {
+        let printed = |text: &str, started: bool| {
+            let mut out = Vec::new();
+            let wrote = print_segment(&mut out, &mut text.to_string(), started);
+            (String::from_utf8(out).unwrap(), wrote)
+        };
+        assert_eq!(
+            printed("\n \n    code", false),
+            ("    code".to_string(), true)
+        );
+        assert_eq!(printed("    code", false), ("    code".to_string(), true));
+        assert_eq!(printed("  \n\t", false), (String::new(), false));
+        assert_eq!(printed("  ", false), (String::new(), false));
+        assert_eq!(printed("\n next", true), ("\n next".to_string(), true));
     }
 
     #[tokio::test]

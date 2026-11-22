@@ -115,10 +115,22 @@ ignore = [
     # (released 2026-10-16). They reach lulu on Linux only, through
     # `secret-service` 5.2.0 and `zbus-secret-service-keyring-store` 1.0.1, the
     # keyring store of `sdk/credential-store`; both still depend on `zbus` 5 and
-    # no release moves them. Informational "unmaintained" notices, not
-    # vulnerabilities. Re-check on 2026-11-18, or when either crate releases on
-    # `zbus` 6: bump it, then drop these three lines.
+    # no stable release moves them. Informational "unmaintained" notices, not
+    # vulnerabilities. Re-checked on 2026-11-22 (#497) and renewed:
+    # `secret-service` moved to `zbus` 6 upstream and published 6.0.0-rc.1
+    # (2026-11-06), a pre-release; its newest stable is still 5.2.0, and the
+    # keyring store (1.0.1, on `secret-service` 5) can only follow a stable
+    # 6.0.0. Re-check on 2026-12-20, or when the keyring store releases on
+    # `secret-service` 6: bump both, then drop these three lines.
     { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6; via secret-service on Linux" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6; via secret-service on Linux" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6; via secret-service on Linux" },
+    # `chrono` was declared unmaintained (first seen by `just deny` on
+    # 2026-11-22); every version is named and there is no release to move to.
+    # An "unmaintained" notice, not a vulnerability. lulu's own crates use it
+    # for session, log and journal times, so it leaves only when they move to
+    # `jiff` or `time` (docs/backlog.md, "Move off chrono"). Re-check on
+    # 2026-12-20 with the zbus notices, or when that move lands: drop this
+    # line then.
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no release to move to; used by lulu's own crates until they move to jiff or time" },
 ]
