@@ -206,7 +206,7 @@ async fn a_panicking_gate_denies_even_a_read_only_tool_and_says_so() {
                 )
                 .await;
             assert!(
-                matches!(&outcome, GateOutcome::Denied(reason)
+                matches!(&outcome, GateOutcome::Denied(reason, _)
                     if reason.contains("gate failed") && reason.contains(at)),
                 "`{at}` read_only={read_only}: {outcome:?}"
             );

@@ -79,7 +79,7 @@ pub(crate) fn gate(
     if !exists {
         return ToolGate::Proceed;
     }
-    ToolGate::Deny(format!(
+    ToolGate::deny(format!(
         "read the project guide `{guide_file}` before your first change; it holds the \
          architecture and conventions. Call the `read` tool on it first, then retry."
     ))

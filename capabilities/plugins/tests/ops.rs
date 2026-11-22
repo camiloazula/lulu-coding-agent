@@ -740,7 +740,7 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
     let bundle = fx.build(&cfg);
     fx.settled();
     assert!(
-        matches!(fx.bash_gate(&bundle).await, ToolGate::Deny(_)),
+        matches!(fx.bash_gate(&bundle).await, ToolGate::Deny { .. }),
         "the plugin's hook refuses bash"
     );
     assert_eq!(fx.skill_names(&bundle), ["bundle-skill"]);
@@ -778,7 +778,7 @@ async fn off_stops_the_hooks_the_skills_and_the_servers_in_one_step() {
     );
     let bundle = fx.build(&cfg);
     fx.settled();
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny(_)));
+    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny { .. }));
     assert_eq!(fx.skill_names(&bundle), ["bundle-skill"]);
     assert_eq!(fx.server_tools().len(), 4);
     fx.mcp
@@ -802,7 +802,7 @@ async fn trust_and_untrust_reach_the_hooks_the_skills_and_the_servers_in_one_ste
     saved(fx.run(trust("proj", true), &cfg), &mut cfg);
     let bundle = fx.build(&cfg);
     fx.settled();
-    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny(_)));
+    assert!(matches!(fx.bash_gate(&bundle).await, ToolGate::Deny { .. }));
     assert_eq!(fx.skill_names(&bundle), ["proj-skill"]);
     assert_eq!(fx.server_tools().len(), 4);
 

@@ -250,6 +250,33 @@ model:
   the reasons of the gate's own refusals (Bypass's seven rules) are not
   rewritten.
 
+### What the records keep of a refused call
+
+The model reads the reason. The two records of a run keep what the guard
+found as well, so a reader of either can name the rule without running the
+guard again. It is the same for every way a call with findings is refused:
+the person at the prompt, the mode (Bypass's seven rules), the caller of a
+resumed run (`Decision::Deny`), and a run with nobody to ask.
+
+- The gate's refusal carries the findings: `ToolGate::Deny { reason, risks }`
+  is the one refusal there is, with `risks` empty where no guard had a finding
+  (`ToolGate::deny(reason)` builds that one). The reason is the one the model
+  reads, unchanged. The findings are what the guard found in the call when it
+  was refused; for a caller's `Decision::Deny` the gate judges the call again
+  to have them.
+- **The session journal** (`events.jsonl`): the call's `tool_completed` line
+  has a `findings` array of `RiskFinding`s (`rule`, `reason`, `target`,
+  `instead`). Its `summary` is still `denied: …`, and a line with no finding
+  has no `findings` key. A finding quotes the call, so the texts are scrubbed
+  (the mandatory redaction pass) and then bounded like the rest of a line: the
+  first eight findings, each text cut to 160 characters, and a last finding,
+  rule `more`, that says how many were left out.
+- **The `tool.call` span** (the JSON log and any OTLP sink): `approval.rules`
+  is the rule names, comma-separated, and is always recorded, since a rule
+  name holds nothing of the call. `approval.findings` is the findings whole,
+  as JSON, and follows the rule of `tool.arguments`: only with
+  `capture_payloads` on, and scrubbed.
+
 ### A call that cannot decode is not asked about
 
 The run loop asks the tool whether a call's arguments decode into its argument

@@ -34,6 +34,7 @@ where
         tx: &mpsc::Sender<RunEvent<O>>,
         run_id: &str,
         freshness_basis: capabilities_core::spill::FreshnessBasis,
+        found: Vec<model::RiskFinding>,
     ) -> (String, u64) {
         // The call's id rides on the context as the gates had it, so an
         // `after_tool` hook can match a result to the call it came from.
@@ -77,6 +78,7 @@ where
                 &result,
             );
             event.provenance = Some(provenance.clone());
+            event.findings = history::journal_findings(scrubbed_findings(found));
             append_history_event(context, event).await;
             provenance
         } else {
@@ -239,6 +241,25 @@ fn display_envelope(result: &str) -> String {
         return result.chars().take(500).collect();
     }
     serde_json::to_string(&Value::Object(display)).unwrap_or_else(|_| json!({}).to_string())
+}
+
+/// A refused call's findings for the journal, with the mandatory redaction
+/// pass over each text. A finding quotes the call (a URL's path and query, a
+/// command's argument), and for a fetch or an MCP call the journal line holds
+/// nothing else of the arguments, so a key in them must not reach the disk
+/// this way. Scrubbed before the journal cuts the texts, so a cut never
+/// leaves half a secret unrecognised.
+fn scrubbed_findings(mut findings: Vec<model::RiskFinding>) -> Vec<model::RiskFinding> {
+    for finding in &mut findings {
+        redaction::scrub_text(&mut finding.reason);
+        if let Some(target) = &mut finding.target {
+            redaction::scrub_text(target);
+        }
+        if let Some(instead) = &mut finding.instead {
+            redaction::scrub_text(instead);
+        }
+    }
+    findings
 }
 
 #[cfg(test)]

@@ -442,7 +442,7 @@ async fn an_edit_with_a_finding_asks_again_with_that_finding() {
             assert!(
                 matches!(
                     gate(&ctx, tool, read_only, args.clone()).await,
-                    ToolGate::Deny(reason) if reason == "no"
+                    ToolGate::Deny { reason, .. } if reason == "no"
                 ),
                 "{tool} denied in {mode:?}"
             );
@@ -496,7 +496,7 @@ async fn bypass_treats_an_edit_like_a_call_the_model_made() {
     edited(&mut ctx, &args);
     let gate_result = gate(&ctx, "bash", false, args).await;
     assert!(
-        matches!(&gate_result, ToolGate::Deny(reason) if reason.contains("deletes")),
+        matches!(&gate_result, ToolGate::Deny { reason, .. } if reason.contains("deletes")),
         "{gate_result:?}"
     );
     for (tool, args) in [
@@ -524,8 +524,10 @@ async fn an_edit_with_a_finding_and_nobody_to_ask_is_denied() {
     edited(&mut ctx, &risky);
     let result = gate(&ctx, "web_fetch", true, risky).await;
     assert!(
-        matches!(&result, ToolGate::Deny(reason)
-            if reason.contains("edited arguments") && reason.contains("nobody could be asked")),
+        matches!(&result, ToolGate::Deny { reason, risks }
+            if reason.contains("edited arguments")
+                && reason.contains("nobody could be asked")
+                && !risks.is_empty()),
         "{result:?}"
     );
     let safe = serde_json::json!({ "url": PUBLIC });
@@ -671,7 +673,8 @@ async fn an_mcp_command_is_judged_by_the_shell_guard() {
         }
         let (provider, asked) = answering(ApprovalDecision::Allow);
         let (ctx, _workspace, _) = context(provider, Mode::Bypass);
-        let ToolGate::Deny(reason) = gate(&ctx, "mcp__shell__run", false, args.clone()).await
+        let ToolGate::Deny { reason, .. } =
+            gate(&ctx, "mcp__shell__run", false, args.clone()).await
         else {
             panic!("Bypass denies a delete of the home directory");
         };

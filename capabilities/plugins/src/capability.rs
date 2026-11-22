@@ -357,7 +357,7 @@ impl PluginsCapability {
                 if !active.trusted() {
                     continue;
                 }
-                return ToolGate::Deny(reason.to_owned());
+                return ToolGate::deny(reason.to_owned());
             }
             let Some(spec) = active.spec(phase) else {
                 continue;
@@ -389,8 +389,8 @@ impl PluginsCapability {
             if let Some(new_args) = updated {
                 *args = new_args;
             }
-            if let ToolGate::Deny(reason) = verdict {
-                return ToolGate::Deny(clean_reason(&reason));
+            if let ToolGate::Deny { reason, .. } = verdict {
+                return ToolGate::deny(clean_reason(&reason));
             }
         }
         ToolGate::Proceed
@@ -1122,7 +1122,7 @@ pub(crate) fn clean_reason(reason: &str) -> String {
 /// What a plugin's gate that failed counts as: a refusal that says so and
 /// nothing of why (the log has that). A failed gate has not cleared the call.
 fn gate_failed(plugin: &str, phase: HookPoint) -> ToolGate {
-    ToolGate::Deny(format!(
+    ToolGate::deny(format!(
         "the {plugin} plugin's {} gate failed and did not clear this call, so it was not run",
         phase.as_str()
     ))
