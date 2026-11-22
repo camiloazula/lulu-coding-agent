@@ -435,7 +435,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.60.2",
  "x11rb",
 ]
 
@@ -2720,7 +2720,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3311,7 +3311,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.57.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -4659,7 +4659,7 @@ dependencies = [
  "tokio",
  "tower-service",
  "tracing",
- "windows-registry 0.4.0",
+ "windows-registry 0.6.1",
 ]
 
 [[package]]
@@ -4674,7 +4674,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.57.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -5814,9 +5814,9 @@ dependencies = [
 
 [[package]]
 name = "milo-guards"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "955ed002bba6da16de5566c99a2ed9dfcf456b10546d70bb0af1c76988f11ac1"
+checksum = "d56c19c5ebe937199a1a5facb72e01a640386cf1fda348804096e1d8bc5cf8c1"
 dependencies = [
  "milo-guards-core",
  "milo-guards-file",
@@ -5827,9 +5827,9 @@ dependencies = [
 
 [[package]]
 name = "milo-guards-code"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "109b84a2e3a1b3f9924b327befbce23216c40fe86842ad2984e653e97ae69104"
+checksum = "29ff2e73de02fb8bef71dc4e86008cb930b4bd052212ff2e53a33c4fd781708f"
 dependencies = [
  "tree-sitter",
  "tree-sitter-javascript 0.25.0",
@@ -5838,24 +5838,24 @@ dependencies = [
 
 [[package]]
 name = "milo-guards-core"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa39a8d3d9eb5aae20a2b9277d9cbff4fbdb377b8a0b478e5d1d4c1ce27a2208"
+checksum = "d835d0611e8d0aa557ed4ea23cabbd223888b0aa669a222d87a8521df31d7629"
 
 [[package]]
 name = "milo-guards-file"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0419770669aa1dcb1c3e70109aa22b966d52a8207fe0f683b306d124767ac46"
+checksum = "92ec0bac59a9893c1a16735d6685d7af339bc107569be65655e22336d3343e93"
 dependencies = [
  "milo-guards-core",
 ]
 
 [[package]]
 name = "milo-guards-secrets"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2fec0ecd09dd89aaa74b5bbb163af826403cebac3ec95a7afc4965b7c347ed3"
+checksum = "4597f83e44a118783139ad90e05cef901147b9b70b7082f79cd02962c99c119e"
 dependencies = [
  "milo-guards-core",
  "regex",
@@ -5863,9 +5863,9 @@ dependencies = [
 
 [[package]]
 name = "milo-guards-shell"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53f0d1c5fc0e58dcf1570ba8865eb20630f80612c114b8a9ed856fc6a8dc0664"
+checksum = "6e250b6c85740b3178f8f1936ff35b12eca1898475f1c1eb3e3b00acc39ebed7"
 dependencies = [
  "milo-guards-code",
  "milo-guards-core",
@@ -5877,9 +5877,9 @@ dependencies = [
 
 [[package]]
 name = "milo-guards-url"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "155b6fe528fe206f954859779cef2087fa99351ed45becca2fd5644ee7a47153"
+checksum = "247418ee33425cb90aeb7cce5d03be4ca4e439d8a2f63e53aacf5aa78bf94481"
 dependencies = [
  "milo-guards-core",
  "percent-encoding",
@@ -7627,7 +7627,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8384,7 +8384,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8451,7 +8451,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8745,7 +8745,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.22.1",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -9716,10 +9716,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -11682,7 +11682,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

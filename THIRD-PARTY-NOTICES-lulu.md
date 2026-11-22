@@ -216,13 +216,13 @@ file no longer matches.
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memmap2 | 0.9.11 | MIT OR Apache-2.0 |
 | memoffset | 0.9.1 | MIT |
-| milo-guards | 0.1.2 | MIT OR Apache-2.0 |
-| milo-guards-code | 0.1.2 | MIT OR Apache-2.0 |
-| milo-guards-core | 0.1.2 | MIT OR Apache-2.0 |
-| milo-guards-file | 0.1.2 | MIT OR Apache-2.0 |
-| milo-guards-secrets | 0.1.2 | MIT OR Apache-2.0 |
-| milo-guards-shell | 0.1.2 | MIT OR Apache-2.0 |
-| milo-guards-url | 0.1.2 | MIT OR Apache-2.0 |
+| milo-guards | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards-code | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards-core | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards-file | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards-secrets | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards-shell | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards-url | 0.1.4 | MIT OR Apache-2.0 |
 | mime | 0.3.17 | MIT OR Apache-2.0 |
 | mime_guess | 2.0.5 | MIT |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
@@ -466,35 +466,21 @@ file no longer matches.
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 |
-| windows-core | 0.57.0 | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 |
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |
-| windows-implement | 0.57.0 | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
-| windows-interface | 0.57.0 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
-| windows-link | 0.1.3 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-native-keyring-store | 1.1.0 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
-| windows-registry | 0.4.0 | MIT OR Apache-2.0 |
-| windows-result | 0.1.2 | MIT OR Apache-2.0 |
-| windows-result | 0.3.4 | MIT OR Apache-2.0 |
+| windows-registry | 0.6.1 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
-| windows-strings | 0.3.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
-| windows-sys | 0.48.0 | MIT OR Apache-2.0 |
-| windows-sys | 0.52.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.60.2 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
-| windows-targets | 0.48.5 | MIT OR Apache-2.0 |
-| windows-targets | 0.52.6 | MIT OR Apache-2.0 |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 |
-| windows_x86_64_gnu | 0.48.5 | MIT OR Apache-2.0 |
-| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.53.1 | MIT OR Apache-2.0 |
-| windows_x86_64_msvc | 0.48.5 | MIT OR Apache-2.0 |
-| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 |
 | winnow | 1.0.4 | MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
@@ -6957,13 +6943,13 @@ Used by:
 - brotli-decompressor 6.0.1
 - chrono 0.4.45
 - cms 0.2.3
-- milo-guards-code 0.1.2
-- milo-guards-core 0.1.2
-- milo-guards-file 0.1.2
-- milo-guards-secrets 0.1.2
-- milo-guards-shell 0.1.2
-- milo-guards-url 0.1.2
-- milo-guards 0.1.2
+- milo-guards-code 0.1.4
+- milo-guards-core 0.1.4
+- milo-guards-file 0.1.4
+- milo-guards-secrets 0.1.4
+- milo-guards-shell 0.1.4
+- milo-guards-url 0.1.4
+- milo-guards 0.1.4
 - objc2-app-kit 0.3.2
 - objc2-core-foundation 0.3.2
 - objc2-core-graphics 0.3.2
@@ -6980,35 +6966,21 @@ Used by:
 - tree-sitter-ruby 0.23.1
 - tree-sitter-typescript 0.23.2
 - windows-collections 0.3.2
-- windows-core 0.57.0
 - windows-core 0.62.2
 - windows-future 0.3.2
-- windows-implement 0.57.0
 - windows-implement 0.60.2
-- windows-interface 0.57.0
 - windows-interface 0.59.3
-- windows-link 0.1.3
 - windows-link 0.2.1
 - windows-numerics 0.3.1
-- windows-registry 0.4.0
-- windows-result 0.1.2
-- windows-result 0.3.4
+- windows-registry 0.6.1
 - windows-result 0.4.1
-- windows-strings 0.3.1
 - windows-strings 0.5.1
-- windows-sys 0.48.0
-- windows-sys 0.52.0
+- windows-sys 0.60.2
 - windows-sys 0.61.2
-- windows-targets 0.48.5
-- windows-targets 0.52.6
 - windows-targets 0.53.5
 - windows-threading 0.2.1
 - windows 0.62.2
-- windows_x86_64_gnu 0.48.5
-- windows_x86_64_gnu 0.52.6
 - windows_x86_64_gnu 0.53.1
-- windows_x86_64_msvc 0.48.5
-- windows_x86_64_msvc 0.52.6
 - windows_x86_64_msvc 0.53.1
 
 ```text

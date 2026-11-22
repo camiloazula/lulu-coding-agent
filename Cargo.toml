@@ -124,7 +124,7 @@ rust-version = "1.99"
 # (a `bash` line), `url` (the address of a fetch), `file` (the path of a
 # `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
 # `edit` puts in a file, and in what `redaction` scrubs from a request).
-milo-guards = { version = "0.1.2", default-features = false, features = ["shell", "url", "file", "secrets"] }
+milo-guards = { version = "0.1.4", default-features = false, features = ["shell", "url", "file", "secrets"] }
 # The OS sandbox under the model's commands (docs/design/sandbox.md): Seatbelt
 # on macOS, Landlock on Linux. Pinned exact: it moves fast (0.5 to 0.81 in nine
 # months) and a bump is a pull request that reruns the sandbox tests. No
