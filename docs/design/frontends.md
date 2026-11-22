@@ -218,7 +218,9 @@ What each does show comes through the same blocks, in `agent::present`'s
 words. ACP shows the steps (as tool calls, with their diffs), the footer (as the
 turn's last thought), the notices and the problems. One-shot shows less: the
 answer on stdout, and on stderr the notices, a rejected draft and the problem of
-an incomplete turn; it prints no steps and no footer.
+an incomplete turn; it prints no steps and no footer. Stdout starts with the
+answer's first line: the blank lines a model writes before it (a newline ahead
+of a tool call) are not printed.
 
 ## Harnesses to extend before mocking a neighbour
 
