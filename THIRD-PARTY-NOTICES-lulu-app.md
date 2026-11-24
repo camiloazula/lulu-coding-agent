@@ -114,7 +114,7 @@ file no longer matches.
 | const-random | 0.1.18 | MIT OR Apache-2.0 |
 | const-random-macro | 0.1.16 | MIT OR Apache-2.0 |
 | convert_case | 0.10.0 | MIT |
-| cookie | 0.18.2 | MIT OR Apache-2.0 |
+| cookie | 0.18.3 | MIT OR Apache-2.0 |
 | cookie_store | 0.22.1 | MIT OR Apache-2.0 |
 | core-foundation | 0.9.4 | MIT OR Apache-2.0 |
 | core-foundation | 0.10.1 | MIT OR Apache-2.0 |
@@ -6324,7 +6324,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- cookie 0.18.2
+- cookie 0.18.3
 
 ```text
 Copyright (c) 2017 Sergio Benitez

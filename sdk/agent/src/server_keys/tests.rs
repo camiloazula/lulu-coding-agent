@@ -58,6 +58,7 @@ fn a_declared_secret_is_one_row_with_its_label_hint_and_note() {
     assert_eq!(row.label(), "Tavily API key");
     assert_eq!(row.hint().as_deref(), Some("Get a key at app.tavily.com"));
     assert_eq!(row.value_text(), "key missing: Tavily API key");
+    assert_eq!(row.state_words(), "Missing");
     assert!(row.blocks_calls() && !row.is_set());
 
     store
@@ -65,6 +66,7 @@ fn a_declared_secret_is_one_row_with_its_label_hint_and_note() {
         .unwrap();
     let rows = key_rows(&[plugin_server()], &book.clone_fresh());
     assert_eq!(rows[0].value_text(), "key set: Tavily API key");
+    assert_eq!(rows[0].state_words(), "Set");
     assert!(rows[0].is_set() && !rows[0].blocks_calls());
 }
 
@@ -86,6 +88,7 @@ fn an_optional_secret_says_so_and_never_blocks_a_call() {
     .unwrap();
     let rows = key_rows(&[server], &book);
     assert_eq!(rows[0].value_text(), "no key (optional): Tavily API key");
+    assert_eq!(rows[0].state_words(), "Optional: none set");
     assert_eq!(rows[0].hint(), None);
     assert!(!rows[0].blocks_calls());
     assert_eq!(missing_notice(&rows), None);

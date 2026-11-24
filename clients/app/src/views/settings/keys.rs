@@ -1,9 +1,11 @@
 //! The keys an MCP server is owed, as fields (`app.md` §10, Integrations and
 //! Plugins): `agent::server_keys` is the row model and the one write; this
-//! draws a key as a masked box over the note `/status` prints, with the
-//! address to get it at under it and **Forget** beside a key that is kept,
-//! under the plugin on the Plugins page, under the server on the MCP servers
-//! page, and under the plugin on the Web search page.
+//! draws a key as a masked box under its label, with the key's state in a
+//! word and the address to get it at under the box, and **Forget** beside a
+//! key that is kept: under the plugin on the Plugins page (which labels the
+//! box itself), under the server on the MCP servers page, and under the plugin
+//! on the Web search page. The words `/status` prints (`key missing: <label>`)
+//! are for where nothing names the key beside them; here the label does.
 //!
 //! The key is typed into a masked box that starts empty and is written when
 //! the box is left (`enter` or focus away); the box then empties, so the key is
@@ -12,15 +14,16 @@
 //! until it has.
 
 use agent::capabilities_core::ServerSecrets;
-use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow, KEY_ROW};
+use agent::server_keys::{find_row, key_rows, KeyBook, KeyRow, KeyState, KEY_ROW};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, Styled as _,
-    Window,
+    div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
+use crate::theme::{Slot, Type as _};
 
 impl SettingsSheet {
     /// The book of the keys servers are owed.
@@ -104,9 +107,9 @@ impl SettingsSheet {
         self.edit_key(row_id, String::new(), cx);
     }
 
-    /// The fields of `rows`, one after the other: each key's masked box (its
-    /// note in the box while it is empty, the address to get the key at under
-    /// it) and, for a key that is kept, **Forget**.
+    /// The fields of `rows`, one after the other: each key's label over its
+    /// masked box, the key's state and the address to get it at under the
+    /// box, and, for a key that is kept, **Forget** beside it.
     pub(super) fn key_fields(
         &mut self,
         rows: &[KeyRow],
@@ -115,52 +118,100 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         rows.iter()
-            .map(|row| self.key_field(row, t, window, cx))
+            .map(|row| self.key_field(row, true, t, window, cx))
+            .collect()
+    }
+
+    /// [`Self::key_fields`] with no label over each box, for a place that
+    /// labels them itself (a plugin's opened row): the empty box names its
+    /// key instead.
+    pub(super) fn key_boxes(
+        &mut self,
+        rows: &[KeyRow],
+        t: &crate::theme::Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        rows.iter()
+            .map(|row| self.key_field(row, false, t, window, cx))
             .collect()
     }
 
     fn key_field(
         &mut self,
         row: &KeyRow,
+        labelled: bool,
         t: &crate::theme::Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id();
-        let state = self.field(&format!("i.{id}"), "", &row.value_text(), true, window, cx);
-        // What is under the box: the address to get the key at, or, for a key
-        // the server cannot be called without, what is missing.
-        let detail = match (row.hint(), row.blocks_calls()) {
-            (Some(hint), true) => Some((format!("{} · {hint}", row.value_text()), Tone::Err)),
-            (None, true) => Some((row.value_text(), Tone::Err)),
-            (Some(hint), false) => Some((hint, Tone::Hint)),
-            (None, false) => None,
+        // The empty box says what to do with it under a label that names the
+        // key, and names the key where no label does. It never says the key's
+        // state: the line under it does, once.
+        let asks = match (labelled, row.is_set()) {
+            (true, true) => PASTE_NEW,
+            (true, false) => PASTE,
+            (false, _) => row.label(),
         };
-        let field = kit::field(
-            (ElementId::from("server-key"), id.clone()),
-            row.label(),
-            kit::input_box(&state, row.label().to_string()),
-            detail,
-            t,
-        );
-        if !row.is_set() {
-            return field;
-        }
-        let forget = id.clone();
-        h_flex()
-            .items_start()
-            .gap(px(10.))
-            .child(v_flex().flex_1().min_w_0().child(field))
-            .child(div().pt(px(26.)).child(kit::button(
-                (ElementId::from("server-key-forget"), id),
+        let state = self.field(&format!("i.{id}"), "", asks, true, window, cx);
+        let forget = row.is_set().then(|| {
+            let forget = id.clone();
+            kit::button(
+                (ElementId::from("server-key-forget"), id.clone()),
                 "Forget",
                 Kind::Plain,
                 t,
                 cx.listener(move |settings, _, _, cx| settings.forget_server_key(&forget, cx)),
-            )))
+            )
+        });
+        let control = h_flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(kit::input_box(&state, row.label().to_string())),
+            )
+            .children(forget);
+        // Under the box: the key's state, then the address to get one at; in
+        // `err` when the server cannot be called for want of it.
+        let words = match row.hint() {
+            Some(hint) => format!("{} · {hint}", row.state_words()),
+            None => row.state_words().to_string(),
+        };
+        let tone = if row.blocks_calls() || row.state == KeyState::Unreadable {
+            Tone::Err
+        } else {
+            Tone::Hint
+        };
+        let field: ElementId = (ElementId::from("server-key"), id).into();
+        if labelled {
+            return kit::field(field, row.label(), control, Some((words, tone)), t);
+        }
+        v_flex()
+            .id(field.clone())
+            .test_support()
+            .gap(px(6.))
+            .child(control)
+            .child(
+                div()
+                    .id((field, "note"))
+                    .test_support()
+                    .aria_label(words.clone())
+                    .slot(Slot::Meta)
+                    .text_color(tone.colour(t))
+                    .child(words),
+            )
             .into_any_element()
     }
 }
+
+/// What a key's empty box says under its label: what to do with it.
+const PASTE: &str = "Paste the key";
+/// The same for a key that is kept: a new one replaces it.
+const PASTE_NEW: &str = "Paste a new key";
 
 /// Whether a field's id is a key's box.
 #[must_use]

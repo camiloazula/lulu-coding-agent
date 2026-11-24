@@ -9,17 +9,22 @@
 //! and the install's report), the chevron a menu with **New plugin…** and
 //! **Open plugins folder**.
 //!
-//! Under **Project** and **Global**, one row per plugin: a tile with its
-//! first letter, its name with the one state that matters beside it (the
-//! plugins capability's [`Pill`]), its description on one line and its
-//! switch. A click on the row opens it in place: its state and folder, every
-//! hook it declares with its matcher, `async` mark, timeout and the result of
-//! its last check, every entry the loader refused (in `err`), its skills and
-//! servers by count, and what can be done with it: **Trust** or **Untrust**
-//! for a project plugin, **Reveal** for any, **Remove…** for one in a plugin
-//! folder lulu may remove, which asks on the row first. Under **From the
-//! registry**, the plugins the registry lists that are not installed, each
-//! with **Install**.
+//! Under **Project** and **Global**, one row per plugin: a tile with two
+//! letters of its name, its name with the one state the switch cannot say
+//! beside it (the plugins capability's [`Pill`]: a missing key, a failed
+//! check, a plugin that asks), its description on one line and its switch; a
+//! plugin that is off has its name in `muted`. A click on the row opens it in
+//! place, as one card: a grid of labelled lines, only those the plugin has.
+//! **Trust** (how a project plugin loads, with **Trust** or **Untrust**),
+//! **Key** (a masked box for each key its servers are owed), **Hooks** (every
+//! hook with its matcher, `async` mark, timeout and the result of its last
+//! check, and every entry the loader refused, in `err`), **Runs** (each
+//! server it bundles: its name, how lulu guards it, and its command line in
+//! the code face), **Contains** (its skills and servers by count, and what
+//! the loader found about them) and **Folder** (its folder, with **Reveal**,
+//! and **Remove…** for one in a plugin folder lulu may remove, which asks on
+//! the row first). Under **From the registry**, the plugins the registry
+//! lists that are not installed, each with **Install**.
 //!
 //! Every row and every change are the plugins capability's
 //! (`capability_plugins::sheet`, `ops::run`, `install::add`), the terminal's
@@ -43,8 +48,9 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     anchored, deferred, div, point, px, Anchor, AnyElement, Bounds, BoxShadow, ClickEvent, Context,
-    Global, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, Pixels,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    Global, Hsla as Paint, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Window,
 };
 use lulu_sdk::capabilities::plugins::install::{self, AddReport};
 use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Removal, Step};
@@ -84,11 +90,16 @@ const REPORT_ID: &str = "plugin-report";
 /// A hook line, a refused entry or a loader finding under a plugin's row.
 const PLUGIN_HOOK_ID: &str = "plugin-hook";
 
-/// The tile's side, and the room a row's text leaves it.
-const TILE: f32 = 48.;
-/// What the detail under a row is indented by: the tile and the gap after it
-/// (and the row's own padding).
-const DETAIL_INDENT: f32 = TILE + 14. + space::M;
+/// The pill beside a server lulu guards, in a plugin's opened row.
+const PLUGIN_GUARD_ID: &str = "plugin-guard";
+
+/// The tile's side.
+const TILE: f32 = 32.;
+/// What the detail under a row is indented by: the row's own padding, the
+/// tile and the gap after it, so its labels start under the plugin's name.
+const DETAIL_INDENT: f32 = space::M + TILE + space::M;
+/// The width of the detail's label column.
+const LABEL: f32 = 72.;
 
 /// Where the registry's index comes from. The app sets [`Self::Network`] when
 /// it starts; a test sets [`Self::fixed`], so nothing it draws touches the
@@ -976,7 +987,13 @@ impl SettingsSheet {
                     .enumerate()
                     .map(|(at, row)| self.offer_row(at, row, t, cx))
                     .collect::<Vec<_>>();
-                vec![v_flex().gap(px(2.)).children(rows).into_any_element()]
+                // Inset by the edge an opened plugin's card has, so the tiles
+                // of both lists share a column.
+                vec![v_flex()
+                    .gap(px(2.))
+                    .px(px(1.))
+                    .children(rows)
+                    .into_any_element()]
             }
         }
     }
@@ -1008,20 +1025,21 @@ impl SettingsSheet {
             .id((OFFER_ID, at))
             .test_support()
             .items_center()
-            .gap(px(14.))
+            .gap(px(space::M))
             .px(px(space::M))
-            .py(px(10.))
+            .py(px(space::S))
             .rounded(px(10.))
             .hover(move |row| row.bg(raised))
             .aria_label(row.name.clone())
             .child(tile(&row.name, t))
-            .child(titles(&row.name, pill, &row.description, t))
+            .child(titles(&row.name, t.text, pill, &row.description, t))
             .child(div().flex_none().child(button))
             .into_any_element()
     }
 
     /// A plugin's row: tile, name with its state, description and switch; a
-    /// click opens its lines and what can be done with it under it.
+    /// click opens its lines and what can be done with it under it, the row
+    /// and its lines one card.
     fn plugin_entry(
         &mut self,
         at: usize,
@@ -1054,35 +1072,37 @@ impl SettingsSheet {
         let dir = entry.dir.clone();
         let id: gpui_kit::ElementId = (PLUGIN_ID, at).into();
         let raised = t.raised;
+        // A key one of its servers needs and lacks is the row's pill: beside
+        // the name, where a long description cannot push it out of sight.
+        let keys = self.keys_of(&entry.secrets);
+        let needs_key = agent::server_keys::missing_notice(&keys).is_some();
         let pill = entry
-            .pill()
+            .pill(needs_key)
             .map(|pill| pill_element(("plugin-pill", at), pill.text, pill.tone, t));
         let words = if entry.can_switch {
             entry.description.clone()
         } else {
             entry.state_words()
         };
-        // A key one of its servers needs and lacks is said on the row, in the
-        // words /status prints.
-        let keys = self.keys_of(&entry.secrets);
-        let words = match agent::server_keys::missing_notice(&keys) {
-            Some(notice) if words.is_empty() => notice,
-            Some(notice) => format!("{words} · {notice}"),
-            None => words,
+        // The switch says on and off; the name of one that is off steps back.
+        let name = if entry.can_switch && !entry.on {
+            t.muted
+        } else {
+            t.text
         };
         let header = kit::reach(h_flex().id(id.clone()), &id, Part::Row, &entry.name, t)
             .test_support()
             .items_center()
-            .gap(px(14.))
+            .gap(px(space::M))
             .px(px(space::M))
-            .py(px(10.))
+            .py(px(space::S))
             .rounded(px(10.))
             .cursor_pointer()
             .hover(move |row| row.bg(raised))
             .aria_label(entry.name.clone())
             .aria_value(if opened { "open" } else { "closed" })
             .child(tile(&entry.name, t))
-            .child(titles(&entry.name, pill, &words, t))
+            .child(titles(&entry.name, name, pill, &words, t))
             .child(control)
             .on_click(cx.listener(move |settings, _: &ClickEvent, _, cx| {
                 settings.plugins_toggle(&dir, cx);
@@ -1092,12 +1112,28 @@ impl SettingsSheet {
             .removing
             .as_ref()
             .is_some_and(|removal| removal.dir == entry.dir);
-        let detail = (opened || asked).then(|| self.plugin_detail(at, entry, &keys, t, window, cx));
-        v_flex().child(header).children(detail).into_any_element()
+        let shown = opened || asked;
+        let detail = shown.then(|| self.plugin_detail(at, entry, &keys, t, window, cx));
+        // An opened plugin has an edge; a closed one keeps the edge's room, so
+        // opening it moves nothing.
+        v_flex()
+            .rounded(px(10.))
+            .map(|card| {
+                if shown {
+                    card.border_1().border_color(t.line).bg(t.surface)
+                } else {
+                    card.p(px(1.))
+                }
+            })
+            .child(header)
+            .children(detail)
+            .into_any_element()
     }
 
-    /// What a plugin's open row shows: its state and folder, its lines, what
-    /// can be done with it, and the removal's question while one is asked.
+    /// What a plugin's open row shows: a grid of labelled lines (how it is
+    /// trusted, the keys its servers are owed, its hooks, what it runs, what
+    /// it contains, its folder), what can be done with it beside the line it
+    /// is about, and the removal's question while one is asked.
     fn plugin_detail(
         &mut self,
         at: usize,
@@ -1107,18 +1143,34 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut actions = h_flex()
-            .gap(px(8.))
-            .flex_wrap()
-            .items_center()
-            .child(kit::note(
-                ("plugin-detail", at),
-                entry.detail.clone(),
-                Tone::Hint,
+        let mono = crate::theme::mono(cx);
+        let mut grid = v_flex()
+            .id(("plugin-detail", at))
+            .test_support()
+            .gap(px(space::M));
+
+        // A plugin with no switch: why, in full. Its row says it on one line,
+        // which a long reason does not fit.
+        if !entry.can_switch {
+            let why = entry.state_words();
+            grid = grid.child(line(
+                "State",
+                0.,
+                div()
+                    .id(("plugin-state", at))
+                    .test_support()
+                    .aria_label(why.clone())
+                    .slot(Slot::Meta)
+                    .text_color(t.text)
+                    .child(why)
+                    .into_any_element(),
                 t,
             ));
+        }
+
+        // How a project plugin loads, and the button that changes it.
         if let Some(command) = entry.trust_toggle() {
-            actions = actions.child(kit::button(
+            let button = kit::button(
                 ("plugin-trust", at),
                 entry.trust_label(),
                 Kind::Plain,
@@ -1126,34 +1178,27 @@ impl SettingsSheet {
                 cx.listener(move |settings, _, _, cx| {
                     settings.plugins_command(command.clone(), cx);
                 }),
-            ));
-        }
-        let folder = entry.dir.clone();
-        actions = actions.child(kit::button(
-            ("plugin-reveal", at),
-            "Reveal",
-            Kind::Plain,
-            t,
-            cx.listener(move |settings, _, _, cx| {
-                settings.reveal(&folder, "the plugin's folder", cx);
-            }),
-        ));
-        if let Some(command) = entry.remove_command() {
-            actions = actions.child(kit::button(
-                ("plugin-remove", at),
-                "Remove…",
-                Kind::Danger,
+            );
+            grid = grid.child(line(
+                "Trust",
+                CONTROL_LEAD,
+                beside(
+                    kit::note(("plugin-trusted", at), entry.trust_words(), Tone::Text, t),
+                    vec![button],
+                ),
                 t,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.plugins_command(command.clone(), cx);
-                }),
             ));
         }
 
-        // The hooks, the refused entries and the parts, one line each.
-        let mut lines = v_flex().gap(px(2.));
+        // The keys its servers are owed, a masked box each.
+        for key in self.key_boxes(keys, t, window, cx) {
+            grid = grid.child(line("Key", CONTROL_LEAD, key, t));
+        }
+
+        // The hooks and the refused entries, one line each.
+        let mut hooks = Vec::new();
         for (k, hook) in entry.hooks.iter().enumerate() {
-            lines = lines.child(kit::note(
+            hooks.push(kit::note(
                 (PLUGIN_HOOK_ID, at * 100 + k),
                 hook.words(),
                 if hook.check.failed() {
@@ -1165,36 +1210,125 @@ impl SettingsSheet {
             ));
         }
         for (k, refused) in entry.refused.iter().enumerate() {
-            lines = lines.child(kit::note(
+            hooks.push(kit::note(
                 (PLUGIN_HOOK_ID, at * 100 + 50 + k),
                 refused.words(),
                 Tone::Err,
                 t,
             ));
         }
-        for (k, line) in entry.server_lines.iter().enumerate() {
-            lines = lines.child(kit::note(
-                ("plugin-server", at * 100 + k),
-                format!("runs {line}"),
-                Tone::Muted,
-                t,
-            ));
-        }
-        let parts = entry.parts_words();
-        if !parts.is_empty() {
-            lines = lines.child(kit::note(("plugin-parts", at), parts, Tone::Muted, t));
-        }
-        for (k, note) in entry.notes.iter().enumerate() {
-            lines = lines.child(kit::note(
-                ("plugin-finding", at * 100 + k),
-                note.clone(),
-                Tone::Muted,
+        if !hooks.is_empty() {
+            grid = grid.child(line(
+                "Hooks",
+                0.,
+                v_flex().gap(px(2.)).children(hooks).into_any_element(),
                 t,
             ));
         }
 
-        // The keys its servers are owed, a masked box each.
-        let key_fields = self.key_fields(keys, t, window, cx);
+        // Each server it bundles: its name and how lulu guards it, then the
+        // command line that starts it, in the code face, read-only.
+        for (k, server) in entry.server_rows.iter().enumerate() {
+            let n = at * 100 + k;
+            let guard = server
+                .guarded
+                .then(|| pill_element((PLUGIN_GUARD_ID, n), "egress proxy", PillTone::Quiet, t));
+            let name = h_flex()
+                .items_center()
+                .gap(px(space::S))
+                .child(
+                    div()
+                        .slot(Slot::Meta)
+                        .text_color(t.text)
+                        .child(server.name.clone()),
+                )
+                .children(guard);
+            let command = div()
+                .id(("plugin-server", n))
+                .test_support()
+                .aria_label(server.starts.clone())
+                .px(px(space::S))
+                .py(px(6.))
+                .rounded(px(6.))
+                .bg(t.sunk)
+                .code(Slot::Meta, mono.clone())
+                .text_color(t.muted)
+                .child(server.starts.clone());
+            let outside = server
+                .outside_words()
+                .map(|words| kit::note(("plugin-outside", n), words, Tone::Muted, t));
+            grid = grid.child(line(
+                "Runs",
+                0.,
+                v_flex()
+                    .gap(px(6.))
+                    .child(name)
+                    .child(command)
+                    .children(outside)
+                    .into_any_element(),
+                t,
+            ));
+        }
+
+        // Its skills and servers by count, then what the loader found about
+        // them: the reason a count or a line is missing.
+        let parts = entry.parts_words();
+        if !parts.is_empty() || !entry.notes.is_empty() {
+            let mut contains = v_flex().gap(px(2.));
+            if !parts.is_empty() {
+                contains = contains.child(kit::note(("plugin-parts", at), parts, Tone::Text, t));
+            }
+            for (k, note) in entry.notes.iter().enumerate() {
+                contains = contains.child(kit::note(
+                    ("plugin-finding", at * 100 + k),
+                    note.clone(),
+                    Tone::Muted,
+                    t,
+                ));
+            }
+            grid = grid.child(line("Contains", 0., contains.into_any_element(), t));
+        }
+
+        // Its folder, and what is done with the folder.
+        let folder = entry.dir.clone();
+        let mut actions = vec![kit::button(
+            ("plugin-reveal", at),
+            "Reveal",
+            Kind::Plain,
+            t,
+            cx.listener(move |settings, _, _, cx| {
+                settings.reveal(&folder, "the plugin's folder", cx);
+            }),
+        )];
+        if let Some(command) = entry.remove_command() {
+            // A plain button: it asks before anything goes, and the answer
+            // that removes is the one in `err`.
+            actions.push(kit::button(
+                ("plugin-remove", at),
+                "Remove…",
+                Kind::Plain,
+                t,
+                cx.listener(move |settings, _, _, cx| {
+                    settings.plugins_command(command.clone(), cx);
+                }),
+            ));
+        }
+        grid = grid.child(line(
+            "Folder",
+            CONTROL_LEAD,
+            beside(
+                div()
+                    .id(("plugin-folder", at))
+                    .test_support()
+                    .aria_label(entry.folder.clone())
+                    .code(Slot::Meta, mono)
+                    .text_color(t.muted)
+                    .child(entry.folder.clone())
+                    .into_any_element(),
+                actions,
+            ),
+            t,
+        ));
 
         let asking = self
             .plugins
@@ -1204,8 +1338,10 @@ impl SettingsSheet {
             .map(|removal| {
                 let keep = removal.dir.clone();
                 h_flex()
-                    .gap(px(8.))
+                    .gap(px(space::S))
+                    .flex_wrap()
                     .items_center()
+                    .justify_end()
                     .child(kit::note(
                         ("plugin-asking", at),
                         removal.question.clone(),
@@ -1238,13 +1374,12 @@ impl SettingsSheet {
                     ))
             });
         v_flex()
-            .gap(px(6.))
+            .gap(px(space::M))
             .pl(px(DETAIL_INDENT))
             .pr(px(space::M))
-            .pb(px(space::S))
-            .child(actions)
-            .children((!key_fields.is_empty()).then(|| v_flex().gap(px(10.)).children(key_fields)))
-            .child(lines)
+            .pt(px(space::S))
+            .pb(px(space::M))
+            .child(grid)
             .children(asking)
             .into_any_element()
     }
@@ -1281,26 +1416,92 @@ fn tint_index(name: &str, of: usize) -> usize {
     (hash ^ (hash >> 16)) as usize % of
 }
 
-/// A plugin's tile: its first letter on a square tinted by its name.
+/// What a label is lowered by beside a value that starts with a control (a
+/// box, a button), so the label's words sit level with the control's.
+const CONTROL_LEAD: f32 = (space::CONTROL - Slot::Meta.line()) / 2.;
+
+/// One line of a plugin's opened row: its label in `hint` in a column of its
+/// own, lowered by `lead`, then what it says, which takes the rest of the
+/// width and wraps there.
+fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
+    h_flex()
+        .items_start()
+        .gap(px(space::M))
+        .child(
+            div()
+                .w(px(LABEL))
+                .flex_none()
+                .pt(px(lead))
+                .slot(Slot::Meta)
+                .text_color(t.hint)
+                .child(label.to_string()),
+        )
+        .child(div().flex_1().min_w_0().child(value))
+        .into_any_element()
+}
+
+/// Words with the buttons that act on them at the right of the same line; in
+/// a narrow window the buttons go under the words. The words keep a
+/// control's height either way, so the line's label sits level with them.
+fn beside(words: AnyElement, buttons: Vec<AnyElement>) -> AnyElement {
+    h_flex()
+        .items_center()
+        .justify_between()
+        .flex_wrap()
+        .gap(px(space::S))
+        .child(
+            h_flex()
+                .min_w_0()
+                .min_h(px(space::CONTROL))
+                .items_center()
+                .child(words),
+        )
+        .child(
+            h_flex()
+                .flex_none()
+                .items_center()
+                .gap(px(space::S))
+                .children(buttons),
+        )
+        .into_any_element()
+}
+
+/// The two letters on a plugin's tile: the first letter of each of the name's
+/// first two parts (`lulu-brave` is `LB`, `redact.paths` is `RP`), so the
+/// plugins of one family do not all wear its letter. A name of one part has
+/// one letter, and a name with no letter or digit in it (a folder the loader
+/// rejected may be named anything) wears its first character.
+fn initials(name: &str) -> String {
+    let letters: String = name
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter_map(|part| part.chars().next())
+        .take(2)
+        .flat_map(char::to_uppercase)
+        // One letter may be two in capitals (`ß`): the tile has room for two.
+        .take(2)
+        .collect();
+    if letters.is_empty() {
+        name.chars().take(1).collect()
+    } else {
+        letters
+    }
+}
+
+/// A plugin's tile: its [`initials`] on a square tinted by its name.
 fn tile(name: &str, t: &Tokens) -> AnyElement {
     let tint = t.tint(tint_index(name, Tokens::TINTS));
-    let letter: String = name
-        .chars()
-        .next()
-        .map(|first| first.to_uppercase().collect())
-        .unwrap_or_default();
     div()
         .flex_none()
         .size(px(TILE))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(12.))
+        .rounded(px(8.))
         .bg(t.wash(tint))
         .text_color(tint)
-        .slot(Slot::Title)
+        .slot(Slot::Meta)
         .strong()
-        .child(letter)
+        .child(initials(name))
         .into_any_element()
 }
 
@@ -1314,6 +1515,7 @@ fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Token
     div()
         .id(id)
         .test_support()
+        .aria_label(text.to_string())
         .flex_none()
         .slot(Slot::Meta)
         .px(px(8.))
@@ -1324,9 +1526,15 @@ fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Token
         .into_any_element()
 }
 
-/// The name (with its badge) over a one-line description that ends in an
-/// ellipsis when it is long.
-fn titles(name: &str, pill: Option<AnyElement>, description: &str, t: &Tokens) -> AnyElement {
+/// The name, in `colour`, with its badge, over a one-line description that
+/// ends in an ellipsis when it is long.
+fn titles(
+    name: &str,
+    colour: Paint,
+    pill: Option<AnyElement>,
+    description: &str,
+    t: &Tokens,
+) -> AnyElement {
     v_flex()
         .flex_1()
         .min_w_0()
@@ -1337,7 +1545,7 @@ fn titles(name: &str, pill: Option<AnyElement>, description: &str, t: &Tokens) -
                 .gap(px(space::S))
                 .child(
                     div()
-                        .text_color(t.text)
+                        .text_color(colour)
                         .strong()
                         .truncate()
                         .child(name.to_string()),
@@ -1449,6 +1657,23 @@ fn panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tile_wears_the_first_letter_of_the_names_first_two_parts() {
+        for (name, letters) in [
+            ("lulu-brave", "LB"),
+            ("lulu-chrome", "LC"),
+            ("redact-paths", "RP"),
+            ("x.y-z", "XY"),
+            ("turn", "T"),
+            ("a--b", "AB"),
+            ("ßx-y", "SS"),
+            ("---", "-"),
+            ("", ""),
+        ] {
+            assert_eq!(initials(name), letters, "{name}");
+        }
+    }
 
     #[test]
     fn a_tile_keeps_its_colour_between_runs() {

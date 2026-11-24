@@ -2327,13 +2327,13 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
         "{:?}",
         plugin.findings
     );
-    let line = crate::sheet::server_line(
+    let row = crate::sheet::server_row(
         &plugin.mcp_servers[0],
         false,
         Some("Chrome runs its own sandbox"),
     );
     assert_eq!(
-        line,
+        row.words(),
         "chrome · npx chrome · outside the OS sandbox: Chrome runs its own sandbox"
     );
 }

@@ -1218,7 +1218,9 @@ server the user configured with `secrets`, as one row model
 (`agent::server_keys`): a row per declared secret, labelled by its `label`,
 with the host of its `url` as the hint (`Get a key at app.tavily.com`), and for
 a value the note `/status` prints (`key set: Tavily API key`, `key missing:
-…`, `no key (optional): …`), never the key. The rows sit under the plugin
+…`, `no key (optional): …`), never the key; where a label already names the
+key beside it (the app's boxes), the state alone (`KeyRow::state_words`: `Set`,
+`Missing`, `Optional: none set`). The rows sit under the plugin
 (`/plugins`, Settings › Plugins), under the server in Settings › Integrations ›
 MCP servers (`<plugin>/<server>`, or the user's own name), and, for the plugin
 that owns `web_search`, under it on Web search, where `ctrl+e` opens them in the

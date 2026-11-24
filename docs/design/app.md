@@ -1596,21 +1596,42 @@ palette:
   menu hangs from the split button's bottom right corner, right edges aligned;
   a click outside it, the chevron again or `esc` closes it. Under **Project** and **Global** (each only when it has a plugin;
   with none the page says `No plugins yet. Install one from the registry
-  below, or with Add plugin.`) each plugin is a 48 px row: a tile with the
-  name's first letter, tinted by a stable hash of the name over eight theme
-  tokens (`Tokens::tint`); the name with the one state that matters beside it
-  (`Entry::pill`: `Asks before it loads`, `Off`, `Check failed`, `Shadowed`,
-  `Not supported`); its description on one line, ending in an ellipsis; and its
-  switch. The pointer lights the whole row, and a click opens it in place: its
-  state and folder (`Asks before it loads · .lulu/plugins`) with **Trust** or
-  **Untrust** (a project plugin), **Reveal** and **Remove…** (which asks on the
-  row, Remove or Keep); beneath, one muted line per hook (matcher, timeout or
-  `async`, the last check; a failed check and a refused entry in `err`) and
-  the plugin's skills and servers by count, one muted `runs` line per server
-  it bundles (its command line, read-only, with `${PLUGIN_DATA}` for its data
-  folder and whether it runs through lulu's egress proxy), and one muted line
-  for each thing the loader found about its skills and servers (`type invalid:
-  MCP is off: …`). Under **From the registry**, with the registry's name
+  below, or with Add plugin.`) each plugin is a row two lines of text high
+  (54 px): a 32 px tile with
+  two letters, the first of each of the name's first two parts (`lulu-brave`
+  is `LB`, so the plugins of one family do not all wear its letter), tinted by
+  a stable hash of the name over eight theme tokens (`Tokens::tint`); the name
+  with the one state the switch cannot say beside it (`Entry::pill`, the most
+  pressing first: `Check failed`, `Asks before it loads`, `Needs key`, and
+  `Shadowed` or `Not supported` for a plugin with no switch; a plugin that
+  asks says that before its key, which is of no use until it loads); its
+  description on one line, ending in an ellipsis; and its switch. Each fact is
+  said once: the switch says on and off (being off is never a pill, and the
+  name of a plugin that is off is in `muted`), and a missing key is the pill,
+  never words after the description, where they would be the first cut. The pointer lights the whole
+  row, and a click opens it in place as one card (`surface`, a `line` border;
+  a closed row keeps the border's room, so opening moves nothing). The card is
+  a grid of lines, each a 72 px label in `hint` and its value beside it,
+  starting under the plugin's name, and only the lines the plugin has:
+  **State** (a plugin with no switch: why, in full, `Not supported: …` or
+  `Shadowed by a global plugin of the same name`, since its row's one line
+  cuts a long reason); **Trust** (a project plugin: `Asks before it loads` or `Loads without
+  asking`, with **Trust** or **Untrust** at the right); **Key** (one per key
+  its servers are owed, below); **Hooks** (one muted line per hook: matcher,
+  timeout or `async`, the last check; a failed check and a refused entry in
+  `err`); **Runs** (one per server it bundles: its name, the pill `egress
+  proxy` when lulu guards it, its command line in the code face on `sunk`,
+  read-only, with `${PLUGIN_DATA}` for its data folder, and under it why it
+  runs outside the OS sandbox when it does); **Contains** (its skills and
+  servers by count, with what would load them said once when the agent reads
+  none, `1 skill · 1 server · loads when switched on`, or `not loaded` when no
+  switch of the plugin's would, as with the plugins capability off, then one
+  muted line for
+  each thing the loader found about them, `type invalid: MCP is off: …`); and
+  **Folder** (the plugin's own folder in the code face, with **Reveal** and
+  **Remove…** at the right). **Remove…** is a plain button: it asks on the
+  row, and the answer that removes is the red one (**Remove** or **Keep**), so
+  red on this page means something is wrong. Under **From the registry**, with the registry's name
   (`camiloazula/lulu-coding-agents-plugins`) at the right of its title, are the
   registry's plugins that are installed in neither scope: a tile, the name
   with its latest version, the description and **Install** (global, from the
@@ -1629,7 +1650,7 @@ palette:
   (`a_crowded_plugins_page_keeps_its_lines_apart`), and the boards
   `app-plugins` (three project plugins in three states, a global one,
   `redact-paths` opened, and the registry's rows) and `app-plugins-empty` (no
-  plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row: a masked box (the note `key set: …` or `key missing: …` in it, the address to get it at under it, **Forget** beside a kept key), and says a missing one on its row; the board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, its form its keys) and under a plugin on Web search. `Chrome::Refresh`
+  plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row, on a **Key** line: a masked box that names the key while it is empty, under it the key's state in a word (`KeyRow::state_words`: `Set`, `Missing`, `Optional: none set`) and the address to get it at, in `err` when the server cannot be called without it or the keyring cannot be read, and **Forget** beside a kept key. A missing one is the row's `Needs key` pill (`warn`; quiet while the plugin is off, since it calls nothing, and behind `Asks before it loads` for a plugin not yet trusted). The board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, its form its keys) and under a plugin on Web search, each under a label that names the key, so the empty box says what to do with it (`Paste the key`, `Paste a new key`). The words `/status` and the terminal print (`key missing: <label>`) are for where nothing names the key beside them. `Chrome::Refresh`
   (Lucide's `refresh-cw`) is the Refresh button's icon; the plus is
   `Chrome::NewSession`'s and the chevron `Glyph::Unfolded`'s.
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
@@ -1723,9 +1744,9 @@ Thirty-six boards, seventy-two references (each board is `app-<name>-dark.png` a
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the search field over the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
-| Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened: its hooks with their last check, its server, Untrust, Reveal and Remove…), under Global one, and under From the registry the plugins to install, from a fixed index |
+| Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder with Reveal and Remove…), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
-| Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`key set: Exa API key`, Forget), `lulu-tavily` with none (`key missing` on its row, and in `err` under its box with where to get one) |
+| Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | File dialog | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the dialog centred in the window shaped like the palette, its filter first with `clients/cli/src/` as a muted prefix before `tu`, the names that start with it first, a folder among them, the matched letters in `accent` bold and their folder muted, `folder · 3 files` or a size on the right, two rows checked, and the workspace with `2 selected` on the footer's left and the keys on its right |

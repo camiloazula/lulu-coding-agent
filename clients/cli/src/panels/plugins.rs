@@ -224,8 +224,8 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
             );
             key += 1;
         }
-        for line in &entry.server_lines {
-            beneath(&mut rows, key, "  runs", line, false);
+        for server in &entry.server_rows {
+            beneath(&mut rows, key, "  runs", &server.words(), false);
             key += 1;
         }
         let parts = entry.parts_words();

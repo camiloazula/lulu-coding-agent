@@ -1141,8 +1141,8 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
 
 /// A crowded Plugins page keeps each plugin's lines apart: a dozen plugins
 /// with long descriptions, hooks, a refused entry and findings. Every plugin's
-/// row, its note and its lines follow each other down the page without
-/// overlapping, whatever the window's width.
+/// row and the labelled lines of its card follow each other down the page
+/// without overlapping, whatever the window's width.
 fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
     use super::sidebar::bounds_of;
 
@@ -1158,13 +1158,25 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
             } else {
                 r#"{"protocol":1,"hooks":{"before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write|edit|read|text_search|list_files"},"after_turn":{"command":["./dev.lulu/log"],"async":true}}}"#
             };
-            project_plugin(
+            let dir = project_plugin(
                 &folder,
                 &format!("plugin-{n:02}"),
                 "A plugin whose description runs long enough to wrap onto a second line in a narrow window, as people write them",
                 hooks,
             );
+            // A server whose command line is longer than a narrow card.
+            std::fs::write(
+                dir.join("mcp.json"),
+                r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+                    "browser":{"type":"stdio","command":"npx","args":["-y","browser-mcp@1.2.0","--user-data-dir=${PLUGIN_DATA}/profile","--no-usage-statistics","--no-performance-crux","--chrome-arg=--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]}}}"#,
+            )
+            .unwrap();
         }
+        // A folder the loader rejects: no switch, and a reason longer than
+        // its row's one line.
+        let broken = folder.join(".lulu/plugins/zz-broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("plugin.json"), "{ not json").unwrap();
         cx.update_window(rig.handle.into(), |_, window, _| {
             window.resize(size(px(width), px(820.)));
         })
@@ -1183,13 +1195,47 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
             let row = bounds_of(&mut cx, rig.handle, ("plugin", n));
             let detail = bounds_of(&mut cx, rig.handle, ("plugin-detail", n));
             let first = bounds_of(&mut cx, rig.handle, ("plugin-hook", n * 100));
+            let server = bounds_of(&mut cx, rig.handle, ("plugin-server", n * 100));
+            let parts = bounds_of(&mut cx, rig.handle, ("plugin-parts", n));
+            let folder = bounds_of(&mut cx, rig.handle, ("plugin-folder", n));
+            let reveal = bounds_of(&mut cx, rig.handle, ("plugin-reveal", n));
             assert!(
                 row.bottom() <= detail.top() + px(1.),
-                "{width}: plugin {n}: its note overlaps its row"
+                "{width}: plugin {n}: its lines overlap its row"
+            );
+            // Its labelled lines follow each other down the card: Hooks,
+            // Runs, Contains, Folder.
+            assert!(
+                detail.top() <= first.top() && first.bottom() <= server.top() + px(1.),
+                "{width}: plugin {n}: its server overlaps its hooks"
             );
             assert!(
-                detail.bottom() <= first.top() + px(1.),
-                "{width}: plugin {n}: its first hook line overlaps its note"
+                server.bottom() <= parts.top() + px(1.),
+                "{width}: plugin {n}: its parts overlap its server"
+            );
+            // A long command line wraps inside the card, and the folder's
+            // buttons stay in it.
+            assert!(
+                server.right() <= detail.right() + px(1.) && server.left() == parts.left(),
+                "{width}: plugin {n}: its command line runs out of its card"
+            );
+            assert!(
+                reveal.right() <= detail.right() + px(1.)
+                    && reveal.bottom() <= detail.bottom() + px(1.),
+                "{width}: plugin {n}: Reveal is outside its card"
+            );
+            assert!(
+                parts.bottom() <= folder.top() + px(1.),
+                "{width}: plugin {n}: its folder overlaps its parts"
+            );
+            assert!(
+                folder.bottom() <= detail.bottom() + px(1.),
+                "{width}: plugin {n}: its folder runs out of its card"
+            );
+            // The values start in one column, right of the labels.
+            assert!(
+                first.left() == parts.left() && parts.left() == folder.left(),
+                "{width}: plugin {n}: its lines do not share a column"
             );
             if let Some(bottom) = previous_bottom {
                 assert!(
@@ -1197,9 +1243,29 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
                     "{width}: plugin {n} starts above where the one before it ends"
                 );
             }
-            // The last line of this plugin: its parts.
-            let parts = bounds_of(&mut cx, rig.handle, ("plugin-parts", n));
-            previous_bottom = Some(parts.bottom());
+            previous_bottom = Some(detail.bottom());
+        }
+        // The rejected folder is last: its card says why in full, on a line
+        // of its own that wraps inside the card.
+        {
+            use super::sidebar::label_of;
+            let row = bounds_of(&mut cx, rig.handle, ("plugin", 12_usize));
+            let detail = bounds_of(&mut cx, rig.handle, ("plugin-detail", 12_usize));
+            let state = bounds_of(&mut cx, rig.handle, ("plugin-state", 12_usize));
+            assert!(row.top() >= previous_bottom.unwrap(), "{width}: zz-broken");
+            assert!(
+                state.top() >= row.bottom() - px(1.)
+                    && state.right() <= detail.right() + px(1.)
+                    && state.bottom() <= detail.bottom(),
+                "{width}: zz-broken: its reason is not inside its card"
+            );
+            let why = label_of(&mut cx, rig.handle, ("plugin-state", 12_usize));
+            assert!(why.starts_with("Not supported: "), "{why}");
+            assert!(
+                !super::boards::has(&mut cx, rig.handle, ("plugin-switch", 12_usize)),
+                "a rejected folder has no switch"
+            );
+            previous_bottom = Some(detail.bottom());
         }
         // The registry's rows follow the last plugin, one under the other,
         // each inside the window.
@@ -1533,9 +1599,10 @@ fn keyed_plugin(name: &str, description: &str, env: &str, label: &str, url: &str
 }
 
 /// The Plugins board with keys: two plugins whose servers are owed one, both
-/// opened. `lulu-exa` has its key kept (the note says `key set`, with
-/// **Forget** beside it), `lulu-tavily` has none (its row says `key missing`
-/// too, in `err`, and its box says where to get one). The key is on neither.
+/// opened. `lulu-exa` has its key kept (`Set` under its box, with **Forget**
+/// beside it), `lulu-tavily` has none (its row's pill says `Needs key`, and
+/// under its box `Missing`, in `err`, and where to get one). The key is on
+/// neither.
 pub(crate) fn plugins_keys_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     use agent::credentials::SecretString;
 
@@ -1581,6 +1648,67 @@ pub(crate) fn plugins_keys_board(mut cx: HeadlessAppContext, out: &Path, dark: b
     }
     rig.frame(&mut cx);
     rig.frame(&mut cx);
+    // What the board shows, said once each: the plugin whose key is missing
+    // wears the pill and the other none; each empty box names its key, and
+    // the line under it says the key's state in a word.
+    {
+        use super::boards::has;
+        use super::sidebar::label_of;
+        assert!(
+            !has(&mut cx, rig.handle, ("plugin-pill", 0_usize)),
+            "lulu-exa has its key"
+        );
+        assert_eq!(
+            label_of(&mut cx, rig.handle, ("plugin-pill", 1_usize)),
+            "Needs key"
+        );
+        let settings = cx.update(|cx| settings::current(cx).unwrap());
+        for (account, label, note) in [
+            (
+                "mcp:lulu-exa/local:EXA_API_KEY",
+                "Exa API key",
+                "Set · Get a key at dashboard.exa.ai",
+            ),
+            (
+                "mcp:lulu-tavily/local:TAVILY_API_KEY",
+                "Tavily API key",
+                "Missing · Get a key at app.tavily.com",
+            ),
+        ] {
+            let shown = cx.update(|cx| {
+                settings
+                    .read(cx)
+                    .placeholder_of(&format!("i.key:{account}"))
+            });
+            assert_eq!(shown.as_deref(), Some(label), "{account}");
+            let field: gpui_kit::ElementId = (
+                gpui_kit::ElementId::from("server-key"),
+                format!("key:{account}"),
+            )
+                .into();
+            assert_eq!(label_of(&mut cx, rig.handle, (field, "note")), note);
+        }
+        let forget = |account: &str| -> gpui_kit::ElementId {
+            (
+                gpui_kit::ElementId::from("server-key-forget"),
+                format!("key:{account}"),
+            )
+                .into()
+        };
+        assert!(has(
+            &mut cx,
+            rig.handle,
+            forget("mcp:lulu-exa/local:EXA_API_KEY")
+        ));
+        assert!(
+            !has(
+                &mut cx,
+                rig.handle,
+                forget("mcp:lulu-tavily/local:TAVILY_API_KEY")
+            ),
+            "nothing to forget"
+        );
+    }
     let image = cx
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
