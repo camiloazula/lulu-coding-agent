@@ -18,7 +18,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use capability_plugins::check::{CheckRecord, CheckState, HookCheck};
 use capability_plugins::ops::{self, Place, Step};
-use capability_plugins::sheet::{self, Entry};
+use capability_plugins::sheet::{self, Entry, Pill, PillTone, ServerRow};
 use capability_plugins::{PluginState, Scope};
 use config::{Config, Profile, StorageDirs};
 use serde_json::json;
@@ -216,6 +216,32 @@ fn three_plugins_in_three_states_read_in_the_skills_sheets_words() {
     assert_eq!(gamma.detail, "Off · .lulu/plugins");
     assert!(!gamma.on && gamma.pinned);
 
+    // The pill says what the switch cannot: nothing for a plugin that is
+    // simply on or off, the question for one that asks (before its key, which
+    // is of no use until it loads), and a missing key, quietly while the
+    // plugin is off.
+    let pill = |text, tone| Some(Pill { text, tone });
+    assert_eq!(alpha.pill(false), None);
+    assert_eq!(gamma.pill(false), None, "the switch says off");
+    assert_eq!(
+        beta.pill(false),
+        pill("Asks before it loads", PillTone::Attention)
+    );
+    assert_eq!(alpha.pill(true), pill("Needs key", PillTone::Attention));
+    assert_eq!(
+        beta.pill(true),
+        pill("Asks before it loads", PillTone::Attention)
+    );
+    assert_eq!(gamma.pill(true), pill("Needs key", PillTone::Quiet));
+
+    // How a project plugin loads follows its pin, whatever its switch says.
+    assert_eq!(beta.trust_words(), "Asks before it loads");
+    assert_eq!(gamma.trust_words(), "Loads without asking");
+    assert_eq!(
+        gamma.parts_words(),
+        "2 skills · 1 server · loads when switched on"
+    );
+
     // Global before project, each by name.
     let all = fx.entries(&cfg);
     let order: Vec<&str> = all.iter().map(|entry| entry.name.as_str()).collect();
@@ -325,9 +351,11 @@ fn parts_are_counted_and_said_not_loaded_where_the_agent_does_not_read_them() {
     let alpha = fx.entry(&cfg, "alpha");
     assert_eq!(alpha.parts_words(), "2 skills · 1 server");
     let beta = fx.entry(&cfg, "beta");
+    // An untrusted plugin: the agent reads none of its parts, said once,
+    // with what would load them.
     assert_eq!(
         beta.parts_words(),
-        "2 skills (not loaded) · 1 server (not loaded)"
+        "2 skills · 1 server · loads once trusted"
     );
 
     // The plugins capability off: the agent loads no plugin at all.
@@ -338,7 +366,13 @@ fn parts_are_counted_and_said_not_loaded_where_the_agent_does_not_read_them() {
         .enabled = false;
     assert_eq!(
         fx.entry(&off, "alpha").parts_words(),
-        "2 skills (not loaded) · 1 server (not loaded)"
+        "2 skills · 1 server · not loaded"
+    );
+    // Trust would not load beta's parts then, so the row does not say it
+    // would.
+    assert_eq!(
+        fx.entry(&off, "beta").parts_words(),
+        "2 skills · 1 server · not loaded"
     );
 }
 
@@ -647,7 +681,7 @@ fn the_listing_says_the_rows_as_text() {
         "{text}"
     );
     assert!(
-        text.contains("2 skills (not loaded) · 1 server (not loaded)"),
+        text.contains("2 skills · 1 server · loads once trusted"),
         "{text}"
     );
     assert!(text.trim_end().ends_with(sheet::NOTE), "{text}");
@@ -699,8 +733,9 @@ fn a_bundled_servers_command_line_is_one_read_only_line() {
     );
     let cfg = Fx::config();
     let entry = fx.entry(&cfg, "browse");
+    let lines: Vec<String> = entry.server_rows.iter().map(ServerRow::words).collect();
     assert_eq!(
-        entry.server_lines,
+        lines,
         vec![
             "chrome · npx -y chrome-devtools-mcp@1.12.0 --user-data-dir=${PLUGIN_DATA}/profile \
                  · through lulu's egress proxy"
@@ -708,7 +743,20 @@ fn a_bundled_servers_command_line_is_one_read_only_line() {
             "remote · https://example.com/mcp".to_owned(),
         ],
         "{:?}",
-        entry.server_lines
+        entry.server_rows
+    );
+    // The row keeps the parts a page sets apart: the name, the command line
+    // alone, and the guard.
+    let chrome = &entry.server_rows[0];
+    assert_eq!(chrome.name, "chrome");
+    assert_eq!(
+        chrome.starts,
+        "npx -y chrome-devtools-mcp@1.12.0 --user-data-dir=${PLUGIN_DATA}/profile"
+    );
+    assert!(chrome.guarded && chrome.outside.is_none(), "{chrome:?}");
+    assert!(
+        !entry.server_rows[1].guarded,
+        "a remote server starts nothing"
     );
     let text = sheet::listing(&fx.entries(&cfg), "browse");
     assert!(
@@ -720,5 +768,5 @@ fn a_bundled_servers_command_line_is_one_read_only_line() {
     // A plugin with no server has no such line.
     let bare = fx.dir(false, "bare");
     manifest(&bare, "bare", "Nothing");
-    assert!(fx.entry(&cfg, "bare").server_lines.is_empty());
+    assert!(fx.entry(&cfg, "bare").server_rows.is_empty());
 }

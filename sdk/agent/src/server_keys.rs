@@ -163,6 +163,22 @@ impl KeyRow {
         }
     }
 
+    /// The key's state alone, for a place that names the key beside it (a
+    /// labelled box): `Set`, `Missing`, `Optional: none set`. [`Self::value_text`]
+    /// is the same said where nothing else names the key.
+    #[must_use]
+    pub const fn state_words(&self) -> &'static str {
+        match self.state {
+            KeyState::Set => "Set",
+            KeyState::Missing if self.secret.optional => "Optional: none set",
+            KeyState::Missing => "Missing",
+            KeyState::Checking => "Checking…",
+            KeyState::Saving => "Saving…",
+            KeyState::Forgetting => "Forgetting…",
+            KeyState::Unreadable => "Keyring not readable",
+        }
+    }
+
     /// Whether a value is kept (an edit that empties it forgets it).
     #[must_use]
     pub fn is_set(&self) -> bool {

@@ -181,7 +181,8 @@ pub struct Parts {
 /// How loudly a [`Pill`] says its word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PillTone {
-    /// Nothing is wrong: the plugin is off or does not apply.
+    /// Nothing is wrong, or nothing is pressing: the plugin does not apply,
+    /// or it is off and what it lacks can wait.
     Quiet,
     /// The person has a choice to make.
     Attention,
@@ -189,11 +190,60 @@ pub enum PillTone {
     Failed,
 }
 
+/// The pill of a plugin one of whose servers is owed a key it lacks.
+pub const NEEDS_KEY: &str = "Needs key";
+
 /// The small badge beside a plugin's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pill {
     pub text: &'static str,
     pub tone: PillTone,
+}
+
+/// One server a plugin bundles: how it starts and what lulu does around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerRow {
+    /// The server's name in `mcp.json`.
+    pub name: String,
+    /// How it starts: its command line as `mcp.json` wrote it (the plugin's
+    /// folders as `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`; environment values
+    /// are not shown), or a remote server's address.
+    pub starts: String,
+    /// lulu guards what it sends: the plugin's `egress_proxy` names it.
+    pub guarded: bool,
+    /// Why it runs outside the OS sandbox, when the plugin's
+    /// `outside_sandbox` names it.
+    pub outside: Option<String>,
+}
+
+impl ServerRow {
+    /// What a guarded server's line ends in.
+    pub const GUARDED: &'static str = "through lulu's egress proxy";
+
+    /// What is said of a server that runs outside the OS sandbox, and why:
+    /// `outside the OS sandbox: Chrome runs its own sandbox`.
+    #[must_use]
+    pub fn outside_words(&self) -> Option<String> {
+        self.outside
+            .as_deref()
+            .map(|why| format!("outside the OS sandbox: {why}"))
+    }
+
+    /// The row as one line: `chrome · npx -y chrome-devtools-mcp@1.12.0 … ·
+    /// through lulu's egress proxy`.
+    #[must_use]
+    pub fn words(&self) -> String {
+        let mut line = format!("{} · {}", self.name, self.starts);
+        if self.guarded {
+            line.push_str(" · ");
+            line.push_str(Self::GUARDED);
+        }
+        if let Some(outside) = self.outside_words() {
+            line.push_str(" · ");
+            line.push_str(&outside);
+        }
+        line
+    }
 }
 
 /// One plugin the sheet lists.
@@ -220,17 +270,20 @@ pub struct Entry {
     pub can_trust: bool,
     /// Whether the config pins it to its current content.
     pub pinned: bool,
+    /// Whether the plugins capability is on: with it off the agent loads no
+    /// plugin, whatever this one's switch and trust say.
+    pub capability_on: bool,
     /// Whether lulu may remove it: a real folder directly under a plugin root.
     pub removable: bool,
     pub hooks: Vec<HookRow>,
     pub refused: Vec<RefusedRow>,
     pub skills: Parts,
     pub servers: Parts,
-    /// One read-only line per server the plugin bundles: its command line
+    /// One read-only row per server the plugin bundles: its command line
     /// (`chrome · npx -y chrome-devtools-mcp@1.12.0 …`). The knobs of a
     /// bundled server are its `mcp.json` `args`; to change them, copy the
     /// plugin with `lulu plugin new` and edit that file.
-    pub server_lines: Vec<String>,
+    pub server_rows: Vec<ServerRow>,
     /// The keys each of its servers is owed from the credential store, by
     /// server: the key rows every frontend lists under the plugin and under
     /// Settings › Integrations › MCP servers (`agent::server_keys`).
@@ -249,10 +302,14 @@ impl Entry {
         format!("{}:{}", self.scope.as_str(), self.name)
     }
 
-    /// The one state word shown beside the name when it matters; `None` for a
-    /// plugin that is simply on.
+    /// The one state word shown beside the name when it matters, the most
+    /// pressing first; `None` for a plugin that is simply on or off, which its
+    /// switch says. `needs_key`: a key one of its servers cannot be called
+    /// without is missing (`agent::server_keys::missing_notice`). A plugin
+    /// that asks before it loads says that first: its key is of no use until
+    /// it is trusted.
     #[must_use]
-    pub fn pill(&self) -> Option<Pill> {
+    pub fn pill(&self, needs_key: bool) -> Option<Pill> {
         let (text, tone) = match self.state {
             PluginState::Shadowed => ("Shadowed", PillTone::Quiet),
             PluginState::Unsupported => ("Not supported", PillTone::Quiet),
@@ -260,8 +317,10 @@ impl Entry {
                 ("Check failed", PillTone::Failed)
             }
             PluginState::Untrusted => ("Asks before it loads", PillTone::Attention),
-            PluginState::Off => ("Off", PillTone::Quiet),
-            PluginState::On => return None,
+            // A plugin that is off calls nothing, so its key can wait.
+            PluginState::Off if needs_key => (NEEDS_KEY, PillTone::Quiet),
+            PluginState::On if needs_key => (NEEDS_KEY, PillTone::Attention),
+            PluginState::Off | PluginState::On => return None,
         };
         Some(Pill { text, tone })
     }
@@ -318,6 +377,16 @@ impl Entry {
         }
     }
 
+    /// How a project plugin loads, said beside its trust action: by its pin.
+    #[must_use]
+    pub const fn trust_words(&self) -> &'static str {
+        if self.pinned {
+            "Loads without asking"
+        } else {
+            "Asks before it loads"
+        }
+    }
+
     /// What the trust action does, said under its label.
     #[must_use]
     pub const fn trust_description(&self) -> &'static str {
@@ -341,27 +410,48 @@ impl Entry {
         self.removable.then(|| Command::Remove(self.name.clone()))
     }
 
-    /// `2 skills · 1 server · 1 other client`, each part said not loaded when
-    /// the agent does not read it. Empty when it has none.
+    /// `2 skills · 1 server · 1 other client`. Parts the agent does not read
+    /// are said so once when it reads none of them (`1 skill · 1 server ·
+    /// loads when switched on`), and each beside its count when it reads some
+    /// (`2 skills · 1 server (not loaded)`). Empty when it has none.
     #[must_use]
     pub fn parts_words(&self) -> String {
-        let mut parts = Vec::new();
-        for (parts_of, one, many) in [
+        let counted = [
             (self.skills, "skill", "skills"),
             (self.servers, "server", "servers"),
-        ] {
-            if parts_of.count > 0 {
-                let mut words = count(parts_of.count, one, many);
-                if !parts_of.loaded {
+        ];
+        let none_loaded = counted
+            .iter()
+            .all(|(part, _, _)| part.count == 0 || !part.loaded);
+        let mut parts = Vec::new();
+        for (part, one, many) in counted {
+            if part.count > 0 {
+                let mut words = count(part.count, one, many);
+                if !part.loaded && !none_loaded {
                     words.push_str(" (not loaded)");
                 }
                 parts.push(words);
             }
         }
+        if none_loaded && !parts.is_empty() {
+            parts.push(self.unloaded_words().to_owned());
+        }
         if self.other_clients > 0 {
             parts.push(count(self.other_clients, "other client", "other clients"));
         }
         parts.join(" · ")
+    }
+
+    /// Why the agent reads none of the plugin's skills and servers: what
+    /// would load them, where the plugin's own state is all that keeps them
+    /// out. With the plugins capability off no switch and no trust loads
+    /// them, so nothing is promised.
+    const fn unloaded_words(&self) -> &'static str {
+        match self.state {
+            PluginState::Off if self.capability_on => "loads when switched on",
+            PluginState::Untrusted if self.capability_on => "loads once trusted",
+            _ => "not loaded",
+        }
     }
 
     /// The hook lines and the refused entries as the sheet's lines, in order.
@@ -400,6 +490,7 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
     let pins = cfg.plugins_trusted_pins();
     let mut found = discover(&roots);
     hash_pinned(&mut found, &pins);
+    let capability_on = cfg.capability_enabled(crate::config_access::CAPABILITY_ID);
     let skill_roots: HashSet<PathBuf> = session_skill_roots(cfg, workspace_dirs)
         .into_iter()
         .map(|root| root.plugin_dir)
@@ -429,6 +520,7 @@ pub fn entries(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<Entry> {
                 skill_roots.contains(&entry.dir),
                 loaded_servers,
             );
+            row.capability_on = capability_on;
             // A claim another plugin owns: the name it would serve, and who
             // serves it instead.
             let key = entry.switch_key();
@@ -507,12 +599,13 @@ fn row(
         can_switch: false,
         can_trust: false,
         pinned: false,
+        capability_on: false,
         removable: ops::Removal::of(found, roots).is_ok(),
         hooks: Vec::new(),
         refused: Vec::new(),
         skills: Parts::default(),
         servers: Parts::default(),
-        server_lines: Vec::new(),
+        server_rows: Vec::new(),
         secrets: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
@@ -579,7 +672,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
         .egress_proxy
         .as_ref()
         .map(|stanza| stanza.server.as_str());
-    entry.server_lines = plugin
+    entry.server_rows = plugin
         .mcp_servers
         .iter()
         .map(|server| {
@@ -589,7 +682,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
                 .iter()
                 .find(|declared| declared.server == server.name)
                 .map(|declared| declared.why.as_str());
-            server_line(server, guarded == Some(server.name.as_str()), outside)
+            server_row(server, guarded == Some(server.name.as_str()), outside)
         })
         .collect();
     entry.secrets = plugin.server_secrets();
@@ -617,14 +710,15 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
         }));
 }
 
-/// The line that says how a bundled server starts: its name, then its command
-/// line as `mcp.json` wrote it (the plugin's folders as `${PLUGIN_ROOT}` and
-/// `${PLUGIN_DATA}`), and that lulu guards it when `guarded`: the plugin's
-/// `egress_proxy` names it, and that it runs outside the OS sandbox, and why,
+/// How a bundled server starts, as a row: its name, then its command line as
+/// `mcp.json` wrote it (the plugin's folders as `${PLUGIN_ROOT}` and
+/// `${PLUGIN_DATA}`), that lulu guards it when `guarded` (the plugin's
+/// `egress_proxy` names it), and that it runs outside the OS sandbox, and why,
 /// when `outside` (the plugin's `outside_sandbox` names it).
-/// Environment values are not shown. A remote server shows its address.
+/// Environment values are not shown. A remote server shows its address, and
+/// starts nothing here to guard.
 #[must_use]
-pub fn server_line(server: &PluginMcpServer, guarded: bool, outside: Option<&str>) -> String {
+pub fn server_row(server: &PluginMcpServer, guarded: bool, outside: Option<&str>) -> ServerRow {
     match &server.transport {
         PluginMcpTransport::Stdio {
             command,
@@ -639,21 +733,24 @@ pub fn server_line(server: &PluginMcpServer, guarded: bool, outside: Option<&str
                 text.replace(data.as_ref(), "${PLUGIN_DATA}")
                     .replace(root.as_ref(), "${PLUGIN_ROOT}")
             };
-            let mut line = format!("{} · {}", server.name, shorten(command));
+            let mut starts = shorten(command);
             for arg in args {
-                line.push(' ');
-                line.push_str(&shorten(arg));
+                starts.push(' ');
+                starts.push_str(&shorten(arg));
             }
-            if guarded {
-                line.push_str(" · through lulu's egress proxy");
+            ServerRow {
+                name: server.name.clone(),
+                starts,
+                guarded,
+                outside: outside.map(str::to_owned),
             }
-            if let Some(why) = outside {
-                line.push_str(" · outside the OS sandbox: ");
-                line.push_str(why);
-            }
-            line
         }
-        PluginMcpTransport::Http { url, .. } => format!("{} · {url}", server.name),
+        PluginMcpTransport::Http { url, .. } => ServerRow {
+            name: server.name.clone(),
+            starts: url.clone(),
+            guarded: false,
+            outside: None,
+        },
     }
 }
 
@@ -724,10 +821,10 @@ pub fn listing(entries: &[Entry], filter: &str) -> String {
                 let _ = writeln!(out, "- {line}");
             }
         }
-        if !entry.server_lines.is_empty() {
+        if !entry.server_rows.is_empty() {
             out.push('\n');
-            for line in &entry.server_lines {
-                let _ = writeln!(out, "- runs {line}");
+            for server in &entry.server_rows {
+                let _ = writeln!(out, "- runs {}", server.words());
             }
         }
         for note in &entry.notes {
@@ -758,12 +855,13 @@ mod tests {
             can_switch: true,
             can_trust: false,
             pinned: false,
+            capability_on: true,
             removable: true,
             hooks: Vec::new(),
             refused: Vec::new(),
             skills: Parts::default(),
             servers: Parts::default(),
-            server_lines: Vec::new(),
+            server_rows: Vec::new(),
             secrets: Vec::new(),
             other_clients: 0,
             notes: Vec::new(),
@@ -771,12 +869,42 @@ mod tests {
     }
 
     #[test]
-    fn a_pill_names_the_one_state_that_matters() {
-        let pill = |state| entry("a", state).pill().map(|pill| pill.text);
-        assert_eq!(pill(PluginState::On), None);
-        assert_eq!(pill(PluginState::Off), Some("Off"));
-        assert_eq!(pill(PluginState::Untrusted), Some("Asks before it loads"));
-        assert_eq!(pill(PluginState::Shadowed), Some("Shadowed"));
+    fn a_pill_names_the_one_state_the_switch_cannot_say() {
+        let pill = |state, needs_key| {
+            entry("a", state)
+                .pill(needs_key)
+                .map(|pill| (pill.text, pill.tone))
+        };
+        // On and off are the switch's to say.
+        assert_eq!(pill(PluginState::On, false), None);
+        assert_eq!(pill(PluginState::Off, false), None);
+        assert_eq!(
+            pill(PluginState::Untrusted, false),
+            Some(("Asks before it loads", PillTone::Attention))
+        );
+        assert_eq!(
+            pill(PluginState::Shadowed, false),
+            Some(("Shadowed", PillTone::Quiet))
+        );
+        // A missing key waits quietly while the plugin is off, and behind
+        // the question of trust: a key is of no use to a plugin that does not
+        // load. A plugin with no switch has no key to miss.
+        assert_eq!(
+            pill(PluginState::On, true),
+            Some((NEEDS_KEY, PillTone::Attention))
+        );
+        assert_eq!(
+            pill(PluginState::Untrusted, true),
+            Some(("Asks before it loads", PillTone::Attention))
+        );
+        assert_eq!(
+            pill(PluginState::Off, true),
+            Some((NEEDS_KEY, PillTone::Quiet))
+        );
+        assert_eq!(
+            pill(PluginState::Shadowed, true),
+            Some(("Shadowed", PillTone::Quiet))
+        );
         let mut failing = entry("a", PluginState::On);
         failing.hooks.push(HookRow {
             point: "before_tool".to_owned(),
@@ -791,13 +919,82 @@ mod tests {
             },
             notes: Vec::new(),
         });
+        // A failed check is said before a missing key.
+        for needs_key in [false, true] {
+            assert_eq!(
+                failing.pill(needs_key),
+                Some(Pill {
+                    text: "Check failed",
+                    tone: PillTone::Failed
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn parts_say_once_what_would_load_them_and_promise_nothing_they_cannot_keep() {
+        let parts = |state, capability_on, skills_loaded, servers_loaded| {
+            let mut entry = entry("a", state);
+            entry.capability_on = capability_on;
+            entry.skills = Parts {
+                count: 2,
+                loaded: skills_loaded,
+            };
+            entry.servers = Parts {
+                count: 1,
+                loaded: servers_loaded,
+            };
+            entry.parts_words()
+        };
         assert_eq!(
-            failing.pill(),
-            Some(Pill {
-                text: "Check failed",
-                tone: PillTone::Failed
-            })
+            parts(PluginState::On, true, true, true),
+            "2 skills · 1 server"
         );
+        // The agent reads some: the part it does not read is marked alone.
+        assert_eq!(
+            parts(PluginState::On, true, true, false),
+            "2 skills · 1 server (not loaded)"
+        );
+        assert_eq!(
+            parts(PluginState::On, true, false, true),
+            "2 skills (not loaded) · 1 server"
+        );
+        // It reads none: said once, with what would load them.
+        assert_eq!(
+            parts(PluginState::Off, true, false, false),
+            "2 skills · 1 server · loads when switched on"
+        );
+        assert_eq!(
+            parts(PluginState::Untrusted, true, false, false),
+            "2 skills · 1 server · loads once trusted"
+        );
+        assert_eq!(
+            parts(PluginState::On, true, false, false),
+            "2 skills · 1 server · not loaded"
+        );
+        // With the plugins capability off, neither the switch nor trust
+        // would load them.
+        for state in [PluginState::Off, PluginState::Untrusted, PluginState::On] {
+            assert_eq!(
+                parts(state, false, false, false),
+                "2 skills · 1 server · not loaded",
+                "{state:?}"
+            );
+        }
+        // Other clients' namespaces are counted last, and alone when the
+        // plugin has nothing else.
+        let mut other = entry("a", PluginState::Off);
+        other.other_clients = 1;
+        assert_eq!(other.parts_words(), "1 other client");
+        other.skills = Parts {
+            count: 1,
+            loaded: false,
+        };
+        assert_eq!(
+            other.parts_words(),
+            "1 skill · loads when switched on · 1 other client"
+        );
+        assert_eq!(entry("a", PluginState::On).parts_words(), "");
     }
 
     #[test]

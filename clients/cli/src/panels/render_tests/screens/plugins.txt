@@ -20,7 +20,7 @@
 │  › shell-guard     Refuses shell commands that reach outside the project                                         on  │
 │    Trust           Load its hooks, skills and servers without asking                                                 │
 │      before_tool                                                                           bash · 1 s · not checked  │
-│      includes                                                                                  1 skill (not loaded)  │
+│      includes                                                                          1 skill · loads once trusted  │
 │    turn-log        Writes a line to a log after each turn                                                       off  │
 │    … 3 more                                                                                                          │
 │                                                                                                                      │

@@ -2733,9 +2733,9 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
 }
 
 /// A key a server the user configured is owed is a masked box on the server's
-/// form, over the note `/status` prints: it is saved to the keyring when the
-/// box is left, the box empties (the key is never shown), the note reads
-/// `key set` and **Forget** clears the entry. The key is in no box, note,
+/// form, under its label: it is saved to the keyring when the box is left, the
+/// box empties (the key is never shown) and asks for a new one, the line under
+/// it reads `Set`, and **Forget** clears the entry. The key is in no box, note,
 /// status line or file.
 pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: HeadlessAppContext) {
     use agent::credentials::CredentialStore as _;
@@ -2767,10 +2767,17 @@ pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: Headl
     })
     .unwrap();
     frame(&mut cx, handle);
-    assert_eq!(
-        placeholder_of(&mut cx, &settings, BOX),
-        "key missing: Mine key"
-    );
+    // The line under the box: the key's state in a word, and where to get one.
+    let key_note = |cx: &mut HeadlessAppContext| {
+        let field: gpui_kit::ElementId = (
+            gpui_kit::ElementId::from("server-key"),
+            "key:mcp:mine:MINE_KEY".to_string(),
+        )
+            .into();
+        super::sidebar::label_of(cx, handle, (field, "note"))
+    };
+    assert_eq!(placeholder_of(&mut cx, &settings, BOX), "Paste the key");
+    assert_eq!(key_note(&mut cx), "Missing · Get a key at example.com");
     assert_eq!(value_of(&mut cx, &settings, BOX), "");
 
     type_into(&mut cx, handle, &settings, BOX, VALUE);
@@ -2787,7 +2794,8 @@ pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: Headl
         "",
         "a key is never shown"
     );
-    assert_eq!(placeholder_of(&mut cx, &settings, BOX), "key set: Mine key");
+    assert_eq!(placeholder_of(&mut cx, &settings, BOX), "Paste a new key");
+    assert_eq!(key_note(&mut cx), "Set · Get a key at example.com");
     let said = cx.update(|cx| settings.read(cx).status().cloned());
     assert_eq!(
         said.map(|(_, words)| words),
@@ -2810,10 +2818,8 @@ pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: Headl
         store.get(ACCOUNT).is_ok_and(|held| held.is_none())
     });
     frame(&mut cx, handle);
-    assert_eq!(
-        placeholder_of(&mut cx, &settings, BOX),
-        "key missing: Mine key"
-    );
+    assert_eq!(placeholder_of(&mut cx, &settings, BOX), "Paste the key");
+    assert_eq!(key_note(&mut cx), "Missing · Get a key at example.com");
 
     // Nothing the window drew or wrote holds the key.
     saver.flush().unwrap();
