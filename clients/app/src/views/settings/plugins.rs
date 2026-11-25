@@ -21,10 +21,11 @@
 //! check, and every entry the loader refused, in `err`), **Runs** (each
 //! server it bundles: its name, how lulu guards it, and its command line in
 //! the code face), **Contains** (its skills and servers by count, and what
-//! the loader found about them) and **Folder** (its folder, with **Reveal**,
-//! and **Remove…** for one in a plugin folder lulu may remove, which asks on
-//! the row first). Under **From the registry**, the plugins the registry
-//! lists that are not installed, each with **Install**.
+//! the loader found about them) and **Folder** (its folder). An opened plugin
+//! in a plugin folder lulu may remove has **Uninstall** beside its switch,
+//! which removes it at once; a typed `/plugins remove` asks on the row first.
+//! Under **From the registry**, the plugins the registry lists that are not
+//! installed, each with **Install**.
 //!
 //! Every row and every change are the plugins capability's
 //! (`capability_plugins::sheet`, `ops::run`, `install::add`), the terminal's
@@ -79,6 +80,8 @@ pub const PLUGIN_ID: &str = "plugin";
 pub const OFFER_ID: &str = "plugin-offer";
 /// A registry row's Install button.
 const INSTALL_ID: &str = "plugin-install";
+/// An opened plugin's Uninstall button, beside its switch.
+pub const UNINSTALL_ID: &str = "plugin-uninstall";
 /// The Add panel's text box (a key the sheet does not save: the page reads it).
 pub const ADD_KEY: &str = "s.plugin-add";
 /// The New plugin panel's text box.
@@ -100,6 +103,9 @@ const TILE: f32 = 32.;
 const DETAIL_INDENT: f32 = space::M + TILE + space::M;
 /// The width of the detail's label column.
 const LABEL: f32 = 72.;
+/// The space between two rows of a list, opened or closed: one gap, so two
+/// opened cards stand as far apart as two closed rows.
+pub const ROW_GAP: f32 = space::S;
 
 /// Where the registry's index comes from. The app sets [`Self::Network`] when
 /// it starts; a test sets [`Self::fixed`], so nothing it draws touches the
@@ -345,6 +351,32 @@ impl SettingsSheet {
         self.plugins_follow(step, cx);
     }
 
+    /// Uninstall on a plugin's row: the click is the yes, so the removal is
+    /// confirmed at once instead of asked on the row (a typed `/plugins
+    /// remove` still asks).
+    fn plugins_uninstall(&mut self, command: Command, cx: &mut Context<Self>) {
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
+        let step = ops::run(
+            command,
+            &Place {
+                config: &config,
+                profile: at.profile,
+                workspace_dirs: &at.folders,
+                skill_names: Some(capability_skills::skill_names),
+            },
+        );
+        match step {
+            Step::Ask(removal) => {
+                self.plugins.removing = Some(removal);
+                self.confirm_plugin_removal(cx);
+            }
+            other => self.plugins_follow(other, cx),
+        }
+    }
+
     /// The removal asked on a row was answered Remove.
     fn confirm_plugin_removal(&mut self, cx: &mut Context<Self>) {
         let Some(removal) = self.plugins.removing.take() else {
@@ -534,8 +566,8 @@ impl SettingsSheet {
     }
 
     /// Make the plugin the New panel names, where the choice says, and open
-    /// its row (its folder, and Reveal to show it in the file manager). The
-    /// file manager is not started unasked.
+    /// its row, which names its folder. The file manager is not started
+    /// unasked.
     pub(super) fn plugins_create(&mut self, cx: &mut Context<Self>) {
         let name = self.plugins_typed(NEW_KEY, cx);
         let scope = self.plugins_scope(cx);
@@ -634,7 +666,12 @@ impl SettingsSheet {
                 continue;
             }
             body.push(section_title(heading, None, t));
-            body.push(v_flex().gap(px(2.)).children(listed).into_any_element());
+            body.push(
+                v_flex()
+                    .gap(px(ROW_GAP))
+                    .children(listed)
+                    .into_any_element(),
+            );
         }
 
         body.push(section_title(
@@ -990,7 +1027,7 @@ impl SettingsSheet {
                 // Inset by the edge an opened plugin's card has, so the tiles
                 // of both lists share a column.
                 vec![v_flex()
-                    .gap(px(2.))
+                    .gap(px(ROW_GAP))
                     .px(px(1.))
                     .children(rows)
                     .into_any_element()]
@@ -1048,9 +1085,10 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let control = if entry.can_switch {
+        let opened = self.plugins.open.contains(&entry.dir);
+        let switch = entry.can_switch.then(|| {
             let command = entry.clone();
-            let switch = kit::switch(
+            kit::switch(
                 ("plugin-switch", at),
                 entry.on,
                 &entry.name,
@@ -1058,17 +1096,30 @@ impl SettingsSheet {
                 SettingsSheet::on_switch(cx, move |settings, on, cx| {
                     settings.plugins_command(command.switch_command(on), cx);
                 }),
-            );
-            // A press on the switch is the switch's, not the row's.
-            div()
-                .flex_none()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(switch)
-                .into_any_element()
-        } else {
-            div().into_any_element()
-        };
-        let opened = self.plugins.open.contains(&entry.dir);
+            )
+        });
+        // An opened plugin lulu may remove has Uninstall beside its switch:
+        // the click is the answer, so it removes at once.
+        let uninstall = entry.remove_command().filter(|_| opened).map(|command| {
+            labelled_button(
+                (UNINSTALL_ID, at),
+                Some(Chrome::Delete.painted(t.muted)),
+                "Uninstall",
+                t,
+                cx.listener(move |settings, _, _, cx| {
+                    settings.plugins_uninstall(command.clone(), cx);
+                }),
+            )
+        });
+        // A press on the switch or the button is theirs, not the row's.
+        let control = h_flex()
+            .flex_none()
+            .items_center()
+            .gap(px(space::M))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(uninstall)
+            .children(switch)
+            .into_any_element();
         let dir = entry.dir.clone();
         let id: gpui_kit::ElementId = (PLUGIN_ID, at).into();
         let raised = t.raised;
@@ -1115,7 +1166,8 @@ impl SettingsSheet {
         let shown = opened || asked;
         let detail = shown.then(|| self.plugin_detail(at, entry, &keys, t, window, cx));
         // An opened plugin has an edge; a closed one keeps the edge's room, so
-        // opening it moves nothing.
+        // its tile and name stay where they were. Every row stands
+        // [`ROW_GAP`] off the next, opened or closed.
         v_flex()
             .rounded(px(10.))
             .map(|card| {
@@ -1289,44 +1341,18 @@ impl SettingsSheet {
             grid = grid.child(line("Contains", 0., contains.into_any_element(), t));
         }
 
-        // Its folder, and what is done with the folder.
-        let folder = entry.dir.clone();
-        let mut actions = vec![kit::button(
-            ("plugin-reveal", at),
-            "Reveal",
-            Kind::Plain,
-            t,
-            cx.listener(move |settings, _, _, cx| {
-                settings.reveal(&folder, "the plugin's folder", cx);
-            }),
-        )];
-        if let Some(command) = entry.remove_command() {
-            // A plain button: it asks before anything goes, and the answer
-            // that removes is the one in `err`.
-            actions.push(kit::button(
-                ("plugin-remove", at),
-                "Remove…",
-                Kind::Plain,
-                t,
-                cx.listener(move |settings, _, _, cx| {
-                    settings.plugins_command(command.clone(), cx);
-                }),
-            ));
-        }
+        // Its folder.
         grid = grid.child(line(
             "Folder",
-            CONTROL_LEAD,
-            beside(
-                div()
-                    .id(("plugin-folder", at))
-                    .test_support()
-                    .aria_label(entry.folder.clone())
-                    .code(Slot::Meta, mono)
-                    .text_color(t.muted)
-                    .child(entry.folder.clone())
-                    .into_any_element(),
-                actions,
-            ),
+            0.,
+            div()
+                .id(("plugin-folder", at))
+                .test_support()
+                .aria_label(entry.folder.clone())
+                .code(Slot::Meta, mono)
+                .text_color(t.muted)
+                .child(entry.folder.clone())
+                .into_any_element(),
             t,
         ));
 
@@ -1566,7 +1592,7 @@ fn titles(
 
 /// A 30 px button with an icon before its label.
 fn labelled_button(
-    id: &'static str,
+    id: impl Into<gpui_kit::ElementId>,
     icon: Option<gpui_kit::component::Icon>,
     label: &str,
     t: &Tokens,

@@ -1591,8 +1591,8 @@ palette:
   (it reads `Installing…` while it runs) and the install's report, the lines of
   `AddReport` (in `err` when the check failed or nothing was installed). Its
   chevron opens a menu: **New plugin…** (a name box, then
-  `install::new_plugin`; the new plugin's row opens, with its folder and
-  Reveal: no file manager is started unasked) and **Open plugins folder**. The
+  `install::new_plugin`; the new plugin's row opens, with its folder: no file
+  manager is started unasked) and **Open plugins folder**. The
   menu hangs from the split button's bottom right corner, right edges aligned;
   a click outside it, the chevron again or `esc` closes it. Under **Project** and **Global** (each only when it has a plugin;
   with none the page says `No plugins yet. Install one from the registry
@@ -1610,7 +1610,11 @@ palette:
   name of a plugin that is off is in `muted`), and a missing key is the pill,
   never words after the description, where they would be the first cut. The pointer lights the whole
   row, and a click opens it in place as one card (`surface`, a `line` border;
-  a closed row keeps the border's room, so opening moves nothing). The card is
+  a closed row keeps the border's room, so its tile and name stay put; every
+  row stands 8 px off the next, opened or closed, so two opened cards are as
+  far apart as two closed rows). An opened plugin lulu may remove has **Uninstall** (the trash
+  icon and the word, a plain button) beside its switch: the click is the
+  answer, so it removes the plugin at once. The card is
   a grid of lines, each a 72 px label in `hint` and its value beside it,
   starting under the plugin's name, and only the lines the plugin has:
   **State** (a plugin with no switch: why, in full, `Not supported: …` or
@@ -1628,10 +1632,9 @@ palette:
   switch of the plugin's would, as with the plugins capability off, then one
   muted line for
   each thing the loader found about them, `type invalid: MCP is off: …`); and
-  **Folder** (the plugin's own folder in the code face, with **Reveal** and
-  **Remove…** at the right). **Remove…** is a plain button: it asks on the
-  row, and the answer that removes is the red one (**Remove** or **Keep**), so
-  red on this page means something is wrong. Under **From the registry**, with the registry's name
+  **Folder** (the plugin's own folder in the code face). A typed `/plugins
+  remove` asks on the row, and the answer that removes is the red one
+  (**Remove** or **Keep**), so red on this page means something is wrong. Under **From the registry**, with the registry's name
   (`camiloazula/lulu-coding-agents-plugins`) at the right of its title, are the
   registry's plugins that are installed in neither scope: a tile, the name
   with its latest version, the description and **Install** (global, from the
@@ -1744,7 +1747,7 @@ Thirty-six boards, seventy-two references (each board is `app-<name>-dark.png` a
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the search field over the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
-| Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder with Reveal and Remove…), under Global one, and under From the registry the plugins to install, from a fixed index |
+| Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |

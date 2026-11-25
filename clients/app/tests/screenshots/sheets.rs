@@ -1009,7 +1009,8 @@ fn record_check(dir: &Path) {
 /// `/plugins` opens Settings on Plugins, where the session's plugins are
 /// managed: Trust pins an untrusted one, a switch turns one off in the config,
 /// `/plugins remove` asks on the plugin's row before its folder goes (Keep
-/// keeps it), `/plugins <text>` searches the sheet, and what the window wrote
+/// keeps it), Uninstall on an opened row removes one at once, `/plugins
+/// <text>` searches the sheet, and what the window wrote
 /// is what the plugins capability's rows (the terminal's and the editor's
 /// too) read next.
 fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
@@ -1051,16 +1052,19 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
         Section::Plugins
     );
     // Every project plugin is listed, closed; a click on its row opens it,
-    // and none of them is trusted yet, so each has its Trust, Reveal and
-    // Remove.
+    // and none of them is trusted yet, so each has its Trust and, beside its
+    // switch, Uninstall.
     for at in 0..3 {
         assert!(found(&mut cx, ("plugin", at)), "plugin {at} is listed");
         assert!(
-            !found(&mut cx, ("plugin-remove", at)),
+            !found(&mut cx, ("plugin-uninstall", at)),
             "{at} shows its actions only when opened"
         );
         click(&mut cx, ("plugin", at));
-        assert!(found(&mut cx, ("plugin-remove", at)), "{at} can be removed");
+        assert!(
+            found(&mut cx, ("plugin-uninstall", at)),
+            "{at} can be uninstalled"
+        );
         assert!(found(&mut cx, ("plugin-trust", at)), "{at} asks for trust");
         assert!(
             found(&mut cx, ("plugin-pill", at)),
@@ -1102,7 +1106,7 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     assert!(rig.saver.config().plugins_off().is_empty());
 
     // `/plugins remove shell-guard` asks on its row: Keep keeps it, Remove
-    // deletes its folder.
+    // deletes its folder; Uninstall on a row is the answer itself.
     rig.press(&mut cx, "escape");
     typed(&mut cx, "/plugins remove shell-guard");
     assert!(found(&mut cx, ("plugin-asking", 1)), "asked on the row");
@@ -1113,12 +1117,20 @@ fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
         "Keep ends the question"
     );
     assert!(guard.exists());
-    click(&mut cx, ("plugin-remove", 1));
-    assert!(found(&mut cx, ("plugin-asking", 1)), "Remove… asks again");
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/plugins remove shell-guard");
     click(&mut cx, ("plugin-remove-yes", 1));
     assert!(!guard.exists(), "its folder is gone");
     assert!(turn_log.exists() && redact.exists());
     assert_eq!(rows().len(), 2);
+    // Uninstall on redact-paths' opened row removes it at once, without a
+    // question.
+    click(&mut cx, ("plugin", 0));
+    click(&mut cx, ("plugin-uninstall", 0));
+    assert!(!found(&mut cx, ("plugin-asking", 0)), "nothing is asked");
+    assert!(!redact.exists(), "redact-paths' folder is gone");
+    assert!(turn_log.exists());
+    assert_eq!(rows().len(), 1);
 
     // `/plugins <text>` searches the sheet for the plugin it names.
     // (The first `esc` leaves the sheet's field, the next closes it.)
@@ -1198,7 +1210,7 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
             let server = bounds_of(&mut cx, rig.handle, ("plugin-server", n * 100));
             let parts = bounds_of(&mut cx, rig.handle, ("plugin-parts", n));
             let folder = bounds_of(&mut cx, rig.handle, ("plugin-folder", n));
-            let reveal = bounds_of(&mut cx, rig.handle, ("plugin-reveal", n));
+            let uninstall = bounds_of(&mut cx, rig.handle, ("plugin-uninstall", n));
             assert!(
                 row.bottom() <= detail.top() + px(1.),
                 "{width}: plugin {n}: its lines overlap its row"
@@ -1213,16 +1225,18 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
                 server.bottom() <= parts.top() + px(1.),
                 "{width}: plugin {n}: its parts overlap its server"
             );
-            // A long command line wraps inside the card, and the folder's
-            // buttons stay in it.
+            // A long command line wraps inside the card, and Uninstall stays
+            // in its row.
             assert!(
                 server.right() <= detail.right() + px(1.) && server.left() == parts.left(),
                 "{width}: plugin {n}: its command line runs out of its card"
             );
             assert!(
-                reveal.right() <= detail.right() + px(1.)
-                    && reveal.bottom() <= detail.bottom() + px(1.),
-                "{width}: plugin {n}: Reveal is outside its card"
+                uninstall.left() >= row.left()
+                    && uninstall.right() <= row.right()
+                    && uninstall.top() >= row.top()
+                    && uninstall.bottom() <= row.bottom(),
+                "{width}: plugin {n}: Uninstall is outside its row"
             );
             assert!(
                 parts.bottom() <= folder.top() + px(1.),
@@ -1237,10 +1251,14 @@ fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
                 first.left() == parts.left() && parts.left() == folder.left(),
                 "{width}: plugin {n}: its lines do not share a column"
             );
+            // Two opened cards stand one gap apart, as closed rows do: under
+            // its detail the card's 12 px padding and its edge, the gap, then
+            // the next card's edge over its row.
             if let Some(bottom) = previous_bottom {
-                assert!(
-                    row.top() >= bottom,
-                    "{width}: plugin {n} starts above where the one before it ends"
+                assert_eq!(
+                    row.top() - bottom,
+                    px(12. + 1. + settings::plugins::ROW_GAP + 1.),
+                    "{width}: plugin {n} is not one gap from the card before it"
                 );
             }
             previous_bottom = Some(detail.bottom());
@@ -1427,7 +1445,7 @@ fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
     assert!(home.join("plugins/fresh-start/plugin.json").exists());
     assert!(!found(&mut cx, "plugins-new-panel".into()), "it closes");
     assert!(
-        found(&mut cx, ("plugin-reveal", 0_u32).into()),
+        found(&mut cx, ("plugin-folder", 0_u32).into()),
         "the new plugin's row is open"
     );
 
