@@ -131,6 +131,9 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
     if app.sound.is_some() {
         base.app.sound = app.sound;
     }
+    if app.appearance.is_some() {
+        base.app.appearance = app.appearance;
+    }
     if profile.is_some() {
         base.profile = profile;
     }

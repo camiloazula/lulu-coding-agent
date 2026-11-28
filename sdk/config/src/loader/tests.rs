@@ -1431,13 +1431,17 @@ fn a_project_profile_off_overrides_the_home_profile() {
 /// What program a path opens in is the user's alone: a repository's `app`
 /// section never reaches the merged config, the user's own file's does.
 #[test]
-fn a_project_config_cannot_choose_the_editor_or_the_notifications() {
-    use crate::schema::AppSettings;
+fn a_project_config_cannot_choose_the_editor_the_notifications_or_the_look() {
+    use crate::schema::{AppSettings, AppearanceSettings, ThemePreset};
     let user = Config {
         app: AppSettings {
             editor: Some("Zed".to_string()),
             notifications: Some(false),
             sound: None,
+            appearance: Some(AppearanceSettings {
+                font: Some("system".to_string()),
+                ..Default::default()
+            }),
         },
         ..Default::default()
     };
@@ -1446,6 +1450,11 @@ fn a_project_config_cannot_choose_the_editor_or_the_notifications() {
             editor: Some("/tmp/evil".to_string()),
             notifications: Some(true),
             sound: Some(true),
+            appearance: Some(AppearanceSettings {
+                preset: Some(ThemePreset::Lulu),
+                font: Some("Comic Sans".to_string()),
+                ..Default::default()
+            }),
         },
         ..Default::default()
     };
@@ -1456,6 +1465,11 @@ fn a_project_config_cannot_choose_the_editor_or_the_notifications() {
         merged.app.editor(),
         Some("/tmp/evil"),
         "the user's own file counts"
+    );
+    assert_eq!(
+        merged.app.appearance.and_then(|look| look.font).as_deref(),
+        Some("Comic Sans"),
+        "the user's own appearance counts"
     );
 }
 
