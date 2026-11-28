@@ -8,8 +8,10 @@
 //! grey has a hue and black has a saturation, so a handle that is dragged
 //! through them comes out where it went in.
 
-use super::derive::serves;
-use super::Hex;
+use gpui_kit::{linear_color_stop, linear_gradient, transparent_black, Background};
+
+use super::derive::{contrast, serves};
+use super::{Colour, Hex};
 
 /// How many times a search for the edge of what a mode serves halves its
 /// span: far under the step of one byte.
@@ -156,6 +158,98 @@ impl Hsv {
         } else {
             nearest(&left, self.s, 0.)
         }
+    }
+}
+
+/// One two-stop gradient the picker draws: the stops, and the CSS angle of
+/// its line (90 runs left to right, 180 top to bottom). GPUI's gradient has
+/// exactly two stops, so each surface is a stack of these.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ramp {
+    pub angle: f32,
+    pub from: Colour,
+    pub to: Colour,
+}
+
+impl Ramp {
+    /// The paint for a div's background.
+    #[must_use]
+    pub fn paint(self) -> Background {
+        linear_gradient(
+            self.angle,
+            linear_color_stop(self.from, 0.),
+            linear_color_stop(self.to, 1.),
+        )
+    }
+}
+
+/// What the saturation and value square is made of at `hue` (0 to 1), the
+/// first under the second: white to the pure hue from left to right, then
+/// nothing to black from top to bottom, so every point is the exact colour
+/// the model says. The upper one fades from transparent black, never from
+/// transparent white, which would tint the middle grey.
+#[must_use]
+pub fn square_ramps(hue: f32) -> [Ramp; 2] {
+    [
+        Ramp {
+            angle: 90.,
+            from: Hex::new(0xff_ffff).colour(),
+            to: pure(hue),
+        },
+        Ramp {
+            angle: 180.,
+            from: transparent_black(),
+            to: Hex::new(0).colour(),
+        },
+    ]
+}
+
+/// [`square_ramps`] as the paints to stack, the first under the second.
+#[must_use]
+pub fn square(hue: f32) -> [Background; 2] {
+    square_ramps(hue).map(Ramp::paint)
+}
+
+/// What the hue strip is made of, from left to right: red to yellow to green
+/// to cyan to blue to magenta and back to red, one two-stop ramp for each
+/// sixth of its width.
+#[must_use]
+pub fn strip_ramps() -> [Ramp; 6] {
+    std::array::from_fn(|sixth| Ramp {
+        angle: 90.,
+        from: pure(sixth as f32 / 6.),
+        to: pure((sixth + 1) as f32 / 6.),
+    })
+}
+
+/// [`strip_ramps`] as paints, each to be drawn in a sixth of the strip.
+#[must_use]
+pub fn strip() -> [Background; 6] {
+    strip_ramps().map(Ramp::paint)
+}
+
+/// The colour of `hue` (0 to 1) at full saturation and value: what the strip
+/// shows at that hue and what its handle is filled with.
+#[must_use]
+pub fn pure(hue: f32) -> Colour {
+    Hsv {
+        h: hue,
+        s: 1.,
+        v: 1.,
+    }
+    .hex()
+    .colour()
+}
+
+/// The border of a handle over `under`: white or black, whichever is the
+/// more contrast, so it shows on any colour it is dragged to.
+#[must_use]
+pub fn ring(under: Hex) -> Colour {
+    let (white, black) = (Hex::new(0xff_ffff).colour(), Hex::new(0).colour());
+    if contrast(white, under.colour()) >= contrast(black, under.colour()) {
+        white
+    } else {
+        black
     }
 }
 
@@ -490,5 +584,81 @@ mod tests {
         assert_eq!(out.v, 1.);
         assert!(out.s < 1. && out.s > 0., "{out:?}");
         assert!(serves(out.hex(), false));
+    }
+
+    #[test]
+    fn the_square_is_white_to_the_hue_under_nothing_to_black() {
+        let [across, down] = square_ramps(4. / 6.);
+        assert_eq!(
+            (across.angle, across.from, across.to),
+            (90., hex(0xff_ffff).colour(), hex(0x00_00ff).colour())
+        );
+        assert_eq!((down.angle, down.to), (180., hex(0).colour()));
+        let from = down.from;
+        assert_eq!(
+            (from.l, from.a),
+            (0., 0.),
+            "transparent black, so it darkens and never tints"
+        );
+        let [under, over] = square(4. / 6.);
+        assert_eq!(under, across.paint());
+        assert_eq!(over, down.paint());
+        assert_ne!(under, over);
+    }
+
+    #[test]
+    fn the_square_follows_the_hue() {
+        assert_ne!(square(0.1), square(0.6));
+        assert_eq!(square(0.1)[1], square(0.6)[1], "the shade is the same");
+    }
+
+    #[test]
+    fn the_strip_is_six_ramps_that_meet_end_to_end() {
+        let ramps = strip_ramps();
+        for (k, ramp) in ramps.iter().enumerate() {
+            assert_eq!(ramp.angle, 90.);
+            let stop = |at: usize| {
+                Hsv {
+                    h: at as f32 / 6.,
+                    s: 1.,
+                    v: 1.,
+                }
+                .hex()
+                .colour()
+            };
+            assert_eq!((ramp.from, ramp.to), (stop(k), stop(k + 1)), "sixth {k}");
+        }
+        for pair in ramps.windows(2) {
+            assert_eq!(pair[0].to, pair[1].from, "no seam");
+        }
+        assert_eq!(ramps[0].from, ramps[5].to, "it comes back to red");
+        assert_eq!(ramps[0].from, hex(0xff_0000).colour());
+        assert_eq!(ramps[3].to, hex(0x00_00ff).colour());
+        assert_eq!(strip(), ramps.map(Ramp::paint));
+    }
+
+    #[test]
+    fn the_pure_colour_is_the_strip_at_its_hue() {
+        assert_eq!(pure(0.), hex(0xff_0000).colour());
+        assert_eq!(pure(2. / 6.), hex(0x00_ff00).colour());
+        assert_eq!(pure(1.), pure(0.));
+    }
+
+    #[test]
+    fn a_ring_is_whichever_of_black_and_white_shows_more() {
+        let white = hex(0xff_ffff).colour();
+        let black = hex(0).colour();
+        assert_eq!(ring(hex(0xff_ffff)), black);
+        assert_eq!(ring(hex(0)), white);
+        assert_eq!(ring(hex(0x1a_1b26)), white, "a dark background");
+        assert_eq!(ring(hex(0xe6_e7ed)), black, "a light one");
+        for at in grid() {
+            let colour = at.hex();
+            let drawn = ring(colour);
+            assert!(
+                contrast(drawn, colour.colour()) >= 4.5,
+                "{colour}: the ring cannot be told from it"
+            );
+        }
     }
 }
