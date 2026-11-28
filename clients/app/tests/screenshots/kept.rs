@@ -29,7 +29,7 @@ use super::sessions::session;
 /// A window over a shell with one scripted session in `folder`, which has
 /// been given what `state` says was kept. `env` is the shell's, if it is to
 /// write.
-fn launch(
+pub(crate) fn launch(
     cx: &mut HeadlessAppContext,
     env: Option<Env>,
     state: WindowState,

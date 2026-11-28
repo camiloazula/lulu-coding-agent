@@ -540,7 +540,8 @@ impl Workspace {
             | Act::View(_)
             | Act::RecentNext
             | Act::RecentPrevious
-            | Act::ToggleSidebar => self.ask_shell(act, window, cx),
+            | Act::ToggleSidebar
+            | Act::TextSize(_) => self.ask_shell(act, window, cx),
             // A close the window is asking about is answered by the key that
             // asked: the second press closes.
             Act::CloseTop | Act::CloseSession if self.shell_asks(cx) => {

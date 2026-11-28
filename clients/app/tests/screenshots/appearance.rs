@@ -2,6 +2,7 @@
 //! a preset with its adjustments, a colour typed for the mode on show, the
 //! theme copied and imported, the font; and the page's boards.
 
+use crate::Settle as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -892,6 +893,140 @@ pub(crate) fn the_font_size_steps_and_resets(mut cx: HeadlessAppContext) {
     assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
 }
 
+/// Press `keys` in the window and let what they asked for settle.
+fn chord(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, keys: &str) {
+    press(cx, handle, keys);
+    cx.settle();
+    frame(cx, handle);
+    frame(cx, handle);
+}
+
+/// `⌘=`, `⌘−` and `⌘0` with the Settings sheet up do what the page's buttons
+/// do: the text size is put in force, saved, said in the status line and shown
+/// on the page; at an end they do nothing.
+pub(crate) fn the_text_size_keys_work_over_the_settings_sheet(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let value = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, _| {
+            window
+                .find("appearance-size-value")
+                .value()
+                .map(ToString::to_string)
+        })
+        .unwrap()
+    };
+    chord(&mut cx, handle, "cmd-=");
+    said(&mut cx, &settings, "Font size: 15.");
+    assert_eq!(look(&mut cx).size().px(), 15);
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(15));
+    assert_eq!(value(&mut cx).as_deref(), Some("15"), "the page shows it");
+    assert!(has(&mut cx, handle, "appearance-size-reset"));
+
+    chord(&mut cx, handle, "cmd-=");
+    chord(&mut cx, handle, "cmd-=");
+    said(&mut cx, &settings, "Font size: 17.");
+    assert_eq!(look(&mut cx).size(), TextSize::MAX);
+    assert_eq!(value(&mut cx).as_deref(), Some("17"));
+    let held = (look(&mut cx), saved(&saver));
+    chord(&mut cx, handle, "cmd-=");
+    assert_eq!((look(&mut cx), saved(&saver)), held, "17 is the largest");
+
+    chord(&mut cx, handle, "cmd-0");
+    said(&mut cx, &settings, "Font size: 14.");
+    assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
+    assert_eq!(saved(&saver), None, "the default is not written");
+    assert_eq!(value(&mut cx).as_deref(), Some("14"));
+    assert!(!has(&mut cx, handle, "appearance-size-reset"));
+    let held = (look(&mut cx), status(&mut cx, &settings));
+    chord(&mut cx, handle, "cmd-0");
+    assert_eq!(
+        (look(&mut cx), status(&mut cx, &settings)),
+        held,
+        "Reset at the default does nothing"
+    );
+
+    chord(&mut cx, handle, "cmd--");
+    said(&mut cx, &settings, "Font size: 13.");
+    assert_eq!(look(&mut cx).size(), TextSize::MIN);
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
+    assert_eq!(value(&mut cx).as_deref(), Some("13"));
+    let held = (look(&mut cx), saved(&saver));
+    chord(&mut cx, handle, "cmd--");
+    assert_eq!((look(&mut cx), saved(&saver)), held, "13 is the smallest");
+}
+
+/// The same keys with no sheet up: the window's own look is put in force and
+/// written to the user's config, by the saver the window holds.
+pub(crate) fn the_text_size_keys_work_without_a_sheet(mut cx: HeadlessAppContext) {
+    use lulu_app::views::Env;
+
+    cx.update(lulu_app::keymap::bind);
+    let home = tempfile::tempdir().unwrap();
+    let folder = super::sessions::folder("text-size-keys");
+    let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
+        home.path().join("sessions"),
+    ));
+    let saver = Arc::new(Saver::new(
+        agent::Config::default(),
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(home.path().join("config.yaml")),
+    ));
+    let fleet = lulu_app::fleet::Fleet::new(
+        Arc::clone(&memory),
+        capability_mcp::register(),
+        Arc::clone(&saver),
+        agent::StorageDirs::at(home.path()),
+        &folder,
+    );
+    let env = Env {
+        fleet,
+        bridge: lulu_app::bridge::Bridge::new().unwrap(),
+        memory: memory.handle(),
+        saver: Arc::clone(&saver),
+        state_path: None,
+    };
+    let (handle, _, _) = super::kept::launch(
+        &mut cx,
+        Some(env),
+        lulu_app::window_state::WindowState::default(),
+        &folder,
+    );
+    frame(&mut cx, handle);
+    let file = home.path().join("config.yaml");
+    let written = |cx: &mut HeadlessAppContext, words: &str| {
+        wait_until(cx, words, |_| {
+            std::fs::read_to_string(&file).is_ok_and(|text| text.contains(words))
+        });
+    };
+
+    chord(&mut cx, handle, "cmd-=");
+    assert_eq!(look(&mut cx).size().px(), 15);
+    assert_eq!(tokens(&mut cx).size.px(), 15);
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(15));
+    written(&mut cx, "font_size: 15");
+
+    for _ in 0..3 {
+        chord(&mut cx, handle, "cmd-=");
+    }
+    assert_eq!(look(&mut cx).size(), TextSize::MAX, "17 is the largest");
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(17));
+
+    chord(&mut cx, handle, "cmd-0");
+    assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
+    assert_eq!(saved(&saver), None);
+    wait_until(&mut cx, "the default to be written", |_| {
+        std::fs::read_to_string(&file).is_ok_and(|text| !text.contains("font_size"))
+    });
+
+    for _ in 0..2 {
+        chord(&mut cx, handle, "cmd--");
+    }
+    assert_eq!(look(&mut cx).size(), TextSize::MIN, "13 is the smallest");
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
+    written(&mut cx, "font_size: 13");
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -906,4 +1041,6 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     at_the_largest_size_a_row_and_an_input_box_hold_their_line(context());
     a_live_size_change_is_measured_again(context());
     the_font_size_steps_and_resets(context());
+    the_text_size_keys_work_over_the_settings_sheet(context());
+    the_text_size_keys_work_without_a_sheet(context());
 }

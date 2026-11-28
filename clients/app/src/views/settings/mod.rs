@@ -37,6 +37,7 @@ use gpui_kit::{
     Window,
 };
 
+pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub use self::index::{Needs, Place, Spot};
 use self::kit::Tone;
 use super::shell::{self, Close, SECTIONS_WIDTH};

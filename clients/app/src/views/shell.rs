@@ -1477,6 +1477,7 @@ impl Shell {
                 self.keep_soon(cx);
                 cx.notify();
             }
+            Act::TextSize(step) => self.step_text(step, window, cx),
             other => {
                 let Some(front) = self.front().cloned() else {
                     return false;

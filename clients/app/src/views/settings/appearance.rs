@@ -20,9 +20,11 @@ use gpui_kit::{
 use super::kit::{self, Tone};
 use super::SettingsSheet;
 use crate::icons::Chrome;
+use crate::keymap::TextStep;
 use crate::sections::Section;
+use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, TextSize, Tokens, Type as _};
+use crate::theme::{self, Colour, Font, Hex, Look, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -739,7 +741,9 @@ impl SettingsSheet {
                 "Smaller text",
                 size.smaller().is_some(),
                 t,
-                cx.listener(|settings, _, window, cx| settings.step_size(false, window, cx)),
+                cx.listener(|settings, _, window, cx| {
+                    settings.step_size(TextStep::Smaller, window, cx);
+                }),
             ),
             kit::stepper_value("appearance-size-value", &size.px().to_string(), t),
             kit::icon_button_when(
@@ -748,7 +752,9 @@ impl SettingsSheet {
                 "Larger text",
                 size.larger().is_some(),
                 t,
-                cx.listener(|settings, _, window, cx| settings.step_size(true, window, cx)),
+                cx.listener(|settings, _, window, cx| {
+                    settings.step_size(TextStep::Larger, window, cx);
+                }),
             ),
         ];
         if !size.is_default() {
@@ -757,7 +763,9 @@ impl SettingsSheet {
                 Chrome::Revert,
                 "Put the default size back",
                 t,
-                cx.listener(|settings, _, window, cx| settings.reset_size(window, cx)),
+                cx.listener(|settings, _, window, cx| {
+                    settings.step_size(TextStep::Reset, window, cx);
+                }),
             ));
         }
         let size_row = kit::row(
@@ -805,12 +813,7 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         self.appearance.custom = false;
-        let settings = look.settings();
-        self.backend
-            .saver
-            .change(move |cfg| cfg.app.appearance.clone_from(&settings));
-        theme::apply(look, Some(window), cx);
-        cx.refresh_windows();
+        put_in_force(look, &self.backend.saver, window, cx);
         self.written(message, cx);
     }
 
@@ -867,34 +870,18 @@ impl SettingsSheet {
         self.set_look(look.with_font(font), Some(message), window, cx);
     }
 
-    /// The text size was stepped one size larger or smaller; at an end there
-    /// is nowhere to go and nothing happens.
-    fn step_size(&mut self, larger: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let look = theme::look(cx).clone();
-        let size = look.size();
-        let next = if larger {
-            size.larger()
-        } else {
-            size.smaller()
-        };
-        if let Some(next) = next {
-            self.choose_size(next, window, cx);
+    /// The text size was stepped (a button, or a key while this sheet is up):
+    /// put in force and saved. At an end there is nowhere to go and nothing
+    /// happens.
+    pub(in crate::views) fn step_size(
+        &mut self,
+        step: TextStep,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((look, message)) = stepped(theme::look(cx), step) {
+            self.set_look(look, Some(message), window, cx);
         }
-    }
-
-    /// The default text size is put back.
-    fn reset_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.choose_size(TextSize::DEFAULT, window, cx);
-    }
-
-    /// The text size `size` is put in force and saved.
-    fn choose_size(&mut self, size: TextSize, window: &mut Window, cx: &mut Context<Self>) {
-        let look = theme::look(cx).clone();
-        if look.size() == size {
-            return;
-        }
-        let message = format!("Font size: {}.", size.px());
-        self.set_look(look.with_size(size), Some(message), window, cx);
     }
 
     /// One of the three colours was left holding `text`, for the mode on
@@ -979,6 +966,31 @@ impl SettingsSheet {
         let message = format!("{}'s colours are back.", presets::name(look.preset()));
         self.set_look(look, Some(message), window, cx);
     }
+}
+
+/// Put `look` in force and hand it to `saver` as `app.appearance`, to be
+/// written by [`Saver::flush`]: what a choice on this page and a text-size key
+/// pressed anywhere in the window both do.
+pub(in crate::views) fn put_in_force(
+    look: Look,
+    saver: &Saver,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    let settings = look.settings();
+    saver.change(move |cfg| cfg.app.appearance.clone_from(&settings));
+    theme::apply(look, Some(window), cx);
+    cx.refresh_windows();
+}
+
+/// The look in force after `step`, with what to say of it, or `None` when the
+/// step goes nowhere (an end of the range, Reset at the default).
+pub(in crate::views) fn stepped(look: &Look, step: TextStep) -> Option<(Look, String)> {
+    let size = step.from(look.size())?;
+    Some((
+        look.clone().with_size(size),
+        format!("Font size: {}.", size.px()),
+    ))
 }
 
 /// The named accent of the preset the look draws in both modes, or `Custom`.
