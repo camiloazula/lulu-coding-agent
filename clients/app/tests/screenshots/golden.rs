@@ -26,7 +26,7 @@ use image::RgbaImage;
 /// strip's menu), and the three that
 /// show the review pane and the inspector's limits, which the Working, Done
 /// and Context boards of the design drew, the Markdown board (§9.8), the
-/// Working board with its first turn unfolded, and the image lightbox of the
+/// File viewer (`app-file-viewer`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, the project dialog (`app-project-dialog`, §9.20), and
 /// Settings › Appearance's four (`app-settings-appearance` with the Theme
@@ -34,7 +34,7 @@ use image::RgbaImage;
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`).
-pub(crate) const BOARDS: [&str; 44] = [
+pub(crate) const BOARDS: [&str; 45] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -70,6 +70,7 @@ pub(crate) const BOARDS: [&str; 44] = [
     "app-help-search",
     "app-files",
     "app-markdown",
+    "app-file-viewer",
     "app-sidebar",
     "app-sidebar-narrow",
     "app-sidebar-search",

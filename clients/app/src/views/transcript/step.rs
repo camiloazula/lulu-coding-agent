@@ -118,7 +118,7 @@ fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
         .into_any_element()
 }
 
-/// The target, with a path as a link: it opens the file in the editor.
+/// The target, with a path as a link: it opens the file in the pane.
 fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     let t = p.t;
     let Block::ToolCall { label, name, .. } = block else {
@@ -128,18 +128,19 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     let command = Verb::of(name) == Some(Verb::Run);
     match &label.target {
         LabelTarget::Path(path) => {
-            let (workspace, path) = (p.workspace.clone(), path.clone());
+            let (view, path) = (p.view.clone(), path.clone());
             div()
                 .id(("link", ix))
+                .test_support()
                 .cursor_pointer()
                 .code(Slot::Ui, &p.t, p.mono.clone())
                 .truncate()
                 .underline()
                 .text_decoration_color(t.hint)
                 .hover(move |link| link.text_color(t.text))
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    open_in_editor(&workspace, &path, cx);
+                    let _ = view.update(cx, |ws, cx| ws.open_file(&path, None, window, cx));
                 })
                 .child(words)
                 .into_any_element()

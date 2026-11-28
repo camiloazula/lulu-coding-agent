@@ -485,8 +485,8 @@ front of you: the question card's choices with their letters, a popover's
 and the pane's footer rows.
 
 **The mouse** does what a key does: clicking a row opens it in the pane; a
-folded turn unfolds; a path opens the file in the editor you chose (§7,
-Settings › Editor); a choice answers; a fact opens its popover; a queued
+folded turn unfolds; a path opens the file in the pane (§14), whose head opens
+it in the editor you chose (§7, Settings › Editor); a choice answers; a fact opens its popover; a queued
 message's icons edit or remove it. Hover is `raised` and shows a row's
 actions (open in editor, copy); every one of them has a key too.
 
@@ -1994,7 +1994,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` and
+Forty-five boards, ninety references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2041,6 +2041,7 @@ Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` 
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
+| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:31` clicked (§14): the file in the pane beside the transcript, under `← Back to steps`, its head with the name, the folder in `hint`, `35 lines` and Open in editor; the code read-only in syntax colours on `surface` with line numbers, scrolled so line 31 sits a third of the way down, marked on `accent_soft` |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 
@@ -2583,6 +2584,23 @@ weight on the rule; `esc` closes the pane, as on a step, and the pane forgets th
 image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
 nothing to do there and are left unbound until a step is chosen again.
 
+A click on a path in the transcript (a step's target, or a code span of an
+answer that names a file of the workspace, §9.8) opens that file the same
+way, in place of a step under `← Back to steps`: a head with the file's name,
+its folder in `hint`, its length in lines and Open in editor (the same path
+as a row's hover button: Settings › Editor, else the system's text editor),
+and under it the file, read-only, on `surface`, in the highlighter's syntax
+colours with line numbers. It is gpui-component's code editor set read-only
+(no folding, no search panel, no wrap), so it scrolls, selects and copies as
+a code view does and nothing typed reaches the file; a press in it gives it
+the keyboard. A span that names a line (`src/bridge.rs:31`) opens with that
+line a third of the way down, marked on `accent_soft`, the caret at its
+start. A file that is gone, binary (a NUL in its first 8 KB, or not UTF-8),
+over 1 MB or over 50,000 lines is not shown: one line in `muted` says why
+(`This file can't be shown: it is binary`), and Open in editor stays for a
+file that is there. `esc` closes the pane and the pane forgets the file, as
+it forgets an image.
+
 ### How the pane is built
 
 Where the pane differs from the first design, and why:
@@ -2818,10 +2836,12 @@ How the transcript differs from the first design, and what it adds:
   the target (a path or a command) on every row; the path itself is a link. A click on a step opens it in the pane (§14); an
   edit's chevron at the end of its row shows its diff under it, as the Light
   board does.
-- **Links open files, never programs.** A path comes from the model (a step's
+- **Links open files in the pane, never programs.** A click on a path opens
+  the file in the pane's viewer (§14); its head's Open in editor, and a row's
+  hover button, hand it to the editor. A path comes from the model (a step's
   target, a code span in its answer), so a link opens only a regular file
   inside the workspace, resolved without following links
-  (`capabilities_core::workspace_fs`), as text: `open -t`, the default text
+  (`capabilities_core::workspace_fs`); the editor gets it as text: `open -t`, the default text
   editor (Notepad on Windows; Linux has none, §13 "Platforms"), until Settings ›
   Editor names one. A folder, an application bundle, a
   path outside the workspace or a link does not open. An answer's `lulu-file:`

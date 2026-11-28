@@ -19,7 +19,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
-use super::button::{open_in_editor, openable, Copier};
+use super::button::{openable, Copier};
 use super::Paint;
 use crate::icons::Glyph;
 use crate::platform::{run, Platform};
@@ -40,7 +40,7 @@ pub(super) struct Linked {
 
 /// The answer, as Markdown.
 pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Linked) -> AnyElement {
-    let workspace = p.workspace.clone();
+    let view = p.view.clone();
     let paths = linked.paths.clone();
     let group: SharedString = format!("answer-{ix}").into();
     // What the model wrote, not the text with the app's links in it.
@@ -69,10 +69,10 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Link
                 .code_block_actions(move |code, _, _| {
                     code_corner(&corner.0, &corner.1, &corner.2, turn, at, code)
                 })
-                .on_link_click(move |url, _, _, cx| {
-                    if let Some(path) = url.strip_prefix(FILE) {
-                        if paths.contains(path) {
-                            open_in_editor(&workspace, path, cx);
+                .on_link_click(move |url, _, window, cx| {
+                    if let Some(spelled) = url.strip_prefix(FILE) {
+                        if let Some((path, line)) = file_link(spelled, &paths) {
+                            let _ = view.update(cx, |ws, cx| ws.open_file(path, line, window, cx));
                         }
                     } else {
                         open_url(url);
@@ -131,6 +131,21 @@ fn code_corner(
         .into_any_element()
 }
 
+/// The file a `lulu-file:` link names, and the line after it, if the answer
+/// linked that file: a link the model wrote itself opens nothing.
+fn file_link<'a>(spelled: &'a str, paths: &HashSet<String>) -> Option<(&'a str, Option<usize>)> {
+    if paths.contains(spelled) {
+        return Some((spelled, None));
+    }
+    let (path, line) = crate::views::pane::split_line(spelled);
+    if line.is_some() && paths.contains(path) {
+        return Some((path, line));
+    }
+    // A line the pane cannot go to (`:0`, too many digits): the file alone.
+    let (path, _) = spelled.rsplit_once(':')?;
+    paths.contains(path).then_some((path, None))
+}
+
 /// A web address opens in the browser.
 fn open_url(url: &str) {
     if let Some(launch) = Platform::current().open_url(url) {
@@ -180,7 +195,8 @@ fn linkify_line(
         if at % 2 == 0 {
             out.push_str(part);
         } else if let Some(path) = file_in(part, workspace, known) {
-            let _ = write!(out, "[`{part}`]({FILE}{path})");
+            // The span whole: a line after the path is the pane's to honour.
+            let _ = write!(out, "[`{part}`]({FILE}{part})");
             paths.insert(path.to_string());
         } else {
             out.push('`');
@@ -436,11 +452,33 @@ mod tests {
         let done = linked(text, &own);
         assert_eq!(
             done.text,
-            "See [`src/lib.rs`](lulu-file:src/lib.rs) and [`README.md:12`](lulu-file:README.md), not `self.state` or `src/gone.rs`.\n"
+            "See [`src/lib.rs`](lulu-file:src/lib.rs) and [`README.md:12`](lulu-file:README.md:12), not `self.state` or `src/gone.rs`.\n"
         );
         let mut paths: Vec<&str> = done.paths.iter().map(String::as_str).collect();
         paths.sort_unstable();
         assert_eq!(paths, ["README.md", "src/lib.rs"], "the files it linked");
+    }
+
+    #[test]
+    fn a_click_follows_only_a_link_the_answer_made_and_keeps_its_line() {
+        let paths: HashSet<String> = ["src/lib.rs".to_string()].into();
+        assert_eq!(file_link("src/lib.rs", &paths), Some(("src/lib.rs", None)));
+        assert_eq!(
+            file_link("src/lib.rs:42", &paths),
+            Some(("src/lib.rs", Some(42)))
+        );
+        assert_eq!(
+            file_link("/etc/hosts", &paths),
+            None,
+            "the model's own link"
+        );
+        assert_eq!(file_link("/etc/hosts:1", &paths), None);
+        assert_eq!(
+            file_link("src/lib.rs:0", &paths),
+            Some(("src/lib.rs", None))
+        );
+        let huge = format!("src/lib.rs:{}0", usize::MAX);
+        assert_eq!(file_link(&huge, &paths), Some(("src/lib.rs", None)));
     }
 
     #[test]

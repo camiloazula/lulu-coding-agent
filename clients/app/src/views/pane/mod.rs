@@ -12,15 +12,21 @@
 //! Open in editor, Revert file (asks) and Commit N files…, which runs through
 //! the shell backend and shows as a `Run` step.
 //!
+//! A click on a thumbnail or on a path in the transcript shows that image or
+//! file in the Steps tab in place of a step (`picture`, `file`).
+//!
 //! `Pane` is the state; this module draws it and turns its keys into the
 //! window's changes. What the pane asks of the agent lives in `actions`.
 
 mod actions;
 mod changes;
 pub(super) mod commit;
+mod file;
 mod picture;
 mod steps;
 mod widgets;
+
+pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -185,6 +191,8 @@ pub struct Pane {
     resizing: bool,
     /// The image of a message the Steps tab shows in place of a step.
     picture: Option<Picture>,
+    /// The file of the workspace the Steps tab shows in place of a step.
+    file: Option<file::Viewer>,
 }
 
 impl Pane {
@@ -217,6 +225,7 @@ impl Pane {
             width: WIDTH,
             resizing: false,
             picture: None,
+            file: None,
         }
     }
 
@@ -228,7 +237,7 @@ impl Pane {
 
     /// The step the transcript marks as open in the pane.
     pub(in crate::views) fn shown_key(&self) -> Option<StepKey> {
-        (self.open && self.tab == Tab::Steps && self.picture.is_none())
+        (self.open && self.tab == Tab::Steps && !self.opened())
             .then(|| self.shown.clone())
             .flatten()
     }
@@ -248,7 +257,7 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
-        self.picture = None;
+        self.back_to_steps();
         self.drawn = None;
         self.find = None;
         self.rows.clear();
@@ -386,8 +395,8 @@ impl Workspace {
     /// the pane way while the window's sheet has the keyboard.
     pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
-        // An image is looked at once: `⇧⌘O` reopens on the steps.
-        self.pane.leave_picture();
+        // An image or a file is looked at once: `⇧⌘O` reopens on the steps.
+        self.pane.back_to_steps();
         self.pane.find = None;
         self.pane.asking = None;
         self.pane.menu = None;
@@ -417,7 +426,7 @@ impl Workspace {
 
     /// A click on a row: the pane on that step.
     pub(super) fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
-        self.pane.leave_picture();
+        self.pane.back_to_steps();
         self.pane.shown = Some(key);
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
@@ -432,7 +441,7 @@ impl Workspace {
     /// `/expand`: the last step in the pane, as `ctrl+o` opens it in the
     /// terminal. With no step yet, it says so.
     pub fn expand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pane.leave_picture();
+        self.pane.back_to_steps();
         self.pane.shown = None;
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
@@ -504,7 +513,7 @@ impl Workspace {
             (to != at).then(|| steps[to].0.clone())
         };
         if let Some(key) = target {
-            self.pane.leave_picture();
+            self.pane.back_to_steps();
             self.pane.shown = Some(key);
             self.pane.scroll = ScrollHandle::new();
             self.pane.notice = None;
@@ -732,10 +741,9 @@ impl Workspace {
                 self.close_pane_top(window, cx);
                 true
             }
-            // An image has no steps, no content to search and none to copy.
-            (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y")
-                if self.pane.picture.is_some() =>
-            {
+            // An image or a file has no steps, no content to search and none
+            // to copy: a file's keys are its editor's.
+            (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y") if self.pane.opened() => {
                 false
             }
             (Tab::Steps, "left") => {
@@ -807,12 +815,14 @@ pub(super) fn render(
 
     let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
         picture::tab(ws, &shown, &t, cx)
+    } else if on_steps && ws.pane.file.is_some() {
+        file::tab(ws, window, &t, cx)
     } else if on_steps {
         steps::tab(ws, &running, tick, &t, cx)
     } else {
         changes::tab(ws, window, &t, cx)
     };
-    if on_steps && ws.pane.picture.is_none() {
+    if on_steps && !ws.pane.opened() {
         ws.ensure_find(window, cx);
     } else if !on_steps {
         ws.ensure_filter(window, cx);
@@ -884,14 +894,14 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
         let buttons = changes::toolbar_buttons(ws, t, cx);
         return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, t).into_any_element());
     }
-    if ws.pane.picture.is_some() {
+    if ws.pane.opened() {
         let back = widgets::tool_with_words(
             "pane-back",
             Chrome::Back,
             "Back to steps",
             t,
             cx.listener(|ws, _, _, cx| {
-                ws.pane.leave_picture();
+                ws.pane.back_to_steps();
                 cx.notify();
             }),
         );
@@ -987,7 +997,7 @@ fn tabs(
             .emphasis(active)
             .on_click(cx.listener(move |ws, _, window, cx| match which {
                 Tab::Steps => {
-                    ws.pane.leave_picture();
+                    ws.pane.back_to_steps();
                     ws.open_pane(Tab::Steps, window, cx);
                 }
                 Tab::Changes => ws.open_pane(Tab::Changes, window, cx),

@@ -24,7 +24,7 @@ mod toast;
 mod transcript;
 mod tray;
 
-pub use pane::{Pane, StepKey, Tab};
+pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use shell::{Env, Shell};
 pub use transcript::TranscriptState;
 
