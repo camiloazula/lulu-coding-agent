@@ -10,6 +10,7 @@
 
 pub mod derive;
 pub mod presets;
+mod share;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -95,6 +96,13 @@ pub enum Refusal {
     NotAColour(String),
     /// A background no text can reach 7:1 on in this mode: `dark` is the mode.
     Background { dark: bool },
+    /// Text that is not a theme this Lulu can read: no `lulu-theme-v1:`
+    /// prefix, not JSON, a key or a preset it does not know.
+    NotATheme,
+    /// A theme of a later version of the text form.
+    NewerTheme(u32),
+    /// Text over 2,048 bytes, which no theme is.
+    TooLong,
 }
 
 impl fmt::Display for Refusal {
@@ -113,6 +121,12 @@ impl fmt::Display for Refusal {
                 "That background is too dark for light mode: black text must reach 7:1 on it. \
                  Choose a lighter one, or set it under dark mode.",
             ),
+            Self::NotATheme => f.write_str("That is not a Lulu theme."),
+            Self::NewerTheme(version) => write!(
+                f,
+                "That theme is from a newer Lulu (theme version {version}). Update Lulu to use it."
+            ),
+            Self::TooLong => f.write_str("That is too long to be a Lulu theme."),
         }
     }
 }
