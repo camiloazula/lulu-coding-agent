@@ -2106,7 +2106,7 @@ mod tests {
     /// library theme itself (`cx.theme()`, whose palette holds colours
     /// `theme_config` never sets). Views take every colour from [`tokens`].
     fn makes_a_colour(code: &str) -> bool {
-        const WAYS: [&str; 28] = [
+        const WAYS: [&str; 30] = [
             "rgb(",
             "rgba(",
             "hsla(",
@@ -2135,6 +2135,8 @@ mod tests {
             "ColorName",
             ".theme()",
             "ActiveTheme",
+            "linear_gradient(",
+            "linear_color_stop(",
         ];
         // A way that starts a name matches only where a name starts:
         // `anchored()` does not hold `red()`.
@@ -2178,6 +2180,8 @@ mod tests {
             "cx.theme().red",
             "use gpui_kit::component::ActiveTheme as _;",
             "\"#ff7033\"",
+            "div().bg(linear_gradient(90., t.accent, t.surface))",
+            "let stop = linear_color_stop(t.accent, 0.);",
         ] {
             assert!(makes_a_colour(planted), "{planted}");
         }
