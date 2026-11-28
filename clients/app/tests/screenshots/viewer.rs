@@ -1,6 +1,6 @@
 //! The file viewer (`docs/design/app.md` §14): a click on a path in the
 //! transcript (a code span of an answer, a step's target) opens the file in
-//! a tab of its own in the pane, read-only, in syntax colours with line
+//! the pane's Files tab, a sub-tab per file, read-only, in syntax colours with line
 //! numbers, the line a link names in view as the current line; the head's Open in editor hands the file to the
 //! editor; a file that is gone, binary or too large says so on one line.
 
@@ -55,6 +55,11 @@ fn workspace() -> PathBuf {
     let folder = repo();
     std::fs::create_dir_all(folder.join("src")).unwrap();
     std::fs::write(folder.join(BRIDGE), bridge_source()).unwrap();
+    std::fs::write(
+        folder.join("src/lib.rs"),
+        "//! The window's side of the runtime.\n\npub mod bridge;\n",
+    )
+    .unwrap();
     std::fs::write(folder.join("logo.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
     let big = vec![b'a'; usize::try_from(lulu_app::views::MOST_BYTES).unwrap() + 1];
     std::fs::write(folder.join("big.txt"), big).unwrap();
@@ -161,6 +166,11 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws, _) = open(&mut cx, 1440.);
+    // A file open already: the link's is the second sub-tab.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.open_file("src/lib.rs", None, window, cx));
+    })
+    .unwrap();
     click_answer_link(&mut cx, handle, &ws);
     assert!(shown(&mut cx, &ws).is_some(), "the link opens the viewer");
     capture(
@@ -178,6 +188,15 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
     let (handle, ws, folder) = open(&mut cx, 1440.);
     let launched = cx.update(|cx| cx.global::<Launched>().clone());
     assert!(!cx.update(|cx| ws.read(cx).pane_open()));
+
+    // The Files tab, before any file is open, says how one opens.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.open_pane(Tab::Files, window, cx));
+    })
+    .unwrap();
+    frames(&mut cx, handle, 1);
+    assert!(has(&mut cx, handle, "pane-empty"), "an empty Files tab");
+    assert!(!has(&mut cx, handle, "pane-files"));
 
     // The answer's link: the file at its line, read-only, in the pane.
     click_answer_link(&mut cx, handle, &ws);
@@ -227,13 +246,14 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         );
     }
 
-    // Steps, then the step's target: the same tab, the file from its top.
+    // Steps, then the step's target: the same file, from its top.
     click(&mut cx, handle, "tab-steps");
     assert!(shown(&mut cx, &ws).is_none(), "the Steps tab is in front");
     assert!(cx.update(|cx| ws.read(cx).pane_step()).is_some());
-    assert!(
-        has(&mut cx, handle, ("tab-file", 0usize)),
-        "the file's tab stays"
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).pane_files()),
+        [BRIDGE],
+        "the file stays open in the Files tab"
     );
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
     let step = rows_of(&mut cx, handle, "step", count)[0];
@@ -293,15 +313,16 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         Some(BRIDGE.to_string())
     );
 
-    // `esc` closes the pane; `⇧⌘O` opens it again on the same tab.
+    // `esc` closes the pane; `⇧⌘O` opens it again on the Files tab.
     cx.update_window(handle.into(), |_, window, cx| {
         window.press("escape", cx);
         window.render_frame(cx);
     })
     .unwrap();
     assert!(!cx.update(|cx| ws.read(cx).pane_open()));
+    // What `⇧⌘O` does: the pane on the tab it was on.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+        ws.update(cx, |ws, cx| ws.open_pane(ws.pane_tab(), window, cx));
     })
     .unwrap();
     assert_eq!(

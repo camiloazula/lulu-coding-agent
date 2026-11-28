@@ -1,6 +1,5 @@
 //! The files of the workspace open in the pane (`app.md` §14): what a click
-//! on a path in the transcript opens, each in a tab of its own after Steps and
-//! Changes. A head with the path as a breadcrumb and Open in editor, and under
+//! on a path in the transcript opens, in the Files tab, a sub-tab each. A head with the path as a breadcrumb and Open in editor, and under
 //! it the file, read-only, in syntax colours with line numbers:
 //! gpui-component's code editor, set read-only, so it scrolls, wraps, selects
 //! and copies as any code view does and nothing typed reaches the file. A link
@@ -24,7 +23,7 @@ use gpui_kit::{
 
 use agent::capabilities_core::workspace_fs;
 
-use super::Pane;
+use super::{Pane, Tab};
 use crate::icons::Chrome;
 use crate::theme::{self, space, Slot, Tokens, Type as _};
 use crate::views::transcript::{icon_button, language_of, open_in_editor, openable};
@@ -240,19 +239,20 @@ impl Workspace {
         self.show_file_tab(at, window, cx);
     }
 
-    /// The pane on the tab of the open file at `at`, with the keyboard.
+    /// The Files tab on the open file at `at`, with the keyboard.
     pub(super) fn show_file_tab(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.close_popover_keeping_focus(cx);
         self.pane.open = true;
         self.pane.picture = None;
+        self.pane.tab = Tab::Files;
         self.pane.front = Some(at);
         self.pane.notice = None;
         window.focus(&self.pane.focus, cx);
         cx.notify();
     }
 
-    /// Close the tab of the open file at `at`: the tab before it comes to
-    /// the front, else the tab the pane was on.
+    /// Close the open file at `at`: the file before it is shown, else the
+    /// one after it, else the tab says no file is open.
     pub(super) fn close_file_tab(&mut self, at: usize, cx: &mut Context<Self>) {
         if at >= self.pane.files.len() {
             return;
@@ -273,7 +273,10 @@ impl Workspace {
     /// The file the pane shows, if it is on one.
     #[must_use]
     pub fn pane_file(&self, cx: &gpui_kit::App) -> Option<ShownFile> {
-        let viewer = self.pane.front_file().filter(|_| self.pane.open)?;
+        let viewer = self
+            .pane
+            .front_file()
+            .filter(|_| self.pane.open && self.pane.tab == Tab::Files)?;
         let (lines, problem) = match &viewer.shown {
             Shown::Code { editor, .. } => {
                 (Some(editor.read(cx).value().lines().count().max(1)), None)
@@ -316,72 +319,81 @@ impl Workspace {
 }
 
 impl Pane {
-    /// Leave an image or a file's tab for the steps.
+    /// Leave an image for the steps.
     pub(super) fn back_to_steps(&mut self) {
         self.picture = None;
-        self.front = None;
     }
 
-    /// The pane shows an image, or a file's tab, in place of a step.
+    /// The Steps tab shows an image in place of a step.
     pub(super) fn opened(&self) -> bool {
-        self.picture.is_some() || self.front.is_some()
+        self.picture.is_some()
     }
 
-    /// The file whose tab is in front.
+    /// The open file the Files tab shows.
     fn front_file(&self) -> Option<&Viewer> {
         self.files.get(self.front?)
     }
 }
 
-/// The tabs of the open files, after Steps and Changes: the file's icon and
-/// its name, and a close button.
-pub(super) fn tabs(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+/// The Files tab's row of open files, a sub-tab each: the file's icon, its
+/// name and a close button; the one shown on `surface` with a `line` border.
+fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let t = *t;
-    ws.pane
-        .files
-        .iter()
-        .enumerate()
-        .map(|(at, open)| {
-            let active = ws.pane.front == Some(at);
-            let name: SharedString = open.name().to_string().into();
-            h_flex()
-                .id(("tab-file", at))
-                .test_support()
-                .aria_label(name.clone())
-                .aria_expanded(active)
-                .min_w_0()
-                .flex_shrink(1.)
-                .gap(px(6.))
-                .pl(px(space::M))
-                .pr(px(space::S))
-                .py(px(space::S))
-                .mb(px(-1.))
-                .cursor_pointer()
-                .border_b_2()
-                .border_color(if active { t.accent } else { t.sunk })
-                .slot(Slot::Ui, &t)
-                .text_color(if active { t.text } else { t.muted })
-                .emphasis(active)
-                .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
-                .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
-                .child(div().min_w_0().truncate().child(name))
-                .child(icon_button(
-                    ("tab-file-close", at),
-                    Chrome::Dismiss.icon(),
-                    "Close the file",
-                    &t,
-                    cx.listener(move |ws, _, _, cx| {
-                        cx.stop_propagation();
-                        ws.close_file_tab(at, cx);
-                    }),
-                ))
-                .into_any_element()
-        })
-        .collect()
+    let files = ws.pane.files.iter().enumerate().map(|(at, open)| {
+        let active = ws.pane.front == Some(at);
+        let name: SharedString = open.name().to_string().into();
+        h_flex()
+            .id(("tab-file", at))
+            .test_support()
+            .aria_label(name.clone())
+            .aria_expanded(active)
+            .min_w_0()
+            .flex_shrink(1.)
+            .items_center()
+            .gap(px(6.))
+            .h(px(space::compact(t.size)))
+            .pl(px(8.))
+            .pr(px(2.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(if active { t.line } else { t.sunk })
+            .when(active, |tab| tab.bg(t.surface))
+            .cursor_pointer()
+            .slot(Slot::Ui, &t)
+            .text_color(if active { t.text } else { t.muted })
+            .when(!active, |tab| {
+                tab.hover(move |tab| tab.bg(t.raised).text_color(t.text))
+            })
+            .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
+            .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
+            .child(div().min_w_0().truncate().child(name))
+            .child(icon_button(
+                ("tab-file-close", at),
+                Chrome::Dismiss.icon(),
+                "Close the file",
+                &t,
+                cx.listener(move |ws, _, _, cx| {
+                    cx.stop_propagation();
+                    ws.close_file_tab(at, cx);
+                }),
+            ))
+    });
+    h_flex()
+        .id("pane-files")
+        .test_support()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .px(px(12.))
+        .py(px(4.))
+        .border_b_1()
+        .border_color(t.line)
+        .children(files)
+        .into_any_element()
 }
 
-/// The body of a file's tab: the path as a breadcrumb with Open in editor,
-/// and the code under it.
+/// The Files tab: the row of open files, then the file shown: its path as a
+/// breadcrumb with Open in editor, and the code under it.
 pub(super) fn tab(
     ws: &mut Workspace,
     window: &mut Window,
@@ -390,8 +402,15 @@ pub(super) fn tab(
 ) -> AnyElement {
     let t = *t;
     let mono = theme::mono(cx);
+    if ws.pane.files.is_empty() {
+        return super::empty(
+            "No file open yet. A path in the conversation opens here.",
+            &t,
+        );
+    }
+    let strip = strip(ws, &t, cx);
     let Some(viewer) = ws.pane.front.and_then(|at| ws.pane.files.get_mut(at)) else {
-        return div().into_any_element();
+        return strip;
     };
     let there = match &viewer.shown {
         Shown::Code { .. } => true,
@@ -495,6 +514,7 @@ pub(super) fn tab(
     v_flex()
         .flex_1()
         .min_h_0()
+        .child(strip)
         .child(head)
         .child(body)
         .into_any_element()

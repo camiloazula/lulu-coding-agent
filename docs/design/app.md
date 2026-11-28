@@ -1098,8 +1098,8 @@ by default.
   words the status line held (`press esc again to clear`, `enter queues
   while the turn runs`) take the tray's left side for the moment they
   apply.
-- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
-  tabs, Steps and Changes (§14), the counts beside them; a close button;
+- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): three
+  tabs, Steps, Changes and Files (§14), the counts beside them; a close button;
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
   icon buttons with 16 px icons (every icon-only button of the window is
   that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
@@ -2041,7 +2041,7 @@ Forty-five boards, ninety references (each board is `app-<name>-dark.png` and
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
-| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the file in a tab of its own after Steps and Changes (its icon, `bridge.rs` and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
+| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 
@@ -2585,11 +2585,13 @@ image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
 nothing to do there and are left unbound until a step is chosen again.
 
 A click on a path in the transcript (a step's target, or a code span of an
-answer that names a file of the workspace, §9.8) opens that file in a tab of
-its own after Steps and Changes, as Claude's side panel does: the file's icon,
-its name and a close button. A file already open is read again in its tab;
-another gets a tab after the last; closing the tab in front brings the one
-before it forward. Under the tabs, the path as a breadcrumb (the folders
+answer that names a file of the workspace, §9.8) opens that file in the pane's third tab, **Files** (its count is the files
+open), where each open file is a sub-tab in a row under the tabs: the file's
+icon, its name and a close button, the one shown on `surface` with a `line`
+border. A file already open is read again in its sub-tab; another gets one
+after the last; closing the one shown shows the one before it. With none open
+the tab says `No file open yet. A path in the conversation opens here.` Under
+the row, the path as a breadcrumb (the folders
 `muted`, the name `text`, `/` in `hint`) and Open in editor at the right (the
 same path as a row's hover button: Settings › Editor, else the system's text
 editor); under that the file, read-only, on `surface`, in the highlighter's
@@ -2602,9 +2604,9 @@ third of the way down as the current line, the caret at its start. A file
 that is gone, binary (a NUL in its first 8 KB, or not UTF-8), over 1 MB or
 over 50,000 lines is not shown: one line in `muted` says why (`This file
 can't be shown: it is binary`), and Open in editor stays for a file that is
-there. `esc` closes the pane; `⇧⌘O` opens it again on the tab that was in
-front. The open files belong to the session and are not kept between
-launches.
+there. `esc` closes the pane; `⇧⌘O` opens it again on Files with the same
+file. The open files belong to the session and are not kept between
+launches (the tab the pane was on is).
 
 ### How the pane is built
 
