@@ -99,7 +99,7 @@ the TUI).
 | `raised` | white 8% | black 6% | The focused row, hover, the focused choice, the pressed fact; inline code in an answer |
 | `line` | `#26282c` | `#e0e0e3` | Every 1 px border, the meter's empty cells |
 | `text` | `#e3e4e6` | `#2a2b2e` | Labels, typed text, keys |
-| `muted` | `#8a8d93` | `#75777d` | Paths, descriptions, notices, summaries, inactive tabs |
+| `muted` | `#8a8d93` | `#717379` | Paths, descriptions, notices, summaries, inactive tabs |
 | `hint` | `#5f626a` | `#9a9ca3` | Meta on the right, placeholders, group headings; the border of the one box that has the keyboard |
 | `accent` | `#ff7033` | `#b63c0a` | Lulu orange: `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter, the primary button, the current session's bar; a link in an answer |
 | `accent_soft` | accent 16% | accent 12% | Search matches, the Needs you count |

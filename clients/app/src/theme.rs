@@ -178,7 +178,7 @@ impl Tokens {
             raised: at(rgb(0x000000).into(), 0.06),
             line: rgb(0xe0e0e3).into(),
             text: rgb(0x2a2b2e).into(),
-            muted: rgb(0x75777d).into(),
+            muted: rgb(0x717379).into(),
             hint: rgb(0x9a9ca3).into(),
             accent,
             accent_soft: at(accent, 0.12),
