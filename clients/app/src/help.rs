@@ -6,8 +6,6 @@
 //! lists of Keys, Commands and What each tool does together; About is not
 //! searched.
 
-use std::sync::OnceLock;
-
 use agent::commands::Builtin;
 
 use crate::catalog::ToolRow;
@@ -54,7 +52,7 @@ impl Section {
                 "What the agent can do, in the words each tool gives for itself.".to_string()
             }
             Self::About => {
-                format!("The licences of the crates this app is built from, in {NOTICES_FILE}.")
+                format!("The licences of the crates this app is built from are in {NOTICES_FILE}, in the repository.")
             }
         }
     }
@@ -156,42 +154,11 @@ pub fn tool_rows<'a>(tools: &'a [ToolRow], query: &str) -> Vec<&'a ToolRow> {
 /// the root of the source and next to the licences in a release.
 pub const NOTICES_FILE: &str = "THIRD-PARTY-NOTICES-lulu-app.md";
 
-/// Its text, embedded when the app is built, so About shows exactly what the
-/// release ships.
-const NOTICES: &str = include_str!("../../../THIRD-PARTY-NOTICES-lulu-app.md");
-
-/// The columns a notices line is wrapped to: About draws one line per row of
-/// a uniform list, so a long licence paragraph has to be broken first.
-pub const NOTICES_COLUMNS: usize = 92;
-
-/// The notices, one row each, no row longer than [`NOTICES_COLUMNS`]
-/// characters (a word longer than that stays whole on its row). Wrapped once,
-/// on first use: About draws every frame.
+/// Where the notices are in the repository, on its main branch: About opens
+/// this address.
 #[must_use]
-pub fn notices_rows() -> &'static [String] {
-    static ROWS: OnceLock<Vec<String>> = OnceLock::new();
-    ROWS.get_or_init(wrap_notices)
-}
-
-fn wrap_notices() -> Vec<String> {
-    let mut rows = Vec::new();
-    for line in NOTICES.lines() {
-        let indent = line.len() - line.trim_start().len();
-        let mut row = String::new();
-        for word in line.trim_start().split(' ') {
-            let width = indent + row.chars().count() + usize::from(!row.is_empty());
-            if !row.is_empty() && width + word.chars().count() > NOTICES_COLUMNS {
-                rows.push(format!("{}{row}", " ".repeat(indent)));
-                row.clear();
-            }
-            if !row.is_empty() {
-                row.push(' ');
-            }
-            row.push_str(word);
-        }
-        rows.push(format!("{}{row}", " ".repeat(indent)));
-    }
-    rows
+pub fn notices_url() -> String {
+    format!("{}/blob/main/{NOTICES_FILE}", env!("CARGO_PKG_REPOSITORY"))
 }
 
 /// The identity About shows.
@@ -299,30 +266,18 @@ mod tests {
         assert_eq!(tool_rows(&tools, "shell")[0].name, "run");
     }
 
-    /// The notices About shows are the file the release ships: the app's own,
-    /// with `option-ext` under MPL-2.0 and its licence text, wrapped to fit.
+    /// The notices About opens are the app's own file, at the root of the
+    /// repository the address names.
     #[test]
-    fn about_shows_the_notices_with_option_ext_under_mpl() {
-        let rows = notices_rows();
-        assert_eq!(rows[0], "# Third-party notices: lulu-app");
-        assert!(rows
-            .iter()
-            .any(|row| row == "| option-ext | 0.2.0 | MPL-2.0 |"));
-        assert!(rows
-            .iter()
-            .any(|row| row == "Mozilla Public License Version 2.0"));
+    fn about_opens_the_notices_file_of_the_repository() {
+        let url = notices_url();
+        assert!(url.starts_with("https://github.com/"), "{url}");
         assert!(
-            rows.iter()
-                .all(|row| row.chars().count() <= NOTICES_COLUMNS || !row.contains(' ')),
-            "a row that can break does"
+            url.ends_with(&format!("/blob/main/{NOTICES_FILE}")),
+            "{url}"
         );
-    }
-
-    #[test]
-    fn wrapping_keeps_every_word_and_the_indent() {
-        let wrapped = notices_rows().join(" ");
-        let words = |text: &str| text.split_whitespace().count();
-        assert_eq!(words(&wrapped), words(NOTICES));
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert!(root.join(NOTICES_FILE).is_file());
     }
 
     #[test]

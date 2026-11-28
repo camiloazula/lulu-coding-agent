@@ -20,21 +20,15 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
-use gpui::uniform_list;
-
 use super::keycap::keycap;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::icons::Page;
-use crate::theme::{mono, space, tokens, Slot, TextSize, Tokens, Type as _};
+use crate::platform::Platform;
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
-/// The height of a row of the notices list: one `Ui` line.
-fn row_height(size: TextSize) -> f32 {
-    Slot::Ui.line_at(size)
-}
-
 /// Open the Help sheet on `section` over the main window, or show `section`
 /// in the one that is up (replacing Settings if it is the sheet up). Done once
 /// the update that asked is over: the asking may be the window's own.
@@ -282,8 +276,7 @@ fn tool_rows(
         .collect()
 }
 
-/// About: the mark, the name and version, the tagline, and under them the
-/// third-party notices the release ships, a list that scrolls.
+/// About: the mark, the name and version, the tagline, and /// the licence line, which opens the third-party notices in the browser.
 fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
     let about = help::about();
     v_flex()
@@ -305,7 +298,7 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .mark(family.clone())
+                .mark(family)
                 .strong()
                 .text_color(t.accent)
                 .child("❯"),
@@ -318,42 +311,35 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 .child(format!("Version {}", about.version)),
         )
         .child(div().text_color(t.muted).child(about.tagline))
-        .child(notices(t, family))
+        .child(div().flex_1())
+        .child(licence_line(t))
         .into_any_element()
 }
 
-/// The notices file, one row per line, drawn lazily: it is thousands of lines.
-fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
-    let rows = help::notices_rows();
-    let count = rows.len();
-    let (text, line) = (t.muted, t.line);
-    let height = row_height(t.size);
-    v_flex()
-        .id("notices")
+/// The licence line: what the app is under, and the notices of the crates it
+/// is built from, which the line opens in the browser.
+fn licence_line(t: &Tokens) -> AnyElement {
+    let (muted, fg) = (t.muted, t.text);
+    div()
+        .id("third-party-notices")
         .test_support()
-        .w_full()
-        .flex_1()
-        .min_h_0()
-        .mt(px(10.))
-        .border_t_1()
-        .border_color(line)
-        .code(Slot::Meta, t, family)
-        .text_color(text)
-        .child(
-            uniform_list("notices-rows", count, move |range, _, _| {
-                range
-                    .map(|at| {
-                        div()
-                            .h(px(height))
-                            .whitespace_nowrap()
-                            .child(rows[at].clone())
-                    })
-                    .collect()
-            })
-            .size_full()
-            .px(px(28.)),
-        )
+        .mt(px(14.))
+        .pb(px(18.))
+        .slot(Slot::Meta, t)
+        .text_color(muted)
+        .cursor_pointer()
+        .hover(move |s| s.text_color(fg))
+        .on_click(|_, _, _| open_notices())
+        .child("MIT OR Apache-2.0 · Third-party notices")
         .into_any_element()
+}
+
+/// Open the notices in the browser.
+fn open_notices() {
+    let url = help::notices_url();
+    if let Some(launch) = Platform::current().open_url(&url) {
+        crate::platform::run("the third-party notices", &[launch]);
+    }
 }
 
 /// A section's heading over the rows a search found in it.

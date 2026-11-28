@@ -641,7 +641,10 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         window.click(("help-section", 3usize), cx);
         assert_eq!(help.read(cx).section(), Section::About);
         assert!(window.try_find("mark").is_some(), "the mark");
-        assert!(window.try_find("notices").is_some(), "the notices list");
+        assert!(
+            window.try_find("third-party-notices").is_some(),
+            "the notices line"
+        );
         assert!(
             window.try_find("help-search").is_some(),
             "About has the search field too, for the other sections"
