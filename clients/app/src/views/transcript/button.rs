@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::platform::{run, Platform};
+use crate::platform::{run_in, Platform};
 use crate::theme::Tokens;
 use crate::views::Workspace;
 
@@ -174,7 +174,7 @@ pub(in crate::views) fn open_in_editor(workspace: &Path, path: &str, cx: &App) {
         tracing::warn!(file = %file.display(), "not opened: name an editor in Settings › Editor");
         return;
     };
-    run("a file", &[launch]);
+    run_in(cx, "a file", &[launch]);
 }
 
 #[cfg(test)]

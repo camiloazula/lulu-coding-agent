@@ -12,15 +12,22 @@
 //! Open in editor, Revert file (asks) and Commit N files…, which runs through
 //! the shell backend and shows as a `Run` step.
 //!
+//! A click on a thumbnail in the transcript shows the image in the Steps tab
+//! in place of a step (`picture`); a click on a path opens the file in the
+//! Files tab, a sub-tab per file (`file`).
+//!
 //! `Pane` is the state; this module draws it and turns its keys into the
 //! window's changes. What the pane asks of the agent lives in `actions`.
 
 mod actions;
 mod changes;
 pub(super) mod commit;
+mod file;
 mod picture;
 mod steps;
 mod widgets;
+
+pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -38,7 +45,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::transcript::{icon_button, DiffBlock};
+use super::transcript::DiffBlock;
 use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
@@ -67,6 +74,8 @@ pub enum Tab {
     #[default]
     Steps,
     Changes,
+    /// The files of the workspace opened from the transcript, a sub-tab each.
+    Files,
 }
 
 /// A step, by something that does not change as the conversation grows: a
@@ -185,6 +194,14 @@ pub struct Pane {
     resizing: bool,
     /// The image of a message the Steps tab shows in place of a step.
     picture: Option<Picture>,
+    /// The files of the workspace open in the pane, a tab each after Changes.
+    files: Vec<file::Viewer>,
+    /// The open file the Files tab shows.
+    front: Option<usize>,
+    /// The search field on the Files tab's toolbar.
+    file_find: Option<file::FileFind>,
+    /// It takes the session's place, transcript and composer both.
+    wide: bool,
 }
 
 impl Pane {
@@ -217,6 +234,10 @@ impl Pane {
             width: WIDTH,
             resizing: false,
             picture: None,
+            files: Vec::new(),
+            front: None,
+            file_find: None,
+            wide: false,
         }
     }
 
@@ -228,7 +249,7 @@ impl Pane {
 
     /// The step the transcript marks as open in the pane.
     pub(in crate::views) fn shown_key(&self) -> Option<StepKey> {
-        (self.open && self.tab == Tab::Steps && self.picture.is_none())
+        (self.open && self.tab == Tab::Steps && !self.opened())
             .then(|| self.shown.clone())
             .flatten()
     }
@@ -248,7 +269,9 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
-        self.picture = None;
+        self.back_to_steps();
+        self.files.clear();
+        self.front = None;
         self.drawn = None;
         self.find = None;
         self.rows.clear();
@@ -331,6 +354,22 @@ impl Workspace {
         self.pane.open
     }
 
+    /// Whether the pane is open in the session's place.
+    #[must_use]
+    pub fn pane_expanded(&self) -> bool {
+        self.pane.open && self.pane.wide
+    }
+
+    /// Put the pane in the session's place (it opens if it is closed), or
+    /// the session back beside it.
+    pub fn set_pane_expanded(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if on && !self.pane.open {
+            self.open_pane(self.pane.tab, window, cx);
+        }
+        self.pane.wide = on;
+        cx.notify();
+    }
+
     /// The tab the pane is on.
     #[must_use]
     pub fn pane_tab(&self) -> Tab {
@@ -360,6 +399,7 @@ impl Workspace {
         match tab {
             Tab::Steps => self.show_last_step_unless_shown(),
             Tab::Changes => self.read_changes(cx),
+            Tab::Files => {}
         }
         cx.notify();
     }
@@ -386,8 +426,10 @@ impl Workspace {
     /// the pane way while the window's sheet has the keyboard.
     pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
-        // An image is looked at once: `⇧⌘O` reopens on the steps.
-        self.pane.leave_picture();
+        self.pane.wide = false;
+        // An image is looked at once: `⇧⌘O` reopens on the steps. The open
+        // files stay in the Files tab.
+        self.pane.picture = None;
         self.pane.find = None;
         self.pane.asking = None;
         self.pane.menu = None;
@@ -417,7 +459,7 @@ impl Workspace {
 
     /// A click on a row: the pane on that step.
     pub(super) fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
-        self.pane.leave_picture();
+        self.pane.back_to_steps();
         self.pane.shown = Some(key);
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
@@ -432,7 +474,7 @@ impl Workspace {
     /// `/expand`: the last step in the pane, as `ctrl+o` opens it in the
     /// terminal. With no step yet, it says so.
     pub fn expand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pane.leave_picture();
+        self.pane.back_to_steps();
         self.pane.shown = None;
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
@@ -460,6 +502,8 @@ impl Workspace {
             && (self.find_holds_words() || self.find_focused(window, cx))
         {
             self.close_find(window, cx);
+        } else if self.pane.tab == Tab::Files && self.file_find_holds_words() {
+            self.close_file_find(window, cx);
         } else {
             self.close_pane(window, cx);
         }
@@ -504,7 +548,7 @@ impl Workspace {
             (to != at).then(|| steps[to].0.clone())
         };
         if let Some(key) = target {
-            self.pane.leave_picture();
+            self.pane.back_to_steps();
             self.pane.shown = Some(key);
             self.pane.scroll = ScrollHandle::new();
             self.pane.notice = None;
@@ -720,6 +764,14 @@ impl Workspace {
         {
             return;
         }
+        // The keys typed into the file's search field are the field's, and
+        // those pressed in its code the editor's, but `esc`.
+        if self.pane.tab == Tab::Files
+            && self.file_has_keys(window, cx)
+            && (keystroke.key != "escape" || !self.file_editor_has_keys(window, cx))
+        {
+            return;
+        }
         let tab = self.pane.tab;
         let handled = match (tab, keystroke.key.as_str()) {
             // A question of the pane's own run is answered with its safe
@@ -732,10 +784,9 @@ impl Workspace {
                 self.close_pane_top(window, cx);
                 true
             }
-            // An image has no steps, no content to search and none to copy.
-            (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y")
-                if self.pane.picture.is_some() =>
-            {
+            // An image or a file has no steps, no content to search and none
+            // to copy: a file's keys are its editor's.
+            (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y") if self.pane.opened() => {
                 false
             }
             (Tab::Steps, "left") => {
@@ -760,6 +811,22 @@ impl Workspace {
             }
             (Tab::Steps, "y") => {
                 self.copy_step(cx);
+                true
+            }
+            (Tab::Files, "left") => {
+                self.file_by(false, window, cx);
+                true
+            }
+            (Tab::Files, "right") => {
+                self.file_by(true, window, cx);
+                true
+            }
+            (Tab::Files, "/") => {
+                self.focus_file_find(window, cx);
+                true
+            }
+            (Tab::Files, "y") => {
+                self.copy_file(cx);
                 true
             }
             (Tab::Changes, "/") => {
@@ -807,15 +874,19 @@ pub(super) fn render(
 
     let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
         picture::tab(ws, &shown, &t, cx)
+    } else if ws.pane.tab == Tab::Files {
+        file::tab(ws, window, &t, cx)
     } else if on_steps {
         steps::tab(ws, &running, tick, &t, cx)
     } else {
         changes::tab(ws, window, &t, cx)
     };
-    if on_steps && ws.pane.picture.is_none() {
+    if on_steps && !ws.pane.opened() {
         ws.ensure_find(window, cx);
-    } else if !on_steps {
+    } else if ws.pane.tab == Tab::Changes {
         ws.ensure_filter(window, cx);
+    } else if !ws.pane.files.is_empty() {
+        ws.ensure_file_find(window, cx);
     }
     let toolbar = toolbar(ws, &t, cx);
 
@@ -870,7 +941,14 @@ pub(super) fn render(
                 // After `on_double_click`, which is implemented for `Stateful` only.
                 .test_support()
         }))
-        .child(tabs(ws.pane.tab, step_count, change_count, &t, cx))
+        .child(tabs(
+            ws.pane.tab,
+            step_count,
+            change_count,
+            ws.pane.files.len(),
+            &t,
+            cx,
+        ))
         .children(toolbar)
         .child(body)
 }
@@ -880,6 +958,9 @@ pub(super) fn render(
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    if ws.pane.tab == Tab::Files {
+        return file_toolbar(ws, t, cx);
+    }
     if ws.pane.tab == Tab::Changes {
         let buttons = changes::toolbar_buttons(ws, t, cx);
         return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, t).into_any_element());
@@ -891,7 +972,7 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
             "Back to steps",
             t,
             cx.listener(|ws, _, _, cx| {
-                ws.pane.leave_picture();
+                ws.pane.back_to_steps();
                 cx.notify();
             }),
         );
@@ -958,11 +1039,65 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
     Some(widgets::toolbar(controls, t).into_any_element())
 }
 
-/// The two tabs with their counts, and the close button.
+/// The Files tab's toolbar, as the Steps tab's: the search field for the
+/// file shown, copy it, and the previous and the next file.
+fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let at = ws.pane.front?;
+    let count = ws.pane.files.len();
+    let field: AnyElement = match ws.pane.file_find.as_ref() {
+        Some(find) => widgets::search_box(
+            widgets::Named {
+                id: "pane-file-find",
+                place_id: "pane-file-place",
+                label: "Search in this file",
+            },
+            &find.input,
+            find.query.clone(),
+            ws.file_place(cx),
+            t,
+            cx.listener(|ws, _: &Escape, window, cx| ws.close_file_find(window, cx)),
+        ),
+        None => div().flex_1().into_any_element(),
+    };
+    let controls = vec![
+        field,
+        widgets::tool(
+            "pane-file-copy",
+            Chrome::Copy,
+            "Copy this file",
+            ws.pane_file_editor().is_some(),
+            false,
+            t,
+            cx.listener(|ws, _, _, cx| ws.copy_file(cx)),
+        ),
+        widgets::tool(
+            "pane-file-previous",
+            Chrome::PreviousStep,
+            "Previous file",
+            at > 0,
+            false,
+            t,
+            cx.listener(|ws, _, window, cx| ws.file_by(false, window, cx)),
+        ),
+        widgets::tool(
+            "pane-file-next",
+            Chrome::NextStep,
+            "Next file",
+            at + 1 < count,
+            false,
+            t,
+            cx.listener(|ws, _, window, cx| ws.file_by(true, window, cx)),
+        ),
+    ];
+    Some(widgets::toolbar(controls, t).into_any_element())
+}
+
+/// The three tabs with their counts. The strip's Hide Side Panel closes it.
 fn tabs(
     current: Tab,
     steps: usize,
     changes: usize,
+    files: usize,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -975,6 +1110,7 @@ fn tabs(
             .aria_label(label)
             .aria_value(count.to_string())
             .aria_expanded(active)
+            .flex_none()
             .gap(px(6.))
             .px(px(space::M))
             .py(px(space::S))
@@ -987,10 +1123,10 @@ fn tabs(
             .emphasis(active)
             .on_click(cx.listener(move |ws, _, window, cx| match which {
                 Tab::Steps => {
-                    ws.pane.leave_picture();
+                    ws.pane.back_to_steps();
                     ws.open_pane(Tab::Steps, window, cx);
                 }
-                Tab::Changes => ws.open_pane(Tab::Changes, window, cx),
+                Tab::Changes | Tab::Files => ws.open_pane(which, window, cx),
             }))
             .child(label)
             .child(div().text_color(t.hint).regular().child(count.to_string()))
@@ -1006,14 +1142,7 @@ fn tabs(
         .border_color(t.line)
         .child(tab("tab-steps", "Steps", steps, Tab::Steps))
         .child(tab("tab-changes", "Changes", changes, Tab::Changes))
-        .child(div().flex_1())
-        .child(div().pb(px(4.)).child(icon_button(
-            "pane-close",
-            Chrome::ClosePane.icon(),
-            "Close the pane",
-            &t,
-            cx.listener(|ws, _, window, cx| ws.close_pane(window, cx)),
-        )))
+        .child(tab("tab-files", "Files", files, Tab::Files))
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.

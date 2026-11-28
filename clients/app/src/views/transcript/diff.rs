@@ -120,7 +120,7 @@ impl EditInfo {
 }
 
 /// The language a file's extension names, as the highlighter spells it.
-pub(super) fn language_of(path: &str) -> &'static str {
+pub(in crate::views) fn language_of(path: &str) -> &'static str {
     let ext = path.rsplit_once('.').map_or("", |(_, ext)| ext);
     match ext.to_ascii_lowercase().as_str() {
         "rs" => "rust",

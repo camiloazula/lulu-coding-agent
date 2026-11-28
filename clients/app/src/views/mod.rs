@@ -24,7 +24,7 @@ mod toast;
 mod transcript;
 mod tray;
 
-pub use pane::{Pane, StepKey, Tab};
+pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use shell::{Env, Shell};
 pub use transcript::TranscriptState;
 
@@ -35,6 +35,7 @@ use agent::capabilities_core::{SessionMemory, SessionMeta};
 use agent::{AgentEvent, AgentOp};
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window,
@@ -687,7 +688,13 @@ impl Render for Workspace {
         transcript::sync_cards(self, window, cx);
         let t = *tokens(cx);
         let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;
-        let (replaces, beside) = (self.pane_open() && narrow, self.pane_open() && !narrow);
+        // Expanded (the strip's Expand Side Panel), the pane takes the
+        // session's place, its composer too, at every width.
+        let expanded = self.pane_expanded();
+        let (replaces, beside) = (
+            self.pane_open() && (narrow || expanded),
+            self.pane_open() && !narrow && !expanded,
+        );
         // One column for every state: a room (the empty session's starters,
         // the pane that replaces the transcript under 1280 px, or the
         // transcript) over the composer, which never moves between them.
@@ -703,14 +710,16 @@ impl Render for Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(if empty {
+            .child(if empty && !expanded {
                 empty::room(self, window, cx).into_any_element()
             } else if replaces {
                 pane::render(self, window, cx, false).into_any_element()
             } else {
                 transcript::render(self, cx).into_any_element()
             })
-            .child(composer::render(self, window, cx));
+            .when(!expanded, |centre| {
+                centre.child(composer::render(self, window, cx))
+            });
         h_flex()
             .id("workspace")
             .test_support()

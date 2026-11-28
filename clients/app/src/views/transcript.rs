@@ -41,10 +41,12 @@ use gpui_kit::{
     Window,
 };
 
-pub(in crate::views) use self::button::{icon_button, open_in_editor};
+pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
 pub(in crate::views) use self::cards::button::pill;
 use self::diff::Edits;
-pub(in crate::views) use self::diff::{render as render_diff, DiffBlock, DiffRow, Marks};
+pub(in crate::views) use self::diff::{
+    language_of, render as render_diff, DiffBlock, DiffRow, Marks,
+};
 use self::frame::Frame;
 use self::plan::{Band, Opened, Place, Row};
 use self::prose::Linked;

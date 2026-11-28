@@ -37,6 +37,9 @@ mod review;
 #[cfg(target_os = "macos")]
 #[path = "screenshots/sidebar.rs"]
 mod sidebar;
+#[cfg(target_os = "macos")]
+#[path = "screenshots/viewer.rs"]
+mod viewer;
 
 #[cfg(target_os = "macos")]
 #[path = "screenshots/pinned.rs"]
@@ -118,7 +121,7 @@ mod macos {
     use super::{
         appearance, boards, cards, closing, commands, composer, files, golden, inspector, kept,
         live, markdown, overlays, palette_help, pinned, projects, sessions, settings, sheets,
-        sidebar, theme, worktrees,
+        sidebar, theme, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -413,6 +416,7 @@ mod macos {
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
+            viewer::board(context(), &out, dark);
             sidebar_boards(&out, dark);
         }
     }
@@ -643,6 +647,15 @@ mod macos {
             sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
             return;
         }
+        // `-- viewer`: the File viewer board and its clicks.
+        if std::env::args().nth(1).as_deref() == Some("viewer") {
+            for dark in [true, false] {
+                viewer::board(context(), &out_dir(), dark);
+            }
+            viewer::clicks_open_the_viewer(context());
+            golden::finish(false);
+            return;
+        }
         // `-- markdown`: the Markdown board and the column's measure.
         if std::env::args().nth(1).as_deref() == Some("markdown") {
             for dark in [true, false] {
@@ -703,6 +716,7 @@ mod macos {
         projects::a_save_reaches_the_file_the_sidebar_and_new_agents(context());
         sidebar_flows();
         markdown::the_column_and_the_composer_share_a_measure(context());
+        viewer::clicks_open_the_viewer(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

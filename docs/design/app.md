@@ -485,8 +485,8 @@ front of you: the question card's choices with their letters, a popover's
 and the pane's footer rows.
 
 **The mouse** does what a key does: clicking a row opens it in the pane; a
-folded turn unfolds; a path opens the file in the editor you chose (§7,
-Settings › Editor); a choice answers; a fact opens its popover; a queued
+folded turn unfolds; a path opens the file in the pane (§14), whose head opens
+it in the editor you chose (§7, Settings › Editor); a choice answers; a fact opens its popover; a queued
 message's icons edit or remove it. Hover is `raised` and shows a row's
 actions (open in editor, copy); every one of them has a key too.
 
@@ -559,8 +559,13 @@ by default.
   the sidebar's foot, which cost every window about 130 px of its list
   (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
   The pane's toggle is 28 px with a 16 px icon, `hint`, `raised`
-  under the pointer, with a tooltip that says what it does (`Show review pane`,
-  `Hide review pane` while it is open). With the sidebar hidden
+  under the pointer, with a tooltip that says what it does (`Show Side Panel`,
+  `Hide Side Panel` while it is open); the pane has no close button of its
+  own. While the pane is open, Expand Side Panel (a 28 px icon, `Maximize2`)
+  stands before the toggle: it puts the pane in the session's place, the
+  transcript and the composer both out of sight, at every width; the button is
+  then Show session (`Minimize2`, its name in the tooltip only), which puts the
+  session back beside the pane. Hiding the pane leaves the expanded view. With the sidebar hidden
   (`⌘B`) the strip starts after the window controls with the sidebar's toggle
   (`Show sidebar`) before the title, so the folder is never out of sight
   (built, #458, #517). Apart from its buttons the strip is the window's handle:
@@ -1098,8 +1103,9 @@ by default.
   words the status line held (`press esc again to clear`, `enter queues
   while the turn runs`) take the tray's left side for the moment they
   apply.
-- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
-  tabs, Steps and Changes (§14), the counts beside them; a close button;
+- **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): three
+  tabs, Steps, Changes and Files (§14), the counts beside them (the strip's
+  Hide Side Panel closes it);
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
   icon buttons with 16 px icons (every icon-only button of the window is
   that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
@@ -1994,7 +2000,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` and
+Forty-six boards, ninety-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2041,6 +2047,8 @@ Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` 
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
+| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with the toolbar (search, copy, previous and next file) and its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
+| File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 
@@ -2583,6 +2591,36 @@ weight on the rule; `esc` closes the pane, as on a step, and the pane forgets th
 image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
 nothing to do there and are left unbound until a step is chosen again.
 
+A click on a path in the transcript (a step's target, or a code span of an
+answer that names a file of the workspace, §9.8) opens that file in the pane's third tab, **Files** (its count is the files
+open), where each open file is a sub-tab in a row under the toolbar: the file's
+icon, its name and a close button, its path in the tooltip, the one shown on
+`surface` with a `line` border; a sub-tab keeps its width and a row longer than
+the pane scrolls. The toolbar is the Steps tab's, for the file shown: the
+search field (`Search in this file`, the editor's own search, which marks the
+matches in the code and goes from where the reader is; `enter` the next, `N of
+M` at its end, `esc` clears it), copy (the file, whole) and the previous and
+the next file; `/`, `y` and `←→` do the same while the keyboard is not in the
+code or the field. A file already open is read again in its sub-tab; another gets one
+after the last; closing the one shown shows the one before it. With none open
+the tab says `No file open yet. A path in the conversation opens here.` Under
+the row, the path as a breadcrumb (the folders
+`muted`, the name `text`, `/` in `hint`) and Open in editor at the right (the
+same path as a row's hover button: Settings › Editor, else the system's text
+editor); under that the file, read-only, on `surface`, in the highlighter's
+syntax colours with line numbers, wrapped. It is gpui-component's code
+editor set read-only (no folding, no search panel), so it scrolls, selects
+and copies as a code view does and nothing typed reaches the file; a press in
+it gives it the keyboard, and its keys are its own (`esc` alone is the
+pane's). A span that names a line (`src/bridge.rs:81`) opens with that line a
+third of the way down as the current line, the caret at its start. A file
+that is gone, binary (a NUL in its first 8 KB, or not UTF-8), over 1 MB or
+over 50,000 lines is not shown: one line in `muted` says why (`This file
+can't be shown: it is binary`), and Open in editor stays for a file that is
+there. `esc` closes the pane; `⇧⌘O` opens it again on Files with the same
+file. The open files belong to the session and are not kept between
+launches (the tab the pane was on is).
+
 ### How the pane is built
 
 Where the pane differs from the first design, and why:
@@ -2818,10 +2856,12 @@ How the transcript differs from the first design, and what it adds:
   the target (a path or a command) on every row; the path itself is a link. A click on a step opens it in the pane (§14); an
   edit's chevron at the end of its row shows its diff under it, as the Light
   board does.
-- **Links open files, never programs.** A path comes from the model (a step's
+- **Links open files in the pane, never programs.** A click on a path opens
+  the file in the pane's viewer (§14); its head's Open in editor, and a row's
+  hover button, hand it to the editor. A path comes from the model (a step's
   target, a code span in its answer), so a link opens only a regular file
   inside the workspace, resolved without following links
-  (`capabilities_core::workspace_fs`), as text: `open -t`, the default text
+  (`capabilities_core::workspace_fs`); the editor gets it as text: `open -t`, the default text
   editor (Notepad on Windows; Linux has none, §13 "Platforms"), until Settings ›
   Editor names one. A folder, an application bundle, a
   path outside the workspace or a link does not open. An answer's `lulu-file:`

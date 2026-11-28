@@ -247,6 +247,24 @@ impl Launch {
     }
 }
 
+/// What a test keeps of the programs the window would start for it, in
+/// place of starting them: set as a global, it takes each launch [`run_in`]
+/// is handed.
+#[derive(Debug, Clone, Default)]
+pub struct Launched(pub std::rc::Rc<std::cell::RefCell<Vec<Launch>>>);
+
+impl gpui_kit::Global for Launched {}
+
+/// [`run`], unless a test set [`Launched`]: then the first of `launches` is
+/// kept there and nothing starts.
+pub fn run_in(cx: &gpui_kit::App, what: &str, launches: &[Launch]) -> bool {
+    if let Some(launched) = cx.try_global::<Launched>() {
+        launched.0.borrow_mut().extend(launches.first().cloned());
+        return !launches.is_empty();
+    }
+    run(what, launches)
+}
+
 /// Start the first of `launches` that can start, without waiting for it, and
 /// say whether one did. What failed is logged, with `what` it was for (a noun
 /// phrase): a missing opener or player is the person's system lacking a tool,

@@ -11,7 +11,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::{Pane, Tab};
+use super::Tab;
 use crate::pictures::{Picture, Size, Slot};
 use crate::theme::{self, Tokens, Type as _};
 use crate::views::Workspace;
@@ -34,13 +34,6 @@ impl Workspace {
     #[must_use]
     pub fn pane_picture(&self) -> Option<&Picture> {
         self.pane.picture.as_ref().filter(|_| self.pane.open)
-    }
-}
-
-impl Pane {
-    /// Leave the image for the steps.
-    pub(super) fn leave_picture(&mut self) {
-        self.picture = None;
     }
 }
 

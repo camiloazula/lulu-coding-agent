@@ -171,7 +171,7 @@ mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            r#"{"size":[1200.0,800.0],"pane_open":true,"pane_tab":"files","workspaces":["/a"]}"#,
+            r#"{"size":[1200.0,800.0],"pane_open":true,"pane_tab":"terminal","workspaces":["/a"]}"#,
         )
         .unwrap();
         let state = WindowState::load(&path);
