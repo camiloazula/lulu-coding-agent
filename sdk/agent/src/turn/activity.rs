@@ -24,7 +24,7 @@ pub enum Activity {
     Idle,
     /// A turn runs.
     Working,
-    /// A question is open: it is the person's move.
+    /// A question is open on a running turn: it is the person's move.
     Waiting,
     /// The last turn stopped early, and nothing runs since.
     Stopped(Stop),
@@ -33,12 +33,16 @@ pub enum Activity {
 impl Transcript {
     /// What the conversation is doing now. The question belongs to the
     /// frontend (an `agent::question::Prompt`), so it says whether one is
-    /// open: a question beats a running turn, as the live line stops for it.
+    /// open: a question beats a running turn, as the live line stops for it. A
+    /// card left open after its turn ended (a reset, an error that did not
+    /// close it) asks nothing of anyone, so it never reads as waiting.
     pub fn activity(&self, question_open: bool) -> Activity {
-        if question_open {
-            Activity::Waiting
-        } else if self.live.streaming {
-            Activity::Working
+        if self.live.streaming {
+            if question_open {
+                Activity::Waiting
+            } else {
+                Activity::Working
+            }
         } else if let Some(stop) = self.live.stopped {
             Activity::Stopped(stop)
         } else {

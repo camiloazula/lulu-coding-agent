@@ -2,6 +2,8 @@ use super::*;
 use ratatui::backend::WindowSize;
 use ratatui::buffer::Cell;
 use ratatui::text::Line;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use agent::turn::Stop;
@@ -16,6 +18,8 @@ pub(crate) struct CaptureBackend {
     taken: usize,
     /// How many writes `output` arrived in.
     writes: usize,
+    /// Where every write is also copied, to read what a dropped terminal wrote.
+    sink: Option<Rc<RefCell<Vec<u8>>>>,
 }
 
 /// One cursor command written to a [`CaptureBackend`], read off its bytes:
@@ -64,7 +68,14 @@ impl CaptureBackend {
             cursor: Position { x: 0, y: 0 },
             taken: 0,
             writes: 0,
+            sink: None,
         }
+    }
+
+    /// Copy every write to `sink`, which outlives the backend.
+    pub(crate) fn with_sink(mut self, sink: Rc<RefCell<Vec<u8>>>) -> Self {
+        self.sink = Some(sink);
+        self
     }
 
     /// The cursor commands written since the last call.
@@ -244,6 +255,9 @@ fn switching_screens_keeps_the_cursor() {
 impl Write for CaptureBackend {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.output.extend_from_slice(buf);
+        if let Some(sink) = &self.sink {
+            sink.borrow_mut().extend_from_slice(buf);
+        }
         self.writes += 1;
         Ok(buf.len())
     }
@@ -603,9 +617,15 @@ const BAR_OFF: &str = "\x1b]9;4;0;\x1b\\";
 const BAR_WORKING: &str = "\x1b]9;4;3;\x1b\\";
 const BAR_WAITING: &str = "\x1b]9;4;4;100\x1b\\";
 
+/// A flag of a test's own for "a bar may be showing", in place of the process's:
+/// tests that read it never race each other, and none writes the static.
+pub(crate) fn own_progress_flag() -> &'static AtomicBool {
+    Box::leak(Box::new(AtomicBool::new(false)))
+}
+
 /// A prompt at the bottom of the screen on a terminal known to draw the bar.
 fn bar_terminal() -> Terminal<CaptureBackend> {
-    let mut term = idle_terminal();
+    let mut term = idle_terminal().with_progress_flag(own_progress_flag());
     term.enable_progress_bar();
     term
 }
@@ -673,19 +693,22 @@ fn an_unsupported_terminal_is_sent_no_progress_bar() {
     assert!(!term.backend().written().contains("\x1b]9;4"));
 }
 
-/// A quit (`teardown`) and the `Drop` after it take the bar down one time
-/// between them, and send nothing when none was up.
+/// A quit (`teardown`) takes the bar down exactly once: what a `Drop` after
+/// it does adds nothing, and a terminal that never showed one sends nothing.
 #[test]
-fn the_progress_bar_is_taken_down_once_and_only_when_it_was_up() {
+fn a_quit_takes_the_progress_bar_down_once_and_only_when_it_was_up() {
     let mut term = bar_terminal();
     term.report_activity(Activity::Working, Instant::now());
     draw_with(&mut term, "> hi", Some((2, 7)));
     let mark = term.backend().written().len();
     teardown(&mut term).unwrap();
-    // What `Drop` does after a quit.
-    term.clear_progress_bar().unwrap();
     let after = term.backend().written()[mark..].to_string();
     assert_eq!(after.matches(BAR_OFF).count(), 1, "{after:?}");
+
+    // What `Drop` does after a quit: nothing more.
+    let mark = term.backend().written().len();
+    term.clear_progress_bar().unwrap();
+    assert_eq!(term.backend().written().len(), mark);
 
     let mut never = bar_terminal();
     draw_with(&mut never, "> hi", Some((2, 7)));
@@ -694,17 +717,72 @@ fn the_progress_bar_is_taken_down_once_and_only_when_it_was_up() {
     assert!(!never.backend().written().contains("\x1b]9;4"));
 }
 
-/// The signal path and the panic hook have no `Terminal`: they take the bar
-/// down when one may be showing, and send nothing otherwise.
+/// A terminal dropped with a bar up (a way out that never reached
+/// `teardown`) takes the bar down, once; dropped with none, it sends none.
 #[test]
-fn the_handle_free_restore_takes_the_progress_bar_down_when_one_may_be_up() {
-    let mut up = Vec::new();
-    lifecycle::restore_with(&mut up, false, true).unwrap();
-    assert!(String::from_utf8_lossy(&up).contains(BAR_OFF));
+fn dropping_a_terminal_takes_its_progress_bar_down() {
+    let sink = Rc::new(RefCell::new(Vec::new()));
+    let mut term = Terminal::with_options(CaptureBackend::new(40, 10).with_sink(sink.clone()))
+        .unwrap()
+        .with_progress_flag(own_progress_flag());
+    term.set_viewport_area(Rect::new(0, 7, 40, 3));
+    term.enable_progress_bar();
+    term.report_activity(Activity::Working, Instant::now());
+    draw_with(&mut term, "> hi", Some((2, 7)));
+    let mark = sink.borrow().len();
+    drop(term);
+    let after = String::from_utf8_lossy(&sink.borrow()[mark..]).into_owned();
+    assert_eq!(after.matches(BAR_OFF).count(), 1, "{after:?}");
 
-    let mut none = Vec::new();
-    lifecycle::restore_with(&mut none, false, false).unwrap();
-    assert!(!String::from_utf8_lossy(&none).contains("\x1b]9;4"));
+    let sink = Rc::new(RefCell::new(Vec::new()));
+    let mut never = Terminal::with_options(CaptureBackend::new(40, 10).with_sink(sink.clone()))
+        .unwrap()
+        .with_progress_flag(own_progress_flag());
+    never.enable_progress_bar();
+    drop(never);
+    assert!(!String::from_utf8_lossy(&sink.borrow()).contains("\x1b]9;4"));
+}
+
+/// What the ways out that hold no `Terminal` read: the flag is up while a bar
+/// may be showing and down once it is taken down.
+#[test]
+fn the_flag_follows_the_progress_bar() {
+    let flag = own_progress_flag();
+    let mut term = idle_terminal().with_progress_flag(flag);
+    term.enable_progress_bar();
+    let start = Instant::now();
+    assert!(!flag.load(Ordering::Relaxed));
+
+    term.report_activity(Activity::Working, start);
+    assert!(flag.load(Ordering::Relaxed), "a bar was queued");
+    term.report_activity(Activity::Idle, start + Duration::from_millis(10));
+    assert!(!flag.load(Ordering::Relaxed), "taken down by Off");
+
+    term.report_activity(Activity::Waiting, start + Duration::from_millis(20));
+    assert!(flag.load(Ordering::Relaxed));
+    term.clear_progress_bar().unwrap();
+    assert!(!flag.load(Ordering::Relaxed), "taken down by the way out");
+}
+
+/// The signal path and the panic hook have no `Terminal`: they take the bar
+/// down when the flag says one may be showing, once, and send nothing
+/// otherwise.
+#[test]
+fn the_handle_free_restore_takes_the_progress_bar_down_once() {
+    let flag = own_progress_flag();
+    let mut term = idle_terminal().with_progress_flag(flag);
+    term.enable_progress_bar();
+    term.report_activity(Activity::Working, Instant::now());
+    assert!(flag.load(Ordering::Relaxed));
+
+    let mut first = Vec::new();
+    lifecycle::restore_from(&mut first, false, flag).unwrap();
+    assert!(String::from_utf8_lossy(&first).contains(BAR_OFF));
+    assert!(!flag.load(Ordering::Relaxed), "taken");
+
+    let mut second = Vec::new();
+    lifecycle::restore_from(&mut second, false, flag).unwrap();
+    assert!(!String::from_utf8_lossy(&second).contains("\x1b]9;4"));
 }
 
 /// The threads the panic hook under test restored the terminal for.

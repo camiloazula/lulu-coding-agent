@@ -566,15 +566,26 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
 }
 
 /// On a terminal known to draw the progress bar, a turn sets it once, the
-/// frames while it runs add nothing inside a second, and the turn's end
-/// takes it down once. An idle prompt sends none (the test before this).
+/// frames while it runs add nothing inside a second and send it again after
+/// one, and the turn's end takes it down once. Timed with the test's own
+/// instants, never the clock.
 #[test]
 fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
+    use std::time::{Duration, Instant};
+
     use ratatui::layout::Rect;
 
-    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+    use crate::runtime::terminal::{
+        tests::{own_progress_flag, CaptureBackend},
+        Terminal,
+    };
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    const WORKING: &str = "\x1b]9;4;3;\x1b\\";
+    const OFF: &str = "\x1b]9;4;0;\x1b\\";
+
+    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30))
+        .unwrap()
+        .with_progress_flag(own_progress_flag());
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     terminal.enable_progress_bar();
     let mut app = App::new(
@@ -584,28 +595,29 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
         None,
         vec![],
     );
-    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let count = |terminal: &Terminal<CaptureBackend>, bar: &str| {
+        terminal.backend().written().matches(bar).count()
+    };
+    super::flush_and_draw_at(&mut terminal, &mut app, at(0)).unwrap();
     assert!(!terminal.backend().written().contains("\x1b]9;4"));
 
     app.start_turn("hello".to_string(), None);
-    super::flush_and_draw(&mut terminal, &mut app).unwrap();
-    super::flush_and_draw(&mut terminal, &mut app).unwrap();
-    let written = terminal.backend().written();
-    assert_eq!(
-        written.matches("\x1b]9;4;3;\x1b\\").count(),
-        1,
-        "{written:?}"
-    );
-    assert_eq!(written.matches("\x1b]9;4;0;").count(), 0);
+    for ms in [100, 180, 260, 900] {
+        super::flush_and_draw_at(&mut terminal, &mut app, at(ms)).unwrap();
+    }
+    assert_eq!(count(&terminal, WORKING), 1, "set once");
+    assert_eq!(count(&terminal, OFF), 0);
+
+    super::flush_and_draw_at(&mut terminal, &mut app, at(1100)).unwrap();
+    assert_eq!(count(&terminal, WORKING), 2, "kept alive after a second");
+    assert_eq!(count(&terminal, OFF), 0);
 
     app.finish_stream();
-    super::flush_and_draw(&mut terminal, &mut app).unwrap();
-    super::flush_and_draw(&mut terminal, &mut app).unwrap();
-    let written = terminal.backend().written();
-    assert_eq!(written.matches("\x1b]9;4;3;").count(), 1, "{written:?}");
-    assert_eq!(
-        written.matches("\x1b]9;4;0;\x1b\\").count(),
-        1,
-        "{written:?}"
-    );
+    for ms in [1180, 1260, 6000, 20_000] {
+        super::flush_and_draw_at(&mut terminal, &mut app, at(ms)).unwrap();
+    }
+    assert_eq!(count(&terminal, WORKING), 2);
+    assert_eq!(count(&terminal, OFF), 1, "taken down once");
 }

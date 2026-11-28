@@ -1,4 +1,5 @@
 use std::io::{self, IsTerminal, Stdout, Write};
+use std::sync::atomic::AtomicBool;
 
 use agent::config::UiSettings;
 use anyhow::Result;
@@ -148,25 +149,22 @@ fn restore_terminal() {
 }
 
 /// The handle-free restore the signal path and the panic hook share: the
-/// progress bar taken down (when one may be showing), the main screen back (only when the detail view had the alternate one, as
-/// leaving a screen that was never entered moves some terminals' cursor),
-/// the modes undone, raw mode off.
+/// progress bar taken down (when one may be showing), the main screen back
+/// (only when the detail view had the alternate one, as leaving a screen that
+/// was never entered moves some terminals' cursor), the modes undone, raw mode
+/// off.
 pub(super) fn restore(out: &mut impl Write) -> io::Result<()> {
-    restore_with(
-        out,
-        super::alternate_screen_shown(),
-        super::take_progress_bar_shown(),
-    )
+    restore_from(out, super::alternate_screen_shown(), &super::PROGRESS_SHOWN)
 }
 
-/// [`restore`] for the given state of the screen and the bar, so a test
-/// passes them instead of racing the process statics.
-pub(super) fn restore_with(
+/// [`restore`] for the given screen and the bar's flag, which it takes: a test
+/// passes its own instead of racing the process statics.
+pub(super) fn restore_from(
     out: &mut impl Write,
     alternate_screen: bool,
-    progress_shown: bool,
+    progress_shown: &AtomicBool,
 ) -> io::Result<()> {
-    if progress_shown {
+    if super::take_progress_bar_shown(progress_shown) {
         let _ = execute!(out, Print(progress_bar::Bar::Off.sequence()));
     }
     if alternate_screen {

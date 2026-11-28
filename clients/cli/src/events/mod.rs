@@ -405,13 +405,22 @@ fn flush_and_draw<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
+    flush_and_draw_at(terminal, app, Instant::now())
+}
+
+/// [`flush_and_draw`] at `now`, which times the terminal's progress bar: the loop
+/// passes the clock, a test its own instants.
+fn flush_and_draw_at<B>(terminal: &mut Terminal<B>, app: &mut App, now: Instant) -> Result<()>
+where
+    B: ratatui::backend::Backend<Error = io::Error> + io::Write,
+{
     // The terminal's progress bar follows the conversation, in the detail view
     // too: queued here, it leaves with the frame that follows.
     terminal.report_activity(
         app.conversation
             .transcript
             .activity(app.turn.approval_prompt.is_some()),
-        Instant::now(),
+        now,
     );
     if app.detail.is_some() {
         terminal.show_alternate_screen()?;

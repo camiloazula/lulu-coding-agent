@@ -83,12 +83,23 @@ fn a_stop_survives_finish_and_is_cleared_by_begin_and_clear() {
     assert_eq!(turn.activity(false), Activity::Idle);
 }
 
-/// A question is the person's move: it beats a running turn, and a stop.
+/// A question is the person's move: it beats a running turn.
 #[test]
 fn a_question_beats_a_running_turn() {
+    let turn = turn();
+    assert_eq!(turn.activity(false), Activity::Working);
+    assert_eq!(turn.activity(true), Activity::Waiting);
+}
+
+/// A card left open after its turn ended asks nothing of anyone: it never
+/// reads as waiting, on a stop, an idle conversation or a new session.
+#[test]
+fn a_card_left_open_after_its_turn_ended_is_not_waiting() {
     let mut turn = turn();
-    assert_eq!(turn.activity(true), Activity::Waiting);
     turn.apply(&error(AgentErrorSource::Run));
-    assert_eq!(turn.activity(true), Activity::Waiting);
-    assert_eq!(turn.activity(false), Activity::Stopped(Stop::Failed));
+    assert_eq!(turn.activity(true), Activity::Stopped(Stop::Failed));
+    turn.clear();
+    assert_eq!(turn.activity(true), Activity::Idle);
+    let turn = idle();
+    assert_eq!(turn.activity(true), Activity::Idle);
 }
