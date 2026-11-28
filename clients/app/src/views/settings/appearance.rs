@@ -6,18 +6,22 @@
 //! change is one [`Look`] put in force (`theme::apply`) and saved, through
 //! [`SettingsSheet::set_look`].
 
+use std::cell::Cell;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{h_flex, v_flex, IndexPath};
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Subscription, Window,
+    div, px, AnyElement, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity,
+    IntoElement as _, ParentElement as _, Pixels, Point, SharedString, Styled as _, Subscription,
+    Window,
 };
 
 use super::kit::{self, Tone};
+use super::picker;
 use super::SettingsSheet;
 use crate::icons::Chrome;
 use crate::keymap::TextStep;
@@ -62,7 +66,7 @@ pub(super) enum Which {
 }
 
 impl Which {
-    const fn label(self) -> &'static str {
+    pub(super) const fn label(self) -> &'static str {
         match self {
             Self::Accent => "Accent",
             Self::Background => "Background",
@@ -76,6 +80,15 @@ impl Which {
             Self::Accent => "appearance-accent",
             Self::Background => "appearance-background",
             Self::Foreground => "appearance-foreground",
+        }
+    }
+
+    /// This colour's place among the three, in a list kept for each.
+    const fn index(self) -> usize {
+        match self {
+            Self::Accent => 0,
+            Self::Background => 1,
+            Self::Foreground => 2,
         }
     }
 
@@ -108,7 +121,7 @@ impl Which {
 
     /// The text this colour's box shows in one mode: what the person gave, or
     /// the preset's own colour.
-    fn shown(self, look: &Look, dark: bool) -> String {
+    pub(super) fn shown(self, look: &Look, dark: bool) -> String {
         let own = presets::palette(look.preset(), dark);
         let adjust = look.adjustment(dark);
         match self {
@@ -342,6 +355,20 @@ pub(super) struct State {
     custom: bool,
     font: Option<Chooser<Fonts>>,
     size: Option<Chooser<Sizes>>,
+    /// The colour picker, while it is open.
+    pub(super) picker: Option<picker::Open>,
+    /// Where each colour's dot was last drawn, in [`Which::index`] order: a
+    /// press on one is that dot's, not a press outside the picker.
+    dots: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
+}
+
+impl State {
+    /// Whether `at` is on one of the colours' dots.
+    pub(super) fn on_a_dot(&self, at: Point<Pixels>) -> bool {
+        self.dots
+            .iter()
+            .any(|dot| dot.get().is_some_and(|bounds| bounds.contains(&at)))
+    }
 }
 
 // -- the art ----------------------------------------------------------------
@@ -676,6 +703,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let look = theme::look(cx).clone();
         let dark = t.dark;
+        self.keep_picker(dark, window, cx);
         let drawn = look.drawn(dark);
         let (light_room, dark_room) = (look.tokens(false), look.tokens(true));
         let chosen = self.backend.saver.config().ui.theme.unwrap_or_default();
@@ -801,7 +829,10 @@ impl SettingsSheet {
             }
         };
         let accent = self.accent_select(&look, t, window, cx);
-        let colour_row =
+        let dots = self.appearance.dots.clone();
+        let mut panels = [Which::Accent, Which::Background, Which::Foreground]
+            .map(|which| self.picker_panel(which, t, window, cx));
+        let mut colour_row =
             |which: Which, state: &Entity<InputState>, words: &str, leading: Option<AnyElement>| {
                 kit::row(
                     which.row(),
@@ -817,7 +848,13 @@ impl SettingsSheet {
                                 id: which.dot(),
                                 label: which.pick(),
                                 colour: shown(which).colour.colour(),
+                                expanded: panels[which.index()].is_some(),
+                                sensed: Rc::clone(&dots[which.index()]),
+                                on_click: Box::new(cx.listener(move |settings, _, window, cx| {
+                                    settings.toggle_picker(which, window, cx);
+                                })),
                             },
+                            panels[which.index()].take(),
                             t,
                             window,
                             cx,

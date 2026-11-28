@@ -1218,6 +1218,174 @@ pub(crate) fn the_text_size_keys_work_without_a_sheet(mut cx: HeadlessAppContext
     written(&mut cx, "font_size: 13");
 }
 
+/// What the picker is open on: the colour's name and the colour its handles
+/// show.
+fn picked(
+    cx: &mut HeadlessAppContext,
+    settings: &Entity<SettingsSheet>,
+) -> Option<(&'static str, Hex)> {
+    cx.update(|cx| settings.read(cx).picker_shown())
+}
+
+/// The centre of the element `id`, and its bounds' origin and size.
+fn centre_of(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: &'static str,
+) -> (
+    gpui_kit::Point<gpui_kit::Pixels>,
+    gpui_kit::Bounds<gpui_kit::Pixels>,
+) {
+    cx.update_window(handle.into(), |_, window, _| {
+        let found = window.find(id);
+        (found.bounds().center(), found.bounds())
+    })
+    .unwrap()
+}
+
+/// The dot of a colour opens its picker under the pill, on the colour given
+/// (not the colour drawn), with the square's handle at its saturation and
+/// value and the strip's at its hue; nothing is saved by opening it. The dot
+/// again closes it, another colour's dot moves it there, and a press outside
+/// closes it.
+pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    assert_eq!(picked(&mut cx, &settings), None);
+    assert!(!has(&mut cx, handle, "colour-picker"));
+
+    // `#3d59a1` is drawn stepped (#7189c9), but it is what was given.
+    type_into(&mut cx, handle, &settings, "a.accent", "#3d59a1");
+    said(&mut cx, &settings, "Accent saved for dark mode.");
+    let given = Hex::read("#3d59a1").unwrap();
+    let before = (saved(&saver), status(&mut cx, &settings), look(&mut cx));
+
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", given)));
+    assert!(has(&mut cx, handle, "colour-picker"));
+    let (_, pill) = centre_of(&mut cx, handle, "appearance-accent-dot");
+    let (_, panel) = centre_of(&mut cx, handle, "colour-picker");
+    assert!(
+        panel.origin.y > pill.origin.y,
+        "the panel hangs under the dot's pill"
+    );
+    assert!(
+        (panel.size.width.as_f32() - 240.).abs() < 0.5,
+        "240 wide: {panel:?}"
+    );
+
+    // The handles are where the colour is on the two surfaces.
+    let at = Hsv::of(given);
+    let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let want = (
+        square.origin.x.as_f32() + at.s * 216.,
+        square.origin.y.as_f32() + (1. - at.v) * 144.,
+    );
+    assert!(
+        (ring.x.as_f32() - want.0).abs() < 1. && (ring.y.as_f32() - want.1).abs() < 1.,
+        "the ring is at {ring:?}, not {want:?}"
+    );
+    let (handle_at, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
+    let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
+    assert!(
+        (handle_at.x.as_f32() - (strip.origin.x.as_f32() + at.h * 216.)).abs() < 1.,
+        "the hue handle is at {handle_at:?}"
+    );
+    assert!(
+        (strip.size.width.as_f32() - 216.).abs() < 0.5
+            && (strip.size.height.as_f32() - 12.).abs() < 0.5,
+        "{strip:?}"
+    );
+    assert!(
+        (square.size.width.as_f32() - 216.).abs() < 0.5
+            && (square.size.height.as_f32() - 144.).abs() < 0.5
+    );
+    assert_eq!(
+        (saved(&saver), status(&mut cx, &settings), look(&mut cx)),
+        before,
+        "opening it changes and saves nothing"
+    );
+
+    // The dot again closes it.
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(picked(&mut cx, &settings), None);
+    assert!(!has(&mut cx, handle, "colour-picker"));
+
+    // Another colour's dot moves it there. The panel covers the dots under its
+    // own, so it moves up the page: the foreground's picker, then the
+    // background's dot, then the accent's.
+    click(&mut cx, handle, "appearance-foreground-dot");
+    assert_eq!(
+        picked(&mut cx, &settings).map(|(name, _)| name),
+        Some("Foreground")
+    );
+    click(&mut cx, handle, "appearance-background-dot");
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Background", presets::palette(ThemePreset::Lulu, true).bg)),
+        "the background's own colour"
+    );
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", given)));
+
+    // A press anywhere else closes it, and keeps the colour.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("appearance-mode-note", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    assert_eq!(picked(&mut cx, &settings), None);
+    assert!(!has(&mut cx, handle, "colour-picker"));
+    assert_eq!(saved(&saver), before.0);
+}
+
+/// `esc` closes the picker first, with the colour kept, and gives the keyboard
+/// back to the sheet so that the next `esc` is the sheet's.
+pub(crate) fn esc_closes_the_picker_before_the_sheet(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let before = (saved(&saver), look(&mut cx));
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert!(picked(&mut cx, &settings).is_some());
+
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert_eq!(picked(&mut cx, &settings), None, "the picker went");
+    assert!(has(&mut cx, handle, "appearance"), "the sheet is still up");
+    assert_eq!((saved(&saver), look(&mut cx)), before, "the colour is kept");
+
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert!(
+        !has(&mut cx, handle, "appearance"),
+        "the next one is the sheet's"
+    );
+}
+
+/// The picker is for the mode it opened on: when the mode changes it goes.
+pub(crate) fn a_mode_change_closes_the_picker(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert!(picked(&mut cx, &settings).is_some());
+
+    cx.update(|cx| theme::set_dark(false, None, cx));
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(picked(&mut cx, &settings), None);
+    assert!(!has(&mut cx, handle, "colour-picker"));
+
+    // And it opens again, on light's colour.
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", presets::palette(ThemePreset::Lulu, false).accent))
+    );
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -1236,4 +1404,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_font_size_is_a_select(context());
     the_text_size_keys_work_over_the_settings_sheet(context());
     the_text_size_keys_work_without_a_sheet(context());
+    the_dot_opens_the_picker_on_the_colour_given(context());
+    esc_closes_the_picker_before_the_sheet(context());
+    a_mode_change_closes_the_picker(context());
 }

@@ -538,11 +538,19 @@ pub fn picture(
         .into_any_element()
 }
 
-/// The button in a [`hex_field`]: its id, its words, and the colour of its dot.
+/// What a click on a [`Dot`] does.
+pub type Clicked = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The button in a [`hex_field`]: its id, its words, the colour of its dot,
+/// whether what it opens is open, where it was drawn (written at every draw,
+/// so a press on it can be told from a press elsewhere) and what a click does.
 pub struct Dot {
     pub id: &'static str,
     pub label: &'static str,
     pub colour: Colour,
+    pub expanded: bool,
+    pub sensed: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub on_click: Clicked,
 }
 
 /// A colour typed as `#rrggbb`, as one round-ended pill on `surface` and a
@@ -554,6 +562,7 @@ pub fn hex_field(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
     dot: Dot,
+    popover: Option<AnyElement>,
     t: &Tokens,
     window: &Window,
     cx: &App,
@@ -561,7 +570,19 @@ pub fn hex_field(
     let id: SharedString = id.into();
     let focused = Focusable::focus_handle(state, cx).is_focused(window);
     let height = space::control(t.size);
+    let raised = t.raised;
+    let Dot {
+        id: dot_id,
+        label,
+        colour,
+        expanded,
+        sensed,
+        on_click,
+    } = dot;
+    // The popover hangs from the pill's bottom right corner.
+    let popover = popover.map(|popover| div().absolute().top_full().right_0().child(popover));
     h_flex()
+        .relative()
         .flex_none()
         .items_center()
         .gap(px(4.))
@@ -575,14 +596,19 @@ pub fn hex_field(
         .border_color(if focused { t.hint } else { t.line })
         .child(
             div()
-                .id(dot.id)
+                .id(dot_id)
                 .test_support()
+                .relative()
                 .flex_none()
                 .size(px(DOT_BUTTON))
                 .flex()
                 .items_center()
                 .justify_center()
-                .aria_label(dot.label)
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |dot| dot.bg(raised))
+                .aria_label(label)
+                .aria_expanded(expanded)
                 .tooltip(move |window, cx| Tooltip::new("Pick a colour").build(window, cx))
                 .child(
                     div()
@@ -590,8 +616,14 @@ pub fn hex_field(
                         .rounded_full()
                         .border_1()
                         .border_color(t.line)
-                        .bg(dot.colour),
-                ),
+                        .bg(colour),
+                )
+                .child(
+                    gpui_kit::canvas(move |at, _, _| sensed.set(Some(at)), |_, (), _, _| {})
+                        .absolute()
+                        .size_full(),
+                )
+                .on_click(move |event, window, cx| on_click(event, window, cx)),
         )
         .child(
             div()
@@ -609,6 +641,7 @@ pub fn hex_field(
                         .slot(Slot::Ui, t),
                 ),
         )
+        .children(popover)
         .into_any_element()
 }
 

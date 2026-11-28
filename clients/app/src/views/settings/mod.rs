@@ -16,6 +16,7 @@ pub mod jobs;
 mod keys;
 pub mod kit;
 mod model_pages;
+mod picker;
 pub mod plugins;
 mod providers;
 mod search;
@@ -464,6 +465,8 @@ impl SettingsSheet {
         // goes to the search field, as Help's stays in its own: a section
         // chosen, by a click or by a row found, leaves letters searching.
         self.focus_search(window, cx);
+        // A picker is for the page it was opened on.
+        self.appearance.picker = None;
         self.aim = None;
         self.arrival = None;
         if self.section != section {
@@ -992,6 +995,11 @@ impl SettingsSheet {
     /// of its own has taken it before this.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.clear_search(window, cx) {
+            return;
+        }
+        // The colour picker is drawn by the sheet, and `esc` closes it with the
+        // colour it shows kept: it goes before the sheet does.
+        if self.close_picker(window, cx) {
             return;
         }
         // The Protocol and Engine lists, the Add plugin menu and the delete
