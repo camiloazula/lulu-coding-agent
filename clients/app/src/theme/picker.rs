@@ -8,7 +8,12 @@
 //! grey has a hue and black has a saturation, so a handle that is dragged
 //! through them comes out where it went in.
 
+use super::derive::serves;
 use super::Hex;
+
+/// How many times a search for the edge of what a mode serves halves its
+/// span: far under the step of one byte.
+const SEARCH: u32 = 24;
 
 /// A colour as hue, saturation and value, each from 0 to 1: the hue is the
 /// turn round the strip (0 and 1 are both red), saturation runs left to right
@@ -113,6 +118,43 @@ impl Hsv {
             h: (self.h + dh).clamp(0., 1.),
             s: (self.s + ds).clamp(0., 1.),
             v: (self.v + dv).clamp(0., 1.),
+        }
+    }
+
+    /// The nearest point that `dark`'s mode serves as a background
+    /// ([`serves`]), this one when it is served. Dark moves straight down in
+    /// value (black always serves). Light moves up in value while the top
+    /// edge is served at this saturation, and otherwise left along the top
+    /// edge towards white, which always serves. The hue stays. What comes out
+    /// serves as the `#rrggbb` it draws as.
+    #[must_use]
+    pub fn served(self, dark: bool) -> Self {
+        let fits = |at: Self| serves(at.hex(), dark);
+        if fits(self) {
+            return self;
+        }
+        // From a place on `line` that does not serve to one that does, the
+        // nearest to the first that serves.
+        let nearest = |line: &dyn Fn(f32) -> Self, from: f32, to: f32| {
+            let (mut bad, mut good) = (from, to);
+            for _ in 0..SEARCH {
+                let middle = f32::midpoint(bad, good);
+                if fits(line(middle)) {
+                    good = middle;
+                } else {
+                    bad = middle;
+                }
+            }
+            line(good)
+        };
+        let up = |v: f32| Self { v, ..self };
+        let left = |s: f32| Self { s, v: 1., ..self };
+        if dark {
+            nearest(&up, self.v, 0.)
+        } else if fits(up(1.)) {
+            nearest(&up, self.v, 1.)
+        } else {
+            nearest(&left, self.s, 0.)
         }
     }
 }
@@ -350,5 +392,103 @@ mod tests {
         }
         .nudged(-0.5, -0.5, -0.5);
         assert_eq!((bottom.h, bottom.s, bottom.v), (0., 0., 0.));
+    }
+
+    /// Every point of a grid over the hue strip and the square.
+    fn grid() -> impl Iterator<Item = Hsv> {
+        (0..=24).flat_map(|h| {
+            (0..=20).flat_map(move |s| {
+                (0..=20).map(move |v| Hsv {
+                    h: h as f32 / 24.,
+                    s: s as f32 / 20.,
+                    v: v as f32 / 20.,
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn a_served_point_is_served_whatever_it_started_as() {
+        for dark in [true, false] {
+            let mut moved = 0;
+            for at in grid() {
+                let out = at.served(dark);
+                assert!(serves(out.hex(), dark), "{at:?} dark {dark} gave {out:?}");
+                assert_eq!(out.h, at.h, "the hue stays: {at:?}");
+                if serves(at.hex(), dark) {
+                    assert_eq!(out, at, "a served point stays: dark {dark}");
+                } else {
+                    moved += 1;
+                }
+            }
+            assert!(moved > 1000, "dark {dark}: only {moved} moved");
+        }
+    }
+
+    #[test]
+    fn a_refused_point_moves_to_the_nearest_served_one_along_its_way() {
+        let step = 0.01;
+        for dark in [true, false] {
+            for at in grid().filter(|at| !serves(at.hex(), dark)) {
+                let out = at.served(dark);
+                // One step back towards where it started: refused again.
+                let back = if dark {
+                    assert_eq!(out.s, at.s, "dark moves straight down: {at:?}");
+                    assert!(out.v < at.v);
+                    Hsv {
+                        v: out.v + step,
+                        ..out
+                    }
+                } else if (out.s - at.s).abs() < 1e-6 {
+                    assert!(out.v > at.v, "light moves up first: {at:?}");
+                    Hsv {
+                        v: out.v - step,
+                        ..out
+                    }
+                } else {
+                    assert_eq!(out.v, 1., "then left along the top: {at:?}");
+                    assert!(!serves(Hsv { v: 1., ..at }.hex(), false));
+                    Hsv {
+                        s: out.s + step,
+                        ..out
+                    }
+                };
+                assert!(
+                    !serves(back.hex(), dark),
+                    "{at:?} dark {dark} gave {out:?}, which is not the nearest"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_greys_stop_where_each_mode_stops_serving() {
+        let white = Hsv {
+            h: 0.3,
+            s: 0.,
+            v: 1.,
+        };
+        assert_eq!(white.served(true).hex(), hex(0x59_5959));
+        assert_eq!(white.served(false), white);
+        let black = Hsv {
+            h: 0.3,
+            s: 0.,
+            v: 0.,
+        };
+        assert_eq!(black.served(false).hex(), hex(0x95_9595));
+        assert_eq!(black.served(true), black);
+    }
+
+    #[test]
+    fn a_light_blue_too_dark_to_serve_loses_its_saturation_not_its_brightness() {
+        let blue = Hsv {
+            h: 4. / 6.,
+            s: 1.,
+            v: 1.,
+        };
+        let out = blue.served(false);
+        assert_eq!(out.v, 1.);
+        assert!(out.s < 1. && out.s > 0., "{out:?}");
+        assert!(serves(out.hex(), false));
     }
 }
