@@ -102,10 +102,18 @@ impl Look {
             return Err(Refusal::NotATheme);
         };
         let (version, json) = rest.split_once(':').ok_or(Refusal::NotATheme)?;
-        match version.parse::<u32>() {
-            Ok(1) => {}
-            Ok(newer) if newer > 1 => return Err(Refusal::NewerTheme(newer)),
-            _ => return Err(Refusal::NotATheme),
+        // The version is plain digits with no leading zero (not `+1`, not
+        // `01`); one too long for a number is a later version all the same.
+        let plain = !version.is_empty()
+            && version.bytes().all(|digit| digit.is_ascii_digit())
+            && !(version.len() > 1 && version.starts_with('0'));
+        if !plain {
+            return Err(Refusal::NotATheme);
+        }
+        match version.parse::<u32>().unwrap_or(u32::MAX) {
+            1 => {}
+            0 => return Err(Refusal::NotATheme),
+            newer => return Err(Refusal::NewerTheme(newer)),
         }
         let line: Line = serde_json::from_str(json).map_err(|_| Refusal::NotATheme)?;
         let mut look = Self::of(line.preset);
@@ -235,6 +243,26 @@ mod tests {
                 "much newer",
                 format!("lulu-theme-v17:{}", good()),
                 Refusal::NewerTheme(17),
+            ),
+            (
+                "a plus sign",
+                format!("lulu-theme-v+1:{}", good()),
+                Refusal::NotATheme,
+            ),
+            (
+                "a leading zero",
+                format!("lulu-theme-v01:{}", good()),
+                Refusal::NotATheme,
+            ),
+            (
+                "a leading zero on a later version",
+                format!("lulu-theme-v02:{}", good()),
+                Refusal::NotATheme,
+            ),
+            (
+                "a version too long for a number",
+                format!("lulu-theme-v99999999999:{}", good()),
+                Refusal::NewerTheme(u32::MAX),
             ),
             (
                 "not JSON",

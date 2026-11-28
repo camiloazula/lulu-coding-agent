@@ -39,7 +39,7 @@ impl Hex {
     /// The colour whose red, green and blue are the bytes of `rgb`
     /// (`0xrrggbb`); anything above them is dropped.
     #[must_use]
-    pub const fn new(rgb: u32) -> Self {
+    pub(in crate::theme) const fn new(rgb: u32) -> Self {
         Self(rgb & 0x00ff_ffff)
     }
 
@@ -58,7 +58,7 @@ impl Hex {
 
     /// The nearest `#rrggbb` to a red, green and blue, each from 0 to 1.
     #[must_use]
-    pub fn of_rgb(r: f32, g: f32, b: f32) -> Self {
+    pub(in crate::theme) fn of_rgb(r: f32, g: f32, b: f32) -> Self {
         let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u32;
         Self::new(byte(r) << 16 | byte(g) << 8 | byte(b))
     }
@@ -122,6 +122,9 @@ impl fmt::Display for Refusal {
                  Choose a lighter one, or set it under dark mode.",
             ),
             Self::NotATheme => f.write_str("That is not a Lulu theme."),
+            Self::NewerTheme(u32::MAX) => {
+                f.write_str("That theme is from a newer Lulu. Update Lulu to use it.")
+            }
             Self::NewerTheme(version) => write!(
                 f,
                 "That theme is from a newer Lulu (theme version {version}). Update Lulu to use it."
@@ -835,6 +838,10 @@ impl Font {
 pub struct Look {
     preset: ThemePreset,
     font: Font,
+    /// A family the config names that was not installed at start: Inter is
+    /// drawn, and the name is written back with the next change until
+    /// another font is chosen.
+    unresolved: Option<String>,
     dark: Adjust,
     light: Adjust,
 }
@@ -876,14 +883,22 @@ impl Look {
     /// The same look in `font`.
     #[must_use]
     pub fn with_font(self, font: Font) -> Self {
-        Self { font, ..self }
+        Self {
+            font,
+            unresolved: None,
+            ..self
+        }
     }
 
     /// Start over on `preset`: its own colours in both modes, every
     /// adjustment cleared, the font kept.
     #[must_use]
     pub fn with_preset(self, preset: ThemePreset) -> Self {
-        Self::of(preset).with_font(self.font)
+        Self {
+            font: self.font,
+            unresolved: self.unresolved,
+            ..Self::of(preset)
+        }
     }
 
     /// The same preset with every adjustment cleared, the font kept.
@@ -1017,6 +1032,7 @@ impl Look {
             return (Self::default(), Vec::new());
         };
         let mut left_out = Vec::new();
+        let mut unresolved = None;
         let font = match settings.font.as_deref().map(str::trim) {
             None | Some("") => Font::Inter,
             Some(SYSTEM_FONT_SETTING) => Font::System,
@@ -1026,10 +1042,12 @@ impl Look {
                 left_out.push(format!(
                     "app.appearance.font: `{name}` is not installed, so {UI_FONT} is used"
                 ));
+                unresolved = Some(name.to_string());
                 Font::Inter
             }
         };
         let mut look = Self::of(settings.preset.unwrap_or_default()).with_font(font);
+        look.unresolved = unresolved;
         for (dark, mode, colours) in [
             (true, "dark", &settings.dark),
             (false, "light", &settings.light),
@@ -1061,7 +1079,7 @@ impl Look {
     #[must_use]
     pub fn settings(&self) -> Option<AppearanceSettings> {
         let font = match &self.font {
-            Font::Inter => None,
+            Font::Inter => self.unresolved.clone(),
             Font::System => Some(SYSTEM_FONT_SETTING.to_string()),
             Font::Family(name) => Some(name.to_string()),
         };
@@ -1521,6 +1539,61 @@ mod tests {
         assert_eq!(Look::read(Some(&own), installed).0, Look::default());
     }
 
+    /// A family the config names that is not installed at start is drawn as
+    /// Inter, and the name stays in what the next change writes, whatever the
+    /// change is, until another font is chosen: a font missing for a launch
+    /// (a drive not mounted) is not erased by an unrelated change.
+    #[test]
+    fn a_font_missing_at_launch_is_kept_in_the_config_until_another_is_chosen() {
+        let settings = AppearanceSettings {
+            font: Some("Avenir Next".to_string()),
+            ..AppearanceSettings::default()
+        };
+        let (look, said) = Look::read(Some(&settings), |_| false);
+        assert_eq!(look.font(), &Font::Inter, "drawn as Inter");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(look.settings(), Some(settings.clone()), "and still written");
+
+        let hex = Hex::read("#3d59a1").expect("a colour");
+        let changed = look.clone().with_accent(true, Some(hex));
+        assert_eq!(
+            changed.settings().expect("written").font.as_deref(),
+            Some("Avenir Next"),
+            "a colour changes, the font stays"
+        );
+        let other = look.clone().with_preset(ThemePreset::Flexoki);
+        assert_eq!(
+            other.settings().expect("written").font.as_deref(),
+            Some("Avenir Next"),
+            "a preset starts over and keeps the font"
+        );
+        assert_eq!(
+            look.clone().cleared().settings(),
+            Some(settings),
+            "so does Reset"
+        );
+        // Another font, Inter included, is a choice and ends it.
+        assert_eq!(look.clone().with_font(Font::Inter).settings(), None);
+        assert_eq!(
+            look.with_font(Font::System)
+                .settings()
+                .expect("written")
+                .font
+                .as_deref(),
+            Some("system")
+        );
+        // A font that is installed is the font, and nothing is left over.
+        let (found, said) = Look::read(
+            Some(&AppearanceSettings {
+                font: Some("Avenir Next".to_string()),
+                ..AppearanceSettings::default()
+            }),
+            |name| name == "Avenir Next",
+        );
+        assert!(said.is_empty());
+        assert_eq!(found.font(), &Font::Family("Avenir Next".into()));
+    }
+
     #[test]
     fn a_colour_is_read_as_rrggbb() {
         for (text, expected) in [
@@ -1717,7 +1790,7 @@ mod tests {
     /// library theme itself (`cx.theme()`, whose palette holds colours
     /// `theme_config` never sets). Views take every colour from [`tokens`].
     fn makes_a_colour(code: &str) -> bool {
-        const WAYS: [&str; 26] = [
+        const WAYS: [&str; 28] = [
             "rgb(",
             "rgba(",
             "hsla(",
@@ -1741,6 +1814,8 @@ mod tests {
             ".invert()",
             "Colorize",
             "parse_hex(",
+            "Hex::new(",
+            "Hex::of_rgb(",
             "ColorName",
             ".theme()",
             "ActiveTheme",
@@ -1781,6 +1856,8 @@ mod tests {
             "t.bg.mix(t.text, 0.5)",
             "use gpui_kit::component::Colorize as _;",
             "Hsla::parse_hex(\"ff7033\")",
+            "Hex::new(0xff0000).colour()",
+            "Hex::of_rgb(1., 0., 0.)",
             "ColorName::Orange.scale(500)",
             "cx.theme().red",
             "use gpui_kit::component::ActiveTheme as _;",
@@ -1791,6 +1868,8 @@ mod tests {
         for fine in [
             "div().bg(t.surface)",
             "tokens(cx).err",
+            "Hex::read(text)",
+            "Hex::of(t.accent)",
             "\"#1\" is a turn",
             "\"#heading\"",
             "let colour = if near_full { t.warn } else { t.accent };",

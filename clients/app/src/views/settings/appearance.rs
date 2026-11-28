@@ -342,6 +342,14 @@ fn halves(light: &Tokens, dark: &Tokens) -> Div {
         )
 }
 
+impl State {
+    /// The accent box was left holding what it showed: `Custom` was chosen
+    /// and nothing typed, so the select goes back to the accent in force.
+    pub(super) fn custom_left_unchanged(&mut self) -> bool {
+        std::mem::take(&mut self.custom)
+    }
+}
+
 // -- the page ---------------------------------------------------------------
 
 impl SettingsSheet {
@@ -428,13 +436,17 @@ impl SettingsSheet {
         let key = (look.preset(), t.dark, t.line);
         if let Some((state, _)) = &self.appearance.accent {
             let state = state.clone();
-            if self.appearance.accent_for != Some(key) {
+            // `set_items` keeps the selected *index*, and the shown title is
+            // read by it: after new items the choice is made again, whatever
+            // value the select says it holds.
+            let renewed = self.appearance.accent_for != Some(key);
+            if renewed {
                 state.update(cx, |state, cx| {
                     state.set_items(items(look.preset(), t), window, cx);
                 });
                 self.appearance.accent_for = Some(key);
             }
-            if state.read(cx).selected_value() != Some(&want) {
+            if renewed || state.read(cx).selected_value() != Some(&want) {
                 state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
             }
             return state;
@@ -506,6 +518,23 @@ impl SettingsSheet {
         );
         self.appearance.font = Some((state.clone(), subscription));
         state
+    }
+
+    /// The name the Accent select shows, for a test: the item at its selected
+    /// place among the items it was last given.
+    #[must_use]
+    pub fn accent_shown(&self, cx: &gpui_kit::App) -> Option<&'static str> {
+        let (state, _) = self.appearance.accent.as_ref()?;
+        let (preset, ..) = self.appearance.accent_for?;
+        let at = state.read(cx).selected_index(cx)?.row;
+        let accents = presets::accents(preset);
+        match at.cmp(&accents.len()) {
+            std::cmp::Ordering::Less => Some(accents[at].name),
+            std::cmp::Ordering::Equal => Some("Custom"),
+            // An index past the last item shows nothing: the select has kept
+            // a place the new items do not have.
+            std::cmp::Ordering::Greater => None,
+        }
     }
 
     pub(super) fn appearance_page(
@@ -736,6 +765,11 @@ impl SettingsSheet {
     /// cleared, the font kept.
     fn choose_preset(&mut self, preset: ThemePreset, window: &mut Window, cx: &mut Context<Self>) {
         let look = theme::look(cx).clone();
+        // Choosing the preset in force again changes nothing (the select
+        // confirms a re-pick): Reset is what puts its colours back.
+        if look.preset() == preset {
+            return;
+        }
         let message = if look.is_adjusted() {
             "Your colour adjustments were cleared.".to_string()
         } else {

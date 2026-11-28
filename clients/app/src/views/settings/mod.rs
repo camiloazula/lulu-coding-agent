@@ -604,6 +604,11 @@ impl SettingsSheet {
             return;
         };
         if field.shown == text {
+            // `Custom` was chosen and the box left as it was: the select goes
+            // back to the accent in force.
+            if id == "a.accent" && self.appearance.custom_left_unchanged() {
+                cx.notify();
+            }
             return;
         }
         // The Skills page's name is read by its Create button, and kept as
@@ -1074,18 +1079,25 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         let mut dirty: Vec<(String, String)> = Vec::new();
+        let mut left_alone = false;
         for (id, field) in &self.fields {
             let text = field.state.read(cx).value().to_string();
-            if text == field.shown {
-                continue;
-            }
             let focused = gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window);
             let inside =
                 pressed.is_some_and(|at| field.state.read(cx).input_bounds().contains(&at));
+            if text == field.shown {
+                // The accent box left as it was: if `Custom` was chosen for
+                // it, nothing was typed, and the select goes back.
+                left_alone |= id == "a.accent" && !(focused && inside);
+                continue;
+            }
             if focused && inside {
                 continue;
             }
             dirty.push((id.clone(), text));
+        }
+        if left_alone && self.appearance.custom_left_unchanged() {
+            cx.notify();
         }
         dirty.sort();
         for (id, text) in dirty {

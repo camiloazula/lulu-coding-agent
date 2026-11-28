@@ -545,6 +545,85 @@ pub(crate) fn boards(context: impl Fn() -> HeadlessAppContext, out: &Path, dark:
     }
 }
 
+/// The Accent select shows the accent in force after the preset changes under
+/// it (an import crosses presets): gpui-component keeps the selected index
+/// through new items, and `Custom` is at a different index in each preset's
+/// list, so the select is chosen again, not trusted to hold the right value.
+pub(crate) fn the_accent_select_follows_a_preset_it_crossed(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    let put = |cx: &mut HeadlessAppContext, text: String| {
+        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+    };
+    let shown = |cx: &mut HeadlessAppContext| cx.update(|cx| settings.read(cx).accent_shown(cx));
+    let hex = |text: &str| Hex::read(text).unwrap();
+    assert_eq!(shown(&mut cx), Some("Orange"), "Lulu's own accent");
+    let lulu_custom = Look::of(ThemePreset::Lulu).with_accent(true, Some(hex("#3d59a1")));
+    let tokyo_custom = Look::of(ThemePreset::TokyoNight).with_accent(true, Some(hex("#123456")));
+    let tokyo_purple = Look::of(ThemePreset::TokyoNight)
+        .with_named_accent(&presets::accents(ThemePreset::TokyoNight)[1]);
+    // Custom is the fifth item of Lulu's list and the seventh of Tokyo Night's.
+    for (look, name) in [
+        (&lulu_custom, "Custom"),
+        (&tokyo_custom, "Custom"),
+        (&lulu_custom, "Custom"),
+        (&tokyo_purple, "Purple"),
+        (&lulu_custom, "Custom"),
+        (&Look::of(ThemePreset::Catppuccin), "Mauve"),
+    ] {
+        put(&mut cx, look.share());
+        click(&mut cx, handle, "appearance-import");
+        frame(&mut cx, handle);
+        assert_eq!(shown(&mut cx), Some(name), "after importing {look:?}");
+    }
+}
+
+/// Choosing the preset already in force (the select confirms a re-pick)
+/// changes nothing: the adjustments stay; Reset is what clears them.
+pub(crate) fn choosing_the_preset_in_force_keeps_the_adjustments(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    type_into(&mut cx, handle, &settings, "a.accent", "#3d59a1");
+    frame(&mut cx, handle);
+    let adjusted = look(&mut cx);
+    assert!(adjusted.is_adjusted());
+    choose(&mut cx, handle, "appearance-preset", 0);
+    assert_eq!(look(&mut cx), adjusted, "the adjustment is still in force");
+    assert_eq!(
+        saved(&saver).expect("still saved").dark.accent.as_deref(),
+        Some("#3d59a1")
+    );
+    assert!(has(&mut cx, handle, "appearance-reset"));
+}
+
+/// `Custom` chosen and the box left as it was (`esc`, or a press elsewhere)
+/// puts the select back on the accent in force.
+pub(crate) fn custom_left_without_a_colour_puts_the_select_back(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    let shown = |cx: &mut HeadlessAppContext| cx.update(|cx| settings.read(cx).accent_shown(cx));
+    let custom = presets::accents(ThemePreset::Lulu).len();
+    choose(&mut cx, handle, "appearance-accent-select", custom);
+    assert_eq!(shown(&mut cx), Some("Custom"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(
+            settings.read(cx).editing(window, cx),
+            "the box has the keyboard"
+        );
+    })
+    .unwrap();
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(shown(&mut cx), Some("Orange"), "the accent in force");
+    // A colour typed after Custom keeps it, since it is not a named accent.
+    choose(&mut cx, handle, "appearance-accent-select", custom);
+    type_into(&mut cx, handle, &settings, "a.accent", "#3d59a1");
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(shown(&mut cx), Some("Custom"));
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -553,4 +632,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     a_background_on_the_wrong_side_is_refused(context());
     a_theme_is_copied_and_imported(context());
     the_font_is_saved(context());
+    the_accent_select_follows_a_preset_it_crossed(context());
+    choosing_the_preset_in_force_keeps_the_adjustments(context());
+    custom_left_without_a_colour_puts_the_select_back(context());
 }
