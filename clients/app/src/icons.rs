@@ -242,11 +242,15 @@ pub enum Chrome {
     Refresh,
     /// Bring something in: import a theme from the clipboard.
     Import,
+    /// Make the text smaller: Settings › Appearance's Font size.
+    TextSmaller,
+    /// Make the text larger: Settings › Appearance's Font size.
+    TextLarger,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -284,6 +288,8 @@ impl Chrome {
         Self::Commit,
         Self::Refresh,
         Self::Import,
+        Self::TextSmaller,
+        Self::TextLarger,
     ];
 
     /// The shape of this control's icon.
@@ -325,6 +331,8 @@ impl Chrome {
             Self::Commit => IconName::GitCommitHorizontal,
             Self::Refresh => IconName::RefreshCw,
             Self::Import => IconName::Download,
+            Self::TextSmaller => IconName::AArrowDown,
+            Self::TextLarger => IconName::AArrowUp,
         }
     }
 

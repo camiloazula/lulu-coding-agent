@@ -370,6 +370,9 @@ window, that each icon is 14 px wide and high.
   shares `Copy` (which copies a theme) and `Revert` (which puts a preset's
   colours back) with the controls above, each keeping its one meaning: copy,
   put back.
+  The text size's (Settings › Appearance's Font size): `Chrome::TextSmaller` and
+  `Chrome::TextLarger` (Lucide's `a-arrow-down` and `a-arrow-up`, added in
+  `assets.rs`), the smaller and larger steps.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
