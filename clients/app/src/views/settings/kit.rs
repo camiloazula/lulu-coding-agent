@@ -630,19 +630,33 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
         .into_any_element()
 }
 
-/// A text box for a field: a control tall, the input's own border. The box is
-/// `{id}-box`.
+/// A text box for a field: a control tall, the input's own border. `id` names
+/// the field to a person using it and to a test; the box is `{id}-box`. Two
+/// fields of a page that can share a name are drawn by [`input_box_keyed`].
 pub fn input_box(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
     t: &Tokens,
 ) -> impl IntoElement {
     let id: SharedString = id.into();
+    input_box_keyed(state, id.clone(), id, t)
+}
+
+/// [`input_box`] for a field whose name is not its own: `key`, which is
+/// unique on the page (the field's id, not its words), is what the box is
+/// `{key}-box` by, and `name` is what the field is called.
+pub fn input_box_keyed(
+    state: &Entity<InputState>,
+    key: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    t: &Tokens,
+) -> impl IntoElement {
+    let key: SharedString = key.into();
     div()
-        .id(SharedString::from(format!("{id}-box")))
+        .id(SharedString::from(format!("{key}-box")))
         .test_support()
         .h(px(space::control(t.size)))
-        .child(Input::new(state).accessibility_id(id))
+        .child(Input::new(state).accessibility_id(name.into()))
 }
 
 /// A section's page: its title, then what it holds, scrolling with `scroll`,

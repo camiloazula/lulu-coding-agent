@@ -824,7 +824,14 @@ impl SettingsSheet {
                             .when(here, |item| item.bg(t.raised))
                             .aria_label(section.name())
                             .child(Page::Settings(section).painted(paint).flex_none())
-                            .child(section.name())
+                            .child(
+                                div()
+                                    .id(("settings-section-name", section as usize))
+                                    .test_support()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(section.name()),
+                            )
                             .on_click(cx.listener(move |settings, _, window, cx| {
                                 settings.go(section, window, cx);
                             }))

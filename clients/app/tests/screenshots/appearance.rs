@@ -646,6 +646,25 @@ pub(crate) fn custom_left_without_a_colour_puts_the_select_back(mut cx: Headless
     assert_eq!(shown(&mut cx), Some("Custom"));
 }
 
+/// `Custom` chosen and the text size stepped while its box has the keyboard
+/// (`⌘=`): the size changes and is saved, and the select still shows `Custom`.
+pub(crate) fn stepping_the_size_leaves_a_custom_accent_being_edited(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let shown = |cx: &mut HeadlessAppContext| cx.update(|cx| settings.read(cx).accent_shown(cx));
+    let custom = presets::accents(ThemePreset::Lulu).len();
+    choose(&mut cx, handle, "appearance-accent-select", custom);
+    assert_eq!(shown(&mut cx), Some("Custom"));
+    chord(&mut cx, handle, "cmd-=");
+    assert_eq!(look(&mut cx).size().px(), 15, "the size was stepped");
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(15));
+    assert_eq!(
+        shown(&mut cx),
+        Some("Custom"),
+        "the accent is still being chosen"
+    );
+}
+
 /// Put the text size `px` in force over the window that is open, as a choice
 /// made while the app runs would, and draw the result.
 fn set_size(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, px: u32) {
@@ -704,6 +723,31 @@ pub(crate) fn at_the_largest_size_a_row_and_an_input_box_hold_their_line(
         "the select is {select} tall in a {input} control"
     );
     assert!(Slot::Ui.line_at(size) <= input, "a Ui line fits a control");
+
+    // A section's name in the list is cut short, not drawn past the list's
+    // edge: "Editor and notifications" is wider than the list at 17.
+    let mut checked = 0;
+    for section in Section::ALL {
+        let ends = cx
+            .update_window(handle.into(), |_, window, _| {
+                let row = window.try_find(("settings-section", section as usize))?;
+                let name = window.try_find(("settings-section-name", section as usize))?;
+                Some((
+                    row.bounds().right().as_f32(),
+                    name.bounds().right().as_f32(),
+                ))
+            })
+            .unwrap();
+        if let Some((row, name)) = ends {
+            checked += 1;
+            assert!(
+                name <= row,
+                "{} runs past its row: {name} past {row}",
+                section.name()
+            );
+        }
+    }
+    assert!(checked >= 10, "{checked} section names were drawn");
 }
 
 /// The rows of the transcript, top to bottom, as (kind, top, bottom).
@@ -784,18 +828,8 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
     assert_eq!(line, Some(Slot::Body.line_at(TextSize::DEFAULT)));
 
-    // The list is told to measure its rows again when the size changes (it
-    // measures the rows it lays out each frame, but keeps the others' heights,
-    // which the scrollbar and the scroll offsets are made of), and only then.
-    let told = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.remeasures());
-    let quiet = told(&mut cx);
-    set_size(&mut cx, handle, 14);
-    assert_eq!(told(&mut cx), quiet, "the size did not change");
-    set_size(&mut cx, handle, 17);
-    assert_eq!(told(&mut cx), quiet + 1, "the list is told once");
-    set_size(&mut cx, handle, 17);
-    assert_eq!(told(&mut cx), quiet + 1, "the same size is not a change");
     // The row count has not changed; the heights have.
+    set_size(&mut cx, handle, 17);
     let after = transcript_rows(&mut cx, handle, count);
     assert!(after.len() >= 2, "{after:?}");
     assert_apart(&after, "after 14 to 17");
@@ -829,6 +863,104 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     assert!(
         (grown - wanted).abs() < 1.,
         "the box grew by {grown}, three lines should grow it by {wanted}"
+    );
+}
+
+/// A text size changed while the reader is scrolled up in a conversation
+/// taller than the window: the row at the top of the view keeps the reader's
+/// place in it by proportion, so it is still cut at the same fraction of its
+/// new height. The list does that only when it is told to measure its rows
+/// again (it draws the rows in view afresh on every frame, but not what is
+/// above and below, nor the place in the row at the top).
+pub(crate) fn a_live_size_change_keeps_the_reader_in_the_row_at_the_top(
+    mut cx: HeadlessAppContext,
+) {
+    let paragraph = "The answer is a paragraph long enough to fill the line it is on, and then it wraps, which it can only do at the column's edge. It goes on a little longer so that the next size has more to wrap. ";
+    let mut events = Vec::new();
+    for at in 0..6 {
+        let id = format!("c{at}");
+        events.push(read(&id, "clients/app/src/theme.rs"));
+        events.push(read_end(&id, 12 + at));
+        events.push(text(&paragraph.repeat(8)));
+    }
+    let (handle, ws) = markdown::open(&mut cx, 1100., 600., vec![Beat::Events(events)]);
+    for _ in 0..3 {
+        frame(&mut cx, handle);
+    }
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+
+    // The rows in view, as (kind, index, top, bottom), and the view's top.
+    let rows = |cx: &mut HeadlessAppContext| {
+        let mut found = Vec::new();
+        for kind in ["answer", "step"] {
+            for at in rows_of(cx, handle, kind, count) {
+                let bounds = cx
+                    .update_window(handle.into(), |_, window, _| {
+                        window.find((kind, at)).bounds()
+                    })
+                    .unwrap();
+                found.push((kind, at, bounds.top().as_f32(), bounds.bottom().as_f32()));
+            }
+        }
+        found.sort_by(|a, b| a.2.total_cmp(&b.2));
+        let top = cx
+            .update_window(handle.into(), |_, window, _| {
+                window.find("transcript").bounds().top().as_f32()
+            })
+            .unwrap();
+        (found, top)
+    };
+    let (shown, _) = rows(&mut cx);
+    let first = shown.iter().map(|row| row.1).min().expect("rows in view");
+    assert!(
+        first >= 4,
+        "the conversation is taller than the window: row {first} of {count} is the first in view"
+    );
+
+    // Scroll up from the end until an answer is cut by the top of the view.
+    let mut cut = None;
+    for _ in 0..40 {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.scroll(
+                "transcript",
+                gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(40.))),
+                cx,
+            );
+        })
+        .unwrap();
+        frame(&mut cx, handle);
+        let (shown, top) = rows(&mut cx);
+        cut = shown
+            .iter()
+            .find(|row| row.0 == "answer" && row.2 < top - 60. && row.3 > top + 100.)
+            .copied();
+        if cut.is_some() {
+            break;
+        }
+    }
+    let (_, at, was_top, was_bottom) = cut.expect("an answer cut by the top of the view");
+    let (_, view) = rows(&mut cx);
+    let cut_by = view - was_top;
+    assert!(cut_by > 60., "{cut_by} of the row is above the view");
+
+    set_size(&mut cx, handle, 17);
+    let (shown, view) = rows(&mut cx);
+    let (_, _, now_top, now_bottom) = *shown
+        .iter()
+        .find(|row| row.0 == "answer" && row.1 == at)
+        .expect("the same answer is still in view");
+    assert!(
+        now_bottom - now_top > (was_bottom - was_top) + 20.,
+        "the answer is taller at 17: {was_top}..{was_bottom} then {now_top}..{now_bottom}"
+    );
+    let now_cut_by = view - now_top;
+    let grew = (now_bottom - now_top) / (was_bottom - was_top);
+    assert!(
+        now_cut_by > cut_by * (1. + (grew - 1.) / 2.),
+        "the reader stays at the same fraction of the row: {cut_by} of {} above the view \
+         before, {now_cut_by} of {} after",
+        was_bottom - was_top,
+        now_bottom - now_top
     );
 }
 
@@ -1056,8 +1188,10 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_accent_select_follows_a_preset_it_crossed(context());
     choosing_the_preset_in_force_keeps_the_adjustments(context());
     custom_left_without_a_colour_puts_the_select_back(context());
+    stepping_the_size_leaves_a_custom_accent_being_edited(context());
     at_the_largest_size_a_row_and_an_input_box_hold_their_line(context());
     a_live_size_change_is_measured_again(context());
+    a_live_size_change_keeps_the_reader_in_the_row_at_the_top(context());
     the_font_size_steps_and_resets(context());
     the_text_size_keys_work_over_the_settings_sheet(context());
     the_text_size_keys_work_without_a_sheet(context());

@@ -448,6 +448,7 @@ mod macos {
         sidebar::the_list_shows_the_newest_six_and_the_rest_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());
+        sidebar::an_open_menu_stays_in_the_window_when_the_text_grows(context());
         sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
         sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
         sidebar::the_rails_numbers_count_its_rows(context());

@@ -238,7 +238,9 @@ impl Workspace {
 
     /// The height of a line the composer's editor last laid its text out
     /// with, in pixels: what a test reads to see the editor follow the text
-    /// size.
+    /// size. Public and hidden from the docs for the screenshot tests, which
+    /// are outside the crate; nothing in the app reads it.
+    #[doc(hidden)]
     pub fn composer_row_height(&self, cx: &App) -> Option<f32> {
         crate::theme::laid_out_line(self.composer.editor.read(cx))
     }

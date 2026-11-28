@@ -458,7 +458,7 @@ impl Render for HelpSheet {
                             .border_color(if current { t.accent } else { t.clear() })
                             .when(current, |item| item.bg(t.raised))
                             .child(Page::Help(item).painted(paint).flex_none())
-                            .child(item.name())
+                            .child(div().min_w_0().truncate().child(item.name()))
                             .on_click(
                                 cx.listener(move |help, _, window, cx| help.show(item, window, cx)),
                             )

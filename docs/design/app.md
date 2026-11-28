@@ -236,9 +236,10 @@ cyan, a keyword and a string would be one colour in fenced code.
   field being edited; never dim or blink.
 - **Space**: the vertical rhythm is on a 4 px grid (`theme::space`). A row
   the pointer picks (a session, a file, a setting, a menu item) is 32 px
-  and a control (a button, a toolbar's button, a fold row, a search field)
-  is 28 px, at the default text size; both grow with the text size (Text
-  size, below). Between sections 24 px, a panel's inset 16 px, a row's
+  and a control (a button with words, a toolbar's button with words, a fold
+  row, a search field) is 28 px, at the default text size; both grow with the
+  text size (Text size, below). An icon-only button holds no text and stays
+  28 px. Between sections 24 px, a panel's inset 16 px, a row's
   side padding and a heading's room above its rows 12 px, between a row's
   parts 8 px, between an icon and its word or under a heading 4 px. Inside
   a row, 6 and 10 remain as half steps. A section heading sits 16 px under
@@ -276,8 +277,8 @@ cyan, a keyword and a string would be one colour in fenced code.
   notification; 8 px on a diff block; 16 px on a starter chip; 6 px on buttons; 4 px
   on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
   popover, the palette and a notification. Buttons are 28 px tall at the default text size (`space::control(size)`).
-- **Theme**: the window's look is one value, `theme::Look`: a colour preset, the person's adjustments to its colours in each colour mode, and the font. It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `Look` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
-- **Presets**: `app.appearance.preset` is `lulu` (the default), `tokyo-night`, `catppuccin` or `flexoki`, each with the dark and light sets of the tables above. Choosing another preset starts over on it: its colours in both modes, every adjustment cleared, the font kept. Choosing the one already in force changes nothing (the select confirms a re-pick, and Reset is what puts a preset's colours back). `ThemePreset` in the config lists them and `theme/presets.rs` holds their palettes; every test runs over all of them.
+- **Theme**: the window's look is one value, `theme::Look`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `Look` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
+- **Presets**: `app.appearance.preset` is `lulu` (the default), `tokyo-night`, `catppuccin` or `flexoki`, each with the dark and light sets of the tables above. Choosing another preset starts over on it: its colours in both modes, every adjustment cleared, the font and the text size kept. Choosing the one already in force changes nothing (the select confirms a re-pick, and Reset is what puts a preset's colours back). `ThemePreset` in the config lists them and `theme/presets.rs` holds their palettes; every test runs over all of them.
 - **Adjustments**: `app.appearance.dark` and `app.appearance.light` each hold an `accent`, a `background` and a `foreground` as `#rrggbb`. A value equal to the preset's own is not kept, and an unset one keeps the preset's colour. The page draws each as a box for the mode on show (dark's while dark is on), its text the colour in force, with a dot of the colour drawn beside it. An empty box clears its colour; a colour that is not `#rrggbb` is refused on the status line and the box shows the saved colour again. The Accent select offers the preset's accents, which set both modes: Lulu's are Orange `#ff7033` / `#b63c0a` (the table's own), Blue `#5b9cff` / `#2563eb`, Violet `#a78bfa` / `#7c3aed` and Teal `#7fcfc8` / `#146e68`; `Custom` gives the accent box the keyboard, and leaving the box as it was (`esc`, a press elsewhere, `tab`) puts the select back on the accent in force. Only a background can be refused, and only when its mode cannot serve it: dark needs white text to reach 7:1 on it, so `#595959` and darker are dark, `#959595` and lighter are light, and no text reaches 7:1 on the greys between. Text, the accent and the status colours are never refused: they are stepped, as below, and the box then says `Drawn as #7189c9 so it reads here.`
 - **How a set is made** (`theme/derive.rs`, `adjusted`; with no adjustment in a mode, the preset's table is that mode's set, unchanged):
   1. A background replaces `bg`, and `sunk` and `surface` are mixed from it: in dark, `sunk` 22% of the way to black and `surface` 2.6% to white; in light, `sunk` 3.2% to black and `surface` 50% to white.
@@ -1101,8 +1102,8 @@ by default.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
   tabs, Steps and Changes (§14), the counts beside them; a close button;
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
-  icon buttons with 16 px icons (every top-level button of the window is
-  that size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
+  icon buttons with 16 px icons (every icon-only button of the window is
+  that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
   sessions' search is (a search icon and `Search in this step` in a
   bordered box; its place among the matches at its end once it holds words;
   `/` puts the keyboard in it, `esc` clears it), Copy this step, Previous step and Next step (`Back to steps` over an
@@ -1494,12 +1495,15 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
     larger one are inert: drawn in `hint`, with no hover and no pointer. Each
     step saves the size and puts it in force at once, and the status line says
     `Font size: N.`, for a step and for the reset. The size is saved as
-    `app.appearance.font_size`: unset is 14 and writes nothing; a number
-    outside 13 to 17 is set to the nearest bound and logged, and the next save
-    writes the bound; 14 written in the file is the default and is left out on
-    the next save; a value that is not a number fails the config read. The
-    size is not in the `lulu-theme-v1:` line, so a copied theme and an
-    imported one keep the size in force.
+    `app.appearance.font_size`: unset is 14 and writes nothing. The field is
+    a whole number from zero, so a word, a negative number and a number with
+    a fraction (`-1`, `15.5`) fail the config read. A whole number outside 13
+    to 17 is drawn at the nearest bound and logged, and the file keeps it as
+    it is until the next time Settings › Appearance saves, which writes the
+    bound (a save of another setting writes the file's value back as it was); 14 written
+    in the file is the default and is left out on that save. The size is not
+    in the `lulu-theme-v1:` line, so a copied theme and an imported one keep
+    the size in force.
 
   `kit::hex_field` is a 14 px round dot of the colour in force, so a stepped
   colour is seen as drawn, then a 104 px input holding `#rrggbb`. A box shows

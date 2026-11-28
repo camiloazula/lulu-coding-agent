@@ -2039,7 +2039,7 @@ impl Render for Shell {
                     .children(toast::render(self, cx))
                     .children(closing::render(self, window, cx))
                     .children(project::render(self, window, cx))
-                    .children(menu_layer(self, cx)),
+                    .children(menu_layer(self, window, cx)),
             )
             .children(sheet)
     }

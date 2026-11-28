@@ -1845,6 +1845,56 @@ pub(crate) fn bounds_of(
         .unwrap()
 }
 
+/// A row menu open at the foot of the window, where it only just fits, when
+/// the text size grows under it: the menu is taller, and is drawn inside the
+/// window all the same, not past its edge.
+pub(crate) fn an_open_menu_stays_in_the_window_when_the_text_grows(mut cx: HeadlessAppContext) {
+    let rig = design_rig(&mut cx);
+    let handle = rig.handle;
+    let window = cx
+        .update_window(handle.into(), |_, window, _| window.bounds().size)
+        .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            // The pointer is at the window's foot: the menu is pushed up.
+            let foot = gpui_kit::point(px(300.), window.bounds().size.height - px(4.));
+            shell.open_group_menu(0, Some(foot), window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let sheet = bounds_of(&mut cx, handle, "row-menu");
+    // The menu keeps 8 px from the window's edge, less its 2 px of border,
+    // which its height does not count.
+    assert!(
+        sheet.bottom() <= window.height - px(4.),
+        "the menu fits at 14: {sheet:?} in {window:?}"
+    );
+    assert!(
+        sheet.bottom() >= window.height - px(10.),
+        "the menu is pushed up to the window's edge: {sheet:?} in {window:?}"
+    );
+
+    cx.update(|cx| {
+        let look = lulu_app::theme::look(cx)
+            .clone()
+            .with_size(lulu_app::theme::TextSize::MAX);
+        lulu_app::theme::apply(look, None, cx);
+        cx.refresh_windows();
+    });
+    render(&mut cx, handle);
+    render(&mut cx, handle);
+    let large = bounds_of(&mut cx, handle, "row-menu");
+    assert!(
+        large.size.height > sheet.size.height,
+        "the menu is taller at 17: {sheet:?} then {large:?}"
+    );
+    assert!(
+        large.bottom() <= window.height - px(4.),
+        "the open menu is still inside the window at 17: {large:?} in {window:?}"
+    );
+}
+
 /// A session's row from the keyboard: `⇥` reaches the rows, `↓` moves, `F2`
 /// renames in the row, `⌘.` opens its menu hung from its `…`, `⌘⌫` asks to
 /// delete; a name saved through `/title`'s own code and read back from the

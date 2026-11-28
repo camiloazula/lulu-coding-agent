@@ -466,8 +466,9 @@ pub fn sans(cx: &App) -> SharedString {
 
 /// The height of a line `editor` last laid its text out with, in pixels, once
 /// it has drawn: it follows the text style the editor is drawn in, so a test
-/// reads it to see the editor follow the text size.
-pub fn laid_out_line(editor: &gpui_kit::component::input::EditorState) -> Option<f32> {
+/// reads it (through `Workspace::composer_row_height`) to see the editor
+/// follow the text size.
+pub(crate) fn laid_out_line(editor: &gpui_kit::component::input::EditorState) -> Option<f32> {
     editor.line_height().map(Pixels::as_f32)
 }
 
@@ -756,8 +757,9 @@ pub mod space {
         32. + 2. * size.over_default() as f32
     }
 
-    /// A control: a button, a toolbar's button, a fold row, a search field.
-    /// 28 px up to the default text size, then 2 px more for each pixel above.
+    /// A control: a button with words, a toolbar's button with words, a fold
+    /// row, a search field (an icon-only button holds no text and stays
+    /// 28 px). 28 px up to the default text size, then 2 px more for each pixel above.
     #[must_use]
     pub const fn control(size: TextSize) -> f32 {
         28. + 2. * size.over_default() as f32
@@ -991,8 +993,8 @@ impl Font {
 }
 
 /// What Settings › Appearance holds: the colour preset, the person's
-/// adjustments to its colours in each mode, and the window's face. It is only
-/// ever built valid, and kept as a global; [`apply`] puts a new one in force.
+/// adjustments to its colours in each mode, the window's face and how large
+/// its text is. It is only ever built valid, and kept as a global; [`apply`] puts a new one in force.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Look {
     preset: ThemePreset,

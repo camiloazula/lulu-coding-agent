@@ -1187,7 +1187,10 @@ something seen in the traces and left.
 - **Icons and fixed widths do not follow the text size.** At 13 to 17 px the
   text grows and the icons do not: they stay 14 px, and the icon-only boxes stay
   22 to 30 px. The widths stay too: the sidebar at 260 px
-  (`WIDTH` in `clients/app/src/views/sidebar.rs`), the Help sheet's 64 px key
+  (`WIDTH` in `clients/app/src/views/sidebar.rs`), the Settings and Help
+  sheets' 220 px section list (`SECTIONS_WIDTH` in
+  `clients/app/src/views/shell/sheet.rs`, where a name wider than it is cut
+  short at 17 px: "Editor and notifications"), the Help sheet's 64 px key
   column (`KEY_WIDTH` in `clients/app/src/views/help.rs`), the 150 px choice
   labels in `clients/app/src/views/settings/kit.rs`, and the thresholds that
   change a layout, the sheet's fill below 760 px (`FILLS_BELOW` in

@@ -576,16 +576,11 @@ pub const BINDINGS: &[Binding] = &[
     .command(Builtin::Settings),
     Binding::new(Window, "", "Toggle sidebar", "Show or hide it")
         .chords(&[chord("cmd-b", Act::ToggleSidebar)]),
-    Binding::new(
-        Window,
-        "",
-        "Larger text",
-        "One size up, to 17; Settings › Appearance shows the size",
-    )
-    .chords(&[chord("cmd-=", Act::TextSize(TextStep::Larger))]),
-    Binding::new(Window, "", "Smaller text", "One size down, to 13")
+    Binding::new(Window, "", "Larger text", "One size up, as far as 17")
+        .chords(&[chord("cmd-=", Act::TextSize(TextStep::Larger))]),
+    Binding::new(Window, "", "Smaller text", "One size down, as far as 13")
         .chords(&[chord("cmd--", Act::TextSize(TextStep::Smaller))]),
-    Binding::new(Window, "", "Default text size", "Back to 14")
+    Binding::new(Window, "", "Default text size", "Back to the default, 14")
         .chords(&[chord("cmd-0", Act::TextSize(TextStep::Reset))]),
     Binding::new(
         Window,

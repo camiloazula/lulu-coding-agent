@@ -65,8 +65,6 @@ pub struct TranscriptState {
     /// row's height depends on both, and the list keeps the heights it
     /// measured until it is told otherwise.
     measured: Option<(TextSize, SharedString)>,
-    /// How many times that told the list to measure every row again.
-    remeasured: usize,
     frame: Rc<Frame>,
     rows: Rc<Vec<Row>>,
     opened: Rc<Opened>,
@@ -101,7 +99,6 @@ impl TranscriptState {
         Self {
             list: cx.new(|cx| MessageScrollerState::new(0, cx)),
             measured: None,
-            remeasured: 0,
             frame: Rc::new(Frame::default()),
             rows: Rc::new(Vec::new()),
             opened: Rc::new(Opened::default()),
@@ -118,7 +115,9 @@ impl TranscriptState {
 
     /// The rows are about to be drawn at `size` in the face `family`: when
     /// either is not what they were last measured at, every row is measured
-    /// again (the list keeps the height of a row it has measured).
+    /// again: the list keeps the height of a row it has measured, and keeps
+    /// the reader's place in the row at its top as pixels, where the row's
+    /// height has changed.
     fn measured_at(&mut self, size: TextSize, family: SharedString, cx: &mut Context<Workspace>) {
         let now = (size, family);
         if self.measured.as_ref() == Some(&now) {
@@ -126,7 +125,6 @@ impl TranscriptState {
         }
         // The first frame measures everything anyway.
         if self.measured.replace(now).is_some() {
-            self.remeasured += 1;
             self.list.update(cx, MessageScrollerState::remeasure);
         }
     }
@@ -175,12 +173,6 @@ impl TranscriptState {
     /// How many rows the list shows now.
     pub fn row_count(&self) -> usize {
         self.rows.len()
-    }
-
-    /// How many times a change of the text size or the face told the list to
-    /// measure every row again.
-    pub fn remeasures(&self) -> usize {
-        self.remeasured
     }
 
     /// Read the turns again if anything changed, and tell the list which of

@@ -28,8 +28,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context,
     Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    Window,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window,
 };
 
 use super::closing::{sessions, Ask, Closing};
@@ -234,7 +234,8 @@ pub(in crate::views) struct Menu {
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
     /// the menu is for, when it is drawn more than once (Needs you, Pinned).
     key: String,
-    /// Where its top-left corner is, in the window.
+    /// Where it was asked to hang its top-left corner, in the window: it is
+    /// drawn where [`placed`] keeps it in the window at the size in force.
     at: Point<Pixels>,
     /// The item the keyboard is on.
     cur: usize,
@@ -674,8 +675,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (width, height) = (menu_width(&target), menu_height(&target, tokens(cx).size));
-        let bounds = window.bounds().size;
+        let width = menu_width(&target);
         let at = pointer.unwrap_or_else(|| {
             self.row_bounds
                 .borrow()
@@ -701,10 +701,6 @@ impl Shell {
                     point(row.right() - px(inset + width), row.bottom())
                 })
         });
-        let at = point(
-            at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
-            at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
-        );
         let (this, own) = (cx.weak_entity(), window.window_handle());
         self.menu_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
@@ -1346,18 +1342,41 @@ fn menu_height(target: &Target, size: TextSize) -> f32 {
     PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
 }
 
-/// The menu over the window: a sheet at the point it was asked at.
-pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+/// Where the menu of `target` is drawn when it was asked to hang at `at`: as
+/// near as it fits in a window of `bounds` with `EDGE` to spare, its height
+/// taken at the text `size` now in force (a size changed under an open menu
+/// makes it taller).
+fn placed(
+    at: Point<Pixels>,
+    target: &Target,
+    bounds: Size<Pixels>,
+    size: TextSize,
+) -> Point<Pixels> {
+    let (width, height) = (menu_width(target), menu_height(target, size));
+    point(
+        at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
+        at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
+    )
+}
+
+/// The menu over the window: a sheet at the point it was asked at, kept
+/// inside the window.
+pub(in crate::views) fn layer(
+    shell: &Shell,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let menu = shell.menu.as_ref()?;
     let t = *tokens(cx);
+    let at = placed(menu.at, &menu.target, window.bounds().size, t.size);
     let list = items(&menu.target);
     let cur = menu.cur;
     let mut sheet = v_flex()
         .id("row-menu")
         .test_support()
         .absolute()
-        .left(menu.at.x)
-        .top(menu.at.y)
+        .left(at.x)
+        .top(at.y)
         .w(px(menu_width(&menu.target)))
         .p(px(PADDING))
         .rounded(px(8.))

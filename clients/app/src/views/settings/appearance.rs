@@ -813,12 +813,24 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         self.appearance.custom = false;
+        self.keep_look(look, message, window, cx);
+    }
+
+    /// [`Self::set_look`] for a change that is not of the accent (the text
+    /// size): a `Custom` accent being edited stays what the select shows.
+    fn keep_look(
+        &mut self,
+        look: Look,
+        message: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         put_in_force(look, &self.backend.saver, window, cx);
         self.written(message, cx);
     }
 
     /// A preset was chosen: its colours in both modes, every adjustment
-    /// cleared, the font kept.
+    /// cleared, the font and the text size kept.
     fn choose_preset(&mut self, preset: ThemePreset, window: &mut Window, cx: &mut Context<Self>) {
         let look = theme::look(cx).clone();
         // Choosing the preset in force again changes nothing (the select
@@ -880,7 +892,7 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         if let Some((look, message)) = stepped(theme::look(cx), step) {
-            self.set_look(look, Some(message), window, cx);
+            self.keep_look(look, Some(message), window, cx);
         }
     }
 

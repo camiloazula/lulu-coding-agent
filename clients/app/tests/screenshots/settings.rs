@@ -860,6 +860,15 @@ pub(crate) fn a_refused_setting_keeps_its_value_and_says_why(mut cx: HeadlessApp
     };
     let said = |cx: &mut HeadlessAppContext| cx.update(|cx| settings.read(cx).status().cloned());
 
+    // The box is named by the field's own id, which is the page's alone, and
+    // not by its words, which another field may share.
+    frame(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(window.try_find("i.set:sample/limit-box").is_some());
+        assert!(window.try_find("Sample limit-box").is_none());
+    })
+    .unwrap();
+
     type_into(&mut cx, handle, &settings, "i.set:sample/limit", "12");
     assert_eq!(limit(&saver), Some(serde_json::json!(12)));
 

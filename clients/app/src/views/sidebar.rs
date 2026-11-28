@@ -2075,9 +2075,10 @@ pub(super) fn panel_toggle(
     )
 }
 
-/// A corner button and the icon in it: the size of every top-level button
+/// A corner button and the icon in it: the size of every icon-only button
 /// of the window (the review pane's toolbar too), a step over the 14 px of
-/// the icons beside text, and inside the 34 px strip.
+/// the icons beside text, and inside the 34 px strip. It holds no text, so it
+/// stays this size at every text size.
 const CORNER: f32 = 28.;
 const CORNER_ICON: f32 = 16.;
 

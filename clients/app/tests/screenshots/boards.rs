@@ -622,9 +622,6 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
 /// with the size in force before the window opens. It checks no pane; the
 /// default board does.
 pub(crate) fn done_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    if !dark {
-        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
-    }
     cx.update(|cx| {
         let look = lulu_app::theme::look(cx)
             .clone()
@@ -636,7 +633,7 @@ pub(crate) fn done_board_large(mut cx: HeadlessAppContext, out: &Path, dark: boo
 
 /// The finished turn in its window, drawn and checked, and captured as `board`.
 fn done_scene(
-    mut cx: &mut HeadlessAppContext,
+    cx: &mut HeadlessAppContext,
     out: &Path,
     dark: bool,
     diff_inline: bool,
@@ -650,9 +647,9 @@ fn done_scene(
     // The board with no diff open is the one whose last message carries a
     // dropped PNG (§9.4).
     let (handle, ws) = if diff_inline {
-        session(&mut cx, beats)
+        session(cx, beats)
     } else {
-        session_with_image(&mut cx, beats)
+        session_with_image(cx, beats)
     };
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
@@ -673,25 +670,25 @@ fn done_scene(
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    assert_eq!(rows_of(&mut cx, handle, "folded", count).len(), 2);
+    assert_eq!(rows_of(cx, handle, "folded", count).len(), 2);
     assert_eq!(
-        rows_of(&mut cx, handle, "step", count).len(),
+        rows_of(cx, handle, "step", count).len(),
         3,
         "two edits and the run"
     );
-    assert_eq!(rows_of(&mut cx, handle, "answer", count).len(), 1);
+    assert_eq!(rows_of(cx, handle, "answer", count).len(), 1);
     assert_eq!(
-        rows_of(&mut cx, handle, "pictures", count).len(),
+        rows_of(cx, handle, "pictures", count).len(),
         usize::from(!diff_inline),
         "the dropped PNG is a row of thumbnails under the message"
     );
-    let footers = rows_of(&mut cx, handle, "footer", count);
+    let footers = rows_of(cx, handle, "footer", count);
     assert_eq!(footers.len(), 1, "the footer");
-    assert!(!has(&mut cx, handle, "liveline"), "the turn is over");
-    assert!(!has(&mut cx, handle, "stop"));
-    assert!(has(&mut cx, handle, "files-changed"), "2 files changed");
+    assert!(!has(cx, handle, "liveline"), "the turn is over");
+    assert!(!has(cx, handle, "stop"));
+    assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(
-        rows_of(&mut cx, handle, "diff", count).len(),
+        rows_of(cx, handle, "diff", count).len(),
         usize::from(diff_inline)
     );
     capture(cx, handle, out, &super::golden::named(board, dark));
