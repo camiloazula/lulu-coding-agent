@@ -244,6 +244,9 @@ pub struct Tokens {
     pub shadow: Hsla,
     /// Whether this is the dark set.
     pub dark: bool,
+    /// How large the window's text is; every slot, row and control follows
+    /// it ([`TextSize`]).
+    pub size: TextSize,
 }
 
 /// `color` at `share` of its opacity: `app.md` §4's "white 8%", "accent 16%".
@@ -294,7 +297,8 @@ impl Tokens {
         presets::tokens(ThemePreset::Lulu, false)
     }
 
-    /// The set a preset's `palette` gives in one mode, with the tints every
+    /// The set a preset's `palette` gives in one mode, at the default text
+    /// size ([`Look`] sets the size it holds), with the tints every
     /// preset has by the same rule (§4): `raised` is white 8% (dark) or black
     /// 6%, `accent_soft` the accent at 16% or 12%, the diff and sign tints
     /// `ok` and `err` at 12% and 32% or 10% and 28%, the scrim black 35% or
@@ -337,6 +341,7 @@ impl Tokens {
             scrim: at(black, pick(0.35, 0.2)),
             shadow: at(black, pick(0.45, 0.18)),
             dark,
+            size: TextSize::DEFAULT,
         }
     }
 
@@ -489,6 +494,107 @@ pub enum Slot {
     Meta,
 }
 
+/// How large the window's text is, in pixels of the `Body` slot (§4): the one
+/// number Settings › Appearance chooses and every slot, row and control
+/// follows. Only the five sizes of [`Self::RANGE`] exist, so a value in hand is
+/// always one the scale is defined for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextSize(u32);
+
+impl TextSize {
+    /// The sizes offered: `Body` from 13 to 17 px.
+    pub const RANGE: std::ops::RangeInclusive<u32> = 13..=17;
+    /// The smallest size.
+    pub const MIN: Self = Self(13);
+    /// The largest size.
+    pub const MAX: Self = Self(17);
+    /// The size the window has until it is changed: `Body` at 14 px.
+    pub const DEFAULT: Self = Self(14);
+
+    /// The size whose `Body` is `px` pixels, or `None` for a `px` outside
+    /// [`Self::RANGE`].
+    #[must_use]
+    pub const fn new(px: u32) -> Option<Self> {
+        if px >= Self::MIN.0 && px <= Self::MAX.0 {
+            Some(Self(px))
+        } else {
+            None
+        }
+    }
+
+    /// The size nearest `px`: the bound it is past, or itself in range. What
+    /// the config's value goes through, so an edited file never makes a
+    /// size the scale lacks.
+    #[must_use]
+    pub const fn clamped(px: u32) -> Self {
+        if px < Self::MIN.0 {
+            Self::MIN
+        } else if px > Self::MAX.0 {
+            Self::MAX
+        } else {
+            Self(px)
+        }
+    }
+
+    /// `Body`'s size in pixels.
+    #[must_use]
+    pub const fn px(self) -> u32 {
+        self.0
+    }
+
+    /// The next size up, or `None` at the largest (the control that asks for
+    /// it is then inert).
+    #[must_use]
+    pub const fn larger(self) -> Option<Self> {
+        Self::new(self.0 + 1)
+    }
+
+    /// The next size down, or `None` at the smallest.
+    #[must_use]
+    pub const fn smaller(self) -> Option<Self> {
+        Self::new(self.0 - 1)
+    }
+
+    /// Whether this is the default size.
+    #[must_use]
+    pub const fn is_default(self) -> bool {
+        self.0 == Self::DEFAULT.0
+    }
+
+    /// How many pixels this size is from the default: negative below it.
+    const fn step(self) -> i32 {
+        self.0 as i32 - Self::DEFAULT.0 as i32
+    }
+
+    /// How many pixels this size is above the default, 0 at or under it: what
+    /// a row and a control grow by.
+    pub(in crate::theme) const fn over_default(self) -> u32 {
+        self.0.saturating_sub(Self::DEFAULT.0)
+    }
+
+    /// The window's rem, in pixels: `Ui`'s size, never under 13, so the
+    /// library's boxes (inputs, selects, in rems) do not shrink at the small
+    /// end.
+    #[must_use]
+    pub const fn rem(self) -> f32 {
+        let ui = Slot::Ui.size_at(self);
+        if ui < 13. {
+            13.
+        } else {
+            ui
+        }
+    }
+}
+
+impl Default for TextSize {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// The smallest size any text is set at, in pixels.
+const FLOOR: i32 = 12;
+
 impl Slot {
     /// Every slot, largest first.
     pub const ALL: [Slot; 6] = [
@@ -500,43 +606,69 @@ impl Slot {
         Slot::Meta,
     ];
 
-    /// The size of the slot's text, in pixels.
+    /// The slot's size and line at the default text size.
+    const fn base(self) -> (i32, i32) {
+        match self {
+            Slot::Title => (18, 24),
+            Slot::Heading => (16, 22),
+            Slot::Filter => (15, 20),
+            Slot::Body => (14, 22),
+            Slot::Ui => (13, 20),
+            Slot::Meta => (12, 16),
+        }
+    }
+
+    /// The slot's size at `size`, in whole pixels: its default size moved as
+    /// far as `Body` is from its own, never under 12.
+    const fn px_at(self, size: TextSize) -> i32 {
+        let wanted = self.base().0 + size.step();
+        if wanted < FLOOR {
+            FLOOR
+        } else {
+            wanted
+        }
+    }
+
+    /// The size of the slot's text at `size`, in pixels.
+    #[must_use]
+    pub const fn size_at(self, size: TextSize) -> f32 {
+        self.px_at(size) as f32
+    }
+
+    /// The slot's line at `size`, in pixels: its default line, 2 px longer for
+    /// each pixel its text grew past the default and 2 px shorter for each it
+    /// shrank, so a slot held at the floor keeps its line.
+    #[must_use]
+    pub const fn line_at(self, size: TextSize) -> f32 {
+        let (base_size, base_line) = self.base();
+        (base_line + 2 * (self.px_at(size) - base_size)) as f32
+    }
+
+    /// The size of code inside the slot at `size`: Geist Mono one pixel under
+    /// the text it sits in, which reads even (the mono face has the larger
+    /// x-height), and never under 12.
+    #[must_use]
+    pub const fn code_size_at(self, size: TextSize) -> f32 {
+        let code = self.px_at(size) - 1;
+        (if code < FLOOR { FLOOR } else { code }) as f32
+    }
+
+    /// The size of the slot's text at the default text size.
     #[must_use]
     pub const fn size(self) -> f32 {
-        match self {
-            Slot::Title => 18.,
-            Slot::Heading => 16.,
-            Slot::Filter => 15.,
-            Slot::Body => 14.,
-            Slot::Ui => 13.,
-            Slot::Meta => 12.,
-        }
+        self.size_at(TextSize::DEFAULT)
     }
 
-    /// The slot's line, in pixels.
+    /// The slot's line at the default text size.
     #[must_use]
     pub const fn line(self) -> f32 {
-        match self {
-            Slot::Title => 24.,
-            Slot::Heading => 22.,
-            Slot::Filter => 20.,
-            Slot::Body => 22.,
-            Slot::Ui => 20.,
-            Slot::Meta => 16.,
-        }
+        self.line_at(TextSize::DEFAULT)
     }
 
-    /// The size of code inside the slot: Geist Mono one pixel under the text
-    /// it sits in, which reads even (the mono face has the larger x-height),
-    /// and never under 12.
+    /// The size of code inside the slot at the default text size.
     #[must_use]
     pub const fn code_size(self) -> f32 {
-        let size = self.size() - 1.;
-        if size < 12. {
-            12.
-        } else {
-            size
-        }
+        self.code_size_at(TextSize::DEFAULT)
     }
 }
 
@@ -551,23 +683,48 @@ const MARK_SIZE: f32 = 30.;
 
 /// How a view sets its type: by slot, never by size.
 pub trait Type: Styled + Sized {
-    /// Inter at `slot`'s size and line.
+    /// Inter at `slot`'s size and line at the text size in force (`t.size`).
+    fn slot_in(self, slot: Slot, t: &Tokens) -> Self {
+        self.text_size(px(slot.size_at(t.size)))
+            .line_height(px(slot.line_at(t.size)))
+    }
+
+    /// Geist Mono (`mono`, from [`mono`]) at `slot`'s code size, on its line,
+    /// at the text size in force: a path, a command, a diff, a hash, a model
+    /// id.
+    fn code_in(self, slot: Slot, t: &Tokens, mono: impl Into<SharedString>) -> Self {
+        self.font_family(mono)
+            .text_size(px(slot.code_size_at(t.size)))
+            .line_height(px(slot.line_at(t.size)))
+    }
+
+    /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
+    /// that would otherwise hand its face down: a code block's language label.
+    fn sans_in(self, slot: Slot, t: &Tokens, sans: impl Into<SharedString>) -> Self {
+        self.font_family(sans).slot_in(slot, t)
+    }
+
+    /// Inter at `slot` at the default text size.
     fn slot(self, slot: Slot) -> Self {
         self.text_size(px(slot.size())).line_height(px(slot.line()))
     }
 
-    /// Geist Mono (`mono`, from [`mono`]) at `slot`'s code size, on its line:
-    /// a path, a command, a diff, a hash, a model id.
+    /// Geist Mono at `slot`'s code size at the default text size.
     fn code(self, slot: Slot, mono: impl Into<SharedString>) -> Self {
         self.font_family(mono)
             .text_size(px(slot.code_size()))
             .line_height(px(slot.line()))
     }
 
-    /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
-    /// that would otherwise hand its face down: a code block's language label.
+    /// Inter named at `slot` at the default text size.
     fn sans(self, slot: Slot, sans: impl Into<SharedString>) -> Self {
         self.font_family(sans).slot(slot)
+    }
+
+    /// The text of a drawing that stays one size at every text size: a
+    /// preset's `Aa` chip, `Meta` at the default.
+    fn swatch(self) -> Self {
+        self.slot(Slot::Meta)
     }
 
     /// The weight that sets a word apart ([`STRONG`]).
@@ -600,6 +757,8 @@ impl<T: Styled> Type for T {}
 /// and inside a panel's edge is one of five steps. Inside a row, the gap
 /// between an icon and its word may still be 6 or 10.
 pub mod space {
+    use super::TextSize;
+
     /// Between an icon and its word, under a heading.
     pub const XS: f32 = 4.;
     /// Between a row's parts; a tab's padding; a menu's inner inset.
@@ -610,10 +769,25 @@ pub mod space {
     pub const L: f32 = 16.;
     /// Between sections; a page's padding.
     pub const XL: f32 = 24.;
-    /// A row the pointer picks: a session, a file, a setting, a menu item.
-    pub const ROW: f32 = 32.;
+    /// A row the pointer picks at the default text size.
+    pub const ROW: f32 = row(TextSize::DEFAULT);
+    /// A control at the default text size.
+    pub const CONTROL: f32 = control(TextSize::DEFAULT);
+
+    /// A row the pointer picks: a session, a file, a setting, a menu item. It
+    /// keeps its 32 px up to the default text size and grows 2 px for each
+    /// pixel of text size above it, as the line inside it does.
+    #[must_use]
+    pub const fn row(size: TextSize) -> f32 {
+        32. + 2. * size.over_default() as f32
+    }
+
     /// A control: a button, a toolbar's button, a fold row, a search field.
-    pub const CONTROL: f32 = 28.;
+    /// 28 px up to the default text size, then 2 px more for each pixel above.
+    #[must_use]
+    pub const fn control(size: TextSize) -> f32 {
+        28. + 2. * size.over_default() as f32
+    }
 }
 
 /// The gap between an answer's blocks.
@@ -1951,6 +2125,226 @@ mod tests {
             assert_eq!(slot.size().fract(), 0., "{slot:?} is not a whole pixel");
             assert!(slot.line() > slot.size(), "{slot:?} has no leading");
             last = slot.size();
+        }
+    }
+
+    /// `Slot::ALL`'s (size, line) at one text size, then the row and control.
+    type Cells = ([(f32, f32); 6], f32, f32);
+
+    /// `app.md` §4's table of the scale, by text size (`Body` in pixels):
+    /// Title, Heading, Filter, Body, Ui and Meta as size and line, then the
+    /// row and the control.
+    const TABLE: [(u32, Cells); 5] = [
+        (
+            13,
+            (
+                [
+                    (17., 22.),
+                    (15., 20.),
+                    (14., 18.),
+                    (13., 20.),
+                    (12., 18.),
+                    (12., 16.),
+                ],
+                32.,
+                28.,
+            ),
+        ),
+        (
+            14,
+            (
+                [
+                    (18., 24.),
+                    (16., 22.),
+                    (15., 20.),
+                    (14., 22.),
+                    (13., 20.),
+                    (12., 16.),
+                ],
+                32.,
+                28.,
+            ),
+        ),
+        (
+            15,
+            (
+                [
+                    (19., 26.),
+                    (17., 24.),
+                    (16., 22.),
+                    (15., 24.),
+                    (14., 22.),
+                    (13., 18.),
+                ],
+                34.,
+                30.,
+            ),
+        ),
+        (
+            16,
+            (
+                [
+                    (20., 28.),
+                    (18., 26.),
+                    (17., 24.),
+                    (16., 26.),
+                    (15., 24.),
+                    (14., 20.),
+                ],
+                36.,
+                32.,
+            ),
+        ),
+        (
+            17,
+            (
+                [
+                    (21., 30.),
+                    (19., 28.),
+                    (18., 26.),
+                    (17., 28.),
+                    (16., 26.),
+                    (15., 22.),
+                ],
+                38.,
+                34.,
+            ),
+        ),
+    ];
+
+    fn every_size() -> impl Iterator<Item = TextSize> {
+        TextSize::RANGE.map(|px| TextSize::new(px).expect("in range"))
+    }
+
+    #[test]
+    fn the_text_sizes_are_built_only_valid() {
+        assert_eq!(TextSize::DEFAULT.px(), 14);
+        assert_eq!(TextSize::default(), TextSize::DEFAULT);
+        assert!(TextSize::DEFAULT.is_default());
+        assert_eq!(every_size().count(), 5);
+        assert_eq!(every_size().next(), Some(TextSize::MIN));
+        assert_eq!(every_size().last(), Some(TextSize::MAX));
+        for px in [0, 12, 18, 99, u32::MAX] {
+            assert_eq!(TextSize::new(px), None, "{px} is not a size");
+        }
+        assert_eq!(TextSize::clamped(0), TextSize::MIN);
+        assert_eq!(TextSize::clamped(12), TextSize::MIN);
+        assert_eq!(TextSize::clamped(16).px(), 16, "in range is kept");
+        assert_eq!(TextSize::clamped(18), TextSize::MAX);
+        assert_eq!(TextSize::clamped(u32::MAX), TextSize::MAX);
+        assert_eq!(Tokens::dark().size, TextSize::DEFAULT);
+        assert_eq!(Tokens::light().size, TextSize::DEFAULT);
+    }
+
+    #[test]
+    fn larger_and_smaller_step_one_pixel_and_stop_at_the_ends() {
+        assert_eq!(TextSize::DEFAULT.larger().map(TextSize::px), Some(15));
+        assert_eq!(TextSize::DEFAULT.smaller().map(TextSize::px), Some(13));
+        assert_eq!(TextSize::MAX.larger(), None, "nothing past the largest");
+        assert_eq!(TextSize::MIN.smaller(), None, "nothing under the smallest");
+        for size in every_size() {
+            if let Some(up) = size.larger() {
+                assert_eq!(up.smaller(), Some(size));
+            }
+        }
+    }
+
+    #[test]
+    fn the_table_is_what_the_rule_gives() {
+        for (px, (slots, row, control)) in TABLE {
+            let size = TextSize::new(px).expect("in range");
+            for (slot, (text, line)) in Slot::ALL.into_iter().zip(slots) {
+                assert_eq!(slot.size_at(size), text, "{slot:?} size at {px}");
+                assert_eq!(slot.line_at(size), line, "{slot:?} line at {px}");
+            }
+            assert_eq!(space::row(size), row, "row at {px}");
+            assert_eq!(space::control(size), control, "control at {px}");
+        }
+    }
+
+    #[test]
+    fn the_default_size_is_todays_scale() {
+        let today = [
+            (Slot::Title, 18., 24., 17.),
+            (Slot::Heading, 16., 22., 15.),
+            (Slot::Filter, 15., 20., 14.),
+            (Slot::Body, 14., 22., 13.),
+            (Slot::Ui, 13., 20., 12.),
+            (Slot::Meta, 12., 16., 12.),
+        ];
+        for (slot, text, line, code) in today {
+            assert_eq!(slot.size_at(TextSize::DEFAULT), text, "{slot:?}");
+            assert_eq!(slot.line_at(TextSize::DEFAULT), line, "{slot:?}");
+            assert_eq!(slot.code_size_at(TextSize::DEFAULT), code, "{slot:?}");
+            assert_eq!(slot.size(), text, "the size-less size is the default's");
+            assert_eq!(slot.line(), line, "the size-less line is the default's");
+            assert_eq!(
+                slot.code_size(),
+                code,
+                "the size-less code is the default's"
+            );
+        }
+        assert_eq!(space::row(TextSize::DEFAULT), 32.);
+        assert_eq!(space::control(TextSize::DEFAULT), 28.);
+        assert_eq!(space::ROW, 32.);
+        assert_eq!(space::CONTROL, 28.);
+        assert_eq!(TextSize::DEFAULT.rem(), Slot::Ui.size(), "today's rem");
+    }
+
+    #[test]
+    fn every_size_keeps_the_scale_whole_ordered_and_leaded() {
+        for size in every_size() {
+            let mut last = f32::MAX;
+            for slot in Slot::ALL {
+                let (text, line, code) = (
+                    slot.size_at(size),
+                    slot.line_at(size),
+                    slot.code_size_at(size),
+                );
+                let at = format!("{slot:?} at {}", size.px());
+                assert_eq!(text.fract(), 0., "{at}: not a whole pixel");
+                assert_eq!(code.fract(), 0., "{at}: code is not a whole pixel");
+                assert!(text >= 12. && code >= 12., "{at}: under 12 px");
+                assert!(code <= text, "{at}: code is over its text");
+                assert!(line > text, "{at}: no leading");
+                assert_eq!(line % 2., 0., "{at}: the line is odd");
+                assert!(text <= last, "{at}: out of order");
+                if text > 12. && last > 12. {
+                    assert!(text < last, "{at}: ties above the floor");
+                }
+                last = text;
+            }
+        }
+    }
+
+    #[test]
+    fn every_size_keeps_its_text_inside_its_boxes() {
+        for size in every_size() {
+            let at = size.px();
+            assert!(
+                Slot::Ui.line_at(size) <= space::control(size),
+                "a Ui line does not fit a control at {at}"
+            );
+            assert!(
+                2. * size.rem() <= space::control(size),
+                "two rem do not fit a control at {at}"
+            );
+            assert!(space::control(size) < space::row(size), "{at}");
+            assert!(size.rem() >= 13., "the rem is under 13 at {at}");
+            assert_eq!(size.rem(), Slot::Ui.size_at(size).max(13.), "{at}");
+        }
+    }
+
+    #[test]
+    fn text_grows_and_never_shrinks_with_the_size() {
+        let sizes: Vec<TextSize> = every_size().collect();
+        for pair in sizes.windows(2) {
+            for slot in Slot::ALL {
+                assert!(slot.size_at(pair[1]) >= slot.size_at(pair[0]), "{slot:?}");
+                assert!(slot.line_at(pair[1]) >= slot.line_at(pair[0]), "{slot:?}");
+            }
+            assert!(space::row(pair[1]) >= space::row(pair[0]));
+            assert!(space::control(pair[1]) >= space::control(pair[0]));
         }
     }
 
