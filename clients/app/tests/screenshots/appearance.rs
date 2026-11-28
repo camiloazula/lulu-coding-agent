@@ -1,0 +1,496 @@
+//! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
+//! a preset with its adjustments, a colour typed for the mode on show, the
+//! theme copied and imported, the font.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use agent::config::{AppearanceSettings, ThemeChoice, ThemePreset};
+use gpui_kit::component::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{ClipboardItem, Entity, HeadlessAppContext, WindowHandle};
+use lulu_app::sections::Section;
+use lulu_app::settings::Saver;
+use lulu_app::theme::{self, derive, presets, Font, Hex, Look, Refusal, Tokens};
+use lulu_app::views::settings::kit::Tone;
+use lulu_app::views::settings::{SettingsSheet, Show};
+
+use super::settings::{backend, board_config, frame, open_settings, press, type_into, wait_until};
+
+/// The page, opened over the board's providers.
+fn open(
+    cx: &mut HeadlessAppContext,
+    dir: &Path,
+) -> (WindowHandle<Root>, Entity<SettingsSheet>, Arc<Saver>) {
+    let (backend, saver) = backend(&board_config(), dir);
+    let (handle, settings) = open_settings(cx, backend, Show::section(Section::Appearance));
+    frame(cx, handle);
+    (handle, settings, saver)
+}
+
+fn click(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, cx| window.click(id, cx))
+        .unwrap();
+    frame(cx, handle);
+}
+
+/// Open the select `id` and take its `n`th item after the chosen one.
+fn choose(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &'static str, n: usize) {
+    click(cx, handle, id);
+    for _ in 0..n {
+        press(cx, handle, "down");
+    }
+    press(cx, handle, "enter");
+    frame(cx, handle);
+    frame(cx, handle);
+}
+
+fn status(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>) -> Option<(Tone, String)> {
+    cx.update(|cx| settings.read(cx).status().cloned())
+}
+
+/// Wait for the sheet to say `words` (a save says it when the file is written).
+fn said(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>, words: &str) {
+    wait_until(cx, words, |cx| {
+        status(cx, settings).is_some_and(|(_, said)| said == words)
+    });
+}
+
+fn look(cx: &mut HeadlessAppContext) -> Look {
+    cx.update(|cx| theme::look(cx).clone())
+}
+
+fn tokens(cx: &mut HeadlessAppContext) -> Tokens {
+    cx.update(|cx| *theme::tokens(cx))
+}
+
+fn saved(saver: &Saver) -> Option<AppearanceSettings> {
+    saver.config().app.appearance
+}
+
+fn value_of(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>, id: &str) -> String {
+    cx.update(|cx| {
+        settings
+            .read(cx)
+            .input_of(id)
+            .expect("the box is drawn")
+            .read(cx)
+            .value()
+            .to_string()
+    })
+}
+
+fn has(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &'static str) -> bool {
+    cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+        .unwrap()
+}
+
+/// The colour mode is three pictures, in the row's control: each is named for
+/// its mode (that name is its tooltip and its accessibility label), says
+/// whether it is chosen, and a click saves `ui.theme` and puts the mode in
+/// force at once.
+pub(crate) fn the_colour_mode_is_three_pictures(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _, saver) = open(&mut cx, dir.path());
+    let picture = |cx: &mut HeadlessAppContext, at: usize| {
+        cx.update_window(handle.into(), |_, window, _| {
+            let found = window.find(("colour-mode", at));
+            (
+                found.label().map(ToString::to_string),
+                found.value().map(ToString::to_string),
+                found.bounds().size,
+            )
+        })
+        .unwrap()
+    };
+    for (at, name) in ["System", "Light", "Dark"].into_iter().enumerate() {
+        let (label, value, size) = picture(&mut cx, at);
+        assert_eq!(label.as_deref(), Some(name));
+        assert_eq!(
+            value.as_deref(),
+            Some(if at == 0 { "chosen" } else { "not chosen" }),
+            "{name}: nothing is saved, so `auto` is chosen"
+        );
+        // 88 × 56 inside a 2 px gap and a 2 px ring.
+        assert!(
+            (size.width.as_f32() - 96.).abs() < 0.5 && (size.height.as_f32() - 64.).abs() < 0.5,
+            "{name} is {size:?}"
+        );
+    }
+    for (at, choice, dark) in [
+        (1, ThemeChoice::Light, false),
+        (2, ThemeChoice::Dark, true),
+        (0, ThemeChoice::Auto, true),
+    ] {
+        click(&mut cx, handle, ("colour-mode", at));
+        assert_eq!(saver.config().ui.theme, Some(choice));
+        if choice != ThemeChoice::Auto {
+            assert_eq!(
+                tokens(&mut cx),
+                presets::tokens(ThemePreset::Lulu, dark),
+                "{choice:?} is in force at once"
+            );
+        }
+        for other in 0..3 {
+            let (_, value, _) = picture(&mut cx, other);
+            assert_eq!(
+                value.as_deref(),
+                Some(if other == at { "chosen" } else { "not chosen" }),
+                "{choice:?}, picture {other}"
+            );
+        }
+    }
+}
+
+/// A preset is chosen in its select, applied to the window and saved as
+/// `app.appearance.preset`; the accent select takes its accents; an accent
+/// named there sets both modes; choosing another preset clears what was
+/// adjusted and says so, and Reset puts the preset's colours back, and shows
+/// only while something is adjusted.
+pub(crate) fn a_preset_applies_and_is_saved(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    assert!(
+        !has(&mut cx, handle, "appearance-reset"),
+        "nothing to put back"
+    );
+    assert_eq!(saved(&saver), None, "the default look is not written");
+
+    choose(&mut cx, handle, "appearance-preset", 1);
+    assert_eq!(
+        saved(&saver),
+        Some(AppearanceSettings {
+            preset: Some(ThemePreset::TokyoNight),
+            ..AppearanceSettings::default()
+        })
+    );
+    assert_eq!(look(&mut cx).preset(), ThemePreset::TokyoNight);
+    assert_eq!(
+        tokens(&mut cx),
+        presets::tokens(ThemePreset::TokyoNight, true)
+    );
+    said(&mut cx, &settings, "Theme: Tokyo Night.");
+
+    // Its accents: Blue is its own, Purple the next, in both modes.
+    choose(&mut cx, handle, "appearance-accent-select", 1);
+    let purple = presets::accents(ThemePreset::TokyoNight)[1];
+    let appearance = saved(&saver).expect("an accent was saved");
+    assert_eq!(appearance.dark.accent, Some(purple.dark.to_string()));
+    assert_eq!(appearance.light.accent, Some(purple.light.to_string()));
+    assert_eq!(
+        tokens(&mut cx).accent.to_rgb(),
+        purple.dark.colour().to_rgb()
+    );
+    assert!(
+        has(&mut cx, handle, "appearance-reset"),
+        "an accent is an adjustment"
+    );
+
+    // `Custom` is the last item, and gives the accent box the keyboard.
+    let items = presets::accents(ThemePreset::TokyoNight).len();
+    choose(&mut cx, handle, "appearance-accent-select", items - 1);
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(
+            settings.read(cx).editing(window, cx),
+            "the box has the keyboard"
+        );
+    })
+    .unwrap();
+    assert_eq!(
+        saved(&saver).expect("still saved").dark.accent,
+        Some(purple.dark.to_string()),
+        "choosing Custom changes no colour"
+    );
+    press(&mut cx, handle, "escape");
+
+    // Another preset starts over, and says what it cleared.
+    choose(&mut cx, handle, "appearance-preset", 1);
+    assert_eq!(
+        saved(&saver),
+        Some(AppearanceSettings {
+            preset: Some(ThemePreset::Catppuccin),
+            ..AppearanceSettings::default()
+        })
+    );
+    said(&mut cx, &settings, "Your colour adjustments were cleared.");
+    assert!(!has(&mut cx, handle, "appearance-reset"));
+
+    // Reset puts the colours back and keeps the font.
+    cx.update_window(handle.into(), |_, window, cx| {
+        settings.update(cx, |_, cx| {
+            let adjusted = theme::look(cx)
+                .clone()
+                .with_font(Font::System)
+                .with_accent(true, Some(Hex::read("#3d59a1").unwrap()));
+            theme::apply(adjusted, Some(window), cx);
+        });
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    click(&mut cx, handle, "appearance-reset");
+    let reset = look(&mut cx);
+    assert_eq!(
+        reset,
+        Look::of(ThemePreset::Catppuccin).with_font(Font::System)
+    );
+    assert_eq!(
+        saved(&saver)
+            .expect("the preset and the font")
+            .font
+            .as_deref(),
+        Some("system")
+    );
+    said(&mut cx, &settings, "Catppuccin's colours are back.");
+    assert!(!has(&mut cx, handle, "appearance-reset"));
+}
+
+/// A colour typed is for the mode on show: `#3D59A1` is saved as `#3d59a1`
+/// for dark and light keeps its own; the accent drawn is stepped to read, and
+/// the page says so; text that is not a colour is refused with the box
+/// showing the saved colour again; empty clears. In light mode `#abc` is
+/// `#aabbcc`, and dark is untouched.
+pub(crate) fn a_colour_is_typed_for_the_mode_on_show(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    assert_eq!(value_of(&mut cx, &settings, "a.accent"), "#ff7033");
+
+    type_into(&mut cx, handle, &settings, "a.accent", "#3D59A1");
+    frame(&mut cx, handle);
+    let appearance = saved(&saver).expect("saved");
+    assert_eq!(appearance.dark.accent.as_deref(), Some("#3d59a1"));
+    assert_eq!(appearance.light.accent, None, "light keeps its own");
+    assert_eq!(value_of(&mut cx, &settings, "a.accent"), "#3d59a1");
+    let now = tokens(&mut cx);
+    assert!(
+        derive::contrast(now.accent, now.bg) >= 4.5
+            && derive::contrast(now.accent, now.surface) >= 4.5,
+        "drawn at 4.5:1 or more on both grounds"
+    );
+    assert!(
+        look(&mut cx).drawn(true).accent.stepped,
+        "and the row says so"
+    );
+
+    // Not a colour: refused in the status line, the box goes back.
+    type_into(&mut cx, handle, &settings, "a.accent", "blue");
+    frame(&mut cx, handle);
+    assert_eq!(
+        status(&mut cx, &settings),
+        Some((
+            Tone::Err,
+            Refusal::NotAColour("blue".to_string()).to_string()
+        ))
+    );
+    assert_eq!(value_of(&mut cx, &settings, "a.accent"), "#3d59a1");
+    assert_eq!(
+        saved(&saver).expect("unchanged").dark.accent.as_deref(),
+        Some("#3d59a1")
+    );
+
+    // Foreground and background are boxes of the same kind.
+    type_into(&mut cx, handle, &settings, "a.foreground", "#ffeedd");
+    frame(&mut cx, handle);
+    assert_eq!(
+        saved(&saver).expect("saved").dark.foreground.as_deref(),
+        Some("#ffeedd")
+    );
+    type_into(&mut cx, handle, &settings, "a.foreground", "");
+    frame(&mut cx, handle);
+    assert_eq!(
+        saved(&saver).expect("saved").dark.foreground,
+        None,
+        "empty clears"
+    );
+    assert_eq!(value_of(&mut cx, &settings, "a.foreground"), "#e3e4e6");
+
+    // Light mode: its own colours, and short forms.
+    cx.update(|cx| theme::set_dark(false, None, cx));
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(
+        value_of(&mut cx, &settings, "a.accent"),
+        "#b63c0a",
+        "light's own"
+    );
+    type_into(&mut cx, handle, &settings, "a.accent", "#abc");
+    frame(&mut cx, handle);
+    let appearance = saved(&saver).expect("saved");
+    assert_eq!(appearance.light.accent.as_deref(), Some("#aabbcc"));
+    assert_eq!(
+        appearance.dark.accent.as_deref(),
+        Some("#3d59a1"),
+        "dark is untouched"
+    );
+
+    // Empty clears the mode on show only.
+    type_into(&mut cx, handle, &settings, "a.accent", "");
+    frame(&mut cx, handle);
+    let appearance = saved(&saver).expect("saved");
+    assert_eq!(appearance.light.accent, None);
+    assert_eq!(appearance.dark.accent.as_deref(), Some("#3d59a1"));
+}
+
+/// A background the mode cannot serve (no text reaches 7:1 on it) is the one
+/// colour refused: its words are the status line's, nothing is saved or
+/// applied, and the box shows the saved colour again; the other side takes
+/// it.
+pub(crate) fn a_background_on_the_wrong_side_is_refused(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let before = tokens(&mut cx);
+
+    type_into(&mut cx, handle, &settings, "a.background", "#ffffff");
+    frame(&mut cx, handle);
+    assert_eq!(
+        status(&mut cx, &settings),
+        Some((Tone::Err, Refusal::Background { dark: true }.to_string()))
+    );
+    assert_eq!(saved(&saver), None);
+    assert_eq!(tokens(&mut cx), before, "nothing was applied");
+    assert_eq!(value_of(&mut cx, &settings, "a.background"), "#161719");
+
+    // The same colour is fine in light mode.
+    cx.update(|cx| theme::set_dark(false, None, cx));
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    type_into(&mut cx, handle, &settings, "a.background", "#ffffff");
+    frame(&mut cx, handle);
+    let appearance = saved(&saver).expect("saved");
+    assert_eq!(appearance.light.background.as_deref(), Some("#ffffff"));
+    assert_eq!(appearance.dark.background, None);
+    assert_eq!(
+        tokens(&mut cx).bg.to_rgb(),
+        Hex::read("#ffffff").unwrap().colour().to_rgb()
+    );
+
+    // And a dark one is refused there, in its own words.
+    type_into(&mut cx, handle, &settings, "a.background", "#000000");
+    frame(&mut cx, handle);
+    assert_eq!(
+        status(&mut cx, &settings),
+        Some((Tone::Err, Refusal::Background { dark: false }.to_string()))
+    );
+    assert_eq!(value_of(&mut cx, &settings, "a.background"), "#ffffff");
+}
+
+/// Copy puts one line on the clipboard; Import takes the look a line holds
+/// (a font not installed here leaves the font in use and says so), and a line
+/// that is no theme changes nothing and says why.
+pub(crate) fn a_theme_is_copied_and_imported(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let clipboard = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    };
+    let put = |cx: &mut HeadlessAppContext, text: &str| {
+        let text = text.to_string();
+        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+    };
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        let look = Look::of(ThemePreset::TokyoNight)
+            .with_accent(true, Some(Hex::read("#3d59a1").unwrap()));
+        theme::apply(look, Some(window), cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let copied = look(&mut cx);
+    click(&mut cx, handle, "appearance-copy");
+    assert_eq!(clipboard(&mut cx), Some(copied.share()));
+    assert_eq!(
+        status(&mut cx, &settings),
+        Some((Tone::Muted, "Theme copied.".to_string()))
+    );
+
+    // A line from another machine: Catppuccin, an accent, a font it lacks.
+    let line = Look::of(ThemePreset::Catppuccin)
+        .with_accent(false, Some(Hex::read("#123456").unwrap()))
+        .share()
+        .replace(
+            "{\"preset\"",
+            "{\"font\":\"No Such Face Installed\",\"preset\"",
+        );
+    put(&mut cx, &line);
+    click(&mut cx, handle, "appearance-import");
+    let (expected, missing) = Look::from_share(&line, &Font::Inter, |_| false).unwrap();
+    assert_eq!(missing.as_deref(), Some("No Such Face Installed"));
+    assert_eq!(look(&mut cx), expected);
+    assert_eq!(saved(&saver), expected.settings());
+    assert_eq!(look(&mut cx).font(), &Font::Inter, "the font in use stays");
+    wait_until(&mut cx, "the import to be said", |cx| {
+        status(cx, &settings).is_some_and(|(_, said)| said.starts_with("Theme imported"))
+    });
+    let (tone, said) = status(&mut cx, &settings).expect("it says what it took");
+    assert_eq!(tone, Tone::Muted);
+    assert!(said.starts_with("Theme imported: Catppuccin."), "{said}");
+    assert!(said.contains("No Such Face Installed"), "{said}");
+
+    // Anything else changes nothing.
+    for (text, refusal) in [
+        ("red", Refusal::NotATheme),
+        ("lulu-theme-v2:{}", Refusal::NewerTheme(2)),
+        (&"x".repeat(2049), Refusal::TooLong),
+    ] {
+        put(&mut cx, text);
+        click(&mut cx, handle, "appearance-import");
+        assert_eq!(
+            status(&mut cx, &settings),
+            Some((Tone::Err, refusal.to_string())),
+            "{text}"
+        );
+        assert_eq!(look(&mut cx), expected, "{text}");
+        assert_eq!(saved(&saver), expected.settings(), "{text}");
+    }
+}
+
+/// The font is a select of Inter, System and the installed families, and
+/// choosing one is saved (`system`, or the family's name; Inter writes
+/// nothing) and drawn with.
+pub(crate) fn the_font_is_saved(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let families = cx.update(theme::fonts);
+    assert!(!families.is_empty(), "this machine has fonts");
+    assert!(
+        families.iter().all(|name| !name.starts_with('.')),
+        "hidden faces are left out"
+    );
+    assert!(families
+        .windows(2)
+        .all(|pair| pair[0].to_lowercase() <= pair[1].to_lowercase()));
+
+    choose(&mut cx, handle, "appearance-font-select", 1);
+    assert_eq!(look(&mut cx).font(), &Font::System);
+    assert_eq!(
+        saved(&saver).expect("saved").font.as_deref(),
+        Some("system")
+    );
+    assert_eq!(cx.update(|cx| theme::sans(cx).to_string()), ".SystemUIFont");
+    said(&mut cx, &settings, "Font: System.");
+
+    // Inter again writes nothing at all.
+    choose(&mut cx, handle, "appearance-font-select", 0);
+    click(&mut cx, handle, "appearance-font-select");
+    press(&mut cx, handle, "up");
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    assert_eq!(look(&mut cx).font(), &Font::Inter);
+    assert_eq!(saved(&saver), None);
+    assert_eq!(cx.update(|cx| theme::sans(cx).to_string()), "Inter");
+}
+
+/// Every check of the page but its boards.
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
+    the_colour_mode_is_three_pictures(context());
+    a_preset_applies_and_is_saved(context());
+    a_colour_is_typed_for_the_mode_on_show(context());
+    a_background_on_the_wrong_side_is_refused(context());
+    a_theme_is_copied_and_imported(context());
+    the_font_is_saved(context());
+}

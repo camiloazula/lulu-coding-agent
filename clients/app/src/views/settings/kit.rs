@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, Colour, Slot, Tokens, Type as _};
 
 /// What a page draws that the search can take you to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,6 +480,84 @@ pub fn choice(
                 .child(description.to_string()),
         )
         .on_click(on_click)
+        .into_any_element()
+}
+
+/// The width of a [`picture`]'s art, and its height.
+pub const PICTURE_SIZE: (f32, f32) = (88., 56.);
+/// The width of a [`hex_field`]'s box.
+const HEX_WIDTH: f32 = 104.;
+/// The width of a [`hex_field`]'s dot, which is round.
+const DOT: f32 = 14.;
+
+/// A picture button: `art` in a 6 px radius box on a `line` border, inside a
+/// 2 px ring that is `text` when `chosen` and clear when not (the accent never
+/// borders a box, §4). No word under it: `label` is its tooltip and its
+/// accessibility label, and it says whether it is chosen. A choice of the
+/// row it sits in, which is what the search finds, so it does not
+/// [`reach`].
+pub fn picture(
+    id: impl Into<ElementId>,
+    label: &str,
+    chosen: bool,
+    art: impl IntoElement,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label = SharedString::from(label.to_string());
+    let tip = label.clone();
+    let hint = t.hint;
+    div()
+        .id(id)
+        .test_support()
+        .flex_none()
+        .p(px(2.))
+        .rounded(px(9.))
+        .border_2()
+        .border_color(if chosen { t.text } else { t.clear() })
+        .cursor_pointer()
+        .when(!chosen, move |picture| {
+            picture.hover(move |hovered| hovered.border_color(hint))
+        })
+        .aria_label(label)
+        .aria_value(if chosen { "chosen" } else { "not chosen" })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(
+            div()
+                .w(px(PICTURE_SIZE.0))
+                .h(px(PICTURE_SIZE.1))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(t.line)
+                .overflow_hidden()
+                .child(art),
+        )
+        .on_click(on_click)
+        .into_any_element()
+}
+
+/// A colour typed as `#rrggbb`: a 14 px round dot of `dot` (the colour in
+/// force, which may not be what was typed) on a `line` border, then the text
+/// box `state`, 104 px wide.
+pub fn hex_field(
+    state: &Entity<InputState>,
+    id: impl Into<SharedString>,
+    dot: Colour,
+    t: &Tokens,
+) -> AnyElement {
+    h_flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex_none()
+                .size(px(DOT))
+                .rounded_full()
+                .border_1()
+                .border_color(t.line)
+                .bg(dot),
+        )
+        .child(div().w(px(HEX_WIDTH)).child(input_box(state, id)))
         .into_any_element()
 }
 

@@ -1,0 +1,912 @@
+//! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
+//! the theme (a preset, with import, copy and reset), the accent, background
+//! and foreground as `#rrggbb` boxes for the mode on show, and the window's
+//! font. The mode is `ui.theme`, which the terminal reads too; the rest is
+//! `app.appearance`, the user's own (a project's config cannot set it). Every
+//! change is one [`Look`] put in force (`theme::apply`) and saved, through
+//! [`SettingsSheet::set_look`].
+
+use std::fmt::Write as _;
+
+use agent::config::{ThemeChoice, ThemePreset};
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::{h_flex, v_flex, IndexPath};
+use gpui_kit::{
+    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Subscription, Window,
+};
+
+use super::kit::{self, Tone};
+use super::SettingsSheet;
+use crate::icons::Chrome;
+use crate::sections::Section;
+use crate::theme::presets::{self, Swatch};
+use crate::theme::{self, Colour, Font, Hex, Look, Slot, Tokens, Type as _};
+
+/// The page's group heading.
+pub(super) const VISUAL_STYLE: &str = "Visual style";
+/// What the Colour mode row says it does.
+pub(super) const MODE_DESCRIPTION: &str = "Follow the system, or stay light or dark.";
+/// What the Theme row says it does.
+const THEME_DESCRIPTION: &str = "Start with a preset, then adjust its colours and font.";
+/// What the Accent row says it does.
+pub(super) const ACCENT_DESCRIPTION: &str = "Links, the send button and the meter.";
+/// What the Background row says it does.
+pub(super) const BACKGROUND_DESCRIPTION: &str = "The colour behind the app's content.";
+/// What the Foreground row says it does.
+pub(super) const FOREGROUND_DESCRIPTION: &str = "The main text colour.";
+/// What the Font row says it does.
+pub(super) const FONT_DESCRIPTION: &str = "The window's font. Code stays in Geist Mono.";
+
+/// The Theme select's width.
+const PRESET_WIDTH: f32 = 200.;
+/// The Accent select's width.
+const ACCENT_WIDTH: f32 = 130.;
+/// The Font select's width.
+const FONT_WIDTH: f32 = 220.;
+
+/// The colours a person adjusts, each a box on the page (`a.accent`,
+/// `a.background`, `a.foreground`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Which {
+    Accent,
+    Background,
+    Foreground,
+}
+
+impl Which {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Accent => "Accent",
+            Self::Background => "Background",
+            Self::Foreground => "Foreground",
+        }
+    }
+
+    /// The id of this colour's row.
+    const fn row(self) -> &'static str {
+        match self {
+            Self::Accent => "appearance-accent",
+            Self::Background => "appearance-background",
+            Self::Foreground => "appearance-foreground",
+        }
+    }
+
+    /// The key of this colour's box in the sheet's fields.
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Accent => "a.accent",
+            Self::Background => "a.background",
+            Self::Foreground => "a.foreground",
+        }
+    }
+
+    /// The text this colour's box shows in one mode: what the person gave, or
+    /// the preset's own colour.
+    fn shown(self, look: &Look, dark: bool) -> String {
+        let own = presets::palette(look.preset(), dark);
+        let adjust = look.adjustment(dark);
+        match self {
+            Self::Accent => adjust.accent.unwrap_or(own.accent),
+            Self::Background => adjust.background.unwrap_or(own.bg),
+            Self::Foreground => adjust.foreground.unwrap_or(own.text),
+        }
+        .to_string()
+    }
+}
+
+// -- the selects' items -----------------------------------------------------
+
+/// A preset in the Theme select: its name after an `Aa` chip in the preset's
+/// own ground, text and accent. The chip's border is the `line` of the page
+/// it was made for, so it is read, drawn, in the item itself.
+#[derive(Clone)]
+struct PresetItem {
+    preset: ThemePreset,
+    swatch: Swatch,
+    line: Colour,
+}
+
+impl PresetItem {
+    fn drawn(&self) -> Div {
+        h_flex()
+            .gap(px(8.))
+            .items_center()
+            .child(chip(self.swatch, self.line))
+            .child(presets::name(self.preset))
+    }
+}
+
+/// The `Aa` of a preset: 22 × 16, the preset's ground, an `A` in its text and
+/// an `a` in its accent.
+fn chip(swatch: Swatch, line: Colour) -> Div {
+    h_flex()
+        .flex_none()
+        .w(px(22.))
+        .h(px(16.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(line)
+        .bg(swatch.bg)
+        .items_center()
+        .justify_center()
+        .slot(Slot::Meta)
+        .strong()
+        .child(div().text_color(swatch.text).child("A"))
+        .child(div().text_color(swatch.accent).child("a"))
+}
+
+impl gpui_kit::component::searchable_list::SearchableListItem for PresetItem {
+    type Value = ThemePreset;
+
+    fn title(&self) -> SharedString {
+        presets::name(self.preset).into()
+    }
+
+    fn display_title(&self) -> Option<AnyElement> {
+        Some(self.drawn().into_any_element())
+    }
+
+    fn render(&self, _: &mut Window, _: &mut gpui_kit::App) -> impl gpui_kit::IntoElement {
+        self.drawn()
+    }
+
+    fn value(&self) -> &ThemePreset {
+        &self.preset
+    }
+}
+
+/// What the Accent select can hold: one of the preset's named accents (by
+/// place in its list), or a colour typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Accented {
+    Named(usize),
+    Custom,
+}
+
+/// An accent in the Accent select: its dot in the mode on show, then its name.
+/// `Custom` has a hollow dot.
+#[derive(Clone)]
+struct AccentItem {
+    which: Accented,
+    name: &'static str,
+    dot: Option<Colour>,
+    ring: Colour,
+}
+
+impl AccentItem {
+    fn drawn(&self) -> Div {
+        let dot = div()
+            .flex_none()
+            .size(px(10.))
+            .rounded_full()
+            .border_1()
+            .border_color(self.ring);
+        h_flex()
+            .gap(px(8.))
+            .items_center()
+            .child(match self.dot {
+                Some(colour) => dot.bg(colour),
+                None => dot,
+            })
+            .child(self.name)
+    }
+}
+
+impl gpui_kit::component::searchable_list::SearchableListItem for AccentItem {
+    type Value = Accented;
+
+    fn title(&self) -> SharedString {
+        self.name.into()
+    }
+
+    fn display_title(&self) -> Option<AnyElement> {
+        Some(self.drawn().into_any_element())
+    }
+
+    fn render(&self, _: &mut Window, _: &mut gpui_kit::App) -> impl gpui_kit::IntoElement {
+        self.drawn()
+    }
+
+    fn value(&self) -> &Accented {
+        &self.which
+    }
+}
+
+/// A face in the Font select: Inter, the system's, or an installed family.
+#[derive(Clone)]
+struct FontItem {
+    font: Font,
+    title: SharedString,
+}
+
+impl gpui_kit::component::searchable_list::SearchableListItem for FontItem {
+    type Value = Font;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &Font {
+        &self.font
+    }
+}
+
+type Presets = Vec<PresetItem>;
+type Accents = Vec<AccentItem>;
+type Fonts = gpui_kit::component::searchable_list::SearchableVec<FontItem>;
+
+/// A select with what it listens to.
+type Chooser<D> = (Entity<SelectState<D>>, Subscription);
+
+/// What the Appearance page keeps between draws: its three selects, made the
+/// first time it is drawn (the font list is read then, never at boot), and
+/// what their items were made for.
+#[derive(Default)]
+pub(super) struct State {
+    preset: Option<Chooser<Presets>>,
+    /// The mode and `line` the preset items were drawn for.
+    preset_for: Option<(bool, Colour)>,
+    accent: Option<Chooser<Accents>>,
+    /// The preset, mode and `line` the accent items were made for.
+    accent_for: Option<(ThemePreset, bool, Colour)>,
+    /// `Custom` was chosen in the accent select and no colour typed yet.
+    custom: bool,
+    font: Option<Chooser<Fonts>>,
+}
+
+// -- the art ----------------------------------------------------------------
+
+/// The art of a picture: the room of a window in `t`, drawn small. A sidebar
+/// strip in `sunk` with two `line` bars, the room in `bg` with a `muted` and
+/// two `line` bars, and a `surface` box with a `line` border and an `accent`
+/// dot.
+fn room(t: &Tokens) -> Div {
+    let bar = |colour: Colour, width: f32| {
+        div()
+            .h(px(3.))
+            .w(px(width))
+            .rounded_full()
+            .bg(colour)
+            .flex_none()
+    };
+    h_flex()
+        .w(px(ART.0))
+        .h(px(ART.1))
+        .flex_none()
+        .bg(t.bg)
+        .child(
+            v_flex()
+                .flex_none()
+                .w(px(20.))
+                .h_full()
+                .bg(t.sunk)
+                .p(px(4.))
+                .gap(px(3.))
+                .child(bar(t.line, 12.))
+                .child(bar(t.line, 9.)),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .h_full()
+                .p(px(5.))
+                .justify_between()
+                .child(
+                    v_flex()
+                        .gap(px(4.))
+                        .child(bar(t.muted, 24.))
+                        .child(bar(t.line, 40.))
+                        .child(bar(t.line, 32.)),
+                )
+                .child(
+                    h_flex()
+                        .h(px(13.))
+                        .px(px(3.))
+                        .items_center()
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(t.line)
+                        .bg(t.surface)
+                        .child(div().size(px(6.)).rounded_full().bg(t.accent)),
+                ),
+        )
+}
+
+/// The size of a picture's art: the picture less its 1 px border.
+const ART: (f32, f32) = (kit::PICTURE_SIZE.0 - 2., kit::PICTURE_SIZE.1 - 2.);
+
+/// The System picture: the left half of the light room beside the right half
+/// of the dark one.
+fn halves(light: &Tokens, dark: &Tokens) -> Div {
+    let half = ART.0 / 2.;
+    h_flex()
+        .w(px(ART.0))
+        .h(px(ART.1))
+        .child(
+            div()
+                .flex_none()
+                .w(px(half))
+                .h(px(ART.1))
+                .overflow_hidden()
+                .child(room(light)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(half))
+                .h(px(ART.1))
+                .overflow_hidden()
+                .child(room(dark).ml(px(-half))),
+        )
+}
+
+// -- the page ---------------------------------------------------------------
+
+impl SettingsSheet {
+    /// The Theme select, made the first time and moved to the look's preset
+    /// after, its items redrawn when the mode or the page's `line` changed.
+    fn preset_select(
+        &mut self,
+        look: &Look,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Presets>> {
+        let items = |t: &Tokens| -> Presets {
+            ThemePreset::ALL
+                .into_iter()
+                .map(|preset| PresetItem {
+                    preset,
+                    swatch: presets::swatch(preset, t.dark),
+                    line: t.line,
+                })
+                .collect()
+        };
+        let want = look.preset();
+        if let Some((state, _)) = &self.appearance.preset {
+            let state = state.clone();
+            if self.appearance.preset_for != Some((t.dark, t.line)) {
+                state.update(cx, |state, cx| state.set_items(items(t), window, cx));
+                self.appearance.preset_for = Some((t.dark, t.line));
+            }
+            if state.read(cx).selected_value() != Some(&want) {
+                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
+            }
+            return state;
+        }
+        let items = items(t);
+        let at = items.iter().position(|item| item.preset == want);
+        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            |settings, _, event: &SelectEvent<Presets>, window, cx| {
+                if let SelectEvent::Confirm(Some(preset)) = event {
+                    settings.choose_preset(*preset, window, cx);
+                }
+            },
+        );
+        self.appearance.preset_for = Some((t.dark, t.line));
+        self.appearance.preset = Some((state.clone(), subscription));
+        state
+    }
+
+    /// The Accent select: the preset's accents and `Custom`.
+    fn accent_select(
+        &mut self,
+        look: &Look,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Accents>> {
+        let items = |preset: ThemePreset, t: &Tokens| -> Accents {
+            let mut items: Accents = presets::accents(preset)
+                .iter()
+                .enumerate()
+                .map(|(at, accent)| AccentItem {
+                    which: Accented::Named(at),
+                    name: accent.name,
+                    dot: Some(if t.dark { accent.dark } else { accent.light }.colour()),
+                    ring: t.line,
+                })
+                .collect();
+            items.push(AccentItem {
+                which: Accented::Custom,
+                name: "Custom",
+                dot: None,
+                ring: t.hint,
+            });
+            items
+        };
+        let want = if self.appearance.custom {
+            Accented::Custom
+        } else {
+            named_accent(look)
+        };
+        let key = (look.preset(), t.dark, t.line);
+        if let Some((state, _)) = &self.appearance.accent {
+            let state = state.clone();
+            if self.appearance.accent_for != Some(key) {
+                state.update(cx, |state, cx| {
+                    state.set_items(items(look.preset(), t), window, cx);
+                });
+                self.appearance.accent_for = Some(key);
+            }
+            if state.read(cx).selected_value() != Some(&want) {
+                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
+            }
+            return state;
+        }
+        let items = items(look.preset(), t);
+        let at = items.iter().position(|item| item.which == want);
+        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            |settings, _, event: &SelectEvent<Accents>, window, cx| {
+                if let SelectEvent::Confirm(Some(accent)) = event {
+                    settings.choose_accent(*accent, window, cx);
+                }
+            },
+        );
+        self.appearance.accent_for = Some(key);
+        self.appearance.accent = Some((state.clone(), subscription));
+        state
+    }
+
+    /// The Font select: Inter, System, then the installed families, which are
+    /// read the first time.
+    fn font_select(
+        &mut self,
+        look: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Fonts>> {
+        let want = look.font().clone();
+        if let Some((state, _)) = &self.appearance.font {
+            let state = state.clone();
+            if state.read(cx).selected_value() != Some(&want) {
+                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
+            }
+            return state;
+        }
+        let mut items = vec![
+            FontItem {
+                font: Font::Inter,
+                title: "Inter".into(),
+            },
+            FontItem {
+                font: Font::System,
+                title: "System".into(),
+            },
+        ];
+        items.extend(
+            theme::fonts(cx)
+                .into_iter()
+                .filter(|name| name.as_ref() != "Inter")
+                .map(|name| FontItem {
+                    font: Font::Family(name.clone()),
+                    title: name,
+                }),
+        );
+        let at = items.iter().position(|item| item.font == want);
+        let state = cx.new(|cx| {
+            SelectState::new(Fonts::new(items), at.map(IndexPath::new), window, cx).searchable(true)
+        });
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            |settings, _, event: &SelectEvent<Fonts>, window, cx| {
+                if let SelectEvent::Confirm(Some(font)) = event {
+                    settings.choose_font(font.clone(), window, cx);
+                }
+            },
+        );
+        self.appearance.font = Some((state.clone(), subscription));
+        state
+    }
+
+    pub(super) fn appearance_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let look = theme::look(cx).clone();
+        let dark = t.dark;
+        let drawn = look.drawn(dark);
+        let (light_room, dark_room) = (look.tokens(false), look.tokens(true));
+        let chosen = self.backend.saver.config().ui.theme.unwrap_or_default();
+
+        // The colour mode: three pictures.
+        let pictures: Vec<AnyElement> = [
+            (ThemeChoice::Auto, "System"),
+            (ThemeChoice::Light, "Light"),
+            (ThemeChoice::Dark, "Dark"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(at, (choice, label))| {
+            let art = match choice {
+                ThemeChoice::Auto => halves(&light_room, &dark_room),
+                ThemeChoice::Light => room(&light_room),
+                ThemeChoice::Dark => room(&dark_room),
+            };
+            kit::picture(
+                ("colour-mode", at),
+                label,
+                chosen == choice,
+                art,
+                t,
+                cx.listener(move |settings, _, window, cx| {
+                    settings
+                        .backend
+                        .saver
+                        .change(move |cfg| cfg.ui.theme = Some(choice));
+                    theme::choose(choice, window.appearance(), Some(window), cx);
+                    cx.refresh_windows();
+                    settings.written(None, cx);
+                }),
+            )
+        })
+        .collect();
+        let mode = kit::row(
+            "appearance-mode",
+            "Colour mode",
+            h_flex().gap(px(8.)).children(pictures),
+            Some(MODE_DESCRIPTION),
+            t,
+        );
+
+        // The theme: a preset, and what is done with a look as a whole.
+        let preset = self.preset_select(&look, t, window, cx);
+        let name = presets::name(look.preset());
+        let mut buttons = vec![
+            kit::icon_button(
+                "appearance-import",
+                Chrome::Import,
+                "Import a theme from the clipboard",
+                t,
+                cx.listener(|settings, _, window, cx| settings.import_theme(window, cx)),
+            ),
+            kit::icon_button(
+                "appearance-copy",
+                Chrome::Copy,
+                "Copy this theme",
+                t,
+                cx.listener(|settings, _, _, cx| settings.copy_theme(cx)),
+            ),
+        ];
+        if look.is_adjusted() {
+            buttons.push(kit::icon_button(
+                "appearance-reset",
+                Chrome::Revert,
+                format!("Put {name}'s colours back"),
+                t,
+                cx.listener(|settings, _, window, cx| settings.reset_theme(window, cx)),
+            ));
+        }
+        let theme_row = kit::row(
+            "appearance-theme",
+            "Theme",
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(
+                    Select::new(&preset)
+                        .id("appearance-preset")
+                        .accessibility_label("Theme")
+                        .w(px(PRESET_WIDTH)),
+                )
+                .children(buttons),
+            Some(THEME_DESCRIPTION),
+            t,
+        );
+
+        let (this, other) = if dark {
+            ("dark", "light")
+        } else {
+            ("light", "dark")
+        };
+        let note = kit::note(
+            "appearance-mode-note",
+            format!(
+                "Accent, background and foreground are {this} mode's here; {other} mode keeps its own."
+            ),
+            Tone::Hint,
+            t,
+        );
+
+        // The three colours, each a box for the mode on show.
+        let mut colour_box = |which: Which| {
+            let text = which.shown(&look, dark);
+            self.field(which.key(), &text, "#rrggbb", false, window, cx)
+        };
+        let accent_box = colour_box(Which::Accent);
+        let background_box = colour_box(Which::Background);
+        let foreground_box = colour_box(Which::Foreground);
+        let shown = |which: Which| match which {
+            Which::Accent => drawn.accent,
+            Which::Background => drawn.background,
+            Which::Foreground => drawn.foreground,
+        };
+        let described = |which: Which, words: &str| {
+            let shown = shown(which);
+            if shown.stepped {
+                format!("{words} Drawn as {} so it reads here.", shown.colour)
+            } else {
+                words.to_string()
+            }
+        };
+        let accent = self.accent_select(&look, t, window, cx);
+        let colour_row =
+            |which: Which, state: &Entity<InputState>, words: &str, leading: Option<AnyElement>| {
+                kit::row(
+                    which.row(),
+                    which.label(),
+                    h_flex()
+                        .gap(px(8.))
+                        .items_center()
+                        .children(leading)
+                        .child(kit::hex_field(
+                            state,
+                            which.label(),
+                            shown(which).colour.colour(),
+                            t,
+                        )),
+                    Some(&described(which, words)),
+                    t,
+                )
+            };
+        let accent_row = colour_row(
+            Which::Accent,
+            &accent_box,
+            ACCENT_DESCRIPTION,
+            Some(
+                Select::new(&accent)
+                    .id("appearance-accent-select")
+                    .accessibility_label("Accent")
+                    .w(px(ACCENT_WIDTH))
+                    .into_any_element(),
+            ),
+        );
+        let background_row = colour_row(
+            Which::Background,
+            &background_box,
+            BACKGROUND_DESCRIPTION,
+            None,
+        );
+        let foreground_row = colour_row(
+            Which::Foreground,
+            &foreground_box,
+            FOREGROUND_DESCRIPTION,
+            None,
+        );
+
+        let font = self.font_select(&look, window, cx);
+        let font_row = kit::row(
+            "appearance-font",
+            "Font",
+            Select::new(&font)
+                .id("appearance-font-select")
+                .accessibility_label("Font")
+                .search_placeholder("Find a font")
+                .w(px(FONT_WIDTH)),
+            Some(FONT_DESCRIPTION),
+            t,
+        );
+
+        let body = vec![
+            kit::heading(VISUAL_STYLE, t).into_any_element(),
+            kit::rows(vec![mode, theme_row], t),
+            note,
+            kit::rows(
+                vec![accent_row, background_row, foreground_row, font_row],
+                t,
+            ),
+        ];
+        kit::page(&self.scroll, "appearance", Section::Appearance.name(), body)
+    }
+
+    // -- what the controls do ------------------------------------------------
+
+    /// Put `look` in force and save it as `app.appearance`, saying `message`
+    /// once it is written. The accent select goes back to showing what the
+    /// look holds.
+    fn set_look(
+        &mut self,
+        look: Look,
+        message: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.appearance.custom = false;
+        let settings = look.settings();
+        self.backend
+            .saver
+            .change(move |cfg| cfg.app.appearance.clone_from(&settings));
+        theme::apply(look, Some(window), cx);
+        cx.refresh_windows();
+        self.written(message, cx);
+    }
+
+    /// A preset was chosen: its colours in both modes, every adjustment
+    /// cleared, the font kept.
+    fn choose_preset(&mut self, preset: ThemePreset, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone();
+        let message = if look.is_adjusted() {
+            "Your colour adjustments were cleared.".to_string()
+        } else {
+            format!("Theme: {}.", presets::name(preset))
+        };
+        self.set_look(look.with_preset(preset), Some(message), window, cx);
+    }
+
+    /// An accent was chosen: a named one in both modes, or `Custom`, which
+    /// gives the accent box the keyboard.
+    fn choose_accent(&mut self, accent: Accented, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone();
+        match accent {
+            Accented::Named(at) => {
+                let Some(named) = presets::accents(look.preset()).get(at) else {
+                    return;
+                };
+                let message = format!("Accent: {}.", named.name);
+                self.set_look(look.with_named_accent(named), Some(message), window, cx);
+            }
+            Accented::Custom => {
+                self.appearance.custom = true;
+                if let Some(input) = self.input_of("a.accent") {
+                    input.update(cx, |state, cx| state.focus(window, cx));
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// A face was chosen.
+    fn choose_font(&mut self, font: Font, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone();
+        let message = format!(
+            "Font: {}.",
+            match &font {
+                Font::Inter => "Inter",
+                Font::System => "System",
+                Font::Family(name) => name.as_ref(),
+            }
+        );
+        self.set_look(look.with_font(font), Some(message), window, cx);
+    }
+
+    /// One of the three colours was left holding `text`, for the mode on
+    /// show: empty clears the adjustment; a colour that is not `#rrggbb`, or a
+    /// background the mode cannot serve, is refused in the status line and the
+    /// box shows the saved colour again.
+    pub(super) fn save_colour(
+        &mut self,
+        which: Which,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let look = theme::look(cx).clone();
+        let dark = theme::tokens(cx).dark;
+        let text = text.trim();
+        let taken = if text.is_empty() {
+            None
+        } else {
+            match Hex::read(text) {
+                Ok(hex) => Some(hex),
+                Err(refusal) => return self.say(Tone::Err, refusal.to_string(), cx),
+            }
+        };
+        let look = match which {
+            Which::Accent => Ok(look.with_accent(dark, taken)),
+            Which::Foreground => Ok(look.with_foreground(dark, taken)),
+            Which::Background => look.with_background(dark, taken),
+        };
+        let mode = if dark { "dark" } else { "light" };
+        match look {
+            Ok(look) => {
+                let message = if taken.is_some() {
+                    format!("{} saved for {mode} mode.", which.label())
+                } else {
+                    format!(
+                        "{} is {}'s again in {mode} mode.",
+                        which.label(),
+                        presets::name(look.preset())
+                    )
+                };
+                self.set_look(look, Some(message), window, cx);
+            }
+            Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
+        }
+    }
+
+    /// Put the look on the clipboard as one line of text.
+    fn copy_theme(&mut self, cx: &mut Context<Self>) {
+        let line = theme::look(cx).share();
+        cx.write_to_clipboard(ClipboardItem::new_string(line));
+        self.say(Tone::Muted, "Theme copied.", cx);
+    }
+
+    /// Take the look the clipboard holds, if it holds one: a refusal changes
+    /// nothing. A font that is not installed here leaves the font in use.
+    fn import_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return self.say(Tone::Err, "The clipboard holds no text.", cx);
+        };
+        let current = theme::look(cx).font().clone();
+        let taken = Look::from_share(&text, &current, |name| theme::font_installed(name, cx));
+        match taken {
+            Ok((look, missing)) => {
+                let mut message = format!("Theme imported: {}.", presets::name(look.preset()));
+                if let Some(font) = missing {
+                    let _ = write!(
+                        message,
+                        " Its font, {font}, is not installed here, so the font stays."
+                    );
+                }
+                self.set_look(look, Some(message), window, cx);
+            }
+            Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
+        }
+    }
+
+    /// Put the preset's own colours back in both modes; the font stays.
+    fn reset_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone().cleared();
+        let message = format!("{}'s colours are back.", presets::name(look.preset()));
+        self.set_look(look, Some(message), window, cx);
+    }
+}
+
+/// The named accent of the preset the look draws in both modes, or `Custom`.
+fn named_accent(look: &Look) -> Accented {
+    let own = |dark: bool| presets::palette(look.preset(), dark).accent;
+    let held = |dark: bool| look.adjustment(dark).accent.unwrap_or_else(|| own(dark));
+    presets::accents(look.preset())
+        .iter()
+        .position(|accent| accent.dark == held(true) && accent.light == held(false))
+        .map_or(Accented::Custom, Accented::Named)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_preset_accent_is_the_named_one_and_a_typed_one_is_custom() {
+        for preset in ThemePreset::ALL {
+            let look = Look::of(preset);
+            assert_eq!(named_accent(&look), Accented::Named(0), "{preset:?}");
+            for (at, accent) in presets::accents(preset).iter().enumerate() {
+                assert_eq!(
+                    named_accent(&look.clone().with_named_accent(accent)),
+                    Accented::Named(at),
+                    "{preset:?} {}",
+                    accent.name
+                );
+            }
+            let typed = look.with_accent(true, Some(Hex::read("#3d59a1").unwrap()));
+            assert_eq!(named_accent(&typed), Accented::Custom, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn a_box_shows_what_was_given_or_the_presets_own_colour() {
+        let look = Look::of(ThemePreset::TokyoNight);
+        assert_eq!(Which::Accent.shown(&look, true), "#7aa2f7");
+        assert_eq!(Which::Background.shown(&look, true), "#1a1b26");
+        assert_eq!(Which::Foreground.shown(&look, false), "#343b58");
+        let typed = look.with_accent(true, Some(Hex::read("#3D59A1").unwrap()));
+        assert_eq!(Which::Accent.shown(&typed, true), "#3d59a1");
+        assert_eq!(
+            Which::Accent.shown(&typed, false),
+            "#2959aa",
+            "light keeps its own"
+        );
+    }
+}

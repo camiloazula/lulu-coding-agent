@@ -48,49 +48,51 @@ fn near(a: [u8; 3], b: [u8; 3]) -> bool {
 }
 
 /// Each element of the window is drawn in its token's colour in the dark
-/// theme and in its token's colour in the light one: the role is the same.
+/// theme and in its token's colour in the light one, under each preset: the
+/// role is the same.
 pub(crate) fn roles_agree_in_both_themes(context: impl Fn() -> HeadlessAppContext) {
-    for dark in [true, false] {
-        let mut cx = context();
-        if !dark {
-            cx.update(|cx| theme::set_dark(false, None, cx));
-        }
-        let tokens = if dark {
-            Tokens::dark()
-        } else {
-            Tokens::light()
-        };
-        let (handle, _ws) = super::boards::session(&mut cx, Vec::new());
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        let image = cx
-            .capture_screenshot(handle.into())
-            .expect("Metal rendering");
-        let scale = cx
-            .update_window(handle.into(), |_, window, _| {
-                image.width() as f32 / window.viewport_size().width.as_f32()
+    for preset in ThemePreset::ALL {
+        for dark in [true, false] {
+            let mut cx = context();
+            cx.update(|cx| {
+                theme::apply(Look::of(preset), None, cx);
+                if !dark {
+                    theme::set_dark(false, None, cx);
+                }
+            });
+            let tokens = theme::presets::tokens(preset, dark);
+            let (handle, _ws) = super::boards::session(&mut cx, Vec::new());
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
             })
             .unwrap();
-        for (id, token) in roles(&tokens) {
-            let bounds = cx
-                .update_window(handle.into(), |_, window, _| window.find(id).bounds())
+            let image = cx
+                .capture_screenshot(handle.into())
+                .expect("Metal rendering");
+            let scale = cx
+                .update_window(handle.into(), |_, window, _| {
+                    image.width() as f32 / window.viewport_size().width.as_f32()
+                })
                 .unwrap();
-            let region = (
-                (bounds.origin.x.as_f32() * scale) as u32,
-                (bounds.origin.y.as_f32() * scale) as u32,
-                ((bounds.origin.x + bounds.size.width).as_f32() * scale) as u32,
-                ((bounds.origin.y + bounds.size.height).as_f32() * scale) as u32,
-            );
-            let drawn = dominant(&image, region);
-            assert!(
-                near(drawn, bytes(token)),
-                "{id} in {}: drawn {drawn:?}, its token is {:?}",
-                if dark { "dark" } else { "light" },
-                bytes(token)
-            );
+            for (id, token) in roles(&tokens) {
+                let bounds = cx
+                    .update_window(handle.into(), |_, window, _| window.find(id).bounds())
+                    .unwrap();
+                let region = (
+                    (bounds.origin.x.as_f32() * scale) as u32,
+                    (bounds.origin.y.as_f32() * scale) as u32,
+                    ((bounds.origin.x + bounds.size.width).as_f32() * scale) as u32,
+                    ((bounds.origin.y + bounds.size.height).as_f32() * scale) as u32,
+                );
+                let drawn = dominant(&image, region);
+                assert!(
+                    near(drawn, bytes(token)),
+                    "{id} in {preset:?} {}: drawn {drawn:?}, its token is {:?}",
+                    if dark { "dark" } else { "light" },
+                    bytes(token)
+                );
+            }
         }
     }
 }

@@ -9,6 +9,7 @@
 //! the session's.
 
 mod app_prefs;
+mod appearance;
 pub mod index;
 mod integrations;
 pub mod jobs;
@@ -346,6 +347,8 @@ pub struct SettingsSheet {
     providers: providers::State,
     /// The Logs page's Level select, once it has been drawn.
     log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
+    /// The Appearance page's selects and fonts, once it has been drawn.
+    appearance: appearance::State,
     models: model_pages::State,
     integrations: integrations::State,
     skills: skills::State,
@@ -372,6 +375,7 @@ impl SettingsSheet {
             arrival: None,
             providers: providers::State::default(),
             log_level: None,
+            appearance: appearance::State::default(),
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             skills: skills::State::default(),
@@ -620,7 +624,7 @@ impl SettingsSheet {
             "p" => self.save_provider_field(rest, &text, cx),
             "m" => self.save_models_field(rest, &text, cx),
             "i" => self.save_integrations_field(rest, &text, window, cx),
-            "a" => self.save_app_field(rest, &text, cx),
+            "a" => self.save_app_field(rest, &text, window, cx),
             _ => {}
         }
         cx.notify();
@@ -870,7 +874,7 @@ impl Render for SettingsSheet {
             Section::Mcp => self.mcp_page(&t, window, cx),
             Section::WebSearch => self.web_search_page(&t, window, cx),
             Section::Editor => self.editor_page(&t, window, cx),
-            Section::Appearance => self.appearance_page(&t, cx),
+            Section::Appearance => self.appearance_page(&t, window, cx),
             Section::Logs => self.logs_page(&t, window, cx),
         });
         self.release_gone_fields(window, cx);

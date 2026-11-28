@@ -39,7 +39,7 @@ use agent::{BackendProtocol, Config, ProviderName};
 use capability_permission::Mode;
 use gpui_kit::ElementId;
 
-use super::{app_prefs, integrations, kit, plugins, skills, Show};
+use super::{app_prefs, appearance, integrations, kit, plugins, skills, Show};
 use crate::facts::Facts;
 use crate::palette::SettingValues;
 use crate::sections::Section;
@@ -375,9 +375,23 @@ pub fn statics(home: &str) -> Vec<Setting> {
         .row("editor-notifications"),
         Setting::new(Editor, "macOS", "").row("editor-macos"),
         Setting::new(Editor, "Sound", app_prefs::SOUND_DESCRIPTION).row("editor-sound"),
-        Setting::new(Appearance, "Theme", "Dark, light, or follow the system")
-            .row(kit::heading_id("Theme"))
+        Setting::new(Appearance, "Theme", "A preset, its colours and the font")
+            .row("appearance-theme")
             .listed(nothing),
+        Setting::new(Appearance, appearance::VISUAL_STYLE, "")
+            .row(kit::heading_id(appearance::VISUAL_STYLE)),
+        Setting::new(Appearance, "Colour mode", appearance::MODE_DESCRIPTION)
+            .row("appearance-mode"),
+        Setting::new(Appearance, "Accent", appearance::ACCENT_DESCRIPTION)
+            .row("appearance-accent")
+            .typed("a.accent"),
+        Setting::new(Appearance, "Background", appearance::BACKGROUND_DESCRIPTION)
+            .row("appearance-background")
+            .typed("a.background"),
+        Setting::new(Appearance, "Foreground", appearance::FOREGROUND_DESCRIPTION)
+            .row("appearance-foreground")
+            .typed("a.foreground"),
+        Setting::new(Appearance, "Font", appearance::FONT_DESCRIPTION).row("appearance-font"),
         Setting::new(Logs, "Files", "The daily log files and span export").listed(nothing),
         Setting::new(Logs, logs::LOGGING.label, logs::logging_description(home))
             .row("logs-logging"),

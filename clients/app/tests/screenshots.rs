@@ -67,6 +67,10 @@ mod composer;
 mod settings;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/appearance.rs"]
+mod appearance;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/sheets.rs"]
 mod sheets;
 
@@ -112,9 +116,9 @@ impl Settle for gpui_kit::HeadlessAppContext {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        overlays, palette_help, pinned, projects, sessions, settings, sheets, sidebar, theme,
-        worktrees,
+        appearance, boards, cards, closing, commands, composer, files, golden, inspector, kept,
+        live, markdown, overlays, palette_help, pinned, projects, sessions, settings, sheets,
+        sidebar, theme, worktrees,
     };
     use std::path::PathBuf;
 
@@ -512,6 +516,12 @@ mod macos {
             golden::bless();
             boards();
             golden::finish(true);
+            return;
+        }
+        // `-- appearance`: Settings › Appearance's checks.
+        if std::env::args().nth(1).as_deref() == Some("appearance") {
+            appearance::run(context);
+            golden::finish(false);
             return;
         }
         // `-- settings`: the Settings sheet's board and checks, and the sheets'.

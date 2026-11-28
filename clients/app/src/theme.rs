@@ -1093,6 +1093,33 @@ pub fn font_installed(name: &str, cx: &App) -> bool {
         .is_some_and(|font| font.family.as_ref() == name)
 }
 
+/// The installed families, as [`fonts`] read them.
+struct Families(Vec<SharedString>);
+
+impl Global for Families {}
+
+/// The families installed on this machine, and the embedded ones: the names
+/// the font select lists, sorted without regard to case, the system's hidden
+/// faces (a name that starts with `.`) left out. The text system is asked the
+/// first time only (about 100 ms on macOS), when the Appearance page first
+/// draws and never at boot; the answer is kept.
+pub fn fonts(cx: &mut App) -> Vec<SharedString> {
+    if let Some(Families(found)) = cx.try_global::<Families>() {
+        return found.clone();
+    }
+    let mut found: Vec<SharedString> = cx
+        .text_system()
+        .all_font_names()
+        .into_iter()
+        .filter(|name| !name.starts_with('.') && !name.is_empty())
+        .map(SharedString::from)
+        .collect();
+    found.sort_by_key(|name| name.to_lowercase());
+    found.dedup();
+    cx.set_global(Families(found.clone()));
+    found
+}
+
 /// Register the embedded faces and put the default look in force, dark.
 pub fn install(cx: &mut App) {
     if let Err(e) = cx

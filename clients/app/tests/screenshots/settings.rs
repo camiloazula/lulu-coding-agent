@@ -106,12 +106,17 @@ pub(crate) fn open_settings(
     (handle, settings)
 }
 
-fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+pub(crate) fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
 }
 
-fn save(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, out: &Path, name: &str) {
+pub(crate) fn save(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    out: &Path,
+    name: &str,
+) {
     frame(cx, handle);
     frame(cx, handle);
     let image = cx
@@ -260,7 +265,7 @@ pub(crate) fn the_macos_row_follows_what_macos_says(mut cx: HeadlessAppContext) 
 }
 
 /// Run the loop and look every 20 ms until `done`, for at most ten seconds.
-fn wait_until(
+pub(crate) fn wait_until(
     cx: &mut HeadlessAppContext,
     what: &str,
     mut done: impl FnMut(&mut HeadlessAppContext) -> bool,
@@ -289,13 +294,13 @@ fn scroll_to_the_end(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id
     frame(cx, handle);
 }
 
-fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+pub(crate) fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
     cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
         .unwrap();
 }
 
 /// Type `text` into the box `id` and leave it with `enter`.
-fn type_into(
+pub(crate) fn type_into(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     settings: &Entity<SettingsSheet>,
@@ -502,34 +507,12 @@ pub(crate) fn delete_asks_first(mut cx: HeadlessAppContext) {
     assert!(saver.config().providers.contains_key(&name("openai")));
 }
 
-/// The theme chosen is saved under `ui.theme` and applied at once; the editor
-/// and the switches under `app.*`.
-pub(crate) fn appearance_and_editor_are_saved(mut cx: HeadlessAppContext) {
+/// The editor and the switches are saved under `app.*`, and the editor
+/// applies at once.
+pub(crate) fn the_editor_is_saved(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend(&board_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
-    frame(&mut cx, handle);
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("theme", 2usize), cx);
-    })
-    .unwrap();
-    frame(&mut cx, handle);
-    assert_eq!(
-        saver.config().ui.theme,
-        Some(agent::config::ThemeChoice::Light)
-    );
-    cx.update(|cx| {
-        assert_eq!(
-            lulu_app::theme::tokens(cx).bg,
-            lulu_app::theme::Tokens::light().bg,
-            "the window is light at once"
-        );
-        lulu_app::theme::set_dark(true, None, cx);
-    });
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("settings-section", Section::Editor as usize), cx);
-    })
-    .unwrap();
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
     type_into(&mut cx, handle, &settings, "a.editor", "Zed");
     frame(&mut cx, handle);
     assert_eq!(saver.config().app.editor(), Some("Zed"));
@@ -822,7 +805,8 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     delete_asks_first(context());
     a_key_job_finishes_when_its_sheet_closes(context());
     pressing_create_saves_the_field_being_typed(context());
-    appearance_and_editor_are_saved(context());
+    the_editor_is_saved(context());
+    super::appearance::run(&context);
     the_log_level_is_a_select(context());
     a_switch_row_has_no_word_and_names_itself(context());
     effort_and_thinking_are_two_rows(context(), out);
@@ -2575,11 +2559,9 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
     use lulu_app::views::settings::kit::{self, Part};
 
     // Choice lists the index holds no row of their own for: the models of each
-    // provider are that provider's data, found by the Model field; the themes
-    // by their group's heading; the Protocol and Engine lists are the open
+    // provider are that provider's data, found by the Model field; the Protocol and Engine lists are the open
     // menus of the fields the index names.
-    const NOT_INDEXED_CHOICES: [&str; 4] =
-        ["default-model", "theme", "protocol-choice", "engine-choice"];
+    const NOT_INDEXED_CHOICES: [&str; 3] = ["default-model", "protocol-choice", "engine-choice"];
 
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
