@@ -1145,13 +1145,29 @@ something seen in the traces and left.
   one-pixel-under-the-text size rule (`Slot::code_size`). *Done when:*
   `app.appearance` holds a code font, a row chooses it, the code slots draw it,
   and the references are read.
-- **A colour picker on the dot.** The dot beside each hex box shows the colour
-  in force and does nothing when pressed. gpui-component has a `ColorPicker`.
-  *Where:* `kit::hex_field` in `clients/app/src/views/settings/kit.rs`. *Why
-  left:* the boxes take typed `#rrggbb`, and a picker has to go through the same
-  refusals as typing (`save_colour`). *Done when:* pressing the dot opens a
-  picker that saves through `save_colour` for the mode on show, and the box
-  shows the value saved.
+- **A veil over the refused background zone.** The colour picker's square shows
+  the part of it that a background's mode refuses in full colour; the handle
+  stops at the edge of that zone but nothing marks it (dark: most of the upper
+  square, the greys above a brightness of about 0.35). *Where:* `square` in
+  `clients/app/src/views/settings/picker.rs`, over `Hsv::served` in
+  `clients/app/src/theme/picker.rs`. *Why left:* a veil is a second paint over
+  the gradient, and the zone's edge is only worked out per hue. *Done when:* the
+  refused part of the square is veiled in both modes, the served part is not,
+  and the Accent picker board is read with the veil.
+- **Coalescing the live preview per frame.** Every change of the picker puts its
+  colour in force at once in every window (`preview_pick`, then `preview_look`).
+  *Where:* `preview_pick` in `clients/app/src/views/settings/picker.rs` and
+  `preview_look` in `clients/app/src/views/settings/appearance.rs`. *Why left:*
+  no drag has been seen to lag. *Done when:* a drag that does lag is measured,
+  and its changes made in one window frame each (`window.on_next_frame`), with a
+  test that a run of moves puts in force once per frame.
+- **Closing the picker to reach a lower row's dot.** The open picker covers the
+  rows below its own, so their dots cannot be pressed to move it there: a close
+  comes first (a press outside it). *Where:* `panel` in
+  `clients/app/src/views/settings/picker.rs`. *Why left:* a picker that moves
+  from row to row needs its place decided with the page's scroll. *Done when:* a
+  press on a covered row's dot moves the picker to that colour, with a test on
+  the Background and Foreground rows.
 - **A fifth preset.** Four ship: Lulu, Tokyo Night, Catppuccin and Flexoki. The
   candidates rejected so far, and why a test would show it: Rosé Pine has no
   green or blue for `ok`, `mode_manual` and `mode_auto` (its teal and cyan are

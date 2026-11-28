@@ -275,11 +275,12 @@ cyan, a keyword and a string would be one colour in fenced code.
   `warn` border and a notification's asks for attention and is not focus.
 - **Radius**: 10 px on the composer, cards, popovers, the palette and a
   notification; 8 px on a diff block; 16 px on a starter chip; 6 px on buttons; 4 px
-  on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
+  on rows and inputs; 3 px on keys and thumbnails. The colour pill of Settings ›
+  Appearance (§10) is round-ended, its ends half its height. Shadow only under a
   popover, the palette and a notification. Buttons are 28 px tall at the default text size (`space::control(size)`).
 - **Theme**: the window's look is one value, `theme::Look`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `Look` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
 - **Presets**: `app.appearance.preset` is `lulu` (the default), `tokyo-night`, `catppuccin` or `flexoki`, each with the dark and light sets of the tables above. Choosing another preset starts over on it: its colours in both modes, every adjustment cleared, the font and the text size kept. Choosing the one already in force changes nothing (the select confirms a re-pick, and Reset is what puts a preset's colours back). `ThemePreset` in the config lists them and `theme/presets.rs` holds their palettes; every test runs over all of them.
-- **Adjustments**: `app.appearance.dark` and `app.appearance.light` each hold an `accent`, a `background` and a `foreground` as `#rrggbb`. A value equal to the preset's own is not kept, and an unset one keeps the preset's colour. The page draws each as a box for the mode on show (dark's while dark is on), its text the colour in force, with a dot of the colour drawn beside it. An empty box clears its colour; a colour that is not `#rrggbb` is refused on the status line and the box shows the saved colour again. The Accent select offers the preset's accents, which set both modes: Lulu's are Orange `#ff7033` / `#b63c0a` (the table's own), Blue `#5b9cff` / `#2563eb`, Violet `#a78bfa` / `#7c3aed` and Teal `#7fcfc8` / `#146e68`; `Custom` gives the accent box the keyboard, and leaving the box as it was (`esc`, a press elsewhere, `tab`) puts the select back on the accent in force. Only a background can be refused, and only when its mode cannot serve it: dark needs white text to reach 7:1 on it, so `#595959` and darker are dark, `#959595` and lighter are light, and no text reaches 7:1 on the greys between. Text, the accent and the status colours are never refused: they are stepped, as below, and the box then says `Drawn as #7189c9 so it reads here.`
+- **Adjustments**: `app.appearance.dark` and `app.appearance.light` each hold an `accent`, a `background` and a `foreground` as `#rrggbb`. A value equal to the preset's own is not kept, and an unset one keeps the preset's colour. The page draws each as a pill for the mode on show (dark's while dark is on): a dot of the colour in force, which a press opens into the colour picker (§10), and beside it the box with the colour given. An empty box clears its colour; a colour that is not `#rrggbb` is refused on the status line and the box shows the saved colour again. The Accent select offers the preset's accents, which set both modes: Lulu's are Orange `#ff7033` / `#b63c0a` (the table's own), Blue `#5b9cff` / `#2563eb`, Violet `#a78bfa` / `#7c3aed` and Teal `#7fcfc8` / `#146e68`; `Custom` gives the accent box the keyboard, and leaving the box as it was (`esc`, a press elsewhere, `tab`) puts the select back on the accent in force. Only a background can be refused, and only when its mode cannot serve it: dark needs white text to reach 7:1 on it, so `#595959` and darker are dark, `#959595` and lighter are light, and no text reaches 7:1 on the greys between. Text, the accent and the status colours are never refused: they are stepped, as below, and the box then says `Drawn as #7189c9 so it reads here.`
 - **How a set is made** (`theme/derive.rs`, `adjusted`; with no adjustment in a mode, the preset's table is that mode's set, unchanged):
   1. A background replaces `bg`, and `sunk` and `surface` are mixed from it: in dark, `sunk` 22% of the way to black and `surface` 2.6% to white; in light, `sunk` 3.2% to black and `surface` 50% to white.
   2. `text` is the foreground, or the preset's, stepped to 7:1 on `bg`.
@@ -288,7 +289,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   5. When a background is given, each status colour is stepped to 3:1 on `bg` and on `surface`.
   6. The tints (`raised`, `accent_soft`, the diff and sign tints, `scrim`, `shadow`) follow by the one rule of the table, for every preset (`Tokens::made`).
 - **Stepping**: a colour is moved in HSL lightness by 0.005 at a time, up on a dark ground and down on a light one, its hue and saturation kept, until it reads (white or black at the end). A hue never moves, so the bands below hold for any adjustment.
-- **What the tests hold**: in every set, each colour role keeps its hue band: `ok` 70–120°, `warn` 30–50°, `err` and `mode_bypass` 340–12° (across red), `ahead` 245–275°, `mode_manual` 65–120°, `mode_auto` 200–230°, `tag_path` 200–235°, `chip_image` 15–35°, `chip_paste` 165–190°, and Lulu's accent 10–30°. `text`, `muted`, `hint` and `line` keep their order of contrast from the ground, and `sunk`, `bg` and `surface` rise in lightness. `text` is 7:1 or more on `bg`; `muted` and `accent` 4.5:1 or more on `bg` and on `surface`; each status colour 3:1 or more on both. A seeded run over random and edge-case adjustments, for every preset and mode, holds the same floors for each adjustment the rules accept. The default look is the Lulu tables exactly. Three more things are drawn and checked: `tests/screenshots/theme.rs` reads the pixels the boards draw for each preset (the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`), and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`. Every board of §11 is a reference in both. Every element has the same role in both sets: a token is a role, never a colour, so a view names the token and the theme picks the value; `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles). The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
+- **What the tests hold**: in every set, each colour role keeps its hue band: `ok` 70–120°, `warn` 30–50°, `err` and `mode_bypass` 340–12° (across red), `ahead` 245–275°, `mode_manual` 65–120°, `mode_auto` 200–230°, `tag_path` 200–235°, `chip_image` 15–35°, `chip_paste` 165–190°, and Lulu's accent 10–30°. `text`, `muted`, `hint` and `line` keep their order of contrast from the ground, and `sunk`, `bg` and `surface` rise in lightness. `text` is 7:1 or more on `bg`; `muted` and `accent` 4.5:1 or more on `bg` and on `surface`; each status colour 3:1 or more on both. A seeded run over random and edge-case adjustments, for every preset and mode, holds the same floors for each adjustment the rules accept. The default look is the Lulu tables exactly. Three more things are drawn and checked: `tests/screenshots/theme.rs` reads the pixels the boards draw for each preset (the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`), and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`. Every board of §11 is a reference in both. A colour is made in the theme module only: a guard in `theme.rs` flags each constructor in any other source file, gradients included (`linear_gradient(` and `linear_color_stop(`), so the colour picker's ramps are made in `theme/picker.rs`. Every element has the same role in both sets: a token is a role, never a colour, so a view names the token and the theme picks the value; `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles). The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
 - **Font**: `app.appearance.font` is unset for Inter (the embedded face, the default), `system` for GPUI's system UI font, or the name of an installed family. The Font select lists Inter, System and the installed families, which are read once, the first time the page draws (about 100 ms on macOS), never at start. Geist Mono stays the code font: the look does not reach code. A saved family that is not installed at start is left out, Inter is used, and a warning is logged; the name stays in the file, written back with every later change, until another font (Inter included) is chosen. A face with no Medium weight draws the medium parts (`theme::STRONG`) in its nearest weight; nothing heavier than Medium is asked for.
 - **Copy and import**: the text form is one line, `lulu-theme-v1:` and compact JSON. It holds the preset, the font (only when it is not Inter) and all six colours as they are drawn, the preset's own where nothing is adjusted, so the line gives the same look after a preset's table changes. Copy puts it on the clipboard and Import reads the clipboard the same way. Importing fails closed: a line over 2,048 bytes, a `lulu-theme-vN:` with N above 1 (refused as newer, however long the number), a version that is not plain digits (`+1`, `01`), text that is not that form or not JSON, a key neither level holds, a preset not listed, a colour that is not `#rrggbb`, or a background its mode refuses, refuses the whole line, and nothing changes. A font that is not installed keeps the font in use, and the status line says so. The colour mode is not in the line.
 
@@ -434,8 +435,9 @@ file dialog, a tray popover, the pane's top layer (the commit dialog, the revert
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
 session in front with its sessions. The sheet has a short
-ladder of its own: in Settings `esc` closes the Protocol or Engine list that is
-open, then answers an open delete question (Keep), then leaves the field that
+ladder of its own: in Settings `esc` clears the search field (below), then closes
+the colour picker with the colour it shows kept (§10), then closes the Protocol or
+Engine list that is open, then answers an open delete question (Keep), then leaves the field that
 has the keyboard (saving it, as any leaving does), and then closes the sheet,
 so with none of those open the first one closes it; a widget with an `esc` of its own
 takes it first. `⌘W`, the `×` and a press on the scrim close
@@ -1478,8 +1480,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   - A note (`appearance-mode-note`) says that the three boxes below are the
     mode on show's, and that the other mode keeps its own.
   - **Accent**: a select of the preset's accents and `Custom` (130 px), which
-    gives the box the keyboard (and leaving it unchanged puts the select back), then a hex box.
-  - **Background** and **Foreground**: a hex box each.
+    gives the box the keyboard (and leaving it unchanged puts the select back), then the colour pill.
+  - **Background** and **Foreground**: a colour pill each.
   - **Font**: a searchable select (220 px, `Find a font`) of Inter, System and
     the installed families.
   - **Font size**: the row's words are `How large the window's text is. 14 is
@@ -1503,18 +1505,62 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
     in the `lulu-theme-v1:` line, so a copied theme and an imported one keep
     the size in force.
 
-  `kit::hex_field` is a 14 px round dot of the colour in force, so a stepped
-  colour is seen as drawn, then a 104 px input holding `#rrggbb`. A box shows
-  what was given or the preset's own colour; an empty box clears it. Leaving a
-  box saves it (`save_colour`): a colour the mode cannot serve, or that is not
-  `#rrggbb`, is refused on the status line in `err`, and the box shows the saved
-  colour again. A colour that was stepped says so under its row:
+  `kit::hex_field` is one pill, 124 px wide and as tall as a control, with round
+  ends, `surface` and a 1 px `line` border that is `hint` while its box has the
+  keyboard. Its left end is a 22 px button holding a 14 px round dot of the colour
+  in force, so a stepped colour is seen as drawn; a press on the button opens the
+  colour picker below the pill. The box is borderless and holds `#rrggbb`. A box
+  shows what was given or the preset's own colour; an empty box clears it. Leaving
+  a box saves it (`save_colour` parses the text and `take_colour` puts it in
+  force and saves it, the same path the picker's pick takes): a colour the mode
+  cannot serve, or that is not `#rrggbb`, is refused on the status line in `err`,
+  and the box shows the saved colour again. A colour that was stepped says so under its row:
   `Drawn as #7189c9 so it reads here.` The status line says `Theme: <preset>.`,
   `Accent: <name>.`, `Accent saved for dark mode.`, `Accent is <preset>'s again
   in dark mode.` (a box cleared), `Your colour adjustments were cleared.`,
   `Font: <font>.`, `Theme copied.`, `Theme imported: <preset>.` (with `Its
   font, <name>, is not installed here, so the font stays.` when the line names
   a font that is not installed) and `<preset>'s colours are back.` for Reset.
+
+  **The colour picker** (`views/settings/picker.rs`, which names no colour; the
+  colour model and the paints are in `theme/picker.rs`) is the popover that a press
+  on a colour's dot opens. It hangs under the pill, its top right corner 4 px under
+  the pill's bottom right one, and is 240 px wide: `surface`, a 1 px `hint` border,
+  10 px radius, 12 px padding and the popovers' shadow. It has two surfaces, one
+  above the other, 12 px apart. The square is 216 × 144 px with 6 px corners:
+  saturation runs left to right and brightness bottom to top. Its handle is a 14 px
+  round ring, 2 px wide in white or black (whichever shows more on the colour),
+  filled with the colour. The hue strip is 216 × 12 px with round ends; its handle
+  is 16 px and round, filled with the pure hue and ringed the same way. The handle
+  of the surface that has the keyboard is 2 px larger. A press lands on a surface
+  up to 8 px beyond its edges. The panel has no text. It opens on the colour given,
+  not the one drawn, with its handles on that colour, and saves nothing. The dot
+  again closes it, another colour's dot moves it there, and a press outside closes
+  it (a press on a dot is that dot's, not the outside's). The panel covers the rows
+  below it, so a dot under it cannot be pressed until the picker is closed
+  ([backlog](../backlog.md)).
+
+  A press on a surface jumps the colour to that place, and a drag follows the
+  pointer, outside the surface too, until the button is let go. Each change is put
+  in force in every window at once, unsaved, and the colour is saved when the drag
+  ends (`Accent saved for dark mode.`). Arrows move the colour: left and right change
+  its saturation on the square (a hundredth of the square's width) or its hue on the
+  strip (a degree), and up and down its brightness on the square; `shift` makes each
+  step ten times as large. `tab` goes between the two surfaces. A held key puts each
+  step in force, and the colour is saved when the key goes up. `enter` and `esc`
+  close the picker, keeping the colour (`esc` before the sheet does, §6). Closing
+  the picker, or the sheet, saves a colour that is in force and not saved yet. While
+  it is open the handles follow a colour typed in the box. A change of mode, a scroll
+  of the page or leaving the section closes it.
+
+  A background is clamped. Its handle stops at the nearest colour its mode serves,
+  by the rule that typing a background is held to (§4): dark moves it straight down
+  in brightness; light moves it up while the top edge serves, and otherwise left
+  along the top edge towards white. During a drag the handle stays where the pointer
+  is, so a hue that serves the place again brings the colour back; when the drag
+  ends, the handle is where the colour is. The first time a press or a key press
+  reaches a refused place, the status line says why in the words typing gets, and
+  it does not say it again on every move.
 
   The search index (`views/settings/index.rs`) names these rows under
   Appearance: **Theme** (`A preset, its colours and the font`), **Colour mode**,
@@ -1963,6 +2009,7 @@ Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` 
 | Appearance, Catppuccin | `app-appearance-catppuccin-dark.png`, `app-appearance-catppuccin-light.png` | 1280 × 820 | The same page under Catppuccin |
 | Appearance, Flexoki | `app-appearance-flexoki-dark.png`, `app-appearance-flexoki-light.png` | 1280 × 820 | The same page under Flexoki |
 | Appearance, large text | `app-appearance-large-dark.png`, `app-appearance-large-light.png` | 1280 × 820 | The Appearance page at 17 px, the largest size: every row grown with the text, Font size at the foot with its select showing `17 px`; the sheet's list of sections beside it |
+| Appearance, colour picker | `app-appearance-picker-dark.png`, `app-appearance-picker-light.png` | 1280 × 820 | The Accent picker opened from its dot over Tokyo Night, with `#3d59a1` given (drawn stepped in dark mode): the square at its hue with the ring on the colour given, the hue strip below. The picture is read as well as compared: the square's corners are white, its pure hue, and black twice, and the ring's centre is the colour given, each within 8 of 255 |
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
