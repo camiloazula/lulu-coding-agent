@@ -815,7 +815,7 @@ impl SettingsSheet {
                             .gap(px(10.))
                             .items_center()
                             .px(px(space::L + space::XS))
-                            .h(px(space::ROW))
+                            .h(px(space::row(t.size)))
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()

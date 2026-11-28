@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use crate::theme::{tokens, Slot, Type as _};
+use crate::theme::{space, tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
@@ -206,7 +206,7 @@ pub(in crate::views) fn chooser(
             .aria_label(SharedString::from(row.title.clone()))
             .aria_value(SharedString::from(row.words()))
             .aria_selected(on)
-            .h(px(30.))
+            .h(px(space::control(t.size) + 2.))
             .pr(px(8.))
             .gap(px(8.))
             .rounded(px(4.))

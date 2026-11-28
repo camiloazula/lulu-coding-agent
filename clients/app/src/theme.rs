@@ -652,24 +652,6 @@ impl Slot {
         let code = self.px_at(size) - 1;
         (if code < FLOOR { FLOOR } else { code }) as f32
     }
-
-    /// The size of the slot's text at the default text size.
-    #[must_use]
-    pub const fn size(self) -> f32 {
-        self.size_at(TextSize::DEFAULT)
-    }
-
-    /// The slot's line at the default text size.
-    #[must_use]
-    pub const fn line(self) -> f32 {
-        self.line_at(TextSize::DEFAULT)
-    }
-
-    /// The size of code inside the slot at the default text size.
-    #[must_use]
-    pub const fn code_size(self) -> f32 {
-        self.code_size_at(TextSize::DEFAULT)
-    }
 }
 
 /// The weight that sets a word apart: a title, a heading, a row's name beside
@@ -707,8 +689,8 @@ pub trait Type: Styled + Sized {
     /// The text of a drawing that stays one size at every text size: a
     /// preset's `Aa` chip, `Meta` at the default.
     fn swatch(self) -> Self {
-        self.text_size(px(Slot::Meta.size()))
-            .line_height(px(Slot::Meta.line()))
+        self.text_size(px(Slot::Meta.size_at(TextSize::DEFAULT)))
+            .line_height(px(Slot::Meta.line_at(TextSize::DEFAULT)))
     }
 
     /// The weight that sets a word apart ([`STRONG`]).
@@ -753,11 +735,6 @@ pub mod space {
     pub const L: f32 = 16.;
     /// Between sections; a page's padding.
     pub const XL: f32 = 24.;
-    /// A row the pointer picks at the default text size.
-    pub const ROW: f32 = row(TextSize::DEFAULT);
-    /// A control at the default text size.
-    pub const CONTROL: f32 = control(TextSize::DEFAULT);
-
     /// A row the pointer picks: a session, a file, a setting, a menu item. It
     /// keeps its 32 px up to the default text size and grows 2 px for each
     /// pixel of text size above it, as the line inside it does.
@@ -772,6 +749,14 @@ pub mod space {
     pub const fn control(size: TextSize) -> f32 {
         28. + 2. * size.over_default() as f32
     }
+
+    /// A small box that holds one line of `Ui` text: the strip's title and
+    /// folder, a session's rename field. 24 px up to the default text size,
+    /// then 2 px more for each pixel above, so its line never clips.
+    #[must_use]
+    pub const fn compact(size: TextSize) -> f32 {
+        24. + 2. * size.over_default() as f32
+    }
 }
 
 /// The gap between an answer's blocks.
@@ -779,12 +764,12 @@ const BLOCK_GAP: f32 = 10.;
 
 /// A Markdown heading's size by level (§9.8): h1 `Title`, h2 `Heading`, and
 /// h3 and everything below it the body's size, set apart by weight and the
-/// space around it.
-fn heading_size(level: u8) -> Pixels {
+/// space around it, at `size`.
+fn heading_size(level: u8, size: TextSize) -> Pixels {
     px(match level {
-        1 => Slot::Title.size(),
-        2 => Slot::Heading.size(),
-        _ => Slot::Body.size(),
+        1 => Slot::Title.size_at(size),
+        2 => Slot::Heading.size_at(size),
+        _ => Slot::Body.size_at(size),
     })
 }
 
@@ -815,7 +800,10 @@ pub fn text_view_style(cx: &App) -> TextViewStyle {
         ..TextViewStyle::default()
     }
     .paragraph_gap(rems(BLOCK_GAP / rem))
-    .heading_font_size(|level, _| heading_size(level))
+    .heading_font_size({
+        let size = t.size;
+        move |level, _| heading_size(level, size)
+    })
     .code_block(code_block)
     .table(table)
     .table_head(table_head)
@@ -849,10 +837,10 @@ fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::V
     json!({
         "name": name,
         "mode": if t.dark { "dark" } else { "light" },
-        "font.size": Slot::Ui.size(),
+        "font.size": t.size.rem(),
         "font.family": font,
         "mono_font.family": mono,
-        "mono_font.size": Slot::Ui.code_size(),
+        "mono_font.size": Slot::Ui.code_size_at(t.size),
         "radius": 6,
         "radius.lg": 10,
         "shadow": false,
@@ -2095,20 +2083,22 @@ mod tests {
 
     #[test]
     fn the_scale_is_the_spec_values() {
-        assert_eq!(Slot::Body.size(), 14.);
-        assert_eq!(Slot::Body.line(), 22.);
-        assert_eq!(Slot::Ui.size(), 13.);
-        assert_eq!(Slot::Meta.line(), 16.);
-        assert_eq!(Slot::Body.code_size(), 13., "a code span in prose");
-        assert_eq!(Slot::Ui.code_size(), 12., "a path in a step row");
-        assert_eq!(Slot::Meta.code_size(), 12., "never under 12");
+        let at = TextSize::DEFAULT;
+        assert_eq!(Slot::Body.size_at(at), 14.);
+        assert_eq!(Slot::Body.line_at(at), 22.);
+        assert_eq!(Slot::Ui.size_at(at), 13.);
+        assert_eq!(Slot::Meta.line_at(at), 16.);
+        assert_eq!(Slot::Body.code_size_at(at), 13., "a code span in prose");
+        assert_eq!(Slot::Ui.code_size_at(at), 12., "a path in a step row");
+        assert_eq!(Slot::Meta.code_size_at(at), 12., "never under 12");
         let mut last = f32::MAX;
         for slot in Slot::ALL {
-            assert!(slot.size() < last, "{slot:?} is out of order");
-            assert!(slot.size() >= 12., "{slot:?} is under 12 px");
-            assert_eq!(slot.size().fract(), 0., "{slot:?} is not a whole pixel");
-            assert!(slot.line() > slot.size(), "{slot:?} has no leading");
-            last = slot.size();
+            let size = slot.size_at(at);
+            assert!(size < last, "{slot:?} is out of order");
+            assert!(size >= 12., "{slot:?} is under 12 px");
+            assert_eq!(size.fract(), 0., "{slot:?} is not a whole pixel");
+            assert!(slot.line_at(at) > size, "{slot:?} has no leading");
+            last = size;
         }
     }
 
@@ -2260,19 +2250,15 @@ mod tests {
             assert_eq!(slot.size_at(TextSize::DEFAULT), text, "{slot:?}");
             assert_eq!(slot.line_at(TextSize::DEFAULT), line, "{slot:?}");
             assert_eq!(slot.code_size_at(TextSize::DEFAULT), code, "{slot:?}");
-            assert_eq!(slot.size(), text, "the size-less size is the default's");
-            assert_eq!(slot.line(), line, "the size-less line is the default's");
-            assert_eq!(
-                slot.code_size(),
-                code,
-                "the size-less code is the default's"
-            );
         }
         assert_eq!(space::row(TextSize::DEFAULT), 32.);
         assert_eq!(space::control(TextSize::DEFAULT), 28.);
-        assert_eq!(space::ROW, 32.);
-        assert_eq!(space::CONTROL, 28.);
-        assert_eq!(TextSize::DEFAULT.rem(), Slot::Ui.size(), "today's rem");
+        assert_eq!(space::compact(TextSize::DEFAULT), 24.);
+        assert_eq!(
+            TextSize::DEFAULT.rem(),
+            Slot::Ui.size_at(TextSize::DEFAULT),
+            "today's rem"
+        );
     }
 
     #[test]
@@ -2314,6 +2300,11 @@ mod tests {
                 "two rem do not fit a control at {at}"
             );
             assert!(space::control(size) < space::row(size), "{at}");
+            assert!(
+                Slot::Ui.line_at(size) + 4. <= space::compact(size),
+                "a Ui line and its borders do not fit a compact box at {at}"
+            );
+            assert!(space::compact(size) < space::control(size), "{at}");
             assert!(size.rem() >= 13., "the rem is under 13 at {at}");
             assert_eq!(size.rem(), Slot::Ui.size_at(size).max(13.), "{at}");
         }

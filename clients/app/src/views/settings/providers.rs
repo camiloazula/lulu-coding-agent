@@ -25,7 +25,7 @@ use gpui_kit::{
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
-use crate::theme::{mono, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, Slot, Tokens, Type as _};
 
 /// How often the window looks at a running test for its answer.
 const POLL: Duration = Duration::from_millis(150);
@@ -466,7 +466,7 @@ impl SettingsSheet {
             h_flex()
                 .id(id)
                 .test_support()
-                .h(px(28.))
+                .h(px(space::control(t.size)))
                 .px(px(10.))
                 .items_center()
                 .justify_between()
@@ -559,7 +559,7 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-name",
                 "Name",
-                kit::input_box(&name_input, "Name"),
+                kit::input_box(&name_input, "Name", t),
                 creating.then(|| (NAME_DETAIL_NEW.to_string(), Tone::Hint)),
                 t,
             ))
@@ -573,21 +573,21 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-url",
                 "Base URL",
-                kit::input_box(&url_input, "Base URL"),
+                kit::input_box(&url_input, "Base URL", t),
                 None,
                 t,
             ))
             .child(kit::field(
                 "provider-key",
                 "API key",
-                kit::input_box(&key_input, "API key"),
+                kit::input_box(&key_input, "API key", t),
                 Some((key.detail, key_tone)),
                 t,
             ))
             .child(kit::field(
                 "provider-env",
                 "API key variable",
-                kit::input_box(&env_input, "API key variable"),
+                kit::input_box(&env_input, "API key variable", t),
                 Some((
                     variable.detail.clone(),
                     if variable.failing {

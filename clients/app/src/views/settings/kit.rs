@@ -352,7 +352,7 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -557,7 +557,7 @@ pub fn hex_field(
                 .border_color(t.line)
                 .bg(dot),
         )
-        .child(div().w(px(HEX_WIDTH)).child(input_box(state, id)))
+        .child(div().w(px(HEX_WIDTH)).child(input_box(state, id, t)))
         .into_any_element()
 }
 
@@ -592,9 +592,13 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
 }
 
 /// A text box for a field: a control tall, the input's own border.
-pub fn input_box(state: &Entity<InputState>, id: impl Into<SharedString>) -> impl IntoElement {
+pub fn input_box(
+    state: &Entity<InputState>,
+    id: impl Into<SharedString>,
+    t: &Tokens,
+) -> impl IntoElement {
     div()
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .child(Input::new(state).accessibility_id(id.into()))
 }
 

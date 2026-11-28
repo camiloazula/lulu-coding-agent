@@ -26,7 +26,7 @@ use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
 use crate::settings::ProjectSave;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 use crate::views::popover::{overlay, shell as panel, Place};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::pill;
@@ -463,7 +463,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
         .id(("project-folder", at))
         .test_support()
         .aria_label(SharedString::from(shown.clone()))
-        .h(px(30.))
+        .h(px(space::control(t.size) + 2.))
         .gap(px(8.))
         .px(px(6.))
         .items_center()

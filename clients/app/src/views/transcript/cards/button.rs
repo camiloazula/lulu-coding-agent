@@ -7,7 +7,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{space, Slot, Tokens, Type as _};
 
 /// A button saying `label`. `primary` is the one to press.
 pub(in crate::views) fn pill(
@@ -29,7 +29,7 @@ pub(in crate::views) fn pill(
         .flex()
         .flex_none()
         .items_center()
-        .h(px(30.))
+        .h(px(space::control(t.size) + 2.))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()

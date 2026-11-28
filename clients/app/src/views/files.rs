@@ -445,7 +445,13 @@ fn filter_row(filter: &str, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
                 .when(!typed.is_empty(), |line| {
                     line.child(div().text_color(t.text).child(typed.to_string()))
                 })
-                .child(div().mx(px(1.)).w(px(2.)).h(px(17.)).bg(t.accent))
+                .child(
+                    div()
+                        .mx(px(1.))
+                        .w(px(2.))
+                        .h(px(Slot::Filter.size_at(t.size) + 2.))
+                        .bg(t.accent),
+                )
                 .when(typed.is_empty(), |line| {
                     line.child(
                         div()

@@ -368,7 +368,7 @@ impl SettingsSheet {
         body.push(kit::field(
             NAME_ID,
             NAME,
-            kit::input_box(&name, NAME_ID),
+            kit::input_box(&name, NAME_ID, t),
             Some((NAME_NOTE.to_string(), Tone::Hint)),
             t,
         ));

@@ -68,7 +68,7 @@ use super::skills::SkillsAt;
 use super::SettingsSheet;
 use crate::icons::{Chrome, Glyph};
 use crate::platform::{run, Platform};
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
 
 /// The page's headings.
 pub const PROJECT: &str = PROJECT_GROUP;
@@ -746,7 +746,7 @@ impl SettingsSheet {
             }));
         let split = h_flex()
             .flex_none()
-            .h(px(space::CONTROL))
+            .h(px(space::control(t.size)))
             .rounded(px(6.))
             .overflow_hidden()
             .bg(t.accent)
@@ -789,7 +789,7 @@ impl SettingsSheet {
                 .id(id)
                 .test_support()
                 .items_center()
-                .h(px(space::ROW))
+                .h(px(space::row(t.size)))
                 .px(px(10.))
                 .rounded(px(4.))
                 .cursor_pointer()
@@ -938,7 +938,7 @@ impl SettingsSheet {
             kit::field(
                 "plugin-add-field",
                 "Plugin",
-                kit::input_box(&input, "plugin-add-field"),
+                kit::input_box(&input, "plugin-add-field", t),
                 None,
                 t,
             ),
@@ -975,7 +975,7 @@ impl SettingsSheet {
             kit::field(
                 "plugin-new-field",
                 "Name",
-                kit::input_box(&input, "plugin-new-field"),
+                kit::input_box(&input, "plugin-new-field", t),
                 Some((
                     "Lower-case letters, digits, `-` and `.`. It opens in the list when it is made."
                         .to_string(),
@@ -1233,10 +1233,11 @@ impl SettingsSheet {
             );
             grid = grid.child(line(
                 "Trust",
-                CONTROL_LEAD,
+                control_lead(t.size),
                 beside(
                     kit::note(("plugin-trusted", at), entry.trust_words(), Tone::Text, t),
                     vec![button],
+                    t,
                 ),
                 t,
             ));
@@ -1244,7 +1245,7 @@ impl SettingsSheet {
 
         // The keys its servers are owed, a masked box each.
         for key in self.key_boxes(keys, t, window, cx) {
-            grid = grid.child(line("Key", CONTROL_LEAD, key, t));
+            grid = grid.child(line("Key", control_lead(t.size), key, t));
         }
 
         // The hooks and the refused entries, one line each.
@@ -1444,7 +1445,9 @@ fn tint_index(name: &str, of: usize) -> usize {
 
 /// What a label is lowered by beside a value that starts with a control (a
 /// box, a button), so the label's words sit level with the control's.
-const CONTROL_LEAD: f32 = (space::CONTROL - Slot::Meta.line()) / 2.;
+fn control_lead(size: TextSize) -> f32 {
+    (space::control(size) - Slot::Meta.line_at(size)) / 2.
+}
 
 /// One line of a plugin's opened row: its label in `hint` in a column of its
 /// own, lowered by `lead`, then what it says, which takes the rest of the
@@ -1469,7 +1472,7 @@ fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
 /// Words with the buttons that act on them at the right of the same line; in
 /// a narrow window the buttons go under the words. The words keep a
 /// control's height either way, so the line's label sits level with them.
-fn beside(words: AnyElement, buttons: Vec<AnyElement>) -> AnyElement {
+fn beside(words: AnyElement, buttons: Vec<AnyElement>, t: &Tokens) -> AnyElement {
     h_flex()
         .items_center()
         .justify_between()
@@ -1478,7 +1481,7 @@ fn beside(words: AnyElement, buttons: Vec<AnyElement>) -> AnyElement {
         .child(
             h_flex()
                 .min_w_0()
-                .min_h(px(space::CONTROL))
+                .min_h(px(space::control(t.size)))
                 .items_center()
                 .child(words),
         )
@@ -1606,7 +1609,7 @@ fn labelled_button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()

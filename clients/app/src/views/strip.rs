@@ -24,7 +24,7 @@ use super::shell::{Shell, STRIP_TITLE};
 use super::sidebar::{corner_button, panel_toggle, toggle_sidebar};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{Act, Do};
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 use agent::commands::Builtin;
 
 /// The room after the window's own controls (the traffic lights) when the
@@ -222,7 +222,7 @@ fn title_button(
             .gap(px(6.))
             .items_center()
             .min_w_0()
-            .h(px(24.))
+            .h(px(space::compact(t.size)))
             .px(px(8.))
             .rounded(px(4.))
             .slot(Slot::Ui, t)
@@ -262,7 +262,7 @@ fn rename_field(
         .id("strip-rename")
         .test_support()
         .w(px(280.))
-        .h(px(24.))
+        .h(px(space::compact(t.size)))
         .px(px(6.))
         .flex()
         .items_center()
@@ -298,7 +298,7 @@ fn folder_button(
         h_flex()
             .id("strip-folder")
             .items_center()
-            .h(px(24.))
+            .h(px(space::compact(t.size)))
             .px(px(6.))
             .rounded(px(4.))
             .slot(Slot::Meta, t)
@@ -352,7 +352,7 @@ fn changes_pill(
             .id("strip-changes")
             .gap(px(6.))
             .items_center()
-            .h(px(24.))
+            .h(px(space::compact(t.size)))
             .px(px(8.))
             .rounded(px(4.))
             .slot(Slot::Meta, t)

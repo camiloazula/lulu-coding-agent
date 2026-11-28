@@ -9,12 +9,14 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
 
 /// A toolbar button, and the icon in it: the size of every top-level button
 /// of the window (the corner's too, `sidebar::corner_button`), a step over
 /// the 14 px of the icons beside text, and as tall as the search field.
-const TOOL: f32 = space::CONTROL;
+fn tool_size(size: TextSize) -> f32 {
+    space::control(size)
+}
 const TOOL_ICON: f32 = 16.;
 
 /// How a button reads: the primary one is `accent`, the dangerous one
@@ -48,7 +50,7 @@ pub(super) fn button(
         .aria_label(label.clone())
         .flex_none()
         .items_center()
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -100,6 +102,7 @@ pub(super) fn tool(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::AnyElement {
     let (raised, muted, text, hint) = (t.raised, t.muted, t.text, t.hint);
+    let tool = tool_size(t.size);
     let label: SharedString = label.into();
     let tip = label.clone();
     div()
@@ -111,7 +114,7 @@ pub(super) fn tool(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(TOOL))
+        .size(px(tool))
         .rounded(px(5.))
         .text_color(if enabled { muted } else { hint })
         .when(on, |button| button.bg(raised).text_color(text))
@@ -143,7 +146,7 @@ pub(super) fn tool_with_words(
         .aria_label(label)
         .items_center()
         .gap(px(6.))
-        .h(px(TOOL))
+        .h(px(tool_size(t.size)))
         .px(px(8.))
         .rounded(px(5.))
         .cursor_pointer()
@@ -188,7 +191,7 @@ pub(super) fn search_box(
         .aria_value(value)
         .flex_1()
         .min_w_0()
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(8.))
         .gap(px(6.))
         .items_center()

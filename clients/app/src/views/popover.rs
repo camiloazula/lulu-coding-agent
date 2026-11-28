@@ -222,7 +222,10 @@ fn filter_row(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
 
 /// The caret: a 7 × 15 block in `accent` (§4).
 fn caret(t: &Tokens) -> impl IntoElement {
-    div().w(px(7.)).h(px(15.)).bg(t.accent)
+    div()
+        .w(px(7.))
+        .h(px(Slot::Ui.size_at(t.size) + 2.))
+        .bg(t.accent)
 }
 
 fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -367,7 +370,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .text_color(t.hint)
         .child(
             div()
-                .h(px(16.))
+                .h(px(Slot::Meta.line_at(t.size)))
                 .truncate()
                 .child(sheet.detail().map(ToString::to_string).unwrap_or_default()),
         )
@@ -600,7 +603,7 @@ fn menu_item(
         .test_support()
         .aria_label(SharedString::from(row.label.clone()))
         .aria_expanded(chosen)
-        .h(px(space::ROW))
+        .h(px(space::row(t.size)))
         .px(px(10.))
         .gap(px(10.))
         .items_center()

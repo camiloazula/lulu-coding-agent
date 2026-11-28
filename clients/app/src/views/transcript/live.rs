@@ -137,7 +137,7 @@ fn live_line(
                 .test_support()
                 .flex()
                 .items_center()
-                .h(px(22.))
+                .h(px(Slot::Meta.line_at(t.size) + 6.))
                 .px(px(8.))
                 .rounded(px(6.))
                 .border_1()

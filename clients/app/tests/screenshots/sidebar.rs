@@ -4216,7 +4216,10 @@ pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppCont
     for number in [0_usize, 5, 6, 12, 18, 23] {
         let row = bounds_of(&mut cx, handle, ("session", number));
         assert!(
-            (row.size.height.as_f32() - lulu_app::theme::space::ROW).abs() < 0.5,
+            (row.size.height.as_f32()
+                - lulu_app::theme::space::row(lulu_app::theme::TextSize::DEFAULT))
+            .abs()
+                < 0.5,
             "row {number} is {} tall in a crowded list",
             row.size.height
         );

@@ -253,7 +253,7 @@ impl SettingsSheet {
                     rows.push(kit::field(
                         element,
                         &label,
-                        kit::input_box(&state, label.clone()),
+                        kit::input_box(&state, label.clone(), t),
                         None,
                         t,
                     ));
@@ -271,7 +271,7 @@ impl SettingsSheet {
                     rows.push(kit::field(
                         element,
                         &label,
-                        kit::input_box(&state, label.clone()),
+                        kit::input_box(&state, label.clone(), t),
                         None,
                         t,
                     ));
@@ -959,8 +959,8 @@ impl SettingsSheet {
                 .items_center()
                 .gap(px(6.))
                 .px(px(10.))
-                .h(px(26.))
-                .rounded(px(13.))
+                .h(px(Slot::Ui.line_at(t.size) + 6.))
+                .rounded_full()
                 .border_1()
                 .border_color(colour)
                 .text_color(colour)
@@ -1112,7 +1112,7 @@ impl SettingsSheet {
                     fields.push(kit::field(
                         mcp_key(*typed),
                         &field.label,
-                        kit::input_box(&state, field.label.clone()),
+                        kit::input_box(&state, field.label.clone(), t),
                         (!field.detail.is_empty()).then(|| (field.detail.clone(), Tone::Hint)),
                         t,
                     ));
@@ -1184,7 +1184,7 @@ impl SettingsSheet {
                     fields.push(kit::field(
                         mcp_key(*typed),
                         &format!("{} ({})", field.label, mcp_config::SECONDS_UNIT),
-                        kit::input_box(&state, field.label.clone()),
+                        kit::input_box(&state, field.label.clone(), t),
                         Some((field.detail.clone(), Tone::Hint)),
                         t,
                     ));

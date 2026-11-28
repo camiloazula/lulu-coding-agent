@@ -24,10 +24,10 @@ use gpui_kit::{
     Styled as _, StyledText, TestSupportExt as _,
 };
 
-use super::{Drawn, Pane, StepKey, ROW};
+use super::{row as row_height, Drawn, Pane, StepKey};
 use crate::conversation::target_words;
 use crate::icons::{self, Glyph};
-use crate::theme::{highlight_theme, mono, space, Slot, Tokens, Type, STRONG};
+use crate::theme::{highlight_theme, mono, space, Slot, TextSize, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
 use crate::views::Workspace;
 
@@ -63,7 +63,7 @@ pub(super) fn tab(
     let (key, block) = (&steps[at].0, steps[at].1);
     // A running command that printed more while the reader was at the end of
     // what it had printed: the tab goes on showing the end.
-    let following = block.is_running_step() && at_end(&pane.scroll);
+    let following = block.is_running_step() && at_end(&pane.scroll, t.size);
     if refresh(pane, key, block, t, cx) && following {
         pane.scroll.scroll_to_bottom();
     }
@@ -87,7 +87,7 @@ pub(super) fn tab(
     if let Some(row) = pane.reveal.take() {
         if diff.is_some() {
             pane.scroll
-                .set_offset(point(px(0.), px(-(row as f32) * ROW)));
+                .set_offset(point(px(0.), px(-(row as f32) * row_height(t.size))));
         } else {
             pane.scroll.scroll_to_item(row);
         }
@@ -119,7 +119,7 @@ pub(super) fn tab(
                 .id(("pane-row", ix))
                 .test_support()
                 .aria_label(row.text.clone())
-                .min_h(px(ROW))
+                .min_h(px(row_height(t.size)))
                 .text_color(colour)
                 .when(row.tone == Tone::Strong, Type::strong)
                 .child(StyledText::new(row.text.clone()).with_highlights(marks))
@@ -189,9 +189,9 @@ pub(super) fn tab(
 }
 
 /// Whether the content is scrolled to its end, or too short to scroll.
-fn at_end(scroll: &ScrollHandle) -> bool {
+fn at_end(scroll: &ScrollHandle, size: TextSize) -> bool {
     let (offset, max) = (scroll.offset().y, scroll.max_offset().y);
-    max <= px(1.) || offset <= -max + px(ROW)
+    max <= px(1.) || offset <= -max + px(row_height(size))
 }
 
 /// How far a call had got: whether it still runs, the bytes it printed and

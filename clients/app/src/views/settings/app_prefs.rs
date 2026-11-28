@@ -183,7 +183,7 @@ impl SettingsSheet {
             kit::field(
                 "editor-editor",
                 "Editor",
-                kit::input_box(&editor, "Editor"),
+                kit::input_box(&editor, "Editor", t),
                 Some((
                     Platform::current().editor_words().to_string(),
                     Tone::Hint,
@@ -438,14 +438,14 @@ impl SettingsSheet {
         body.push(kit::field(
             "telemetry-endpoint",
             logs::TELEMETRY_ENDPOINT.label,
-            kit::input_box(&endpoint, "Endpoint"),
+            kit::input_box(&endpoint, "Endpoint", t),
             None,
             t,
         ));
         body.push(kit::field(
             "telemetry-experiment",
             logs::TELEMETRY_EXPERIMENT.label,
-            kit::input_box(&experiment, "Experiment ID"),
+            kit::input_box(&experiment, "Experiment ID", t),
             Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
             t,
         ));

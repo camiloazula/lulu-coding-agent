@@ -39,15 +39,15 @@ use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
 use crate::sessions;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
 /// The menu's width.
 const WIDTH: f32 = 180.;
 /// A workspace header's menu is wider, to hold `New session in a worktree`; it
 /// stays inside the sidebar.
 const HEADER_WIDTH: f32 = 212.;
-/// One item's height, the separator's, and the sheet's padding.
-const ITEM: f32 = 28.;
+/// The separator's height and the sheet's padding; an item is a control tall
+/// (`space::control`).
 const SEPARATOR: f32 = 11.;
 const PADDING: f32 = 5.;
 /// How far the `…` button's right edge is inside its row's.
@@ -674,7 +674,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (width, height) = (menu_width(&target), menu_height(&target));
+        let (width, height) = (menu_width(&target), menu_height(&target, tokens(cx).size));
         let bounds = window.bounds().size;
         let at = pointer.unwrap_or_else(|| {
             self.row_bounds
@@ -1340,10 +1340,10 @@ fn menu_width(target: &Target) -> f32 {
 }
 
 /// The menu's height: its items, the separator, the padding both sides.
-fn menu_height(target: &Target) -> f32 {
+fn menu_height(target: &Target, size: TextSize) -> f32 {
     let list = items(target);
     let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
-    PADDING * 2. + ITEM * list.len() as f32 + if separator { SEPARATOR } else { 0. }
+    PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
 }
 
 /// The menu over the window: a sheet at the point it was asked at.
@@ -1424,7 +1424,7 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
         .id(("menu-item", at))
         .test_support()
         .aria_label(SharedString::from(label.clone()))
-        .h(px(ITEM))
+        .h(px(space::control(t.size)))
         .px(px(9.))
         .gap(px(9.))
         .items_center()
@@ -1601,13 +1601,15 @@ mod tests {
 
     #[test]
     fn the_menu_is_as_tall_as_its_items_and_one_separator() {
-        let saved = menu_height(&target(Some("s"), None));
+        let saved = menu_height(&target(Some("s"), None), TextSize::DEFAULT);
         assert!((saved - (10. + 6. * 28. + 11.)).abs() < f32::EPSILON);
-        let unsaved = menu_height(&target(None, Some(1)));
+        let unsaved = menu_height(&target(None, Some(1)), TextSize::DEFAULT);
         assert!((unsaved - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
         let mut view = target(None, None);
         view.view = true;
-        assert!((menu_height(&view) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
+        assert!(
+            (menu_height(&view, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON
+        );
     }
     fn selected(ids: &[&str], open: usize) -> Target {
         let mut picked = target(Some(ids[0]), None);
@@ -1665,6 +1667,9 @@ mod tests {
         assert!(!Item::RestoreSelected.ends());
         assert!(!Item::ArchiveSelected.danger() && !Item::CloseSelected.danger());
         let two_open = selected(&["a", "b"], 1);
-        assert!((menu_height(&two_open) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
+        assert!(
+            (menu_height(&two_open, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs()
+                < f32::EPSILON
+        );
     }
 }

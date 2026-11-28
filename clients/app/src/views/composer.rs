@@ -42,7 +42,7 @@ use crate::icons::{self, Chrome};
 use crate::pictures::Picture;
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
-use crate::theme::{sans, tokens, Slot, Tokens, Type as _, STRONG};
+use crate::theme::{sans, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 type Reserved =
@@ -56,9 +56,15 @@ const SAY_FOR: Duration = Duration::from_secs(4);
 const POLL: Duration = Duration::from_millis(150);
 
 /// The composer's text: Inter in the `Body` slot, so a row is its line.
-const ROW: f32 = Slot::Body.line();
-/// One character of it, for estimating where a long line wraps.
-const CHAR: f32 = 7.5;
+fn row(size: TextSize) -> f32 {
+    Slot::Body.line_at(size)
+}
+
+/// One character of it, for estimating where a long line wraps: 7.5 px at the
+/// default size, in proportion to the text above and below it.
+fn char_width(size: TextSize) -> f32 {
+    7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
+}
 /// The text's room beside the box's padding and the send button; the sidebar's
 /// width (`Workspace::sidebar_width`) comes off the window too.
 const CHROME: f32 = 2. * COLUMN_MARGIN + 70.;
@@ -1243,9 +1249,9 @@ pub(super) fn render(
     // The caret may have moved without the text changing.
 
     let text = ws.composer.text(cx);
-    let columns =
-        ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME) / CHAR) as usize;
-    let height = rows_for(&text, columns) as f32 * ROW + 2. + 2. * EDITOR_PAD.1;
+    let columns = ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME)
+        / char_width(t.size)) as usize;
+    let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = ws
         .composer
         .held

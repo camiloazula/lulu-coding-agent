@@ -27,11 +27,13 @@ use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::icons::Page;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, TextSize, Tokens, Type as _};
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
-/// The height of a row of the notices list.
-const ROW_HEIGHT: f32 = Slot::Ui.line();
+/// The height of a row of the notices list: one `Ui` line.
+fn row_height(size: TextSize) -> f32 {
+    Slot::Ui.line_at(size)
+}
 
 /// Open the Help sheet on `section` over the main window, or show `section`
 /// in the one that is up (replacing Settings if it is the sheet up). Done once
@@ -325,6 +327,7 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
     let rows = help::notices_rows();
     let count = rows.len();
     let (text, line) = (t.muted, t.line);
+    let height = row_height(t.size);
     v_flex()
         .id("notices")
         .test_support()
@@ -341,7 +344,7 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 range
                     .map(|at| {
                         div()
-                            .h(px(ROW_HEIGHT))
+                            .h(px(height))
                             .whitespace_nowrap()
                             .child(rows[at].clone())
                     })
