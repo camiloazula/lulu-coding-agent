@@ -328,7 +328,7 @@ window, that each icon is 14 px wide and high.
   shape no glyph uses, painted by the control: a search field's magnifier,
   the sidebar's plus, the two panel toggles (a rectangle with a left rule for
   the sidebar, with a right rule for the review pane, `hint`), open in editor,
-  copy (a path, or a session's id), edit (a queued message, and **Rename** in a
+  copy (a path, a session's id, or a theme), edit (a queued message, and **Rename** in a
   session's menu: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
   session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`,
@@ -347,6 +347,11 @@ window, that each icon is 14 px wide and high.
   `▾ Show fewer` use the fold's chevrons, right while the list is folded to the
   newest six and down once it lists all, as a turn's do. (The list folds; a
   workspace collapses, and shows it with its folder, not a chevron.)
+  The appearance's (Settings › Appearance): `Chrome::Import` (a download arrow,
+  `download`, added in `assets.rs`) brings a theme in from the clipboard. It
+  shares `Copy` (which copies a theme) and `Revert` (which puts a preset's
+  colours back) with the controls above, each keeping its one meaning: copy,
+  put back.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
