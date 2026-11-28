@@ -542,14 +542,17 @@ pub fn picture(
 pub type Clicked = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The button in a [`hex_field`]: its id, its words, the colour of its dot,
-/// whether what it opens is open, where it was drawn (written at every draw,
-/// so a press on it can be told from a press elsewhere) and what a click does.
+/// whether what it opens is open, where it and the pill round it were drawn
+/// (written at every draw, so a press on one can be told from a press
+/// elsewhere, and what it opens can be placed against the pill) and what a
+/// click does.
 pub struct Dot {
     pub id: &'static str,
     pub label: &'static str,
     pub colour: Colour,
     pub expanded: bool,
     pub sensed: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub pill: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub on_click: Clicked,
 }
 
@@ -557,7 +560,8 @@ pub struct Dot {
 /// `line` border (`hint` while the box has the keyboard): a button holding a
 /// 14 px round dot of `dot` (the colour in force, which may not be what was
 /// typed), then the text box `state` with no border of its own. `id` names
-/// the box (`{id}-box`).
+/// the box (`{id}-box`). `popover` is placed by its owner against the pill's
+/// bounds, which [`Dot::pill`] holds.
 pub fn hex_field(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
@@ -577,11 +581,10 @@ pub fn hex_field(
         colour,
         expanded,
         sensed,
+        pill,
         on_click,
     } = dot;
-    // The popover hangs from the pill's bottom right corner.
-    let popover = popover.map(|popover| div().absolute().top_full().right_0().child(popover));
-    h_flex()
+    let field = h_flex()
         .relative()
         .flex_none()
         .items_center()
@@ -640,6 +643,19 @@ pub fn hex_field(
                         .p_0()
                         .slot(Slot::Ui, t),
                 ),
+        );
+    // The pill's own bounds, border included: the wrapper has no border of
+    // its own, so what it senses is the pill to the pixel.
+    div()
+        .relative()
+        .flex_none()
+        .child(field)
+        .child(
+            gpui_kit::canvas(move |at, _, _| pill.set(Some(at)), |_, (), _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
         )
         .children(popover)
         .into_any_element()

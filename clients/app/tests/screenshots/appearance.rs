@@ -558,10 +558,11 @@ pub(crate) fn large_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// `#3d59a1` given (the row draws it stepped): the square and the strip at
 /// that colour, the ring on it. A reference only says the picture did not
 /// change, so the picture is also read where the model says what it must be:
-/// the square's corners are white, its pure hue, and black twice, and the
+/// near each of the square's four corners (white, its pure hue, and black
+/// twice) it is the colour the model gives at the very place read, and the
 /// ring's centre is the colour picked.
 pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    use lulu_app::theme::picker::{self as drawn_by, Hsv};
+    use lulu_app::theme::picker::Hsv;
 
     if !dark {
         cx.update(|cx| theme::set_dark(false, None, cx));
@@ -593,26 +594,32 @@ pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let top = square.origin.y.as_f32() + inset;
     let right = (square.origin.x + square.size.width).as_f32() - inset;
     let bottom = (square.origin.y + square.size.height).as_f32() - inset;
-    let at = |x: f32, y: f32| pixel(&image, scale, x, y);
-    let corners = [
-        (
-            "top left",
-            at(left, top),
-            rgb(Hex::read("#ffffff").unwrap()),
-        ),
-        (
-            "top right",
-            at(right, top),
-            rgb(Hex::of(drawn_by::pure(hue))),
-        ),
-        ("bottom left", at(left, bottom), [0, 0, 0]),
-        ("bottom right", at(right, bottom), [0, 0, 0]),
-    ];
-    for (corner, got, want) in corners {
-        assert_near(corner, got, want);
+    // A point two and a half points in is a little along the ramps, not the
+    // corner: saturation and brightness are the model's at the middle of the
+    // pixel read, so only the gradient's dither is left to the tolerance.
+    let model = |x: f32, y: f32| {
+        let (x, y) = (
+            ((x * scale).floor() + 0.5) / scale,
+            ((y * scale).floor() + 0.5) / scale,
+        );
+        rgb(Hsv {
+            h: hue,
+            s: (x - square.origin.x.as_f32()) / square.size.width.as_f32(),
+            v: 1. - (y - square.origin.y.as_f32()) / square.size.height.as_f32(),
+        }
+        .hex())
+    };
+    for (corner, x, y) in [
+        ("top left", left, top),
+        ("top right", right, top),
+        ("bottom left", left, bottom),
+        ("bottom right", right, bottom),
+    ] {
+        let (got, want) = (pixel(&image, scale, x, y), model(x, y));
+        assert_within(corner, got, want, DITHER);
     }
-    let on_ring = at(ring.x.as_f32(), ring.y.as_f32());
-    assert_near("the ring's centre", on_ring, rgb(typed));
+    let on_ring = pixel(&image, scale, ring.x.as_f32(), ring.y.as_f32());
+    assert_within("the ring's centre", on_ring, rgb(typed), DITHER);
     golden::record(&image, out, &golden::named("app-appearance-picker", dark));
 }
 
@@ -628,16 +635,22 @@ fn pixel(image: &image::RgbaImage, scale: f32, x: f32, y: f32) -> [u8; 3] {
     [at[0], at[1], at[2]]
 }
 
-/// Each channel of `got` is within eight steps of `want`: what a gradient's
-/// dither and its rounding may move, and no more.
-fn assert_near(what: &str, got: [u8; 3], want: [u8; 3]) {
+/// How far a channel of the picture may be from the model at the place read:
+/// what a gradient's dither and its rounding move, and no more.
+const DITHER: u8 = 3;
+
+/// Each channel of `got` is within `tolerance` steps of `want`.
+fn assert_within(what: &str, got: [u8; 3], want: [u8; 3], tolerance: u8) {
     let off = got
         .iter()
         .zip(want)
         .map(|(a, b)| a.abs_diff(b))
         .max()
         .unwrap_or(0);
-    assert!(off <= 8, "{what}: drawn {got:?}, want {want:?}");
+    assert!(
+        off <= tolerance,
+        "{what}: drawn {got:?}, want {want:?} (within {tolerance})"
+    );
 }
 
 /// The boards of the page, each in dark and light.
@@ -1120,10 +1133,14 @@ pub(crate) fn the_font_size_is_a_select(mut cx: HeadlessAppContext) {
     assert_eq!(shown(&mut cx).as_deref(), Some("13 px"));
     assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
 
-    // The size already in force, taken again, changes nothing.
-    let held = (look(&mut cx), saved(&saver));
+    // The size already in force, taken again, changes nothing, and hands
+    // nothing to the writer: a save of the same look would leave the settings
+    // as they were, so only the writer's count can tell.
+    let writes = || saver.with_docs(|_, _, writer| writer.saves());
+    let (held, written) = ((look(&mut cx), saved(&saver)), writes());
     pick(&mut cx, handle, SELECT, 1, 1);
     assert_eq!((look(&mut cx), saved(&saver)), held);
+    assert_eq!(writes(), written, "no save was handed to the writer");
     assert_eq!(shown(&mut cx).as_deref(), Some("13 px"));
 
     // The size is the look's own: a preset chosen after it keeps it.
@@ -1144,9 +1161,10 @@ pub(crate) fn the_font_size_is_a_select(mut cx: HeadlessAppContext) {
 
     // `14 px` taken at the default changes nothing and the select goes back
     // to `Default · 14 px`.
-    let held = (look(&mut cx), saved(&saver));
+    let (held, written) = ((look(&mut cx), saved(&saver)), writes());
     pick(&mut cx, handle, SELECT, 0, 2);
     assert_eq!((look(&mut cx), saved(&saver)), held);
+    assert_eq!(writes(), written, "no save was handed to the writer");
     assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
 
     // `Default · 14 px` from 15 puts 14 back and writes nothing.
@@ -1330,6 +1348,10 @@ fn centre_of(
     .unwrap()
 }
 
+/// The picker panel's height: 12 px of padding twice, the square, the gap, the
+/// strip and the border twice.
+const PANEL_HEIGHT: f32 = 24. + 144. + 12. + 12. + 2.;
+
 /// The dot of a colour opens its picker under the pill, on the colour given
 /// (not the colour drawn), with the square's handle at its saturation and
 /// value and the strip's at its hue; nothing is saved by opening it. The dot
@@ -1362,6 +1384,32 @@ pub(crate) fn the_dot_opens_the_picker_on_the_colour_given(mut cx: HeadlessAppCo
         (panel.size.width.as_f32() - 240.).abs() < 0.5,
         "240 wide: {panel:?}"
     );
+    assert!(
+        (panel.size.height.as_f32() - PANEL_HEIGHT).abs() < 0.5,
+        "{PANEL_HEIGHT} tall (the height the side is chosen with): {panel:?}"
+    );
+
+    // The two surfaces are sliders to a screen reader, with their values.
+    cx.update_window(handle.into(), |_, window, _| {
+        for (id, label, value) in [
+            (
+                "colour-picker-square",
+                "Saturation and brightness",
+                "Saturation ",
+            ),
+            ("colour-picker-hue", "Hue", "°"),
+        ] {
+            let slider = window.find(id);
+            assert_eq!(slider.role(), Some(gpui_kit::Role::Slider), "{id}");
+            assert_eq!(slider.label(), Some(label), "{id}");
+            assert!(
+                slider.value().is_some_and(|words| words.contains(value)),
+                "{id} says its value: {:?}",
+                slider.value()
+            );
+        }
+    })
+    .unwrap();
 
     // The handles are where the colour is on the two surfaces.
     let at = Hsv::of(given);
@@ -1743,6 +1791,44 @@ pub(crate) fn a_press_on_the_strip_jumps_the_hue(mut cx: HeadlessAppContext) {
     assert_eq!(
         picked(&mut cx, &settings),
         Some(("Accent", at.at_strip(1.).at_square(0.5, 1.).hex()))
+    );
+
+    // The two are 12 px apart, so half way across (6 px under the square, 6
+    // over the strip) is where a press stops being the square's and is the
+    // strip's: 5 px under the square is its, 7 px under it is the strip's.
+    let gap = strip.origin.y - (square.origin.y + square.size.height);
+    assert!(
+        (gap.as_f32() - 12.).abs() < 0.5,
+        "the test's premise: {gap:?}"
+    );
+    // The bottom edge of the square is black whatever the hue, so which
+    // surface took the press is read from the handles: the ring moves along
+    // the square's width, the hue handle along the strip's.
+    let handles = |cx: &mut HeadlessAppContext| {
+        let (ring, _) = centre_of(cx, handle, "colour-picker-ring");
+        let (hue, _) = centre_of(cx, handle, "colour-picker-hue-handle");
+        (ring.x.as_f32(), hue.x.as_f32())
+    };
+    let (ring_was, hue_was) = handles(&mut cx);
+    let press = lower(on(square, 0.25, 1.), 5.);
+    pointer(&mut cx, handle, press, FREE);
+    pointer(&mut cx, handle, press, Pointer::Down);
+    pointer(&mut cx, handle, press, Pointer::Up);
+    let (ring, hue) = handles(&mut cx);
+    assert!(
+        (ring - (square.origin.x.as_f32() + 0.25 * 216.)).abs() < 1. && (hue - hue_was).abs() < 0.5,
+        "5 px under the square is the square's: the ring {ring_was} to {ring}, the hue {hue_was} to {hue}"
+    );
+    let press = lower(on(square, 0.75, 1.), 7.);
+    pointer(&mut cx, handle, press, FREE);
+    pointer(&mut cx, handle, press, Pointer::Down);
+    pointer(&mut cx, handle, press, Pointer::Up);
+    let (ring_now, hue_now) = handles(&mut cx);
+    assert!(
+        (hue_now - (strip.origin.x.as_f32() + 0.75 * 216.)).abs() < 1.
+            && (ring_now - ring).abs() < 0.5,
+        "7 px under the square (5 over the strip) is the strip's: the ring {ring} to \
+         {ring_now}, the hue {hue} to {hue_now}"
     );
 }
 
@@ -2175,6 +2261,185 @@ pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext
     );
 }
 
+/// Where the window has no room for the panel under a pill it hangs over it,
+/// 4 px above, and never covers the pill. At the smallest window (1100 × 640)
+/// the Foreground picker goes up, and the Background's, with 206 px under its
+/// pill, stays under; 40 px lower (the window is that much shorter than it may
+/// be) the Background's goes up too. The Accent's is under at both. Each is
+/// wholly inside the window with its right edge on the pill's, and the dot
+/// again closes it, over or under.
+pub(crate) fn the_panel_hangs_over_its_pill_where_the_window_has_no_room_under(
+    mut cx: HeadlessAppContext,
+) {
+    let width = 1100.;
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    for (height, goes_up) in [(640., [false, false, true]), (600., [false, true, true])] {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+            window.bounds_changed(cx);
+        })
+        .unwrap();
+        frame(&mut cx, handle);
+        frame(&mut cx, handle);
+        for (name, dot, field, goes_up) in [
+            ("Accent", "appearance-accent-dot", "Accent-box", goes_up[0]),
+            (
+                "Background",
+                "appearance-background-dot",
+                "Background-box",
+                goes_up[1],
+            ),
+            (
+                "Foreground",
+                "appearance-foreground-dot",
+                "Foreground-box",
+                goes_up[2],
+            ),
+        ] {
+            let what = format!("{name} at {width} × {height}");
+            click(&mut cx, handle, dot);
+            assert_eq!(picked(&mut cx, &settings).map(|(name, _)| name), Some(name));
+            let (_, dot_at) = centre_of(&mut cx, handle, dot);
+            let (_, box_at) = centre_of(&mut cx, handle, field);
+            let (_, panel) = centre_of(&mut cx, handle, "colour-picker");
+            let room_under = height - dot_at.bottom().as_f32().max(box_at.bottom().as_f32());
+            assert_eq!(
+                room_under < PANEL_HEIGHT + 4.,
+                goes_up,
+                "the test's premise for {what}: {room_under} px under its pill"
+            );
+            assert!(
+                panel.left().as_f32() >= 0.
+                    && panel.top().as_f32() >= 0.
+                    && panel.right().as_f32() <= width
+                    && panel.bottom().as_f32() <= height,
+                "{what}: the panel is inside the window: {panel:?}"
+            );
+            if goes_up {
+                assert!(
+                    panel.bottom() <= dot_at.top().min(box_at.top()),
+                    "{what}: over the pill, not on it: {panel:?} over {dot_at:?} and {box_at:?}"
+                );
+            } else {
+                assert!(
+                    panel.top() >= dot_at.bottom().max(box_at.bottom()),
+                    "{what}: under the pill, not on it: {panel:?} under {dot_at:?} and {box_at:?}"
+                );
+            }
+            // The pill ends 13 px after its box: 12 px of padding and the border.
+            let beyond = (panel.right() - box_at.right()).as_f32();
+            assert!(
+                (beyond - 13.).abs() < 0.5,
+                "{what}: its right edge is on the pill's: {panel:?}, {box_at:?}"
+            );
+            click(&mut cx, handle, dot);
+            assert_eq!(
+                picked(&mut cx, &settings),
+                None,
+                "{what}: the dot closes it"
+            );
+            assert!(!has(&mut cx, handle, "colour-picker"));
+        }
+    }
+}
+
+/// A pick that is in force and not saved (a key still down) is saved when
+/// another colour's dot moves the picker to that colour: the picker it moves
+/// from is closed, not dropped.
+pub(crate) fn moving_the_picker_saves_the_pick_in_force(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let foreground_saved = |saver: &Saver| saved(saver).and_then(|saved| saved.dark.foreground);
+
+    click(&mut cx, handle, "appearance-foreground-dot");
+    assert!(has_keyboard(&mut cx, handle, "colour-picker-square"));
+    key_event(&mut cx, handle, "down", Some(false));
+    let (_, held) = picked(&mut cx, &settings).expect("open");
+    assert_eq!(
+        look(&mut cx).adjustment(true).foreground,
+        Some(held),
+        "the pick is in force"
+    );
+    assert_eq!(
+        foreground_saved(&saver),
+        None,
+        "and not saved: the key is down"
+    );
+
+    // The accent's dot is above the foreground's panel.
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(
+        picked(&mut cx, &settings).map(|(name, _)| name),
+        Some("Accent"),
+        "the picker moved"
+    );
+    said(&mut cx, &settings, "Foreground saved for dark mode.");
+    assert_eq!(foreground_saved(&saver), Some(held.to_string()));
+    assert_eq!(look(&mut cx).adjustment(true).foreground, Some(held));
+}
+
+/// A press in the box of the colour the picker is open on is the box's, not a
+/// press outside the picker: the picker stays, the box has the keyboard, and a
+/// colour typed there moves the handles to it. A press in another colour's box
+/// is outside, and closes it.
+pub(crate) fn a_press_in_its_own_box_keeps_the_picker_open(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+
+    click(&mut cx, handle, "Accent-box");
+    assert!(
+        picked(&mut cx, &settings).is_some(),
+        "a press in its own box left it open"
+    );
+    assert!(has(&mut cx, handle, "colour-picker"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        assert!(
+            settings.read(cx).editing(window, cx),
+            "the box has the keyboard"
+        );
+    })
+    .unwrap();
+
+    // Typing there: the handles follow the colour once it is taken.
+    let input = cx
+        .update(|cx| settings.read(cx).input_of("a.accent"))
+        .expect("the box is drawn");
+    cx.update_window(handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| state.set_value("", window, cx));
+        window.input("#3d59a1", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let typed = Hex::read("#3d59a1").unwrap();
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", typed)));
+    assert!(has(&mut cx, handle, "colour-picker"), "and it stays open");
+    let at = Hsv::of(typed);
+    let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    let want = on(square, at.s, 1. - at.v);
+    assert!(
+        (ring.x - want.x).as_f32().abs() < 1. && (ring.y - want.y).as_f32().abs() < 1.,
+        "the ring follows what was typed: {ring:?}, not {want:?}"
+    );
+
+    // Another colour's box is outside it.
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(picked(&mut cx, &settings), None);
+    click(&mut cx, handle, "appearance-foreground-dot");
+    assert!(picked(&mut cx, &settings).is_some());
+    click(&mut cx, handle, "Accent-box");
+    assert_eq!(
+        picked(&mut cx, &settings),
+        None,
+        "a press in another colour's box closed it"
+    );
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -2203,4 +2468,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(context());
     the_arrows_move_the_picker_and_save_on_key_up(context());
     a_background_stops_where_its_mode_stops(context());
+    the_panel_hangs_over_its_pill_where_the_window_has_no_room_under(context());
+    moving_the_picker_saves_the_pick_in_force(context());
+    a_press_in_its_own_box_keeps_the_picker_open(context());
 }

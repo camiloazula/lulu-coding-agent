@@ -370,6 +370,10 @@ pub(super) struct State {
     /// Where each colour's dot was last drawn, in [`Which::index`] order: a
     /// press on one is that dot's, not a press outside the picker.
     dots: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
+    /// Where each colour's pill (its dot and its box) was last drawn, in the
+    /// same order: what the picker hangs from, and a press in its own pill's
+    /// box is not a press outside it.
+    pills: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
 }
 
 impl State {
@@ -378,6 +382,17 @@ impl State {
         self.dots
             .iter()
             .any(|dot| dot.get().is_some_and(|bounds| bounds.contains(&at)))
+    }
+
+    /// Where `which`'s pill was last drawn.
+    pub(super) fn pill_of(&self, which: Which) -> Option<Bounds<Pixels>> {
+        self.pills[which.index()].get()
+    }
+
+    /// Whether `at` is on `which`'s own pill.
+    pub(super) fn on_its_pill(&self, which: Which, at: Point<Pixels>) -> bool {
+        self.pill_of(which)
+            .is_some_and(|bounds| bounds.contains(&at))
     }
 }
 
@@ -840,6 +855,7 @@ impl SettingsSheet {
         };
         let accent = self.accent_select(&look, t, window, cx);
         let dots = self.appearance.dots.clone();
+        let pills = self.appearance.pills.clone();
         let mut panels = [Which::Accent, Which::Background, Which::Foreground]
             .map(|which| self.picker_panel(which, t, window, cx));
         let mut colour_row =
@@ -860,6 +876,7 @@ impl SettingsSheet {
                                 colour: shown(which).colour.colour(),
                                 expanded: panels[which.index()].is_some(),
                                 sensed: Rc::clone(&dots[which.index()]),
+                                pill: Rc::clone(&pills[which.index()]),
                                 on_click: Box::new(cx.listener(move |settings, _, window, cx| {
                                     settings.toggle_picker(which, window, cx);
                                 })),

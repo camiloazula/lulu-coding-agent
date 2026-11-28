@@ -1161,9 +1161,17 @@ something seen in the traces and left.
   no drag has been seen to lag. *Done when:* a drag that does lag is measured,
   and its changes made in one window frame each (`window.on_next_frame`), with a
   test that a run of moves puts in force once per frame.
-- **Closing the picker to reach a lower row's dot.** The open picker covers the
-  rows below its own, so their dots cannot be pressed to move it there: a close
-  comes first (a press outside it). *Where:* `panel` in
+- **Quitting with `⌘Q` loses a pick held by a key.** A colour put in force by an
+  arrow still down is saved when its key goes up, when the picker closes or when
+  the sheet closes (`leave_for_close` in
+  `clients/app/src/views/settings/mod.rs`), but `⌘Q` does not run that path, so
+  the pick is lost like a half-typed field. *Why left:* quitting drops every
+  unsaved field alike. *Done when:* quitting saves a pick in force, with a test
+  that holds a key and quits.
+- **Closing the picker to reach a covered row's dot.** The open picker covers
+  the rows next to its own (below it, or above it where it hangs over its
+  pill), so their dots cannot be pressed to move it there: a close comes first
+  (a press outside it). *Where:* `panel` in
   `clients/app/src/views/settings/picker.rs`. *Why left:* a picker that moves
   from row to row needs its place decided with the page's scroll. *Done when:* a
   press on a covered row's dot moves the picker to that colour, with a test on

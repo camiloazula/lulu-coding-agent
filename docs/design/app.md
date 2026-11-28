@@ -1525,19 +1525,30 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   **The colour picker** (`views/settings/picker.rs`, which names no colour; the
   colour model and the paints are in `theme/picker.rs`) is the popover that a press
   on a colour's dot opens. It hangs under the pill, its top right corner 4 px under
-  the pill's bottom right one, and is 240 px wide: `surface`, a 1 px `hint` border,
-  10 px radius, 12 px padding and the popovers' shadow. It has two surfaces, one
-  above the other, 12 px apart. The square is 216 × 144 px with 6 px corners:
+  the pill's bottom right one, and is 240 px wide and 194 px tall: `surface`, a 1 px
+  `hint` border, 10 px radius, 12 px padding and the popovers' shadow. Where the
+  window has no room under the pill for its height and the 4 px (Foreground, at the
+  smallest window, 1100 × 640), it hangs over the pill instead, its bottom right
+  corner 4 px over the pill's top right one; where there is room in neither, on the
+  side with more. The side is chosen from the pill and the window, never by the
+  panel flipping at the same corner, so it does not cover the pill. It has two
+  surfaces, one above the other, 12 px apart. The square is 216 × 144 px with 6 px corners:
   saturation runs left to right and brightness bottom to top. Its handle is a 14 px
   round ring, 2 px wide in white or black (whichever shows more on the colour),
   filled with the colour. The hue strip is 216 × 12 px with round ends; its handle
   is 16 px and round, filled with the pure hue and ringed the same way. The handle
   of the surface that has the keyboard is 2 px larger. A press lands on a surface
-  up to 8 px beyond its edges. The panel has no text. It opens on the colour given,
+  up to 8 px beyond its edges, and towards the other surface only half way across
+  the 12 px between them, so a press is the nearer surface's. The square and the
+  strip are sliders to a screen reader, with their values (`Saturation 70%,
+  brightness 20%`, `224°`). The panel has no text. It opens on the colour given,
   not the one drawn, with its handles on that colour, and saves nothing. The dot
-  again closes it, another colour's dot moves it there, and a press outside closes
-  it (a press on a dot is that dot's, not the outside's). The panel covers the rows
-  below it, so a dot under it cannot be pressed until the picker is closed
+  again closes it, another colour's dot moves it there (the pick in force in the
+  picker it leaves is saved first), and a press outside closes it. A press on a
+  dot is that dot's, and a press in the box of the colour the picker is open on is
+  the box's: the picker stays open and the box has the keyboard. The panel covers
+  the rows next to it (below it, or above it where it hangs over the pill), so a
+  dot under it cannot be pressed until the picker is closed
   ([backlog](../backlog.md)).
 
   A press on a surface jumps the colour to that place, and a drag follows the
@@ -1550,17 +1561,21 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   step in force, and the colour is saved when the key goes up. `enter` and `esc`
   close the picker, keeping the colour (`esc` before the sheet does, §6). Closing
   the picker, or the sheet, saves a colour that is in force and not saved yet. While
-  it is open the handles follow a colour typed in the box. A change of mode, a scroll
+  it is open the handles follow a colour typed in the box, once it is taken (`enter`
+  or leaving the box). A change of mode, a scroll
   of the page or leaving the section closes it.
 
   A background is clamped. Its handle stops at the nearest colour its mode serves,
   by the rule that typing a background is held to (§4): dark moves it straight down
   in brightness; light moves it up while the top edge serves, and otherwise left
-  along the top edge towards white. During a drag the handle stays where the pointer
-  is, so a hue that serves the place again brings the colour back; when the drag
-  ends, the handle is where the colour is. The first time a press or a key press
-  reaches a refused place, the status line says why in the words typing gets, and
-  it does not say it again on every move.
+  along the top edge towards white. During a drag the place the pointer asked for is
+  remembered, so a hue that serves it again brings the colour back, while the
+  handles show the colour that is in force, the nearest one the mode serves; when
+  the drag ends, the colour is the one shown and the remembered place is that
+  colour's. The first time a press or a key press reaches a refused place, the
+  status line says why in the words typing gets, and it does not say it again on
+  every move. Those words show while the button is down, and give way to
+  `Background saved for dark mode.` when it is let go.
 
   The search index (`views/settings/index.rs`) names these rows under
   Appearance: **Theme** (`A preset, its colours and the font`), **Colour mode**,
@@ -2009,7 +2024,7 @@ Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` 
 | Appearance, Catppuccin | `app-appearance-catppuccin-dark.png`, `app-appearance-catppuccin-light.png` | 1280 × 820 | The same page under Catppuccin |
 | Appearance, Flexoki | `app-appearance-flexoki-dark.png`, `app-appearance-flexoki-light.png` | 1280 × 820 | The same page under Flexoki |
 | Appearance, large text | `app-appearance-large-dark.png`, `app-appearance-large-light.png` | 1280 × 820 | The Appearance page at 17 px, the largest size: every row grown with the text, Font size at the foot with its select showing `17 px`; the sheet's list of sections beside it |
-| Appearance, colour picker | `app-appearance-picker-dark.png`, `app-appearance-picker-light.png` | 1280 × 820 | The Accent picker opened from its dot over Tokyo Night, with `#3d59a1` given (drawn stepped in dark mode): the square at its hue with the ring on the colour given, the hue strip below. The picture is read as well as compared: the square's corners are white, its pure hue, and black twice, and the ring's centre is the colour given, each within 8 of 255 |
+| Appearance, colour picker | `app-appearance-picker-dark.png`, `app-appearance-picker-light.png` | 1280 × 820 | The Accent picker opened from its dot over Tokyo Night, with `#3d59a1` given (drawn stepped in dark mode): the square at its hue with the ring on the colour given, the hue strip below. The picture is read as well as compared: 2.5 points in from each of the square's corners (white, its pure hue, and black twice) the colour is the model's at that place, and the ring's centre is the colour given, each within 3 of 255 |
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
