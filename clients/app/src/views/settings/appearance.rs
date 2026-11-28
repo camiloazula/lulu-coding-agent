@@ -983,10 +983,9 @@ impl SettingsSheet {
         }
     }
 
-    /// One of the three colours was left holding `text`, for the mode on
-    /// show: empty clears the adjustment; a colour that is not `#rrggbb`, or a
-    /// background the mode cannot serve, is refused in the status line and the
-    /// box shows the saved colour again.
+    /// One of the three colours was left holding `text`: parsed here, then
+    /// taken by [`Self::take_colour`]. A colour that is not `#rrggbb` is
+    /// refused in the status line and the box shows the saved colour again.
     pub(super) fn save_colour(
         &mut self,
         which: Which,
@@ -994,17 +993,30 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let text = text.trim();
+        let parsed = if text.is_empty() {
+            Ok(None)
+        } else {
+            Hex::read(text).map(Some)
+        };
+        match parsed {
+            Ok(taken) => self.take_colour(which, taken, window, cx),
+            Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
+        }
+    }
+
+    /// `taken` (`None` clears the adjustment) for `which`, in the mode on
+    /// show: a background the mode cannot serve is refused in the status
+    /// line; otherwise it is put in force and saved with its status words.
+    fn take_colour(
+        &mut self,
+        which: Which,
+        taken: Option<Hex>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let look = theme::look(cx).clone();
         let dark = theme::tokens(cx).dark;
-        let text = text.trim();
-        let taken = if text.is_empty() {
-            None
-        } else {
-            match Hex::read(text) {
-                Ok(hex) => Some(hex),
-                Err(refusal) => return self.say(Tone::Err, refusal.to_string(), cx),
-            }
-        };
         let look = match which {
             Which::Accent => Ok(look.with_accent(dark, taken)),
             Which::Foreground => Ok(look.with_foreground(dark, taken)),
