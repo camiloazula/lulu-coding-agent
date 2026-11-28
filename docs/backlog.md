@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-11-10, after the prompts for local models (the last section); before it, the tool metadata for local models; before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-11-28, after Settings › Appearance (the last section); before it, 2026-11-10, after the prompts for local models; before it, the tool metadata for local models; before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -1131,3 +1131,56 @@ something seen in the traces and left.
   run and to do the task another way.
   *Done when:* a rule is added and its effect on the denial rate is measured,
   or the decision not to is recorded.
+
+## Left by Settings › Appearance
+
+*From:* the appearance work on Settings › Appearance ([app.md](design/app.md)
+§4, §10 and §11). Each is something the work chose not to do yet.
+
+- **A code font.** The look sets the window's face only: code stays in Geist
+  Mono, and the Font select says so. *Where:* `theme::Look` (one `Font`), the
+  `MONO_FONT` constant and `mono(cx)` in `clients/app/src/theme.rs`, the Font
+  select in `clients/app/src/views/settings/appearance.rs`. *Why left:* a second
+  face setting doubles the select and the boards, and a code face must keep the
+  one-pixel-under-the-text size rule (`Slot::code_size`). *Done when:*
+  `app.appearance` holds a code font, a row chooses it, the code slots draw it,
+  and the references are read.
+- **A colour picker on the dot.** The dot beside each hex box shows the colour
+  in force and does nothing when pressed. gpui-component has a `ColorPicker`.
+  *Where:* `kit::hex_field` in `clients/app/src/views/settings/kit.rs`. *Why
+  left:* the boxes take typed `#rrggbb`, and a picker has to go through the same
+  refusals as typing (`save_colour`). *Done when:* pressing the dot opens a
+  picker that saves through `save_colour` for the mode on show, and the box
+  shows the value saved.
+- **A fifth preset.** Four ship: Lulu, Tokyo Night, Catppuccin and Flexoki. The
+  candidates rejected so far, and why a test would show it: Rosé Pine has no
+  green or blue for `ok`, `mode_manual` and `mode_auto` (its teal and cyan are
+  the hues of "done" and "info"); Gruvbox's blue and purple fall outside the
+  `mode_auto` and `ahead` bands; Solarized's accents sit near 3 to 4:1 on both
+  grounds and its `muted` near 2.8:1; One Dark's `muted` is 3.9:1 and One Light
+  has no violet; GitHub's white `bg` and `surface` cannot rise and the name is a
+  trademark; Nord has no official light variant. *Where:* a variant of
+  `ThemePreset` in `sdk/config/src/schema/app.rs`, an `Entry` and a row in
+  `entry` in `clients/app/src/theme/presets.rs`, and a NOTICE section. *Why
+  left:* no palette has been picked. *Done when:* a preset whose two variants
+  are official and MIT-compatible fills every role in its band and passes
+  `each_role_means_the_same_in_every_set` and `every_set_reads`, which run over
+  every preset.
+- **Status colours as small text under 4.5:1 in the light sets.** The floor
+  tests hold each status colour at 3:1, the floor for a graphic. As text they
+  fall short in light: Lulu light `ok` is 3.88:1 on `bg`, `warn` 4.11:1 (4.29:1
+  on `surface`) and `mode_manual` 4.45:1; the Latte and Flexoki light sets are
+  similar. *Where:* `Tokens::light()` and the presets' light palettes,
+  `every_set_reads` in `clients/app/src/theme.rs`. *Why left:* darkening a light
+  status colour changes every board that draws it. *Done when:* each status
+  colour set as text reaches 4.5:1 on `bg` and `surface` in both sets, or the
+  text is drawn in `text` with the colour only as a mark; the boards are
+  re-blessed and the diffs read.
+- **`muted` on `sunk`.** The floor holds `muted` on `bg` and `surface`, not on
+  `sunk`, where the sidebar and the pane are drawn. Lulu light `muted` is
+  4.24:1 on `sunk` (`#717379` on `#f2f2f3`); dark is 5.63:1. *Where:*
+  `every_set_reads` in `clients/app/src/theme.rs` (its list of grounds), and the
+  light `muted` in `Tokens::light()`. *Why left:* the light `muted` was raised
+  once already, and raising it again moves the light references. *Done when:*
+  the test adds `sunk`, `muted` reaches 4.5:1 on it in both sets, and the
+  references are re-blessed and read.
