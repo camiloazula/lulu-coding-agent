@@ -134,7 +134,7 @@ mod macos {
         );
         cx.update(|cx| {
             gpui_kit::init(cx);
-            lulu_app::theme::install(cx).unwrap();
+            lulu_app::theme::install(cx);
             // The app's scrollbars fade out on the real clock after a
             // scroll, so a board would catch one shown or gone by how fast
             // the test ran. Shown only under the pointer, which moves only
@@ -662,6 +662,7 @@ mod macos {
         theme::roles_agree_in_both_themes(context);
         theme::icons_are_14_px(context());
         theme::auto_follows_the_system(context());
+        theme::a_look_reaches_the_window(context());
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);

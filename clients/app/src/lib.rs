@@ -175,9 +175,7 @@ pub fn run() -> anyhow::Result<()> {
         .with_assets(assets::AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            if let Err(e) = theme::install(cx) {
-                tracing::error!("theme: {e}");
-            }
+            theme::install(cx);
             cx.on_app_quit(move |_| {
                 if let Some((fleet, telemetry)) = teardown.borrow_mut().take() {
                     if let Err(failed) =
@@ -199,8 +197,16 @@ pub fn run() -> anyhow::Result<()> {
             keymap::bind(cx);
             cx.set_menus(menus::menus());
             views::on_app_action(cx);
+            let config = link.saver.config();
+            let (look, left_out) = theme::Look::read(config.app.appearance.as_ref(), |name| {
+                theme::font_installed(name, cx)
+            });
+            for sentence in left_out {
+                tracing::warn!("{sentence}");
+            }
+            theme::apply(look, None, cx);
             theme::choose(
-                link.saver.config().ui.theme.unwrap_or_default(),
+                config.ui.theme.unwrap_or_default(),
                 cx.window_appearance(),
                 None,
                 cx,

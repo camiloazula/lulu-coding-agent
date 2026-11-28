@@ -116,7 +116,7 @@ the TUI).
 - **Type**: one face for the window and one for code, in a scale of six
   slots (`theme::Slot`), each a size with its line; a view asks for a slot
   (`theme::Type`) and never writes a size, a line, a face or a weight (a
-  test fails on one outside `theme.rs`). Inter (Coco's face; embedded, as
+  test fails on one outside `theme.rs` and `theme/`). Inter (Coco's face; embedded, as
   Coco embeds it) is the window: `Title` 18/24 (an answer's h1, a sheet's
   title), `Heading` 16/22 (h2, a settings section), `Filter` 15/20 (the
   palette's and the Files dialog's filter, the first and largest thing in

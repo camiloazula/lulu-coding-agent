@@ -123,7 +123,7 @@ fn open(
     let (link, asked) = stand_in(&bridge, dir.path(), listed, gate);
     cx.update(|cx| {
         gpui_kit::init(cx);
-        lulu_app::theme::install(cx).unwrap();
+        lulu_app::theme::install(cx);
     });
     let folder = dir.path().to_path_buf();
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();

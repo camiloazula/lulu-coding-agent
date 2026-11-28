@@ -2,17 +2,24 @@
 //! gpui-kit's theme so library widgets match, and kept as a global for the
 //! views the app draws itself.
 //!
-//! This is the one place a colour is named: every view takes its colours
-//! from [`tokens`], and a test fails when another module makes one.
+//! This is the one place a colour is named (this file and the `theme/`
+//! folder): every view takes its colours from [`tokens`], and a test fails
+//! when another module makes one. [`presets`] holds the colour sets,
+//! [`derive`] the measures of contrast they are held to, and [`Look`] is
+//! what Settings › Appearance chooses among them.
+
+pub mod derive;
+pub mod presets;
 
 use std::borrow::Cow;
-
+use std::fmt;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use agent::config::ThemeChoice;
+use agent::config::{AppearanceSettings, ThemeChoice, ThemePreset};
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
-use gpui_kit::component::{ActiveTheme, Theme, ThemeMode, ThemeRegistry};
+use gpui_kit::component::{ActiveTheme, Theme, ThemeConfig, ThemeMode};
 use gpui_kit::{
     px, rems, rgb, App, FontWeight, Global, HighlightStyle, Hsla, Pixels, Rgba, SharedString,
     StyleRefinement, Styled, Window, WindowAppearance,
@@ -22,6 +29,59 @@ use serde_json::json;
 /// A colour, as the tokens hold it: what a function that hands one back
 /// returns (writing `Hsla` before a brace is what the scan below flags).
 pub type Colour = Hsla;
+
+/// A colour as the tables write it: `#rrggbb`, opaque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Hex(u32);
+
+impl Hex {
+    /// The colour whose red, green and blue are the bytes of `rgb`
+    /// (`0xrrggbb`); anything above them is dropped.
+    #[must_use]
+    pub const fn new(rgb: u32) -> Self {
+        Self(rgb & 0x00ff_ffff)
+    }
+
+    /// The colour as the tokens hold it.
+    #[must_use]
+    pub fn colour(self) -> Colour {
+        rgb(self.0).into()
+    }
+}
+
+/// `#rrggbb`, in lower case.
+impl fmt::Display for Hex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{:06x}", self.0)
+    }
+}
+
+/// The nineteen colours a preset gives for one mode, the rows of `app.md` §4's
+/// table that a palette holds (`mode_bypass` is its own role, though a preset
+/// gives it `err`'s value). The rest of a set, its tints, follows from these
+/// by one rule ([`Tokens::made`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub bg: Hex,
+    pub sunk: Hex,
+    pub surface: Hex,
+    pub line: Hex,
+    pub text: Hex,
+    pub muted: Hex,
+    pub hint: Hex,
+    pub accent: Hex,
+    pub glint: Hex,
+    pub ok: Hex,
+    pub warn: Hex,
+    pub err: Hex,
+    pub ahead: Hex,
+    pub mode_manual: Hex,
+    pub mode_auto: Hex,
+    pub mode_bypass: Hex,
+    pub tag_path: Hex,
+    pub chip_image: Hex,
+    pub chip_paste: Hex,
+}
 
 /// The design's colour tokens for one mode (`app.md` §4).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,10 +152,6 @@ fn at(color: Hsla, share: f32) -> Hsla {
     color.opacity(share)
 }
 
-#[allow(
-    clippy::unreadable_literal,
-    reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
-)]
 impl Tokens {
     /// How many colours [`Self::tint`] chooses from.
     pub const TINTS: usize = 8;
@@ -129,77 +185,59 @@ impl Tokens {
         at(self.bg, 0.35)
     }
 
-    /// The dark set, the first.
+    /// The dark set of Lulu's own preset, the first.
     pub fn dark() -> Self {
-        let accent: Hsla = rgb(0xff7033).into();
-        let ok: Hsla = rgb(0x8fc26b).into();
-        let err: Hsla = rgb(0xff5c5c).into();
-        Self {
-            bg: rgb(0x161719).into(),
-            sunk: rgb(0x111214).into(),
-            surface: rgb(0x1c1d20).into(),
-            raised: at(rgb(0xffffff).into(), 0.08),
-            line: rgb(0x26282c).into(),
-            text: rgb(0xe3e4e6).into(),
-            muted: rgb(0x8a8d93).into(),
-            hint: rgb(0x5f626a).into(),
-            accent,
-            accent_soft: at(accent, 0.16),
-            glint: rgb(0xffc6a8).into(),
-            ok,
-            warn: rgb(0xe0b24a).into(),
-            err,
-            ahead: rgb(0xa78bfa).into(),
-            mode_manual: rgb(0xb5d46a).into(),
-            mode_auto: rgb(0x5b9cff).into(),
-            mode_bypass: rgb(0xff5c5c).into(),
-            tag_path: rgb(0x86aaf5).into(),
-            chip_image: rgb(0xf2c4a2).into(),
-            chip_paste: rgb(0x7fcfc8).into(),
-            diff_add: at(ok, 0.12),
-            diff_remove: at(err, 0.12),
-            sign_add: at(ok, 0.32),
-            sign_remove: at(err, 0.32),
-            scrim: at(rgb(0x000000).into(), 0.35),
-            shadow: at(rgb(0x000000).into(), 0.45),
-            dark: true,
-        }
+        presets::tokens(ThemePreset::Lulu, true)
     }
 
-    /// The light set.
+    /// The light set of Lulu's own preset.
     pub fn light() -> Self {
-        let accent: Hsla = rgb(0xb63c0a).into();
-        let ok: Hsla = rgb(0x3f8f2f).into();
-        let err: Hsla = rgb(0xd92d20).into();
+        presets::tokens(ThemePreset::Lulu, false)
+    }
+
+    /// The set a preset's `palette` gives in one mode, with the tints every
+    /// preset has by the same rule (§4): `raised` is white 8% (dark) or black
+    /// 6%, `accent_soft` the accent at 16% or 12%, the diff and sign tints
+    /// `ok` and `err` at 12% and 32% or 10% and 28%, the scrim black 35% or
+    /// 20% and the shadow black 45% or 18%.
+    pub fn made(dark: bool, palette: &Palette) -> Self {
+        let pick = |in_dark: f32, in_light: f32| if dark { in_dark } else { in_light };
+        let ink: Hsla = Hex::new(if dark { 0xff_ffff } else { 0 }).colour();
+        let black: Hsla = Hex::new(0).colour();
+        let (accent, ok, err) = (
+            palette.accent.colour(),
+            palette.ok.colour(),
+            palette.err.colour(),
+        );
         Self {
-            bg: rgb(0xfafafa).into(),
-            sunk: rgb(0xf2f2f3).into(),
-            surface: rgb(0xffffff).into(),
-            raised: at(rgb(0x000000).into(), 0.06),
-            line: rgb(0xe0e0e3).into(),
-            text: rgb(0x2a2b2e).into(),
-            muted: rgb(0x717379).into(),
-            hint: rgb(0x9a9ca3).into(),
+            bg: palette.bg.colour(),
+            sunk: palette.sunk.colour(),
+            surface: palette.surface.colour(),
+            raised: at(ink, pick(0.08, 0.06)),
+            line: palette.line.colour(),
+            text: palette.text.colour(),
+            muted: palette.muted.colour(),
+            hint: palette.hint.colour(),
             accent,
-            accent_soft: at(accent, 0.12),
-            glint: rgb(0xf2905e).into(),
+            accent_soft: at(accent, pick(0.16, 0.12)),
+            glint: palette.glint.colour(),
             ok,
-            warn: rgb(0xa66f00).into(),
+            warn: palette.warn.colour(),
             err,
-            ahead: rgb(0x7c3aed).into(),
-            mode_manual: rgb(0x5e7f12).into(),
-            mode_auto: rgb(0x2563eb).into(),
-            mode_bypass: rgb(0xd92d20).into(),
-            tag_path: rgb(0x1e4ed0).into(),
-            chip_image: rgb(0x7a3514).into(),
-            chip_paste: rgb(0x146e68).into(),
-            diff_add: at(ok, 0.10),
-            diff_remove: at(err, 0.10),
-            sign_add: at(ok, 0.28),
-            sign_remove: at(err, 0.28),
-            scrim: at(rgb(0x000000).into(), 0.2),
-            shadow: at(rgb(0x000000).into(), 0.18),
-            dark: false,
+            ahead: palette.ahead.colour(),
+            mode_manual: palette.mode_manual.colour(),
+            mode_auto: palette.mode_auto.colour(),
+            mode_bypass: palette.mode_bypass.colour(),
+            tag_path: palette.tag_path.colour(),
+            chip_image: palette.chip_image.colour(),
+            chip_paste: palette.chip_paste.colour(),
+            diff_add: at(ok, pick(0.12, 0.10)),
+            diff_remove: at(err, pick(0.12, 0.10)),
+            sign_add: at(ok, pick(0.32, 0.28)),
+            sign_remove: at(err, pick(0.32, 0.28)),
+            scrim: at(black, pick(0.35, 0.2)),
+            shadow: at(black, pick(0.45, 0.18)),
+            dark,
         }
     }
 
@@ -663,40 +701,159 @@ const BUNDLED_FONTS: &[&[u8]] = &[
 const UI_FONT: &str = "Inter";
 const MONO_FONT: &str = "Geist Mono";
 
-const DARK: &str = "Lulu Dark";
-const LIGHT: &str = "Lulu Light";
+/// The font family GPUI calls the system's interface font.
+const SYSTEM_FONT: &str = ".SystemUIFont";
 
-/// Register both token sets with gpui-kit and put the dark one in force.
-pub fn install(cx: &mut App) -> anyhow::Result<()> {
+/// What `app.appearance.font` says for [`Font::System`].
+const SYSTEM_FONT_SETTING: &str = "system";
+
+/// The window's face (`app.appearance.font`): Inter, the system's, or an
+/// installed family. Code stays in Geist Mono.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Font {
+    /// The embedded Inter, unless the person chose another.
+    #[default]
+    Inter,
+    /// The system's interface font.
+    System,
+    /// An installed family, by name.
+    Family(SharedString),
+}
+
+impl Font {
+    /// The family name GPUI draws with.
+    #[must_use]
+    pub fn family(&self) -> &str {
+        match self {
+            Self::Inter => UI_FONT,
+            Self::System => SYSTEM_FONT,
+            Self::Family(name) => name,
+        }
+    }
+}
+
+/// What Settings › Appearance holds: the colour preset and the window's face.
+/// It is kept as a global; [`apply`] puts a new one in force.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    preset: ThemePreset,
+    font: Font,
+}
+
+impl Global for Look {}
+
+impl Look {
+    /// `preset`'s own colours in Inter: a start over, nothing adjusted.
+    #[must_use]
+    pub fn of(preset: ThemePreset) -> Self {
+        Self {
+            preset,
+            font: Font::Inter,
+        }
+    }
+
+    /// The same look in `font`.
+    #[must_use]
+    pub fn with_font(self, font: Font) -> Self {
+        Self { font, ..self }
+    }
+
+    /// The colour preset.
+    #[must_use]
+    pub fn preset(&self) -> ThemePreset {
+        self.preset
+    }
+
+    /// The window's face.
+    #[must_use]
+    pub fn font(&self) -> &Font {
+        &self.font
+    }
+
+    /// The token set this look draws in one mode.
+    #[must_use]
+    pub fn tokens(&self, dark: bool) -> Tokens {
+        presets::tokens(self.preset, dark)
+    }
+
+    /// The look `settings` (`app.appearance`) describe, and what was left
+    /// out of it, each as a sentence for the log: a font that `installed`
+    /// does not find is dropped and Inter stands. Unset is the default look.
+    #[must_use]
+    pub fn read(
+        settings: Option<&AppearanceSettings>,
+        installed: impl Fn(&str) -> bool,
+    ) -> (Self, Vec<String>) {
+        let Some(settings) = settings else {
+            return (Self::default(), Vec::new());
+        };
+        let mut left_out = Vec::new();
+        let font = match settings.font.as_deref().map(str::trim) {
+            None | Some("") => Font::Inter,
+            Some(SYSTEM_FONT_SETTING) => Font::System,
+            Some(name) if name == UI_FONT => Font::Inter,
+            Some(name) if installed(name) => Font::Family(name.to_string().into()),
+            Some(name) => {
+                left_out.push(format!(
+                    "app.appearance.font: `{name}` is not installed, so {UI_FONT} is used"
+                ));
+                Font::Inter
+            }
+        };
+        let look = Self {
+            preset: settings.preset.unwrap_or_default(),
+            font,
+        };
+        (look, left_out)
+    }
+
+    /// What the config holds for this look: [`Self::read`]'s inverse, and
+    /// nothing at all for the default look.
+    #[must_use]
+    pub fn settings(&self) -> Option<AppearanceSettings> {
+        let font = match &self.font {
+            Font::Inter => None,
+            Font::System => Some(SYSTEM_FONT_SETTING.to_string()),
+            Font::Family(name) => Some(name.to_string()),
+        };
+        let preset = (self.preset != ThemePreset::default()).then_some(self.preset);
+        (preset.is_some() || font.is_some()).then(|| AppearanceSettings {
+            preset,
+            font,
+            ..AppearanceSettings::default()
+        })
+    }
+}
+
+/// The look in force.
+pub fn look(cx: &App) -> &Look {
+    cx.global::<Look>()
+}
+
+/// Whether the family `name` is installed, or embedded, on this machine.
+#[must_use]
+pub fn font_installed(name: &str, cx: &App) -> bool {
+    let text = cx.text_system();
+    text.get_font_for_id(text.resolve_font(&gpui_kit::font(name.to_string())))
+        .is_some_and(|font| font.family.as_ref() == name)
+}
+
+/// Register the embedded faces and put the default look in force, dark.
+pub fn install(cx: &mut App) {
     if let Err(e) = cx
         .text_system()
         .add_fonts(BUNDLED_FONTS.iter().map(|b| Cow::Borrowed(*b)).collect())
     {
         tracing::warn!("the embedded fonts were not registered: {e}");
     }
-    let set = json!({
-        "name": "Lulu",
-        "author": "lulu",
-        "themes": [
-            theme_config(DARK, &Tokens::dark(), UI_FONT, MONO_FONT),
-            theme_config(LIGHT, &Tokens::light(), UI_FONT, MONO_FONT),
-        ]
-    });
-    ThemeRegistry::global_mut(cx).load_themes_from_str(&set.to_string())?;
-    let (dark, light) = {
-        let themes = ThemeRegistry::global(cx).themes();
-        (themes.get(DARK).cloned(), themes.get(LIGHT).cloned())
-    };
-    let (Some(dark), Some(light)) = (dark, light) else {
-        anyhow::bail!("the theme was not registered");
-    };
-    {
-        let theme = Theme::global_mut(cx);
-        theme.dark_theme = dark;
-        theme.light_theme = light;
-    }
+    cx.set_global(Look::default());
     set_dark(true, None, cx);
-    Ok(())
+}
+
+/// Put `look` in force, in the mode on show, in every window.
+pub fn apply(look: Look, window: Option<&mut Window>, cx: &mut App) {
+    cx.set_global(look);
+    set_dark(tokens(cx).dark, window, cx);
 }
 
 /// The theme the person chose (`ui.theme`), kept so that a change of the
@@ -773,13 +930,33 @@ pub fn watch_system(window: &mut Window) {
         .detach();
 }
 
-/// Put the dark or the light set in force.
+/// gpui-kit's theme for the look in one mode, named for the preset.
+fn config_of(look: &Look, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Error> {
+    let name = format!(
+        "{} {}",
+        presets::name(look.preset),
+        if dark { "Dark" } else { "Light" }
+    );
+    let value = theme_config(&name, &look.tokens(dark), look.font.family(), MONO_FONT);
+    serde_json::from_value(value).map(Rc::new)
+}
+
+/// Put the dark or the light set of the look in force.
 pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
-    cx.set_global(if dark {
-        Tokens::dark()
-    } else {
-        Tokens::light()
-    });
+    let look = look(cx).clone();
+    cx.set_global(look.tokens(dark));
+    // Both modes' themes are rebuilt, so the one that is not on show is the
+    // look's too when the system switches. `Theme::change` loads the current
+    // mode's even when the mode does not change; the registry, which keeps
+    // the first theme registered under a name, is not used.
+    match (config_of(&look, true), config_of(&look, false)) {
+        (Ok(dark_theme), Ok(light_theme)) => {
+            let theme = Theme::global_mut(cx);
+            theme.dark_theme = dark_theme;
+            theme.light_theme = light_theme;
+        }
+        (Err(e), _) | (_, Err(e)) => tracing::error!("theme: {e}"),
+    }
     Theme::change(
         if dark {
             ThemeMode::Dark
@@ -801,6 +978,11 @@ pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unreadable_literal,
+        reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
+    )]
+
     use std::path::{Path, PathBuf};
 
     use super::*;
@@ -838,37 +1020,62 @@ mod tests {
         }
     }
 
-    /// `app.md` §4: a role is one thing in both sets. Each colour role keeps
-    /// its hue (what it means: green is done, red failed, amber attention,
-    /// orange Lulu, blue auto, violet ahead), the text roles keep their order of
-    /// contrast with the ground, and the surfaces keep their order, so an
-    /// element painted by role reads the same in dark and light.
+    /// Every preset in both modes: the token set it draws.
+    fn every_set() -> impl Iterator<Item = (ThemePreset, Tokens)> {
+        ThemePreset::ALL.into_iter().flat_map(|preset| {
+            [true, false]
+                .into_iter()
+                .map(move |dark| (preset, presets::tokens(preset, dark)))
+        })
+    }
+
+    fn mode(t: &Tokens) -> &'static str {
+        if t.dark {
+            "dark"
+        } else {
+            "light"
+        }
+    }
+
+    /// `app.md` §4: a role is one thing in every set. Each colour role keeps
+    /// its hue band (what it means: green is done, red failed, amber
+    /// attention, blue auto, violet ahead; the accent is orange in Lulu's own
+    /// and the preset's identity in the others), the text roles keep their
+    /// order of contrast with the ground, and the surfaces keep their order,
+    /// so an element painted by role reads the same in dark and light, under
+    /// any preset. The bands are as wide as the presets' own colours need and
+    /// never overlap where a meaning must stay apart (`ok` and `warn`).
     #[test]
-    fn each_role_means_the_same_in_both_sets() {
+    fn each_role_means_the_same_in_every_set() {
         for (role, from, to) in [
-            (Role::Accent, 10., 30.),
-            (Role::Ok, 90., 120.),
-            (Role::Warn, 35., 50.),
-            (Role::Err, 348., 12.),
-            (Role::Ahead, 250., 275.),
-            (Role::ModeManual, 65., 90.),
-            (Role::ModeAuto, 205., 230.),
-            (Role::ModeBypass, 348., 12.),
-            (Role::TagPath, 210., 235.),
+            (Role::Ok, 70., 120.),
+            (Role::Warn, 30., 50.),
+            (Role::Err, 340., 12.),
+            (Role::Ahead, 245., 275.),
+            (Role::ModeManual, 65., 120.),
+            (Role::ModeAuto, 200., 230.),
+            (Role::ModeBypass, 340., 12.),
+            (Role::TagPath, 200., 235.),
             (Role::ChipImage, 15., 35.),
             (Role::ChipPaste, 165., 190.),
         ] {
-            for t in [Tokens::dark(), Tokens::light()] {
+            for (preset, t) in every_set() {
                 let degrees = hue(t.of(role));
                 assert!(
                     within(degrees, from, to),
-                    "{role:?} is {degrees:.0}° in the {} set, not {from}..{to}",
-                    if t.dark { "dark" } else { "light" }
+                    "{role:?} is {degrees:.0}° in {preset:?} {}, not {from}..{to}",
+                    mode(&t)
                 );
             }
         }
-        for t in [Tokens::dark(), Tokens::light()] {
-            let name = if t.dark { "dark" } else { "light" };
+        // Lulu's own accent is orange; the other presets' is their identity.
+        for dark in [true, false] {
+            let t = presets::tokens(ThemePreset::Lulu, dark);
+            let degrees = hue(t.accent);
+            assert!(within(degrees, 10., 30.), "Lulu's accent is {degrees:.0}°");
+        }
+        for (preset, t) in every_set() {
+            let name = format!("{preset:?} {}", mode(&t));
             let away = |role: Role| (t.of(role).l - t.bg.l).abs();
             assert!(
                 away(Role::Text) > away(Role::Muted) && away(Role::Muted) > away(Role::Hint),
@@ -885,6 +1092,108 @@ mod tests {
         }
     }
 
+    /// The floors every preset's sets are held to (WCAG 2): text 7:1 on the
+    /// ground, muted 4.5:1 on the ground and on a card, the accent 4.5:1 on
+    /// both (so the window's colour on an accent button reads too, contrast
+    /// being symmetric) and each status colour 3:1 on both, the floor for a
+    /// graphic.
+    #[test]
+    fn every_set_reads() {
+        use derive::contrast;
+        for (preset, t) in every_set() {
+            let name = format!("{preset:?} {}", mode(&t));
+            assert!(
+                contrast(t.text, t.bg) >= 7.0,
+                "{name}: text on bg is {:.2}",
+                contrast(t.text, t.bg)
+            );
+            for (role, floor) in [
+                (Role::Muted, 4.5),
+                (Role::Accent, 4.5),
+                (Role::Ok, 3.0),
+                (Role::Warn, 3.0),
+                (Role::Err, 3.0),
+                (Role::Ahead, 3.0),
+                (Role::ModeManual, 3.0),
+                (Role::ModeAuto, 3.0),
+                (Role::ModeBypass, 3.0),
+                (Role::TagPath, 3.0),
+                (Role::ChipImage, 3.0),
+                (Role::ChipPaste, 3.0),
+            ] {
+                for (ground, on) in [(t.bg, "bg"), (t.surface, "surface")] {
+                    let ratio = contrast(t.of(role), ground);
+                    assert!(
+                        ratio >= floor,
+                        "{name}: {role:?} on {on} is {ratio:.2}, under {floor}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Lulu untouched is the look the app has always had: the default look
+    /// draws `Tokens::dark()` and `Tokens::light()`, whose values are the
+    /// spec's (`the_tokens_are_the_spec_values`), in Inter.
+    #[test]
+    fn lulu_untouched_is_todays_tokens() {
+        let look = Look::default();
+        assert_eq!(look.preset(), ThemePreset::Lulu);
+        assert_eq!(look.font(), &Font::Inter);
+        assert_eq!(look.tokens(true), Tokens::dark());
+        assert_eq!(look.tokens(false), Tokens::light());
+        assert_eq!(Look::of(ThemePreset::Lulu), look);
+        assert_eq!(look.settings(), None, "the default look writes nothing");
+    }
+
+    /// `app.appearance` is read into a look and written back from it; a font
+    /// that is not installed is dropped and named.
+    #[test]
+    fn a_look_is_read_from_the_config_and_written_back() {
+        let installed = |name: &str| name == "Avenir Next";
+        let (default, said) = Look::read(None, installed);
+        assert_eq!((default, said), (Look::default(), Vec::new()));
+        for (font, expected) in [
+            (None, Font::Inter),
+            (Some("system"), Font::System),
+            (Some("Inter"), Font::Inter),
+            (Some("Avenir Next"), Font::Family("Avenir Next".into())),
+        ] {
+            let settings = AppearanceSettings {
+                font: font.map(str::to_string),
+                ..AppearanceSettings::default()
+            };
+            let (look, said) = Look::read(Some(&settings), installed);
+            assert_eq!(look.font(), &expected, "{font:?}");
+            assert!(said.is_empty(), "{font:?}: {said:?}");
+            let written = look.settings();
+            assert_eq!(Look::read(written.as_ref(), installed).0, look, "{font:?}");
+        }
+        let settings = AppearanceSettings {
+            font: Some("Comic Sans".to_string()),
+            ..AppearanceSettings::default()
+        };
+        let (look, said) = Look::read(Some(&settings), installed);
+        assert_eq!(look, Look::default(), "the font is dropped");
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("Comic Sans"), "{said:?}");
+        assert_eq!(
+            Look::default().with_font(Font::System).settings(),
+            Some(AppearanceSettings {
+                font: Some("system".to_string()),
+                ..AppearanceSettings::default()
+            })
+        );
+    }
+
+    #[test]
+    fn a_colour_is_written_as_rrggbb() {
+        assert_eq!(Hex::new(0x7aa2f7).to_string(), "#7aa2f7");
+        assert_eq!(Hex::new(0x00000a).to_string(), "#00000a");
+        assert_eq!(Hex::new(0xff12_3456), Hex::new(0x12_3456), "no alpha");
+        assert_eq!(hex(Hex::new(0xff7033).colour()), "#ff7033");
+    }
+
     #[test]
     fn a_role_is_not_a_value() {
         let t = Tokens::dark();
@@ -895,9 +1204,11 @@ mod tests {
         }
     }
 
+    /// Every preset in both modes, in every kind of font, becomes a theme
+    /// gpui-kit reads: the colours the library draws, the face, the mode.
     #[test]
     fn both_sets_reach_gpui_kit() {
-        for t in [Tokens::dark(), Tokens::light()] {
+        for (preset, t) in every_set() {
             let config = theme_config("t", &t, UI_FONT, MONO_FONT);
             assert_eq!(config["colors"]["background"], hex(t.bg));
             assert_eq!(config["colors"]["primary.background"], hex(t.accent));
@@ -905,7 +1216,27 @@ mod tests {
             assert_eq!(config["highlight"]["editor.background"], hex(t.surface));
             assert_eq!(config["font.family"], UI_FONT);
             assert_eq!(config["mono_font.family"], MONO_FONT);
+            for font in [
+                Font::Inter,
+                Font::System,
+                Font::Family("Avenir Next".into()),
+            ] {
+                let look = Look::of(preset).with_font(font.clone());
+                let config = config_of(&look, t.dark).expect("gpui-kit reads the theme");
+                assert_eq!(config.font_family.as_deref(), Some(font.family()));
+                assert_eq!(config.mono_font_family.as_deref(), Some(MONO_FONT));
+                assert_eq!(config.mode.is_dark(), t.dark);
+                assert_eq!(
+                    config.name.as_ref(),
+                    format!(
+                        "{} {}",
+                        presets::name(preset),
+                        if t.dark { "Dark" } else { "Light" }
+                    )
+                );
+            }
         }
+        assert_eq!(Font::System.family(), ".SystemUIFont");
         assert_eq!(BUNDLED_FONTS.len(), 4);
         assert!(
             BUNDLED_FONTS.iter().all(|f| f.starts_with(b"\0\x01\0\0")),
@@ -1033,6 +1364,30 @@ mod tests {
         out
     }
 
+    /// Whether `path` is the theme module: `src/theme.rs` and what sits in
+    /// `src/theme/`, the one place a colour is made and a face is named.
+    fn is_the_theme_module(src: &Path, path: &Path) -> bool {
+        path == src.join("theme.rs") || path.starts_with(src.join("theme"))
+    }
+
+    /// The lines of `source`, a file at `path` under `src`, that `flagged`
+    /// objects to; none for the theme module.
+    fn offenders_in(
+        src: &Path,
+        path: &Path,
+        source: &str,
+        flagged: fn(&str) -> bool,
+    ) -> Vec<String> {
+        if is_the_theme_module(src, path) {
+            return Vec::new();
+        }
+        production_lines(source)
+            .into_iter()
+            .filter(|(_, code)| flagged(code))
+            .map(|(line, code)| format!("{}:{line}: {}", path.display(), code.trim()))
+            .collect()
+    }
+
     #[test]
     fn the_scale_is_the_spec_values() {
         assert_eq!(Slot::Body.size(), 14.);
@@ -1067,23 +1422,19 @@ mod tests {
         let mut files = Vec::new();
         rust_files(&src, &mut files);
         let mut offenders = Vec::new();
-        for path in files.iter().filter(|path| !path.ends_with("src/theme.rs")) {
+        for path in &files {
             let source = std::fs::read_to_string(path).unwrap();
-            for (line, code) in production_lines(&source) {
-                if sets_type_by_value(code) {
-                    offenders.push(format!("{}:{line}: {}", path.display(), code.trim()));
-                }
-            }
+            offenders.extend(offenders_in(&src, path, &source, sets_type_by_value));
         }
         assert!(
             offenders.is_empty(),
-            "type is set by value outside theme.rs; use a slot (`Type`) instead:\n{}",
+            "type is set by value outside the theme module; use a slot (`Type`) instead:\n{}",
             offenders.join("\n")
         );
     }
 
-    /// `app.md` §4: every colour is a token, and nothing outside this module
-    /// names one.
+    /// `app.md` §4: every colour is a token, and nothing outside the theme
+    /// module names one.
     #[test]
     fn no_other_module_names_a_colour() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1091,18 +1442,47 @@ mod tests {
         rust_files(&src, &mut files);
         assert!(files.len() > 5, "{files:?}");
         let mut offenders = Vec::new();
-        for path in files.iter().filter(|path| !path.ends_with("src/theme.rs")) {
+        for path in &files {
             let source = std::fs::read_to_string(path).unwrap();
-            for (line, code) in production_lines(&source) {
-                if makes_a_colour(code) {
-                    offenders.push(format!("{}:{line}: {}", path.display(), code.trim()));
-                }
-            }
+            offenders.extend(offenders_in(&src, path, &source, makes_a_colour));
         }
         assert!(
             offenders.is_empty(),
-            "a colour is named outside theme.rs; add a token there instead:\n{}",
+            "a colour is named outside the theme module; add a token there instead:\n{}",
             offenders.join("\n")
         );
+    }
+
+    /// The guards leave `src/theme.rs` and `src/theme/` alone and still catch
+    /// the same line anywhere else, a view included.
+    #[test]
+    fn the_guards_exempt_the_theme_folder_and_nothing_else() {
+        let src = Path::new("/app/src");
+        let colour =
+            "let c = rgb(0x161719);\nlet d = \"#ff7033\";\nlet e = Hex::parse_hex(\"x\");\n";
+        let face = "let t = div().font_family(\"Inter\");\n";
+        for (path, flagged_colours, flagged_faces) in [
+            ("/app/src/theme.rs", 0, 0),
+            ("/app/src/theme/presets.rs", 0, 0),
+            ("/app/src/theme/deep/er.rs", 0, 0),
+            ("/app/src/views/settings.rs", 3, 1),
+            ("/app/src/views/theme.rs", 3, 1),
+            ("/app/src/themes.rs", 3, 1),
+            ("/app/src/theme_extra.rs", 3, 1),
+        ] {
+            let path = Path::new(path);
+            assert_eq!(
+                offenders_in(src, path, colour, makes_a_colour).len(),
+                flagged_colours,
+                "{}",
+                path.display()
+            );
+            assert_eq!(
+                offenders_in(src, path, face, sets_type_by_value).len(),
+                flagged_faces,
+                "{}",
+                path.display()
+            );
+        }
     }
 }

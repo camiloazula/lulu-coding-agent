@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use agent::config::ThemeChoice;
+use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{HeadlessAppContext, WindowAppearance};
-use lulu_app::theme::{self, Colour, Role, Tokens};
+use lulu_app::theme::{self, Colour, Font, Look, Role, Tokens};
 
 /// The elements whose fill is a token, and the token (`app.md` §4's table
 /// names each role): the same table is read for both themes, so an element
@@ -120,6 +120,36 @@ pub(crate) fn auto_follows_the_system(mut cx: HeadlessAppContext) {
         assert!(!theme::follow_system(WindowAppearance::Light, None, cx));
         assert!(theme::tokens(cx).dark);
         assert_eq!(theme::chosen(cx), ThemeChoice::Dark);
+    });
+}
+
+/// A look put in force reaches gpui-kit and the tokens in both modes without
+/// the theme registry: the face, the tokens of the preset in the mode on
+/// show, and the mode switch, which keeps the look.
+pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
+    cx.update(|cx| {
+        assert_eq!(*theme::look(cx), Look::default(), "install starts there");
+        assert_eq!(theme::sans(cx), "Inter");
+        assert_eq!(*theme::tokens(cx), Tokens::dark());
+
+        for preset in ThemePreset::ALL {
+            theme::apply(Look::of(preset).with_font(Font::System), None, cx);
+            assert_eq!(theme::sans(cx), ".SystemUIFont", "{preset:?}");
+            assert_eq!(theme::mono(cx), "Geist Mono", "code keeps its face");
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, true));
+            // The mode on show survives a new look, and a new mode keeps it.
+            theme::set_dark(false, None, cx);
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
+            assert_eq!(theme::sans(cx), ".SystemUIFont");
+            theme::apply(Look::of(preset), None, cx);
+            assert_eq!(theme::sans(cx), "Inter");
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
+            theme::set_dark(true, None, cx);
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, true));
+        }
+
+        assert!(theme::font_installed("Inter", cx), "an embedded face");
+        assert!(!theme::font_installed("No Such Face Installed", cx));
     });
 }
 

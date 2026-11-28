@@ -172,8 +172,8 @@ The seam to understand first is **agent -> capabilities**.
     workspaces run at once; `views/shell.rs` is the window's root (the sidebar
     and the session in front, each a `Workspace` entity), with `directory.rs`,
     `notify.rs`, `starters.rs` and `window_state.rs` (`app-state.json`) behind it.
-  - `theme.rs` is the one place a colour is named and `icons.rs` the one place
-    an icon is; `keymap.rs` is the one table of keys, read by the menu bar
+  - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
+    the one place an icon is; `keymap.rs` is the one table of keys, read by the menu bar
     (`menus.rs`), the palette and Help.
   - `views/` draws: the transcript (over `agent::turn`), the composer and tray
     and their popovers, the question, shell and aside cards, the context
