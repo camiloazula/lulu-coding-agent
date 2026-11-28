@@ -15,7 +15,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, Hsla as Paint,
+    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, Focusable, Hsla as Paint,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
@@ -485,10 +485,12 @@ pub fn choice(
 
 /// The width of a [`picture`]'s art, and its height.
 pub const PICTURE_SIZE: (f32, f32) = (88., 56.);
-/// The width of a [`hex_field`]'s box.
-const HEX_WIDTH: f32 = 104.;
+/// The width of a [`hex_field`]'s pill.
+const HEX_WIDTH: f32 = 124.;
 /// The width of a [`hex_field`]'s dot, which is round.
 const DOT: f32 = 14.;
+/// The side of the button the dot sits in, so it is not a small mark to hit.
+const DOT_BUTTON: f32 = 22.;
 
 /// A picture button: `art` in a 6 px radius box on a `line` border, inside a
 /// 2 px ring that is `text` when `chosen` and clear when not (the accent never
@@ -536,28 +538,77 @@ pub fn picture(
         .into_any_element()
 }
 
-/// A colour typed as `#rrggbb`: a 14 px round dot of `dot` (the colour in
-/// force, which may not be what was typed) on a `line` border, then the text
-/// box `state`, 104 px wide.
+/// The button in a [`hex_field`]: its id, its words, and the colour of its dot.
+pub struct Dot {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub colour: Colour,
+}
+
+/// A colour typed as `#rrggbb`, as one round-ended pill on `surface` and a
+/// `line` border (`hint` while the box has the keyboard): a button holding a
+/// 14 px round dot of `dot` (the colour in force, which may not be what was
+/// typed), then the text box `state` with no border of its own. `id` names
+/// the box (`{id}-box`).
 pub fn hex_field(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
-    dot: Colour,
+    dot: Dot,
     t: &Tokens,
+    window: &Window,
+    cx: &App,
 ) -> AnyElement {
+    let id: SharedString = id.into();
+    let focused = Focusable::focus_handle(state, cx).is_focused(window);
+    let height = space::control(t.size);
     h_flex()
+        .flex_none()
         .items_center()
-        .gap(px(8.))
+        .gap(px(4.))
+        .w(px(HEX_WIDTH))
+        .h(px(height))
+        .pl(px(8.))
+        .pr(px(12.))
+        .rounded_full()
+        .bg(t.surface)
+        .border_1()
+        .border_color(if focused { t.hint } else { t.line })
         .child(
             div()
+                .id(dot.id)
+                .test_support()
                 .flex_none()
-                .size(px(DOT))
-                .rounded_full()
-                .border_1()
-                .border_color(t.line)
-                .bg(dot),
+                .size(px(DOT_BUTTON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .aria_label(dot.label)
+                .tooltip(move |window, cx| Tooltip::new("Pick a colour").build(window, cx))
+                .child(
+                    div()
+                        .size(px(DOT))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(t.line)
+                        .bg(dot.colour),
+                ),
         )
-        .child(div().w(px(HEX_WIDTH)).child(input_box(state, id, t)))
+        .child(
+            div()
+                .id(SharedString::from(format!("{id}-box")))
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .h(px(height))
+                .child(
+                    Input::new(state)
+                        .accessibility_id(id)
+                        .appearance(false)
+                        .bordered(false)
+                        .p_0()
+                        .slot(Slot::Ui, t),
+                ),
+        )
         .into_any_element()
 }
 

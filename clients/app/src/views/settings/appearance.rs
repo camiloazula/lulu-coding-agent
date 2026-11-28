@@ -79,6 +79,24 @@ impl Which {
         }
     }
 
+    /// The id of the dot that opens this colour's picker.
+    const fn dot(self) -> &'static str {
+        match self {
+            Self::Accent => "appearance-accent-dot",
+            Self::Background => "appearance-background-dot",
+            Self::Foreground => "appearance-foreground-dot",
+        }
+    }
+
+    /// What the dot is called to a person using it.
+    const fn pick(self) -> &'static str {
+        match self {
+            Self::Accent => "Pick the accent colour",
+            Self::Background => "Pick the background colour",
+            Self::Foreground => "Pick the foreground colour",
+        }
+    }
+
     /// The key of this colour's box in the sheet's fields.
     const fn key(self) -> &'static str {
         match self {
@@ -795,8 +813,14 @@ impl SettingsSheet {
                         .child(kit::hex_field(
                             state,
                             which.label(),
-                            shown(which).colour.colour(),
+                            kit::Dot {
+                                id: which.dot(),
+                                label: which.pick(),
+                                colour: shown(which).colour.colour(),
+                            },
                             t,
+                            window,
+                            cx,
                         )),
                     Some(&described(which, words)),
                     t,
