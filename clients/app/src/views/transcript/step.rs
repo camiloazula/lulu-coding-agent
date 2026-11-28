@@ -132,7 +132,7 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
             div()
                 .id(("link", ix))
                 .cursor_pointer()
-                .code(Slot::Ui, p.mono.clone())
+                .code(Slot::Ui, &p.t, p.mono.clone())
                 .truncate()
                 .underline()
                 .text_decoration_color(t.hint)
@@ -146,7 +146,9 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
         }
         _ => div()
             .truncate()
-            .when(command, |target| target.code(Slot::Ui, p.mono.clone()))
+            .when(command, |target| {
+                target.code(Slot::Ui, &p.t, p.mono.clone())
+            })
             .child(words)
             .into_any_element(),
     }
@@ -297,7 +299,7 @@ pub(super) fn step_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &p.t)
         .when(nested, |row| row.ml(px(18.)))
         .hover(move |row| row.bg(t.raised))
         .when(in_pane, |row| row.bg(t.raised))
@@ -326,7 +328,7 @@ pub(super) fn step_row(
                     row.child(hover_actions(p, ix, copy_key, &group, &words, path))
                 }),
         )
-        .child(div().flex_none().slot(Slot::Meta).child(if waits {
+        .child(div().flex_none().slot(Slot::Meta, &p.t).child(if waits {
             div()
                 .text_color(t.warn)
                 .child(present::WAITING_ON_YOU)
@@ -415,7 +417,7 @@ pub(super) fn fold_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &p.t)
         .hover(move |row| row.bg(t.raised))
         .on_click(p.act(move |state| state.toggle_fold(turn, at)))
         .child(
@@ -493,7 +495,7 @@ pub(super) fn thought_row(
                 .mx(px(-8.))
                 .px(px(8.))
                 .rounded(px(4.))
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, &p.t)
                 .text_color(t.hint)
                 .hover(move |row| row.bg(t.raised))
                 .when(in_pane, |row| row.bg(t.raised))
@@ -522,7 +524,7 @@ pub(super) fn thought_row(
                     .pl(px(14.))
                     .border_l_2()
                     .border_color(t.line)
-                    .slot(Slot::Ui)
+                    .slot(Slot::Ui, &p.t)
                     .text_color(t.hint)
                     .children(shown.iter().map(|line| div().child((*line).to_string()))),
             )

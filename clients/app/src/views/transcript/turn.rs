@@ -45,7 +45,7 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
         .px(px(8.))
         .py(px(3.))
         .rounded(px(4.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &p.t)
         .hover(move |row| row.bg(t.raised))
         .on_click(p.act(move |state| state.toggle_turn(at)))
         .child(div().w(px(14.)).flex_none().child(Glyph::Folded.icon(&t)))
@@ -72,7 +72,7 @@ pub(super) fn folded(p: &Paint, ix: usize, at: usize, turn: &FrameTurn) -> AnyEl
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, &p.t)
                 .text_color(t.hint)
                 .child(meta),
         )
@@ -158,7 +158,7 @@ pub(super) fn user_bar(
         .group(group.clone())
         .items_stretch()
         .gap(px(10.))
-        .slot(Slot::Body)
+        .slot(Slot::Body, &p.t)
         .when(refold, |row| {
             row.cursor_pointer()
                 .hover(move |row| row.bg(t.raised))

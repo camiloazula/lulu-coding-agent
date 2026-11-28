@@ -12,6 +12,8 @@
 //! it is up, and the app's own (`⌘,`, `⌘Q`, `⌘W`, `esc`, the menu bar) still
 //! are. A turn goes on underneath.
 
+use std::sync::Arc;
+
 use agent::commands::Builtin;
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{Escape, Input, InputState};
@@ -25,11 +27,11 @@ use gpui_kit::{
 use super::Shell;
 use crate::help::Section as HelpSection;
 use crate::icons::Chrome;
-use crate::keymap::{self, Act, Do};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::keymap::{self, Act, Do, TextStep};
+use crate::theme::{self, tokens, Slot, Tokens, Type as _};
 use crate::views::help::HelpSheet;
 use crate::views::popover::{drop_shadow, overlay, Place};
-use crate::views::settings::{Backend, SettingsSheet, Show};
+use crate::views::settings::{self, Backend, SettingsSheet, Show};
 use crate::views::sidebar::corner_button;
 
 /// The sheet's widest.
@@ -70,7 +72,7 @@ pub(in crate::views) fn search_field(
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Ui),
+                .slot(Slot::Ui, t),
         )
         .into_any_element()
 }
@@ -306,6 +308,49 @@ impl Shell {
         }
     }
 
+    /// `⌘=`, `⌘−` and `⌘0`: the text size one step along. With Settings up the
+    /// page does it, so its Font size select shows the new size; without, the
+    /// look is put in force and written here (a scripted window has no file,
+    /// so it is only put in force). At an end it does nothing.
+    pub(in crate::views) fn step_text(
+        &mut self,
+        step: TextStep,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = self.settings_sheet().cloned() {
+            settings.update(cx, |settings, cx| settings.step_size(step, window, cx));
+            return;
+        }
+        let Some(look) = settings::stepped(theme::look(cx), step) else {
+            return;
+        };
+        let Some(env) = self.env.clone() else {
+            theme::apply(look, Some(window), cx);
+            cx.refresh_windows();
+            return;
+        };
+        settings::put_in_force(look, &env.saver, window, cx);
+        let saver = Arc::clone(&env.saver);
+        let work = env.bridge.run(async move {
+            tokio::task::spawn_blocking(move || saver.flush())
+                .await
+                .map_err(|failed| failed.to_string())
+                .and_then(|flushed| flushed)
+        });
+        cx.spawn(async move |this, cx| {
+            let why = match work.await {
+                Ok(Ok(())) => return,
+                Ok(Err(why)) => why,
+                Err(failed) => failed.to_string(),
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.say(&agent::present::config_not_saved(&why), cx);
+            });
+        })
+        .detach();
+    }
+
     /// The `×`, `⌘W` and a press on the scrim: the sheet is asked to close.
     fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = &self.sheet {
@@ -401,7 +446,7 @@ pub(super) fn render(
         .h(px(fit.height))
         .bg(t.surface)
         .text_color(t.text)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .when(fit.rounded, |panel| {
             panel
                 .border_1()
@@ -426,6 +471,10 @@ pub(super) fn render(
                     true
                 }
                 Act::Command(Builtin::Exit) => shell.quit_under_sheet(window, cx),
+                Act::TextSize(step) => {
+                    shell.step_text(step, window, cx);
+                    true
+                }
                 _ => false,
             };
             if !heard {

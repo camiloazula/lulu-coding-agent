@@ -15,6 +15,7 @@ use agent::commands::Builtin;
 use gpui_kit::{App, KeyBinding};
 
 use crate::directory::View;
+use crate::theme::TextSize;
 
 /// Something the app does that a key, a menu item, the palette or a button
 /// can ask for: a slash command, or one of the window's own items.
@@ -75,8 +76,34 @@ pub enum Act {
     RecentPrevious,
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
+    /// The window's text one size larger or smaller, or the default size back
+    /// (`⌘=`, `⌘−`, `⌘0`), with Settings up or not.
+    TextSize(TextStep),
     /// The Help sheet's About section.
     About,
+}
+
+/// Which way [`Act::TextSize`] moves the text size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextStep {
+    Larger,
+    Smaller,
+    /// The default size, wherever it is now.
+    Reset,
+}
+
+impl TextStep {
+    /// The size this step takes `size` to, or `None` when it goes nowhere: past
+    /// an end of the range, or Reset at the default.
+    #[must_use]
+    pub const fn from(self, size: TextSize) -> Option<TextSize> {
+        match self {
+            Self::Larger => size.larger(),
+            Self::Smaller => size.smaller(),
+            Self::Reset if size.is_default() => None,
+            Self::Reset => Some(TextSize::DEFAULT),
+        }
+    }
 }
 
 impl Act {
@@ -106,6 +133,9 @@ impl Act {
             Self::RecentNext => "Next recent session".to_string(),
             Self::RecentPrevious => "Previous recent session".to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
+            Self::TextSize(TextStep::Larger) => "Larger text".to_string(),
+            Self::TextSize(TextStep::Smaller) => "Smaller text".to_string(),
+            Self::TextSize(TextStep::Reset) => "Default text size".to_string(),
             Self::About => format!("About {}", crate::APP_NAME),
         }
     }
@@ -123,6 +153,7 @@ impl Act {
             | Self::ArchiveSession
             | Self::PinSession
             | Self::UnpinSession
+            | Self::TextSize(_)
             | Self::Command(_) => None,
             Self::CycleMode
             | Self::NewSession
@@ -545,6 +576,12 @@ pub const BINDINGS: &[Binding] = &[
     .command(Builtin::Settings),
     Binding::new(Window, "", "Toggle sidebar", "Show or hide it")
         .chords(&[chord("cmd-b", Act::ToggleSidebar)]),
+    Binding::new(Window, "", "Larger text", "One size up, as far as 17")
+        .chords(&[chord("cmd-=", Act::TextSize(TextStep::Larger))]),
+    Binding::new(Window, "", "Smaller text", "One size down, as far as 13")
+        .chords(&[chord("cmd--", Act::TextSize(TextStep::Smaller))]),
+    Binding::new(Window, "", "Default text size", "Back to the default, 14")
+        .chords(&[chord("cmd-0", Act::TextSize(TextStep::Reset))]),
     Binding::new(
         Window,
         "",
@@ -583,7 +620,8 @@ pub fn chord_label(stroke: &str) -> String {
         "tab" => "⇥".to_string(),
         "enter" => "⏎".to_string(),
         "escape" => "⎋".to_string(),
-        "" => ",".to_string(),
+        // `cmd--`: the key is the `-` the split took for a separator.
+        "" => "−".to_string(),
         other => other.to_uppercase(),
     };
     let mut label = String::new();
@@ -693,6 +731,9 @@ mod tests {
             ("shift-tab", "⇧⇥"),
             ("cmd-enter", "⌘⏎"),
             ("cmd-,", "⌘,"),
+            ("cmd-=", "⌘="),
+            ("cmd--", "⌘−"),
+            ("cmd-0", "⌘0"),
         ] {
             assert_eq!(chord_label(stroke), label);
         }
@@ -721,6 +762,9 @@ mod tests {
             (Act::CloseWorkspace, "⇧⌘W"),
             (Act::ArchiveSession, "⇧⌘A"),
             (Act::ToggleSidebar, "⌘B"),
+            (Act::TextSize(TextStep::Larger), "⌘="),
+            (Act::TextSize(TextStep::Smaller), "⌘−"),
+            (Act::TextSize(TextStep::Reset), "⌘0"),
             (Act::RecentNext, "⌃⇥"),
             (Act::RecentPrevious, "⌃⇧⇥"),
         ] {
@@ -760,6 +804,19 @@ mod tests {
             .map(Binding::label)
             .collect();
         assert_eq!(keys, ["↑ ↓", "space", "← →", "enter", "esc"]);
+    }
+
+    /// A step takes a size one along, and goes nowhere at an end of the range
+    /// or, for Reset, at the default.
+    #[test]
+    fn a_text_step_goes_one_size_along_and_stops_at_the_ends() {
+        let size = |px: u32| TextSize::new(px).expect("in range");
+        assert_eq!(TextStep::Larger.from(size(14)), Some(size(15)));
+        assert_eq!(TextStep::Smaller.from(size(14)), Some(size(13)));
+        assert_eq!(TextStep::Larger.from(TextSize::MAX), None);
+        assert_eq!(TextStep::Smaller.from(TextSize::MIN), None);
+        assert_eq!(TextStep::Reset.from(size(16)), Some(TextSize::DEFAULT));
+        assert_eq!(TextStep::Reset.from(TextSize::DEFAULT), None);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
 use crate::settings::ProjectSave;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
 use crate::views::popover::{overlay, shell as panel, Place};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::pill;
@@ -388,13 +388,13 @@ pub(super) fn render(
                     div()
                         .id("project-name")
                         .test_support()
-                        .child(Input::new(&dialog.input).slot(Slot::Ui)),
+                        .child(Input::new(&dialog.input).slot(Slot::Ui, &t)),
                 )
                 .children(draft.error.as_ref().map(|why| {
                     div()
                         .id("project-error")
                         .test_support()
-                        .slot(Slot::Ui)
+                        .slot(Slot::Ui, &t)
                         .text_color(t.err)
                         .child(SharedString::from(why.clone()))
                 }))
@@ -452,7 +452,7 @@ pub(super) fn render(
 
 /// A field's label, in `hint`.
 fn label(words: &'static str, t: &Tokens) -> impl IntoElement {
-    div().slot(Slot::Meta).text_color(t.hint).child(words)
+    div().slot(Slot::Meta, t).text_color(t.hint).child(words)
 }
 
 /// One folder of the list: its path in mono, `primary` after the first and a
@@ -463,7 +463,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
         .id(("project-folder", at))
         .test_support()
         .aria_label(SharedString::from(shown.clone()))
-        .h(px(30.))
+        .h(px(space::control(t.size) + 2.))
         .gap(px(8.))
         .px(px(6.))
         .items_center()
@@ -473,7 +473,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .code(Slot::Ui, mono(cx))
+                .code(Slot::Ui, t, mono(cx))
                 .child(shown),
         )
         .child(if at == 0 {
@@ -481,7 +481,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .id("project-primary")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child("primary")
                 .into_any_element()

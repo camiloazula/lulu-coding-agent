@@ -15,13 +15,13 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, Hsla as Paint,
+    div, px, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, Focusable, Hsla as Paint,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, ScrollHandle, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, Colour, Slot, Tokens, Type as _};
 
 /// What a page draws that the search can take you to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,8 +213,8 @@ impl Tone {
 }
 
 /// The page's title: the section or the provider being edited.
-pub fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div().slot(Slot::Heading).strong().child(text.into())
+pub fn title(text: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
+    div().slot(Slot::Heading, t).strong().child(text.into())
 }
 
 /// A group's heading inside a page: `Meta`, medium, in `hint`.
@@ -222,7 +222,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
     reach(div().id(id.clone()), &id, Part::Heading, text, t)
         .pt(px(6.))
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -238,7 +238,7 @@ pub fn note(
     div()
         .id(id)
         .test_support()
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(tone.colour(t))
         .child(text.into())
         .into_any_element()
@@ -267,7 +267,7 @@ pub fn field(
                 .id((id.clone(), "note"))
                 .test_support()
                 .aria_label(words.clone())
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(tone.colour(t))
                 .child(words)
         }))
@@ -299,7 +299,7 @@ pub fn row(
                 .child(div().text_color(t.text).strong().child(label.to_string()))
                 .children(description.map(|words| {
                     div()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .text_color(t.muted)
                         .child(words.to_string())
                 })),
@@ -352,7 +352,7 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -429,7 +429,7 @@ pub fn switch(
 pub fn locked_word(t: &Tokens) -> AnyElement {
     div()
         .italic()
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .child("locked")
         .into_any_element()
@@ -483,6 +483,184 @@ pub fn choice(
         .into_any_element()
 }
 
+/// The width of a [`picture`]'s art, and its height.
+pub const PICTURE_SIZE: (f32, f32) = (88., 56.);
+/// The width of a [`hex_field`]'s pill.
+const HEX_WIDTH: f32 = 124.;
+/// The width of a [`hex_field`]'s dot, which is round.
+const DOT: f32 = 14.;
+/// The side of the button the dot sits in, so it is not a small mark to hit.
+const DOT_BUTTON: f32 = 22.;
+
+/// A picture button: `art` in a 6 px radius box on a `line` border, inside a
+/// 2 px ring that is `text` when `chosen` and clear when not (the accent never
+/// borders a box, §4). No word under it: `label` is its tooltip and its
+/// accessibility label, and it says whether it is chosen. A choice of the
+/// row it sits in, which is what the search finds, so it does not
+/// [`reach`].
+pub fn picture(
+    id: impl Into<ElementId>,
+    label: &str,
+    chosen: bool,
+    art: impl IntoElement,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label = SharedString::from(label.to_string());
+    let tip = label.clone();
+    let hint = t.hint;
+    div()
+        .id(id)
+        .test_support()
+        .flex_none()
+        .p(px(2.))
+        .rounded(px(9.))
+        .border_2()
+        .border_color(if chosen { t.text } else { t.clear() })
+        .cursor_pointer()
+        .when(!chosen, move |picture| {
+            picture.hover(move |hovered| hovered.border_color(hint))
+        })
+        .aria_label(label)
+        .aria_value(if chosen { "chosen" } else { "not chosen" })
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(
+            div()
+                .w(px(PICTURE_SIZE.0))
+                .h(px(PICTURE_SIZE.1))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(t.line)
+                .overflow_hidden()
+                .child(art),
+        )
+        .on_click(on_click)
+        .into_any_element()
+}
+
+/// What a click on a [`Dot`] does.
+pub type Clicked = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The button in a [`hex_field`]: its id, its words, the colour of its dot,
+/// whether what it opens is open, where it and the pill round it were drawn
+/// (written at every draw, so a press on one can be told from a press
+/// elsewhere, and what it opens can be placed against the pill) and what a
+/// click does.
+pub struct Dot {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub colour: Colour,
+    pub expanded: bool,
+    pub sensed: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub pill: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub on_click: Clicked,
+}
+
+/// A colour typed as `#rrggbb`, as one round-ended pill on `surface` and a
+/// `line` border (`hint` while the box has the keyboard): a button holding a
+/// 14 px round dot of `dot` (the colour in force, which may not be what was
+/// typed), then the text box `state` with no border of its own. `id` names
+/// the box (`{id}-box`). `popover` is placed by its owner against the pill's
+/// bounds, which [`Dot::pill`] holds.
+pub fn hex_field(
+    state: &Entity<InputState>,
+    id: impl Into<SharedString>,
+    dot: Dot,
+    popover: Option<AnyElement>,
+    t: &Tokens,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let id: SharedString = id.into();
+    let focused = Focusable::focus_handle(state, cx).is_focused(window);
+    let height = space::control(t.size);
+    let raised = t.raised;
+    let Dot {
+        id: dot_id,
+        label,
+        colour,
+        expanded,
+        sensed,
+        pill,
+        on_click,
+    } = dot;
+    let field = h_flex()
+        .relative()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .w(px(HEX_WIDTH))
+        .h(px(height))
+        .pl(px(8.))
+        .pr(px(12.))
+        .rounded_full()
+        .bg(t.surface)
+        .border_1()
+        .border_color(if focused { t.hint } else { t.line })
+        .child(
+            div()
+                .id(dot_id)
+                .test_support()
+                .relative()
+                .flex_none()
+                .size(px(DOT_BUTTON))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |dot| dot.bg(raised))
+                .aria_label(label)
+                .aria_expanded(expanded)
+                .tooltip(move |window, cx| Tooltip::new("Pick a colour").build(window, cx))
+                .child(
+                    div()
+                        .size(px(DOT))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(t.line)
+                        .bg(colour),
+                )
+                .child(
+                    gpui_kit::canvas(move |at, _, _| sensed.set(Some(at)), |_, (), _, _| {})
+                        .absolute()
+                        .size_full(),
+                )
+                .on_click(move |event, window, cx| on_click(event, window, cx)),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("{id}-box")))
+                .test_support()
+                .flex_1()
+                .min_w_0()
+                .h(px(height))
+                .child(
+                    Input::new(state)
+                        .accessibility_id(id)
+                        .appearance(false)
+                        .bordered(false)
+                        .p_0()
+                        .slot(Slot::Ui, t),
+                ),
+        );
+    // The pill's own bounds, border included: the wrapper has no border of
+    // its own, so what it senses is the pill to the pixel.
+    div()
+        .relative()
+        .flex_none()
+        .child(field)
+        .child(
+            gpui_kit::canvas(move |at, _, _| pill.set(Some(at)), |_, (), _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
+        .children(popover)
+        .into_any_element()
+}
+
 /// A row that is there and cannot be changed: `locked` in italic `hint`.
 pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Tokens) -> AnyElement {
     h_flex()
@@ -513,11 +691,33 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
         .into_any_element()
 }
 
-/// A text box for a field: a control tall, the input's own border.
-pub fn input_box(state: &Entity<InputState>, id: impl Into<SharedString>) -> impl IntoElement {
+/// A text box for a field: a control tall, the input's own border. `id` names
+/// the field to a person using it and to a test; the box is `{id}-box`. Two
+/// fields of a page that can share a name are drawn by [`input_box_keyed`].
+pub fn input_box(
+    state: &Entity<InputState>,
+    id: impl Into<SharedString>,
+    t: &Tokens,
+) -> impl IntoElement {
+    let id: SharedString = id.into();
+    input_box_keyed(state, id.clone(), id, t)
+}
+
+/// [`input_box`] for a field whose name is not its own: `key`, which is
+/// unique on the page (the field's id, not its words), is what the box is
+/// `{key}-box` by, and `name` is what the field is called.
+pub fn input_box_keyed(
+    state: &Entity<InputState>,
+    key: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    t: &Tokens,
+) -> impl IntoElement {
+    let key: SharedString = key.into();
     div()
-        .h(px(space::CONTROL))
-        .child(Input::new(state).accessibility_id(id.into()))
+        .id(SharedString::from(format!("{key}-box")))
+        .test_support()
+        .h(px(space::control(t.size)))
+        .child(Input::new(state).accessibility_id(name.into()))
 }
 
 /// A section's page: its title, then what it holds, scrolling with `scroll`,
@@ -527,11 +727,12 @@ pub fn page(
     id: &'static str,
     heading_text: &str,
     body: Vec<AnyElement>,
+    t: &Tokens,
 ) -> AnyElement {
     page_with(
         scroll,
         id,
-        title(heading_text.to_string()).into_any_element(),
+        title(heading_text.to_string(), t).into_any_element(),
         body,
     )
 }

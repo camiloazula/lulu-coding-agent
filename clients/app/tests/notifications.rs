@@ -108,7 +108,7 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     // does for a process that is not in a bundle.
     cx.update(|cx| {
         gpui_kit::init(cx);
-        lulu_app::theme::install(cx).unwrap();
+        lulu_app::theme::install(cx);
     });
     cx.update(|cx| cx.set_app_identity("io.github.camiloazula.lulu", "Lulu"));
 

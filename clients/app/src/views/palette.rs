@@ -27,19 +27,24 @@ use super::popover::{overlay, shell, Place};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::palette::{matching, Entry, Row, Scope};
-use crate::theme::{space, tokens, Slot, Tokens, Type as _, STRONG};
+use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
 /// The panel's width (§9.13).
 pub const WIDTH: f32 = 640.;
 /// The filter row's and the keys row's heights.
-const FILTER_ROW: f32 = Slot::Filter.line() + 2. * space::S;
+fn filter_height(size: TextSize) -> f32 {
+    Slot::Filter.line_at(size) + 2. * space::S
+}
 const KEYS_ROW: f32 = 40.;
 /// The panel's height with its list at `LIST_HEIGHT`, its rows and its
-/// border: it is centred in the window at this height, and a shorter list
-/// keeps its top, so the filter does not move as you type.
-pub const TALLEST: f32 = FILTER_ROW + LIST_HEIGHT + KEYS_ROW + 2.;
+/// border, at `size`: it is centred in the window at this height, and a
+/// shorter list keeps its top, so the filter does not move as you type.
+#[must_use]
+pub fn tallest(size: TextSize) -> f32 {
+    filter_height(size) + LIST_HEIGHT + KEYS_ROW + 2.
+}
 
 /// What the palette asks the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,7 +291,7 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap(px(10.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .child(
             h_flex()
                 .flex_none()
@@ -308,7 +313,7 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(row.value.clone()),
         )
@@ -321,7 +326,7 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
         .id("palette-filter")
         .test_support()
         .flex_none()
-        .h(px(FILTER_ROW))
+        .h(px(filter_height(t.size)))
         .px(px(14.))
         .border_b_1()
         .border_color(t.line)
@@ -331,7 +336,7 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Filter),
+                .slot(Slot::Filter, t),
         )
 }
 
@@ -346,7 +351,7 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
         .gap(px(18.))
         .border_t_1()
         .border_color(t.line)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .children(
             BINDINGS
@@ -358,7 +363,7 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
                         .child(
                             div()
                                 .strong()
-                                .slot(Slot::Meta)
+                                .slot(Slot::Meta, t)
                                 .text_color(t.text)
                                 .child(binding.label()),
                         )
@@ -392,7 +397,7 @@ impl Render for Palette {
                 items.push(CommandItem::new().disabled(true).child(move |_, _| {
                     div()
                         .pt(px(4.))
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, &t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading)
@@ -474,6 +479,13 @@ impl Render for Palette {
                 .on_cancel(on_cancel)
                 .footer(move |_, _, _| keys_row(&t)),
         );
-        overlay("palette", Place::Steady(TALLEST), panel, &t, window, close)
+        overlay(
+            "palette",
+            Place::Steady(tallest(t.size)),
+            panel,
+            &t,
+            window,
+            close,
+        )
     }
 }

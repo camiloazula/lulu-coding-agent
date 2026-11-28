@@ -43,7 +43,7 @@ use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
 use crate::review::ChangeRow;
-use crate::theme::{space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -54,8 +54,11 @@ pub const WIDTH_RANGE: (f32, f32) = (320., 760.);
 pub const TRANSCRIPT_LEAST: f32 = 360.;
 /// Under this width the pane replaces the transcript (§7).
 pub const REPLACES_BELOW: f32 = 1280.;
-/// A row of content text: the pane's line height.
-const ROW: f32 = 20.;
+/// A row of content text: the pane's line height, a `Ui` line (the slot its
+/// content is set in).
+fn row(size: TextSize) -> f32 {
+    Slot::Ui.line_at(size)
+}
 
 /// A tab of the pane. The window keeps the one it was left on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -514,7 +517,7 @@ impl Workspace {
         let scroll = &self.pane.scroll;
         let mut at = scroll.offset();
         let last = scroll.max_offset().y;
-        at.y = (at.y - px(rows * ROW)).clamp(-last, px(0.));
+        at.y = (at.y - px(rows * row(tokens(cx).size))).clamp(-last, px(0.));
         scroll.set_offset(at);
         cx.notify();
     }
@@ -844,7 +847,7 @@ pub(super) fn render(
         .h_full()
         .bg(t.sunk)
         .when(beside, |pane| pane.border_l_1().border_color(t.line))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .children(beside.then(|| {
             // The edge: held and dragged, it sets the pane's width; a double
             // click puts it back to its own, as the sidebar's edge does.
@@ -979,7 +982,7 @@ fn tabs(
             .cursor_pointer()
             .border_b_2()
             .border_color(if active { t.accent } else { t.sunk })
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, &t)
             .text_color(if active { t.text } else { t.muted })
             .emphasis(active)
             .on_click(cx.listener(move |ws, _, window, cx| match which {

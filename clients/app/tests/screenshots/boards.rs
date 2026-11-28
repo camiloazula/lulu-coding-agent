@@ -607,6 +607,38 @@ fn answer_beats() -> Vec<Beat> {
 
 /// The Done board: the finished turn, its footer saying `2 files changed`.
 pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bool) {
+    let board = if diff_inline {
+        "app-done-diff"
+    } else {
+        "app-done"
+    };
+    let (handle, ws) = done_scene(&mut cx, out, dark, diff_inline, board);
+    if !diff_inline {
+        the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
+    }
+}
+
+/// The Done board at the largest text size (`app-done-large`): the same scene,
+/// with the size in force before the window opens. It checks no pane; the
+/// default board does.
+pub(crate) fn done_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    cx.update(|cx| {
+        let look = lulu_app::theme::look(cx)
+            .clone()
+            .with_size(lulu_app::theme::TextSize::MAX);
+        lulu_app::theme::apply(look, None, cx);
+    });
+    done_scene(&mut cx, out, dark, false, "app-done-large");
+}
+
+/// The finished turn in its window, drawn and checked, and captured as `board`.
+fn done_scene(
+    cx: &mut HeadlessAppContext,
+    out: &Path,
+    dark: bool,
+    diff_inline: bool,
+    board: &str,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -615,9 +647,9 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
     // The board with no diff open is the one whose last message carries a
     // dropped PNG (§9.4).
     let (handle, ws) = if diff_inline {
-        session(&mut cx, beats)
+        session(cx, beats)
     } else {
-        session_with_image(&mut cx, beats)
+        session_with_image(cx, beats)
     };
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
@@ -638,36 +670,29 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
     cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
         .unwrap();
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
-    assert_eq!(rows_of(&mut cx, handle, "folded", count).len(), 2);
+    assert_eq!(rows_of(cx, handle, "folded", count).len(), 2);
     assert_eq!(
-        rows_of(&mut cx, handle, "step", count).len(),
+        rows_of(cx, handle, "step", count).len(),
         3,
         "two edits and the run"
     );
-    assert_eq!(rows_of(&mut cx, handle, "answer", count).len(), 1);
+    assert_eq!(rows_of(cx, handle, "answer", count).len(), 1);
     assert_eq!(
-        rows_of(&mut cx, handle, "pictures", count).len(),
+        rows_of(cx, handle, "pictures", count).len(),
         usize::from(!diff_inline),
         "the dropped PNG is a row of thumbnails under the message"
     );
-    let footers = rows_of(&mut cx, handle, "footer", count);
+    let footers = rows_of(cx, handle, "footer", count);
     assert_eq!(footers.len(), 1, "the footer");
-    assert!(!has(&mut cx, handle, "liveline"), "the turn is over");
-    assert!(!has(&mut cx, handle, "stop"));
-    assert!(has(&mut cx, handle, "files-changed"), "2 files changed");
+    assert!(!has(cx, handle, "liveline"), "the turn is over");
+    assert!(!has(cx, handle, "stop"));
+    assert!(has(cx, handle, "files-changed"), "2 files changed");
     assert_eq!(
-        rows_of(&mut cx, handle, "diff", count).len(),
+        rows_of(cx, handle, "diff", count).len(),
         usize::from(diff_inline)
     );
-    let board = if diff_inline {
-        "app-done-diff"
-    } else {
-        "app-done"
-    };
-    capture(&mut cx, handle, out, &super::golden::named(board, dark));
-    if !diff_inline {
-        the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
-    }
+    capture(cx, handle, out, &super::golden::named(board, dark));
+    (handle, ws)
 }
 
 /// The thumbnail on the Done board shows the image decoded and cut to its

@@ -605,7 +605,7 @@ fn card(
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, t)
                 .strong()
                 .text_color(paint)
                 .child(Glyph::Waiting.icon(t))
@@ -618,7 +618,7 @@ fn card(
         )
         .child(
             div()
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, t)
                 .text_color(t.muted)
                 .child(SharedString::from(ask.body.clone())),
         )

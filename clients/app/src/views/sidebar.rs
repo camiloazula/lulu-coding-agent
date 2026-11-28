@@ -90,7 +90,7 @@ impl Render for Ghost {
             .border_1()
             .border_color(t.line)
             .bg(t.raised)
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, &t)
             .text_color(t.text)
             .child(self.label.clone())
     }
@@ -169,7 +169,7 @@ fn search_field(
                 .test_support()
                 .flex_1()
                 .min_w_0()
-                .h(px(space::CONTROL))
+                .h(px(space::control(t.size)))
                 .px(px(8.))
                 .gap(px(6.))
                 .items_center()
@@ -177,7 +177,7 @@ fn search_field(
                 .border_color(t.line)
                 .rounded(px(4.))
                 .bg(t.bg)
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 // `⇥` and `↓` go on to the rows below: the field's own actions
                 // for them (indent, move down) are taken before it does.
                 .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
@@ -423,7 +423,7 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
         .pb(px(space::S))
         .child(
             div()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .strong()
                 .text_color(t.hint)
                 .child("Needs you"),
@@ -533,7 +533,7 @@ fn pinned_heading(
             div()
                 .flex_1()
                 .min_w_0()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .strong()
                 .text_color(t.hint)
                 .child("Pinned"),
@@ -547,7 +547,7 @@ fn pinned_heading(
                 .h(px(24.))
                 .flex()
                 .items_center()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .when(collapsed, |count_box| {
                     count_box
@@ -574,15 +574,15 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
         .id("needs-count")
         .test_support()
         .flex_none()
-        .h(px(16.))
-        .min_w(px(16.))
+        .h(px(Slot::Meta.line_at(t.size)))
+        .min_w(px(Slot::Meta.line_at(t.size)))
         .px(px(5.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(8.))
+        .rounded(px(Slot::Meta.line_at(t.size) / 2.))
         .bg(t.accent_soft)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(t.accent)
         .aria_label(SharedString::from(format!("{count} need you")))
@@ -603,14 +603,14 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
         .test_support()
         .flex_none()
         .aria_label(words.clone())
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         // Folded while it lists the newest few, unfolded once it lists all
@@ -767,7 +767,7 @@ fn header(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .strong()
                 .text_color(if front { t.text } else { t.muted })
                 .child(name),
@@ -779,7 +779,7 @@ fn header(
                 .flex_none()
                 .max_w(px(90.))
                 .truncate()
-                .code(Slot::Meta, mono(cx))
+                .code(Slot::Meta, t, mono(cx))
                 .text_color(t.hint)
                 .child(branch)
         }))
@@ -842,7 +842,7 @@ fn archived_view(
                 .test_support()
                 .px(px(12.))
                 .py(px(8.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child("Nothing is archived")
                 .into_any_element(),
@@ -870,7 +870,7 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
         .pl(px(12.))
         .pt(px(space::L))
         .pb(px(space::S))
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(age.heading())
@@ -939,14 +939,14 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
         .test_support()
         .flex_none()
         .aria_label(words.clone())
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .pl(px(11.))
         .pr(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         .child(Glyph::fold(day.all).element(t))
@@ -969,14 +969,14 @@ fn back_row(
         .test_support()
         .flex_none()
         .aria_label("Back to sessions")
-        .h(px(space::ROW))
+        .h(px(space::row(t.size)))
         .px(px(12.))
         .mt(px(8.))
         .gap(px(8.))
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(muted)
         .when(
             handle
@@ -1043,7 +1043,7 @@ fn archived_row(
         .relative()
         .aria_label(SharedString::from(row.title.clone()))
         .aria_value(SharedString::from(row.meta.clone()))
-        .h(px(space::ROW))
+        .h(px(space::row(t.size)))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
@@ -1122,7 +1122,7 @@ fn archived_row(
                 .flex_1()
                 .min_w(px(TITLE_FLOOR))
                 .truncate()
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, t)
                 .text_color(t.muted)
                 .child(SharedString::from(row.title.clone())),
         )
@@ -1230,7 +1230,7 @@ pub(super) fn workspace_label(
         .min_w_0()
         .max_w(px(WORKSPACE_LABEL))
         .truncate()
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .aria_label(SharedString::from(name.to_string()))
         .child(SharedString::from(name.to_string()))
@@ -1440,7 +1440,7 @@ fn session(
             .flex_1()
             .min_w(px(TITLE_FLOOR))
             .truncate()
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, t)
             .text_color(if entry.current { t.text } else { t.muted });
         // The light on a running session's title, where the shell last put it.
         match slot.and_then(|slot| shell.glow(slot)) {
@@ -1464,7 +1464,7 @@ fn session(
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(entry.meta.clone()))
         .aria_selected(entry.current)
-        .h(px(space::ROW))
+        .h(px(space::row(t.size)))
         .pr(px(8.))
         .gap(px(8.))
         .rounded(px(4.))
@@ -1610,7 +1610,7 @@ fn rename_field(
         .test_support()
         .flex_1()
         .min_w_0()
-        .h(px(24.))
+        .h(px(space::compact(t.size)))
         .px(px(6.))
         .flex()
         .items_center()
@@ -1618,7 +1618,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -1704,7 +1704,7 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
             .test_support()
             .px(px(12.))
             .py(px(8.))
-            .slot(Slot::Meta)
+            .slot(Slot::Meta, t)
             .text_color(t.hint)
             .child("No session says that")
             .into_any_element()];
@@ -1743,7 +1743,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .slot(Slot::Ui)
+                        .slot(Slot::Ui, t)
                         .text_color(t.text)
                         .child(hit.title),
                 )
@@ -1757,7 +1757,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .id(("result-meta", at))
                         .test_support()
                         .flex_none()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .text_color(t.hint)
                         .aria_label(meta.clone())
                         .child(meta)
@@ -1786,7 +1786,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
             div()
                 .id(("quote", at))
                 .test_support()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.muted)
                 .line_clamp(2)
                 .aria_label(SharedString::from(quote.clone()))
@@ -1945,7 +1945,7 @@ fn rail_group(at: usize, group: &crate::directory::Group, t: &Tokens) -> impl In
         .justify_center()
         .rounded(px(6.))
         .bg(t.raised)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(t.muted)
         .aria_label(SharedString::from(name))
@@ -1981,7 +1981,7 @@ fn rail_session(
         .aria_label(SharedString::from(entry.title.clone()))
         .aria_value(SharedString::from(rail_words(&entry)))
         .aria_selected(entry.current)
-        .h(px(space::ROW))
+        .h(px(space::row(t.size)))
         .w_full()
         .flex_none()
         .items_center()
@@ -2075,9 +2075,10 @@ pub(super) fn panel_toggle(
     )
 }
 
-/// A corner button and the icon in it: the size of every top-level button
+/// A corner button and the icon in it: the size of every icon-only button
 /// of the window (the review pane's toolbar too), a step over the 14 px of
-/// the icons beside text, and inside the 34 px strip.
+/// the icons beside text, and inside the 34 px strip. It holds no text, so it
+/// stays this size at every text size.
 const CORNER: f32 = 28.;
 const CORNER_ICON: f32 = 16.;
 

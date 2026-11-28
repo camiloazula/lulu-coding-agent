@@ -243,10 +243,10 @@ fn file_row(
         .items_center()
         .gap(px(8.))
         .px(px(6.))
-        .h(px(space::ROW))
+        .h(px(space::row(t.size)))
         .rounded(px(4.))
         .cursor_pointer()
-        .code(Slot::Ui, mono(cx))
+        .code(Slot::Ui, &t, mono(cx))
         .hover(move |row| row.bg(t.raised))
         .when(current, |row| row.bg(t.raised))
         .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_file(&path, cx)))
@@ -458,7 +458,7 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
             .id(id)
             .test_support()
             .aria_label(label)
-            .h(px(space::CONTROL))
+            .h(px(space::control(t.size)))
             .px(px(space::S))
             .gap(px(space::S))
             .items_center()
@@ -493,7 +493,7 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .child(item(
             "open-in-editor",
             Chrome::OpenInEditor,

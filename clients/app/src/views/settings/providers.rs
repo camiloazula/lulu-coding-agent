@@ -25,7 +25,7 @@ use gpui_kit::{
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
-use crate::theme::{mono, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, Slot, Tokens, Type as _};
 
 /// How often the window looks at a running test for its answer.
 const POLL: Duration = Duration::from_millis(150);
@@ -353,7 +353,7 @@ impl SettingsSheet {
                             .child(div().strong().child(provider.name.to_string()))
                             .child(
                                 div()
-                                    .slot(Slot::Meta)
+                                    .slot(Slot::Meta, t)
                                     .text_color(tone.colour(t))
                                     .child(provider.key_words()),
                             ),
@@ -387,7 +387,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.hint)
                     .child(agent::present::saved_scope(&home, true)),
             );
@@ -466,7 +466,7 @@ impl SettingsSheet {
             h_flex()
                 .id(id)
                 .test_support()
-                .h(px(28.))
+                .h(px(space::control(t.size)))
                 .px(px(10.))
                 .items_center()
                 .justify_between()
@@ -474,7 +474,7 @@ impl SettingsSheet {
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .code(Slot::Ui, mono.clone())
+                .code(Slot::Ui, t, mono.clone())
                 .cursor_pointer()
                 .aria_label(id)
                 .aria_value(words.clone())
@@ -559,7 +559,7 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-name",
                 "Name",
-                kit::input_box(&name_input, "Name"),
+                kit::input_box(&name_input, "Name", t),
                 creating.then(|| (NAME_DETAIL_NEW.to_string(), Tone::Hint)),
                 t,
             ))
@@ -573,21 +573,21 @@ impl SettingsSheet {
             .child(kit::field(
                 "provider-url",
                 "Base URL",
-                kit::input_box(&url_input, "Base URL"),
+                kit::input_box(&url_input, "Base URL", t),
                 None,
                 t,
             ))
             .child(kit::field(
                 "provider-key",
                 "API key",
-                kit::input_box(&key_input, "API key"),
+                kit::input_box(&key_input, "API key", t),
                 Some((key.detail, key_tone)),
                 t,
             ))
             .child(kit::field(
                 "provider-env",
                 "API key variable",
-                kit::input_box(&env_input, "API key variable"),
+                kit::input_box(&env_input, "API key variable", t),
                 Some((
                     variable.detail.clone(),
                     if variable.failing {
@@ -642,7 +642,7 @@ impl SettingsSheet {
                 .child(
                     div()
                         .text_color(t.muted)
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .child(consequence),
                 )
                 .child(div().flex_1())
@@ -680,7 +680,7 @@ impl SettingsSheet {
                     div()
                         .id("provider-test-answer")
                         .test_support()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .text_color(tone.colour(t))
                         .child(words)
                 }))
@@ -714,7 +714,7 @@ impl SettingsSheet {
             .gap(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(title))
+            .child(kit::title(title, t))
             .child(fields)
             .child(bar)
             .child(kit::note(

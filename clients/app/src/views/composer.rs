@@ -42,7 +42,7 @@ use crate::icons::{self, Chrome};
 use crate::pictures::Picture;
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
-use crate::theme::{sans, tokens, Slot, Tokens, Type as _, STRONG};
+use crate::theme::{sans, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 type Reserved =
@@ -56,9 +56,15 @@ const SAY_FOR: Duration = Duration::from_secs(4);
 const POLL: Duration = Duration::from_millis(150);
 
 /// The composer's text: Inter in the `Body` slot, so a row is its line.
-const ROW: f32 = Slot::Body.line();
-/// One character of it, for estimating where a long line wraps.
-const CHAR: f32 = 7.5;
+fn row(size: TextSize) -> f32 {
+    Slot::Body.line_at(size)
+}
+
+/// One character of it, for estimating where a long line wraps: 7.5 px at the
+/// default size, in proportion to the text above and below it.
+fn char_width(size: TextSize) -> f32 {
+    7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
+}
 /// The text's room beside the box's padding and the send button; the sidebar's
 /// width (`Workspace::sidebar_width`) comes off the window too.
 const CHROME: f32 = 2. * COLUMN_MARGIN + 70.;
@@ -228,6 +234,15 @@ impl Workspace {
             .presentation()
             .placeholder()
             .to_string()
+    }
+
+    /// The height of a line the composer's editor last laid its text out
+    /// with, in pixels: what a test reads to see the editor follow the text
+    /// size. Public and hidden from the docs for the screenshot tests, which
+    /// are outside the crate; nothing in the app reads it.
+    #[doc(hidden)]
+    pub fn composer_row_height(&self, cx: &App) -> Option<f32> {
+        crate::theme::laid_out_line(self.composer.editor.read(cx))
     }
 
     /// The messages written behind the running turn, oldest first.
@@ -1243,9 +1258,9 @@ pub(super) fn render(
     // The caret may have moved without the text changing.
 
     let text = ws.composer.text(cx);
-    let columns =
-        ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME) / CHAR) as usize;
-    let height = rows_for(&text, columns) as f32 * ROW + 2. + 2. * EDITOR_PAD.1;
+    let columns = ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME)
+        / char_width(t.size)) as usize;
+    let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = ws
         .composer
         .held
@@ -1287,7 +1302,7 @@ pub(super) fn render(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .slot(Slot::Body)
+                            .slot(Slot::Body, &t)
                             .mx(px(-EDITOR_PAD.0))
                             .my(px(-EDITOR_PAD.1))
                             // The keys the composer owns, ahead of the editor's.
@@ -1334,7 +1349,7 @@ pub(super) fn render(
                                 Editor::new(&ws.composer.editor)
                                     // The editor sets the code face for source; what you type is
                                     // prose, in the body slot (§9.1).
-                                    .sans(Slot::Body, sans(cx))
+                                    .sans(Slot::Body, &t, sans(cx))
                                     .appearance(false)
                                     .bordered(false)
                                     .disabled(waiting)
@@ -1392,7 +1407,7 @@ fn attachments(
             .border_color(t.line)
             .rounded(px(4.))
             .bg(t.bg)
-            .slot(Slot::Meta)
+            .slot(Slot::Meta, t)
             .text_color(t.muted)
     };
     let remove = |chip: String, cx: &mut Context<Workspace>| {
@@ -1435,7 +1450,7 @@ fn attachments(
                 .child(
                     v_flex()
                         .child(div().text_color(t.chip_image).child(chip.clone()))
-                        .child(div().slot(Slot::Meta).text_color(t.hint).child(format!(
+                        .child(div().slot(Slot::Meta, t).text_color(t.hint).child(format!(
                             "{} · {}",
                             attached.name,
                             composer::size_words(attached.bytes)
@@ -1469,7 +1484,7 @@ fn attachments(
                         )
                         .child(
                             div()
-                                .slot(Slot::Meta)
+                                .slot(Slot::Meta, t)
                                 .text_color(t.hint)
                                 .child(format!("{} · {}", paste.size, paste.first_line)),
                         ),

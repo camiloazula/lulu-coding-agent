@@ -208,7 +208,7 @@ impl SettingsSheet {
                         .px(px(20.))
                         .pt(px(12.))
                         .pb(px(4.))
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .strong()
                         .text_color(t.hint)
                         .child(marked(hit.section.name(), &hit.section_hits, t))
@@ -244,7 +244,7 @@ impl SettingsSheet {
                     )
                     .child(
                         div()
-                            .slot(Slot::Meta)
+                            .slot(Slot::Meta, t)
                             .text_color(t.muted)
                             .child(hit.description.clone()),
                     )

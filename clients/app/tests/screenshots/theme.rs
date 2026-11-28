@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use agent::config::ThemeChoice;
+use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{HeadlessAppContext, WindowAppearance};
-use lulu_app::theme::{self, Colour, Role, Tokens};
+use lulu_app::theme::{self, Colour, Font, Look, Role, TextSize, Tokens};
 
 /// The elements whose fill is a token, and the token (`app.md` §4's table
 /// names each role): the same table is read for both themes, so an element
@@ -48,49 +48,51 @@ fn near(a: [u8; 3], b: [u8; 3]) -> bool {
 }
 
 /// Each element of the window is drawn in its token's colour in the dark
-/// theme and in its token's colour in the light one: the role is the same.
+/// theme and in its token's colour in the light one, under each preset: the
+/// role is the same.
 pub(crate) fn roles_agree_in_both_themes(context: impl Fn() -> HeadlessAppContext) {
-    for dark in [true, false] {
-        let mut cx = context();
-        if !dark {
-            cx.update(|cx| theme::set_dark(false, None, cx));
-        }
-        let tokens = if dark {
-            Tokens::dark()
-        } else {
-            Tokens::light()
-        };
-        let (handle, _ws) = super::boards::session(&mut cx, Vec::new());
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.render_frame(cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        let image = cx
-            .capture_screenshot(handle.into())
-            .expect("Metal rendering");
-        let scale = cx
-            .update_window(handle.into(), |_, window, _| {
-                image.width() as f32 / window.viewport_size().width.as_f32()
+    for preset in ThemePreset::ALL {
+        for dark in [true, false] {
+            let mut cx = context();
+            cx.update(|cx| {
+                theme::apply(Look::of(preset), None, cx);
+                if !dark {
+                    theme::set_dark(false, None, cx);
+                }
+            });
+            let tokens = theme::presets::tokens(preset, dark);
+            let (handle, _ws) = super::boards::session(&mut cx, Vec::new());
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
             })
             .unwrap();
-        for (id, token) in roles(&tokens) {
-            let bounds = cx
-                .update_window(handle.into(), |_, window, _| window.find(id).bounds())
+            let image = cx
+                .capture_screenshot(handle.into())
+                .expect("Metal rendering");
+            let scale = cx
+                .update_window(handle.into(), |_, window, _| {
+                    image.width() as f32 / window.viewport_size().width.as_f32()
+                })
                 .unwrap();
-            let region = (
-                (bounds.origin.x.as_f32() * scale) as u32,
-                (bounds.origin.y.as_f32() * scale) as u32,
-                ((bounds.origin.x + bounds.size.width).as_f32() * scale) as u32,
-                ((bounds.origin.y + bounds.size.height).as_f32() * scale) as u32,
-            );
-            let drawn = dominant(&image, region);
-            assert!(
-                near(drawn, bytes(token)),
-                "{id} in {}: drawn {drawn:?}, its token is {:?}",
-                if dark { "dark" } else { "light" },
-                bytes(token)
-            );
+            for (id, token) in roles(&tokens) {
+                let bounds = cx
+                    .update_window(handle.into(), |_, window, _| window.find(id).bounds())
+                    .unwrap();
+                let region = (
+                    (bounds.origin.x.as_f32() * scale) as u32,
+                    (bounds.origin.y.as_f32() * scale) as u32,
+                    ((bounds.origin.x + bounds.size.width).as_f32() * scale) as u32,
+                    ((bounds.origin.y + bounds.size.height).as_f32() * scale) as u32,
+                );
+                let drawn = dominant(&image, region);
+                assert!(
+                    near(drawn, bytes(token)),
+                    "{id} in {preset:?} {}: drawn {drawn:?}, its token is {:?}",
+                    if dark { "dark" } else { "light" },
+                    bytes(token)
+                );
+            }
         }
     }
 }
@@ -120,6 +122,63 @@ pub(crate) fn auto_follows_the_system(mut cx: HeadlessAppContext) {
         assert!(!theme::follow_system(WindowAppearance::Light, None, cx));
         assert!(theme::tokens(cx).dark);
         assert_eq!(theme::chosen(cx), ThemeChoice::Dark);
+    });
+}
+
+/// A look put in force reaches gpui-kit and the tokens in both modes without
+/// the theme registry: the face, the tokens of the preset in the mode on
+/// show, and the mode switch, which keeps the look.
+pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
+    cx.update(|cx| {
+        assert_eq!(*theme::look(cx), Look::default(), "install starts there");
+        assert_eq!(theme::sans(cx), "Inter");
+        assert_eq!(*theme::tokens(cx), Tokens::dark());
+
+        for preset in ThemePreset::ALL {
+            theme::apply(Look::of(preset).with_font(Font::System), None, cx);
+            assert_eq!(theme::sans(cx), ".SystemUIFont", "{preset:?}");
+            assert_eq!(theme::mono(cx), "Geist Mono", "code keeps its face");
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, true));
+            // The mode on show survives a new look, and a new mode keeps it.
+            theme::set_dark(false, None, cx);
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
+            assert_eq!(theme::sans(cx), ".SystemUIFont");
+            theme::apply(Look::of(preset), None, cx);
+            assert_eq!(theme::sans(cx), "Inter");
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
+            theme::set_dark(true, None, cx);
+            assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, true));
+        }
+
+        assert!(theme::font_installed("Inter", cx), "an embedded face");
+        assert!(!theme::font_installed("No Such Face Installed", cx));
+    });
+}
+
+/// A text size put in force reaches the tokens in both modes and the
+/// library's rem (its inputs and selects are in rems), and a colour change
+/// after it keeps it.
+pub(crate) fn a_size_reaches_the_window(mut cx: HeadlessAppContext) {
+    cx.update(|cx| {
+        assert_eq!(theme::tokens(cx).size, TextSize::DEFAULT);
+        assert_eq!(theme::rem(cx), 13., "today's rem");
+        for px in TextSize::RANGE {
+            let size = TextSize::new(px).expect("in range");
+            theme::apply(Look::default().with_size(size), None, cx);
+            assert_eq!(theme::tokens(cx).size, size, "{px}");
+            assert_eq!(theme::look(cx).size(), size, "{px}");
+            assert_eq!(theme::rem(cx), size.rem(), "the rem at {px}");
+            theme::set_dark(false, None, cx);
+            assert_eq!(theme::tokens(cx).size, size, "{px}, light");
+            assert_eq!(theme::rem(cx), size.rem(), "the rem at {px}, light");
+            theme::set_dark(true, None, cx);
+        }
+        assert_eq!(theme::rem(cx), 16., "17 px text is a 16 px rem");
+        let look = theme::look(cx).clone().with_preset(ThemePreset::Flexoki);
+        theme::apply(look, None, cx);
+        assert_eq!(theme::tokens(cx).size, TextSize::MAX, "a preset keeps it");
+        theme::apply(Look::default(), None, cx);
+        assert_eq!(theme::rem(cx), 13., "and the default puts it back");
     });
 }
 

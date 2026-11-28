@@ -1477,6 +1477,7 @@ impl Shell {
                 self.keep_soon(cx);
                 cx.notify();
             }
+            Act::TextSize(step) => self.step_text(step, window, cx),
             other => {
                 let Some(front) = self.front().cloned() else {
                     return false;
@@ -1893,7 +1894,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(gpui_kit::px(8.))
-        .slot(theme::Slot::Ui)
+        .slot(theme::Slot::Ui, t)
         .text_color(t.muted)
         .child("No workspace is open")
         .child({
@@ -1913,7 +1914,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
                 .bg(t.surface)
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
-                .slot(theme::Slot::Ui)
+                .slot(theme::Slot::Ui, t)
                 .text_color(text)
                 .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())
@@ -2038,7 +2039,7 @@ impl Render for Shell {
                     .children(toast::render(self, cx))
                     .children(closing::render(self, window, cx))
                     .children(project::render(self, window, cx))
-                    .children(menu_layer(self, cx)),
+                    .children(menu_layer(self, window, cx)),
             )
             .children(sheet)
     }

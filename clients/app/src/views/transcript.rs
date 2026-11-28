@@ -53,7 +53,7 @@ use super::Workspace;
 use crate::conversation::Conversation;
 use crate::icons::Glyph;
 use crate::pictures::{Picture, Pictures};
-use crate::theme::{self, tokens, Tokens};
+use crate::theme::{self, tokens, TextSize, Tokens};
 
 use super::COLUMN_MARGIN;
 
@@ -61,6 +61,10 @@ use super::COLUMN_MARGIN;
 /// turns as the list reads them, the rows, and what the person opened.
 pub struct TranscriptState {
     list: Entity<MessageScrollerState>,
+    /// The text size and the face the list's rows were last measured at: a
+    /// row's height depends on both, and the list keeps the heights it
+    /// measured until it is told otherwise.
+    measured: Option<(TextSize, SharedString)>,
     frame: Rc<Frame>,
     rows: Rc<Vec<Row>>,
     opened: Rc<Opened>,
@@ -94,6 +98,7 @@ impl TranscriptState {
         cx.observe(&pictures, |_, _, cx| cx.notify()).detach();
         Self {
             list: cx.new(|cx| MessageScrollerState::new(0, cx)),
+            measured: None,
             frame: Rc::new(Frame::default()),
             rows: Rc::new(Vec::new()),
             opened: Rc::new(Opened::default()),
@@ -105,6 +110,22 @@ impl TranscriptState {
             reveal: None,
             pictures,
             copied: None,
+        }
+    }
+
+    /// The rows are about to be drawn at `size` in the face `family`: when
+    /// either is not what they were last measured at, every row is measured
+    /// again: the list keeps the height of a row it has measured, and keeps
+    /// the reader's place in the row at its top as pixels, where the row's
+    /// height has changed.
+    fn measured_at(&mut self, size: TextSize, family: SharedString, cx: &mut Context<Workspace>) {
+        let now = (size, family);
+        if self.measured.as_ref() == Some(&now) {
+            return;
+        }
+        // The first frame measures everything anyway.
+        if self.measured.replace(now).is_some() {
+            self.list.update(cx, MessageScrollerState::remeasure);
         }
     }
 
@@ -418,6 +439,7 @@ pub(super) fn sync_cards(ws: &mut Workspace, window: &mut Window, cx: &mut Conte
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     keep_current(ws, cx);
     let t = *tokens(cx);
+    ws.transcript.measured_at(t.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);
     let running = ws.conversation.running_calls().into_iter().collect();
     let paint = Paint {

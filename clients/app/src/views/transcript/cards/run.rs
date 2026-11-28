@@ -29,7 +29,7 @@ pub(super) fn card(
         v_flex()
             .id("shell-output")
             .test_support()
-            .code(Slot::Ui, mono.clone())
+            .code(Slot::Ui, &t, mono.clone())
             .text_color(t.hint)
             .children(
                 shown
@@ -49,7 +49,7 @@ pub(super) fn card(
         .border_1()
         .border_color(t.line)
         .rounded(px(10.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .text_color(t.text)
         .child(
             h_flex()
@@ -57,7 +57,12 @@ pub(super) fn card(
                 .justify_between()
                 .gap(px(12.))
                 .child(div().strong().child("Shell"))
-                .child(div().slot(Slot::Meta).text_color(t.hint).child(GOES_WITH)),
+                .child(
+                    div()
+                        .slot(Slot::Meta, &t)
+                        .text_color(t.hint)
+                        .child(GOES_WITH),
+                ),
         )
         .children(
             runs.asking()
@@ -108,7 +113,7 @@ fn row(
         .aria_label(run.command().to_string())
         .aria_value(run.size())
         .gap(px(10.))
-        .code(Slot::Ui, mono.clone())
+        .code(Slot::Ui, &t, mono.clone())
         .child(glyph.icon(&t))
         .child(
             div()

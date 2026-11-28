@@ -27,11 +27,13 @@ use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::icons::Page;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, Slot, TextSize, Tokens, Type as _};
 /// The width the key at the head of a row is given, so the words line up.
 const KEY_WIDTH: f32 = 64.;
-/// The height of a row of the notices list.
-const ROW_HEIGHT: f32 = Slot::Ui.line();
+/// The height of a row of the notices list: one `Ui` line.
+fn row_height(size: TextSize) -> f32 {
+    Slot::Ui.line_at(size)
+}
 
 /// Open the Help sheet on `section` over the main window, or show `section`
 /// in the one that is up (replacing Settings if it is the sheet up). Done once
@@ -145,7 +147,7 @@ fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     div()
         .pt(px(10.))
         .pb(px(4.))
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -189,7 +191,7 @@ fn row(
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(value.to_string()),
         )
@@ -271,7 +273,7 @@ fn tool_rows(
                 .child(
                     div()
                         .flex_none()
-                        .code(Slot::Meta, family.clone())
+                        .code(Slot::Meta, t, family.clone())
                         .text_color(t.hint)
                         .child(tool.name.clone()),
                 )
@@ -308,10 +310,10 @@ fn about(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
                 .text_color(t.accent)
                 .child("❯"),
         )
-        .child(div().slot(Slot::Title).strong().child(about.name))
+        .child(div().slot(Slot::Title, t).strong().child(about.name))
         .child(
             div()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(format!("Version {}", about.version)),
         )
@@ -325,6 +327,7 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
     let rows = help::notices_rows();
     let count = rows.len();
     let (text, line) = (t.muted, t.line);
+    let height = row_height(t.size);
     v_flex()
         .id("notices")
         .test_support()
@@ -334,14 +337,14 @@ fn notices(t: &Tokens, family: gpui_kit::SharedString) -> AnyElement {
         .mt(px(10.))
         .border_t_1()
         .border_color(line)
-        .code(Slot::Meta, family)
+        .code(Slot::Meta, t, family)
         .text_color(text)
         .child(
             uniform_list("notices-rows", count, move |range, _, _| {
                 range
                     .map(|at| {
                         div()
-                            .h(px(ROW_HEIGHT))
+                            .h(px(height))
                             .whitespace_nowrap()
                             .child(rows[at].clone())
                     })
@@ -360,7 +363,7 @@ fn found_heading(text: &str, t: &Tokens) -> AnyElement {
         .pb(px(5.))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .strong()
         .child(text.to_string())
         .into_any_element()
@@ -455,7 +458,7 @@ impl Render for HelpSheet {
                             .border_color(if current { t.accent } else { t.clear() })
                             .when(current, |item| item.bg(t.raised))
                             .child(Page::Help(item).painted(paint).flex_none())
-                            .child(item.name())
+                            .child(div().min_w_0().truncate().child(item.name()))
                             .on_click(
                                 cx.listener(move |help, _, window, cx| help.show(item, window, cx)),
                             )
@@ -487,7 +490,7 @@ impl Render for HelpSheet {
                         .py(px(10.))
                         .border_t_1()
                         .border_color(t.line)
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, &t)
                         .text_color(t.hint)
                         .child(foot.clone()),
                 )
@@ -499,7 +502,7 @@ impl Render for HelpSheet {
             .test_support()
             .size_full()
             .text_color(t.text)
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, &t)
             .child(sections)
             .child(panel)
     }

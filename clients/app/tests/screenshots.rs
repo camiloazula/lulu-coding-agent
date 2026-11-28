@@ -67,6 +67,10 @@ mod composer;
 mod settings;
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/appearance.rs"]
+mod appearance;
+
+#[cfg(target_os = "macos")]
 #[path = "screenshots/sheets.rs"]
 mod sheets;
 
@@ -112,9 +116,9 @@ impl Settle for gpui_kit::HeadlessAppContext {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        boards, cards, closing, commands, composer, files, golden, inspector, kept, live, markdown,
-        overlays, palette_help, pinned, projects, sessions, settings, sheets, sidebar, theme,
-        worktrees,
+        appearance, boards, cards, closing, commands, composer, files, golden, inspector, kept,
+        live, markdown, overlays, palette_help, pinned, projects, sessions, settings, sheets,
+        sidebar, theme, worktrees,
     };
     use std::path::PathBuf;
 
@@ -134,7 +138,7 @@ mod macos {
         );
         cx.update(|cx| {
             gpui_kit::init(cx);
-            lulu_app::theme::install(cx).unwrap();
+            lulu_app::theme::install(cx);
             // The app's scrollbars fade out on the real clock after a
             // scroll, so a board would catch one shown or gone by how fast
             // the test ran. Shown only under the pointer, which moves only
@@ -373,6 +377,7 @@ mod macos {
             boards::working_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
+            boards::done_board_large(context(), &out, dark);
             if dark {
                 boards::an_image_shows_after_resume(context());
             }
@@ -401,6 +406,7 @@ mod macos {
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
             settings::editor(context(), &out, dark);
+            appearance::boards(context, &out, dark);
             sheets::plugins_board(context(), &out, dark);
             sheets::plugins_empty_board(context(), &out, dark);
             sheets::plugins_keys_board(context(), &out, dark);
@@ -442,6 +448,7 @@ mod macos {
         sidebar::the_list_shows_the_newest_six_and_the_rest_on_request(context());
         sidebar::renaming_and_deleting(context());
         sidebar::renaming_from_the_keyboard(context());
+        sidebar::an_open_menu_stays_in_the_window_when_the_text_grows(context());
         sidebar::deleting_the_only_open_session_leaves_an_empty_one(context());
         sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
         sidebar::the_rails_numbers_count_its_rows(context());
@@ -514,6 +521,15 @@ mod macos {
             golden::finish(true);
             return;
         }
+        // `-- appearance`: Settings › Appearance's checks and boards.
+        if std::env::args().nth(1).as_deref() == Some("appearance") {
+            for dark in [true, false] {
+                appearance::boards(context, &out_dir(), dark);
+            }
+            appearance::run(context);
+            golden::finish(false);
+            return;
+        }
         // `-- settings`: the Settings sheet's board and checks, and the sheets'.
         if std::env::args().nth(1).as_deref() == Some("settings") {
             // The boards that read the Lulu home (the sidebar's sessions, the
@@ -522,6 +538,7 @@ mod macos {
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
+                appearance::boards(context, &out_dir(), dark);
                 sheets::plugins_board(context(), &out_dir(), dark);
                 sheets::plugins_empty_board(context(), &out_dir(), dark);
                 sheets::plugins_keys_board(context(), &out_dir(), dark);
@@ -662,6 +679,8 @@ mod macos {
         theme::roles_agree_in_both_themes(context);
         theme::icons_are_14_px(context());
         theme::auto_follows_the_system(context());
+        theme::a_look_reaches_the_window(context());
+        theme::a_size_reaches_the_window(context());
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);

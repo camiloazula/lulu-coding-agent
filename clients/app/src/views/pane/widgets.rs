@@ -9,12 +9,14 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
 
-/// A toolbar button, and the icon in it: the size of every top-level button
-/// of the window (the corner's too, `sidebar::corner_button`), a step over
-/// the 14 px of the icons beside text, and as tall as the search field.
-const TOOL: f32 = space::CONTROL;
+/// An icon-only toolbar button, and the icon in it: the size of every
+/// icon-only button of the window (the corner's too,
+/// `sidebar::corner_button`), a step over the 14 px of the icons beside
+/// text. They hold no text, so they stay this size at every text size; a
+/// button with words is a control tall ([`space::control`]).
+const TOOL: f32 = space::control(TextSize::DEFAULT);
 const TOOL_ICON: f32 = 16.;
 
 /// How a button reads: the primary one is `accent`, the dangerous one
@@ -48,7 +50,7 @@ pub(super) fn button(
         .aria_label(label.clone())
         .flex_none()
         .items_center()
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(12.))
         .rounded(px(6.))
         .border_1()
@@ -56,7 +58,7 @@ pub(super) fn button(
         .bg(fill)
         .text_color(if enabled { words } else { t.hint })
         .strong()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .when(enabled, |button| {
             button
                 .cursor_pointer()
@@ -143,11 +145,11 @@ pub(super) fn tool_with_words(
         .aria_label(label)
         .items_center()
         .gap(px(6.))
-        .h(px(TOOL))
+        .h(px(space::control(t.size)))
         .px(px(8.))
         .rounded(px(5.))
         .cursor_pointer()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(muted)
         .hover(move |button| button.bg(raised).text_color(text))
         .on_click(on_click)
@@ -188,7 +190,7 @@ pub(super) fn search_box(
         .aria_value(value)
         .flex_1()
         .min_w_0()
-        .h(px(space::CONTROL))
+        .h(px(space::control(t.size)))
         .px(px(8.))
         .gap(px(6.))
         .items_center()
@@ -196,7 +198,7 @@ pub(super) fn search_box(
         .border_color(t.line)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })

@@ -9,7 +9,7 @@ Each item says where it came from, why it was left, where it lives, and how
 to know it is fixed. `GUIDELINES.md` and the design docs (`docs/design/`)
 remain the authority for how the code works today.
 
-Last updated 2026-11-10, after the prompts for local models (the last section); before it, the tool metadata for local models; before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
+Last updated 2026-11-28, after Settings › Appearance (the last section); before it, 2026-11-10, after the prompts for local models; before it, the tool metadata for local models; before it, 2026-10-18, after the Lulu app (epic #449, closed by #464); before it, the review pane (#460); before it, 2026-10-11, after the bash timeout ticket (#397); before it, 2026-10-08, after the prompts roadmap (#165–#188 and its closing PR), the providers epic (#172) and its hardening (#249), and the context window per engine epic (#218).
 
 ## 1. Ready to build
 
@@ -1131,3 +1131,111 @@ something seen in the traces and left.
   run and to do the task another way.
   *Done when:* a rule is added and its effect on the denial rate is measured,
   or the decision not to is recorded.
+
+## Left by Settings › Appearance
+
+*From:* the appearance work on Settings › Appearance ([app.md](design/app.md)
+§4, §10 and §11). Each is something the work chose not to do yet.
+
+- **A code font.** The look sets the window's face only: code stays in Geist
+  Mono, and the Font select says so. *Where:* `theme::Look` (one `Font`), the
+  `MONO_FONT` constant and `mono(cx)` in `clients/app/src/theme.rs`, the Font
+  select in `clients/app/src/views/settings/appearance.rs`. *Why left:* a second
+  face setting doubles the select and the boards, and a code face must keep the
+  one-pixel-under-the-text size rule (`Slot::code_size`). *Done when:*
+  `app.appearance` holds a code font, a row chooses it, the code slots draw it,
+  and the references are read.
+- **A veil over the refused background zone.** The colour picker's square shows
+  the part of it that a background's mode refuses in full colour; the handle
+  stops at the edge of that zone but nothing marks it (dark: most of the upper
+  square, the greys above a brightness of about 0.35). *Where:* `square` in
+  `clients/app/src/views/settings/picker.rs`, over `Hsv::served` in
+  `clients/app/src/theme/picker.rs`. *Why left:* a veil is a second paint over
+  the gradient, and the zone's edge is only worked out per hue. *Done when:* the
+  refused part of the square is veiled in both modes, the served part is not,
+  and the Accent picker board is read with the veil.
+- **Coalescing the live preview per frame.** Every change of the picker puts its
+  colour in force at once in every window (`preview_pick`, then `preview_look`).
+  *Where:* `preview_pick` in `clients/app/src/views/settings/picker.rs` and
+  `preview_look` in `clients/app/src/views/settings/appearance.rs`. *Why left:*
+  no drag has been seen to lag. *Done when:* a drag that does lag is measured,
+  and its changes made in one window frame each (`window.on_next_frame`), with a
+  test that a run of moves puts in force once per frame.
+- **Quitting with `⌘Q` loses a pick held by a key.** A colour put in force by an
+  arrow still down is saved when its key goes up, when the picker closes or when
+  the sheet closes (`leave_for_close` in
+  `clients/app/src/views/settings/mod.rs`), but `⌘Q` does not run that path, so
+  the pick is lost like a half-typed field. *Why left:* quitting drops every
+  unsaved field alike. *Done when:* quitting saves a pick in force, with a test
+  that holds a key and quits.
+- **Closing the picker to reach a covered row's dot.** The open picker covers
+  the rows next to its own (below it, or above it where it hangs over its
+  pill), so their dots cannot be pressed to move it there: a close comes first
+  (a press outside it). *Where:* `panel` in
+  `clients/app/src/views/settings/picker.rs`. *Why left:* a picker that moves
+  from row to row needs its place decided with the page's scroll. *Done when:* a
+  press on a covered row's dot moves the picker to that colour, with a test on
+  the Background and Foreground rows.
+- **A fifth preset.** Four ship: Lulu, Tokyo Night, Catppuccin and Flexoki. The
+  candidates rejected so far, and why a test would show it: Rosé Pine has no
+  green or blue for `ok`, `mode_manual` and `mode_auto` (its teal and cyan are
+  the hues of "done" and "info"); Gruvbox's blue and purple fall outside the
+  `mode_auto` and `ahead` bands; Solarized's accents sit near 3 to 4:1 on both
+  grounds and its `muted` near 2.8:1; One Dark's `muted` is 3.9:1 and One Light
+  has no violet; GitHub's white `bg` and `surface` cannot rise and the name is a
+  trademark; Nord has no official light variant. *Where:* a variant of
+  `ThemePreset` in `sdk/config/src/schema/app.rs`, an `Entry` and a row in
+  `entry` in `clients/app/src/theme/presets.rs`, and a NOTICE section. *Why
+  left:* no palette has been picked. *Done when:* a preset whose two variants
+  are official and MIT-compatible fills every role in its band and passes
+  `each_role_means_the_same_in_every_set` and `every_set_reads`, which run over
+  every preset.
+- **Status colours as small text under 4.5:1 in the light sets.** The floor
+  tests hold each status colour at 3:1, the floor for a graphic. As text they
+  fall short in light: Lulu light `ok` is 3.88:1 on `bg`, `warn` 4.11:1 (4.29:1
+  on `surface`) and `mode_manual` 4.45:1; the Latte and Flexoki light sets are
+  similar. *Where:* `Tokens::light()` and the presets' light palettes,
+  `every_set_reads` in `clients/app/src/theme.rs`. *Why left:* darkening a light
+  status colour changes every board that draws it. *Done when:* each status
+  colour set as text reaches 4.5:1 on `bg` and `surface` in both sets, or the
+  text is drawn in `text` with the colour only as a mark; the boards are
+  re-blessed and the diffs read.
+- **`muted` on `sunk`.** The floor holds `muted` on `bg` and `surface`, not on
+  `sunk`, where the sidebar and the pane are drawn. Lulu light `muted` is
+  4.24:1 on `sunk` (`#717379` on `#f2f2f3`); dark is 5.63:1. *Where:*
+  `every_set_reads` in `clients/app/src/theme.rs` (its list of grounds), and the
+  light `muted` in `Tokens::light()`. *Why left:* the light `muted` was raised
+  once already, and raising it again moves the light references. *Done when:*
+  the test adds `sunk`, `muted` reaches 4.5:1 on it in both sets, and the
+  references are re-blessed and read.
+- **Icons and fixed widths do not follow the text size.** At 13 to 17 px the
+  text grows and the icons do not: they stay 14 px, and the icon-only boxes stay
+  22 to 30 px. The widths stay too: the sidebar at 260 px
+  (`WIDTH` in `clients/app/src/views/sidebar.rs`), the Settings and Help
+  sheets' 220 px section list (`SECTIONS_WIDTH` in
+  `clients/app/src/views/shell/sheet.rs`, where a name wider than it is cut
+  short at 17 px: "Editor and notifications"), the Help sheet's 64 px key
+  column (`KEY_WIDTH` in `clients/app/src/views/help.rs`), the 150 px choice
+  labels in `clients/app/src/views/settings/kit.rs`, and the thresholds that
+  change a layout, the sheet's fill below 760 px (`FILLS_BELOW` in
+  `clients/app/src/views/shell/sheet.rs`) and the tray's narrow case below
+  620 px (`NARROW` in `clients/app/src/views/tray.rs`). *Why left:* each is a
+  layout decision made at the default size, and each needs a board at 17 px to
+  read. *Done when:* the widths and thresholds take the size from `TextSize`,
+  the icon boxes grow with the text, and the large boards show no clipping.
+- **Sizes above 17 are not offered.** The Font size row stops at 17
+  (`TextSize::MAX`), and the boards are drawn only at 13 to 17 px. *Where:*
+  `TextSize::RANGE` in `clients/app/src/theme.rs` and the row's items in
+  `clients/app/src/views/settings/appearance.rs`. *Why left:* the fixed widths
+  above overflow first. *Done when:* those widths scale, the range is raised,
+  and a board at the new top is read.
+- **Library input text is under the 12 px floor.** The `Input` and `Select` of
+  gpui-component set their text in rems (`text_sm`, 0.875 rem), so at the
+  default it is about 11.4 px, under the 12 px floor, and at 17 px it is about
+  14 px. This is read from the library's source, not measured in a board.
+  *Where:* the rem in `theme::rem` (`clients/app/src/theme.rs`), and the Input
+  and Select uses in `clients/app/src/views/settings/`. *Why left:* the
+  library sets the text, and the rem also sizes every other box, so changing
+  it moves all of them. *Done when:* the input text is measured on a board at
+  12 px or more at the default size, and the boxes still hold a control
+  (`space::control`).

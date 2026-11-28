@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use crate::theme::{tokens, Slot, Type as _};
+use crate::theme::{space, tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
@@ -206,7 +206,7 @@ pub(in crate::views) fn chooser(
             .aria_label(SharedString::from(row.title.clone()))
             .aria_value(SharedString::from(row.words()))
             .aria_selected(on)
-            .h(px(30.))
+            .h(px(space::control(t.size) + 2.))
             .pr(px(8.))
             .gap(px(8.))
             .rounded(px(4.))
@@ -221,7 +221,7 @@ pub(in crate::views) fn chooser(
                     .flex_1()
                     .min_w(px(TITLE_FLOOR))
                     .truncate()
-                    .slot(Slot::Ui)
+                    .slot(Slot::Ui, &t)
                     .text_color(if on { t.text } else { t.muted })
                     .child(SharedString::from(row.title.clone())),
             )
@@ -236,7 +236,7 @@ pub(in crate::views) fn chooser(
                 .px(px(12.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, &t)
                 .strong()
                 .text_color(t.hint)
                 .child("RECENT SESSIONS"),

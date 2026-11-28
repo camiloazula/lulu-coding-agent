@@ -15,7 +15,7 @@ use super::boards::{capture, done, play, read, read_end, repo, rows_of, text, wa
 /// What the model answers: a heading of each size and the elements between
 /// them, each once. The first paragraph wraps around two inline code spans,
 /// one of them a file of the workspace (so a link); `####` draws as `###`.
-const ANSWER: &str = "# How a call crosses the bridge\n\n\
+pub(crate) const ANSWER: &str = "# How a call crosses the bridge\n\n\
 The bridge hands a call to the runtime as a future and waits on a oneshot, so the window never blocks. Events come back over a `futures` channel and nothing touches an `Entity` off the window's thread, which keeps the runtime free of the window; the one file that builds the channel is `clients/cli/src/tui/mod.rs`, and a long line wraps.\n\n\
 ## The hand-over\n\n\
 ```rust\nlet sent = link.bridge.run(async move { op_tx.send(op).await });\n```\n\n\
@@ -34,7 +34,7 @@ See [the design page](https://example.com/docs/bridge) for the rest.\n\n\
 
 /// Open a window of `width` × `height` on the board's workspace and play the
 /// first turn of `events` into it.
-fn open(
+pub(crate) fn open(
     cx: &mut HeadlessAppContext,
     width: f32,
     height: f32,

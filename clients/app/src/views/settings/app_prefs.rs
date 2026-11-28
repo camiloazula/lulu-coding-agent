@@ -1,11 +1,10 @@
-//! Settings › Editor and notifications, Appearance, and Logs and telemetry
+//! Settings › Editor and notifications, and Logs and telemetry
 //! (`app.md` §10): the app's own preferences, saved under `app.*` and `ui.*`
 //! in the Lulu home's config through the config writer, and where the logs go
 //! with the telemetry export (the SDK's `settings_fields::logs`, the words of
 //! the terminal's Logs tab). A project's config can set none of the `app.*`
 //! preferences (`sdk/config`'s merge drops them).
 
-use agent::config::ThemeChoice;
 use agent::settings_fields::logs;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{h_flex, IndexPath};
@@ -14,6 +13,7 @@ use gpui_kit::{
     Styled as _, Window,
 };
 
+use super::appearance::Which;
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
 use crate::authorization::{self, Authorization};
@@ -27,17 +27,6 @@ const LEVEL_WIDTH: f32 = 160.;
 /// The Level select's menu: the levels by name, least to most verbose; the
 /// chosen one's description is under the row's name.
 pub(super) type Levels = Vec<&'static str>;
-
-/// The themes the window offers, each with what it does.
-const THEMES: [(ThemeChoice, &str, &str); 3] = [
-    (
-        ThemeChoice::Auto,
-        "auto",
-        "Follow the system's light or dark",
-    ),
-    (ThemeChoice::Dark, "dark", "Always dark"),
-    (ThemeChoice::Light, "light", "Always light"),
-];
 
 /// What the Notifications row says it does.
 pub(super) const NOTIFICATIONS_DESCRIPTION: &str =
@@ -134,7 +123,13 @@ fn check_editor(text: &str) -> Result<Option<String>, String> {
 }
 
 impl SettingsSheet {
-    pub(super) fn save_app_field(&mut self, field: &str, text: &str, cx: &mut Context<Self>) {
+    pub(super) fn save_app_field(
+        &mut self,
+        field: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let saver = self.backend.saver.clone();
         match field {
             "editor" => match check_editor(text) {
@@ -155,6 +150,9 @@ impl SettingsSheet {
                 });
                 self.written(None, cx);
             }
+            "accent" => self.save_colour(Which::Accent, text, window, cx),
+            "background" => self.save_colour(Which::Background, text, window, cx),
+            "foreground" => self.save_colour(Which::Foreground, text, window, cx),
             _ => {}
         }
     }
@@ -185,7 +183,7 @@ impl SettingsSheet {
             kit::field(
                 "editor-editor",
                 "Editor",
-                kit::input_box(&editor, "Editor"),
+                kit::input_box(&editor, "Editor", t),
                 Some((
                     Platform::current().editor_words().to_string(),
                     Tone::Hint,
@@ -258,35 +256,7 @@ impl SettingsSheet {
             "editor",
             crate::sections::Section::Editor.name(),
             body,
-        )
-    }
-
-    pub(super) fn appearance_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.backend.saver.config().ui.theme.unwrap_or_default();
-        let mut body = vec![kit::heading("Theme", t).into_any_element()];
-        for (at, (choice, word, description)) in THEMES.into_iter().enumerate() {
-            body.push(kit::choice(
-                ("theme", at),
-                word,
-                description,
-                choice == current,
-                t,
-                cx.listener(move |settings, _, window, cx| {
-                    settings
-                        .backend
-                        .saver
-                        .change(move |cfg| cfg.ui.theme = Some(choice));
-                    crate::theme::choose(choice, window.appearance(), Some(window), cx);
-                    cx.refresh_windows();
-                    settings.written(None, cx);
-                }),
-            ));
-        }
-        kit::page(
-            &self.scroll,
-            "appearance",
-            crate::sections::Section::Appearance.name(),
-            body,
+            t,
         )
     }
 
@@ -468,14 +438,14 @@ impl SettingsSheet {
         body.push(kit::field(
             "telemetry-endpoint",
             logs::TELEMETRY_ENDPOINT.label,
-            kit::input_box(&endpoint, "Endpoint"),
+            kit::input_box(&endpoint, "Endpoint", t),
             None,
             t,
         ));
         body.push(kit::field(
             "telemetry-experiment",
             logs::TELEMETRY_EXPERIMENT.label,
-            kit::input_box(&experiment, "Experiment ID"),
+            kit::input_box(&experiment, "Experiment ID", t),
             Some((logs::EXPERIMENT_NOTE.to_string(), Tone::Hint)),
             t,
         ));
@@ -484,6 +454,7 @@ impl SettingsSheet {
             "logs",
             crate::sections::Section::Logs.name(),
             body,
+            t,
         )
     }
 }

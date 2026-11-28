@@ -368,7 +368,7 @@ impl SettingsSheet {
         body.push(kit::field(
             NAME_ID,
             NAME,
-            kit::input_box(&name, NAME_ID),
+            kit::input_box(&name, NAME_ID, t),
             Some((NAME_NOTE.to_string(), Tone::Hint)),
             t,
         ));
@@ -398,7 +398,7 @@ impl SettingsSheet {
                 .into_any_element(),
         );
         body.push(kit::note("skills-trust-note", sheet::NOTE, Tone::Hint, t));
-        kit::page(&self.scroll, "skills", "Skills", body)
+        kit::page(&self.scroll, "skills", "Skills", body, t)
     }
 
     /// A skill's row, its note with what can be done to it, and the removal's

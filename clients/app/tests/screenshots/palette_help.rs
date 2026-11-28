@@ -257,7 +257,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             assert_eq!(panel.size.width, px(lulu_app::views::palette::WIDTH));
             // Centred in the window both ways, over the strip and the sidebar,
             // at its tallest: the list of every command fills it.
-            assert_eq!(panel.size.height, px(lulu_app::views::palette::TALLEST));
+            assert_eq!(panel.size.height, px(lulu_app::views::palette::tallest(lulu_app::theme::TextSize::DEFAULT)));
             assert!(
                 ((panel.top() + panel.bottom()).as_f32() / 2.
                     - window.viewport_size().height.as_f32() / 2.)
@@ -276,7 +276,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             let filter = window.find("palette-filter").bounds();
             assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
             assert!(
-                filter.size.height >= px(lulu_app::theme::Slot::Filter.size()),
+                filter.size.height >= px(lulu_app::theme::Slot::Filter.size_at(lulu_app::theme::TextSize::DEFAULT)),
                 "it holds a line of 15 px text"
             );
             panel.top()
@@ -335,7 +335,10 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update_window(handle.into(), |_, window, _| {
         let panel = window.find("palette-panel").bounds();
         assert!(
-            panel.size.height < px(lulu_app::views::palette::TALLEST),
+            panel.size.height
+                < px(lulu_app::views::palette::tallest(
+                    lulu_app::theme::TextSize::DEFAULT
+                )),
             "shorter: {:?}",
             panel.size.height
         );

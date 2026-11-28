@@ -426,7 +426,7 @@ fn filter_row(filter: &str, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
         .items_center()
         .border_b_1()
         .border_color(t.line)
-        .code(Slot::Filter, mono(cx))
+        .code(Slot::Filter, t, mono(cx))
         .child(Chrome::Search.painted(t.hint))
         .child(
             h_flex()
@@ -445,12 +445,18 @@ fn filter_row(filter: &str, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
                 .when(!typed.is_empty(), |line| {
                     line.child(div().text_color(t.text).child(typed.to_string()))
                 })
-                .child(div().mx(px(1.)).w(px(2.)).h(px(17.)).bg(t.accent))
+                .child(
+                    div()
+                        .mx(px(1.))
+                        .w(px(2.))
+                        .h(px(Slot::Filter.size_at(t.size) + 2.))
+                        .bg(t.accent),
+                )
                 .when(typed.is_empty(), |line| {
                     line.child(
                         div()
                             .ml(px(8.))
-                            .slot(Slot::Ui)
+                            .slot(Slot::Ui, t)
                             .text_color(t.hint)
                             .child("a name, or a folder ending in /"),
                     )
@@ -475,7 +481,7 @@ fn row(
         .py(px(7.))
         .gap(px(10.))
         .items_center()
-        .code(Slot::Body, mono(cx))
+        .code(Slot::Body, t, mono(cx))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
         .when(focused, |el| el.bg(t.raised))
@@ -506,7 +512,7 @@ fn row(
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(value.to_string()),
         )
@@ -568,7 +574,7 @@ fn foot(folder: &str, selected: usize, t: &Tokens) -> impl IntoElement {
         .items_center()
         .border_t_1()
         .border_color(t.line)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .child(
             // The folder gives way from its left; the count is always read.
@@ -605,7 +611,7 @@ fn foot(folder: &str, selected: usize, t: &Tokens) -> impl IntoElement {
                         .child(
                             div()
                                 .strong()
-                                .slot(Slot::Meta)
+                                .slot(Slot::Meta, t)
                                 .text_color(t.text)
                                 .child(binding.label()),
                         )

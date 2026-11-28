@@ -168,12 +168,11 @@ impl SettingsSheet {
         let control = h_flex()
             .items_center()
             .gap(px(10.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(kit::input_box(&state, row.label().to_string())),
-            )
+            .child(div().flex_1().min_w_0().child(kit::input_box(
+                &state,
+                row.label().to_string(),
+                t,
+            )))
             .children(forget);
         // Under the box: the key's state, then the address to get one at; in
         // `err` when the server cannot be called for want of it.
@@ -200,7 +199,7 @@ impl SettingsSheet {
                     .id((field, "note"))
                     .test_support()
                     .aria_label(words.clone())
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(tone.colour(t))
                     .child(words),
             )

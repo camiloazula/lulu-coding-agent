@@ -99,7 +99,7 @@ the TUI).
 | `raised` | white 8% | black 6% | The focused row, hover, the focused choice, the pressed fact; inline code in an answer |
 | `line` | `#26282c` | `#e0e0e3` | Every 1 px border, the meter's empty cells |
 | `text` | `#e3e4e6` | `#2a2b2e` | Labels, typed text, keys |
-| `muted` | `#8a8d93` | `#75777d` | Paths, descriptions, notices, summaries, inactive tabs |
+| `muted` | `#8a8d93` | `#717379` | Paths, descriptions, notices, summaries, inactive tabs |
 | `hint` | `#5f626a` | `#9a9ca3` | Meta on the right, placeholders, group headings; the border of the one box that has the keyboard |
 | `accent` | `#ff7033` | `#b63c0a` | Lulu orange: `❯`, `▌`, `›`, `⠋`, `⊙`, the active tab, the meter, the primary button, the current session's bar; a link in an answer |
 | `accent_soft` | accent 16% | accent 12% | Search matches, the Needs you count |
@@ -113,21 +113,121 @@ the TUI).
 | `shadow` | black 45% | black 18% | The shadow under a notification and a menu (an overlay's is `Tokens::shadow()`, §4) |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
+The three other presets are colour sets of the same roles, each taken from a
+published palette. Each gives the nineteen palette roles of the table above
+(`bg` to `chip_paste`, with `mode_bypass` its own role though a preset gives
+it `err`'s value); the tints (`raised`, `accent_soft`, the diff and sign
+tints, `scrim`, `shadow`) follow from them by the rule of the table, the same
+for every preset. The Dark and Light columns say where each value comes from:
+(d) the palette holds no such tone, so it is derived from `bg` by the background rule under Theme (`sunk` and `surface`); (s) the palette's own
+colour, stepped darker to reach 3:1 on its ground (the floor for a status
+colour drawn as a graphic); (g) the glint, the accent's lightness raised by
++0.23 in dark and +0.28 in light, hue and saturation kept. Each preset's
+accents follow its table: the first is the preset's own, and the Accent
+choice offers the rest (dark / light).
+
+**Tokyo Night** and Tokyo Night Light: MIT, Copyright (c) 2018-present Enkia,
+https://github.com/tokyo-night/tokyo-night-vscode-theme (`README.md`,
+`themes/tokyo-night-color-theme.json`,
+`themes/tokyo-night-light-color-theme.json`, `LICENSE.txt`).
+
+| Token | Dark | From | Light | From |
+|---|---|---|---|---|
+| `bg` | `#1a1b26` | editor.background | `#e6e7ed` | editor.background |
+| `sunk` | `#16161e` | sideBar.background | `#d6d8df` | sideBar.background |
+| `surface` | `#202330` | list.activeSelectionBackground | `#f3f3f6` | (d) |
+| `line` | `#2b2b3b` | tree.indentGuidesStroke | `#c1c2c7` | panel.border |
+| `text` | `#c0caf5` | variables, terminal white | `#343b58` | editor foreground |
+| `muted` | `#9aa5ce` | Markdown text | `#4a5272` | input.placeholderForeground |
+| `hint` | `#565f89` | comments | `#868891` | editorCodeLens.foreground |
+| `accent` | `#7aa2f7` | blue | `#2959aa` | blue |
+| `glint` | `#dde7fd` | (g) | `#81a5e1` | (g) |
+| `ok`, `mode_manual` | `#9ece6a` | green | `#385f0d` | green |
+| `warn` | `#e0af68` | yellow | `#8f5e15` | yellow |
+| `err`, `mode_bypass` | `#f7768e` | red | `#8c4351` | red |
+| `ahead` | `#bb9af7` | magenta | `#5a3e8e` | magenta |
+| `mode_auto`, `tag_path` | `#7dcfff` | cyan | `#0f4b6e` | cyan |
+| `chip_image` | `#ff9e64` | orange | `#965027` | orange |
+| `chip_paste` | `#73daca` | green (terminal) | `#33635c` | green (terminal) |
+
+Accents: Blue `#7aa2f7` / `#2959aa`, Purple `#bb9af7` / `#5a3e8e`, Cyan
+`#7dcfff` / `#0f4b6e`, Teal `#73daca` / `#33635c`, Orange `#ff9e64` /
+`#965027`, Green `#9ece6a` / `#385f0d`.
+
+**Catppuccin** (Mocha and Latte): MIT, Copyright (c) 2021 Catppuccin,
+https://github.com/catppuccin/palette (`palette.json`, `LICENSE`).
+
+| Token | Dark | From | Light | From |
+|---|---|---|---|---|
+| `bg` | `#1e1e2e` | base | `#eff1f5` | base |
+| `sunk` | `#181825` | mantle | `#e6e9ef` | mantle |
+| `surface` | `#313244` | surface0 | `#f7f8fa` | (d) |
+| `line` | `#45475a` | surface1 | `#ccd0da` | surface0 |
+| `text` | `#cdd6f4` | text | `#4c4f69` | text |
+| `muted` | `#a6adc8` | subtext0 | `#5c5f77` | subtext1 |
+| `hint` | `#6c7086` | overlay0 | `#8c8fa1` | overlay1 |
+| `accent`, `ahead` | `#cba6f7` | mauve | `#8839ef` | mauve |
+| `glint` | `#ecdefc` | (g) | `#d7bdfa` | (g) |
+| `ok`, `mode_manual` | `#a6e3a1` | green | `#3f9e2a` | green `#40a02b` (s) |
+| `warn` | `#f9e2af` | yellow | `#c27b19` | yellow `#df8e1d` (s) |
+| `err`, `mode_bypass` | `#f38ba8` | red | `#d20f39` | red |
+| `mode_auto`, `tag_path` | `#89b4fa` | blue | `#1e66f5` | blue |
+| `chip_image` | `#fab387` | peach | `#f15901` | peach `#fe640b` (s) |
+| `chip_paste` | `#94e2d5` | teal | `#179299` | teal |
+
+Accents: Mauve `#cba6f7` / `#8839ef`, Blue `#89b4fa` / `#1e66f5`, Pink
+`#f5c2e7` / `#ea76cb`, Peach `#fab387` / `#fe640b`, Teal `#94e2d5` /
+`#179299`, Green `#a6e3a1` / `#40a02b`. Where an accent sits under 4.5:1 on
+its ground (Latte's blue, pink, peach, teal and green; Flexoki's light cyan
+and dark blue), the Accent choice draws it stepped, as it draws any typed
+accent.
+
+**Flexoki** (Dark and Light): MIT, Copyright (c) 2023 Steph Ango,
+https://github.com/kepano/flexoki (`README.md`, `LICENSE`), with the author's
+request for attribution at https://stephango.com/flexoki.
+
+| Token | Dark | From | Light | From |
+|---|---|---|---|---|
+| `bg` | `#100f0f` | black | `#fffcf0` | paper |
+| `sunk` | `#0c0c0c` | (d) | `#f2f0e5` | base-50 |
+| `surface` | `#1c1b1a` | base-950 | `#fffef8` | (d) |
+| `line` | `#282726` | base-900 | `#e6e4d9` | base-100 |
+| `text` | `#cecdc3` | base-200 | `#100f0f` | black |
+| `muted` | `#878580` | base-500 | `#6f6e69` | base-600 |
+| `hint` | `#575653` | base-700 | `#9f9d96` | base-400 |
+| `accent` | `#ce5d97` | magenta-400 | `#a02f6f` | magenta-600 |
+| `glint` | `#e9b7d1` | (g) | `#db83b5` | (g) |
+| `ok`, `mode_manual` | `#879a39` | green-400 | `#66800b` | green-600 |
+| `warn` | `#d0a215` | yellow-400 | `#ad8301` | yellow-600 |
+| `err`, `mode_bypass` | `#d14d41` | red-400 | `#af3029` | red-600 |
+| `ahead` | `#8b7ec8` | purple-400 | `#5e409d` | purple-600 |
+| `mode_auto`, `tag_path` | `#4385be` | blue-400 | `#205ea6` | blue-600 |
+| `chip_image` | `#da702c` | orange-400 | `#bc5215` | orange-600 |
+| `chip_paste` | `#3aa99f` | cyan-400 | `#24837b` | cyan-600 |
+
+Accents: Magenta `#ce5d97` / `#a02f6f`, Purple `#8b7ec8` / `#5e409d`, Orange
+`#da702c` / `#bc5215`, Cyan `#3aa99f` / `#24837b`, Blue `#4385be` / `#205ea6`.
+Magenta is the accent because it is the one Flexoki hue no role uses: with
+cyan, a keyword and a string would be one colour in fenced code.
+
 - **Type**: one face for the window and one for code, in a scale of six
   slots (`theme::Slot`), each a size with its line; a view asks for a slot
   (`theme::Type`) and never writes a size, a line, a face or a weight (a
-  test fails on one outside `theme.rs`). Inter (Coco's face; embedded, as
-  Coco embeds it) is the window: `Title` 18/24 (an answer's h1, a sheet's
+  test fails on one outside `theme.rs` and `theme/`). Inter (Coco's face; embedded, as
+  Coco embeds it) is the window's face unless `app.appearance.font` names
+  another (see Theme, below): `Title` 18/24 (an answer's h1, a sheet's
   title), `Heading` 16/22 (h2, a settings section), `Filter` 15/20 (the
   palette's and the Files dialog's filter, the first and largest thing in
   them), `Body` 14/22 (an answer's prose, your message, the composer, a
   question's words and choices), `Ui` 13/20 (the chrome: sidebar rows, step
   rows, folded turns, the tray, settings, the palette's rows, buttons,
   toasts) and `Meta` 12/16 (what qualifies a row: timings, counts, `+1 −1`,
-  the branch, section heads, a code block's language, a chip's size).
+  the branch, section heads, a code block's language, a chip's size). Those
+  are the sizes at the default text size, 14; each slot moves with the text
+  size (Text size, below).
   Geist Mono is code and nothing else: a path, a command, a diff, a fenced
   or inline span, a hash, a model id, a key in a keycap, drawn one pixel
-  under the text it sits in and never under 12 (`Slot::code_size`); that the
+  under the text it sits in and never under 12 (`Slot::code_size_at`); that the
   TUI drew a thing in cells is no reason for it. Nothing is under 12 px.
   Two weights, regular and medium (`theme::STRONG`; the embedded faces come
   in no other, so a heavier one would draw as medium anyway): medium for
@@ -136,20 +236,66 @@ the TUI).
   field being edited; never dim or blink.
 - **Space**: the vertical rhythm is on a 4 px grid (`theme::space`). A row
   the pointer picks (a session, a file, a setting, a menu item) is 32 px
-  everywhere; a control (a button, a toolbar's button, a fold row, a search
-  field) is 28 px. Between sections 24 px, a panel's inset 16 px, a row's
+  and a control (a button with words, a toolbar's button with words, a fold
+  row, a search field) is 28 px, at the default text size; both grow with the
+  text size (Text size, below). An icon-only button holds no text and stays
+  28 px. Between sections 24 px, a panel's inset 16 px, a row's
   side padding and a heading's room above its rows 12 px, between a row's
   parts 8 px, between an icon and its word or under a heading 4 px. Inside
   a row, 6 and 10 remain as half steps. A section heading sits 16 px under
   what is above it and 8 px over its first row.
+- **Text size**: `app.appearance.font_size` sets the body text, from 13 to 17
+  px (`theme::TextSize`; unset is 14, the default), and the size is on
+  `Tokens.size` while the window runs. The window is not zoomed. The text and
+  the boxes that hold one line of it follow the size; icons, insets, gaps,
+  widths and radii do not. A slot is its default size moved by the step from
+  14, never under 12 (`Slot::size_at`). Its line is 2 px longer for each pixel
+  the text grew and 2 px shorter for each it shrank (`Slot::line_at`), so a
+  slot held at the floor keeps its line. Code is one pixel under the text it
+  sits in and never under 12 (`Slot::code_size_at`). The rem, which sizes the
+  library's inputs and selects, is `Ui`'s size and never under 13
+  (`TextSize::rem`). A row (`space::row`) is 32 px up to the default and 2 px
+  more for each pixel above it; a control (`space::control`) is 28 px on the
+  same rule; a compact box that holds one `Ui` line, the strip's title and a
+  session's rename field (`space::compact`), is 24 px on the same rule.
+
+  | Size | Title | Heading | Filter | Body | Ui | Meta | Row | Control |
+  |---|---|---|---|---|---|---|---|---|
+  | 13 | 17/22 | 15/20 | 14/18 | 13/20 | 12/18 | 12/16 | 32 | 28 |
+  | 14 (default) | 18/24 | 16/22 | 15/20 | 14/22 | 13/20 | 12/16 | 32 | 28 |
+  | 15 | 19/26 | 17/24 | 16/22 | 15/24 | 14/22 | 13/18 | 34 | 30 |
+  | 16 | 20/28 | 18/26 | 17/24 | 16/26 | 15/24 | 14/20 | 36 | 32 |
+  | 17 | 21/30 | 19/28 | 18/26 | 17/28 | 16/26 | 15/22 | 38 | 34 |
+
+  Sizes are in pixels, the line after the slash. The config key is not part
+  of the copied theme line (Theme, below). Sizes above 17 are not offered,
+  and some fixed widths do not follow the size yet (`docs/backlog.md`).
 - **Focus**: the one box that has the keyboard draws its border in `hint`;
   every other box `line`. Accent never borders a box. The question card's
   `warn` border and a notification's asks for attention and is not focus.
 - **Radius**: 10 px on the composer, cards, popovers, the palette and a
   notification; 8 px on a diff block; 16 px on a starter chip; 6 px on buttons; 4 px
-  on rows and inputs; 3 px on keys and thumbnails. Shadow only under a
-  popover, the palette and a notification. Buttons are 28 px tall (`space::CONTROL`).
-- **Theme**: `ui.theme: auto | dark | light`. `auto` follows the system: it is read at start and again whenever the system's appearance changes while the app runs (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Choosing one in Settings › Appearance applies at once to every window. Both sets are complete: the table's Light column is `Tokens::light()`. Every element has the same role in both: a token is a role, never a colour, so a view names the token and the theme picks the value. Three tests hold it. `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles) and asserts that each colour role keeps its hue in both sets (green done, red failed, amber attention, orange Lulu, blue auto, violet ahead), that text, muted, hint and line fade towards the ground in the same order, and that `sunk`, `bg` and `surface` rise in both. `tests/screenshots/theme.rs` reads the pixels the boards draw: the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`, and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`, so the one table is read in dark and in light. And every board of §11 is a reference in both. The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
+  on rows and inputs; 3 px on keys and thumbnails. The colour pill of Settings ›
+  Appearance (§10) is round-ended, its ends half its height. Shadow only under a
+  popover, the palette and a notification. Buttons are 28 px tall at the default text size (`space::control(size)`).
+- **Theme**: the window's look is one value, `theme::Look`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `Look` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
+- **Presets**: `app.appearance.preset` is `lulu` (the default), `tokyo-night`, `catppuccin` or `flexoki`, each with the dark and light sets of the tables above. Choosing another preset starts over on it: its colours in both modes, every adjustment cleared, the font and the text size kept. Choosing the one already in force changes nothing (the select confirms a re-pick, and Reset is what puts a preset's colours back). `ThemePreset` in the config lists them and `theme/presets.rs` holds their palettes; every test runs over all of them.
+- **Adjustments**: `app.appearance.dark` and `app.appearance.light` each hold an `accent`, a `background` and a `foreground` as `#rrggbb`. A value equal to the preset's own is not kept, and an unset one keeps the preset's colour. The page draws each as a pill for the mode on show (dark's while dark is on): a dot of the colour in force, which a press opens into the colour picker (§10), and beside it the box with the colour given. An empty box clears its colour; a colour that is not `#rrggbb` is refused on the status line and the box shows the saved colour again. The Accent select offers the preset's accents, which set both modes: Lulu's are Orange `#ff7033` / `#b63c0a` (the table's own), Blue `#5b9cff` / `#2563eb`, Violet `#a78bfa` / `#7c3aed` and Teal `#7fcfc8` / `#146e68`; `Custom` gives the accent box the keyboard, and leaving the box as it was (`esc`, a press elsewhere, `tab`) puts the select back on the accent in force. Only a background can be refused, and only when its mode cannot serve it: dark needs white text to reach 7:1 on it, so `#595959` and darker are dark, `#959595` and lighter are light, and no text reaches 7:1 on the greys between. Text, the accent and the status colours are never refused: they are stepped, as below, and the pill's dot then shows the colour drawn (`#7189c9` where a typed `#3d59a1` reads too faintly on Tokyo Night), with no sentence under the row.
+- **How a set is made** (`theme/derive.rs`, `adjusted`; with no adjustment in a mode, the preset's table is that mode's set, unchanged):
+  1. A background replaces `bg`, and `sunk` and `surface` are mixed from it: in dark, `sunk` 22% of the way to black and `surface` 2.6% to white; in light, `sunk` 3.2% to black and `surface` 50% to white.
+  2. `text` is the foreground, or the preset's, stepped to 7:1 on `bg`.
+  3. When a background or a foreground is given, `muted` and `hint` are `text` faded towards `bg` until they reach a contrast on whichever of `bg` and `surface` `text` reads least on: the text's own contrast there raised to the power 0.62 for `muted` and 0.40 for `hint`, and never under 4.52:1 and 2.6:1. When a background is given, `line` is `bg` 8% (dark) or 12.5% (light) of the way to `text`, cut by a fifth while its contrast with `bg` is over 0.6 times the contrast of `hint` plus 0.4, so a rule stays quieter than `hint`.
+  4. `accent` is stepped to 4.5:1 on `bg` and on `surface`. When it is not the preset's own, `glint` is it lightened by 0.23 in dark or 0.28 in light, to at most lightness 0.93.
+  5. When a background is given, each status colour is stepped to 3:1 on `bg` and on `surface`.
+  6. The tints (`raised`, `accent_soft`, the diff and sign tints, `scrim`, `shadow`) follow by the one rule of the table, for every preset (`Tokens::made`).
+- **Stepping**: a colour is moved in HSL lightness by 0.005 at a time, up on a dark ground and down on a light one, its hue and saturation kept, until it reads (white or black at the end). A hue never moves, so the bands below hold for any adjustment.
+- **What the tests hold**: in every set, each colour role keeps its hue band: `ok` 70–120°, `warn` 30–50°, `err` and `mode_bypass` 340–12° (across red), `ahead` 245–275°, `mode_manual` 65–120°, `mode_auto` 200–230°, `tag_path` 200–235°, `chip_image` 15–35°, `chip_paste` 165–190°, and Lulu's accent 10–30°. `text`, `muted`, `hint` and `line` keep their order of contrast from the ground, and `sunk`, `bg` and `surface` rise in lightness. `text` is 7:1 or more on `bg`; `muted` and `accent` 4.5:1 or more on `bg` and on `surface`; each status colour 3:1 or more on both. A seeded run over random and edge-case adjustments, for every preset and mode, holds the same floors for each adjustment the rules accept. The default look is the Lulu tables exactly. Three more things are drawn and checked: `tests/screenshots/theme.rs` reads the pixels the boards draw for each preset (the sidebar, transcript, composer and send button are `sunk`, `bg`, `surface` and `accent`), and the Working and States boards check, in each theme, that a done step is `ok`, the running ring `accent`, the thought and the queued row `hint`, the bypass mode, a failed problem and a failed run `mode_bypass` and `err`, and the Sidebar board that a session's git icon is `hint`, `warn` or `ahead` as its folder is clean, changed or ahead and that the light on a running title is `glint`. Every board of §11 is a reference in both. A colour is made in the theme module only: a guard in `theme.rs` flags each constructor in any other source file, gradients included (`linear_gradient(` and `linear_color_stop(`), so the colour picker's ramps are made in `theme/picker.rs`. Every element has the same role in both sets: a token is a role, never a colour, so a view names the token and the theme picks the value; `theme.rs` names each token as a `Role` (so `mode_bypass` and `err`, both red, stay two roles). The system's change reaches the window through `theme::watch_system` (the window's appearance observer, then `follow_system` and a redraw); gpui offers no way to raise that platform event in a headless window, so the test calls `follow_system` and `choose` directly and the observer itself is untested.
+- **Font**: `app.appearance.font` is unset for Inter (the embedded face, the default), `system` for GPUI's system UI font, or the name of an installed family. The Font select lists Inter, System and the installed families, which are read once, the first time the page draws (about 100 ms on macOS), never at start. Geist Mono stays the code font: the look does not reach code. A saved family that is not installed at start is left out, Inter is used, and a warning is logged; the name stays in the file, written back with every later change, until another font (Inter included) is chosen. A face with no Medium weight draws the medium parts (`theme::STRONG`) in its nearest weight; nothing heavier than Medium is asked for.
+- **Copy and import**: the text form is one line, `lulu-theme-v1:` and compact JSON. It holds the preset, the font (only when it is not Inter) and all six colours as they are drawn, the preset's own where nothing is adjusted, so the line gives the same look after a preset's table changes. Copy puts it on the clipboard and Import reads the clipboard the same way. Importing fails closed: a line over 2,048 bytes, a `lulu-theme-vN:` with N above 1 (refused as newer, however long the number), a version that is not plain digits (`+1`, `01`), text that is not that form or not JSON, a key neither level holds, a preset not listed, a colour that is not `#rrggbb`, or a background its mode refuses, refuses the whole line, and nothing changes. A font that is not installed keeps the font in use, and the status line says so. The colour mode is not in the line.
+
+  ```text
+  lulu-theme-v1:{"preset":"tokyo-night","font":"system","dark":{"accent":"#3d59a1","background":"#1a1b26","foreground":"#c0caf5"},"light":{"accent":"#2959aa","background":"#e6e7ed","foreground":"#343b58"}}
+  ```
 - **Cursor**: the caret in the composer and in a field being edited is a
   7 × 15 block in `accent`, blinking; the one thing that blinks.
 
@@ -231,7 +377,7 @@ window, that each icon is 14 px wide and high.
   shape no glyph uses, painted by the control: a search field's magnifier,
   the sidebar's plus, the two panel toggles (a rectangle with a left rule for
   the sidebar, with a right rule for the review pane, `hint`), open in editor,
-  copy (a path, or a session's id), edit (a queued message, and **Rename** in a
+  copy (a path, a session's id, or a theme), edit (a queued message, and **Rename** in a
   session's menu: the one pencil), remove, close, a pasted text's file, **Resume**
   on Pick up (a play triangle, `accent`), a starter's arrow (`accent`), and the
   session row's own (#517; the table above): `Chrome::More`, `Delete`, `Folder`,
@@ -250,6 +396,11 @@ window, that each icon is 14 px wide and high.
   `▾ Show fewer` use the fold's chevrons, right while the list is folded to the
   newest six and down once it lists all, as a turn's do. (The list folds; a
   workspace collapses, and shows it with its folder, not a chevron.)
+  The appearance's (Settings › Appearance): `Chrome::Import` (a download arrow,
+  `download`, added in `assets.rs`) brings a theme in from the clipboard. It
+  shares `Copy` (which copies a theme) and `Revert` (which puts a preset's
+  colours back) with the controls above, each keeping its one meaning: copy,
+  put back.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
@@ -276,14 +427,17 @@ says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
-`⌘,` settings, `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
+`⌘,` settings, `⌘=` larger text, `⌘−` smaller text and `⌘0` the default
+text size (the View menu's three items; they work over Settings too, §10),
+`⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
 open sessions in the order they were last in front (§7), `⌘W` closes the Settings or Help sheet when one is up, else the palette, the context inspector, the `@`
 file dialog, a tray popover, the pane's top layer (the commit dialog, the revert question, its
 search) or the pane, then the session in front (the window, when it is the
 only one and has said nothing), in that order, `⇧⌘W` the workspace of the
 session in front with its sessions. The sheet has a short
-ladder of its own: in Settings `esc` closes the Protocol or Engine list that is
-open, then answers an open delete question (Keep), then leaves the field that
+ladder of its own: in Settings `esc` clears the search field (below), then closes
+the colour picker with the colour it shows kept (§10), then closes the Protocol or
+Engine list that is open, then answers an open delete question (Keep), then leaves the field that
 has the keyboard (saving it, as any leaving does), and then closes the sheet,
 so with none of those open the first one closes it; a widget with an `esc` of its own
 takes it first. `⌘W`, the `×` and a press on the scrim close
@@ -610,7 +764,8 @@ by default.
     the workspace's name takes what is left, at most 90 px, cut to `…` (a name
     that fits in that room shows whole, and in a 260 px column the room is
     small, so a long name is cut). A test measures that the title is the wider. The
-    row is 32 px (`space::ROW`) and never changes height. Under the pointer, with the keyboard
+    row is `space::row(size)`, 32 px at the default text size, and never
+    changes height at one size. Under the pointer, with the keyboard
     on the row, or with its menu open, the slot's content is **replaced** (not
     covered) by one 22 px icon button in the same box, `…` (More), the one place
     a row's actions are: the menu holds Rename, so there is no pencil. The
@@ -946,8 +1101,8 @@ by default.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): two
   tabs, Steps and Changes (§14), the counts beside them; a close button;
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
-  icon buttons with 16 px icons (every top-level button of the window is
-  that size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
+  icon buttons with 16 px icons (every icon-only button of the window is
+  that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
   sessions' search is (a search icon and `Search in this step` in a
   bordered box; its place among the matches at its end once it holds words;
   `/` puts the keyboard in it, `esc` clears it), Copy this step, Previous step and Next step (`Back to steps` over an
@@ -996,7 +1151,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.10 | Problem states | A block: glyph and medium title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session; neither does a command the gate judged risky, which also shows a `warn` row under the command for each finding, `<reason> · <target>`, the target only where the finding has one). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
 | 9.12 | Sheet | A fixed set of choices from the tray (the mode, the effort and thinking, the profile) is a **menu** over its fact, not a popover: a 220 px `surface` sheet with a `line` border, 8 px radius and a shadow, its bottom 6 px over the fact and its left edge on the fact's (over the model when the tray shows no reasoning, over the mode when it drops the profile), no scrim, no title, filter, detail line or keys row; a row is the choice's icon where it has one (the mode's shield or bolt), its name and a tick on the one in use, what it means is its tooltip, a locked row is `hint`; a group's name over its rows and a rule between groups (none over a group of one row that repeats it). It has the keyboard as a popover does; a press outside closes it, and a press on its own fact closes it without opening it again. Two shapes otherwise. A **popover** from the tray: 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with its scope (`saved in your config` on the tray's setting popovers); a filter on the open-ended lists only (the table under "The composer, the tray and the popovers"); rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/effort` shows its note, `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key). A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages) under a search field (§10), each with its icon (§5: 14 px, before its name, in the row's text colour), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette (from `/`, its line goes back to the composer), tray popover, context inspector, image lightbox, `@` dialog (what its filter holds goes back too) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after the search field's text, then what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `Workspace::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's row and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch on its row's right with no word (the Settings pages' rows, §9 "The Settings sheet") | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
-| 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (a 36 px filter row, the 430 px list, a 40 px keys row: `palette::TALLEST`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's thirteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
+| 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's thirteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File dialog | An overlay on the shell of §9.12, centred in the window (§9.12) and 640 px wide, opened by an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address, not a mention) and that an edit typed or pasted: a caret that moves into a mention already written (`←` after a file was inserted, a click at its end), a message recalled from the history or put in the box by code, and typing on in a mention `esc` closed open nothing. Shaped like the palette (§9.13): the filter is the first row and the largest thing in it, with no `Files` title and no `filter` label: a search icon in `hint`, then the typed text at 15 px (`Slot::Filter`) in mono, a 2 px `accent` caret, and the placeholder `a name, or a folder ending in /` in `hint` (13 px) while nothing is typed. The folder it is in is a `hint` prefix before the typed text, like a shell's prompt (`clients/` before `ap`; nothing at the workspace root), so `←` and `→` visibly move it; it is the part of the filter up to its last `/`, so the SDK's picker is told what it always was. The workspace is the footer's, on its left in `hint`: `in ~/Development/lulu-coding-agent · 2 selected` (the count only when something is selected), cut from the left when long (the window's home folder, fixed to `/Users/you` while its clock is held still, so the board reads the same on every machine); the keys are on its right. It takes the keyboard on the frame it opens, so no key reaches the composer first, and has a filter of its own: what was typed after the `@` when it opened is the filter to begin with, and everything typed after goes to the filter, never to the composer, whose text keeps the `@` until the dialog writes over it. Each row has a checkbox (15 px, a `hint` border, filled in `accent` with a tick in the background's colour when selected), then the TUI's row (`agent::file_picker`, which the TUI calls too, its goldens unchanged) in mono 13 px: a path with the folder it sits in muted and the filter's match in `accent` bold as the palette's, and on the right in `hint` `folder · N files` (every file below it) for a folder or the file's size (`4.1 KB`, from `FileEntry::len`, which the one walk reads) for a file, from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found; it lists up to 200 rows (`file_picker::DIALOG_LIMIT`; the terminal's list is 20) and scrolls, to the focused row when it moves and not on every frame, so a wheel scroll stays where it was put. `↑↓` move, `space` (or a press on a row) selects a file or a folder, any number, and the selection stays while the filter changes; `→` goes into the focused folder (the filter becomes `dir/`) and `←` up one folder (from `src/ma` to the top, from `clients/cli/` to `clients/`); `enter` writes every row selected, in the order they were selected, in place of the whole mention (to its end, not only to the caret: opened in the middle of a word, the rest of the word goes) as `@path` mentions separated by a space and followed by one unless a space already follows (a folder with its `/`), the text after it kept and the caret after the last mention, and with nothing selected it writes the focused file (a folder is gone into instead); `tab` writes the focused file alone, the caret against it and no space, as the terminal's `tab` does, whatever is selected (a folder is gone into); a double press on a row writes exactly that row and nothing else selected (the first press selected it, the second lets it go; a folder is gone into); `backspace` edits the filter and on an empty one backs out of the dialog, the `@` kept, so the next `backspace` takes the `@` away. The footer says where the dialog lists from and counts (`in ~/… · 2 selected`) and has the keys (↑↓ move, space select, ← → up or into a folder, enter insert, esc close; `tab` is bound in the dialog's key context but not listed there, the footer having no room for a sixth key). A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`, `attach::escape`), so the model reads the file and the composer colours it whole. `esc` or a press on the scrim closes it and writes back exactly what was typed after the `@` (`@READ` stays `@READ`, the caret after it), and it stays closed until the caret leaves that mention (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop). A popover, the palette or the inspector opening closes it; a question that arrives does not take the keyboard from it (a letter typed in its filter never answers the question: `surface_open` counts the dialog) and has it once `esc` closes the dialog. Help lists its keys under File picker | `popover::overlay` and `views::files` (the presentation and the keys), over `agent::file_picker::Picker`, which holds the dialog's state for every frontend: the filter, the rows, the selection, going into and up out of folders, the text it writes (`started_by_edit`, `open_dialog`, `enter`, `leave`), with its own tests; the terminal drives the same `Picker` inline, one row, and its goldens are unchanged |
 | 9.15 | Detail view | The review pane's Steps tab (§14) | own panel (§14 says why not `Dock`) |
 | 9.16 | Welcome | None. An empty session has the usual layout (§7): the composer and its tray at the bottom of the centre column, where they stay when the first message goes (nothing moves, and no overlay of §9.12 has to cover them). In the middle of the room above it, **Pick up**, the last session as one chip (`Resume … · running`), and **Or begin with**, three chips drawn from the workspace (the files changed since the last session, the gates, a symbol); the chips are as wide as their words, on `surface` with a `line` border and `raised` under the pointer, and wrap within 760 px. One click sends them. They are on the keyboard too: `tab` in the composer of an empty session goes to Pick up, `↑↓` or `←→` move (the one the keys are on has a `hint` border, as any focused box), `enter` runs it and `esc` (or `tab`) returns to the composer; Help lists it under Composer. The first design centred the composer with the starters as 760 px rows under it. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
@@ -1182,7 +1337,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   nothing wraps in a label column of its own (there is none). A row of
   buttons is as it was. The Providers and MCP servers lists keep their
   300 px and the form beside them; only the form's rows follow this. A
-  choose-one list (`kit::choice`, the `●`/`○` rows: Theme, Defaults,
+  choose-one list (`kit::choice`, the `●`/`○` rows: Defaults,
   Permissions, Profiles, a server's transport) is not a switch row and is
   drawn as before, as is its `locked` row.
 - **Providers** is a 300 px list (name over its key words, `err` when the key
@@ -1269,16 +1424,15 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   of a variable, which a Dock launch has no shell to set; a change is written and then
   MCP reads the servers again. What must not change under a running turn says
   `Finish or cancel the current turn before …`.
-- **Editor and notifications**, **Appearance** and **Logs and telemetry** keep
-  the app's own preferences in the Lulu home's config through the config
-  writer: `app.editor`, `app.notifications`, `app.sound` (a new `app:` section
-  in `sdk/config`; a project's config cannot set it, the merge drops it, since
-  `app.editor` names the program a path opens in) and `ui.theme`. The editor
+- **Editor and notifications** and **Logs and telemetry** keep the app's own
+  preferences in the Lulu home's config through the config writer:
+  `app.editor`, `app.notifications`, `app.sound` (a new `app:` section in
+  `sdk/config`; a project's config cannot set it, the merge drops it, since
+  `app.editor` names the program a path opens in). The editor
   is an application's name or its bundle's path (`open -a`), empty is the
   default text editor (`open -t`), and one that starts with `-` is refused (on
   Linux and Windows it is a command, §13 "Platforms");
-  the transcript's links read it at once. The theme is applied to every window
-  as it is chosen and read at start (`auto` follows the system, live; §4). Notifications and sound are saved and read by the code that posts a
+  the transcript's links read it at once. Notifications and sound are saved and read by the code that posts a
   notification (§13). Under the Notifications switch a row, **macOS**, says
   what the system allows Lulu to post (`authorization::Authorization`, the one
   place that asks): *macOS allows notifications for Lulu*; *Notifications for
@@ -1310,6 +1464,124 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   files go to, with a folder icon button (`kit::icon_button`, 30 px) whose
   tooltip is `Show in Finder` (`Show in Explorer` on Windows, `Show in file
   manager` on Linux).
+- **Appearance** (`views/settings/appearance.rs`, the look of §4) is one page,
+  and every control on it is one `Look` put in force and saved as
+  `app.appearance` (`SettingsSheet::set_look`). Its rows, in order:
+  - **Colour mode**: three pictures (`kit::picture`, ids `colour-mode` 0 to 2,
+    labelled System, Light and Dark), each 88 × 56 in a 6 px box on a `line`
+    border inside a 2 px ring that is `text` when chosen. The drawing is the
+    room in that mode, and System is the two modes' halves. A picture has no
+    word under it: its label is its tooltip and its accessibility label.
+  - **Theme**: a select of the presets (200 px), each item an `Aa` chip in that
+    preset's own colours, then icon buttons: **Import a theme from the
+    clipboard** (`Chrome::Import`), **Copy this theme** (`Chrome::Copy`) and,
+    only while a colour is adjusted, **Put <preset>'s colours back**
+    (`Chrome::Revert`).
+  - A note (`appearance-mode-note`) says that the three boxes below are the
+    mode on show's, and that the other mode keeps its own.
+  - **Accent**: a select of the preset's accents and `Custom` (130 px), which
+    gives the box the keyboard (and leaving it unchanged puts the select back), then the colour pill.
+  - **Background** and **Foreground**: a colour pill each.
+  - **Font**: a searchable select (220 px, `Find a font`) of Inter, System and
+    the installed families.
+  - **Font size**: the row's words are `How large the window's text is. 14 is
+    the default.` Then a select (160 px, `appearance-size-select`) of `Default
+    · 14 px`, then `13 px` to `17 px`, one item for each size of
+    `TextSize::RANGE`; the open list ticks the current item. While the size is
+    14 the closed select shows `Default · 14 px`, otherwise the size (`16
+    px`). Choosing a size saves it and puts it in force at once, and says
+    nothing in the status line. `Default · 14 px` and `14 px` both give the
+    default; `14 px` chosen at the default changes nothing and the select
+    shows `Default · 14 px` again. The select follows `⌘=`, `⌘−` and `⌘0`
+    (§10 and the View menu) at every draw, as the other selects follow their
+    setting, so it never keeps a place the size has left. The size is saved as
+    `app.appearance.font_size`: unset is 14 and writes nothing. The field is
+    a whole number from zero, so a word, a negative number and a number with
+    a fraction (`-1`, `15.5`) fail the config read. A whole number outside 13
+    to 17 is drawn at the nearest bound and logged, and the file keeps it as
+    it is until the next time Settings › Appearance saves, which writes the
+    bound (a save of another setting writes the file's value back as it was); 14 written
+    in the file is the default and is left out on that save. The size is not
+    in the `lulu-theme-v1:` line, so a copied theme and an imported one keep
+    the size in force.
+
+  `kit::hex_field` is one pill, 124 px wide and as tall as a control, with round
+  ends, `surface` and a 1 px `line` border that is `hint` while its box has the
+  keyboard. Its left end is a 22 px button holding a 14 px round dot of the colour
+  in force, so a stepped colour is seen as drawn; a press on the button opens the
+  colour picker below the pill. The box is borderless and holds `#rrggbb`. A box
+  shows what was given or the preset's own colour; an empty box clears it. Leaving
+  a box saves it (`save_colour` parses the text and `take_colour` puts it in
+  force and saves it, the same path the picker's pick takes): a colour the mode
+  cannot serve, or that is not `#rrggbb`, is refused on the status line in `err`,
+  and the box shows the saved colour again. A colour that was stepped is seen in its pill's dot,
+  which holds the colour drawn; the row's words are unchanged. The status line says `Theme: <preset>.`,
+  `Accent: <name>.`, `Accent saved for dark mode.`, `Accent is <preset>'s again
+  in dark mode.` (a box cleared), `Your colour adjustments were cleared.`,
+  `Font: <font>.`, `Theme copied.`, `Theme imported: <preset>.` (with `Its
+  font, <name>, is not installed here, so the font stays.` when the line names
+  a font that is not installed) and `<preset>'s colours are back.` for Reset.
+
+  **The colour picker** (`views/settings/picker.rs`, which names no colour; the
+  colour model and the paints are in `theme/picker.rs`) is the popover that a press
+  on a colour's dot opens. It hangs under the pill, its top right corner 4 px under
+  the pill's bottom right one, and is 240 px wide and 194 px tall: `surface`, a 1 px
+  `hint` border, 10 px radius, 12 px padding and the popovers' shadow. Where the
+  window has no room under the pill for its height and the 4 px (Foreground, at the
+  smallest window, 1100 × 640), it hangs over the pill instead, its bottom right
+  corner 4 px over the pill's top right one; where there is room in neither, on the
+  side with more. The side is chosen from the pill and the window, never by the
+  panel flipping at the same corner, so it does not cover the pill. It has two
+  surfaces, one above the other, 12 px apart. The square is 216 × 144 px with 6 px corners:
+  saturation runs left to right and brightness bottom to top. Its handle is a 14 px
+  round ring, 2 px wide in white or black (whichever shows more on the colour),
+  filled with the colour. The hue strip is 216 × 12 px with round ends; its handle
+  is 16 px and round, filled with the pure hue and ringed the same way. The handle
+  of the surface that has the keyboard is 2 px larger. A press lands on a surface
+  up to 8 px beyond its edges, and towards the other surface only half way across
+  the 12 px between them, so a press is the nearer surface's. The square and the
+  strip are sliders to a screen reader, with their values (`Saturation 70%,
+  brightness 20%`, `224°`). The panel has no text. It opens on the colour given,
+  not the one drawn, with its handles on that colour, and saves nothing. The dot
+  again closes it, another colour's dot moves it there (the pick in force in the
+  picker it leaves is saved first), and a press outside closes it. A press on a
+  dot is that dot's, and a press in the box of the colour the picker is open on is
+  the box's: the picker stays open and the box has the keyboard. The panel covers
+  the rows next to it (below it, or above it where it hangs over the pill), so a
+  dot under it cannot be pressed until the picker is closed
+  ([backlog](../backlog.md)).
+
+  A press on a surface jumps the colour to that place, and a drag follows the
+  pointer, outside the surface too, until the button is let go. Each change is put
+  in force in every window at once, unsaved, and the colour is saved when the drag
+  ends (`Accent saved for dark mode.`). Arrows move the colour: left and right change
+  its saturation on the square (a hundredth of the square's width) or its hue on the
+  strip (a degree), and up and down its brightness on the square; `shift` makes each
+  step ten times as large. `tab` goes between the two surfaces. A held key puts each
+  step in force, and the colour is saved when the key goes up. `enter` and `esc`
+  close the picker, keeping the colour (`esc` before the sheet does, §6). Closing
+  the picker, or the sheet, saves a colour that is in force and not saved yet. While
+  it is open the handles follow a colour typed in the box, once it is taken (`enter`
+  or leaving the box). A change of mode, a scroll
+  of the page or leaving the section closes it.
+
+  A background is clamped. Its handle stops at the nearest colour its mode serves,
+  by the rule that typing a background is held to (§4): dark moves it straight down
+  in brightness; light moves it up while the top edge serves, and otherwise left
+  along the top edge towards white. During a drag the place the pointer asked for is
+  remembered, so a hue that serves it again brings the colour back, while the
+  handles show the colour that is in force, the nearest one the mode serves; when
+  the drag ends, the colour is the one shown and the remembered place is that
+  colour's. The first time a press or a key press reaches a refused place, the
+  status line says why in the words typing gets, and it does not say it again on
+  every move. Those words show while the button is down, and give way to
+  `Background saved for dark mode.` when it is let go.
+
+  The search index (`views/settings/index.rs`) names these rows under
+  Appearance: **Theme** (`A preset, its colours and the font`), **Colour mode**,
+  **Accent**, **Background** and **Foreground** (each also found by its key,
+  `a.accent`, `a.background`, `a.foreground`, so a typed key finds its box) and
+  **Font** and **Font size**, all under the **Visual style** heading.
 - **The sheet**: Settings is a sheet over the window, not a window of its
   own (below, §9.12): one at a time (opening it again shows the section asked
   for, and asking for Help replaces it, and whatever else is up closes first);
@@ -1700,7 +1972,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the thirty-four boards again and writes the references that no longer match
+renders the forty-four boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -1722,7 +1994,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Thirty-six boards, seventy-two references (each board is `app-<name>-dark.png` and
+Forty-four boards, eighty-eight references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -1747,6 +2019,12 @@ Thirty-six boards, seventy-two references (each board is `app-<name>-dark.png` a
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the search field over the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
+| Settings sheet, Appearance | `app-settings-appearance-dark.png`, `app-settings-appearance-light.png` | 1280 × 820 | The sheet on Lulu's Appearance page with the Theme menu open: the four presets, each with its `Aa` chip |
+| Appearance, Tokyo Night | `app-appearance-tokyo-night-dark.png`, `app-appearance-tokyo-night-light.png` | 1280 × 820 | The Appearance page under Tokyo Night, with the accent typed as `#3d59a1` and drawn stepped (its dot shows the colour drawn), over the Done session behind the sheet's scrim |
+| Appearance, Catppuccin | `app-appearance-catppuccin-dark.png`, `app-appearance-catppuccin-light.png` | 1280 × 820 | The same page under Catppuccin |
+| Appearance, Flexoki | `app-appearance-flexoki-dark.png`, `app-appearance-flexoki-light.png` | 1280 × 820 | The same page under Flexoki |
+| Appearance, large text | `app-appearance-large-dark.png`, `app-appearance-large-light.png` | 1280 × 820 | The Appearance page at 17 px, the largest size: every row grown with the text, Font size at the foot with its select showing `17 px`; the sheet's list of sections beside it |
+| Appearance, colour picker | `app-appearance-picker-dark.png`, `app-appearance-picker-light.png` | 1280 × 820 | The Accent picker opened from its dot over Tokyo Night, with `#3d59a1` given (drawn stepped in dark mode): the square at its hue with the ring on the colour given, the hue strip below. The picture is read as well as compared: 2.5 points in from each of the square's corners (white, its pure hue, and black twice) the colour is the model's at that place, and the ring's centre is the colour given, each within 3 of 255 |
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
@@ -1764,6 +2042,7 @@ Thirty-six boards, seventy-two references (each board is `app-<name>-dark.png` a
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
+| Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 
 The stills the suite writes to `target/screenshots/` without comparing them are
 for review, each in dark and light (`-dark`, `-light`): the commit dialog
@@ -2613,7 +2892,7 @@ How the transcript differs from the first design, and what it adds:
   display's rate and draws the whole window each time.
 - **gpui-kit 0.7.3** (#495). gpui-kit, gpui-pre and gpui-component-macros are
   pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`). Moving from 0.6.1 changed what
-  thirty-six of the forty references draw (Help and Settings are unchanged);
+  some of the references draw (Help and Settings are unchanged);
   they were re-blessed after every diff was read:
   - an answer's Markdown is drawn at the 14 px §4 gives it (0.6.1 drew it at
     13 px), with a taller line and a deeper list indent;

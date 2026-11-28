@@ -9,12 +9,14 @@
 //! the session's.
 
 mod app_prefs;
+mod appearance;
 pub mod index;
 mod integrations;
 pub mod jobs;
 mod keys;
 pub mod kit;
 mod model_pages;
+mod picker;
 pub mod plugins;
 mod providers;
 mod search;
@@ -36,6 +38,7 @@ use gpui_kit::{
     Window,
 };
 
+pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub use self::index::{Needs, Place, Spot};
 use self::kit::Tone;
 use super::shell::{self, Close, SECTIONS_WIDTH};
@@ -346,6 +349,8 @@ pub struct SettingsSheet {
     providers: providers::State,
     /// The Logs page's Level select, once it has been drawn.
     log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
+    /// The Appearance page's selects and fonts, once it has been drawn.
+    appearance: appearance::State,
     models: model_pages::State,
     integrations: integrations::State,
     skills: skills::State,
@@ -372,6 +377,7 @@ impl SettingsSheet {
             arrival: None,
             providers: providers::State::default(),
             log_level: None,
+            appearance: appearance::State::default(),
             models: model_pages::State::default(),
             integrations: integrations::State::default(),
             skills: skills::State::default(),
@@ -458,6 +464,9 @@ impl SettingsSheet {
         // on the next page, and `esc` must still be the sheet's. The keyboard
         // goes to the search field, as Help's stays in its own: a section
         // chosen, by a click or by a row found, leaves letters searching.
+        // A picker is for the page it was opened on, and a colour it has put in
+        // force is saved as it goes; it gives the keyboard back first.
+        self.close_picker(window, cx);
         self.focus_search(window, cx);
         self.aim = None;
         self.arrival = None;
@@ -600,6 +609,11 @@ impl SettingsSheet {
             return;
         };
         if field.shown == text {
+            // `Custom` was chosen and the box left as it was: the select goes
+            // back to the accent in force.
+            if id == "a.accent" && self.appearance.custom_left_unchanged() {
+                cx.notify();
+            }
             return;
         }
         // The Skills page's name is read by its Create button, and kept as
@@ -620,7 +634,7 @@ impl SettingsSheet {
             "p" => self.save_provider_field(rest, &text, cx),
             "m" => self.save_models_field(rest, &text, cx),
             "i" => self.save_integrations_field(rest, &text, window, cx),
-            "a" => self.save_app_field(rest, &text, cx),
+            "a" => self.save_app_field(rest, &text, window, cx),
             _ => {}
         }
         cx.notify();
@@ -792,7 +806,7 @@ impl SettingsSheet {
                             .px(px(20.))
                             .pt(px(space::L))
                             .pb(px(space::S))
-                            .slot(Slot::Meta)
+                            .slot(Slot::Meta, t)
                             .strong()
                             .text_color(t.hint)
                             .child(group.name()),
@@ -806,7 +820,7 @@ impl SettingsSheet {
                             .gap(px(10.))
                             .items_center()
                             .px(px(space::L + space::XS))
-                            .h(px(space::ROW))
+                            .h(px(space::row(t.size)))
                             .cursor_pointer()
                             .text_color(paint)
                             .border_l_2()
@@ -814,7 +828,14 @@ impl SettingsSheet {
                             .when(here, |item| item.bg(t.raised))
                             .aria_label(section.name())
                             .child(Page::Settings(section).painted(paint).flex_none())
-                            .child(section.name())
+                            .child(
+                                div()
+                                    .id(("settings-section-name", section as usize))
+                                    .test_support()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(section.name()),
+                            )
                             .on_click(cx.listener(move |settings, _, window, cx| {
                                 settings.go(section, window, cx);
                             }))
@@ -836,7 +857,7 @@ impl SettingsSheet {
                 .py(px(8.))
                 .border_t_1()
                 .border_color(t.line)
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(tone.colour(t))
                 .child(words.clone())
                 .into_any_element(),
@@ -870,7 +891,7 @@ impl Render for SettingsSheet {
             Section::Mcp => self.mcp_page(&t, window, cx),
             Section::WebSearch => self.web_search_page(&t, window, cx),
             Section::Editor => self.editor_page(&t, window, cx),
-            Section::Appearance => self.appearance_page(&t, cx),
+            Section::Appearance => self.appearance_page(&t, window, cx),
             Section::Logs => self.logs_page(&t, window, cx),
         });
         self.release_gone_fields(window, cx);
@@ -890,7 +911,7 @@ impl Render for SettingsSheet {
             ))
             .size_full()
             .text_color(t.text)
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, &t)
             .child(nav)
             .child(
                 v_flex()
@@ -977,6 +998,11 @@ impl SettingsSheet {
         if self.clear_search(window, cx) {
             return;
         }
+        // The colour picker is drawn by the sheet, and `esc` closes it with the
+        // colour it shows kept: it goes before the sheet does.
+        if self.close_picker(window, cx) {
+            return;
+        }
         // The Protocol and Engine lists, the Add plugin menu and the delete
         // questions are drawn by the sheet, with no keyboard of their own:
         // they go first.
@@ -1060,6 +1086,8 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A colour the picker has put in force and not saved is saved too.
+        self.close_picker(window, cx);
         self.leave_dirty(None, window, cx);
     }
 
@@ -1070,18 +1098,25 @@ impl SettingsSheet {
         cx: &mut Context<Self>,
     ) {
         let mut dirty: Vec<(String, String)> = Vec::new();
+        let mut left_alone = false;
         for (id, field) in &self.fields {
             let text = field.state.read(cx).value().to_string();
-            if text == field.shown {
-                continue;
-            }
             let focused = gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window);
             let inside =
                 pressed.is_some_and(|at| field.state.read(cx).input_bounds().contains(&at));
+            if text == field.shown {
+                // The accent box left as it was: if `Custom` was chosen for
+                // it, nothing was typed, and the select goes back.
+                left_alone |= id == "a.accent" && !(focused && inside);
+                continue;
+            }
             if focused && inside {
                 continue;
             }
             dirty.push((id.clone(), text));
+        }
+        if left_alone && self.appearance.custom_left_unchanged() {
+            cx.notify();
         }
         dirty.sort();
         for (id, text) in dirty {

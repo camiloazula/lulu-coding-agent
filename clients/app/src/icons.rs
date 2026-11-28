@@ -186,7 +186,7 @@ pub enum Chrome {
     Dismiss,
     /// Open a path in the editor.
     OpenInEditor,
-    /// Copy a path or a session's id.
+    /// Copy a path, a session's id or a theme.
     Copy,
     /// A pasted text's thumbnail.
     File,
@@ -234,17 +234,19 @@ pub enum Chrome {
     PreviousStep,
     /// The step after the one the pane shows.
     NextStep,
-    /// Put a changed file back.
+    /// Put a changed file back, or a preset's colours back.
     Revert,
     /// Commit the changed files.
     Commit,
     /// Look again: Settings › Plugins' Refresh.
     Refresh,
+    /// Bring something in: import a theme from the clipboard.
+    Import,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -281,6 +283,7 @@ impl Chrome {
         Self::Revert,
         Self::Commit,
         Self::Refresh,
+        Self::Import,
     ];
 
     /// The shape of this control's icon.
@@ -321,6 +324,7 @@ impl Chrome {
             Self::Revert => IconName::Undo2,
             Self::Commit => IconName::GitCommitHorizontal,
             Self::Refresh => IconName::RefreshCw,
+            Self::Import => IconName::Download,
         }
     }
 

@@ -39,7 +39,7 @@ pub(super) fn card(
         .border_1()
         .border_color(t.line)
         .rounded(px(10.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .text_color(t.text)
         .child(
             h_flex()
@@ -47,13 +47,18 @@ pub(super) fn card(
                 .justify_between()
                 .gap(px(12.))
                 .child(div().strong().child(present::ASIDE))
-                .child(div().slot(Slot::Meta).text_color(t.hint).child(NOT_SAVED)),
+                .child(
+                    div()
+                        .slot(Slot::Meta, &t)
+                        .text_color(t.hint)
+                        .child(NOT_SAVED),
+                ),
         )
         .child(
             div()
                 .id("aside-question")
                 .test_support()
-                .slot(Slot::Body)
+                .slot(Slot::Body, &t)
                 .text_color(t.muted)
                 .child(card.question.replace('\n', " ")),
         )
@@ -96,7 +101,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> An
         Status::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
-            .slot(Slot::Body)
+            .slot(Slot::Body, &t)
             .child(
                 TextView::markdown(
                     SharedString::from(format!("aside-{}", card.id)),

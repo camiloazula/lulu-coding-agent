@@ -54,7 +54,7 @@ pub(super) fn row(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .slot(theme::Slot::Meta)
+                    .slot(theme::Slot::Meta, &t)
                     .text_color(t.hint)
                     .child("can't show this image")
                     .into_any_element(),

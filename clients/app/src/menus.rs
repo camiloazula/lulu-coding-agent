@@ -11,7 +11,7 @@ use agent::commands::Builtin;
 use gpui_kit::{Menu, MenuItem};
 
 use crate::directory::View;
-use crate::keymap::{Act, Do};
+use crate::keymap::{Act, Do, TextStep};
 use crate::APP_NAME;
 
 /// One entry of a menu.
@@ -107,6 +107,10 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::ToggleSidebar),
                 item(Act::ReviewPane),
                 item(Act::Commit),
+                Entry::Separator,
+                item(Act::TextSize(TextStep::Larger)),
+                item(Act::TextSize(TextStep::Smaller)),
+                item(Act::TextSize(TextStep::Reset)),
                 Entry::Separator,
                 item(Act::View(View::Workspaces)),
                 item(Act::View(View::Time)),

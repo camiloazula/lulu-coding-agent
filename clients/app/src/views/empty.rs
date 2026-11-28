@@ -161,7 +161,7 @@ pub(super) fn room(
                         .children(notices.into_iter().map(|text| {
                             h_flex()
                                 .gap(px(8.))
-                                .slot(Slot::Ui)
+                                .slot(Slot::Ui, &t)
                                 .text_color(t.muted)
                                 .child(Glyph::Notice.icon(&t))
                                 .child(text)
@@ -245,7 +245,7 @@ fn group(
         .gap(px(8.))
         .child(
             div()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .strong()
                 .text_color(t.muted)
                 .child(name),
@@ -284,7 +284,7 @@ fn chip(
         .border_1()
         .border_color(if lit { t.hint } else { t.line })
         .bg(if lit { t.raised } else { t.surface })
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(t.text)
         .cursor_pointer()
         .hover(move |chip| chip.bg(raised))
@@ -301,7 +301,7 @@ fn words(one: &Starter, t: &Tokens, cx: &Context<Workspace>) -> impl IntoElement
         .child(one.before.clone())
         .children(code.map(|code| {
             div()
-                .code(Slot::Ui, mono(cx))
+                .code(Slot::Ui, t, mono(cx))
                 .text_color(t.text)
                 .child(code)
         }))

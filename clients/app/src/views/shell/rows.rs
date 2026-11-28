@@ -28,8 +28,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context,
     Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    Window,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window,
 };
 
 use super::closing::{sessions, Ask, Closing};
@@ -39,15 +39,15 @@ use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
 use crate::icons::Chrome;
 use crate::sessions;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
 /// The menu's width.
 const WIDTH: f32 = 180.;
 /// A workspace header's menu is wider, to hold `New session in a worktree`; it
 /// stays inside the sidebar.
 const HEADER_WIDTH: f32 = 212.;
-/// One item's height, the separator's, and the sheet's padding.
-const ITEM: f32 = 28.;
+/// The separator's height and the sheet's padding; an item is a control tall
+/// (`space::control`).
 const SEPARATOR: f32 = 11.;
 const PADDING: f32 = 5.;
 /// How far the `…` button's right edge is inside its row's.
@@ -234,7 +234,8 @@ pub(in crate::views) struct Menu {
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
     /// the menu is for, when it is drawn more than once (Needs you, Pinned).
     key: String,
-    /// Where its top-left corner is, in the window.
+    /// Where it was asked to hang its top-left corner, in the window: it is
+    /// drawn where [`placed`] keeps it in the window at the size in force.
     at: Point<Pixels>,
     /// The item the keyboard is on.
     cur: usize,
@@ -674,8 +675,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (width, height) = (menu_width(&target), menu_height(&target));
-        let bounds = window.bounds().size;
+        let width = menu_width(&target);
         let at = pointer.unwrap_or_else(|| {
             self.row_bounds
                 .borrow()
@@ -701,10 +701,6 @@ impl Shell {
                     point(row.right() - px(inset + width), row.bottom())
                 })
         });
-        let at = point(
-            at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
-            at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
-        );
         let (this, own) = (cx.weak_entity(), window.window_handle());
         self.menu_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
@@ -1340,24 +1336,47 @@ fn menu_width(target: &Target) -> f32 {
 }
 
 /// The menu's height: its items, the separator, the padding both sides.
-fn menu_height(target: &Target) -> f32 {
+fn menu_height(target: &Target, size: TextSize) -> f32 {
     let list = items(target);
     let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
-    PADDING * 2. + ITEM * list.len() as f32 + if separator { SEPARATOR } else { 0. }
+    PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
 }
 
-/// The menu over the window: a sheet at the point it was asked at.
-pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+/// Where the menu of `target` is drawn when it was asked to hang at `at`: as
+/// near as it fits in a window of `bounds` with `EDGE` to spare, its height
+/// taken at the text `size` now in force (a size changed under an open menu
+/// makes it taller).
+fn placed(
+    at: Point<Pixels>,
+    target: &Target,
+    bounds: Size<Pixels>,
+    size: TextSize,
+) -> Point<Pixels> {
+    let (width, height) = (menu_width(target), menu_height(target, size));
+    point(
+        at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
+        at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
+    )
+}
+
+/// The menu over the window: a sheet at the point it was asked at, kept
+/// inside the window.
+pub(in crate::views) fn layer(
+    shell: &Shell,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let menu = shell.menu.as_ref()?;
     let t = *tokens(cx);
+    let at = placed(menu.at, &menu.target, window.bounds().size, t.size);
     let list = items(&menu.target);
     let cur = menu.cur;
     let mut sheet = v_flex()
         .id("row-menu")
         .test_support()
         .absolute()
-        .left(menu.at.x)
-        .top(menu.at.y)
+        .left(at.x)
+        .top(at.y)
         .w(px(menu_width(&menu.target)))
         .p(px(PADDING))
         .rounded(px(8.))
@@ -1372,7 +1391,7 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui);
+        .slot(Slot::Ui, &t);
     for (at, item) in list.iter().copied().enumerate() {
         if item.ends() && at > 0 && !list[at - 1].ends() {
             sheet = sheet.child(
@@ -1424,7 +1443,7 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
         .id(("menu-item", at))
         .test_support()
         .aria_label(SharedString::from(label.clone()))
-        .h(px(ITEM))
+        .h(px(space::control(t.size)))
         .px(px(9.))
         .gap(px(9.))
         .items_center()
@@ -1601,13 +1620,15 @@ mod tests {
 
     #[test]
     fn the_menu_is_as_tall_as_its_items_and_one_separator() {
-        let saved = menu_height(&target(Some("s"), None));
+        let saved = menu_height(&target(Some("s"), None), TextSize::DEFAULT);
         assert!((saved - (10. + 6. * 28. + 11.)).abs() < f32::EPSILON);
-        let unsaved = menu_height(&target(None, Some(1)));
+        let unsaved = menu_height(&target(None, Some(1)), TextSize::DEFAULT);
         assert!((unsaved - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
         let mut view = target(None, None);
         view.view = true;
-        assert!((menu_height(&view) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
+        assert!(
+            (menu_height(&view, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON
+        );
     }
     fn selected(ids: &[&str], open: usize) -> Target {
         let mut picked = target(Some(ids[0]), None);
@@ -1665,6 +1686,9 @@ mod tests {
         assert!(!Item::RestoreSelected.ends());
         assert!(!Item::ArchiveSelected.danger() && !Item::CloseSelected.danger());
         let two_open = selected(&["a", "b"], 1);
-        assert!((menu_height(&two_open) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
+        assert!(
+            (menu_height(&two_open, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs()
+                < f32::EPSILON
+        );
     }
 }
