@@ -554,6 +554,92 @@ pub(crate) fn large_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
+/// The Accent picker, opened from its dot over Tokyo Night with the accent
+/// `#3d59a1` given (the row draws it stepped): the square and the strip at
+/// that colour, the ring on it. A reference only says the picture did not
+/// change, so the picture is also read where the model says what it must be:
+/// the square's corners are white, its pure hue, and black twice, and the
+/// ring's centre is the colour picked.
+pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    use lulu_app::theme::picker::{self as drawn_by, Hsv};
+
+    if !dark {
+        cx.update(|cx| theme::set_dark(false, None, cx));
+    }
+    let typed = Hex::read("#3D59A1").unwrap();
+    let look = Look::of(ThemePreset::TokyoNight)
+        .with_accent(true, Some(typed))
+        .with_accent(false, Some(typed));
+    cx.update(|cx| theme::apply(look, None, cx));
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", typed)));
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    // The picture is the window at its own size, in pixels per point.
+    let scale = image.width() as f32 / lulu_app::WINDOW_SIZE.0;
+    assert_eq!(image.height() as f32, lulu_app::WINDOW_SIZE.1 * scale);
+    let hue = Hsv::of(typed).h;
+    // Two points in from each corner: the square's corner is rounded by 6
+    // points, and a point nearer the edge would be outside the square.
+    let inset = 2.5;
+    let left = square.origin.x.as_f32() + inset;
+    let top = square.origin.y.as_f32() + inset;
+    let right = (square.origin.x + square.size.width).as_f32() - inset;
+    let bottom = (square.origin.y + square.size.height).as_f32() - inset;
+    let at = |x: f32, y: f32| pixel(&image, scale, x, y);
+    let corners = [
+        (
+            "top left",
+            at(left, top),
+            rgb(Hex::read("#ffffff").unwrap()),
+        ),
+        (
+            "top right",
+            at(right, top),
+            rgb(Hex::of(drawn_by::pure(hue))),
+        ),
+        ("bottom left", at(left, bottom), [0, 0, 0]),
+        ("bottom right", at(right, bottom), [0, 0, 0]),
+    ];
+    for (corner, got, want) in corners {
+        assert_near(corner, got, want);
+    }
+    let on_ring = at(ring.x.as_f32(), ring.y.as_f32());
+    assert_near("the ring's centre", on_ring, rgb(typed));
+    golden::record(&image, out, &golden::named("app-appearance-picker", dark));
+}
+
+/// The colour `hex` is, as the bytes a picture holds.
+fn rgb(hex: Hex) -> [u8; 3] {
+    let colour = hex.colour().to_rgb();
+    [colour.r, colour.g, colour.b].map(|channel| (channel * 255.).round() as u8)
+}
+
+/// The colour the picture holds at `x` and `y` in window points.
+fn pixel(image: &image::RgbaImage, scale: f32, x: f32, y: f32) -> [u8; 3] {
+    let at = image.get_pixel((x * scale) as u32, (y * scale) as u32);
+    [at[0], at[1], at[2]]
+}
+
+/// Each channel of `got` is within eight steps of `want`: what a gradient's
+/// dither and its rounding may move, and no more.
+fn assert_near(what: &str, got: [u8; 3], want: [u8; 3]) {
+    let off = got
+        .iter()
+        .zip(want)
+        .map(|(a, b)| a.abs_diff(b))
+        .max()
+        .unwrap_or(0);
+    assert!(off <= 8, "{what}: drawn {got:?}, want {want:?}");
+}
+
 /// The boards of the page, each in dark and light.
 pub(crate) fn boards(context: impl Fn() -> HeadlessAppContext, out: &Path, dark: bool) {
     theme_menu_board(context(), out, dark);
@@ -565,6 +651,7 @@ pub(crate) fn boards(context: impl Fn() -> HeadlessAppContext, out: &Path, dark:
         preset_board(context(), out, dark, preset, board);
     }
     large_board(context(), out, dark);
+    picker_board(context(), out, dark);
 }
 
 /// The Accent select shows the accent in force after the preset changes under

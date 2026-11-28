@@ -30,10 +30,11 @@ use image::RgbaImage;
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, the project dialog (`app-project-dialog`, §9.20), and
 /// Settings › Appearance's four (`app-settings-appearance` with the Theme
-/// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), and the
+/// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), the
 /// two boards at the largest text size: the Appearance page
-/// (`app-appearance-large`) and the Done board (`app-done-large`).
-pub(crate) const BOARDS: [&str; 43] = [
+/// (`app-appearance-large`) and the Done board (`app-done-large`), and the
+/// Accent colour picker open on Tokyo Night (`app-appearance-picker`).
+pub(crate) const BOARDS: [&str; 44] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -61,6 +62,7 @@ pub(crate) const BOARDS: [&str; 43] = [
     "app-appearance-catppuccin",
     "app-appearance-flexoki",
     "app-appearance-large",
+    "app-appearance-picker",
     "app-plugins",
     "app-plugins-empty",
     "app-plugins-keys",
