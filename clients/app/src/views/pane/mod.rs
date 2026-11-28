@@ -12,8 +12,9 @@
 //! Open in editor, Revert file (asks) and Commit N files…, which runs through
 //! the shell backend and shows as a `Run` step.
 //!
-//! A click on a thumbnail or on a path in the transcript shows that image or
-//! file in the Steps tab in place of a step (`picture`, `file`).
+//! A click on a thumbnail in the transcript shows the image in the Steps tab
+//! in place of a step (`picture`); a click on a path opens the file in a tab
+//! of its own after Changes (`file`).
 //!
 //! `Pane` is the state; this module draws it and turns its keys into the
 //! window's changes. What the pane asks of the agent lives in `actions`.
@@ -191,8 +192,10 @@ pub struct Pane {
     resizing: bool,
     /// The image of a message the Steps tab shows in place of a step.
     picture: Option<Picture>,
-    /// The file of the workspace the Steps tab shows in place of a step.
-    file: Option<file::Viewer>,
+    /// The files of the workspace open in the pane, a tab each after Changes.
+    files: Vec<file::Viewer>,
+    /// The open file whose tab is in front of the pane's own tab.
+    front: Option<usize>,
 }
 
 impl Pane {
@@ -225,7 +228,8 @@ impl Pane {
             width: WIDTH,
             resizing: false,
             picture: None,
-            file: None,
+            files: Vec::new(),
+            front: None,
         }
     }
 
@@ -258,6 +262,7 @@ impl Pane {
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
         self.back_to_steps();
+        self.files.clear();
         self.drawn = None;
         self.find = None;
         self.rows.clear();
@@ -395,8 +400,9 @@ impl Workspace {
     /// the pane way while the window's sheet has the keyboard.
     pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
-        // An image or a file is looked at once: `⇧⌘O` reopens on the steps.
-        self.pane.back_to_steps();
+        // An image is looked at once: `⇧⌘O` reopens on the steps. A file's
+        // tab stays, in front if it was.
+        self.pane.picture = None;
         self.pane.find = None;
         self.pane.asking = None;
         self.pane.menu = None;
@@ -435,6 +441,7 @@ impl Workspace {
 
     /// A click on the footer's `N files changed`: the Changes tab.
     pub(super) fn open_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pane.front = None;
         self.open_pane(Tab::Changes, window, cx);
     }
 
@@ -461,11 +468,13 @@ impl Workspace {
         {
             window.focus(&self.pane.focus, cx);
             cx.notify();
-        } else if self.pane.tab == Tab::Changes
+        } else if self.pane.front.is_none()
+            && self.pane.tab == Tab::Changes
             && (self.filter_words().is_some() || self.find_focused(window, cx))
         {
             self.clear_filter(window, cx);
-        } else if self.pane.tab == Tab::Steps
+        } else if self.pane.front.is_none()
+            && self.pane.tab == Tab::Steps
             && (self.find_holds_words() || self.find_focused(window, cx))
         {
             self.close_find(window, cx);
@@ -729,6 +738,10 @@ impl Workspace {
         {
             return;
         }
+        // A file's keys are its editor's; `esc` alone is the pane's.
+        if self.pane.front.is_some() && keystroke.key != "escape" {
+            return;
+        }
         let tab = self.pane.tab;
         let handled = match (tab, keystroke.key.as_str()) {
             // A question of the pane's own run is answered with its safe
@@ -813,9 +826,14 @@ pub(super) fn render(
     let step_count = ws.transcript.steps().len();
     let change_count = ws.pane.rows.len();
 
-    let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
+    let body: AnyElement = if let Some(shown) = ws
+        .pane
+        .picture
+        .clone()
+        .filter(|_| on_steps && ws.pane.front.is_none())
+    {
         picture::tab(ws, &shown, &t, cx)
-    } else if on_steps && ws.pane.file.is_some() {
+    } else if ws.pane.front.is_some() {
         file::tab(ws, window, &t, cx)
     } else if on_steps {
         steps::tab(ws, &running, tick, &t, cx)
@@ -824,7 +842,7 @@ pub(super) fn render(
     };
     if on_steps && !ws.pane.opened() {
         ws.ensure_find(window, cx);
-    } else if !on_steps {
+    } else if !on_steps && ws.pane.front.is_none() {
         ws.ensure_filter(window, cx);
     }
     let toolbar = toolbar(ws, &t, cx);
@@ -880,7 +898,14 @@ pub(super) fn render(
                 // After `on_double_click`, which is implemented for `Stateful` only.
                 .test_support()
         }))
-        .child(tabs(ws.pane.tab, step_count, change_count, &t, cx))
+        .child(tabs(
+            ws.pane.front.is_none().then_some(ws.pane.tab),
+            step_count,
+            change_count,
+            file::tabs(ws, &t, cx),
+            &t,
+            cx,
+        ))
         .children(toolbar)
         .child(body)
 }
@@ -890,11 +915,15 @@ pub(super) fn render(
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    // A file's tab has its own head.
+    if ws.pane.front.is_some() {
+        return None;
+    }
     if ws.pane.tab == Tab::Changes {
         let buttons = changes::toolbar_buttons(ws, t, cx);
         return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, t).into_any_element());
     }
-    if ws.pane.opened() {
+    if ws.pane.picture.is_some() {
         let back = widgets::tool_with_words(
             "pane-back",
             Chrome::Back,
@@ -968,23 +997,26 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
     Some(widgets::toolbar(controls, t).into_any_element())
 }
 
-/// The two tabs with their counts, and the close button.
+/// The two tabs with their counts, a tab for each open file, and the close
+/// button. `current` is `None` while a file's tab is in front.
 fn tabs(
-    current: Tab,
+    current: Option<Tab>,
     steps: usize,
     changes: usize,
+    files: Vec<AnyElement>,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let t = *t;
     let tab = |id: &'static str, label: &'static str, count: usize, which: Tab| {
-        let active = current == which;
+        let active = current == Some(which);
         h_flex()
             .id(id)
             .test_support()
             .aria_label(label)
             .aria_value(count.to_string())
             .aria_expanded(active)
+            .flex_none()
             .gap(px(6.))
             .px(px(space::M))
             .py(px(space::S))
@@ -1000,7 +1032,10 @@ fn tabs(
                     ws.pane.back_to_steps();
                     ws.open_pane(Tab::Steps, window, cx);
                 }
-                Tab::Changes => ws.open_pane(Tab::Changes, window, cx),
+                Tab::Changes => {
+                    ws.pane.front = None;
+                    ws.open_pane(Tab::Changes, window, cx);
+                }
             }))
             .child(label)
             .child(div().text_color(t.hint).regular().child(count.to_string()))
@@ -1008,6 +1043,8 @@ fn tabs(
     h_flex()
         .id("pane-tabs")
         .flex_none()
+        .min_w_0()
+        .overflow_x_hidden()
         .items_end()
         .gap(px(2.))
         .px(px(space::L))
@@ -1016,6 +1053,7 @@ fn tabs(
         .border_color(t.line)
         .child(tab("tab-steps", "Steps", steps, Tab::Steps))
         .child(tab("tab-changes", "Changes", changes, Tab::Changes))
+        .children(files)
         .child(div().flex_1())
         .child(div().pb(px(4.)).child(icon_button(
             "pane-close",

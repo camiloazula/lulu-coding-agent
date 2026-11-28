@@ -25,7 +25,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.open_pane(Tab::Steps, window, cx);
-        self.pane.file = None;
+        self.pane.front = None;
         self.pane.picture = Some(picture);
         self.pane.find = None;
         cx.notify();

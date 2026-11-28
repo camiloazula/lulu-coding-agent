@@ -2041,7 +2041,7 @@ Forty-five boards, ninety references (each board is `app-<name>-dark.png` and
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
-| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:31` clicked (§14): the file in the pane beside the transcript, under `← Back to steps`, its head with the name, the folder in `hint`, `35 lines` and Open in editor; the code read-only in syntax colours on `surface` with line numbers, scrolled so line 31 sits a third of the way down, marked on `accent_soft` |
+| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the file in a tab of its own after Steps and Changes (its icon, `bridge.rs` and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 
@@ -2585,21 +2585,26 @@ image, so `⇧⌘O` opens it again on the steps. `←→`, search and copy have
 nothing to do there and are left unbound until a step is chosen again.
 
 A click on a path in the transcript (a step's target, or a code span of an
-answer that names a file of the workspace, §9.8) opens that file the same
-way, in place of a step under `← Back to steps`: a head with the file's name,
-its folder in `hint`, its length in lines and Open in editor (the same path
-as a row's hover button: Settings › Editor, else the system's text editor),
-and under it the file, read-only, on `surface`, in the highlighter's syntax
-colours with line numbers. It is gpui-component's code editor set read-only
-(no folding, no search panel, no wrap), so it scrolls, selects and copies as
-a code view does and nothing typed reaches the file; a press in it gives it
-the keyboard. A span that names a line (`src/bridge.rs:31`) opens with that
-line a third of the way down, marked on `accent_soft`, the caret at its
-start. A file that is gone, binary (a NUL in its first 8 KB, or not UTF-8),
-over 1 MB or over 50,000 lines is not shown: one line in `muted` says why
-(`This file can't be shown: it is binary`), and Open in editor stays for a
-file that is there. `esc` closes the pane and the pane forgets the file, as
-it forgets an image.
+answer that names a file of the workspace, §9.8) opens that file in a tab of
+its own after Steps and Changes, as Claude's side panel does: the file's icon,
+its name and a close button. A file already open is read again in its tab;
+another gets a tab after the last; closing the tab in front brings the one
+before it forward. Under the tabs, the path as a breadcrumb (the folders
+`muted`, the name `text`, `/` in `hint`) and Open in editor at the right (the
+same path as a row's hover button: Settings › Editor, else the system's text
+editor); under that the file, read-only, on `surface`, in the highlighter's
+syntax colours with line numbers, wrapped. It is gpui-component's code
+editor set read-only (no folding, no search panel), so it scrolls, selects
+and copies as a code view does and nothing typed reaches the file; a press in
+it gives it the keyboard, and its keys are its own (`esc` alone is the
+pane's). A span that names a line (`src/bridge.rs:81`) opens with that line a
+third of the way down as the current line, the caret at its start. A file
+that is gone, binary (a NUL in its first 8 KB, or not UTF-8), over 1 MB or
+over 50,000 lines is not shown: one line in `muted` says why (`This file
+can't be shown: it is binary`), and Open in editor stays for a file that is
+there. `esc` closes the pane; `⇧⌘O` opens it again on the tab that was in
+front. The open files belong to the session and are not kept between
+launches.
 
 ### How the pane is built
 

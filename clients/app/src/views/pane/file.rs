@@ -1,10 +1,11 @@
-//! A file of the workspace, opened in the pane (`app.md` §14): what a click
-//! on a path in the transcript shows. A head with the file's name, its
-//! folder, its length and Open in editor, and under it the file, read-only,
-//! in syntax colours with line numbers: gpui-component's code editor, set
-//! read-only, so it scrolls, selects and copies as any code view does and
-//! nothing typed reaches the file. A link that names a line (`src/lib.rs:42`)
-//! opens with that line in view and marked.
+//! The files of the workspace open in the pane (`app.md` §14): what a click
+//! on a path in the transcript opens, each in a tab of its own after Steps and
+//! Changes. A head with the path as a breadcrumb and Open in editor, and under
+//! it the file, read-only, in syntax colours with line numbers:
+//! gpui-component's code editor, set read-only, so it scrolls, wraps, selects
+//! and copies as any code view does and nothing typed reaches the file. A link
+//! that names a line (`src/lib.rs:42`) opens with that line a third of the way
+//! down, the current line.
 //!
 //! A file that is gone, cannot be read, is binary or is too large to show
 //! says so on one line instead; Open in editor stays for one that is there.
@@ -12,22 +13,20 @@
 use std::io::Read as _;
 use std::path::Path;
 
-use gpui_kit::component::input::{
-    Editor, EditorState, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle,
-};
+use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _,
+    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _,
     IntoElement as _, MouseButton, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
 use agent::capabilities_core::workspace_fs;
 
-use super::{Pane, Tab};
+use super::Pane;
 use crate::icons::Chrome;
-use crate::theme::{self, Slot, Tokens, Type as _};
+use crate::theme::{self, space, Slot, Tokens, Type as _};
 use crate::views::transcript::{icon_button, language_of, open_in_editor, openable};
 use crate::views::Workspace;
 
@@ -131,7 +130,7 @@ fn line_range(text: &str, line: usize) -> Option<std::ops::Range<usize>> {
     None
 }
 
-/// The file the pane shows.
+/// A file open in the pane: one tab of its own.
 pub(super) struct Viewer {
     /// As the link spelled it, without its line.
     path: String,
@@ -143,17 +142,25 @@ pub(super) struct Viewer {
 enum Shown {
     Code {
         editor: Entity<EditorState>,
-        lines: usize,
-        /// The fill under the linked line, drawn in the theme in force.
-        mark: Option<RangeDecorationCollection>,
-        /// The linked line (from 0) and where it starts, still to be brought
-        /// into view: the editor scrolls only once it has been laid out.
-        reveal: Option<(usize, usize)>,
+        /// Where the linked line is in bringing it into view.
+        reveal: Option<Reveal>,
     },
     Problem {
         why: String,
         there: bool,
     },
+}
+
+/// Bringing the linked line into view, a frame at a time: the editor
+/// scrolls only once it has been laid out, and only it knows how its lines
+/// wrap.
+#[derive(Debug, Clone, Copy)]
+enum Reveal {
+    /// Put the caret at the start of the line (byte `0`): the editor scrolls
+    /// it just into view, and its row is the current line's.
+    Caret(usize),
+    /// The editor scrolled: move the line up to a third of the way down.
+    Raise,
 }
 
 /// What the pane shows of a file, for a test to read.
@@ -179,31 +186,22 @@ impl Viewer {
             Read::Problem { why, there } => Shown::Problem { why, there },
             Read::Text { text, lines } => {
                 let language = language_of(path);
-                let row = line.map(|line| line - 1).filter(|&row| row < lines);
-                let range = row.and_then(|row| line_range(&text, row));
+                let start = line
+                    .map(|line| line - 1)
+                    .filter(|&row| row < lines)
+                    .and_then(|row| line_range(&text, row))
+                    .map(|range| range.start);
                 let editor = cx.new(|cx| {
                     let mut state = EditorState::new(window, cx)
                         .language(language)
                         .folding(false)
-                        .searchable(false)
-                        .soft_wrap(false);
+                        .searchable(false);
                     state.set_value(text, window, cx);
                     state
                 });
-                let mark = range.clone().map(|range| {
-                    editor.update(cx, |state, cx| {
-                        state.create_range_decorations_collection(
-                            vec![RangeDecoration::new(range)
-                                .with_style(RangeDecorationStyle::Fill)],
-                            cx,
-                        )
-                    })
-                });
                 Shown::Code {
                     editor,
-                    lines,
-                    mark,
-                    reveal: row.zip(range.as_ref().map(|range| range.start)),
+                    reveal: start.map(Reveal::Caret),
                 }
             }
         };
@@ -213,11 +211,17 @@ impl Viewer {
             shown,
         }
     }
+
+    /// The file's name: what its tab says.
+    fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
 }
 
 impl Workspace {
-    /// A click on a path in the transcript: the pane on that file, at `line`
-    /// (from 1) when the link named one.
+    /// A click on a path in the transcript: the pane on that file's tab, at
+    /// `line` (from 1) when the link named one. A file already open is read
+    /// again in its own tab; another gets a tab after the last.
     pub fn open_file(
         &mut self,
         path: &str,
@@ -226,17 +230,50 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let viewer = Viewer::open(&self.workspace, path, line, window, cx);
-        self.open_pane(Tab::Steps, window, cx);
+        let at = if let Some(at) = self.pane.files.iter().position(|open| open.path == path) {
+            self.pane.files[at] = viewer;
+            at
+        } else {
+            self.pane.files.push(viewer);
+            self.pane.files.len() - 1
+        };
+        self.show_file_tab(at, window, cx);
+    }
+
+    /// The pane on the tab of the open file at `at`, with the keyboard.
+    pub(super) fn show_file_tab(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_popover_keeping_focus(cx);
+        self.pane.open = true;
         self.pane.picture = None;
-        self.pane.file = Some(viewer);
-        self.pane.find = None;
+        self.pane.front = Some(at);
+        self.pane.notice = None;
+        window.focus(&self.pane.focus, cx);
+        cx.notify();
+    }
+
+    /// Close the tab of the open file at `at`: the tab before it comes to
+    /// the front, else the tab the pane was on.
+    pub(super) fn close_file_tab(&mut self, at: usize, cx: &mut Context<Self>) {
+        if at >= self.pane.files.len() {
+            return;
+        }
+        self.pane.files.remove(at);
+        self.pane.front = match self.pane.front {
+            Some(front) if front == at => at.checked_sub(1).or(if self.pane.files.is_empty() {
+                None
+            } else {
+                Some(0)
+            }),
+            Some(front) if front > at => Some(front - 1),
+            other => other,
+        };
         cx.notify();
     }
 
     /// The file the pane shows, if it is on one.
     #[must_use]
     pub fn pane_file(&self, cx: &gpui_kit::App) -> Option<ShownFile> {
-        let viewer = self.pane.file.as_ref().filter(|_| self.pane.open)?;
+        let viewer = self.pane.front_file().filter(|_| self.pane.open)?;
         let (lines, problem) = match &viewer.shown {
             Shown::Code { editor, .. } => {
                 (Some(editor.read(cx).value().lines().count().max(1)), None)
@@ -251,10 +288,20 @@ impl Workspace {
         })
     }
 
+    /// The files open in the pane, in the order of their tabs.
+    #[must_use]
+    pub fn pane_files(&self) -> Vec<String> {
+        self.pane
+            .files
+            .iter()
+            .map(|open| open.path.clone())
+            .collect()
+    }
+
     /// The editor that shows the pane's file, for a test to look into.
     #[must_use]
     pub fn pane_file_editor(&self) -> Option<Entity<EditorState>> {
-        match &self.pane.file.as_ref()?.shown {
+        match &self.pane.front_file()?.shown {
             Shown::Code { editor, .. } => Some(editor.clone()),
             Shown::Problem { .. } => None,
         }
@@ -262,26 +309,79 @@ impl Workspace {
 
     /// Open the pane's file in the editor Settings names.
     pub(super) fn open_shown_file_in_editor(&self, cx: &gpui_kit::App) {
-        if let Some(viewer) = &self.pane.file {
+        if let Some(viewer) = self.pane.front_file() {
             open_in_editor(&self.workspace, &viewer.path, cx);
         }
     }
 }
 
 impl Pane {
-    /// Leave the image or the file for the steps.
+    /// Leave an image or a file's tab for the steps.
     pub(super) fn back_to_steps(&mut self) {
         self.picture = None;
-        self.file = None;
+        self.front = None;
     }
 
-    /// The pane shows an image or a file in place of a step.
+    /// The pane shows an image, or a file's tab, in place of a step.
     pub(super) fn opened(&self) -> bool {
-        self.picture.is_some() || self.file.is_some()
+        self.picture.is_some() || self.front.is_some()
+    }
+
+    /// The file whose tab is in front.
+    fn front_file(&self) -> Option<&Viewer> {
+        self.files.get(self.front?)
     }
 }
 
-/// The tab's body while a file is open.
+/// The tabs of the open files, after Steps and Changes: the file's icon and
+/// its name, and a close button.
+pub(super) fn tabs(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+    let t = *t;
+    ws.pane
+        .files
+        .iter()
+        .enumerate()
+        .map(|(at, open)| {
+            let active = ws.pane.front == Some(at);
+            let name: SharedString = open.name().to_string().into();
+            h_flex()
+                .id(("tab-file", at))
+                .test_support()
+                .aria_label(name.clone())
+                .aria_expanded(active)
+                .min_w_0()
+                .flex_shrink(1.)
+                .gap(px(6.))
+                .pl(px(space::M))
+                .pr(px(space::S))
+                .py(px(space::S))
+                .mb(px(-1.))
+                .cursor_pointer()
+                .border_b_2()
+                .border_color(if active { t.accent } else { t.sunk })
+                .slot(Slot::Ui, &t)
+                .text_color(if active { t.text } else { t.muted })
+                .emphasis(active)
+                .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
+                .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
+                .child(div().min_w_0().truncate().child(name))
+                .child(icon_button(
+                    ("tab-file-close", at),
+                    Chrome::Dismiss.icon(),
+                    "Close the file",
+                    &t,
+                    cx.listener(move |ws, _, _, cx| {
+                        cx.stop_propagation();
+                        ws.close_file_tab(at, cx);
+                    }),
+                ))
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// The body of a file's tab: the path as a breadcrumb with Open in editor,
+/// and the code under it.
 pub(super) fn tab(
     ws: &mut Workspace,
     window: &mut Window,
@@ -290,23 +390,40 @@ pub(super) fn tab(
 ) -> AnyElement {
     let t = *t;
     let mono = theme::mono(cx);
-    let Some(viewer) = ws.pane.file.as_mut() else {
+    let Some(viewer) = ws.pane.front.and_then(|at| ws.pane.files.get_mut(at)) else {
         return div().into_any_element();
     };
-    let (name, folder) = match viewer.path.rsplit_once('/') {
-        Some((folder, name)) => (name.to_string(), Some(folder.to_string())),
-        None => (viewer.path.clone(), None),
+    let there = match &viewer.shown {
+        Shown::Code { .. } => true,
+        Shown::Problem { there, .. } => *there,
     };
-    let (meta, there) = match &viewer.shown {
-        Shown::Code { lines, .. } => (
-            Some(format!(
-                "{lines} {}",
-                if *lines == 1 { "line" } else { "lines" }
-            )),
-            true,
-        ),
-        Shown::Problem { there, .. } => (None, *there),
-    };
+    // `clients / app / src / bridge.rs`: the folders `muted`, the name `text`.
+    let parts: Vec<&str> = viewer
+        .path
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let mut crumbs = Vec::new();
+    for (at, part) in parts.iter().enumerate() {
+        let last = at + 1 == parts.len();
+        if at > 0 {
+            crumbs.push(
+                div()
+                    .flex_none()
+                    .text_color(t.hint)
+                    .child("/")
+                    .into_any_element(),
+            );
+        }
+        crumbs.push(
+            div()
+                .when(!last, |crumb| crumb.flex_shrink(1.).min_w_0().truncate())
+                .when(last, gpui_kit::Styled::flex_none)
+                .text_color(if last { t.text } else { t.muted })
+                .child(SharedString::from((*part).to_string()))
+                .into_any_element(),
+        );
+    }
     let head = h_flex()
         .id("pane-file-head")
         .test_support()
@@ -314,22 +431,13 @@ pub(super) fn tab(
         .aria_value(viewer.path.clone())
         .flex_none()
         .items_center()
-        .gap(px(8.))
+        .gap(px(6.))
         .px(px(16.))
         .py(px(6.))
         .border_b_1()
         .border_color(t.line)
         .slot(Slot::Ui, &t)
-        .child(div().flex_none().strong().text_color(t.text).child(name))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(t.hint)
-                .children(folder),
-        )
-        .children(meta.map(|meta| div().flex_none().text_color(t.hint).child(meta)))
+        .child(h_flex().flex_1().min_w_0().gap(px(6.)).children(crumbs))
         .when(there, |head| {
             head.child(icon_button(
                 "pane-file-open",
@@ -354,48 +462,12 @@ pub(super) fn tab(
                 "This file can't be shown: {why}"
             )))
             .into_any_element(),
-        Shown::Code {
-            editor,
-            mark,
-            reveal,
-            ..
-        } => {
-            if let Some(mark) = mark {
-                if let Some(range) = mark.get_ranges(cx).first().cloned() {
-                    mark.set(
-                        vec![RangeDecoration::new(range)
-                            .with_style(RangeDecorationStyle::Fill)
-                            .with_color(t.accent_soft)],
-                        cx,
-                    );
-                }
-            }
-            if let Some((row, start)) = *reveal {
-                // Laid out once: the line a third of the way down, the
-                // caret at its start for the keys. Its rows are a `Ui` line, as
-                // it is styled below.
-                let height = px(Slot::Ui.line_at(t.size));
-                let laid_out = editor.update(cx, |state, cx| {
-                    let Some(rows) = state.visible_row_range() else {
-                        return false;
-                    };
-                    let shown = rows.len().max(1);
-                    let top = row.saturating_sub(shown / 3);
-                    // The caret moves without the keyboard: the pane keeps it.
-                    state.set_selected_range(start..start, cx);
-                    #[allow(
-                        clippy::cast_precision_loss,
-                        reason = "a file of the pane has at most 50,000 lines"
-                    )]
-                    let y = height * (top as f32);
-                    state.set_scroll_offset(point(px(0.), -y), cx);
-                    true
-                });
-                if laid_out {
-                    *reveal = None;
-                } else {
+        Shown::Code { editor, reveal } => {
+            if let Some(step) = *reveal {
+                *reveal = reveal_step(editor, step, t.size, cx);
+                if reveal.is_some() {
                     // A notify during a draw asks for no frame: ask for the
-                    // next one, in which the editor has been laid out.
+                    // next one, in which the editor has caught up.
                     window.request_animation_frame();
                 }
             }
@@ -426,6 +498,44 @@ pub(super) fn tab(
         .child(head)
         .child(body)
         .into_any_element()
+}
+
+/// One step of bringing the linked line into view; the step still to come.
+fn reveal_step(
+    editor: &Entity<EditorState>,
+    step: Reveal,
+    size: theme::TextSize,
+    cx: &mut Context<Workspace>,
+) -> Option<Reveal> {
+    editor
+        .update(cx, |state, cx| {
+            let rows = state.visible_row_range()?.len().max(1);
+            Some(match step {
+                Reveal::Caret(start) => {
+                    // The caret moves without the keyboard: the pane keeps it.
+                    state.set_selected_range(start..start, cx);
+                    Some(Reveal::Raise)
+                }
+                Reveal::Raise => {
+                    // Scrolled just into view, the line is the last row shown;
+                    // not scrolled, it was in view already and stays put.
+                    let mut offset = state.scroll_offset();
+                    if offset.y < px(0.) {
+                        let row = px(Slot::Ui.line_at(size));
+                        #[allow(
+                            clippy::cast_precision_loss,
+                            reason = "a pane shows a few dozen rows"
+                        )]
+                        let up = row * ((rows - 1 - rows / 3) as f32);
+                        offset.y -= up;
+                        state.set_scroll_offset(offset, cx);
+                    }
+                    None
+                }
+            })
+        })
+        // Not laid out yet: the same step at the next frame.
+        .unwrap_or(Some(step))
 }
 
 #[cfg(test)]

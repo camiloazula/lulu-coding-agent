@@ -1,7 +1,7 @@
 //! The file viewer (`docs/design/app.md` §14): a click on a path in the
 //! transcript (a code span of an answer, a step's target) opens the file in
-//! the pane, read-only, in syntax colours with line numbers, the line a link
-//! names in view and marked; the head's Open in editor hands the file to the
+//! a tab of its own in the pane, read-only, in syntax colours with line
+//! numbers, the line a link names in view as the current line; the head's Open in editor hands the file to the
 //! editor; a file that is gone, binary or too large says so on one line.
 
 use crate::Settle as _;
@@ -18,7 +18,7 @@ use super::boards::{capture, done, play, read, read_end, repo, rows_of, text, wa
 
 /// The file the answer links, at the line it names.
 const BRIDGE: &str = "src/bridge.rs";
-const LINE: usize = 31;
+const LINE: usize = 81;
 
 /// What the board's file holds: enough Rust that the linked line is below
 /// the first screen of the pane.
@@ -32,7 +32,7 @@ fn bridge_source() -> String {
          impl Bridge {\n    /// A bridge over `runtime`.\n    pub fn new(runtime: Arc<Runtime>) -> Self {\n\
          \x20       let (ops, _) = mpsc::channel(16);\n        Self { runtime, ops }\n    }\n\n",
     );
-    for n in 0..10 {
+    for n in 0..60 {
         let _ = writeln!(source, "    // Step {n} of the hand-over.");
     }
     source.push_str(
@@ -110,7 +110,12 @@ fn frames(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, n: usize) {
     }
 }
 
-fn has(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &'static str) -> bool {
+fn has(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> bool {
+    let id = id.into();
     cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
         .unwrap()
 }
@@ -190,7 +195,10 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
     assert!(launched.0.borrow().is_empty(), "the link starts no editor");
     assert!(has(&mut cx, handle, "pane-file-head"));
     assert!(has(&mut cx, handle, "pane-file-code"));
-    assert_eq!(cx.update(|cx| ws.read(cx).pane_tab()), Tab::Steps);
+    assert!(
+        has(&mut cx, handle, ("tab-file", 0usize)),
+        "the file has a tab"
+    );
     let editor = cx
         .update(|cx| ws.read(cx).pane_file_editor())
         .expect("the code is in an editor");
@@ -219,10 +227,14 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         );
     }
 
-    // Back to steps, then the step's target: the file from its top.
-    click(&mut cx, handle, "pane-back");
-    assert!(shown(&mut cx, &ws).is_none(), "back to the steps");
+    // Steps, then the step's target: the same tab, the file from its top.
+    click(&mut cx, handle, "tab-steps");
+    assert!(shown(&mut cx, &ws).is_none(), "the Steps tab is in front");
     assert!(cx.update(|cx| ws.read(cx).pane_step()).is_some());
+    assert!(
+        has(&mut cx, handle, ("tab-file", 0usize)),
+        "the file's tab stays"
+    );
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
     let step = rows_of(&mut cx, handle, "step", count)[0];
     click(&mut cx, handle, ("link", step));
@@ -231,10 +243,15 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         Some((BRIDGE.to_string(), None)),
         "the step's path opens the file in the pane"
     );
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).pane_files()),
+        [BRIDGE],
+        "a file already open keeps its one tab"
+    );
     assert_eq!(launched.0.borrow().len(), 1, "and starts no editor");
 
     // What is not shown says why, on one line; Open in editor stays for a
-    // file that is there.
+    // file that is there. Each file gets a tab of its own.
     for (path, why, there) in [
         ("logo.png", "it is binary", true),
         ("big.txt", "it is 1.0 MB, over 1 MB", true),
@@ -254,8 +271,29 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         assert!(!has(&mut cx, handle, "pane-file-code"), "{path}");
         assert_eq!(has(&mut cx, handle, "pane-file-open"), there, "{path}");
     }
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).pane_files()),
+        [BRIDGE, "logo.png", "big.txt", "gone.rs"]
+    );
 
-    // `esc` closes the pane; `⇧⌘O` reopens it on the steps.
+    // A tab's close button: the tab before it comes to the front.
+    click(&mut cx, handle, ("tab-file-close", 3usize));
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).pane_files()),
+        [BRIDGE, "logo.png", "big.txt"]
+    );
+    assert_eq!(
+        shown(&mut cx, &ws).map(|file| file.path),
+        Some("big.txt".to_string())
+    );
+    // A click on another file's tab brings it to the front.
+    click(&mut cx, handle, ("tab-file", 0usize));
+    assert_eq!(
+        shown(&mut cx, &ws).map(|file| file.path),
+        Some(BRIDGE.to_string())
+    );
+
+    // `esc` closes the pane; `⇧⌘O` opens it again on the same tab.
     cx.update_window(handle.into(), |_, window, cx| {
         window.press("escape", cx);
         window.render_frame(cx);
@@ -266,5 +304,9 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
     })
     .unwrap();
-    assert!(shown(&mut cx, &ws).is_none(), "a file is looked at once");
+    assert_eq!(
+        shown(&mut cx, &ws).map(|file| file.path),
+        Some(BRIDGE.to_string()),
+        "the file's tab is in front again"
+    );
 }
