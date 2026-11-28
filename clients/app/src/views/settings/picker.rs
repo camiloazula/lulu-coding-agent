@@ -17,9 +17,10 @@ use gpui_kit::{
 };
 
 use super::appearance::{preview_look, Which};
+use super::kit::Tone;
 use super::SettingsSheet;
 use crate::theme::picker::{self, Hsv};
-use crate::theme::{self, Hex, Tokens};
+use crate::theme::{self, Hex, Refusal, Tokens};
 
 /// The panel's width, and the room round what it holds.
 const PANEL_WIDTH: f32 = 240.;
@@ -57,7 +58,13 @@ pub(super) struct Open {
     /// The mode on show when it opened; the picker is for that mode's colour,
     /// and goes when the mode changes.
     pub(super) dark: bool,
+    /// Where the pointer or the keys took the colour. A background can only
+    /// be the nearest colour its mode serves ([`Open::shown`]); this keeps the
+    /// place that was asked for, so that a hue that serves it again gives it
+    /// back, and is that colour once the drag is over.
     pub(super) hsv: Hsv,
+    /// The refusal was said since the last press or key: once is enough.
+    told: bool,
     /// The colour the picker last put in force, or found in force: when the
     /// row shows another, someone else changed it and the handles follow.
     pub(super) applied: Hex,
@@ -85,12 +92,23 @@ impl Open {
             which,
             dark,
             hsv: Hsv::of(hex),
+            told: false,
             applied: hex,
             drag: None,
             dirty: false,
             offset,
             square: cx.focus_handle().tab_stop(true),
             hue: cx.focus_handle().tab_stop(true),
+        }
+    }
+
+    /// Where the handles are, and what is put in force: the picked place, or
+    /// for a background the nearest place its mode serves.
+    fn shown(&self) -> Hsv {
+        if self.which == Which::Background {
+            self.hsv.served(self.dark)
+        } else {
+            self.hsv
         }
     }
 
@@ -190,6 +208,7 @@ impl SettingsSheet {
             return;
         };
         open.drag = Some(surface);
+        open.told = false;
         window.focus(open.handle(surface), cx);
         self.pick_at(surface, at, window, cx);
     }
@@ -232,10 +251,14 @@ impl SettingsSheet {
         self.end_drag(window, cx);
     }
 
-    /// The drag is over: save what it picked.
+    /// The drag is over: the colour is the one that was shown (a background
+    /// that was asked for beyond what its mode serves is the nearest that it
+    /// does), and it is saved.
     fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = self.appearance.picker.as_mut() {
             open.drag = None;
+            open.hsv = open.shown();
+            open.told = false;
         }
         self.commit_pick(window, cx);
     }
@@ -260,13 +283,23 @@ impl SettingsSheet {
 
     /// Show the picker's colour: put in force in every window, unsaved, when it
     /// is not the one in force already. A background the mode cannot serve is
-    /// refused, in the words typing it would get.
+    /// put in force as the nearest one it can, and the first time that happens
+    /// the status line says why, in the words typing it would get.
     fn preview_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let Some(open) = self.appearance.picker.as_mut() else {
             return;
         };
-        let hex = open.hsv.hex();
+        let shown = open.shown();
+        let hex = shown.hex();
+        if shown != open.hsv && !open.told {
+            open.told = true;
+            let refusal = Refusal::Background { dark: open.dark };
+            self.say(Tone::Err, refusal.to_string(), cx);
+        }
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
         if hex == open.applied {
             return;
         }
@@ -279,7 +312,7 @@ impl SettingsSheet {
                 open.dirty = true;
                 preview_look(look, window, cx);
             }
-            Err(refusal) => self.say(super::kit::Tone::Err, refusal.to_string(), cx),
+            Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
         }
     }
 
@@ -319,20 +352,20 @@ impl SettingsSheet {
         let Some(open) = self.appearance.picker.as_mut() else {
             return;
         };
-        open.hsv = open.hsv.nudged(ds, dv, dh);
+        // From where the handle is: a key does not pile up beyond what a
+        // background's mode serves.
+        open.hsv = open.shown().nudged(ds, dv, dh);
         self.preview_pick(window, cx);
     }
 
     /// A key went up on a surface: what its key presses put in force is saved,
     /// unless the pointer is still dragging, which saves when it is let go.
     pub(super) fn picker_key_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .appearance
-            .picker
-            .as_ref()
-            .is_some_and(|open| open.drag.is_none())
-        {
-            self.commit_pick(window, cx);
+        if let Some(open) = self.appearance.picker.as_mut() {
+            if open.drag.is_none() {
+                open.told = false;
+                self.commit_pick(window, cx);
+            }
         }
     }
 
@@ -354,7 +387,7 @@ impl SettingsSheet {
     #[must_use]
     pub fn picker_shown(&self) -> Option<(&'static str, Hex)> {
         let open = self.appearance.picker.as_ref()?;
-        Some((open.which.label(), open.hsv.hex()))
+        Some((open.which.label(), open.shown().hex()))
     }
 
     /// The panel for `which`, when the picker is open on it.
@@ -426,7 +459,8 @@ fn square(
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,
 ) -> AnyElement {
-    let Hsv { h, s, v } = open.hsv;
+    let shown = open.shown();
+    let Hsv { h, s, v } = shown;
     let [under, over] = picker::square(h);
     let size = HANDLE
         + if open.square.is_focused(window) {
@@ -434,7 +468,7 @@ fn square(
         } else {
             0.
         };
-    let colour = open.hsv.hex();
+    let colour = shown.hex();
     div()
         .id("colour-picker-square")
         .test_support()
