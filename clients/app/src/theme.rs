@@ -16,7 +16,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use agent::config::{AppearanceSettings, ThemeChoice, ThemePreset};
+use agent::config::{AppearanceSettings, ColourSettings, ThemeChoice, ThemePreset};
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeConfig, ThemeMode};
@@ -47,6 +47,88 @@ impl Hex {
     pub fn colour(self) -> Colour {
         rgb(self.0).into()
     }
+
+    /// The nearest `#rrggbb` to `colour`, its alpha dropped.
+    #[must_use]
+    pub fn of(colour: Colour) -> Self {
+        let rgb = colour.to_rgb();
+        Self::of_rgb(rgb.r, rgb.g, rgb.b)
+    }
+
+    /// The nearest `#rrggbb` to a red, green and blue, each from 0 to 1.
+    #[must_use]
+    pub fn of_rgb(r: f32, g: f32, b: f32) -> Self {
+        let byte = |channel: f32| (channel.clamp(0., 1.) * 255.).round() as u32;
+        Self::new(byte(r) << 16 | byte(g) << 8 | byte(b))
+    }
+
+    /// The colour `text` writes: `#rrggbb`, or `#rgb` for each digit twice,
+    /// in either case; spaces round it are fine. Never an alpha, and never
+    /// without the `#`.
+    pub fn read(text: &str) -> Result<Self, Refusal> {
+        let not = || Refusal::NotAColour(text.trim().to_string());
+        let digits = text.trim().strip_prefix('#').ok_or_else(not)?;
+        if !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+            return Err(not());
+        }
+        let value = u32::from_str_radix(digits, 16).map_err(|_| not())?;
+        match digits.len() {
+            6 => Ok(Self::new(value)),
+            3 => {
+                let double = |nibble: u32| nibble << 4 | nibble;
+                Ok(Self::new(
+                    double(value >> 8 & 0xf) << 16
+                        | double(value >> 4 & 0xf) << 8
+                        | double(value & 0xf),
+                ))
+            }
+            _ => Err(not()),
+        }
+    }
+}
+
+/// Why a look was not taken: each one's `Display` is the words the Settings
+/// sheet's status line says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// What was typed for a colour is not `#rrggbb`.
+    NotAColour(String),
+    /// A background no text can reach 7:1 on in this mode: `dark` is the mode.
+    Background { dark: bool },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAColour(text) => {
+                let shown: String = text.chars().take(24).collect();
+                let more = if shown.len() < text.len() { "…" } else { "" };
+                write!(f, "`{shown}{more}` is not a colour: write it as #rrggbb.")
+            }
+            Self::Background { dark: true } => f.write_str(
+                "That background is too light for dark mode: white text must reach 7:1 on it. \
+                 Choose a darker one, or set it under light mode.",
+            ),
+            Self::Background { dark: false } => f.write_str(
+                "That background is too dark for light mode: black text must reach 7:1 on it. \
+                 Choose a lighter one, or set it under dark mode.",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// The person's adjustments to one colour mode of a preset; unset keeps the
+/// preset's own colour. Only a value that differs from the preset's is held.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Adjust {
+    /// Links, the send button, the meter.
+    pub accent: Option<Hex>,
+    /// The colour behind the app's content.
+    pub background: Option<Hex>,
+    /// The main text colour.
+    pub foreground: Option<Hex>,
 }
 
 /// `#rrggbb`, in lower case.
@@ -732,15 +814,40 @@ impl Font {
     }
 }
 
-/// What Settings › Appearance holds: the colour preset and the window's face.
-/// It is kept as a global; [`apply`] puts a new one in force.
+/// What Settings › Appearance holds: the colour preset, the person's
+/// adjustments to its colours in each mode, and the window's face. It is only
+/// ever built valid, and kept as a global; [`apply`] puts a new one in force.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Look {
     preset: ThemePreset,
     font: Font,
+    dark: Adjust,
+    light: Adjust,
 }
 
 impl Global for Look {}
+
+/// A colour of a look as the page shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    /// The colour in force.
+    pub colour: Hex,
+    /// Whether a colour the person gave was stepped to read, so the colour in
+    /// force is not what they typed: the row says `Drawn as #7189c9 so it
+    /// reads here.`
+    pub stepped: bool,
+}
+
+/// The three colours a person adjusts, as the mode on show draws them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Drawn {
+    /// The accent.
+    pub accent: Shown,
+    /// The background; used as given, never stepped.
+    pub background: Shown,
+    /// The foreground, which is the set's `text`.
+    pub foreground: Shown,
+}
 
 impl Look {
     /// `preset`'s own colours in Inter: a start over, nothing adjusted.
@@ -748,7 +855,7 @@ impl Look {
     pub fn of(preset: ThemePreset) -> Self {
         Self {
             preset,
-            font: Font::Inter,
+            ..Self::default()
         }
     }
 
@@ -756,6 +863,20 @@ impl Look {
     #[must_use]
     pub fn with_font(self, font: Font) -> Self {
         Self { font, ..self }
+    }
+
+    /// Start over on `preset`: its own colours in both modes, every
+    /// adjustment cleared, the font kept.
+    #[must_use]
+    pub fn with_preset(self, preset: ThemePreset) -> Self {
+        Self::of(preset).with_font(self.font)
+    }
+
+    /// The same preset with every adjustment cleared, the font kept.
+    #[must_use]
+    pub fn cleared(self) -> Self {
+        let preset = self.preset;
+        self.with_preset(preset)
     }
 
     /// The colour preset.
@@ -770,15 +891,109 @@ impl Look {
         &self.font
     }
 
-    /// The token set this look draws in one mode.
+    /// What is adjusted in one mode.
+    #[must_use]
+    pub fn adjustment(&self, dark: bool) -> &Adjust {
+        if dark {
+            &self.dark
+        } else {
+            &self.light
+        }
+    }
+
+    /// Whether any colour of either mode is adjusted: what Reset puts back.
+    #[must_use]
+    pub fn is_adjusted(&self) -> bool {
+        self.dark != Adjust::default() || self.light != Adjust::default()
+    }
+
+    /// `change` made to the adjustments of one mode.
+    fn adjust(mut self, dark: bool, change: impl FnOnce(&mut Adjust, &Palette)) -> Self {
+        let own = presets::palette(self.preset, dark);
+        let adjust = if dark {
+            &mut self.dark
+        } else {
+            &mut self.light
+        };
+        change(adjust, &own);
+        self
+    }
+
+    /// The accent in one mode: `None`, or a value equal to the preset's own,
+    /// leaves the preset's. The accent is never refused: it is stepped
+    /// to read ([`derive::legible_on`]).
+    #[must_use]
+    pub fn with_accent(self, dark: bool, accent: Option<Hex>) -> Self {
+        self.adjust(dark, |adjust, own| {
+            adjust.accent = accent.filter(|accent| *accent != own.accent);
+        })
+    }
+
+    /// The foreground (the text colour) in one mode, as [`Self::with_accent`].
+    #[must_use]
+    pub fn with_foreground(self, dark: bool, foreground: Option<Hex>) -> Self {
+        self.adjust(dark, |adjust, own| {
+            adjust.foreground = foreground.filter(|foreground| *foreground != own.text);
+        })
+    }
+
+    /// The background in one mode, as [`Self::with_accent`], but refused when
+    /// the mode cannot serve it ([`derive::serves`]): the one colour whose
+    /// contrast is a refusal.
+    pub fn with_background(self, dark: bool, background: Option<Hex>) -> Result<Self, Refusal> {
+        if background.is_some_and(|background| !derive::serves(background, dark)) {
+            return Err(Refusal::Background { dark });
+        }
+        Ok(self.adjust(dark, |adjust, own| {
+            adjust.background = background.filter(|background| *background != own.bg);
+        }))
+    }
+
+    /// One of the preset's named accents, in both modes.
+    #[must_use]
+    pub fn with_named_accent(self, accent: &presets::Accent) -> Self {
+        self.with_accent(true, Some(accent.dark))
+            .with_accent(false, Some(accent.light))
+    }
+
+    /// The palette this look draws in one mode.
+    fn palette(&self, dark: bool) -> Palette {
+        derive::adjusted(
+            &presets::palette(self.preset, dark),
+            self.adjustment(dark),
+            dark,
+        )
+    }
+
+    /// The token set this look draws in one mode: the preset's table verbatim
+    /// where that mode has no adjustment, else [`derive::adjusted`] of it.
     #[must_use]
     pub fn tokens(&self, dark: bool) -> Tokens {
-        presets::tokens(self.preset, dark)
+        Tokens::made(dark, &self.palette(dark))
+    }
+
+    /// The three adjustable colours as one mode draws them, and whether each
+    /// was stepped from what the person gave.
+    #[must_use]
+    pub fn drawn(&self, dark: bool) -> Drawn {
+        let palette = self.palette(dark);
+        let adjust = self.adjustment(dark);
+        let shown = |given: Option<Hex>, drawn: Hex| Shown {
+            colour: drawn,
+            stepped: given.is_some_and(|given| given != drawn),
+        };
+        Drawn {
+            accent: shown(adjust.accent, palette.accent),
+            background: shown(None, palette.bg),
+            foreground: shown(adjust.foreground, palette.text),
+        }
     }
 
     /// The look `settings` (`app.appearance`) describe, and what was left
     /// out of it, each as a sentence for the log: a font that `installed`
-    /// does not find is dropped and Inter stands. Unset is the default look.
+    /// does not find, a colour that is not `#rrggbb` and a background its mode
+    /// refuses are dropped, and the preset's own stands. Unset is the default
+    /// look.
     #[must_use]
     pub fn read(
         settings: Option<&AppearanceSettings>,
@@ -800,10 +1015,30 @@ impl Look {
                 Font::Inter
             }
         };
-        let look = Self {
-            preset: settings.preset.unwrap_or_default(),
-            font,
-        };
+        let mut look = Self::of(settings.preset.unwrap_or_default()).with_font(font);
+        for (dark, mode, colours) in [
+            (true, "dark", &settings.dark),
+            (false, "light", &settings.light),
+        ] {
+            for (key, text) in [
+                ("accent", &colours.accent),
+                ("background", &colours.background),
+                ("foreground", &colours.foreground),
+            ] {
+                let Some(text) = text else { continue };
+                let taken = Hex::read(text).and_then(|hex| match key {
+                    "accent" => Ok(look.clone().with_accent(dark, Some(hex))),
+                    "background" => look.clone().with_background(dark, Some(hex)),
+                    _ => Ok(look.clone().with_foreground(dark, Some(hex))),
+                });
+                match taken {
+                    Ok(taken) => look = taken,
+                    Err(refusal) => left_out.push(format!(
+                        "app.appearance.{mode}.{key}: {refusal} The preset's colour is used."
+                    )),
+                }
+            }
+        }
         (look, left_out)
     }
 
@@ -816,12 +1051,18 @@ impl Look {
             Font::System => Some(SYSTEM_FONT_SETTING.to_string()),
             Font::Family(name) => Some(name.to_string()),
         };
-        let preset = (self.preset != ThemePreset::default()).then_some(self.preset);
-        (preset.is_some() || font.is_some()).then(|| AppearanceSettings {
-            preset,
+        let colours = |adjust: &Adjust| ColourSettings {
+            accent: adjust.accent.map(|hex| hex.to_string()),
+            background: adjust.background.map(|hex| hex.to_string()),
+            foreground: adjust.foreground.map(|hex| hex.to_string()),
+        };
+        let settings = AppearanceSettings {
+            preset: (self.preset != ThemePreset::default()).then_some(self.preset),
             font,
-            ..AppearanceSettings::default()
-        })
+            dark: colours(&self.dark),
+            light: colours(&self.light),
+        };
+        (settings != AppearanceSettings::default()).then_some(settings)
     }
 }
 
@@ -1146,44 +1387,228 @@ mod tests {
         assert_eq!(look.settings(), None, "the default look writes nothing");
     }
 
-    /// `app.appearance` is read into a look and written back from it; a font
-    /// that is not installed is dropped and named.
+    /// A look with something adjusted in each mode and a font.
+    fn adjusted_look(preset: ThemePreset) -> Look {
+        let hex = |text: &str| Hex::read(text).expect("a colour");
+        Look::of(preset)
+            .with_font(Font::Family("Avenir Next".into()))
+            .with_accent(true, Some(hex("#3D59A1")))
+            .with_background(true, Some(hex("#0b0c10")))
+            .expect("dark enough")
+            .with_foreground(true, Some(hex("#ffeedd")))
+            .with_background(false, Some(hex("#ffffff")))
+            .expect("light enough")
+            .with_foreground(false, Some(hex("#220011")))
+    }
+
+    /// `app.appearance` is read into a look and written back from it, in each
+    /// preset, with colours, a font, or nothing; and what cannot be used is
+    /// dropped, one part at a time, and named.
     #[test]
-    fn a_look_is_read_from_the_config_and_written_back() {
+    fn the_config_is_read_and_written() {
         let installed = |name: &str| name == "Avenir Next";
         let (default, said) = Look::read(None, installed);
         assert_eq!((default, said), (Look::default(), Vec::new()));
-        for (font, expected) in [
-            (None, Font::Inter),
-            (Some("system"), Font::System),
-            (Some("Inter"), Font::Inter),
-            (Some("Avenir Next"), Font::Family("Avenir Next".into())),
-        ] {
-            let settings = AppearanceSettings {
-                font: font.map(str::to_string),
-                ..AppearanceSettings::default()
-            };
-            let (look, said) = Look::read(Some(&settings), installed);
-            assert_eq!(look.font(), &expected, "{font:?}");
-            assert!(said.is_empty(), "{font:?}: {said:?}");
-            let written = look.settings();
-            assert_eq!(Look::read(written.as_ref(), installed).0, look, "{font:?}");
+        for preset in ThemePreset::ALL {
+            for look in [
+                Look::of(preset),
+                Look::of(preset).with_font(Font::System),
+                adjusted_look(preset),
+            ] {
+                let written = look.settings();
+                assert_eq!(written.is_none(), look == Look::default());
+                let (read, said) = Look::read(written.as_ref(), installed);
+                assert_eq!(read, look, "{preset:?}");
+                assert!(said.is_empty(), "{preset:?}: {said:?}");
+            }
         }
+        let written = adjusted_look(ThemePreset::Lulu)
+            .settings()
+            .expect("written");
+        assert_eq!(written.preset, None, "Lulu is the unset preset");
+        assert_eq!(written.font.as_deref(), Some("Avenir Next"));
+        assert_eq!(written.dark.accent.as_deref(), Some("#3d59a1"), "as typed");
+        assert_eq!(written.light.accent, None, "an unset colour writes nothing");
+
+        // Each bad part is dropped on its own; its neighbours stay.
         let settings = AppearanceSettings {
+            preset: Some(ThemePreset::Lulu),
             font: Some("Comic Sans".to_string()),
-            ..AppearanceSettings::default()
+            dark: ColourSettings {
+                accent: Some("blue".to_string()),
+                background: Some("#0b0c10".to_string()),
+                foreground: Some("#12345".to_string()),
+            },
+            light: ColourSettings {
+                accent: Some("#2563eb".to_string()),
+                background: Some("#777777".to_string()),
+                foreground: Some("#220011".to_string()),
+            },
         };
         let (look, said) = Look::read(Some(&settings), installed);
-        assert_eq!(look, Look::default(), "the font is dropped");
-        assert_eq!(said.len(), 1);
-        assert!(said[0].contains("Comic Sans"), "{said:?}");
+        assert_eq!(look.font(), &Font::Inter, "the font is dropped");
+        assert_eq!(look.adjustment(true).accent, None);
+        assert_eq!(look.adjustment(true).foreground, None);
+        assert_eq!(look.adjustment(true).background, Hex::read("#0b0c10").ok());
+        assert_eq!(look.adjustment(false).background, None, "mid-toned");
+        assert_eq!(look.adjustment(false).foreground, Hex::read("#220011").ok());
         assert_eq!(
-            Look::default().with_font(Font::System).settings(),
-            Some(AppearanceSettings {
-                font: Some("system".to_string()),
-                ..AppearanceSettings::default()
-            })
+            look.adjustment(false).accent,
+            Hex::read("#2563eb").ok(),
+            "Lulu's light blue is its own, not the preset's accent"
         );
+        assert_eq!(said.len(), 4, "{said:?}");
+        for (at, expected) in [
+            "app.appearance.font: `Comic Sans`",
+            "app.appearance.dark.accent: `blue` is not a colour",
+            "app.appearance.dark.foreground: `#12345` is not a colour",
+            "app.appearance.light.background: That background is too dark for light mode",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(said[at].starts_with(expected), "{at}: {said:?}");
+        }
+        // A value equal to the preset's own is not held.
+        let own = AppearanceSettings {
+            dark: ColourSettings {
+                accent: Some("#FF7033".to_string()),
+                ..ColourSettings::default()
+            },
+            ..AppearanceSettings::default()
+        };
+        assert_eq!(Look::read(Some(&own), installed).0, Look::default());
+    }
+
+    #[test]
+    fn a_colour_is_read_as_rrggbb() {
+        for (text, expected) in [
+            ("#7aa2f7", 0x7aa2f7),
+            ("#7AA2F7", 0x7aa2f7),
+            ("  #7aa2f7\n", 0x7aa2f7),
+            ("#fff", 0xffffff),
+            ("#3d5", 0x33dd55),
+            ("#000000", 0),
+        ] {
+            assert_eq!(Hex::read(text), Ok(Hex::new(expected)), "{text:?}");
+        }
+        for text in [
+            "",
+            "#",
+            "blue",
+            "7aa2f7",
+            "#12",
+            "#1234",
+            "#12345",
+            "#1234567",
+            "#12345678",
+            "#gggggg",
+            "#12 456",
+            "##123456",
+            "０xffffff",
+            "#ｆｆｆ",
+        ] {
+            assert_eq!(
+                Hex::read(text),
+                Err(Refusal::NotAColour(text.trim().to_string())),
+                "{text:?}"
+            );
+        }
+        assert_eq!(
+            Hex::read("blue").unwrap_err().to_string(),
+            "`blue` is not a colour: write it as #rrggbb."
+        );
+        let long = format!("#{}", "a".repeat(100));
+        let said = Hex::read(&long).unwrap_err().to_string();
+        assert!(said.chars().count() < 80 && said.contains('…'), "{said}");
+    }
+
+    /// Adjustments are per mode and are held only when they differ from the
+    /// preset's; the background is the one colour a mode can refuse.
+    #[test]
+    fn adjustments_are_per_mode_and_a_background_can_be_refused() {
+        let blue = Hex::read("#3d59a1").unwrap();
+        let look = Look::of(ThemePreset::Lulu).with_accent(true, Some(blue));
+        assert_eq!(look.adjustment(true).accent, Some(blue));
+        assert_eq!(
+            look.adjustment(false),
+            &Adjust::default(),
+            "light is untouched"
+        );
+        assert_eq!(look.tokens(false), Tokens::light());
+        assert_ne!(look.tokens(true).accent, Tokens::dark().accent);
+        assert!(look.is_adjusted());
+        assert!(!look.with_accent(true, None).is_adjusted());
+        let own = presets::palette(ThemePreset::Lulu, true);
+        assert!(!Look::default()
+            .with_accent(true, Some(own.accent))
+            .is_adjusted());
+        assert!(!Look::default()
+            .with_foreground(true, Some(own.text))
+            .is_adjusted());
+        let light_own = presets::palette(ThemePreset::Lulu, false);
+        assert!(!Look::default()
+            .with_background(false, Some(light_own.bg))
+            .unwrap()
+            .is_adjusted());
+
+        let white = Hex::new(0xffffff);
+        assert_eq!(
+            Look::default().with_background(true, Some(white)),
+            Err(Refusal::Background { dark: true })
+        );
+        assert_eq!(
+            Look::default().with_background(false, Some(Hex::new(0x1a1b26))),
+            Err(Refusal::Background { dark: false })
+        );
+        assert!(Look::default().with_background(false, Some(white)).is_ok());
+        assert!(
+            Look::default().with_background(true, None).is_ok(),
+            "clearing"
+        );
+        let said = Refusal::Background { dark: true }.to_string();
+        assert!(said.starts_with("That background is too light for dark mode"));
+
+        // A preset starts over and keeps the font; a named accent is both modes.
+        let chosen = adjusted_look(ThemePreset::Lulu).with_preset(ThemePreset::Flexoki);
+        assert_eq!(chosen.preset(), ThemePreset::Flexoki);
+        assert!(!chosen.is_adjusted());
+        assert_eq!(chosen.font(), &Font::Family("Avenir Next".into()));
+        assert_eq!(
+            adjusted_look(ThemePreset::Lulu).cleared().preset(),
+            ThemePreset::Lulu
+        );
+        let teal = presets::accents(ThemePreset::Lulu)[3];
+        let named = Look::default().with_named_accent(&teal);
+        assert_eq!(named.adjustment(true).accent, Some(teal.dark));
+        assert_eq!(named.adjustment(false).accent, Some(teal.light));
+        let first = presets::accents(ThemePreset::Lulu)[0];
+        assert!(!Look::default().with_named_accent(&first).is_adjusted());
+    }
+
+    /// The page says when a typed colour is drawn as another: the reference
+    /// screen's `#3D59A1` on Tokyo Night is drawn lighter; one that reads is
+    /// drawn as typed.
+    #[test]
+    fn the_page_is_told_when_a_colour_was_stepped() {
+        let look = Look::of(ThemePreset::TokyoNight)
+            .with_accent(true, Hex::read("#3D59A1").ok())
+            .with_foreground(true, Hex::read("#ffffff").ok());
+        let drawn = look.drawn(true);
+        assert_eq!(drawn.accent.colour.to_string(), "#7189c9");
+        assert!(drawn.accent.stepped);
+        assert_eq!(drawn.foreground.colour.to_string(), "#ffffff");
+        assert!(!drawn.foreground.stepped);
+        assert_eq!(
+            drawn.background.colour.to_string(),
+            "#1a1b26",
+            "the preset's"
+        );
+        assert!(!drawn.background.stepped);
+        assert_eq!(Hex::of(look.tokens(true).accent), drawn.accent.colour);
+        let light = look.drawn(false);
+        assert!(!light.accent.stepped && !light.foreground.stepped);
+        assert_eq!(light.accent.colour.to_string(), "#2959aa", "the preset's");
     }
 
     #[test]

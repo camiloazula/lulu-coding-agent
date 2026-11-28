@@ -573,6 +573,37 @@ mod tests {
         }
     }
 
+    /// Each named accent keeps its colour once drawn: chosen by name it is
+    /// drawn within 3° of its hue, and reads at 4.5:1 on the ground and on a
+    /// card, stepped when the palette's own value is under that (Latte's
+    /// blue, pink, peach, teal and green; Flexoki's light cyan and dark blue).
+    #[test]
+    fn a_named_accent_keeps_its_hue_once_stepped() {
+        use super::super::derive::contrast;
+        use super::super::Look;
+        let hue = |colour: Colour| colour.h * 360.;
+        let mut stepped = 0;
+        for preset in ThemePreset::ALL {
+            for accent in accents(preset) {
+                let look = Look::of(preset).with_named_accent(accent);
+                for (dark, named) in [(true, accent.dark), (false, accent.light)] {
+                    let t = look.tokens(dark);
+                    let what = format!("{preset:?} {} {dark}", accent.name);
+                    let gap = (hue(t.accent) - hue(named.colour())).abs();
+                    assert!(gap.min(360. - gap) <= 3.0, "{what}: {gap:.1}°");
+                    assert!(contrast(t.accent, t.bg) >= 4.5, "{what} on bg");
+                    assert!(contrast(t.accent, t.surface) >= 4.5, "{what} on surface");
+                    stepped += usize::from(Hex::of(t.accent) != named);
+                    assert_eq!(look.drawn(dark).accent.stepped, Hex::of(t.accent) != named);
+                }
+            }
+        }
+        assert!(
+            stepped > 0,
+            "some palette accent is under 4.5:1 and is stepped"
+        );
+    }
+
     #[test]
     fn a_name_and_a_swatch_stand_for_each_preset() {
         for preset in ThemePreset::ALL {
