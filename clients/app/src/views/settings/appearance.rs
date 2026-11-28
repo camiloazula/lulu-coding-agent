@@ -24,7 +24,7 @@ use crate::keymap::TextStep;
 use crate::sections::Section;
 use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, Tokens, Type as _};
+use crate::theme::{self, Colour, Font, Hex, Look, TextSize, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -49,6 +49,8 @@ const PRESET_WIDTH: f32 = 200.;
 const ACCENT_WIDTH: f32 = 130.;
 /// The Font select's width.
 const FONT_WIDTH: f32 = 220.;
+/// The Font size select's width.
+const SIZE_WIDTH: f32 = 160.;
 
 /// The colours a person adjusts, each a box on the page (`a.accent`,
 /// `a.background`, `a.foreground`).
@@ -237,14 +239,77 @@ impl gpui_kit::component::searchable_list::SearchableListItem for FontItem {
     }
 }
 
+/// What the Font size select can hold: the default, or one of the sizes. The
+/// default and its own size are two items that both give the default; the
+/// select shows the first while the size is the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SizeChoice {
+    Default,
+    Size(TextSize),
+}
+
+impl SizeChoice {
+    /// The item the select shows for `size`.
+    const fn of(size: TextSize) -> Self {
+        if size.is_default() {
+            Self::Default
+        } else {
+            Self::Size(size)
+        }
+    }
+
+    /// The size this item gives.
+    const fn size(self) -> TextSize {
+        match self {
+            Self::Default => TextSize::DEFAULT,
+            Self::Size(size) => size,
+        }
+    }
+}
+
+/// An item of the Font size select.
+#[derive(Clone)]
+struct SizeItem {
+    choice: SizeChoice,
+}
+
+impl gpui_kit::component::searchable_list::SearchableListItem for SizeItem {
+    type Value = SizeChoice;
+
+    fn title(&self) -> SharedString {
+        match self.choice {
+            SizeChoice::Default => format!("Default · {} px", TextSize::DEFAULT.px()),
+            SizeChoice::Size(size) => format!("{} px", size.px()),
+        }
+        .into()
+    }
+
+    fn value(&self) -> &SizeChoice {
+        &self.choice
+    }
+}
+
+/// The Font size select's items: Default, then each size in order.
+fn size_items() -> Sizes {
+    std::iter::once(SizeChoice::Default)
+        .chain(
+            TextSize::RANGE
+                .filter_map(TextSize::new)
+                .map(SizeChoice::Size),
+        )
+        .map(|choice| SizeItem { choice })
+        .collect()
+}
+
 type Presets = Vec<PresetItem>;
 type Accents = Vec<AccentItem>;
 type Fonts = gpui_kit::component::searchable_list::SearchableVec<FontItem>;
+type Sizes = Vec<SizeItem>;
 
 /// A select with what it listens to.
 type Chooser<D> = (Entity<SelectState<D>>, Subscription);
 
-/// What the Appearance page keeps between draws: its three selects, made the
+/// What the Appearance page keeps between draws: its four selects, made the
 /// first time it is drawn (the font list is read then, never at boot), and
 /// what their items were made for.
 #[derive(Default)]
@@ -258,6 +323,7 @@ pub(super) struct State {
     /// `Custom` was chosen in the accent select and no colour typed yet.
     custom: bool,
     font: Option<Chooser<Fonts>>,
+    size: Option<Chooser<Sizes>>,
 }
 
 // -- the art ----------------------------------------------------------------
@@ -524,6 +590,49 @@ impl SettingsSheet {
         state
     }
 
+    /// The Font size select: Default, then each size of [`TextSize::RANGE`].
+    /// Whatever moved the size (this select, or `⌘=`, `⌘−`, `⌘0`) is shown, so
+    /// the selected item follows the look at every draw.
+    fn size_select(
+        &mut self,
+        look: &Look,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<Sizes>> {
+        let want = SizeChoice::of(look.size());
+        if let Some((state, _)) = &self.appearance.size {
+            let state = state.clone();
+            if state.read(cx).selected_value() != Some(&want) {
+                state.update(cx, |state, cx| state.set_selected_value(&want, window, cx));
+            }
+            return state;
+        }
+        let items = size_items();
+        let at = items.iter().position(|item| item.choice == want);
+        let state = cx.new(|cx| SelectState::new(items, at.map(IndexPath::new), window, cx));
+        let subscription = cx.subscribe_in(
+            &state,
+            window,
+            |settings, _, event: &SelectEvent<Sizes>, window, cx| {
+                if let SelectEvent::Confirm(Some(choice)) = event {
+                    settings.choose_size(choice.size(), window, cx);
+                }
+            },
+        );
+        self.appearance.size = Some((state.clone(), subscription));
+        state
+    }
+
+    /// The words the Font size select shows, for a test: the item at its
+    /// selected place among its items.
+    #[must_use]
+    pub fn size_shown(&self, cx: &gpui_kit::App) -> Option<String> {
+        use gpui_kit::component::searchable_list::SearchableListItem as _;
+        let (state, _) = self.appearance.size.as_ref()?;
+        let at = state.read(cx).selected_index(cx)?.row;
+        Some(size_items().get(at)?.title().to_string())
+    }
+
     /// The name the Accent select shows, for a test: the item at its selected
     /// place among the items it was last given.
     #[must_use]
@@ -731,47 +840,14 @@ impl SettingsSheet {
             t,
         );
 
-        // The text size: smaller, the size, larger, and Reset while it is not
-        // the default. At an end the button that would go past it is inert.
-        let size = look.size();
-        let mut steps = vec![
-            kit::icon_button_when(
-                "appearance-size-smaller",
-                Chrome::TextSmaller,
-                "Smaller text",
-                size.smaller().is_some(),
-                t,
-                cx.listener(|settings, _, window, cx| {
-                    settings.step_size(TextStep::Smaller, window, cx);
-                }),
-            ),
-            kit::stepper_value("appearance-size-value", &size.px().to_string(), t),
-            kit::icon_button_when(
-                "appearance-size-larger",
-                Chrome::TextLarger,
-                "Larger text",
-                size.larger().is_some(),
-                t,
-                cx.listener(|settings, _, window, cx| {
-                    settings.step_size(TextStep::Larger, window, cx);
-                }),
-            ),
-        ];
-        if !size.is_default() {
-            steps.push(kit::icon_button(
-                "appearance-size-reset",
-                Chrome::Revert,
-                "Put the default size back",
-                t,
-                cx.listener(|settings, _, window, cx| {
-                    settings.step_size(TextStep::Reset, window, cx);
-                }),
-            ));
-        }
+        let size = self.size_select(&look, window, cx);
         let size_row = kit::row(
             "appearance-font-size",
             "Font size",
-            h_flex().gap(px(8.)).items_center().children(steps),
+            Select::new(&size)
+                .id("appearance-size-select")
+                .accessibility_label("Font size")
+                .w(px(SIZE_WIDTH)),
             Some(FONT_SIZE_DESCRIPTION),
             t,
         );
@@ -882,17 +958,28 @@ impl SettingsSheet {
         self.set_look(look.with_font(font), Some(message), window, cx);
     }
 
-    /// The text size was stepped (a button, or a key while this sheet is up):
-    /// put in force and saved. At an end there is nowhere to go and nothing
-    /// happens.
+    /// A size was chosen: put in force and saved, saying nothing (the select
+    /// shows it). The size already in force changes nothing, but the select
+    /// shows the size again, as `Default · 14 px` for 14.
+    fn choose_size(&mut self, size: TextSize, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone();
+        if look.size() == size {
+            return cx.notify();
+        }
+        self.keep_look(look.with_size(size), None, window, cx);
+    }
+
+    /// The text size was stepped by a key while this sheet is up: put in force
+    /// and saved, and the select follows at the next draw. At an end there is
+    /// nowhere to go and nothing happens.
     pub(in crate::views) fn step_size(
         &mut self,
         step: TextStep,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((look, message)) = stepped(theme::look(cx), step) {
-            self.keep_look(look, Some(message), window, cx);
+        if let Some(look) = stepped(theme::look(cx), step) {
+            self.keep_look(look, None, window, cx);
         }
     }
 
@@ -995,14 +1082,10 @@ pub(in crate::views) fn put_in_force(
     cx.refresh_windows();
 }
 
-/// The look in force after `step`, with what to say of it, or `None` when the
-/// step goes nowhere (an end of the range, Reset at the default).
-pub(in crate::views) fn stepped(look: &Look, step: TextStep) -> Option<(Look, String)> {
-    let size = step.from(look.size())?;
-    Some((
-        look.clone().with_size(size),
-        format!("Font size: {}.", size.px()),
-    ))
+/// The look in force after `step`, or `None` when the step goes nowhere (an
+/// end of the range, Reset at the default).
+pub(in crate::views) fn stepped(look: &Look, step: TextStep) -> Option<Look> {
+    Some(look.clone().with_size(step.from(look.size())?))
 }
 
 /// The named accent of the preset the look draws in both modes, or `Custom`.

@@ -964,83 +964,118 @@ pub(crate) fn a_live_size_change_keeps_the_reader_in_the_row_at_the_top(
     );
 }
 
-/// The Font size row steps the text size one at a time, and shows it: the
-/// number between the buttons, the status line, the window's rem and the saved
-/// `font_size`. At 17 the larger button is inert and at 13 the smaller one; the
-/// default writes nothing and Reset shows only off it.
-pub(crate) fn the_font_size_steps_and_resets(mut cx: HeadlessAppContext) {
+/// The Font size select showing `words` now (`Default · 14 px`, `16 px`).
+fn size_shown(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>) -> Option<String> {
+    cx.update(|cx| settings.read(cx).size_shown(cx))
+}
+
+/// Open the select `id` whose chosen item is `from`, move to the item `to` and
+/// take it.
+fn pick(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: &'static str,
+    from: usize,
+    to: usize,
+) {
+    click(cx, handle, id);
+    for _ in from..to {
+        press(cx, handle, "down");
+    }
+    for _ in to..from {
+        press(cx, handle, "up");
+    }
+    press(cx, handle, "enter");
+    frame(cx, handle);
+    frame(cx, handle);
+}
+
+/// The Font size row is a select: `Default · 14 px`, then 13 to 17 px. Taking
+/// a size puts it in force and saves it (the window's rem, the look and the
+/// saved `font_size` follow) without a word in the status line; `Default · 14
+/// px` and `14 px` both give the default, which writes nothing, and the
+/// select shows `Default · 14 px` again.
+pub(crate) fn the_font_size_is_a_select(mut cx: HeadlessAppContext) {
+    const SELECT: &str = "appearance-size-select";
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
-    let value = |cx: &mut HeadlessAppContext| {
-        cx.update_window(handle.into(), |_, window, _| {
-            window
-                .find("appearance-size-value")
-                .value()
-                .map(ToString::to_string)
-        })
-        .unwrap()
-    };
     let rem = |cx: &mut HeadlessAppContext| cx.update(|cx| theme::rem(cx));
-    assert_eq!(value(&mut cx).as_deref(), Some("14"));
+    let shown = |cx: &mut HeadlessAppContext| size_shown(cx, &settings);
+    assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
     assert_eq!(rem(&mut cx), TextSize::DEFAULT.rem());
-    assert!(!has(&mut cx, handle, "appearance-size-reset"));
-    for id in ["appearance-size-smaller", "appearance-size-larger"] {
-        assert!(has(&mut cx, handle, id), "{id}");
+    for gone in [
+        "appearance-size-smaller",
+        "appearance-size-larger",
+        "appearance-size-value",
+        "appearance-size-reset",
+    ] {
+        assert!(!has(&mut cx, handle, gone), "{gone} is no more");
     }
+    let said_before = status(&mut cx, &settings);
 
-    // Up: 15, 16, 17, each saved and drawn; the window's text follows.
-    for px in [15, 16, 17] {
-        click(&mut cx, handle, "appearance-size-larger");
-        said(&mut cx, &settings, &format!("Font size: {px}."));
-        let size = TextSize::new(px).unwrap();
-        assert_eq!(look(&mut cx).size(), size);
-        assert_eq!(tokens(&mut cx).size, size);
-        assert_eq!(rem(&mut cx), size.rem());
-        assert_eq!(value(&mut cx), Some(px.to_string()));
-        assert_eq!(saved(&saver).expect("saved").font_size, Some(px));
-        assert!(has(&mut cx, handle, "appearance-size-reset"));
-    }
+    // 16 px, taken from the list (Default, 13, 14, 15, 16, 17): saved and
+    // drawn, and the window's text follows.
+    pick(&mut cx, handle, SELECT, 0, 4);
+    let size = TextSize::new(16).unwrap();
+    assert_eq!(look(&mut cx).size(), size);
+    assert_eq!(tokens(&mut cx).size, size);
+    assert_eq!(rem(&mut cx), size.rem());
+    assert_eq!(shown(&mut cx).as_deref(), Some("16 px"));
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(16));
 
-    // At 17 the larger button does nothing.
-    let held = (look(&mut cx), saved(&saver), status(&mut cx, &settings));
-    click(&mut cx, handle, "appearance-size-larger");
-    frame(&mut cx, handle);
-    assert_eq!(
-        (look(&mut cx), saved(&saver), status(&mut cx, &settings)),
-        held,
-        "the largest size has nowhere to go"
-    );
-    assert_eq!(value(&mut cx).as_deref(), Some("17"));
-
-    // Reset puts 14 back, writes nothing, and goes.
-    click(&mut cx, handle, "appearance-size-reset");
-    said(&mut cx, &settings, "Font size: 14.");
-    assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
-    assert_eq!(rem(&mut cx), TextSize::DEFAULT.rem());
-    assert_eq!(saved(&saver), None, "the default is not written");
-    assert_eq!(value(&mut cx).as_deref(), Some("14"));
-    assert!(!has(&mut cx, handle, "appearance-size-reset"));
-
-    // Down: 13, and there the smaller button does nothing.
-    click(&mut cx, handle, "appearance-size-smaller");
-    said(&mut cx, &settings, "Font size: 13.");
+    // 17 px, then 13 px.
+    pick(&mut cx, handle, SELECT, 4, 5);
+    assert_eq!(look(&mut cx).size(), TextSize::MAX);
+    assert_eq!(shown(&mut cx).as_deref(), Some("17 px"));
+    pick(&mut cx, handle, SELECT, 5, 1);
     assert_eq!(look(&mut cx).size(), TextSize::MIN);
     assert_eq!(rem(&mut cx), TextSize::MIN.rem());
+    assert_eq!(shown(&mut cx).as_deref(), Some("13 px"));
     assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
-    assert!(has(&mut cx, handle, "appearance-size-reset"));
-    let held = (look(&mut cx), saved(&saver), status(&mut cx, &settings));
-    click(&mut cx, handle, "appearance-size-smaller");
-    frame(&mut cx, handle);
-    assert_eq!(
-        (look(&mut cx), saved(&saver), status(&mut cx, &settings)),
-        held,
-        "the smallest size has nowhere to go"
-    );
 
-    // The size is the look's own: a colour changed after it keeps it.
+    // The size already in force, taken again, changes nothing.
+    let held = (look(&mut cx), saved(&saver));
+    pick(&mut cx, handle, SELECT, 1, 1);
+    assert_eq!((look(&mut cx), saved(&saver)), held);
+    assert_eq!(shown(&mut cx).as_deref(), Some("13 px"));
+
+    // The size is the look's own: a preset chosen after it keeps it.
     choose(&mut cx, handle, "appearance-preset", 1);
     assert_eq!(look(&mut cx).size(), TextSize::MIN);
     assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
+
+    // `14 px` is the default: nothing is written, and the select says so.
+    pick(&mut cx, handle, SELECT, 1, 2);
+    assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
+    assert_eq!(rem(&mut cx), TextSize::DEFAULT.rem());
+    assert_eq!(
+        saved(&saver).expect("the preset is saved").font_size,
+        None,
+        "the default is not written"
+    );
+    assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
+
+    // `14 px` taken at the default changes nothing and the select goes back
+    // to `Default · 14 px`.
+    let held = (look(&mut cx), saved(&saver));
+    pick(&mut cx, handle, SELECT, 0, 2);
+    assert_eq!((look(&mut cx), saved(&saver)), held);
+    assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
+
+    // `Default · 14 px` from 15 puts 14 back and writes nothing.
+    pick(&mut cx, handle, SELECT, 0, 3);
+    assert_eq!(shown(&mut cx).as_deref(), Some("15 px"));
+    pick(&mut cx, handle, SELECT, 3, 0);
+    assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
+    assert_eq!(saved(&saver).expect("saved").font_size, None);
+    assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
+
+    // None of it said anything of the size, nor of anything else.
+    assert_eq!(
+        status(&mut cx, &settings),
+        said_before,
+        "the status line stays out of it"
+    );
 }
 
 /// Press `keys` in the window and let what they asked for settle.
@@ -1051,59 +1086,65 @@ fn chord(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, keys: &str) {
     frame(cx, handle);
 }
 
-/// `⌘=`, `⌘−` and `⌘0` with the Settings sheet up do what the page's buttons
-/// do: the text size is put in force, saved, said in the status line and shown
-/// on the page; at an end they do nothing.
+/// `⌘=`, `⌘−` and `⌘0` with the Settings sheet up put the text size in force
+/// and save it, and the Font size select follows them (`Default · 14 px` at
+/// the default), with nothing said in the status line; at an end they do
+/// nothing.
 pub(crate) fn the_text_size_keys_work_over_the_settings_sheet(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
-    let value = |cx: &mut HeadlessAppContext| {
-        cx.update_window(handle.into(), |_, window, _| {
-            window
-                .find("appearance-size-value")
-                .value()
-                .map(ToString::to_string)
-        })
-        .unwrap()
-    };
+    let shown = |cx: &mut HeadlessAppContext| size_shown(cx, &settings);
+    assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
+    let said_before = status(&mut cx, &settings);
     chord(&mut cx, handle, "cmd-=");
-    said(&mut cx, &settings, "Font size: 15.");
     assert_eq!(look(&mut cx).size().px(), 15);
     assert_eq!(saved(&saver).expect("saved").font_size, Some(15));
-    assert_eq!(value(&mut cx).as_deref(), Some("15"), "the page shows it");
-    assert!(has(&mut cx, handle, "appearance-size-reset"));
+    assert_eq!(
+        shown(&mut cx).as_deref(),
+        Some("15 px"),
+        "the page shows it"
+    );
 
     chord(&mut cx, handle, "cmd-=");
     chord(&mut cx, handle, "cmd-=");
-    said(&mut cx, &settings, "Font size: 17.");
     assert_eq!(look(&mut cx).size(), TextSize::MAX);
-    assert_eq!(value(&mut cx).as_deref(), Some("17"));
+    assert_eq!(shown(&mut cx).as_deref(), Some("17 px"));
     let held = (look(&mut cx), saved(&saver));
     chord(&mut cx, handle, "cmd-=");
     assert_eq!((look(&mut cx), saved(&saver)), held, "17 is the largest");
+    assert_eq!(shown(&mut cx).as_deref(), Some("17 px"));
 
     chord(&mut cx, handle, "cmd-0");
-    said(&mut cx, &settings, "Font size: 14.");
     assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
     assert_eq!(saved(&saver), None, "the default is not written");
-    assert_eq!(value(&mut cx).as_deref(), Some("14"));
-    assert!(!has(&mut cx, handle, "appearance-size-reset"));
-    let held = (look(&mut cx), status(&mut cx, &settings));
+    assert_eq!(shown(&mut cx).as_deref(), Some("Default · 14 px"));
+    let held = (look(&mut cx), saved(&saver));
     chord(&mut cx, handle, "cmd-0");
     assert_eq!(
-        (look(&mut cx), status(&mut cx, &settings)),
+        (look(&mut cx), saved(&saver)),
         held,
         "Reset at the default does nothing"
     );
 
     chord(&mut cx, handle, "cmd--");
-    said(&mut cx, &settings, "Font size: 13.");
     assert_eq!(look(&mut cx).size(), TextSize::MIN);
     assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
-    assert_eq!(value(&mut cx).as_deref(), Some("13"));
+    assert_eq!(shown(&mut cx).as_deref(), Some("13 px"));
     let held = (look(&mut cx), saved(&saver));
     chord(&mut cx, handle, "cmd--");
     assert_eq!((look(&mut cx), saved(&saver)), held, "13 is the smallest");
+    assert_eq!(shown(&mut cx).as_deref(), Some("13 px"));
+
+    // Down from the select's own choice: a key after a pick moves from it.
+    pick(&mut cx, handle, "appearance-size-select", 1, 4);
+    assert_eq!(look(&mut cx).size().px(), 16);
+    chord(&mut cx, handle, "cmd--");
+    assert_eq!(shown(&mut cx).as_deref(), Some("15 px"));
+    assert_eq!(
+        status(&mut cx, &settings),
+        said_before,
+        "the status line stays out of it"
+    );
 }
 
 /// The same keys with no sheet up: the window's own look is put in force and
@@ -1192,7 +1233,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     at_the_largest_size_a_row_and_an_input_box_hold_their_line(context());
     a_live_size_change_is_measured_again(context());
     a_live_size_change_keeps_the_reader_in_the_row_at_the_top(context());
-    the_font_size_steps_and_resets(context());
+    the_font_size_is_a_select(context());
     the_text_size_keys_work_over_the_settings_sheet(context());
     the_text_size_keys_work_without_a_sheet(context());
 }

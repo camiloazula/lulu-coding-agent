@@ -398,11 +398,8 @@ window, that each icon is 14 px wide and high.
   The appearance's (Settings › Appearance): `Chrome::Import` (a download arrow,
   `download`, added in `assets.rs`) brings a theme in from the clipboard. It
   shares `Copy` (which copies a theme) and `Revert` (which puts a preset's
-  colours back, and the text size back to 14) with the controls above, each
-  keeping its one meaning: copy, put back.
-  The text size's (Settings › Appearance's Font size): `Chrome::TextSmaller` and
-  `Chrome::TextLarger` (Lucide's `a-arrow-down` and `a-arrow-up`, added in
-  `assets.rs`), the smaller and larger steps; the reset is `Revert`.
+  colours back) with the controls above, each keeping its one meaning: copy,
+  put back.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
@@ -1486,15 +1483,16 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   - **Font**: a searchable select (220 px, `Find a font`) of Inter, System and
     the installed families.
   - **Font size**: the row's words are `How large the window's text is. 14 is
-    the default.` Then icon buttons, 30 px, with the size between them: smaller
-    (`Chrome::TextSmaller`, `appearance-size-smaller`, tooltip `Smaller text`),
-    the size in `Ui` and strong (`appearance-size-value`), and larger
-    (`Chrome::TextLarger`, `appearance-size-larger`, `Larger text`). While the
-    size is not 14, a reset (`Chrome::Revert`, `appearance-size-reset`, `Put
-    the default size back`) follows them. At 13 the smaller button and at 17 the
-    larger one are inert: drawn in `hint`, with no hover and no pointer. Each
-    step saves the size and puts it in force at once, and the status line says
-    `Font size: N.`, for a step and for the reset. The size is saved as
+    the default.` Then a select (160 px, `appearance-size-select`) of `Default
+    · 14 px`, then `13 px` to `17 px`, one item for each size of
+    `TextSize::RANGE`; the open list ticks the current item. While the size is
+    14 the closed select shows `Default · 14 px`, otherwise the size (`16
+    px`). Choosing a size saves it and puts it in force at once, and says
+    nothing in the status line. `Default · 14 px` and `14 px` both give the
+    default; `14 px` chosen at the default changes nothing and the select
+    shows `Default · 14 px` again. The select follows `⌘=`, `⌘−` and `⌘0`
+    (§10 and the View menu) at every draw, as the other selects follow their
+    setting, so it never keeps a place the size has left. The size is saved as
     `app.appearance.font_size`: unset is 14 and writes nothing. The field is
     a whole number from zero, so a word, a negative number and a number with
     a fraction (`-1`, `15.5`) fail the config read. A whole number outside 13
@@ -1964,7 +1962,7 @@ Forty-three boards, eighty-six references (each board is `app-<name>-dark.png` a
 | Appearance, Tokyo Night | `app-appearance-tokyo-night-dark.png`, `app-appearance-tokyo-night-light.png` | 1280 × 820 | The Appearance page under Tokyo Night, with the accent typed as `#3d59a1` and drawn stepped (its row says so), over the Done session behind the sheet's scrim |
 | Appearance, Catppuccin | `app-appearance-catppuccin-dark.png`, `app-appearance-catppuccin-light.png` | 1280 × 820 | The same page under Catppuccin |
 | Appearance, Flexoki | `app-appearance-flexoki-dark.png`, `app-appearance-flexoki-light.png` | 1280 × 820 | The same page under Flexoki |
-| Appearance, large text | `app-appearance-large-dark.png`, `app-appearance-large-light.png` | 1280 × 820 | The Appearance page at 17 px, the largest size: every row grown with the text, Font size at the foot with its smaller, value, larger and reset buttons, the larger one inert at the end; the sheet's list of sections beside it |
+| Appearance, large text | `app-appearance-large-dark.png`, `app-appearance-large-light.png` | 1280 × 820 | The Appearance page at 17 px, the largest size: every row grown with the text, Font size at the foot with its select showing `17 px`; the sheet's list of sections beside it |
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |

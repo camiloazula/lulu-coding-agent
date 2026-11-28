@@ -1201,7 +1201,7 @@ something seen in the traces and left.
   the icon boxes grow with the text, and the large boards show no clipping.
 - **Sizes above 17 are not offered.** The Font size row stops at 17
   (`TextSize::MAX`), and the boards are drawn only at 13 to 17 px. *Where:*
-  `TextSize::RANGE` in `clients/app/src/theme.rs` and the row's steps in
+  `TextSize::RANGE` in `clients/app/src/theme.rs` and the row's items in
   `clients/app/src/views/settings/appearance.rs`. *Why left:* the fixed widths
   above overflow first. *Done when:* those widths scale, the range is raised,
   and a board at the new top is read.

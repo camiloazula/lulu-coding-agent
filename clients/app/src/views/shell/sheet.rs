@@ -309,10 +309,9 @@ impl Shell {
     }
 
     /// `⌘=`, `⌘−` and `⌘0`: the text size one step along. With Settings up the
-    /// page does it as its own buttons do, so its status line says the size
-    /// and the page shows it; without, the look is put in force and written
-    /// here (a scripted window has no file, so it is only put in force). At an
-    /// end it does nothing.
+    /// page does it, so its Font size select shows the new size; without, the
+    /// look is put in force and written here (a scripted window has no file,
+    /// so it is only put in force). At an end it does nothing.
     pub(in crate::views) fn step_text(
         &mut self,
         step: TextStep,
@@ -323,7 +322,7 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.step_size(step, window, cx));
             return;
         }
-        let Some((look, _)) = settings::stepped(theme::look(cx), step) else {
+        let Some(look) = settings::stepped(theme::look(cx), step) else {
             return;
         };
         let Some(env) = self.env.clone() else {
