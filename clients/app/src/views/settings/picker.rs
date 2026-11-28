@@ -9,15 +9,16 @@
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    anchored, deferred, div, point, px, Anchor, AnyElement, App, BoxShadow, Context, FocusHandle,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Point,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    anchored, canvas, deferred, div, point, px, Anchor, AnyElement, App, Bounds, BoxShadow,
+    Context, FocusHandle, HitboxBehavior, InteractiveElement as _, IntoElement as _, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
 };
 
-use super::appearance::Which;
+use super::appearance::{preview_look, Which};
 use super::SettingsSheet;
 use crate::theme::picker::{self, Hsv};
-use crate::theme::{Hex, Tokens};
+use crate::theme::{self, Hex, Tokens};
 
 /// The panel's width, and the room round what it holds.
 const PANEL_WIDTH: f32 = 240.;
@@ -33,6 +34,16 @@ const HUE_HANDLE: f32 = 16.;
 const FOCUSED_GROWTH: f32 = 2.;
 /// How many of the strip's ramps there are, each a sixth of it.
 const SIXTH: f32 = STRIP.0 / 6.;
+/// How far outside a surface a press still lands on it: a handle at an edge is
+/// half outside it, and a hand is not exact.
+const REACH: f32 = 8.;
+
+/// One of the picker's two surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Surface {
+    Square,
+    Hue,
+}
 
 /// The picker while it is open: for which colour, in which mode, where its
 /// handles are, and what the keyboard can reach.
@@ -42,6 +53,13 @@ pub(super) struct Open {
     /// and goes when the mode changes.
     pub(super) dark: bool,
     pub(super) hsv: Hsv,
+    /// The colour the picker last put in force, or found in force: when the
+    /// row shows another, someone else changed it and the handles follow.
+    pub(super) applied: Hex,
+    /// The surface the pointer is held down on.
+    pub(super) drag: Option<Surface>,
+    /// A colour was put in force that is not saved yet.
+    pub(super) dirty: bool,
     /// The page's scroll when it opened; the panel hangs from a place on the
     /// page, so a page that scrolls takes it away.
     pub(super) offset: Point<Pixels>,
@@ -62,9 +80,20 @@ impl Open {
             which,
             dark,
             hsv: Hsv::of(hex),
+            applied: hex,
+            drag: None,
+            dirty: false,
             offset,
             square: cx.focus_handle().tab_stop(true),
             hue: cx.focus_handle().tab_stop(true),
+        }
+    }
+
+    /// The keyboard's place on `surface`.
+    fn handle(&self, surface: Surface) -> &FocusHandle {
+        match surface {
+            Surface::Square => &self.square,
+            Surface::Hue => &self.hue,
         }
     }
 
@@ -93,8 +122,8 @@ impl SettingsSheet {
             self.close_picker(window, cx);
             return;
         }
-        let dark = crate::theme::tokens(cx).dark;
-        let look = crate::theme::look(cx).clone();
+        let dark = theme::tokens(cx).dark;
+        let look = theme::look(cx).clone();
         let Ok(hex) = Hex::read(&which.shown(&look, dark)) else {
             return;
         };
@@ -104,8 +133,9 @@ impl SettingsSheet {
         cx.notify();
     }
 
-    /// Close the picker, if one is open: the keyboard goes back to the sheet
-    /// when it was on the picker. `true` when there was one.
+    /// Close the picker, if one is open: a colour put in force and not yet
+    /// saved is saved, and the keyboard goes back to the sheet when it was on
+    /// the picker. `true` when there was one.
     pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(open) = self.appearance.picker.take() else {
             return false;
@@ -113,22 +143,152 @@ impl SettingsSheet {
         if open.has_keyboard(window, cx) {
             window.focus(&self.focus, cx);
         }
+        if open.dirty {
+            self.take_colour(open.which, open.dark, Some(open.applied), window, cx);
+        }
         cx.notify();
         true
     }
 
     /// The picker goes when what it was opened on has gone: the mode it was for
-    /// is not the one on show, or the page has scrolled.
+    /// is not the one on show, or the page has scrolled. While it stays, its
+    /// handles follow the colour in the row, when that was changed by anything
+    /// but the picker (typed, reset, imported).
     pub(super) fn keep_picker(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         let offset = self.scroll.offset();
-        if self
-            .appearance
-            .picker
-            .as_ref()
-            .is_some_and(|open| open.dark != dark || open.offset != offset)
-        {
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
+        if open.dark != dark || open.offset != offset {
             self.close_picker(window, cx);
+            return;
         }
+        if let Ok(shown) = Hex::read(&open.which.shown(theme::look(cx), dark)) {
+            if shown != open.applied {
+                open.hsv = open.hsv.following(shown);
+                open.applied = shown;
+            }
+        }
+    }
+
+    /// The pointer went down on `surface`, `at` the place it is on, from 0 to 1
+    /// across and down it: the picker's colour jumps there and follows the
+    /// pointer until it is let go. The surface has the keyboard.
+    pub(super) fn picker_press(
+        &mut self,
+        surface: Surface,
+        at: (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
+        open.drag = Some(surface);
+        window.focus(open.handle(surface), cx);
+        self.pick_at(surface, at, window, cx);
+    }
+
+    /// The pointer moved, with `held` the button down while it did. Only a
+    /// drag that began on `surface` follows it, and it follows it outside the
+    /// surface too, stopping at its edge. A move with the button not down
+    /// means the release went unseen: the drag ends.
+    pub(super) fn picker_drag(
+        &mut self,
+        surface: Surface,
+        held: Option<MouseButton>,
+        at: (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.appearance.picker.as_ref().map(|open| open.drag) != Some(Some(surface)) {
+            return;
+        }
+        if held == Some(MouseButton::Left) {
+            self.pick_at(surface, at, window, cx);
+        } else {
+            self.end_drag(window, cx);
+        }
+    }
+
+    /// The pointer was let go, `at` its place: the drag that began on `surface`
+    /// ends there, and what it picked is saved.
+    pub(super) fn picker_release(
+        &mut self,
+        surface: Surface,
+        at: (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.appearance.picker.as_ref().map(|open| open.drag) != Some(Some(surface)) {
+            return;
+        }
+        self.pick_at(surface, at, window, cx);
+        self.end_drag(window, cx);
+    }
+
+    /// The drag is over: save what it picked.
+    fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = self.appearance.picker.as_mut() {
+            open.drag = None;
+        }
+        self.commit_pick(window, cx);
+    }
+
+    /// The picker's colour moved to `at` on `surface`, and is shown.
+    fn pick_at(
+        &mut self,
+        surface: Surface,
+        (x, y): (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
+        open.hsv = match surface {
+            Surface::Square => open.hsv.at_square(x, y),
+            Surface::Hue => open.hsv.at_strip(x),
+        };
+        self.preview_pick(window, cx);
+    }
+
+    /// Show the picker's colour: put in force in every window, unsaved, when it
+    /// is not the one in force already. A background the mode cannot serve is
+    /// refused, in the words typing it would get.
+    fn preview_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
+        let hex = open.hsv.hex();
+        if hex == open.applied {
+            return;
+        }
+        match open
+            .which
+            .put(theme::look(cx).clone(), open.dark, Some(hex))
+        {
+            Ok(look) => {
+                open.applied = hex;
+                open.dirty = true;
+                preview_look(look, window, cx);
+            }
+            Err(refusal) => self.say(super::kit::Tone::Err, refusal.to_string(), cx),
+        }
+    }
+
+    /// Save the colour the picker put in force, if it has not been saved: what
+    /// the end of a drag and the close of the picker do.
+    pub(super) fn commit_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
+        if !std::mem::take(&mut open.dirty) {
+            return;
+        }
+        let (which, dark, hex) = (open.which, open.dark, open.applied);
+        self.take_colour(which, dark, Some(hex), window, cx);
     }
 
     /// What the picker is open on, for a test: the colour's name and the colour
@@ -159,6 +319,7 @@ impl SettingsSheet {
 /// The panel: a raised, rounded surface under the pill, its right edge on the
 /// pill's, with the square, then the strip.
 fn panel(open: &Open, t: &Tokens, window: &Window, cx: &mut Context<SettingsSheet>) -> AnyElement {
+    let this = cx.entity().downgrade();
     let body = v_flex()
         .id("colour-picker")
         .test_support()
@@ -177,18 +338,16 @@ fn panel(open: &Open, t: &Tokens, window: &Window, cx: &mut Context<SettingsShee
             inset: false,
         }])
         .occlude()
-        .child(square(open, window))
-        .child(strip(open, window))
-        .on_mouse_down_out(cx.listener(
-            |settings, event: &gpui_kit::MouseDownEvent, window, cx| {
-                // A press on a dot is the dot's: it closes this picker or moves
-                // it, and a press elsewhere closing it first would only have
-                // the dot's click open it again.
-                if !settings.appearance.on_a_dot(event.position) {
-                    settings.close_picker(window, cx);
-                }
-            },
-        ));
+        .child(square(open, window, &this))
+        .child(strip(open, window, &this))
+        .on_mouse_down_out(cx.listener(|settings, event: &MouseDownEvent, window, cx| {
+            // A press on a dot is the dot's: it closes this picker or moves
+            // it, and a press elsewhere closing it first would only have
+            // the dot's click open it again.
+            if !settings.appearance.on_a_dot(event.position) {
+                settings.close_picker(window, cx);
+            }
+        }));
     // Its top right corner 4 px under the pill's bottom right one.
     deferred(
         anchored()
@@ -203,7 +362,7 @@ fn panel(open: &Open, t: &Tokens, window: &Window, cx: &mut Context<SettingsShee
 
 /// The saturation and value square at the picker's hue, its handle where the
 /// colour is.
-fn square(open: &Open, window: &Window) -> AnyElement {
+fn square(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> AnyElement {
     let Hsv { h, s, v } = open.hsv;
     let [under, over] = picker::square(h);
     let size = HANDLE
@@ -230,6 +389,7 @@ fn square(open: &Open, window: &Window) -> AnyElement {
         ))
         .child(div().absolute().size_full().rounded(px(6.)).bg(under))
         .child(div().absolute().size_full().rounded(px(6.)).bg(over))
+        .child(tracker(Surface::Square, this))
         .child(
             div()
                 .id("colour-picker-ring")
@@ -247,7 +407,7 @@ fn square(open: &Open, window: &Window) -> AnyElement {
 }
 
 /// The hue strip, its handle at the picker's hue, filled with that hue.
-fn strip(open: &Open, window: &Window) -> AnyElement {
+fn strip(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> AnyElement {
     let h = open.hsv.h;
     let size = HUE_HANDLE
         + if open.hue.is_focused(window) {
@@ -276,6 +436,7 @@ fn strip(open: &Open, window: &Window) -> AnyElement {
                 .when(at == 0, |ramp| ramp.rounded_l(px(STRIP.1 / 2.)))
                 .when(at == 5, |ramp| ramp.rounded_r(px(STRIP.1 / 2.)))
         }))
+        .child(tracker(Surface::Hue, this))
         .child(
             div()
                 .id("colour-picker-hue-handle")
@@ -295,4 +456,69 @@ fn strip(open: &Open, window: &Window) -> AnyElement {
 /// A part from 0 to 1 as a whole percent.
 fn percent(part: f32) -> u32 {
     (part * 100.).round() as u32
+}
+
+/// Where the pointer is on `bounds`, from 0 to 1 across and down it: outside
+/// it, below 0 or above 1.
+fn place(at: Point<Pixels>, bounds: Bounds<Pixels>) -> (f32, f32) {
+    (
+        (at.x - bounds.origin.x).as_f32() / bounds.size.width.as_f32(),
+        (at.y - bounds.origin.y).as_f32() / bounds.size.height.as_f32(),
+    )
+}
+
+/// What hears the pointer for `surface`: a canvas as big as it, which makes a
+/// hitbox [`REACH`] larger for a press to land on, and listens to the window
+/// for the rest of a drag, which goes on outside the surface and outside the
+/// panel. The listeners are always there and a drag that is not this surface's
+/// is ignored at the other end, so a press and a release that come before the
+/// next frame are not lost.
+fn tracker(
+    surface: Surface,
+    this: &WeakEntity<SettingsSheet>,
+) -> gpui_kit::Canvas<gpui_kit::Hitbox> {
+    let this = this.clone();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds.dilate(px(REACH)), HitboxBehavior::Normal),
+        move |bounds, hitbox, window, _| {
+            let down = this.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase.bubble()
+                    && event.button == MouseButton::Left
+                    && hitbox.is_hovered_at(event.position, window)
+                {
+                    let at = place(event.position, bounds);
+                    down.update(cx, |settings, cx| {
+                        settings.picker_press(surface, at, window, cx);
+                    })
+                    .ok();
+                    // The other surface's reach may overlap this one's.
+                    cx.stop_propagation();
+                }
+            });
+            let moved = this.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase.bubble() {
+                    let at = place(event.position, bounds);
+                    moved
+                        .update(cx, |settings, cx| {
+                            settings.picker_drag(surface, event.pressed_button, at, window, cx);
+                        })
+                        .ok();
+                }
+            });
+            let up = this;
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase.bubble() && event.button == MouseButton::Left {
+                    let at = place(event.position, bounds);
+                    up.update(cx, |settings, cx| {
+                        settings.picker_release(surface, at, window, cx);
+                    })
+                    .ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }

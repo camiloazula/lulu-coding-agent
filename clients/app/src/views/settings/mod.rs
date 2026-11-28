@@ -464,9 +464,10 @@ impl SettingsSheet {
         // on the next page, and `esc` must still be the sheet's. The keyboard
         // goes to the search field, as Help's stays in its own: a section
         // chosen, by a click or by a row found, leaves letters searching.
+        // A picker is for the page it was opened on, and a colour it has put in
+        // force is saved as it goes; it gives the keyboard back first.
+        self.close_picker(window, cx);
         self.focus_search(window, cx);
-        // A picker is for the page it was opened on.
-        self.appearance.picker = None;
         self.aim = None;
         self.arrival = None;
         if self.section != section {
@@ -1085,6 +1086,8 @@ impl SettingsSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A colour the picker has put in force and not saved is saved too.
+        self.close_picker(window, cx);
         self.leave_dirty(None, window, cx);
     }
 

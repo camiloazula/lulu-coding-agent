@@ -1386,6 +1386,404 @@ pub(crate) fn a_mode_change_closes_the_picker(mut cx: HeadlessAppContext) {
     );
 }
 
+/// What the pointer does in a test, one event at a time.
+#[derive(Clone, Copy)]
+enum Pointer {
+    /// Moves, with the button held or not.
+    Move(Option<gpui_kit::MouseButton>),
+    Down,
+    Up,
+}
+
+const HELD: Pointer = Pointer::Move(Some(gpui_kit::MouseButton::Left));
+const FREE: Pointer = Pointer::Move(None);
+
+/// Send the window one pointer event `at` a place, and draw: the support's
+/// `drag` sends a whole gesture, and a test of a drag looks between its events.
+fn pointer(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    at: gpui_kit::Point<gpui_kit::Pixels>,
+    what: Pointer,
+) {
+    use gpui_kit::{
+        InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    };
+    let event = match what {
+        Pointer::Move(pressed_button) => MouseMoveEvent {
+            position: at,
+            pressed_button,
+            modifiers: Modifiers::none(),
+        }
+        .to_platform_input(),
+        Pointer::Down => MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        }
+        .to_platform_input(),
+        Pointer::Up => MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+        }
+        .to_platform_input(),
+    };
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.dispatch_event(event, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// The place `across` and `down` (each 0 to 1, or beyond for outside) a
+/// surface's bounds.
+fn on(
+    surface: gpui_kit::Bounds<gpui_kit::Pixels>,
+    across: f32,
+    down: f32,
+) -> gpui_kit::Point<gpui_kit::Pixels> {
+    gpui_kit::point(
+        surface.origin.x + surface.size.width * across,
+        surface.origin.y + surface.size.height * down,
+    )
+}
+
+/// Type `text` into the accent box and wait for it to be saved: the colour the
+/// picker will be opened on. The foreground is cleared after it (it was not
+/// set) so that the status line says something else than the picker's own
+/// words, and a test of those can tell them from these.
+fn given_accent(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    settings: &Entity<SettingsSheet>,
+    text: &str,
+) -> Hex {
+    type_into(cx, handle, settings, "a.accent", text);
+    said(cx, settings, "Accent saved for dark mode.");
+    type_into(cx, handle, settings, "a.foreground", "");
+    said(cx, settings, "Foreground is Lulu's again in dark mode.");
+    Hex::read(text).unwrap()
+}
+
+/// The colour the picker is on, which is within a step of one channel of
+/// `want` (a place on a surface is a fraction, and a channel rounds): `want`
+/// itself is only as exact as the arithmetic that put the pointer there.
+fn picked_near(cx: &mut HeadlessAppContext, settings: &Entity<SettingsSheet>, want: Hex) -> Hex {
+    let (name, got) = picked(cx, settings).expect("the picker is open");
+    assert_eq!(name, "Accent");
+    let channels = |hex: Hex| {
+        let text = hex.to_string();
+        let part = |at: usize| i32::from_str_radix(&text[at..at + 2], 16).unwrap();
+        [part(1), part(3), part(5)]
+    };
+    let (got_at, want_at) = (channels(got), channels(want));
+    assert!(
+        (0..3).all(|channel| (got_at[channel] - want_at[channel]).abs() <= 1),
+        "the picker is on {got}, not {want}"
+    );
+    got
+}
+
+/// What the accent is in dark mode, as the look in force holds it.
+fn accent_in_force(cx: &mut HeadlessAppContext) -> Option<Hex> {
+    look(cx).adjustment(true).accent
+}
+
+/// A drag in the picker puts each colour in force in every window while the
+/// pointer is down, and saves only when it is let go: the look, the tokens,
+/// the hex box and the accent select all follow, the saved file does not. The
+/// drag goes on outside the square, stopping at its edge; and a move that
+/// reports no button down ends the drag, saving what it had.
+pub(crate) fn a_drag_previews_live_and_saves_on_release(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let given = given_accent(&mut cx, handle, &settings, "#3d59a1");
+    let (before, tokens_before) = (saved(&saver), tokens(&mut cx));
+    let said_before = status(&mut cx, &settings);
+
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let at = Hsv::of(given);
+
+    // The press jumps, and puts the colour in force, unsaved.
+    pointer(&mut cx, handle, on(square, 0.25, 0.5), FREE);
+    pointer(&mut cx, handle, on(square, 0.25, 0.5), Pointer::Down);
+    let first = picked_near(&mut cx, &settings, at.at_square(0.25, 0.5).hex());
+    assert_eq!(accent_in_force(&mut cx), Some(first), "in force");
+    assert_ne!(tokens(&mut cx).accent, tokens_before.accent, "and drawn");
+    assert_eq!(saved(&saver), before, "not saved");
+    assert_eq!(value_of(&mut cx, &settings, "a.accent"), first.to_string());
+    assert_eq!(
+        cx.update(|cx| settings.read(cx).accent_shown(cx)),
+        Some("Custom")
+    );
+    assert_eq!(status(&mut cx, &settings), said_before);
+
+    // It follows the pointer.
+    pointer(&mut cx, handle, on(square, 0.75, 0.25), HELD);
+    let second = picked_near(&mut cx, &settings, at.at_square(0.75, 0.25).hex());
+    assert_ne!(second, first);
+    assert_eq!(accent_in_force(&mut cx), Some(second));
+    assert_eq!(saved(&saver), before, "still not saved");
+
+    // And goes on outside the square, stopping at its edge.
+    pointer(&mut cx, handle, on(square, -0.5, 1.7), HELD);
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", at.at_square(0., 1.).hex())),
+        "the bottom left corner"
+    );
+    pointer(&mut cx, handle, on(square, 1.6, -0.4), HELD);
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", at.at_square(1., 0.).hex())),
+        "the top right corner"
+    );
+    assert_eq!(saved(&saver), before, "still not saved");
+
+    // Let go: saved, in dark mode only.
+    pointer(&mut cx, handle, on(square, 0.5, 0.4), Pointer::Up);
+    let last = picked_near(&mut cx, &settings, at.at_square(0.5, 0.4).hex());
+    said(&mut cx, &settings, "Accent saved for dark mode.");
+    let appearance = saved(&saver).expect("saved");
+    assert_eq!(appearance.dark.accent, Some(last.to_string()));
+    assert_eq!(appearance.light.accent, None, "light keeps its own");
+    assert_eq!(accent_in_force(&mut cx), Some(last));
+
+    // A move after it is nobody's.
+    pointer(&mut cx, handle, on(square, 0.1, 0.1), HELD);
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", last)));
+
+    // A release that went unseen: the next move says no button is down, the
+    // drag ends there with what it had, and is saved.
+    pointer(&mut cx, handle, on(square, 0.2, 0.2), Pointer::Down);
+    pointer(&mut cx, handle, on(square, 0.9, 0.9), HELD);
+    let lost = picked_near(&mut cx, &settings, at.at_square(0.9, 0.9).hex());
+    assert_eq!(accent_in_force(&mut cx), Some(lost));
+    pointer(&mut cx, handle, on(square, 0.3, 0.3), FREE);
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", lost)));
+    wait_until(&mut cx, "the lost drag is saved", |_| {
+        saved(&saver).and_then(|saved| saved.dark.accent) == Some(lost.to_string())
+    });
+    pointer(&mut cx, handle, on(square, 0.6, 0.6), HELD);
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", lost)),
+        "the drag is over"
+    );
+}
+
+/// A press on the hue strip jumps the hue there and keeps the saturation and
+/// value (the ring does not move); a press a few pixels outside either surface
+/// still lands on it, and one that is closer to the other lands on the other.
+pub(crate) fn a_press_on_the_strip_jumps_the_hue(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let given = given_accent(&mut cx, handle, &settings, "#3d59a1");
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (ring_before, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let at = Hsv::of(given);
+
+    // A click in the middle of the strip: half way round, and saved.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click_at(
+            "colour-picker-hue",
+            gpui_kit::point(gpui_kit::px(108.), gpui_kit::px(6.)),
+            cx,
+        );
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    let half = at.at_strip(0.5).hex();
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", half)));
+    said(&mut cx, &settings, "Accent saved for dark mode.");
+    assert_eq!(
+        saved(&saver).and_then(|saved| saved.dark.accent),
+        Some(half.to_string())
+    );
+    let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    assert!(
+        (ring.x - ring_before.x).as_f32().abs() < 0.5
+            && (ring.y - ring_before.y).as_f32().abs() < 0.5,
+        "saturation and value stay: {ring_before:?} then {ring:?}"
+    );
+    let (handle_at, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
+    assert!(
+        (handle_at.x - (strip.origin.x + strip.size.width * 0.5))
+            .as_f32()
+            .abs()
+            < 0.5,
+        "the hue handle is half way: {handle_at:?}"
+    );
+
+    let above = lower(on(strip, 1.0, 0.), -3.);
+    // Three pixels above the strip is only the strip's reach, and the strip's
+    // far end is the end of the hue.
+    pointer(&mut cx, handle, above, FREE);
+    pointer(&mut cx, handle, above, Pointer::Down);
+    pointer(&mut cx, handle, above, Pointer::Up);
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", at.at_strip(1.).hex()))
+    );
+
+    // Three pixels under the square is only the square's: the bottom edge.
+    let under = lower(on(square, 0.5, 1.), 3.);
+    pointer(&mut cx, handle, under, FREE);
+    pointer(&mut cx, handle, under, Pointer::Down);
+    pointer(&mut cx, handle, under, Pointer::Up);
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", at.at_strip(1.).at_square(0.5, 1.).hex()))
+    );
+}
+
+/// A pick that the mode cannot draw as it is, because the text would not read,
+/// is drawn stepped while it is dragged, and the row says so as the look does:
+/// the colour given stays the picker's, and the saved colour is the given one.
+pub(crate) fn a_stepped_pick_says_how_it_is_drawn(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let given = presets::palette(ThemePreset::Lulu, true).accent;
+    assert!(!look(&mut cx).drawn(true).accent.stepped, "not before");
+
+    // Nearly black: dark's own ground cannot be read against it.
+    let dark = Hsv::of(given).at_square(0.5, 0.95).hex();
+    pointer(&mut cx, handle, on(square, 0.5, 0.95), FREE);
+    pointer(&mut cx, handle, on(square, 0.5, 0.95), Pointer::Down);
+    let drawn = look(&mut cx).drawn(true).accent;
+    assert!(drawn.stepped, "the row says: Drawn as {}", drawn.colour);
+    assert_ne!(drawn.colour, dark, "what is drawn is not what was given");
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", dark)));
+    assert_eq!(accent_in_force(&mut cx), Some(dark), "the look holds it");
+    assert_eq!(saved(&saver), None);
+
+    // And a pick that reads as it is says nothing of the sort.
+    let bright = Hsv::of(given).at_square(0.5, 0.1).hex();
+    pointer(&mut cx, handle, on(square, 0.5, 0.1), HELD);
+    assert!(!look(&mut cx).drawn(true).accent.stepped);
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", bright)));
+    pointer(&mut cx, handle, on(square, 0.5, 0.1), Pointer::Up);
+    said(&mut cx, &settings, "Accent saved for dark mode.");
+}
+
+/// `at`, `dy` pixels lower.
+fn lower(at: gpui_kit::Point<gpui_kit::Pixels>, dy: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
+    gpui_kit::point(at.x, at.y + gpui_kit::px(dy))
+}
+
+/// A colour changed from outside the picker (typed in the box) moves its
+/// handles to it: a grey keeps the hue the strip was on, and the saturation
+/// and value are where the colour is.
+pub(crate) fn the_handles_follow_a_colour_typed_in_the_box(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, _) = open(&mut cx, dir.path());
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
+
+    type_into(&mut cx, handle, &settings, "a.accent", "#3d59a1");
+    frame(&mut cx, handle);
+    let typed = Hex::read("#3d59a1").unwrap();
+    assert_eq!(picked(&mut cx, &settings), Some(("Accent", typed)));
+    let at = Hsv::of(typed);
+    let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    assert!(
+        (ring.x - on(square, at.s, 1. - at.v).x).as_f32().abs() < 1.
+            && (ring.y - on(square, at.s, 1. - at.v).y).as_f32().abs() < 1.,
+        "the ring follows: {ring:?}"
+    );
+    let (hue_before, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
+    assert!((hue_before.x - on(strip, at.h, 0.).x).as_f32().abs() < 1.);
+
+    // A grey has no hue: the strip's handle stays where it was.
+    type_into(&mut cx, handle, &settings, "a.accent", "#808080");
+    frame(&mut cx, handle);
+    assert_eq!(
+        picked(&mut cx, &settings),
+        Some(("Accent", Hex::read("#808080").unwrap()))
+    );
+    let (hue_after, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
+    assert!(
+        (hue_after.x - hue_before.x).as_f32().abs() < 0.5,
+        "{hue_before:?} then {hue_after:?}"
+    );
+    assert!(has(&mut cx, handle, "colour-picker"), "and it stays open");
+}
+
+/// A pick that is in force and not saved yet (the pointer is still down) is
+/// saved when the picker goes by `esc`, and when the sheet closes under it.
+pub(crate) fn a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(
+    mut cx: HeadlessAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let given = given_accent(&mut cx, handle, &settings, "#3d59a1");
+    let before = saved(&saver);
+
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    pointer(&mut cx, handle, on(square, 0.3, 0.6), FREE);
+    pointer(&mut cx, handle, on(square, 0.3, 0.6), Pointer::Down);
+    let first = picked_near(
+        &mut cx,
+        &settings,
+        theme::picker::Hsv::of(given).at_square(0.3, 0.6).hex(),
+    );
+    assert_eq!(saved(&saver), before, "in force, not saved");
+    press(&mut cx, handle, "escape");
+    frame(&mut cx, handle);
+    assert_eq!(picked(&mut cx, &settings), None);
+    said(&mut cx, &settings, "Accent saved for dark mode.");
+    assert_eq!(
+        saved(&saver).and_then(|saved| saved.dark.accent),
+        Some(first.to_string())
+    );
+    // The pointer let go afterwards is nobody's.
+    pointer(&mut cx, handle, on(square, 0.3, 0.6), Pointer::Up);
+
+    // Again, and the sheet is closed with the pointer still down.
+    click(&mut cx, handle, "appearance-accent-dot");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    pointer(&mut cx, handle, on(square, 0.8, 0.2), FREE);
+    pointer(&mut cx, handle, on(square, 0.8, 0.2), Pointer::Down);
+    let second = picked_near(
+        &mut cx,
+        &settings,
+        theme::picker::Hsv::of(first).at_square(0.8, 0.2).hex(),
+    );
+    assert_ne!(second, first);
+    assert_eq!(
+        saved(&saver).and_then(|saved| saved.dark.accent),
+        Some(first.to_string()),
+        "the second is not saved yet"
+    );
+    chord(&mut cx, handle, "cmd-w");
+    assert!(!has(&mut cx, handle, "appearance"), "the sheet closed");
+    assert_eq!(
+        saved(&saver).and_then(|saved| saved.dark.accent),
+        Some(second.to_string()),
+        "and took the pick with it"
+    );
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -1407,4 +1805,9 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_dot_opens_the_picker_on_the_colour_given(context());
     esc_closes_the_picker_before_the_sheet(context());
     a_mode_change_closes_the_picker(context());
+    a_drag_previews_live_and_saves_on_release(context());
+    a_press_on_the_strip_jumps_the_hue(context());
+    a_stepped_pick_says_how_it_is_drawn(context());
+    the_handles_follow_a_colour_typed_in_the_box(context());
+    a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(context());
 }

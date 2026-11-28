@@ -28,7 +28,7 @@ use crate::keymap::TextStep;
 use crate::sections::Section;
 use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, TextSize, Tokens, Type as _};
+use crate::theme::{self, Colour, Font, Hex, Look, Refusal, TextSize, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -130,6 +130,16 @@ impl Which {
             Self::Foreground => adjust.foreground.unwrap_or(own.text),
         }
         .to_string()
+    }
+
+    /// `look` with `taken` (`None` clears it) as this colour in `dark`'s mode:
+    /// a background that mode cannot serve is refused.
+    pub(super) fn put(self, look: Look, dark: bool, taken: Option<Hex>) -> Result<Look, Refusal> {
+        match self {
+            Self::Accent => Ok(look.with_accent(dark, taken)),
+            Self::Foreground => Ok(look.with_foreground(dark, taken)),
+            Self::Background => look.with_background(dark, taken),
+        }
     }
 }
 
@@ -1061,28 +1071,27 @@ impl SettingsSheet {
             Hex::read(text).map(Some)
         };
         match parsed {
-            Ok(taken) => self.take_colour(which, taken, window, cx),
+            Ok(taken) => {
+                let dark = theme::tokens(cx).dark;
+                self.take_colour(which, dark, taken, window, cx);
+            }
             Err(refusal) => self.say(Tone::Err, refusal.to_string(), cx),
         }
     }
 
-    /// `taken` (`None` clears the adjustment) for `which`, in the mode on
-    /// show: a background the mode cannot serve is refused in the status
-    /// line; otherwise it is put in force and saved with its status words.
-    fn take_colour(
+    /// `taken` (`None` clears the adjustment) for `which`, in `dark`'s mode (the
+    /// one on show, or the one a picker was opened for): a background the mode
+    /// cannot serve is refused in the status line; otherwise it is put in force
+    /// and saved with its status words.
+    pub(super) fn take_colour(
         &mut self,
         which: Which,
+        dark: bool,
         taken: Option<Hex>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let look = theme::look(cx).clone();
-        let dark = theme::tokens(cx).dark;
-        let look = match which {
-            Which::Accent => Ok(look.with_accent(dark, taken)),
-            Which::Foreground => Ok(look.with_foreground(dark, taken)),
-            Which::Background => look.with_background(dark, taken),
-        };
+        let look = which.put(theme::look(cx).clone(), dark, taken);
         let mode = if dark { "dark" } else { "light" };
         match look {
             Ok(look) => {
@@ -1151,6 +1160,14 @@ pub(in crate::views) fn put_in_force(
 ) {
     let settings = look.settings();
     saver.change(move |cfg| cfg.app.appearance.clone_from(&settings));
+    theme::apply(look, Some(window), cx);
+    cx.refresh_windows();
+}
+
+/// Put `look` in force in every window without saving it: what a colour being
+/// picked shows while the pointer is still down. The pick is saved when it is
+/// let go ([`SettingsSheet::commit_pick`]).
+pub(in crate::views) fn preview_look(look: Look, window: &mut Window, cx: &mut gpui_kit::App) {
     theme::apply(look, Some(window), cx);
     cx.refresh_windows();
 }
