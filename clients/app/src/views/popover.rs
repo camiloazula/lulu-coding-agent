@@ -108,7 +108,7 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
         .shadow(drop_shadow(t))
         .overflow_hidden()
         .occlude()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
 }
 
 /// The shadow every overlay's panel casts, the sheet of Settings and Help
@@ -174,7 +174,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
             h_flex()
                 .flex_1()
                 .gap(px(4.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(sheet.scope.words()),
         )
@@ -182,7 +182,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
             el.child(
                 div()
                     .id("popover-corner")
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.hint)
                     .cursor_pointer()
                     .hover(|style| style.text_color(t.text))
@@ -204,7 +204,7 @@ fn filter_row(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .pt(px(space::M))
         .pb(px(space::XS))
         .gap(px(10.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .child(div().text_color(t.hint).child("filter"))
         .child(if filter.is_empty() {
             h_flex()
@@ -238,7 +238,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
                     div()
                         .pt(px(10.))
                         .pb(px(4.))
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading.to_string())
@@ -345,7 +345,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> An
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(value_colour)
                 .when(locked, gpui_kit::Styled::italic)
                 .child(value),
@@ -363,7 +363,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .gap(px(6.))
         .border_t_1()
         .border_color(t.line)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .child(
             div()
@@ -486,7 +486,7 @@ fn menu(
                         .px(px(10.))
                         .pt(px(4.))
                         .pb(px(2.))
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, &t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading.to_string())
@@ -529,7 +529,7 @@ fn menu(
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .child(
             v_flex()
                 .id("popover-list")

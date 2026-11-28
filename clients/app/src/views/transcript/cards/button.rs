@@ -36,7 +36,7 @@ pub(in crate::views) fn pill(
         .border_color(edge)
         .bg(fill)
         .text_color(ink)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .strong()
         .whitespace_nowrap()
         .cursor_pointer()

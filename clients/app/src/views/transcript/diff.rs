@@ -339,7 +339,7 @@ pub(in crate::views) fn render(
     v_flex()
         .id(id)
         .test_support()
-        .code(Slot::Ui, mono.clone())
+        .code(Slot::Ui, &t, mono.clone())
         .bg(t.surface)
         .border_1()
         .border_color(t.line)

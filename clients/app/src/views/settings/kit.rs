@@ -213,8 +213,8 @@ impl Tone {
 }
 
 /// The page's title: the section or the provider being edited.
-pub fn title(text: impl Into<SharedString>) -> impl IntoElement {
-    div().slot(Slot::Heading).strong().child(text.into())
+pub fn title(text: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
+    div().slot(Slot::Heading, t).strong().child(text.into())
 }
 
 /// A group's heading inside a page: `Meta`, medium, in `hint`.
@@ -222,7 +222,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
     reach(div().id(id.clone()), &id, Part::Heading, text, t)
         .pt(px(6.))
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -238,7 +238,7 @@ pub fn note(
     div()
         .id(id)
         .test_support()
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(tone.colour(t))
         .child(text.into())
         .into_any_element()
@@ -267,7 +267,7 @@ pub fn field(
                 .id((id.clone(), "note"))
                 .test_support()
                 .aria_label(words.clone())
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(tone.colour(t))
                 .child(words)
         }))
@@ -299,7 +299,7 @@ pub fn row(
                 .child(div().text_color(t.text).strong().child(label.to_string()))
                 .children(description.map(|words| {
                     div()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .text_color(t.muted)
                         .child(words.to_string())
                 })),
@@ -429,7 +429,7 @@ pub fn switch(
 pub fn locked_word(t: &Tokens) -> AnyElement {
     div()
         .italic()
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .child("locked")
         .into_any_element()
@@ -605,11 +605,12 @@ pub fn page(
     id: &'static str,
     heading_text: &str,
     body: Vec<AnyElement>,
+    t: &Tokens,
 ) -> AnyElement {
     page_with(
         scroll,
         id,
-        title(heading_text.to_string()).into_any_element(),
+        title(heading_text.to_string(), t).into_any_element(),
         body,
     )
 }

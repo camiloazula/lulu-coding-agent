@@ -844,7 +844,7 @@ pub(super) fn render(
         .h_full()
         .bg(t.sunk)
         .when(beside, |pane| pane.border_l_1().border_color(t.line))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .children(beside.then(|| {
             // The edge: held and dragged, it sets the pane's width; a double
             // click puts it back to its own, as the sidebar's edge does.
@@ -979,7 +979,7 @@ fn tabs(
             .cursor_pointer()
             .border_b_2()
             .border_color(if active { t.accent } else { t.sunk })
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, &t)
             .text_color(if active { t.text } else { t.muted })
             .emphasis(active)
             .on_click(cx.listener(move |ws, _, window, cx| match which {

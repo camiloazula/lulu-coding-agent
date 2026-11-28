@@ -221,7 +221,7 @@ pub(in crate::views) fn chooser(
                     .flex_1()
                     .min_w(px(TITLE_FLOOR))
                     .truncate()
-                    .slot(Slot::Ui)
+                    .slot(Slot::Ui, &t)
                     .text_color(if on { t.text } else { t.muted })
                     .child(SharedString::from(row.title.clone())),
             )
@@ -236,7 +236,7 @@ pub(in crate::views) fn chooser(
                 .px(px(12.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, &t)
                 .strong()
                 .text_color(t.hint)
                 .child("RECENT SESSIONS"),

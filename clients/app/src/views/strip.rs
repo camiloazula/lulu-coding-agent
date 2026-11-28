@@ -225,7 +225,7 @@ fn title_button(
             .h(px(24.))
             .px(px(8.))
             .rounded(px(4.))
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, t)
             .strong()
             .text_color(text)
             .when(open, |button| {
@@ -270,7 +270,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -301,7 +301,7 @@ fn folder_button(
             .h(px(24.))
             .px(px(6.))
             .rounded(px(4.))
-            .slot(Slot::Meta)
+            .slot(Slot::Meta, t)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),
@@ -325,7 +325,7 @@ fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
         .items_center()
         .flex_none()
         .max_w(px(180.))
-        .code(Slot::Meta, mono(cx))
+        .code(Slot::Meta, t, mono(cx))
         .text_color(t.hint)
         .aria_label(SharedString::from(branch.to_string()))
         .child(Chrome::Branch.painted(t.hint))
@@ -355,7 +355,7 @@ fn changes_pill(
             .h(px(24.))
             .px(px(8.))
             .rounded(px(4.))
-            .slot(Slot::Meta)
+            .slot(Slot::Meta, t)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),

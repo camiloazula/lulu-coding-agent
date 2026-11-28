@@ -70,7 +70,7 @@ pub(in crate::views) fn search_field(
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Ui),
+                .slot(Slot::Ui, t),
         )
         .into_any_element()
 }
@@ -401,7 +401,7 @@ pub(super) fn render(
         .h(px(fit.height))
         .bg(t.surface)
         .text_color(t.text)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .when(fit.rounded, |panel| {
             panel
                 .border_1()

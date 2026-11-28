@@ -1372,7 +1372,7 @@ pub(in crate::views) fn layer(shell: &Shell, cx: &mut Context<Shell>) -> Option<
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui);
+        .slot(Slot::Ui, &t);
     for (at, item) in list.iter().copied().enumerate() {
         if item.ends() && at > 0 && !list[at - 1].ends() {
             sheet = sheet.child(

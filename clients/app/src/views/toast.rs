@@ -92,7 +92,7 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, t)
                 .strong()
                 .text_color(paint)
                 .child(glyph.icon(t))
@@ -105,7 +105,7 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
         )
         .child(
             div()
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, t)
                 .text_color(t.muted)
                 .child(SharedString::from(notice.body)),
         )

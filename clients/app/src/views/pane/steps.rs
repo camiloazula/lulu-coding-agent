@@ -143,7 +143,7 @@ pub(super) fn tab(
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&pane.scroll)
-                .code(Slot::Ui, mono)
+                .code(Slot::Ui, t, mono)
                 .bg(t.bg)
                 .border_1()
                 .border_color(t.line)
@@ -313,7 +313,7 @@ fn head(
         .py(px(12.))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .child(div().w(px(14.)).flex_none().child(icon))
         .child(div().flex_none().strong().text_color(t.text).child(verb))
         .child(
@@ -330,7 +330,7 @@ fn head(
                 .id("pane-counter")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(detail::counter(at, count)),
         )

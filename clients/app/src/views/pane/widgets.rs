@@ -56,7 +56,7 @@ pub(super) fn button(
         .bg(fill)
         .text_color(if enabled { words } else { t.hint })
         .strong()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .when(enabled, |button| {
             button
                 .cursor_pointer()
@@ -147,7 +147,7 @@ pub(super) fn tool_with_words(
         .px(px(8.))
         .rounded(px(5.))
         .cursor_pointer()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(muted)
         .hover(move |button| button.bg(raised).text_color(text))
         .on_click(on_click)
@@ -196,7 +196,7 @@ pub(super) fn search_box(
         .border_color(t.line)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })

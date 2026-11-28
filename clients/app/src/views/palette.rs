@@ -286,7 +286,7 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         .flex_1()
         .min_w_0()
         .gap(px(10.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .child(
             h_flex()
                 .flex_none()
@@ -308,7 +308,7 @@ fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(row.value.clone()),
         )
@@ -331,7 +331,7 @@ fn filter_row(input: &Entity<InputState>, t: &Tokens) -> impl IntoElement {
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Filter),
+                .slot(Slot::Filter, t),
         )
 }
 
@@ -346,7 +346,7 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
         .gap(px(18.))
         .border_t_1()
         .border_color(t.line)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .text_color(t.hint)
         .children(
             BINDINGS
@@ -358,7 +358,7 @@ fn keys_row(t: &Tokens) -> impl IntoElement {
                         .child(
                             div()
                                 .strong()
-                                .slot(Slot::Meta)
+                                .slot(Slot::Meta, t)
                                 .text_color(t.text)
                                 .child(binding.label()),
                         )
@@ -392,7 +392,7 @@ impl Render for Palette {
                 items.push(CommandItem::new().disabled(true).child(move |_, _| {
                     div()
                         .pt(px(4.))
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, &t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading)

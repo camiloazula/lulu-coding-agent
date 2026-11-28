@@ -328,6 +328,7 @@ impl SettingsSheet {
                     Tone::Hint,
                     t,
                 )],
+                t,
             );
         };
         let config = self.backend.saver.config();
@@ -448,7 +449,7 @@ impl SettingsSheet {
         if !listed.is_empty() {
             body.push(kit::rows(listed, t));
         }
-        kit::page(&self.scroll, "capabilities", "Capabilities", body)
+        kit::page(&self.scroll, "capabilities", "Capabilities", body, t)
     }
 
     // -- Web search -----------------------------------------------------
@@ -470,6 +471,7 @@ impl SettingsSheet {
                     Tone::Hint,
                     t,
                 )],
+                t,
             );
         };
         let config = self.backend.saver.config();
@@ -518,7 +520,7 @@ impl SettingsSheet {
                 );
             }
         }
-        kit::page(&self.scroll, "web-search", "Web search", body)
+        kit::page(&self.scroll, "web-search", "Web search", body, t)
     }
 
     // -- MCP servers ----------------------------------------------------
@@ -784,7 +786,7 @@ impl SettingsSheet {
                                             .child(Glyph::Faulty.element(t))
                                     })),
                             )
-                            .child(div().slot(Slot::Meta).text_color(t.hint).child(
+                            .child(div().slot(Slot::Meta, t).text_color(t.hint).child(
                                 if state.failed {
                                     state.describe()
                                 } else {
@@ -849,7 +851,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.hint)
                     .child(mcp_config::LIST_NOTE),
             );
@@ -1007,7 +1009,7 @@ impl SettingsSheet {
                     .gap(px(12.))
                     .child(
                         div()
-                            .slot(Slot::Meta)
+                            .slot(Slot::Meta, t)
                             .text_color(t.muted)
                             .child(mcp_config::STATUS_LABEL),
                     )
@@ -1036,7 +1038,7 @@ impl SettingsSheet {
                     .border_1()
                     .border_color(t.line)
                     .bg(t.sunk)
-                    .code(Slot::Meta, mono)
+                    .code(Slot::Meta, t, mono)
                     .text_color(t.err)
                     .child(words.to_string())
             }))
@@ -1068,7 +1070,7 @@ impl SettingsSheet {
             .gap(px(14.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(mcp_config::form_title(id)))
+            .child(kit::title(mcp_config::form_title(id), t))
             .child(status)
             .child(v_flex().gap(px(12.)).children(key_fields))
             .child(kit::note(
@@ -1237,7 +1239,7 @@ impl SettingsSheet {
             .gap(px(14.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(mcp_config::form_title(&form.id)))
+            .child(kit::title(mcp_config::form_title(&form.id), t))
             .child(status)
             .child(v_flex().gap(px(12.)).children(fields))
             .children((!key_fields.is_empty()).then(|| v_flex().gap(px(12.)).children(key_fields)))

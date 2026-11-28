@@ -61,7 +61,7 @@ pub(in crate::views) fn render(
                 .py(px(4.))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .code(Slot::Ui, mono(cx))
+                .code(Slot::Ui, &t, mono(cx))
                 .hover(move |row| row.bg(t.raised))
                 .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_commit_file(ix, cx)))
                 .child(

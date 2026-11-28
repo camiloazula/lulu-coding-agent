@@ -64,7 +64,7 @@ pub(super) fn area(
             .gap(px(10.))
             .px(px(super::COLUMN_MARGIN))
             .pb(px(8.))
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, t)
             .children(cards)
             .children(line.map(|line| live_line(&line, t, still, tick, view.clone())))
             .children(
@@ -143,7 +143,7 @@ fn live_line(
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, &t)
                 .text_color(t.text)
                 .cursor_pointer()
                 .hover(move |button| button.bg(t.raised))

@@ -22,7 +22,7 @@ use super::SettingsSheet;
 use crate::icons::Chrome;
 use crate::sections::Section;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, Slot, Tokens, Type as _};
+use crate::theme::{self, Colour, Font, Hex, Look, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -131,7 +131,7 @@ fn chip(swatch: Swatch, line: Colour) -> Div {
         .bg(swatch.bg)
         .items_center()
         .justify_center()
-        .slot(Slot::Meta)
+        .swatch()
         .strong()
         .child(div().text_color(swatch.text).child("A"))
         .child(div().text_color(swatch.accent).child("a"))
@@ -736,7 +736,13 @@ impl SettingsSheet {
                 t,
             ),
         ];
-        kit::page(&self.scroll, "appearance", Section::Appearance.name(), body)
+        kit::page(
+            &self.scroll,
+            "appearance",
+            Section::Appearance.name(),
+            body,
+            t,
+        )
     }
 
     // -- what the controls do ------------------------------------------------

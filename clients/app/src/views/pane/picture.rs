@@ -103,7 +103,7 @@ pub(super) fn tab(
                 .py(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .slot(theme::Slot::Ui)
+                .slot(theme::Slot::Ui, &t)
                 .child(div().flex_none().strong().text_color(t.text).child("Image"))
                 .child(
                     div()

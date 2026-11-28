@@ -353,7 +353,7 @@ impl SettingsSheet {
                             .child(div().strong().child(provider.name.to_string()))
                             .child(
                                 div()
-                                    .slot(Slot::Meta)
+                                    .slot(Slot::Meta, t)
                                     .text_color(tone.colour(t))
                                     .child(provider.key_words()),
                             ),
@@ -387,7 +387,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.hint)
                     .child(agent::present::saved_scope(&home, true)),
             );
@@ -474,7 +474,7 @@ impl SettingsSheet {
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .code(Slot::Ui, mono.clone())
+                .code(Slot::Ui, t, mono.clone())
                 .cursor_pointer()
                 .aria_label(id)
                 .aria_value(words.clone())
@@ -642,7 +642,7 @@ impl SettingsSheet {
                 .child(
                     div()
                         .text_color(t.muted)
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .child(consequence),
                 )
                 .child(div().flex_1())
@@ -680,7 +680,7 @@ impl SettingsSheet {
                     div()
                         .id("provider-test-answer")
                         .test_support()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .text_color(tone.colour(t))
                         .child(words)
                 }))
@@ -714,7 +714,7 @@ impl SettingsSheet {
             .gap(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(kit::title(title))
+            .child(kit::title(title, t))
             .child(fields)
             .child(bar)
             .child(kit::note(

@@ -801,7 +801,7 @@ impl SettingsSheet {
                             .px(px(20.))
                             .pt(px(space::L))
                             .pb(px(space::S))
-                            .slot(Slot::Meta)
+                            .slot(Slot::Meta, t)
                             .strong()
                             .text_color(t.hint)
                             .child(group.name()),
@@ -845,7 +845,7 @@ impl SettingsSheet {
                 .py(px(8.))
                 .border_t_1()
                 .border_color(t.line)
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(tone.colour(t))
                 .child(words.clone())
                 .into_any_element(),
@@ -899,7 +899,7 @@ impl Render for SettingsSheet {
             ))
             .size_full()
             .text_color(t.text)
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, &t)
             .child(nav)
             .child(
                 v_flex()

@@ -770,7 +770,7 @@ impl SettingsSheet {
             .justify_between()
             .gap(px(space::M))
             .pr(px(space::XL))
-            .child(kit::title("Plugins"))
+            .child(kit::title("Plugins", t))
             .child(
                 h_flex()
                     .items_center()
@@ -815,7 +815,7 @@ impl SettingsSheet {
                 inset: false,
             }])
             .occlude()
-            .slot(Slot::Ui)
+            .slot(Slot::Ui, t)
             .child(item("plugins-new", "New plugin…").on_click(cx.listener(
                 |settings, _, _, cx| {
                     settings.plugins.menu = false;
@@ -1212,7 +1212,7 @@ impl SettingsSheet {
                     .id(("plugin-state", at))
                     .test_support()
                     .aria_label(why.clone())
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.text)
                     .child(why)
                     .into_any_element(),
@@ -1290,7 +1290,7 @@ impl SettingsSheet {
                 .gap(px(space::S))
                 .child(
                     div()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, t)
                         .text_color(t.text)
                         .child(server.name.clone()),
                 )
@@ -1303,7 +1303,7 @@ impl SettingsSheet {
                 .py(px(6.))
                 .rounded(px(6.))
                 .bg(t.sunk)
-                .code(Slot::Meta, mono.clone())
+                .code(Slot::Meta, t, mono.clone())
                 .text_color(t.muted)
                 .child(server.starts.clone());
             let outside = server
@@ -1349,7 +1349,7 @@ impl SettingsSheet {
                 .id(("plugin-folder", at))
                 .test_support()
                 .aria_label(entry.folder.clone())
-                .code(Slot::Meta, mono)
+                .code(Slot::Meta, t, mono)
                 .text_color(t.muted)
                 .child(entry.folder.clone())
                 .into_any_element(),
@@ -1423,7 +1423,7 @@ fn section_title(heading: &str, aside: Option<String>, t: &Tokens) -> AnyElement
         .children(aside.map(|aside| {
             div()
                 .min_w_0()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .truncate()
                 .child(aside)
@@ -1458,7 +1458,7 @@ fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
                 .w(px(LABEL))
                 .flex_none()
                 .pt(px(lead))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(label.to_string()),
         )
@@ -1525,7 +1525,7 @@ fn tile(name: &str, t: &Tokens) -> AnyElement {
         .rounded(px(8.))
         .bg(t.wash(tint))
         .text_color(tint)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .child(initials(name))
         .into_any_element()
@@ -1543,7 +1543,7 @@ fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Token
         .test_support()
         .aria_label(text.to_string())
         .flex_none()
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .px(px(8.))
         .rounded(px(10.))
         .bg(fill)
@@ -1581,7 +1581,7 @@ fn titles(
         .when(!description.is_empty(), |titles| {
             titles.child(
                 div()
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.muted)
                     .truncate()
                     .child(description.to_string()),

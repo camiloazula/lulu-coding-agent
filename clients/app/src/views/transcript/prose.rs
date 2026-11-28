@@ -56,7 +56,7 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Link
         .group(group.clone())
         .items_end()
         .gap(px(8.))
-        .slot(Slot::Body)
+        .slot(Slot::Body, &p.t)
         .text_color(p.t.text)
         .child(
             div().flex_1().min_w_0().child(
@@ -113,7 +113,7 @@ fn code_corner(
         .relative()
         .items_center()
         .min_h(px(20.))
-        .sans(Slot::Meta, sans.clone())
+        .sans(Slot::Meta, &copier.t, sans.clone())
         .text_color(copier.t.muted)
         .children(
             code.lang()
@@ -230,7 +230,7 @@ pub(super) fn footer(
     h_flex()
         .id(("footer", ix))
         .test_support()
-        .code(Slot::Meta, p.mono.clone())
+        .code(Slot::Meta, &t, p.mono.clone())
         .text_color(t.hint)
         .child(present::footer(
             elapsed_ms,
@@ -267,7 +267,7 @@ pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyE
         .test_support()
         .items_start()
         .gap(px(8.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .text_color(glyph.paint(t))
         .child(div().flex_none().pt(px(2.)).child(glyph.icon(t)))
         .child(div().flex_1().min_w_0().child(words))
@@ -304,7 +304,7 @@ pub(super) fn problem(
         .child(
             div()
                 .pl(px(22.))
-                .slot(Slot::Ui)
+                .slot(Slot::Ui, &t)
                 .text_color(t.muted)
                 .child(cause.to_string()),
         )

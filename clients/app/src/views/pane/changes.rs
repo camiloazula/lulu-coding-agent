@@ -246,7 +246,7 @@ fn file_row(
         .h(px(space::ROW))
         .rounded(px(4.))
         .cursor_pointer()
-        .code(Slot::Ui, mono(cx))
+        .code(Slot::Ui, &t, mono(cx))
         .hover(move |row| row.bg(t.raised))
         .when(current, |row| row.bg(t.raised))
         .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_file(&path, cx)))
@@ -493,7 +493,7 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .child(item(
             "open-in-editor",
             Chrome::OpenInEditor,

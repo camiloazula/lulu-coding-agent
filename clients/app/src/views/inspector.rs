@@ -314,7 +314,7 @@ pub(super) fn render(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, &t)
                 .text_color(t.hint)
                 .child(ready.map_or_else(
                     || "the next request".to_string(),
@@ -330,7 +330,7 @@ pub(super) fn render(
                         .id("inspector-status")
                         .test_support()
                         .flex_none()
-                        .slot(Slot::Meta)
+                        .slot(Slot::Meta, &t)
                         .strong()
                         .text_color(if warn { t.warn } else { t.muted })
                         .child(status),
@@ -427,7 +427,7 @@ fn ready_body(
         .test_support()
         .gap(px(6.))
         .mt(px(12.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, t)
         .children(ready.segments.iter().enumerate().map(|(at, segment)| {
             h_flex()
                 .id(SharedString::from(format!("inspector-row-{at}")))
@@ -444,7 +444,7 @@ fn ready_body(
                 .child(
                     div()
                         .flex_none()
-                        .code(Slot::Meta, mono(cx))
+                        .code(Slot::Meta, t, mono(cx))
                         .text_color(t.hint)
                         .child(segment.figure()),
                 )
@@ -457,7 +457,7 @@ fn ready_body(
                 .id("inspector-paragraph")
                 .test_support()
                 .mt(px(12.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(t.hint)
                 .child(ready.paragraph.clone()),
         )
@@ -467,7 +467,7 @@ fn ready_body(
                     .id("inspector-running")
                     .test_support()
                     .mt(px(8.))
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(t.muted)
                     .child("A turn is running: these are the figures of the conversation as saved, before it"),
             )
@@ -477,7 +477,7 @@ fn ready_body(
                 .id("inspector-said")
                 .test_support()
                 .mt(px(8.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(if said.failing { t.err } else { t.muted })
                 .child(said.words.clone())
         }))
@@ -494,11 +494,11 @@ fn limits(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElem
         .gap(px(4.))
         .border_t_1()
         .border_color(t.line)
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .child(
             div()
                 .pb(px(2.))
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .strong()
                 .text_color(t.hint)
                 .child("Engine and limits"),
@@ -526,7 +526,7 @@ fn limits(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElem
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .code(Slot::Ui, mono(cx))
+                                .code(Slot::Ui, t, mono(cx))
                                 .text_color(t.text)
                                 .child(row.value.clone()),
                         )
@@ -571,7 +571,7 @@ fn foot(
             div()
                 .id("inspector-limits-link")
                 .test_support()
-                .slot(Slot::Meta)
+                .slot(Slot::Meta, t)
                 .text_color(if open.show_limits { t.text } else { t.hint })
                 .cursor_pointer()
                 .hover(|style| style.text_color(t.text))

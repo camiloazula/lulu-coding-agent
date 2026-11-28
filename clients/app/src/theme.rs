@@ -684,7 +684,7 @@ const MARK_SIZE: f32 = 30.;
 /// How a view sets its type: by slot, never by size.
 pub trait Type: Styled + Sized {
     /// Inter at `slot`'s size and line at the text size in force (`t.size`).
-    fn slot_in(self, slot: Slot, t: &Tokens) -> Self {
+    fn slot(self, slot: Slot, t: &Tokens) -> Self {
         self.text_size(px(slot.size_at(t.size)))
             .line_height(px(slot.line_at(t.size)))
     }
@@ -692,7 +692,7 @@ pub trait Type: Styled + Sized {
     /// Geist Mono (`mono`, from [`mono`]) at `slot`'s code size, on its line,
     /// at the text size in force: a path, a command, a diff, a hash, a model
     /// id.
-    fn code_in(self, slot: Slot, t: &Tokens, mono: impl Into<SharedString>) -> Self {
+    fn code(self, slot: Slot, t: &Tokens, mono: impl Into<SharedString>) -> Self {
         self.font_family(mono)
             .text_size(px(slot.code_size_at(t.size)))
             .line_height(px(slot.line_at(t.size)))
@@ -700,31 +700,15 @@ pub trait Type: Styled + Sized {
 
     /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
     /// that would otherwise hand its face down: a code block's language label.
-    fn sans_in(self, slot: Slot, t: &Tokens, sans: impl Into<SharedString>) -> Self {
-        self.font_family(sans).slot_in(slot, t)
-    }
-
-    /// Inter at `slot` at the default text size.
-    fn slot(self, slot: Slot) -> Self {
-        self.text_size(px(slot.size())).line_height(px(slot.line()))
-    }
-
-    /// Geist Mono at `slot`'s code size at the default text size.
-    fn code(self, slot: Slot, mono: impl Into<SharedString>) -> Self {
-        self.font_family(mono)
-            .text_size(px(slot.code_size()))
-            .line_height(px(slot.line()))
-    }
-
-    /// Inter named at `slot` at the default text size.
-    fn sans(self, slot: Slot, sans: impl Into<SharedString>) -> Self {
-        self.font_family(sans).slot(slot)
+    fn sans(self, slot: Slot, t: &Tokens, sans: impl Into<SharedString>) -> Self {
+        self.font_family(sans).slot(slot, t)
     }
 
     /// The text of a drawing that stays one size at every text size: a
     /// preset's `Aa` chip, `Meta` at the default.
     fn swatch(self) -> Self {
-        self.slot(Slot::Meta)
+        self.text_size(px(Slot::Meta.size()))
+            .line_height(px(Slot::Meta.line()))
     }
 
     /// The weight that sets a word apart ([`STRONG`]).
@@ -817,7 +801,7 @@ pub fn text_view_style(cx: &App) -> TextViewStyle {
         .border_1()
         .border_color(t.line)
         .rounded(px(8.))
-        .code(Slot::Body, mono(cx));
+        .code(Slot::Body, t, mono(cx));
     let table = StyleRefinement::default()
         .border_1()
         .border_color(t.line)

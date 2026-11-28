@@ -256,6 +256,7 @@ impl SettingsSheet {
             "editor",
             crate::sections::Section::Editor.name(),
             body,
+            t,
         )
     }
 
@@ -453,6 +454,7 @@ impl SettingsSheet {
             "logs",
             crate::sections::Section::Logs.name(),
             body,
+            t,
         )
     }
 }

@@ -213,7 +213,7 @@ impl SettingsSheet {
                 }
             }
         }
-        kit::page(&self.scroll, "defaults", "Defaults", body)
+        kit::page(&self.scroll, "defaults", "Defaults", body, t)
     }
 
     /// Effort and thinking: two rows, each its name and what it does on the
@@ -236,7 +236,7 @@ impl SettingsSheet {
                 Tone::Hint,
                 t,
             )];
-            return kit::page(&self.scroll, "effort", "Effort and thinking", body);
+            return kit::page(&self.scroll, "effort", "Effort and thinking", body, t);
         };
         let reasoning = choices::reasoning(
             &facts.effort_levels(),
@@ -304,7 +304,7 @@ impl SettingsSheet {
             ));
         }
         let body = vec![kit::rows(rows, t)];
-        kit::page(&self.scroll, "effort", "Effort and thinking", body)
+        kit::page(&self.scroll, "effort", "Effort and thinking", body, t)
     }
 
     /// The Effort select for `provider`'s `levels`, made again when either
@@ -397,7 +397,7 @@ impl SettingsSheet {
                 }),
             ));
         }
-        kit::page(&self.scroll, "permissions", "Permissions", body)
+        kit::page(&self.scroll, "permissions", "Permissions", body, t)
     }
 
     pub(super) fn profiles_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
@@ -425,6 +425,6 @@ impl SettingsSheet {
                 }),
             ));
         }
-        kit::page(&self.scroll, "profiles", "Profiles", body)
+        kit::page(&self.scroll, "profiles", "Profiles", body, t)
     }
 }

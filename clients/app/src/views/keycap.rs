@@ -16,7 +16,7 @@ pub(super) fn keycap(label: impl Into<SharedString>, t: &Tokens, strong: bool) -
         .border_1()
         .border_color(t.line)
         .rounded(px(3.))
-        .slot(Slot::Meta)
+        .slot(Slot::Meta, t)
         .strong()
         .text_color(if strong { t.text } else { t.hint })
         .whitespace_nowrap()

@@ -398,7 +398,7 @@ impl SettingsSheet {
                 .into_any_element(),
         );
         body.push(kit::note("skills-trust-note", sheet::NOTE, Tone::Hint, t));
-        kit::page(&self.scroll, "skills", "Skills", body)
+        kit::page(&self.scroll, "skills", "Skills", body, t)
     }
 
     /// A skill's row, its note with what can be done to it, and the removal's

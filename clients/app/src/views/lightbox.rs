@@ -118,7 +118,7 @@ pub(super) fn render(
         .px(px(14.))
         .border_b_1()
         .border_color(t.line)
-        .slot(theme::Slot::Ui)
+        .slot(theme::Slot::Ui, &t)
         .child(div().flex_none().strong().text_color(t.text).child("Image"))
         // `w_0`: a long name never widens the panel past its image.
         .child(
@@ -151,8 +151,8 @@ pub(super) fn render(
                 .h(px(h * k))
                 .into_any_element()
         }
-        Slot::Decoding => note("Decoding…".to_string(), t.muted),
-        Slot::Failed(why) => note(format!("This image can't be shown: {why}"), t.err),
+        Slot::Decoding => note("Decoding…".to_string(), t.muted, &t),
+        Slot::Failed(why) => note(format!("This image can't be shown: {why}"), t.err, &t),
     };
     let picture = div()
         .id("lightbox-picture")
@@ -200,10 +200,10 @@ fn fit(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
 }
 
 /// A line of words in the box, in `colour`.
-fn note(words: String, colour: Hsla) -> AnyElement {
+fn note(words: String, colour: Hsla, t: &theme::Tokens) -> AnyElement {
     div()
         .py(px(6.))
-        .slot(theme::Slot::Ui)
+        .slot(theme::Slot::Ui, t)
         .text_color(colour)
         .child(words)
         .into_any_element()

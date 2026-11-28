@@ -1287,7 +1287,7 @@ pub(super) fn render(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .slot(Slot::Body)
+                            .slot(Slot::Body, &t)
                             .mx(px(-EDITOR_PAD.0))
                             .my(px(-EDITOR_PAD.1))
                             // The keys the composer owns, ahead of the editor's.
@@ -1334,7 +1334,7 @@ pub(super) fn render(
                                 Editor::new(&ws.composer.editor)
                                     // The editor sets the code face for source; what you type is
                                     // prose, in the body slot (§9.1).
-                                    .sans(Slot::Body, sans(cx))
+                                    .sans(Slot::Body, &t, sans(cx))
                                     .appearance(false)
                                     .bordered(false)
                                     .disabled(waiting)
@@ -1392,7 +1392,7 @@ fn attachments(
             .border_color(t.line)
             .rounded(px(4.))
             .bg(t.bg)
-            .slot(Slot::Meta)
+            .slot(Slot::Meta, t)
             .text_color(t.muted)
     };
     let remove = |chip: String, cx: &mut Context<Workspace>| {
@@ -1435,7 +1435,7 @@ fn attachments(
                 .child(
                     v_flex()
                         .child(div().text_color(t.chip_image).child(chip.clone()))
-                        .child(div().slot(Slot::Meta).text_color(t.hint).child(format!(
+                        .child(div().slot(Slot::Meta, t).text_color(t.hint).child(format!(
                             "{} · {}",
                             attached.name,
                             composer::size_words(attached.bytes)
@@ -1469,7 +1469,7 @@ fn attachments(
                         )
                         .child(
                             div()
-                                .slot(Slot::Meta)
+                                .slot(Slot::Meta, t)
                                 .text_color(t.hint)
                                 .child(format!("{} · {}", paste.size, paste.first_line)),
                         ),

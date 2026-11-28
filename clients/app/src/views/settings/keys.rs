@@ -200,7 +200,7 @@ impl SettingsSheet {
                     .id((field, "note"))
                     .test_support()
                     .aria_label(words.clone())
-                    .slot(Slot::Meta)
+                    .slot(Slot::Meta, t)
                     .text_color(tone.colour(t))
                     .child(words),
             )

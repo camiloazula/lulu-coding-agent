@@ -80,7 +80,7 @@ pub(super) fn render(
         .h(px(34.))
         .px(px(8.))
         .gap(px(8.))
-        .slot(Slot::Ui)
+        .slot(Slot::Ui, &t)
         .child(h_flex().flex_1().min_w_0().overflow_hidden().child(left))
         .child(meter)
         .child(div().text_color(t.hint).child("·"))
@@ -150,7 +150,7 @@ fn facts_row(
             .into_any_element(),
         fact("fact-model", Which::Model, open, &bounds, t, cx)
             .text_color(t.text)
-            .code(Slot::Ui, mono(cx))
+            .code(Slot::Ui, t, mono(cx))
             .child(model)
             .into_any_element(),
     ];

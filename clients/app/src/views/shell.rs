@@ -1893,7 +1893,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(gpui_kit::px(8.))
-        .slot(theme::Slot::Ui)
+        .slot(theme::Slot::Ui, t)
         .text_color(t.muted)
         .child("No workspace is open")
         .child({
@@ -1913,7 +1913,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
                 .bg(t.surface)
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
-                .slot(theme::Slot::Ui)
+                .slot(theme::Slot::Ui, t)
                 .text_color(text)
                 .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())
