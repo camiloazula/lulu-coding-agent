@@ -176,6 +176,10 @@ pub enum Chrome {
     Sidebar,
     /// The review pane's toggle.
     PaneToggle,
+    /// Put the side panel in the session's place.
+    ExpandPane,
+    /// Put the session back beside the side panel.
+    ShowSession,
     /// Close the pane.
     ClosePane,
     /// Remove an attachment.
@@ -246,11 +250,13 @@ pub enum Chrome {
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
         Self::PaneToggle,
+        Self::ExpandPane,
+        Self::ShowSession,
         Self::ClosePane,
         Self::Remove,
         Self::Edit,
@@ -294,6 +300,8 @@ impl Chrome {
             Self::NewSession => IconName::Plus,
             Self::Sidebar => IconName::PanelLeft,
             Self::PaneToggle => IconName::PanelRight,
+            Self::ExpandPane => IconName::Maximize2,
+            Self::ShowSession => IconName::Minimize2,
             Self::ClosePane | Self::Dismiss | Self::Remove => IconName::X,
             Self::Edit => IconName::Pencil,
             Self::OpenInEditor => IconName::ExternalLink,

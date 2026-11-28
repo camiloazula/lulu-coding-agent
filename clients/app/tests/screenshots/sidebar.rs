@@ -2334,7 +2334,7 @@ pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {
     let handle = rig.handle;
     assert!(has(&mut cx, handle, "sidebar-toggle"));
     assert_eq!(label_of(&mut cx, handle, "sidebar-toggle"), "Hide sidebar");
-    assert_eq!(label_of(&mut cx, handle, "pane-toggle"), "Show review pane");
+    assert_eq!(label_of(&mut cx, handle, "pane-toggle"), "Show Side Panel");
     click(&mut cx, handle, "sidebar-toggle");
     assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
     assert!(!has(&mut cx, handle, "sidebar-toggle"));
@@ -2375,7 +2375,7 @@ pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {
     assert!(!cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
     click(&mut cx, handle, "pane-toggle");
     assert!(cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
-    assert_eq!(label_of(&mut cx, handle, "pane-toggle"), "Hide review pane");
+    assert_eq!(label_of(&mut cx, handle, "pane-toggle"), "Hide Side Panel");
     click(&mut cx, handle, "pane-toggle");
     assert!(!cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
 

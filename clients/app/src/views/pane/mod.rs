@@ -45,7 +45,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::transcript::{icon_button, DiffBlock};
+use super::transcript::DiffBlock;
 use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
@@ -200,6 +200,8 @@ pub struct Pane {
     front: Option<usize>,
     /// The search field on the Files tab's toolbar.
     file_find: Option<file::FileFind>,
+    /// It takes the session's place, transcript and composer both.
+    wide: bool,
 }
 
 impl Pane {
@@ -235,6 +237,7 @@ impl Pane {
             files: Vec::new(),
             front: None,
             file_find: None,
+            wide: false,
         }
     }
 
@@ -351,6 +354,22 @@ impl Workspace {
         self.pane.open
     }
 
+    /// Whether the pane is open in the session's place.
+    #[must_use]
+    pub fn pane_expanded(&self) -> bool {
+        self.pane.open && self.pane.wide
+    }
+
+    /// Put the pane in the session's place (it opens if it is closed), or
+    /// the session back beside it.
+    pub fn set_pane_expanded(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if on && !self.pane.open {
+            self.open_pane(self.pane.tab, window, cx);
+        }
+        self.pane.wide = on;
+        cx.notify();
+    }
+
     /// The tab the pane is on.
     #[must_use]
     pub fn pane_tab(&self) -> Tab {
@@ -407,6 +426,7 @@ impl Workspace {
     /// the pane way while the window's sheet has the keyboard.
     pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
+        self.pane.wide = false;
         // An image is looked at once: `⇧⌘O` reopens on the steps. The open
         // files stay in the Files tab.
         self.pane.picture = None;
@@ -1072,7 +1092,7 @@ fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Opti
     Some(widgets::toolbar(controls, t).into_any_element())
 }
 
-/// The three tabs with their counts, and the close button.
+/// The three tabs with their counts. The strip's Hide Side Panel closes it.
 fn tabs(
     current: Tab,
     steps: usize,
@@ -1123,14 +1143,6 @@ fn tabs(
         .child(tab("tab-steps", "Steps", steps, Tab::Steps))
         .child(tab("tab-changes", "Changes", changes, Tab::Changes))
         .child(tab("tab-files", "Files", files, Tab::Files))
-        .child(div().flex_1())
-        .child(div().pb(px(4.)).child(icon_button(
-            "pane-close",
-            Chrome::ClosePane.icon(),
-            "Close the pane",
-            &t,
-            cx.listener(|ws, _, window, cx| ws.close_pane(window, cx)),
-        )))
 }
 
 /// A line of muted words in the pane's body: an empty tab says why.

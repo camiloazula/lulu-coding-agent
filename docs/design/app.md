@@ -559,8 +559,13 @@ by default.
   the sidebar's foot, which cost every window about 130 px of its list
   (`views/strip.rs`, [app-chrome-proposal.md](app-chrome-proposal.md) §2).
   The pane's toggle is 28 px with a 16 px icon, `hint`, `raised`
-  under the pointer, with a tooltip that says what it does (`Show review pane`,
-  `Hide review pane` while it is open). With the sidebar hidden
+  under the pointer, with a tooltip that says what it does (`Show Side Panel`,
+  `Hide Side Panel` while it is open); the pane has no close button of its
+  own. While the pane is open, Expand Side Panel (a 28 px icon, `Maximize2`)
+  stands before the toggle: it puts the pane in the session's place, the
+  transcript and the composer both out of sight, at every width; the button is
+  then Show session (`Minimize2`, its name in the tooltip only), which puts the
+  session back beside the pane. Hiding the pane leaves the expanded view. With the sidebar hidden
   (`⌘B`) the strip starts after the window controls with the sidebar's toggle
   (`Show sidebar`) before the title, so the folder is never out of sight
   (built, #458, #517). Apart from its buttons the strip is the window's handle:
@@ -1099,7 +1104,8 @@ by default.
   while the turn runs`) take the tray's left side for the moment they
   apply.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): three
-  tabs, Steps, Changes and Files (§14), the counts beside them; a close button;
+  tabs, Steps, Changes and Files (§14), the counts beside them (the strip's
+  Hide Side Panel closes it);
   under the Steps tab, between the tabs and the step, a toolbar of 28 px
   icon buttons with 16 px icons (every icon-only button of the window is
   that size at every text size; icons beside text are 14 px), in this order: the search field, always there and drawn as the
@@ -1994,7 +2000,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Forty-five boards, ninety references (each board is `app-<name>-dark.png` and
+Forty-six boards, ninety-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2042,6 +2048,7 @@ Forty-five boards, ninety references (each board is `app-<name>-dark.png` and
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
 | File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with the toolbar (search, copy, previous and next file) and its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
+| File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 

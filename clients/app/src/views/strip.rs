@@ -70,10 +70,14 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
         .filter(|renaming| renaming.in_strip() && front_id.as_deref() == Some(renaming.id()));
     let pane_open = front.as_ref().is_some_and(|ws| ws.read(cx).pane_open());
     let pane_label = if pane_open {
-        "Hide review pane"
+        "Hide Side Panel"
     } else {
-        "Show review pane"
+        "Show Side Panel"
     };
+    let expand = front
+        .clone()
+        .filter(|_| pane_open)
+        .map(|ws| expand_button(&ws, ws.read(cx).pane_expanded(), &t));
     let changes = front.as_ref().map(|ws| {
         let rows = ws.read(cx).change_rows();
         (
@@ -143,6 +147,9 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                 // The window's two doors, then the pane's toggle at the very
                 // edge, since it toggles what is to its right.
                 .child(corner(&t))
+                // With the side panel open: put it in the session's place, or
+                // the session back.
+                .children(expand)
                 .children(front.map(|_| {
                     panel_toggle(
                         "pane-toggle",
@@ -153,6 +160,27 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                     )
                 })),
         )
+}
+
+/// Before the side panel's toggle while it is open: Expand Side Panel, an
+/// icon that puts the panel in the session's place, and while it is there
+/// Show session, an icon too, which puts the session back beside it; each
+/// names itself in its tooltip.
+fn expand_button(
+    ws: &gpui_kit::Entity<super::Workspace>,
+    expanded: bool,
+    t: &Tokens,
+) -> AnyElement {
+    let ws = ws.clone();
+    let press = move |_: &ClickEvent, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+        ws.update(cx, |ws, cx| ws.set_pane_expanded(!expanded, window, cx));
+    };
+    let (id, chrome, label) = if expanded {
+        ("pane-show-session", Chrome::ShowSession, "Show session")
+    } else {
+        ("pane-expand", Chrome::ExpandPane, "Expand Side Panel")
+    };
+    corner_button(id, chrome.icon(), label, label.to_string(), t, press).into_any_element()
 }
 
 /// The window's doors in its corner (§7): Settings and Help, the buttons of

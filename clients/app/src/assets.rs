@@ -57,6 +57,8 @@ gpui_kit::assets::icon_assets!(
         CircleChevronRight,
         GitCommitHorizontal,
         Download,
+        Maximize2,
+        Minimize2,
     ]
 );
 
@@ -111,6 +113,8 @@ mod tests {
             "icons/folder-open.svg",
             "icons/ellipsis.svg",
             "icons/panel-right.svg",
+            "icons/maximize-2.svg",
+            "icons/minimize-2.svg",
             "icons/archive.svg",
             "icons/archive-restore.svg",
             "icons/arrow-left.svg",

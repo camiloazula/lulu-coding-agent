@@ -179,6 +179,18 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         out,
         &super::golden::named("app-file-viewer", dark),
     );
+    // Expanded: the panel in the session's place.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.set_pane_expanded(true, window, cx));
+    })
+    .unwrap();
+    frames(&mut cx, handle, 2);
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-file-viewer-expanded", dark),
+    );
 }
 
 /// A click on the answer's link and on the step's target opens the file in
@@ -352,6 +364,25 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         shown(&mut cx, &ws).map(|file| file.path),
         Some(BRIDGE.to_string())
     );
+
+    // Expand Side Panel: the panel takes the session's place, composer and
+    // all; Show session puts the session back beside it.
+    assert!(has(&mut cx, handle, "composer"));
+    click(&mut cx, handle, "pane-expand");
+    assert!(cx.update(|cx| ws.read(cx).pane_expanded()));
+    assert!(
+        !has(&mut cx, handle, "composer"),
+        "the session is out of sight"
+    );
+    assert!(!has(&mut cx, handle, "transcript"));
+    assert!(
+        has(&mut cx, handle, "pane-file-code"),
+        "the file is still shown"
+    );
+    click(&mut cx, handle, "pane-show-session");
+    assert!(!cx.update(|cx| ws.read(cx).pane_expanded()));
+    assert!(has(&mut cx, handle, "composer"));
+    assert!(has(&mut cx, handle, "pane-expand"));
 
     // `esc` closes the pane; `⇧⌘O` opens it again on the Files tab.
     cx.update_window(handle.into(), |_, window, cx| {
