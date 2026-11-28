@@ -537,6 +537,23 @@ pub(crate) fn preset_board(
     save(&mut cx, handle, out, &golden::named(board, dark));
 }
 
+/// The page at the largest text size, put in force while it is open, in the
+/// window's own size: the reference that shows the size's rows and controls.
+pub(crate) fn large_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _, _) = open(&mut cx, dir.path());
+    set_size(&mut cx, handle, 17);
+    save(
+        &mut cx,
+        handle,
+        out,
+        &golden::named("app-appearance-large", dark),
+    );
+}
+
 /// The boards of the page, each in dark and light.
 pub(crate) fn boards(context: impl Fn() -> HeadlessAppContext, out: &Path, dark: bool) {
     theme_menu_board(context(), out, dark);
@@ -547,6 +564,7 @@ pub(crate) fn boards(context: impl Fn() -> HeadlessAppContext, out: &Path, dark:
     ] {
         preset_board(context(), out, dark, preset, board);
     }
+    large_board(context(), out, dark);
 }
 
 /// The Accent select shows the accent in force after the preset changes under

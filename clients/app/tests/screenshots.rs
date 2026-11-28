@@ -377,6 +377,7 @@ mod macos {
             boards::working_pane(context(), &out, dark);
             boards::done_board(context(), &out, dark, false);
             boards::done_board(context(), &out, dark, true);
+            boards::done_board_large(context(), &out, dark);
             if dark {
                 boards::an_image_shows_after_resume(context());
             }

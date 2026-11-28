@@ -607,6 +607,41 @@ fn answer_beats() -> Vec<Beat> {
 
 /// The Done board: the finished turn, its footer saying `2 files changed`.
 pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bool) {
+    let board = if diff_inline {
+        "app-done-diff"
+    } else {
+        "app-done"
+    };
+    let (handle, ws) = done_scene(&mut cx, out, dark, diff_inline, board);
+    if !diff_inline {
+        the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
+    }
+}
+
+/// The Done board at the largest text size (`app-done-large`): the same scene,
+/// with the size in force before the window opens. It checks no pane; the
+/// default board does.
+pub(crate) fn done_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    cx.update(|cx| {
+        let look = lulu_app::theme::look(cx)
+            .clone()
+            .with_size(lulu_app::theme::TextSize::MAX);
+        lulu_app::theme::apply(look, None, cx);
+    });
+    done_scene(&mut cx, out, dark, false, "app-done-large");
+}
+
+/// The finished turn in its window, drawn and checked, and captured as `board`.
+fn done_scene(
+    mut cx: &mut HeadlessAppContext,
+    out: &Path,
+    dark: bool,
+    diff_inline: bool,
+    board: &str,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -659,15 +694,8 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
         rows_of(&mut cx, handle, "diff", count).len(),
         usize::from(diff_inline)
     );
-    let board = if diff_inline {
-        "app-done-diff"
-    } else {
-        "app-done"
-    };
-    capture(&mut cx, handle, out, &super::golden::named(board, dark));
-    if !diff_inline {
-        the_image_opens_in_the_pane(&mut cx, handle, &ws, out, dark);
-    }
+    capture(cx, handle, out, &super::golden::named(board, dark));
+    (handle, ws)
 }
 
 /// The thumbnail on the Done board shows the image decoded and cut to its
