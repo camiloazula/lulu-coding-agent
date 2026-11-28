@@ -10,9 +10,10 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     anchored, canvas, deferred, div, point, px, Anchor, AnyElement, App, Bounds, BoxShadow,
-    Context, FocusHandle, HitboxBehavior, InteractiveElement as _, IntoElement as _, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
+    Context, FocusHandle, HitboxBehavior, InteractiveElement as _, IntoElement as _, KeyDownEvent,
+    KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity,
+    Window,
 };
 
 use super::appearance::{preview_look, Which};
@@ -37,6 +38,10 @@ const SIXTH: f32 = STRIP.0 / 6.;
 /// How far outside a surface a press still lands on it: a handle at an edge is
 /// half outside it, and a hand is not exact.
 const REACH: f32 = 8.;
+/// What an arrow moves the square's colour by, in saturation or in value; the
+/// strip's is a degree of the turn it is.
+const SQUARE_STEP: f32 = 0.01;
+const DEGREES: f32 = 360.;
 
 /// One of the picker's two surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,6 +283,59 @@ impl SettingsSheet {
         }
     }
 
+    /// A key went down on `surface`, which has the keyboard. The arrows move
+    /// the colour by a hundredth of the square (a hue by a degree), ten times
+    /// that with `shift`, and stop at the edge; `enter` closes the picker.
+    /// Other keys, and keys with another modifier held, are not the picker's.
+    /// A held key repeats, and is put in force each time and saved once, when
+    /// it goes up ([`Self::picker_key_up`]).
+    pub(super) fn picker_key(
+        &mut self,
+        surface: Surface,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keys = event.keystroke.modifiers;
+        if keys.platform || keys.control || keys.alt || keys.function {
+            return;
+        }
+        let step = if keys.shift { 10. } else { 1. };
+        let (ds, dv, dh) = match (surface, event.keystroke.key.as_str()) {
+            (_, "enter") => {
+                cx.stop_propagation();
+                self.close_picker(window, cx);
+                return;
+            }
+            (Surface::Square, "left") => (-step * SQUARE_STEP, 0., 0.),
+            (Surface::Square, "right") => (step * SQUARE_STEP, 0., 0.),
+            (Surface::Square, "up") => (0., step * SQUARE_STEP, 0.),
+            (Surface::Square, "down") => (0., -step * SQUARE_STEP, 0.),
+            (Surface::Hue, "left") => (0., 0., -step / DEGREES),
+            (Surface::Hue, "right") => (0., 0., step / DEGREES),
+            _ => return,
+        };
+        cx.stop_propagation();
+        let Some(open) = self.appearance.picker.as_mut() else {
+            return;
+        };
+        open.hsv = open.hsv.nudged(ds, dv, dh);
+        self.preview_pick(window, cx);
+    }
+
+    /// A key went up on a surface: what its key presses put in force is saved,
+    /// unless the pointer is still dragging, which saves when it is let go.
+    pub(super) fn picker_key_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .appearance
+            .picker
+            .as_ref()
+            .is_some_and(|open| open.drag.is_none())
+        {
+            self.commit_pick(window, cx);
+        }
+    }
+
     /// Save the colour the picker put in force, if it has not been saved: what
     /// the end of a drag and the close of the picker do.
     pub(super) fn commit_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -338,8 +396,8 @@ fn panel(open: &Open, t: &Tokens, window: &Window, cx: &mut Context<SettingsShee
             inset: false,
         }])
         .occlude()
-        .child(square(open, window, &this))
-        .child(strip(open, window, &this))
+        .child(square(open, window, &this, cx))
+        .child(strip(open, window, &this, cx))
         .on_mouse_down_out(cx.listener(|settings, event: &MouseDownEvent, window, cx| {
             // A press on a dot is the dot's: it closes this picker or moves
             // it, and a press elsewhere closing it first would only have
@@ -362,7 +420,12 @@ fn panel(open: &Open, t: &Tokens, window: &Window, cx: &mut Context<SettingsShee
 
 /// The saturation and value square at the picker's hue, its handle where the
 /// colour is.
-fn square(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> AnyElement {
+fn square(
+    open: &Open,
+    window: &Window,
+    this: &WeakEntity<SettingsSheet>,
+    cx: &mut Context<SettingsSheet>,
+) -> AnyElement {
     let Hsv { h, s, v } = open.hsv;
     let [under, over] = picker::square(h);
     let size = HANDLE
@@ -381,6 +444,12 @@ fn square(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> Any
         .h(px(SQUARE.1))
         .track_focus(&open.square)
         .tab_stop(true)
+        .on_key_down(cx.listener(|settings, event: &KeyDownEvent, window, cx| {
+            settings.picker_key(Surface::Square, event, window, cx);
+        }))
+        .on_key_up(cx.listener(|settings, _: &KeyUpEvent, window, cx| {
+            settings.picker_key_up(window, cx);
+        }))
         .aria_label("Saturation and brightness")
         .aria_value(format!(
             "Saturation {}%, brightness {}%",
@@ -407,7 +476,12 @@ fn square(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> Any
 }
 
 /// The hue strip, its handle at the picker's hue, filled with that hue.
-fn strip(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> AnyElement {
+fn strip(
+    open: &Open,
+    window: &Window,
+    this: &WeakEntity<SettingsSheet>,
+    cx: &mut Context<SettingsSheet>,
+) -> AnyElement {
     let h = open.hsv.h;
     let size = HUE_HANDLE
         + if open.hue.is_focused(window) {
@@ -425,6 +499,12 @@ fn strip(open: &Open, window: &Window, this: &WeakEntity<SettingsSheet>) -> AnyE
         .h(px(STRIP.1))
         .track_focus(&open.hue)
         .tab_stop(true)
+        .on_key_down(cx.listener(|settings, event: &KeyDownEvent, window, cx| {
+            settings.picker_key(Surface::Hue, event, window, cx);
+        }))
+        .on_key_up(cx.listener(|settings, _: &KeyUpEvent, window, cx| {
+            settings.picker_key_up(window, cx);
+        }))
         .aria_label("Hue")
         .aria_value(format!("{}°", (h * 360.).round()))
         .children(picker::strip().into_iter().enumerate().map(|(at, paint)| {

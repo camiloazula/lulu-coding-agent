@@ -1784,6 +1784,128 @@ pub(crate) fn a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(
     );
 }
 
+/// A key sent to the window by hand: down (held or not) or up, then a frame.
+/// The support's `press` sends both at once, and a held key is down, down,
+/// down, and up.
+fn key_event(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    key: &str,
+    held: Option<bool>,
+) {
+    use gpui_kit::{InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke};
+    let keystroke = Keystroke::parse(key).unwrap();
+    let event = match held {
+        Some(is_held) => KeyDownEvent {
+            keystroke,
+            is_held,
+            prefer_character_input: false,
+        }
+        .to_platform_input(),
+        None => KeyUpEvent { keystroke }.to_platform_input(),
+    };
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.dispatch_event(event, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// Whether the element `id` has the keyboard.
+fn has_keyboard(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &'static str) -> bool {
+    cx.update_window(handle.into(), |_, window, _| {
+        window.find(id).focused() == Some(true)
+    })
+    .unwrap()
+}
+
+/// Wait until the accent saved for dark mode is `hex`.
+fn saved_accent_is(cx: &mut HeadlessAppContext, saver: &Saver, hex: Hex) {
+    wait_until(cx, &format!("{hex} is saved"), |_| {
+        saved(saver).and_then(|saved| saved.dark.accent) == Some(hex.to_string())
+    });
+}
+
+/// The arrows move the picker's colour: on the square a hundredth of
+/// saturation or value, on the strip a degree, ten times that with `shift`;
+/// each is put in force and saved when the key goes up, and a key held down
+/// saves once, when it is let go. `tab` goes from the square to the strip;
+/// `enter` closes the picker, saving what is in force.
+pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppContext) {
+    use lulu_app::theme::picker::Hsv;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let given = given_accent(&mut cx, handle, &settings, "#3d59a1");
+    click(&mut cx, handle, "appearance-accent-dot");
+    assert!(has_keyboard(&mut cx, handle, "colour-picker-square"));
+    let mut want = Hsv::of(given);
+
+    // The square: a hundredth each way, ten with shift; a press is a key down
+    // and a key up, and the colour is saved.
+    for (key, ds, dv) in [
+        ("right", 0.01, 0.),
+        ("shift-up", 0., 0.1),
+        ("down", 0., -0.01),
+        ("shift-left", -0.1, 0.),
+    ] {
+        want = want.nudged(ds, dv, 0.);
+        press(&mut cx, handle, key);
+        let now = picked_near(&mut cx, &settings, want.hex());
+        assert_eq!(accent_in_force(&mut cx), Some(now), "{key}: in force");
+        saved_accent_is(&mut cx, &saver, now);
+    }
+    let (ring, _) = centre_of(&mut cx, handle, "colour-picker-ring");
+    let (_, square) = centre_of(&mut cx, handle, "colour-picker-square");
+    let at = on(square, want.s, 1. - want.v);
+    assert!(
+        (ring.x - at.x).as_f32().abs() < 1. && (ring.y - at.y).as_f32().abs() < 1.,
+        "the ring follows the keys: {ring:?}, not {at:?}"
+    );
+
+    // A key held down: put in force each time, saved when it goes up, and
+    // only then.
+    let before = saved(&saver);
+    key_event(&mut cx, handle, "right", Some(false));
+    key_event(&mut cx, handle, "right", Some(true));
+    key_event(&mut cx, handle, "right", Some(true));
+    want = want.nudged(0.03, 0., 0.);
+    let held = picked_near(&mut cx, &settings, want.hex());
+    assert_eq!(accent_in_force(&mut cx), Some(held));
+    assert_eq!(saved(&saver), before, "not saved while it is down");
+    key_event(&mut cx, handle, "right", None);
+    saved_accent_is(&mut cx, &saver, held);
+
+    // `tab` takes the keyboard to the strip, and the arrows move the hue.
+    press(&mut cx, handle, "tab");
+    assert!(has_keyboard(&mut cx, handle, "colour-picker-hue"));
+    assert!(!has_keyboard(&mut cx, handle, "colour-picker-square"));
+    let (_, strip) = centre_of(&mut cx, handle, "colour-picker-hue");
+    for (key, dh) in [("right", 1. / 360.), ("shift-left", -10. / 360.)] {
+        want = want.nudged(0., 0., dh);
+        press(&mut cx, handle, key);
+        let now = picked_near(&mut cx, &settings, want.hex());
+        saved_accent_is(&mut cx, &saver, now);
+        let (hue, _) = centre_of(&mut cx, handle, "colour-picker-hue-handle");
+        assert!(
+            (hue.x - on(strip, want.h, 0.).x).as_f32().abs() < 0.5,
+            "{key}: the hue handle is at {hue:?}"
+        );
+    }
+
+    // `enter` closes the picker with a key still down saved, and gives the
+    // keyboard back to the sheet.
+    key_event(&mut cx, handle, "left", Some(false));
+    want = want.nudged(0., 0., -1. / 360.);
+    let last = picked_near(&mut cx, &settings, want.hex());
+    press(&mut cx, handle, "enter");
+    assert_eq!(picked(&mut cx, &settings), None);
+    assert!(!has(&mut cx, handle, "colour-picker"));
+    saved_accent_is(&mut cx, &saver, last);
+    assert!(has(&mut cx, handle, "appearance"), "the sheet is still up");
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -1810,4 +1932,5 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     a_stepped_pick_says_how_it_is_drawn(context());
     the_handles_follow_a_colour_typed_in_the_box(context());
     a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(context());
+    the_arrows_move_the_picker_and_save_on_key_up(context());
 }
