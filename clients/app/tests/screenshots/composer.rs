@@ -211,9 +211,48 @@ fn drawn(
     .unwrap()
 }
 
-/// The Model popover board: the tray's model pressed, the picker over the
-/// composer with providers as groups, the model in use, a provider whose key
-/// is not used linking to Settings, the engine facts on the detail line.
+/// The board's lists: Ollama's two, the server in use's two, Groq's key not
+/// used, Anthropic's two.
+fn board_lists(openai: ModelListState) -> Vec<ModelList> {
+    vec![
+        loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
+        list("openai", openai),
+        list(
+            "groq",
+            ModelListState::Error(agent::present::KeyNotUsed::OtherAddress.line(Frontend::App)),
+        ),
+        loaded("anthropic", &["claude-sonnet-5-5", "claude-opus-5-5"]),
+    ]
+}
+
+/// The models the board's server in use lists.
+fn openai_models() -> ModelListState {
+    ModelListState::Loaded(
+        ["gpt-oss-20b", "nemotron-3.5-lightning", "qwen3.8-35b-a3b"]
+            .map(str::to_string)
+            .to_vec(),
+    )
+}
+
+/// Assert `part` is a menu over `fact`: above it, on its left edge, with no
+/// title, keys row or scrim.
+fn hangs_over(window: &gpui_kit::Window, fact: &'static str) {
+    for part in ["popover-foot", "popover-title", "popover-scrim"] {
+        assert!(window.try_find(part).is_none(), "a menu has no {part}");
+    }
+    let menu = window.find("popover").bounds();
+    let fact = window.find(fact).bounds();
+    assert!(menu.bottom() <= fact.top(), "above the fact");
+    assert!(
+        (menu.left() - fact.left()).abs() < px(1.),
+        "on its left edge"
+    );
+}
+
+/// The Model popover board: the tray's model pressed, the switcher over it
+/// as a menu: the search field, the server in use's models as a plain list,
+/// the one in use filled with the accent and ticked, the pointer over
+/// another.
 pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
     let config = board_config();
     let model = config.model.clone();
@@ -227,40 +266,36 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
     .unwrap();
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
-            ws.show_model_lists(
-                vec![
-                    loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
-                    loaded("openai", &["nemotron-3.5-lightning", "gpt-oss-20b"]),
-                    list(
-                        "groq",
-                        ModelListState::Error(
-                            agent::present::KeyNotUsed::OtherAddress.line(Frontend::App),
-                        ),
-                    ),
-                    loaded("anthropic", &["claude-sonnet-5-5", "claude-opus-5-5"]),
-                ],
-                cx,
-            );
+            ws.show_model_lists(board_lists(openai_models()), cx);
         });
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        for part in ["popover", "popover-list", "popover-foot", "fact-model"] {
+        for part in ["popover", "popover-filter", "popover-list", "fact-model"] {
             assert!(window.try_find(part).is_some(), "{part} is drawn");
+        }
+        hangs_over(window, "fact-model");
+        for row in [
+            "popover-row-model:openai:gpt-oss-20b",
+            "popover-row-model:openai:nemotron-3.5-lightning",
+            "popover-row-model:openai:qwen3.8-35b-a3b",
+        ] {
+            assert!(
+                window.try_find(gpui_kit::SharedString::from(row)).is_some(),
+                "{row} is listed"
+            );
         }
         assert!(
             window
                 .try_find(gpui_kit::SharedString::from(
-                    "popover-row-model:openai:nemotron-3.5-lightning"
+                    "popover-row-model:ollama:gemma3:27b"
                 ))
-                .is_some(),
-            "the model in use is a row"
+                .is_none(),
+            "another provider's models are on its own list"
         );
-        assert!(
-            window
-                .try_find(gpui_kit::SharedString::from("popover-row-provider:groq"))
-                .is_some(),
-            "the provider with no usable key is a row"
+        window.hover(
+            gpui_kit::SharedString::from("popover-row-model:openai:gpt-oss-20b"),
+            cx,
         );
     })
     .unwrap();
@@ -268,52 +303,251 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
         let ws = ws.read(cx);
         assert_eq!(ws.facts.model(), "nemotron-3.5-lightning");
     });
-    park_pointer(&mut cx, handle);
     save(&mut cx, handle, out, name);
 }
 
-/// The Effort board: `/effort` run. A fixed set of choices is a menu over its
-/// tray fact (§9.12): the two groups with their locked rows, a tick on the
-/// one in use, no title, filter, detail line or keys row.
-pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
-    // A cloud model: the sheet shows its two groups, both locked here (no
-    // independent switch, no levels read).
-    let mut config = board_config();
-    config.model = Some("anthropic:claude-sonnet-5-5".parse().unwrap());
+/// The Provider popover board: the server in use does not answer, so the
+/// tray's provider is `err` with the alert icon; the provider menu over it
+/// ticks it, marks it and Groq (whose key is not used) the same way, and
+/// ends with the way to Providers in Settings.
+pub(crate) fn provider_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+    let config = board_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);
     let (handle, ws) = window(&mut cx, facts, dark);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        ws.update(cx, |ws, cx| {
-            ws.open_popover(lulu_app::views::Which::Effort, window, cx);
-        });
-        window.render_frame(cx);
-        for part in ["popover", "popover-list"] {
-            assert!(window.try_find(part).is_some(), "{part} is drawn");
-        }
-        for part in [
-            "popover-filter",
-            "popover-foot",
-            "popover-title",
-            "popover-scrim",
-        ] {
-            assert!(window.try_find(part).is_none(), "a menu has no {part}");
-        }
-        // It hangs over its fact; this model shows no reasoning in the tray,
-        // so over the model beside it.
-        assert!(window.try_find("fact-reasoning").is_none());
-        let menu = window.find("popover").bounds();
-        let fact = window.find("fact-model").bounds();
-        assert!(menu.bottom() <= fact.top(), "above the fact");
         assert!(
-            (menu.left() - fact.left()).abs() < px(1.),
-            "on its left edge"
+            window.try_find("fact-provider-alert").is_none(),
+            "a server not heard from yet is not marked"
         );
+        window.click("fact-provider", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.show_model_lists(
+                board_lists(ModelListState::Error(
+                    "Could not reach http://127.0.0.1:8080/v1: connection refused.".to_string(),
+                )),
+                cx,
+            );
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        hangs_over(window, "fact-provider");
+        assert!(
+            window.try_find("fact-provider-alert").is_some(),
+            "the tray marks the provider in use"
+        );
+        for failing in ["provider:openai", "provider:groq", "provider:anthropic"] {
+            assert!(
+                window
+                    .try_find(gpui_kit::SharedString::from(format!(
+                        "popover-alert-{failing}"
+                    )))
+                    .is_some(),
+                "{failing} is marked"
+            );
+        }
+        assert!(window
+            .try_find(gpui_kit::SharedString::from(
+                "popover-alert-provider:ollama"
+            ))
+            .is_none());
+        assert!(window
+            .try_find(gpui_kit::SharedString::from("popover-row-providers"))
+            .is_some());
     })
     .unwrap();
     park_pointer(&mut cx, handle);
     save(&mut cx, handle, out, name);
+}
+
+/// The config of the Effort board: the server in use declares its levels.
+fn effort_config() -> agent::Config {
+    let mut config = board_config();
+    config
+        .providers
+        .get_mut(&ProviderName::openai())
+        .unwrap()
+        .effort_levels = Some(
+        ["none", "low", "medium", "high", "xhigh"]
+            .map(str::to_string)
+            .to_vec(),
+    );
+    config.set_effort(&ProviderName::openai(), "low");
+    config
+}
+
+/// The Effort board: the tray's reasoning pressed. The brain before `Low` in
+/// the tray, and a menu over it of the levels the server takes, by their
+/// titles, `Low` ticked; no title, filter, detail line or keys row.
+pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+    let config = effort_config();
+    let model = config.model.clone();
+    let facts = Facts::new(config, model);
+    let (handle, ws) = window(&mut cx, facts, dark);
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.reasoning_brief(), "Low"));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("fact-reasoning", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover-filter").is_none(), "a fixed set");
+        hangs_over(window, "fact-reasoning");
+        for level in ["none", "low", "medium", "high", "xhigh"] {
+            assert!(
+                window
+                    .try_find(gpui_kit::SharedString::from(format!("popover-row-{level}")))
+                    .is_some(),
+                "{level} is a row"
+            );
+        }
+    })
+    .unwrap();
+    park_pointer(&mut cx, handle);
+    save(&mut cx, handle, out, name);
+}
+
+/// The switchers by hand: the model list searched and a model chosen from
+/// it, a provider chosen opening its models, a provider that fails marked
+/// in the tray and the model list saying why, and a level chosen on the
+/// effort menu.
+fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
+    let config = effort_config();
+    let model = config.model.clone();
+    let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
+    let row = |id: &str| gpui_kit::SharedString::from(format!("popover-row-{id}"));
+    let lists = |cx: &mut HeadlessAppContext, openai: ModelListState| {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.show_model_lists(board_lists(openai), cx)));
+    };
+
+    // Search: letters narrow the list, and `enter` takes the first left.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("fact-model", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    lists(&mut cx, openai_models());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.input("qwen", cx);
+        window.render_frame(cx);
+        assert!(window
+            .try_find(row("model:openai:qwen3.8-35b-a3b"))
+            .is_some());
+        assert!(
+            window.try_find(row("model:openai:gpt-oss-20b")).is_none(),
+            "the search left it out"
+        );
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none(), "choosing closes it");
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.model(), "qwen3.8-35b-a3b"));
+
+    // A provider chosen opens the model menu on its models.
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fact-provider", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    lists(&mut cx, openai_models());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(row("provider:ollama"), cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("popover-filter").is_some(),
+            "the model menu"
+        );
+        hangs_over(window, "fact-model");
+        window.click(row("model:ollama:gemma3:27b"), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.facts.model(), "gemma3:27b");
+        assert_eq!(ws.facts.provider().unwrap().as_str(), "ollama");
+    });
+
+    // Groq's key is not used: chosen, its model list says why in `err` and
+    // links to its form.
+    cx.update_window(handle, |_, window, cx| {
+        window.click("fact-provider", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    lists(&mut cx, openai_models());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("popover-alert-provider:groq").is_some());
+        assert!(window.try_find("popover-alert-provider:ollama").is_none());
+        window.click(row("provider:groq"), cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("popover-filter").is_some(),
+            "the model menu"
+        );
+        assert!(
+            window.try_find(row("provider:groq")).is_some(),
+            "why it lists none"
+        );
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none());
+    })
+    .unwrap();
+
+    // The provider in use stops answering: the tray marks it once a list
+    // says so, and clears it when one answers again.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.facts.heard_from(
+                ProviderName::new("ollama").unwrap(),
+                Some("connection refused".to_string()),
+            );
+            cx.notify();
+        });
+    });
+    let marked = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find("fact-provider-alert").is_some()
+        })
+        .unwrap()
+    };
+    assert!(marked(&mut cx), "a provider that fails is marked");
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.facts
+                .heard_from(ProviderName::new("ollama").unwrap(), None);
+            cx.notify();
+        });
+    });
+    assert!(!marked(&mut cx), "and not once it answers");
+
+    // The effort menu: a level chosen moves the tray's words.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_model("openai:nemotron-3.5-lightning".parse().unwrap(), cx);
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("fact-reasoning", cx);
+        window.render_frame(cx);
+        window.click(row("high"), cx);
+        window.render_frame(cx);
+        assert!(window.try_find("popover").is_none(), "choosing closes it");
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(ws.read(cx).facts.reasoning_brief(), "High"));
 }
 
 /// Choosing a row changes the tray; escape closes the popover.
@@ -658,5 +892,6 @@ pub(crate) fn attachments(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     choosing_changes_the_tray(context());
+    the_switchers_search_choose_and_mark(context());
     the_queue_and_a_question(context());
 }

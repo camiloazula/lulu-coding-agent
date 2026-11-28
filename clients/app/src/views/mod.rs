@@ -232,6 +232,7 @@ impl Workspace {
             settings::register(link, cx.weak_entity(), cx);
         }
         this.conversation.set_workspace(this.workspace.clone());
+        this.check_provider(cx);
         this
     }
 

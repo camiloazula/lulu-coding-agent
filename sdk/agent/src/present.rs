@@ -1124,6 +1124,35 @@ pub fn reasoning(thinking: Option<&str>, effort: Option<&str>) -> String {
     }
 }
 
+/// The reasoning in one or two words, for a place that already says it is
+/// the reasoning (the app's tray, behind its brain icon): the effort's title
+/// while thinking is on or has no switch (`Low`), `Off` while thinking is
+/// off, `On` where there is a switch and no effort; empty with neither. The
+/// full sentence is [`reasoning`]'s.
+#[must_use]
+pub fn reasoning_brief(thinking: Option<&str>, effort: Option<&str>) -> String {
+    match (thinking, effort) {
+        (Some("off"), _) => "Off".to_string(),
+        (_, Some(level)) => effort_title(level),
+        (Some(state), None) => effort_title(state),
+        (None, None) => String::new(),
+    }
+}
+
+/// An effort level, or a thinking state, as a choice's name: `xhigh` is
+/// `Extra`, any other its own word with a capital (`none` is `None`, `max`
+/// is `Max`, `on` is `On`).
+#[must_use]
+pub fn effort_title(level: &str) -> String {
+    if level == "xhigh" {
+        return "Extra".to_string();
+    }
+    let mut chars = level.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// What `/thinking` says where the engine has no independent thinking switch
 /// recorded: it reports that instead of mapping `on` or `off` onto some effort
 /// level (D5 of epic #218).

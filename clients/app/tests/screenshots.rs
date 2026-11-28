@@ -402,6 +402,12 @@ mod macos {
                 dark,
                 &golden::named("app-effort-popover", dark),
             );
+            composer::provider_popover(
+                context(),
+                &out,
+                dark,
+                &golden::named("app-provider-popover", dark),
+            );
             composer::attachments(context(), &out, dark);
             inspector::board(context(), &out, dark, &golden::named("app-context", dark));
             inspector::limits_and_command(context(), &out, dark);
@@ -645,6 +651,26 @@ mod macos {
             sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
             sidebar::the_rails_numbers_count_its_rows(context());
             sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
+            return;
+        }
+        // `-- switchers`: the tray's provider, model and effort menus: their
+        // boards, the clicks and keys, and where they sit.
+        if std::env::args().nth(1).as_deref() == Some("switchers") {
+            for dark in [true, false] {
+                for (board, name) in [
+                    (
+                        composer::model_popover as fn(_, &std::path::Path, bool, &str),
+                        "app-model-popover",
+                    ),
+                    (composer::provider_popover, "app-provider-popover"),
+                    (composer::effort_popover, "app-effort-popover"),
+                ] {
+                    board(context(), &out_dir(), dark, &golden::named(name, dark));
+                }
+            }
+            composer::run(context);
+            overlays::run(context);
+            golden::finish(false);
             return;
         }
         // `-- viewer`: the File viewer board and its clicks.

@@ -306,8 +306,35 @@ pub fn reasoning_shown(
     chosen_effort: Option<&str>,
     chosen_thinking: Option<&str>,
 ) -> String {
+    let (thinking, effort) = reasoning_state(cfg, model, chosen_effort, chosen_thinking);
+    crate::present::reasoning(thinking.as_deref(), effort.as_deref())
+}
+
+/// [`reasoning_shown`] in one or two words (`present::reasoning_brief`):
+/// `Low`, `Off`, `On`, `Not set` with no model, and empty for a provider with
+/// neither an effort nor a thinking switch. The app's tray shows it behind
+/// its brain icon, with [`reasoning_shown`] as its tooltip.
+#[must_use]
+pub fn reasoning_brief_shown(
+    cfg: &Config,
+    model: Option<&model::ModelRef>,
+    chosen_effort: Option<&str>,
+    chosen_thinking: Option<&str>,
+) -> String {
+    let (thinking, effort) = reasoning_state(cfg, model, chosen_effort, chosen_thinking);
+    crate::present::reasoning_brief(thinking.as_deref(), effort.as_deref())
+}
+
+/// The thinking state (only where the engine has the switch) and the effort a
+/// session runs at for `model`, as [`reasoning_shown`] describes them.
+fn reasoning_state(
+    cfg: &Config,
+    model: Option<&model::ModelRef>,
+    chosen_effort: Option<&str>,
+    chosen_thinking: Option<&str>,
+) -> (Option<String>, Option<String>) {
     let Some(model) = model else {
-        return crate::present::reasoning(None, Some(&crate::present::Unset::NotSet.render()));
+        return (None, Some(crate::present::Unset::NotSet.render()));
     };
     let thinking = crate::model_facts::ModelFacts::has_thinking_switch(model, cfg)
         .then(|| {
@@ -325,7 +352,7 @@ pub fn reasoning_shown(
         )),
         None => chosen_effort.map(str::to_string),
     };
-    crate::present::reasoning(thinking.as_deref(), effort.as_deref())
+    (thinking, effort)
 }
 
 #[cfg(test)]
@@ -347,6 +374,29 @@ mod tests {
         assert_eq!(
             reasoning_shown(&cfg, None, Some("high"), Some("on")),
             "Effort: not set"
+        );
+        assert_eq!(
+            reasoning_brief_shown(&cfg, None, Some("high"), Some("on")),
+            "Not set"
+        );
+    }
+
+    /// The brief words name the effort, or the switch where it decides.
+    #[test]
+    fn the_brief_reasoning_names_the_effort_or_the_switch() {
+        use crate::present::{effort_title, reasoning_brief};
+        assert_eq!(reasoning_brief(Some("on"), Some("low")), "Low");
+        assert_eq!(reasoning_brief(None, Some("xhigh")), "Extra");
+        assert_eq!(reasoning_brief(Some("off"), Some("high")), "Off");
+        assert_eq!(reasoning_brief(Some("on"), None), "On");
+        assert_eq!(reasoning_brief(None, None), "");
+        let titles: Vec<String> = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+            .into_iter()
+            .map(effort_title)
+            .collect();
+        assert_eq!(
+            titles,
+            ["None", "Minimal", "Low", "Medium", "High", "Extra", "Max"]
         );
     }
 

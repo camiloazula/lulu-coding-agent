@@ -36,6 +36,43 @@ pub enum ModelListState {
     Error(String),
 }
 
+impl ModelListState {
+    /// What the list says is wrong with its provider: the fetch failed, or
+    /// was never started ([`provider_problem`]). `None` while it loads, and
+    /// for a provider that answered, with models or none.
+    #[must_use]
+    pub fn problem(&self) -> Option<&str> {
+        match self {
+            Self::Error(why) => Some(why),
+            Self::Loading | Self::Loaded(_) => None,
+        }
+    }
+}
+
+/// What is wrong with `provider` that the config alone tells, without asking
+/// its server, in `words`' words: its protocol cannot be resolved, or it is
+/// the official cloud with no key to send (the keyring cannot be read, a key
+/// is held and not used, or there is none). `None` when nothing in the config
+/// stops it; a server that does not answer is the model list's to say
+/// ([`ModelListState::problem`]). A frontend marks a provider with either as
+/// one that does not work.
+#[must_use]
+pub fn provider_problem(provider: &ProviderName, cfg: &Config, words: Frontend) -> Option<String> {
+    if let Err(why) = providers::resolver::protocol_for(provider, cfg) {
+        return Some(format!("It cannot be used: {why}."));
+    }
+    if !providers::resolver::api_key_missing(provider, cfg) {
+        return None;
+    }
+    Some(if cfg.keyring_unavailable() {
+        cfg.keyring_unavailable_note(provider)
+    } else if let Some(unused) = crate::present::KeyNotUsed::of(cfg, provider) {
+        unused.line(words)
+    } else {
+        words.no_api_key().to_string()
+    })
+}
+
 /// One provider's live model-list fetch. The fetch is aborted on drop, so
 /// closing the picker cancels requests in flight.
 #[derive(Debug)]
@@ -138,13 +175,8 @@ pub fn spawn_models_fetch_within(
     timeout: Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {
     if providers::resolver::api_key_missing(provider, cfg) {
-        let message = if cfg.keyring_unavailable() {
-            cfg.keyring_unavailable_note(provider)
-        } else if let Some(unused) = crate::present::KeyNotUsed::of(cfg, provider) {
-            unused.line(words)
-        } else {
-            words.no_api_key().to_string()
-        };
+        let message = provider_problem(provider, cfg, words)
+            .unwrap_or_else(|| words.no_api_key().to_string());
         *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(message);
         return None;
     }
@@ -161,4 +193,43 @@ pub fn spawn_models_fetch_within(
             *guard = next;
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_config_alone_says_when_a_provider_cannot_work() {
+        let mut cfg = Config::default();
+        let anthropic = ProviderName::anthropic();
+        assert_eq!(
+            provider_problem(&anthropic, &cfg, Frontend::App).as_deref(),
+            Some(Frontend::App.no_api_key()),
+            "the official cloud with no key"
+        );
+        cfg.providers.entry(anthropic.clone()).or_default().base_url =
+            Some("http://127.0.0.1:9".to_string());
+        assert_eq!(
+            provider_problem(&anthropic, &cfg, Frontend::App),
+            None,
+            "an address of its own may be keyless: its server says"
+        );
+        let ghost = ProviderName::new("ghost").unwrap();
+        assert!(
+            provider_problem(&ghost, &cfg, Frontend::App)
+                .is_some_and(|why| why.starts_with("It cannot be used: ")),
+            "no protocol to speak"
+        );
+    }
+
+    #[test]
+    fn a_list_names_a_problem_only_when_it_failed() {
+        assert_eq!(ModelListState::Loading.problem(), None);
+        assert_eq!(ModelListState::Loaded(Vec::new()).problem(), None);
+        assert_eq!(
+            ModelListState::Error("refused".to_string()).problem(),
+            Some("refused")
+        );
+    }
 }

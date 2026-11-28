@@ -59,6 +59,7 @@ gpui_kit::assets::icon_assets!(
         Download,
         Maximize2,
         Minimize2,
+        Brain,
     ]
 );
 
@@ -143,6 +144,7 @@ mod tests {
             "icons/circle-chevron-right.svg",
             "icons/git-commit-horizontal.svg",
             "icons/download.svg",
+            "icons/brain.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");

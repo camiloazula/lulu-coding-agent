@@ -1747,6 +1747,7 @@ impl Shell {
                     (landed.config.clone(), landed.renames.clone(), model.clone());
                 slot.ws.update(cx, |ws, cx| {
                     ws.facts.reloaded(config, &renames, model);
+                    ws.check_provider(cx);
                     cx.notify();
                 });
             }
