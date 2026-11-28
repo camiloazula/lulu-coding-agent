@@ -28,8 +28,10 @@ use image::RgbaImage;
 /// and Context boards of the design drew, the Markdown board (§9.8), the
 /// Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
-/// that fits its image, and the project dialog (`app-project-dialog`, §9.20).
-pub(crate) const BOARDS: [&str; 37] = [
+/// that fits its image, the project dialog (`app-project-dialog`, §9.20), and
+/// Settings › Appearance's four (`app-settings-appearance` with the Theme
+/// menu open, and the page under Tokyo Night, Catppuccin and Flexoki).
+pub(crate) const BOARDS: [&str; 41] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -51,6 +53,10 @@ pub(crate) const BOARDS: [&str; 37] = [
     "app-palette",
     "app-settings-providers",
     "app-settings-editor",
+    "app-settings-appearance",
+    "app-appearance-tokyo-night",
+    "app-appearance-catppuccin",
+    "app-appearance-flexoki",
     "app-plugins",
     "app-plugins-empty",
     "app-plugins-keys",

@@ -1157,7 +1157,12 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
             settings.set_model_lists(lists, cx);
         });
     });
-    for section in Section::ALL.into_iter().skip(1) {
+    // Appearance has its own board, with the Theme menu open.
+    for section in Section::ALL
+        .into_iter()
+        .skip(1)
+        .filter(|section| *section != Section::Appearance)
+    {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             window.click(("settings-section", section as usize), cx);

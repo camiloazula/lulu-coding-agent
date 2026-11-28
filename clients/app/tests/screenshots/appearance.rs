@@ -1,6 +1,6 @@
 //! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
 //! a preset with its adjustments, a colour typed for the mode on show, the
-//! theme copied and imported, the font.
+//! theme copied and imported, the font; and the page's boards.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +15,10 @@ use lulu_app::theme::{self, derive, presets, Font, Hex, Look, Refusal, Tokens};
 use lulu_app::views::settings::kit::Tone;
 use lulu_app::views::settings::{SettingsSheet, Show};
 
-use super::settings::{backend, board_config, frame, open_settings, press, type_into, wait_until};
+use super::golden;
+use super::settings::{
+    backend, board_config, frame, open_settings, press, save, type_into, wait_until,
+};
 
 /// The page, opened over the board's providers.
 fn open(
@@ -483,6 +486,63 @@ pub(crate) fn the_font_is_saved(mut cx: HeadlessAppContext) {
     assert_eq!(look(&mut cx).font(), &Font::Inter);
     assert_eq!(saved(&saver), None);
     assert_eq!(cx.update(|cx| theme::sans(cx).to_string()), "Inter");
+}
+
+/// The page on Lulu, with the Theme menu open: the four presets, each with
+/// its `Aa` chip.
+pub(crate) fn theme_menu_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| theme::set_dark(false, None, cx));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _, _) = open(&mut cx, dir.path());
+    click(&mut cx, handle, "appearance-preset");
+    // The menu fades in: draw it whole.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    save(
+        &mut cx,
+        handle,
+        out,
+        &golden::named("app-settings-appearance", dark),
+    );
+}
+
+/// The page under `preset`, over the Done session; Tokyo Night's carries the
+/// accent a person asked for (`#3d59a1`, which is drawn stepped), so the
+/// boards show a preset as it is and one that was adjusted.
+pub(crate) fn preset_board(
+    mut cx: HeadlessAppContext,
+    out: &Path,
+    dark: bool,
+    preset: ThemePreset,
+    board: &str,
+) {
+    if !dark {
+        cx.update(|cx| theme::set_dark(false, None, cx));
+    }
+    let mut look = Look::of(preset);
+    if preset == ThemePreset::TokyoNight {
+        let typed = Hex::read("#3D59A1").unwrap();
+        look = look
+            .with_accent(true, Some(typed))
+            .with_accent(false, Some(typed));
+    }
+    cx.update(|cx| theme::apply(look, None, cx));
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _, _) = open(&mut cx, dir.path());
+    save(&mut cx, handle, out, &golden::named(board, dark));
+}
+
+/// The boards of the page, each in dark and light.
+pub(crate) fn boards(context: impl Fn() -> HeadlessAppContext, out: &Path, dark: bool) {
+    theme_menu_board(context(), out, dark);
+    for (preset, board) in [
+        (ThemePreset::TokyoNight, "app-appearance-tokyo-night"),
+        (ThemePreset::Catppuccin, "app-appearance-catppuccin"),
+        (ThemePreset::Flexoki, "app-appearance-flexoki"),
+    ] {
+        preset_board(context(), out, dark, preset, board);
+    }
 }
 
 /// Every check of the page but its boards.

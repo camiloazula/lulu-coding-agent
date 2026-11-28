@@ -405,6 +405,7 @@ mod macos {
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
             settings::editor(context(), &out, dark);
+            appearance::boards(context, &out, dark);
             sheets::plugins_board(context(), &out, dark);
             sheets::plugins_empty_board(context(), &out, dark);
             sheets::plugins_keys_board(context(), &out, dark);
@@ -518,8 +519,11 @@ mod macos {
             golden::finish(true);
             return;
         }
-        // `-- appearance`: Settings › Appearance's checks.
+        // `-- appearance`: Settings › Appearance's checks and boards.
         if std::env::args().nth(1).as_deref() == Some("appearance") {
+            for dark in [true, false] {
+                appearance::boards(context, &out_dir(), dark);
+            }
             appearance::run(context);
             golden::finish(false);
             return;
@@ -532,6 +536,7 @@ mod macos {
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
+                appearance::boards(context, &out_dir(), dark);
                 sheets::plugins_board(context(), &out_dir(), dark);
                 sheets::plugins_empty_board(context(), &out_dir(), dark);
                 sheets::plugins_keys_board(context(), &out_dir(), dark);
