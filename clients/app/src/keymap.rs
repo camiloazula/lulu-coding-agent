@@ -509,7 +509,7 @@ pub const BINDINGS: &[Binding] = &[
         "Select sessions",
         "In the sidebar: ⌘-click adds a row to the selection or takes it off; ⇧-click, or ⇧↓ ⇧↑ on a row, selects the rows from the one last clicked to here, and the next ⇧ range replaces that one (the ⌘-clicked rows stay, and ⇧↑ after ⇧↓ shrinks it); ⌘A selects every row and esc clears it. The row's menu then archives, closes or deletes them together (restores them, in Archived)",
     ),
-    Binding::new(ReviewPane, "← →", "Previous or next step", ""),
+    Binding::new(ReviewPane, "← →", "Previous or next step", "Files: the previous or next file"),
     Binding::new(ReviewPane, "↑ ↓", "Scroll", "Steps: a step's whole content"),
     Binding::new(
         ReviewPane,
@@ -518,8 +518,8 @@ pub const BINDINGS: &[Binding] = &[
         "Changes: the previous or next file",
     ),
     Binding::new(ReviewPane, "enter", "Open in editor", "On a changed file"),
-    Binding::new(ReviewPane, "/", "Search", "In the step's content, or the changed files"),
-    Binding::new(ReviewPane, "y", "Copy", "The step's content"),
+    Binding::new(ReviewPane, "/", "Search", "In the step's content, the changed files, or the file shown"),
+    Binding::new(ReviewPane, "y", "Copy", "The step's content, or the file shown"),
     Binding::new(
         ReviewPane,
         "esc",

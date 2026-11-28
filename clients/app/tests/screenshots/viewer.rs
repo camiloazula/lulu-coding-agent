@@ -246,6 +246,34 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         );
     }
 
+    // `/` and words: the matches in this file, from where the reader is;
+    // `enter` the next. "Step 5" is in `// Step 5` and `// Step 50` to `// Step 59`.
+    let place = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).file_place(cx));
+    keys(&mut cx, handle, &["/"]);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("Step 5", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    frames(&mut cx, handle, 2);
+    let at = |place: Option<String>| -> usize {
+        let place = place.expect("the field holds words");
+        let (at, of) = place.split_once(" of ").expect("a match");
+        assert_eq!(of, "11", "{place}");
+        at.parse().unwrap()
+    };
+    let first = at(place(&mut cx));
+    keys(&mut cx, handle, &["enter"]);
+    assert_eq!(at(place(&mut cx)), first % 11 + 1, "enter goes to the next");
+    // Copy takes this file, whole.
+    click(&mut cx, handle, "pane-file-copy");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some(bridge_source().as_str()));
+    // `esc` in the field clears it and the marks; the pane stays.
+    keys(&mut cx, handle, &["/", "escape"]);
+    assert_eq!(place(&mut cx), None);
+    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+
     // Steps, then the step's target: the same file, from its top.
     click(&mut cx, handle, "tab-steps");
     assert!(shown(&mut cx, &ws).is_none(), "the Steps tab is in front");
@@ -296,6 +324,18 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         [BRIDGE, "logo.png", "big.txt", "gone.rs"]
     );
 
+    // `←` and the toolbar's arrows move between the files.
+    keys(&mut cx, handle, &["left"]);
+    assert_eq!(
+        shown(&mut cx, &ws).map(|file| file.path),
+        Some("big.txt".to_string())
+    );
+    click(&mut cx, handle, "pane-file-next");
+    assert_eq!(
+        shown(&mut cx, &ws).map(|file| file.path),
+        Some("gone.rs".to_string())
+    );
+
     // A tab's close button: the tab before it comes to the front.
     click(&mut cx, handle, ("tab-file-close", 3usize));
     assert_eq!(
@@ -330,4 +370,16 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         Some(BRIDGE.to_string()),
         "the file's tab is in front again"
     );
+}
+
+/// Press `names` one after the other, a frame after each.
+fn keys(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, names: &[&str]) {
+    for name in names {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.press(name, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        frames(cx, handle, 1);
+    }
 }

@@ -198,6 +198,8 @@ pub struct Pane {
     files: Vec<file::Viewer>,
     /// The open file the Files tab shows.
     front: Option<usize>,
+    /// The search field on the Files tab's toolbar.
+    file_find: Option<file::FileFind>,
 }
 
 impl Pane {
@@ -232,6 +234,7 @@ impl Pane {
             picture: None,
             files: Vec::new(),
             front: None,
+            file_find: None,
         }
     }
 
@@ -479,6 +482,8 @@ impl Workspace {
             && (self.find_holds_words() || self.find_focused(window, cx))
         {
             self.close_find(window, cx);
+        } else if self.pane.tab == Tab::Files && self.file_find_holds_words() {
+            self.close_file_find(window, cx);
         } else {
             self.close_pane(window, cx);
         }
@@ -739,8 +744,12 @@ impl Workspace {
         {
             return;
         }
-        // A file's keys are its editor's; `esc` alone is the pane's.
-        if self.pane.tab == Tab::Files && keystroke.key != "escape" {
+        // The keys typed into the file's search field are the field's, and
+        // those pressed in its code the editor's, but `esc`.
+        if self.pane.tab == Tab::Files
+            && self.file_has_keys(window, cx)
+            && (keystroke.key != "escape" || !self.file_editor_has_keys(window, cx))
+        {
             return;
         }
         let tab = self.pane.tab;
@@ -782,6 +791,22 @@ impl Workspace {
             }
             (Tab::Steps, "y") => {
                 self.copy_step(cx);
+                true
+            }
+            (Tab::Files, "left") => {
+                self.file_by(false, window, cx);
+                true
+            }
+            (Tab::Files, "right") => {
+                self.file_by(true, window, cx);
+                true
+            }
+            (Tab::Files, "/") => {
+                self.focus_file_find(window, cx);
+                true
+            }
+            (Tab::Files, "y") => {
+                self.copy_file(cx);
                 true
             }
             (Tab::Changes, "/") => {
@@ -840,6 +865,8 @@ pub(super) fn render(
         ws.ensure_find(window, cx);
     } else if ws.pane.tab == Tab::Changes {
         ws.ensure_filter(window, cx);
+    } else if !ws.pane.files.is_empty() {
+        ws.ensure_file_find(window, cx);
     }
     let toolbar = toolbar(ws, &t, cx);
 
@@ -911,9 +938,8 @@ pub(super) fn render(
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    // The Files tab has its own row of files.
     if ws.pane.tab == Tab::Files {
-        return None;
+        return file_toolbar(ws, t, cx);
     }
     if ws.pane.tab == Tab::Changes {
         let buttons = changes::toolbar_buttons(ws, t, cx);
@@ -988,6 +1014,59 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
             false,
             t,
             cx.listener(|ws, _, _, cx| ws.step_by(true, cx)),
+        ),
+    ];
+    Some(widgets::toolbar(controls, t).into_any_element())
+}
+
+/// The Files tab's toolbar, as the Steps tab's: the search field for the
+/// file shown, copy it, and the previous and the next file.
+fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let at = ws.pane.front?;
+    let count = ws.pane.files.len();
+    let field: AnyElement = match ws.pane.file_find.as_ref() {
+        Some(find) => widgets::search_box(
+            widgets::Named {
+                id: "pane-file-find",
+                place_id: "pane-file-place",
+                label: "Search in this file",
+            },
+            &find.input,
+            find.query.clone(),
+            ws.file_place(cx),
+            t,
+            cx.listener(|ws, _: &Escape, window, cx| ws.close_file_find(window, cx)),
+        ),
+        None => div().flex_1().into_any_element(),
+    };
+    let controls = vec![
+        field,
+        widgets::tool(
+            "pane-file-copy",
+            Chrome::Copy,
+            "Copy this file",
+            ws.pane_file_editor().is_some(),
+            false,
+            t,
+            cx.listener(|ws, _, _, cx| ws.copy_file(cx)),
+        ),
+        widgets::tool(
+            "pane-file-previous",
+            Chrome::PreviousStep,
+            "Previous file",
+            at > 0,
+            false,
+            t,
+            cx.listener(|ws, _, window, cx| ws.file_by(false, window, cx)),
+        ),
+        widgets::tool(
+            "pane-file-next",
+            Chrome::NextStep,
+            "Next file",
+            at + 1 < count,
+            false,
+            t,
+            cx.listener(|ws, _, window, cx| ws.file_by(true, window, cx)),
         ),
     ];
     Some(widgets::toolbar(controls, t).into_any_element())

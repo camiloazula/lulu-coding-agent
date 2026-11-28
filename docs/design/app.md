@@ -2041,7 +2041,7 @@ Forty-five boards, ninety references (each board is `app-<name>-dark.png` and
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
-| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
+| File viewer | `app-file-viewer-dark.png`, `app-file-viewer-light.png` | 1440 × 820 | The answer's `src/bridge.rs:81` clicked (§14): the Files tab (`Files 2`) with the toolbar (search, copy, previous and next file) and its row of sub-tabs, `lib.rs` open before and `bridge.rs` shown (each with its icon and a close button), the path as a breadcrumb (`src / bridge.rs`) with Open in editor at the right, and the code read-only in syntax colours on `surface` with line numbers, wrapped, scrolled so line 81 sits a third of the way down as the current line |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
 
@@ -2586,9 +2586,15 @@ nothing to do there and are left unbound until a step is chosen again.
 
 A click on a path in the transcript (a step's target, or a code span of an
 answer that names a file of the workspace, §9.8) opens that file in the pane's third tab, **Files** (its count is the files
-open), where each open file is a sub-tab in a row under the tabs: the file's
-icon, its name and a close button, the one shown on `surface` with a `line`
-border. A file already open is read again in its sub-tab; another gets one
+open), where each open file is a sub-tab in a row under the toolbar: the file's
+icon, its name and a close button, its path in the tooltip, the one shown on
+`surface` with a `line` border; a sub-tab keeps its width and a row longer than
+the pane scrolls. The toolbar is the Steps tab's, for the file shown: the
+search field (`Search in this file`, the editor's own search, which marks the
+matches in the code and goes from where the reader is; `enter` the next, `N of
+M` at its end, `esc` clears it), copy (the file, whole) and the previous and
+the next file; `/`, `y` and `←→` do the same while the keyboard is not in the
+code or the field. A file already open is read again in its sub-tab; another gets one
 after the last; closing the one shown shows the one before it. With none open
 the tab says `No file open yet. A path in the conversation opens here.` Under
 the row, the path as a breadcrumb (the folders

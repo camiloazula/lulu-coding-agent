@@ -12,13 +12,13 @@
 use std::io::Read as _;
 use std::path::Path;
 
-use gpui_kit::component::input::{Editor, EditorState};
+use gpui_kit::component::input::{Editor, EditorState, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _,
+    div, px, AnyElement, AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _,
     IntoElement as _, MouseButton, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
 };
 
 use agent::capabilities_core::workspace_fs;
@@ -248,6 +248,8 @@ impl Workspace {
         self.pane.front = Some(at);
         self.pane.notice = None;
         window.focus(&self.pane.focus, cx);
+        // The search goes with the pane to the file shown.
+        self.apply_file_query(false, cx);
         cx.notify();
     }
 
@@ -267,6 +269,7 @@ impl Workspace {
             Some(front) if front > at => Some(front - 1),
             other => other,
         };
+        self.apply_file_query(false, cx);
         cx.notify();
     }
 
@@ -318,6 +321,169 @@ impl Workspace {
     }
 }
 
+/// The search field on the Files tab's toolbar: it searches the file shown,
+/// through its editor's own search, which marks the matches in the code.
+pub(super) struct FileFind {
+    pub input: Entity<InputState>,
+    /// The words typed, as typed.
+    pub query: String,
+    _events: Subscription,
+}
+
+impl Workspace {
+    /// The Files tab's search field, made the first time the tab draws it.
+    pub(super) fn ensure_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane.file_find.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in this file"));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |ws, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value().to_string();
+                        if let Some(find) = ws.pane.file_find.as_mut() {
+                            find.query = query;
+                        }
+                        ws.apply_file_query(true, cx);
+                    }
+                    InputEvent::PressEnter { .. } => ws.next_file_match(cx),
+                    _ => {}
+                },
+            );
+        self.pane.file_find = Some(FileFind {
+            input,
+            query: String::new(),
+            _events: events,
+        });
+    }
+
+    /// The search's words, laid on the file shown: its matches marked, and
+    /// with `jump` the first one brought into view. No words, no marks.
+    fn apply_file_query(&mut self, jump: bool, cx: &mut Context<Self>) {
+        let query = self
+            .pane
+            .file_find
+            .as_ref()
+            .map(|find| find.query.clone())
+            .unwrap_or_default();
+        let Some(editor) = self.pane_file_editor() else {
+            return;
+        };
+        editor.update(cx, |state, cx| {
+            if query.is_empty() {
+                state.close_search(cx);
+            } else {
+                state.set_search_query(query, true, cx);
+                if jump {
+                    let _ = state.next_search_match(cx);
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    /// `enter` in the search field: the next match, the last to the first.
+    fn next_file_match(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = self.pane_file_editor() {
+            editor.update(cx, |state, cx| {
+                let _ = state.next_search_match(cx);
+            });
+            cx.notify();
+        }
+    }
+
+    /// Where the search is in the file shown: `2 of 5`, `no matches`, or
+    /// nothing while the field is empty.
+    #[must_use]
+    pub fn file_place(&self, cx: &gpui_kit::App) -> Option<String> {
+        let query = &self.pane.file_find.as_ref()?.query;
+        if query.is_empty() {
+            return None;
+        }
+        let editor = self.pane_file_editor()?;
+        let matcher = &editor.read(cx).search_session().matcher;
+        Some(match matcher.current() {
+            None => "no matches".to_string(),
+            Some(at) => format!("{} of {}", at + 1, matcher.len()),
+        })
+    }
+
+    /// `/` on the Files tab: the keyboard in the search field.
+    pub(super) fn focus_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_file_find(window, cx);
+        if let Some(find) = &self.pane.file_find {
+            find.input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// `esc` in the search field: clear it, take the marks away, and give the
+    /// keys back to the pane.
+    pub(super) fn close_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = self.pane.file_find.as_mut() {
+            find.query.clear();
+            find.input
+                .update(cx, |state, cx| state.set_value("", window, cx));
+        }
+        self.apply_file_query(false, cx);
+        window.focus(&self.pane.focus, cx);
+        cx.notify();
+    }
+
+    /// Whether the search field on the Files tab holds words.
+    pub(super) fn file_find_holds_words(&self) -> bool {
+        self.pane
+            .file_find
+            .as_ref()
+            .is_some_and(|find| !find.query.is_empty())
+    }
+
+    /// Whether the keyboard is in the file's code or in the Files search
+    /// field: the pane's own keys are theirs then.
+    pub(super) fn file_has_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        use gpui_kit::Focusable as _;
+        self.file_editor_has_keys(window, cx)
+            || self
+                .pane
+                .file_find
+                .as_ref()
+                .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Whether the keyboard is in the file's code.
+    pub(super) fn file_editor_has_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        use gpui_kit::Focusable as _;
+        self.pane_file_editor()
+            .is_some_and(|editor| editor.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// `y` and the toolbar's copy: the file shown, whole, on the clipboard.
+    pub(super) fn copy_file(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = self.pane_file_editor() {
+            let text = editor.read(cx).value().to_string();
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    /// `←` `→` on the Files tab: the file before or after the one shown.
+    pub(super) fn file_by(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.pane.front else {
+            return;
+        };
+        let to = if next {
+            (at + 1).min(self.pane.files.len().saturating_sub(1))
+        } else {
+            at.saturating_sub(1)
+        };
+        if to != at {
+            self.show_file_tab(to, window, cx);
+        }
+    }
+}
+
 impl Pane {
     /// Leave an image for the steps.
     pub(super) fn back_to_steps(&mut self) {
@@ -336,19 +502,25 @@ impl Pane {
 }
 
 /// The Files tab's row of open files, a sub-tab each: the file's icon, its
-/// name and a close button; the one shown on `surface` with a `line` border.
+/// name and a close button, its path in the tooltip; the one shown on
+/// `surface` with a `line` border. A sub-tab keeps its width: a row longer
+/// than the pane scrolls.
 fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let t = *t;
     let files = ws.pane.files.iter().enumerate().map(|(at, open)| {
         let active = ws.pane.front == Some(at);
         let name: SharedString = open.name().to_string().into();
+        let path: SharedString = open.path.clone().into();
         h_flex()
             .id(("tab-file", at))
             .test_support()
             .aria_label(name.clone())
+            .aria_value(path.clone())
             .aria_expanded(active)
-            .min_w_0()
-            .flex_shrink(1.)
+            .flex_none()
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
+            })
             .items_center()
             .gap(px(6.))
             .h(px(space::compact(t.size)))
@@ -366,7 +538,7 @@ fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement 
             })
             .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
             .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
-            .child(div().min_w_0().truncate().child(name))
+            .child(name)
             .child(icon_button(
                 ("tab-file-close", at),
                 Chrome::Dismiss.icon(),
@@ -382,6 +554,7 @@ fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement 
         .id("pane-files")
         .test_support()
         .flex_none()
+        .overflow_x_scroll()
         .items_center()
         .gap(px(4.))
         .px(px(12.))
