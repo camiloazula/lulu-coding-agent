@@ -38,16 +38,20 @@
 //!   * [`scroll`] — `insert_before` + scroll-region escapes
 //!   * [`style`] — modifier-diff helper shared by `paint` + `scroll`
 //!   * [`cursor`] — the cursor's shape and colour, set and restored
+//!   * [`progress_bar`] — the terminal's own progress bar (OSC 9;4)
 
 mod cursor;
 mod frame;
 mod paint;
+mod progress_bar;
 mod prompt_marks;
 mod scroll;
 mod style;
 
 use std::io::{self, Write};
+use std::time::Instant;
 
+use agent::turn::Activity;
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     queue,
@@ -116,6 +120,11 @@ where
     /// [`Self::reset_cursor_style`] gave the user's back. Sent again on every
     /// switch of screen.
     cursor_style: String,
+    /// The terminal's progress bar: what it shows and when to send it again
+    /// ([`progress_bar::Reporter`]). Unsupported until [`Self::enable_progress_bar`]
+    /// (only on a terminal known to draw it), so every test terminal sends
+    /// nothing for it.
+    progress: progress_bar::Reporter,
 }
 
 /// Whether some terminal shows the alternate screen: the panic hook and the
@@ -127,12 +136,24 @@ pub(crate) fn alternate_screen_shown() -> bool {
     ALTERNATE_SCREEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether some terminal may be showing a progress bar: the panic hook and the
+/// signal path, which hold no `Terminal`, take it down.
+static PROGRESS_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a progress bar may be showing (see [`PROGRESS_SHOWN`]), taken: the
+/// one that takes it down says so, and a second way out sends nothing.
+fn take_progress_bar_shown() -> bool {
+    PROGRESS_SHOWN.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl<B> Drop for Terminal<B>
 where
     B: Backend<Error = io::Error> + Write,
 {
     #[allow(clippy::print_stderr)]
     fn drop(&mut self) {
+        // The shell is left no bar.
+        let _ = self.clear_progress_bar();
         // The shell gets its main screen back, whatever was open.
         let _ = self.leave_alternate_screen();
         // Reset the cursor style so the shell prompt isn't left with our
@@ -174,6 +195,7 @@ where
             last_known_cursor_pos: cursor_pos,
             inline_area: None,
             cursor_style: String::new(),
+            progress: progress_bar::Reporter::new(false),
         })
     }
 
@@ -595,6 +617,40 @@ where
         // owed, so `Drop` tries again.
         self.cursor_style.clear();
         Ok(())
+    }
+
+    /// Send the progress bar when the terminal is known to draw it: from
+    /// now on [`Self::report_activity`] queues it.
+    pub(crate) fn enable_progress_bar(&mut self) {
+        self.progress = progress_bar::Reporter::new(true);
+    }
+
+    /// What the progress bar shows for `activity` at `now`, queued with the
+    /// write that follows (the frame): the bytes only when the state changed or
+    /// the keep-alive is due ([`progress_bar::Reporter::next`]). It moves no
+    /// cursor, so unlike [`Self::pending_mut`] it leaves `cursor_synced` alone:
+    /// a keep-alive every second must not restart the cursor's blink.
+    pub(crate) fn report_activity(&mut self, activity: Activity, now: Instant) {
+        if let Some(bar) = self.progress.next(activity, now) {
+            self.pending.extend_from_slice(bar.sequence().as_bytes());
+            PROGRESS_SHOWN.store(
+                bar != progress_bar::Bar::Off,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+    }
+
+    /// The bar taken down, once, and only when one was sent: a quit
+    /// (`teardown`) and the `Drop` after it send it one time between them.
+    /// The signal path and the panic hook have no `Terminal` and use
+    /// [`PROGRESS_SHOWN`] instead.
+    pub(crate) fn clear_progress_bar(&mut self) -> io::Result<()> {
+        let Some(bar) = self.progress.clear() else {
+            return Ok(());
+        };
+        self.pending.extend_from_slice(bar.sequence().as_bytes());
+        PROGRESS_SHOWN.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.send()
     }
 
     /// Queue the cursor's move; sent with the write it ends.

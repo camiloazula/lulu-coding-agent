@@ -564,3 +564,48 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
         "{calls:?}"
     );
 }
+
+/// On a terminal known to draw the progress bar, a turn sets it once, the
+/// frames while it runs add nothing inside a second, and the turn's end
+/// takes it down once. An idle prompt sends none (the test before this).
+#[test]
+fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
+    use ratatui::layout::Rect;
+
+    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+
+    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
+    terminal.enable_progress_bar();
+    let mut app = App::new(
+        Some("openai:test".parse().unwrap()),
+        Arc::new(agent::Config::default()),
+        Arc::new(agent::Config::default()),
+        None,
+        vec![],
+    );
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    assert!(!terminal.backend().written().contains("\x1b]9;4"));
+
+    app.start_turn("hello".to_string(), None);
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let written = terminal.backend().written();
+    assert_eq!(
+        written.matches("\x1b]9;4;3;\x1b\\").count(),
+        1,
+        "{written:?}"
+    );
+    assert_eq!(written.matches("\x1b]9;4;0;").count(), 0);
+
+    app.finish_stream();
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    super::flush_and_draw(&mut terminal, &mut app).unwrap();
+    let written = terminal.backend().written();
+    assert_eq!(written.matches("\x1b]9;4;3;").count(), 1, "{written:?}");
+    assert_eq!(
+        written.matches("\x1b]9;4;0;\x1b\\").count(),
+        1,
+        "{written:?}"
+    );
+}

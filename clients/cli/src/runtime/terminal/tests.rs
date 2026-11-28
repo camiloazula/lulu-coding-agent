@@ -2,6 +2,9 @@ use super::*;
 use ratatui::backend::WindowSize;
 use ratatui::buffer::Cell;
 use ratatui::text::Line;
+use std::time::Duration;
+
+use agent::turn::Stop;
 
 /// A backend with a screen size that keeps what is written to it and draws
 /// nothing: enough to drive the viewport's bookkeeping in tests.
@@ -594,6 +597,114 @@ fn the_cursor_is_given_back_once_and_only_when_it_was_set() {
     // What `Drop` sends after a quit.
     terminal.reset_cursor_style().unwrap();
     assert_eq!(terminal.backend().written().matches(&restored).count(), 1);
+}
+
+const BAR_OFF: &str = "\x1b]9;4;0;\x1b\\";
+const BAR_WORKING: &str = "\x1b]9;4;3;\x1b\\";
+const BAR_WAITING: &str = "\x1b]9;4;4;100\x1b\\";
+
+/// A prompt at the bottom of the screen on a terminal known to draw the bar.
+fn bar_terminal() -> Terminal<CaptureBackend> {
+    let mut term = idle_terminal();
+    term.enable_progress_bar();
+    term
+}
+
+/// The bar rides the frame: a state reported before a draw leaves in the
+/// same write, and sends nothing for the cursor, so a keep-alive every
+/// second never restarts its blink.
+#[test]
+fn the_progress_bar_leaves_with_the_frame_and_leaves_the_cursor_alone() {
+    let mut term = bar_terminal();
+    draw_with(&mut term, "> hi", Some((2, 7)));
+    let idle = draw_with(&mut term, "> hi", Some((2, 7)));
+    assert!(idle.is_empty(), "{idle:?}");
+
+    let start = Instant::now();
+    let writes = term.backend().writes();
+    term.report_activity(Activity::Working, start);
+    let calls = draw_with(&mut term, "> hi", Some((2, 7)));
+    assert!(calls.is_empty(), "the cursor was not touched: {calls:?}");
+    assert_eq!(term.backend().writes(), writes + 1, "one write");
+    assert!(term.backend().written().ends_with(BAR_WORKING));
+
+    // Nothing again until the keep-alive, then the same bytes, and still
+    // nothing for the cursor.
+    let written = term.backend().written().len();
+    term.report_activity(Activity::Working, start + Duration::from_millis(500));
+    assert!(draw_with(&mut term, "> hi", Some((2, 7))).is_empty());
+    assert_eq!(term.backend().written().len(), written);
+    term.report_activity(Activity::Working, start + progress_bar::KEEP_ALIVE);
+    assert!(draw_with(&mut term, "> hi", Some((2, 7))).is_empty());
+    assert_eq!(term.backend().written()[written..], *BAR_WORKING);
+}
+
+/// The states the bar shows, in the bytes a terminal reads.
+#[test]
+fn the_progress_bar_shows_what_the_conversation_does() {
+    let mut term = bar_terminal();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    term.report_activity(Activity::Working, at(0));
+    term.report_activity(Activity::Waiting, at(10));
+    term.report_activity(Activity::Stopped(Stop::Failed), at(20));
+    term.report_activity(Activity::Idle, at(30));
+    term.draw(|_| {}).unwrap();
+    let written = term.backend().written();
+    assert!(
+        written.contains(&format!(
+            "{BAR_WORKING}{BAR_WAITING}\x1b]9;4;2;100\x1b\\{BAR_OFF}"
+        )),
+        "{written:?}"
+    );
+}
+
+/// A terminal not known to draw the bar, and a pipe, are sent nothing.
+#[test]
+fn an_unsupported_terminal_is_sent_no_progress_bar() {
+    let mut term = idle_terminal();
+    let start = Instant::now();
+    term.report_activity(Activity::Working, start);
+    term.report_activity(Activity::Working, start + Duration::from_secs(5));
+    term.report_activity(Activity::Waiting, start + Duration::from_secs(6));
+    draw_with(&mut term, "> hi", Some((2, 7)));
+    teardown(&mut term).unwrap();
+    term.clear_progress_bar().unwrap();
+    assert!(!term.backend().written().contains("\x1b]9;4"));
+}
+
+/// A quit (`teardown`) and the `Drop` after it take the bar down one time
+/// between them, and send nothing when none was up.
+#[test]
+fn the_progress_bar_is_taken_down_once_and_only_when_it_was_up() {
+    let mut term = bar_terminal();
+    term.report_activity(Activity::Working, Instant::now());
+    draw_with(&mut term, "> hi", Some((2, 7)));
+    let mark = term.backend().written().len();
+    teardown(&mut term).unwrap();
+    // What `Drop` does after a quit.
+    term.clear_progress_bar().unwrap();
+    let after = term.backend().written()[mark..].to_string();
+    assert_eq!(after.matches(BAR_OFF).count(), 1, "{after:?}");
+
+    let mut never = bar_terminal();
+    draw_with(&mut never, "> hi", Some((2, 7)));
+    teardown(&mut never).unwrap();
+    never.clear_progress_bar().unwrap();
+    assert!(!never.backend().written().contains("\x1b]9;4"));
+}
+
+/// The signal path and the panic hook have no `Terminal`: they take the bar
+/// down when one may be showing, and send nothing otherwise.
+#[test]
+fn the_handle_free_restore_takes_the_progress_bar_down_when_one_may_be_up() {
+    let mut up = Vec::new();
+    lifecycle::restore_with(&mut up, false, true).unwrap();
+    assert!(String::from_utf8_lossy(&up).contains(BAR_OFF));
+
+    let mut none = Vec::new();
+    lifecycle::restore_with(&mut none, false, false).unwrap();
+    assert!(!String::from_utf8_lossy(&none).contains("\x1b]9;4"));
 }
 
 /// The threads the panic hook under test restored the terminal for.

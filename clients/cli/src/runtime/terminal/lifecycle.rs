@@ -18,7 +18,7 @@ use ratatui::{
     layout::Rect,
 };
 
-use super::{cursor, Terminal};
+use super::{cursor, progress_bar, Terminal};
 use crate::theme::{self, Theme};
 
 // ─── Setup / teardown ──────────────────────────────────────────────────────
@@ -68,6 +68,11 @@ pub(crate) fn setup(stdout: Stdout, ui: &UiSettings) -> Result<Terminal<Crosster
         let backend = CrosstermBackend::new(stdout);
         let mut terminal = Terminal::with_options(backend)?;
         start(&mut terminal, &theme::theme(), io::stdout().is_terminal())?;
+        // The bar only where the terminal is known to draw it: an older iTerm2
+        // reads the same sequence as a notification.
+        if progress_bar::supported(io::stdout().is_terminal()) {
+            terminal.enable_progress_bar();
+        }
         Ok(terminal)
     })();
     if result.is_err() {
@@ -107,6 +112,8 @@ pub(crate) fn teardown<B>(terminal: &mut Terminal<B>) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {
+    // The bar first: whatever else fails below, the shell is left no bar.
+    let _ = terminal.clear_progress_bar();
     // Quitting from the detail view: the main screen first, so what is
     // cleared below is the live area, not the view.
     let _ = terminal.leave_alternate_screen();
@@ -141,11 +148,28 @@ fn restore_terminal() {
 }
 
 /// The handle-free restore the signal path and the panic hook share: the
-/// main screen back (only when the detail view had the alternate one, as
+/// progress bar taken down (when one may be showing), the main screen back (only when the detail view had the alternate one, as
 /// leaving a screen that was never entered moves some terminals' cursor),
 /// the modes undone, raw mode off.
 pub(super) fn restore(out: &mut impl Write) -> io::Result<()> {
-    if super::alternate_screen_shown() {
+    restore_with(
+        out,
+        super::alternate_screen_shown(),
+        super::take_progress_bar_shown(),
+    )
+}
+
+/// [`restore`] for the given state of the screen and the bar, so a test
+/// passes them instead of racing the process statics.
+pub(super) fn restore_with(
+    out: &mut impl Write,
+    alternate_screen: bool,
+    progress_shown: bool,
+) -> io::Result<()> {
+    if progress_shown {
+        let _ = execute!(out, Print(progress_bar::Bar::Off.sequence()));
+    }
+    if alternate_screen {
         let _ = execute!(out, LeaveAlternateScreen);
     }
     undo_input_modes(out);
