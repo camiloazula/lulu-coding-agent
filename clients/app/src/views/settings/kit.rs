@@ -591,15 +591,19 @@ pub fn locked(id: impl Into<ElementId>, label: &str, description: &str, t: &Toke
         .into_any_element()
 }
 
-/// A text box for a field: a control tall, the input's own border.
+/// A text box for a field: a control tall, the input's own border. The box is
+/// `{id}-box`.
 pub fn input_box(
     state: &Entity<InputState>,
     id: impl Into<SharedString>,
     t: &Tokens,
 ) -> impl IntoElement {
+    let id: SharedString = id.into();
     div()
+        .id(SharedString::from(format!("{id}-box")))
+        .test_support()
         .h(px(space::control(t.size)))
-        .child(Input::new(state).accessibility_id(id.into()))
+        .child(Input::new(state).accessibility_id(id))
 }
 
 /// A section's page: its title, then what it holds, scrolling with `scroll`,

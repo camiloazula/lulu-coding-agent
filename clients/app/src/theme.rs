@@ -464,6 +464,13 @@ pub fn sans(cx: &App) -> SharedString {
     cx.theme().font_family.clone()
 }
 
+/// The height of a line `editor` last laid its text out with, in pixels, once
+/// it has drawn: it follows the text style the editor is drawn in, so a test
+/// reads it to see the editor follow the text size.
+pub fn laid_out_line(editor: &gpui_kit::component::input::EditorState) -> Option<f32> {
+    editor.line_height().map(Pixels::as_f32)
+}
+
 /// The window's rem in force, in pixels: what a gap in rems and a library
 /// box (an input, a select) are measured by ([`TextSize::rem`]).
 pub fn rem(cx: &App) -> f32 {

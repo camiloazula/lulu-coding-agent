@@ -236,6 +236,13 @@ impl Workspace {
             .to_string()
     }
 
+    /// The height of a line the composer's editor last laid its text out
+    /// with, in pixels: what a test reads to see the editor follow the text
+    /// size.
+    pub fn composer_row_height(&self, cx: &App) -> Option<f32> {
+        crate::theme::laid_out_line(self.composer.editor.read(cx))
+    }
+
     /// The messages written behind the running turn, oldest first.
     pub fn queued_messages(&self) -> Vec<String> {
         self.composer

@@ -11,14 +11,17 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{ClipboardItem, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::sections::Section;
 use lulu_app::settings::Saver;
-use lulu_app::theme::{self, derive, presets, Font, Hex, Look, Refusal, Tokens};
+use lulu_app::theme::{
+    self, derive, presets, space, Font, Hex, Look, Refusal, Slot, TextSize, Tokens,
+};
 use lulu_app::views::settings::kit::Tone;
 use lulu_app::views::settings::{SettingsSheet, Show};
 
-use super::golden;
+use super::boards::{read, read_end, rows_of, text, Beat};
 use super::settings::{
     backend, board_config, frame, open_settings, press, save, type_into, wait_until,
 };
+use super::{golden, markdown};
 
 /// The page, opened over the board's providers.
 fn open(
@@ -624,6 +627,192 @@ pub(crate) fn custom_left_without_a_colour_puts_the_select_back(mut cx: Headless
     assert_eq!(shown(&mut cx), Some("Custom"));
 }
 
+/// Put the text size `px` in force over the window that is open, as a choice
+/// made while the app runs would, and draw the result.
+fn set_size(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, px: u32) {
+    cx.update(|cx| {
+        let size = TextSize::new(px).expect("a size in range");
+        let look = theme::look(cx).clone().with_size(size);
+        theme::apply(look, None, cx);
+        cx.refresh_windows();
+    });
+    frame(cx, handle);
+    frame(cx, handle);
+}
+
+/// The height of the element `id`, drawn.
+fn height_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: &'static str) -> f32 {
+    cx.update_window(handle.into(), |_, window, _| {
+        window.find(id).bounds().size.height.as_f32()
+    })
+    .unwrap()
+}
+
+/// At the largest text size, put in force while the page is open, a settings
+/// row holds its name and its words, a text box is as tall as a control and
+/// the library's own box (the font select, in rems) fits inside one.
+pub(crate) fn at_the_largest_size_a_row_and_an_input_box_hold_their_line(
+    mut cx: HeadlessAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _, _) = open(&mut cx, dir.path());
+    let row_at_default = height_of(&mut cx, handle, "appearance-font");
+    assert_eq!(
+        height_of(&mut cx, handle, "Accent-box"),
+        space::control(TextSize::DEFAULT)
+    );
+    set_size(&mut cx, handle, 17);
+    let size = TextSize::MAX;
+
+    let row = height_of(&mut cx, handle, "appearance-font");
+    let lines = Slot::Ui.line_at(size) + Slot::Meta.line_at(size);
+    assert!(
+        row >= lines,
+        "the row is {row} tall for a name and its words of {lines}"
+    );
+    assert!(
+        row > row_at_default,
+        "{row} is no taller than {row_at_default}"
+    );
+
+    let input = height_of(&mut cx, handle, "Accent-box");
+    assert_eq!(input, space::control(size), "a box is a control tall");
+    let select = height_of(&mut cx, handle, "appearance-font-select");
+    let rem = cx.update(|cx| theme::rem(cx));
+    assert_eq!(select, 2. * rem, "the library's box is two rems");
+    assert!(
+        select <= input,
+        "the select is {select} tall in a {input} control"
+    );
+    assert!(Slot::Ui.line_at(size) <= input, "a Ui line fits a control");
+}
+
+/// The rows of the transcript, top to bottom, as (kind, top, bottom).
+fn transcript_rows(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    count: usize,
+) -> Vec<(&'static str, f32, f32)> {
+    let mut found = Vec::new();
+    for kind in ["answer", "step"] {
+        for at in rows_of(cx, handle, kind, count) {
+            let bounds = cx
+                .update_window(handle.into(), |_, window, _| {
+                    window.find((kind, at)).bounds()
+                })
+                .unwrap();
+            found.push((kind, bounds.top().as_f32(), bounds.bottom().as_f32()));
+        }
+    }
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    found
+}
+
+/// No row starts above the foot of the one before it.
+fn assert_apart(rows: &[(&'static str, f32, f32)], when: &str) {
+    for pair in rows.windows(2) {
+        assert!(
+            pair[1].1 >= pair[0].2 - 0.5,
+            "{when}: a {} row ({:.1}..{:.1}) runs into the {} row after it ({:.1}..{:.1})",
+            pair[0].0,
+            pair[0].1,
+            pair[0].2,
+            pair[1].0,
+            pair[1].1,
+            pair[1].2
+        );
+    }
+}
+
+/// A text size changed while a conversation is on show: the transcript
+/// measures its rows again, so none overlaps the next and the answers are as
+/// tall as their larger text; the composer's editor lays its lines out at the
+/// new line and its box follows.
+pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
+    let paragraph = "The answer is a paragraph long enough to fill the line it is on, and then it wraps, which it can only do at the column's edge. It goes on a little longer so that the next size has more to wrap. ";
+    let beats = vec![Beat::Events(vec![
+        read("c1", "clients/cli/src/tui/mod.rs"),
+        read_end("c1", 12),
+        text(paragraph),
+        read("c2", "clients/app/src/theme.rs"),
+        read_end("c2", 40),
+        text(paragraph),
+    ])];
+    let (handle, ws) = markdown::open(&mut cx, 1100., 900., beats);
+    for _ in 0..3 {
+        frame(&mut cx, handle);
+    }
+    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let before = transcript_rows(&mut cx, handle, count);
+    assert!(before.len() >= 3, "{before:?}");
+    assert_apart(&before, "at 14");
+    let words = |rows: &[(&'static str, f32, f32)]| {
+        rows.iter()
+            .filter(|row| row.0 == "answer")
+            .map(|row| row.2 - row.1)
+            .sum::<f32>()
+    };
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_composer_text("one\ntwo\nthree", window, cx);
+        });
+    })
+    .unwrap();
+    frame(&mut cx, handle);
+    frame(&mut cx, handle);
+    let composer = height_of(&mut cx, handle, "composer");
+    let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
+    assert_eq!(line, Some(Slot::Body.line_at(TextSize::DEFAULT)));
+
+    // The list is told to measure its rows again when the size changes (it
+    // measures the rows it lays out each frame, but keeps the others' heights,
+    // which the scrollbar and the scroll offsets are made of), and only then.
+    let told = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.remeasures());
+    let quiet = told(&mut cx);
+    set_size(&mut cx, handle, 14);
+    assert_eq!(told(&mut cx), quiet, "the size did not change");
+    set_size(&mut cx, handle, 17);
+    assert_eq!(told(&mut cx), quiet + 1, "the list is told once");
+    set_size(&mut cx, handle, 17);
+    assert_eq!(told(&mut cx), quiet + 1, "the same size is not a change");
+    // The row count has not changed; the heights have.
+    let after = transcript_rows(&mut cx, handle, count);
+    assert!(after.len() >= 2, "{after:?}");
+    assert_apart(&after, "after 14 to 17");
+    assert!(
+        words(&after) / after.iter().filter(|row| row.0 == "answer").count() as f32
+            > words(&before) / before.iter().filter(|row| row.0 == "answer").count() as f32,
+        "an answer is taller at 17: {before:?} then {after:?}"
+    );
+    // And back: the rows shrink to what they were.
+    set_size(&mut cx, handle, 14);
+    let back = transcript_rows(&mut cx, handle, count);
+    assert_apart(&back, "after 17 to 14");
+    assert_eq!(back.len(), before.len());
+    assert!(
+        (words(&back) - words(&before)).abs() < 1.,
+        "{before:?} then {back:?}"
+    );
+
+    // The composer: the editor's line is the new `Body` line, and the box is
+    // three of them taller than it was.
+    set_size(&mut cx, handle, 17);
+    let large = TextSize::MAX;
+    let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
+    assert_eq!(
+        line,
+        Some(Slot::Body.line_at(large)),
+        "the editor lays out at 28"
+    );
+    let grown = height_of(&mut cx, handle, "composer") - composer;
+    let wanted = 3. * (Slot::Body.line_at(large) - Slot::Body.line_at(TextSize::DEFAULT));
+    assert!(
+        (grown - wanted).abs() < 1.,
+        "the box grew by {grown}, three lines should grow it by {wanted}"
+    );
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -635,4 +824,6 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_accent_select_follows_a_preset_it_crossed(context());
     choosing_the_preset_in_force_keeps_the_adjustments(context());
     custom_left_without_a_colour_puts_the_select_back(context());
+    at_the_largest_size_a_row_and_an_input_box_hold_their_line(context());
+    a_live_size_change_is_measured_again(context());
 }
