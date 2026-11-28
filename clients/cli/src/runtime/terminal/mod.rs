@@ -38,16 +38,21 @@
 //!   * [`scroll`] — `insert_before` + scroll-region escapes
 //!   * [`style`] — modifier-diff helper shared by `paint` + `scroll`
 //!   * [`cursor`] — the cursor's shape and colour, set and restored
+//!   * [`progress_bar`] — the terminal's own progress bar (OSC 9;4)
 
 mod cursor;
 mod frame;
 mod paint;
+mod progress_bar;
 mod prompt_marks;
 mod scroll;
 mod style;
 
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
+use agent::turn::Activity;
 use crossterm::{
     cursor::{Hide, MoveTo, Show},
     queue,
@@ -116,15 +121,36 @@ where
     /// [`Self::reset_cursor_style`] gave the user's back. Sent again on every
     /// switch of screen.
     cursor_style: String,
+    /// The terminal's progress bar: what it shows and when to send it again
+    /// ([`progress_bar::Reporter`]). Unsupported until [`Self::enable_progress_bar`]
+    /// (only on a terminal known to draw it), so every test terminal sends
+    /// nothing for it.
+    progress: progress_bar::Reporter,
+    /// Whether a bar may be showing, for the ways out that hold no `Terminal`
+    /// ([`PROGRESS_SHOWN`] but in a test, which passes its own).
+    progress_shown: &'static AtomicBool,
 }
 
 /// Whether some terminal shows the alternate screen: the panic hook and the
 /// signal path leave it before restoring the shell.
-static ALTERNATE_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ALTERNATE_SCREEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether the alternate screen may be showing (see [`ALTERNATE_SCREEN`]).
 pub(crate) fn alternate_screen_shown() -> bool {
-    ALTERNATE_SCREEN.load(std::sync::atomic::Ordering::Relaxed)
+    ALTERNATE_SCREEN.load(Ordering::Relaxed)
+}
+
+/// Whether some terminal may be showing a progress bar: the panic hook and the
+/// signal path, which hold no `Terminal`, take it down.
+static PROGRESS_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// Whether a progress bar may be showing, taken from `flag` ([`PROGRESS_SHOWN`]
+/// outside a test): the handle-free way out that takes the bar down says so,
+/// and a second such way out sends nothing. A `Terminal` dropped after a signal
+/// or a panic still takes its own bar down once more: it has no way to know the
+/// flag was taken, and a second remove is harmless.
+fn take_progress_bar_shown(flag: &AtomicBool) -> bool {
+    flag.swap(false, Ordering::Relaxed)
 }
 
 impl<B> Drop for Terminal<B>
@@ -133,6 +159,8 @@ where
 {
     #[allow(clippy::print_stderr)]
     fn drop(&mut self) {
+        // The shell is left no bar.
+        let _ = self.clear_progress_bar();
         // The shell gets its main screen back, whatever was open.
         let _ = self.leave_alternate_screen();
         // Reset the cursor style so the shell prompt isn't left with our
@@ -174,6 +202,8 @@ where
             last_known_cursor_pos: cursor_pos,
             inline_area: None,
             cursor_style: String::new(),
+            progress: progress_bar::Reporter::new(false),
+            progress_shown: &PROGRESS_SHOWN,
         })
     }
 
@@ -188,7 +218,7 @@ where
         if self.inline_area.is_none() {
             queue!(self.pending, EnterAlternateScreen)?;
             self.pending.extend_from_slice(self.cursor_style.as_bytes());
-            ALTERNATE_SCREEN.store(true, std::sync::atomic::Ordering::Relaxed);
+            ALTERNATE_SCREEN.store(true, Ordering::Relaxed);
             self.inline_area = Some(self.viewport_area);
         } else if self.viewport_area == full {
             return Ok(());
@@ -218,7 +248,7 @@ where
         queue!(self.pending, LeaveAlternateScreen)?;
         self.pending.extend_from_slice(self.cursor_style.as_bytes());
         self.send()?;
-        ALTERNATE_SCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
+        ALTERNATE_SCREEN.store(false, Ordering::Relaxed);
         let screen = self.backend.size()?;
         let height = inline.height.min(screen.height);
         let area = Rect::new(
@@ -595,6 +625,46 @@ where
         // owed, so `Drop` tries again.
         self.cursor_style.clear();
         Ok(())
+    }
+
+    /// A test's own flag in place of the process's ([`PROGRESS_SHOWN`]), so a test
+    /// that reads it never races another.
+    #[cfg(test)]
+    pub(crate) fn with_progress_flag(mut self, flag: &'static AtomicBool) -> Self {
+        self.progress_shown = flag;
+        self
+    }
+
+    /// Send the progress bar when the terminal is known to draw it: from
+    /// now on [`Self::report_activity`] queues it.
+    pub(crate) fn enable_progress_bar(&mut self) {
+        self.progress = progress_bar::Reporter::new(true);
+    }
+
+    /// What the progress bar shows for `activity` at `now`, queued with the
+    /// write that follows (the frame): the bytes only when the state changed or
+    /// the keep-alive is due ([`progress_bar::Reporter::next`]). It moves no
+    /// cursor, so unlike [`Self::pending_mut`] it leaves `cursor_synced` alone:
+    /// a keep-alive every second must not restart the cursor's blink.
+    pub(crate) fn report_activity(&mut self, activity: Activity, now: Instant) {
+        if let Some(bar) = self.progress.next(activity, now) {
+            self.pending.extend_from_slice(bar.sequence().as_bytes());
+            self.progress_shown
+                .store(bar != progress_bar::Bar::Off, Ordering::Relaxed);
+        }
+    }
+
+    /// The bar taken down, once, and only when one was sent: a quit
+    /// (`teardown`) and the `Drop` after it send it one time between them.
+    /// The signal path and the panic hook have no `Terminal` and use
+    /// [`PROGRESS_SHOWN`] instead.
+    pub(crate) fn clear_progress_bar(&mut self) -> io::Result<()> {
+        let Some(bar) = self.progress.clear() else {
+            return Ok(());
+        };
+        self.pending.extend_from_slice(bar.sequence().as_bytes());
+        self.progress_shown.store(false, Ordering::Relaxed);
+        self.send()
     }
 
     /// Queue the cursor's move; sent with the write it ends.

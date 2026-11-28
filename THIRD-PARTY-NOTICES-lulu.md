@@ -25,6 +25,7 @@ file no longer matches.
 | anstream | 1.0.0 | MIT OR Apache-2.0 |
 | anstyle | 1.0.14 | MIT OR Apache-2.0 |
 | anstyle-parse | 1.0.0 | MIT OR Apache-2.0 |
+| anstyle-progress | 0.1.6 | MIT OR Apache-2.0 |
 | anstyle-query | 1.1.5 | MIT OR Apache-2.0 |
 | anstyle-wincon | 3.0.11 | MIT OR Apache-2.0 |
 | anyhow | 1.0.104 | MIT OR Apache-2.0 |
@@ -5683,6 +5684,7 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 - anstream 1.0.0
 - anstyle-parse 1.0.0
+- anstyle-progress 0.1.6
 - anstyle-query 1.1.5
 - anstyle-wincon 3.0.11
 - anstyle 1.0.14

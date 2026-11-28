@@ -3,7 +3,7 @@
 //! ends with a scrollback flush + redraw.
 
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use agent::model::{Message, Part, Role};
 use agent::{AgentEvent, AgentOp};
@@ -176,7 +176,7 @@ pub(crate) async fn run_loop(
             .pending_until()
             .filter(|_| app.detail.is_none());
         let tick_ms = if let Some(deadline) = reflow_deadline {
-            let now = std::time::Instant::now();
+            let now = Instant::now();
             if deadline <= now {
                 0
             } else {
@@ -380,7 +380,7 @@ pub(crate) async fn run_loop(
         // scrollback and re-emits at the current width; the chrome
         // lands wherever `insert_before` placed it after pushing the
         // re-emitted rows (right below the conversation).
-        if main_screen && app.conversation.reflow.is_due(std::time::Instant::now()) {
+        if main_screen && app.conversation.reflow.is_due(Instant::now()) {
             app.conversation.reflow.clear_pending();
             let width = reflow_now(terminal, app)?;
             app.conversation.reflow.mark_reflowed_width(width);
@@ -405,6 +405,23 @@ fn flush_and_draw<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
+    flush_and_draw_at(terminal, app, Instant::now())
+}
+
+/// [`flush_and_draw`] at `now`, which times the terminal's progress bar: the loop
+/// passes the clock, a test its own instants.
+fn flush_and_draw_at<B>(terminal: &mut Terminal<B>, app: &mut App, now: Instant) -> Result<()>
+where
+    B: ratatui::backend::Backend<Error = io::Error> + io::Write,
+{
+    // The terminal's progress bar follows the conversation, in the detail view
+    // too: queued here, it leaves with the frame that follows.
+    terminal.report_activity(
+        app.conversation
+            .transcript
+            .activity(app.turn.approval_prompt.is_some()),
+        now,
+    );
     if app.detail.is_some() {
         terminal.show_alternate_screen()?;
         terminal.draw(|f| tui::detail::render(app, f))?;
