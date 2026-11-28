@@ -392,6 +392,8 @@ pub fn statics(home: &str) -> Vec<Setting> {
             .row("appearance-foreground")
             .typed("a.foreground"),
         Setting::new(Appearance, "Font", appearance::FONT_DESCRIPTION).row("appearance-font"),
+        Setting::new(Appearance, "Font size", appearance::FONT_SIZE_DESCRIPTION)
+            .row("appearance-font-size"),
         Setting::new(Logs, "Files", "The daily log files and span export").listed(nothing),
         Setting::new(Logs, logs::LOGGING.label, logs::logging_description(home))
             .row("logs-logging"),

@@ -1,7 +1,7 @@
 //! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
 //! the theme (a preset, with import, copy and reset), the accent, background
 //! and foreground as `#rrggbb` boxes for the mode on show, and the window's
-//! font. The mode is `ui.theme`, which the terminal reads too; the rest is
+//! font and text size. The mode is `ui.theme`, which the terminal reads too; the rest is
 //! `app.appearance`, the user's own (a project's config cannot set it). Every
 //! change is one [`Look`] put in force (`theme::apply`) and saved, through
 //! [`SettingsSheet::set_look`].
@@ -22,7 +22,7 @@ use super::SettingsSheet;
 use crate::icons::Chrome;
 use crate::sections::Section;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, Tokens, Type as _};
+use crate::theme::{self, Colour, Font, Hex, Look, TextSize, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -38,6 +38,8 @@ pub(super) const BACKGROUND_DESCRIPTION: &str = "The colour behind the app's con
 pub(super) const FOREGROUND_DESCRIPTION: &str = "The main text colour.";
 /// What the Font row says it does.
 pub(super) const FONT_DESCRIPTION: &str = "The window's font. Code stays in Geist Mono.";
+/// What the Font size row says it does.
+pub(super) const FONT_SIZE_DESCRIPTION: &str = "How large the window's text is. 14 is the default.";
 
 /// The Theme select's width.
 const PRESET_WIDTH: f32 = 200.;
@@ -727,12 +729,57 @@ impl SettingsSheet {
             t,
         );
 
+        // The text size: smaller, the size, larger, and Reset while it is not
+        // the default. At an end the button that would go past it is inert.
+        let size = look.size();
+        let mut steps = vec![
+            kit::icon_button_when(
+                "appearance-size-smaller",
+                Chrome::TextSmaller,
+                "Smaller text",
+                size.smaller().is_some(),
+                t,
+                cx.listener(|settings, _, window, cx| settings.step_size(false, window, cx)),
+            ),
+            kit::stepper_value("appearance-size-value", &size.px().to_string(), t),
+            kit::icon_button_when(
+                "appearance-size-larger",
+                Chrome::TextLarger,
+                "Larger text",
+                size.larger().is_some(),
+                t,
+                cx.listener(|settings, _, window, cx| settings.step_size(true, window, cx)),
+            ),
+        ];
+        if !size.is_default() {
+            steps.push(kit::icon_button(
+                "appearance-size-reset",
+                Chrome::Revert,
+                "Put the default size back",
+                t,
+                cx.listener(|settings, _, window, cx| settings.reset_size(window, cx)),
+            ));
+        }
+        let size_row = kit::row(
+            "appearance-font-size",
+            "Font size",
+            h_flex().gap(px(8.)).items_center().children(steps),
+            Some(FONT_SIZE_DESCRIPTION),
+            t,
+        );
+
         let body = vec![
             kit::heading(VISUAL_STYLE, t).into_any_element(),
             kit::rows(vec![mode, theme_row], t),
             note,
             kit::rows(
-                vec![accent_row, background_row, foreground_row, font_row],
+                vec![
+                    accent_row,
+                    background_row,
+                    foreground_row,
+                    font_row,
+                    size_row,
+                ],
                 t,
             ),
         ];
@@ -818,6 +865,36 @@ impl SettingsSheet {
             }
         );
         self.set_look(look.with_font(font), Some(message), window, cx);
+    }
+
+    /// The text size was stepped one size larger or smaller; at an end there
+    /// is nowhere to go and nothing happens.
+    fn step_size(&mut self, larger: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone();
+        let size = look.size();
+        let next = if larger {
+            size.larger()
+        } else {
+            size.smaller()
+        };
+        if let Some(next) = next {
+            self.choose_size(next, window, cx);
+        }
+    }
+
+    /// The default text size is put back.
+    fn reset_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_size(TextSize::DEFAULT, window, cx);
+    }
+
+    /// The text size `size` is put in force and saved.
+    fn choose_size(&mut self, size: TextSize, window: &mut Window, cx: &mut Context<Self>) {
+        let look = theme::look(cx).clone();
+        if look.size() == size {
+            return;
+        }
+        let message = format!("Font size: {}.", size.px());
+        self.set_look(look.with_size(size), Some(message), window, cx);
     }
 
     /// One of the three colours was left holding `text`, for the mode on

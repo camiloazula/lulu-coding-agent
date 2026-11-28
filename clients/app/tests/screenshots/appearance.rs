@@ -813,6 +813,85 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     );
 }
 
+/// The Font size row steps the text size one at a time, and shows it: the
+/// number between the buttons, the status line, the window's rem and the saved
+/// `font_size`. At 17 the larger button is inert and at 13 the smaller one; the
+/// default writes nothing and Reset shows only off it.
+pub(crate) fn the_font_size_steps_and_resets(mut cx: HeadlessAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, settings, saver) = open(&mut cx, dir.path());
+    let value = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, _| {
+            window
+                .find("appearance-size-value")
+                .value()
+                .map(ToString::to_string)
+        })
+        .unwrap()
+    };
+    let rem = |cx: &mut HeadlessAppContext| cx.update(|cx| theme::rem(cx));
+    assert_eq!(value(&mut cx).as_deref(), Some("14"));
+    assert_eq!(rem(&mut cx), TextSize::DEFAULT.rem());
+    assert!(!has(&mut cx, handle, "appearance-size-reset"));
+    for id in ["appearance-size-smaller", "appearance-size-larger"] {
+        assert!(has(&mut cx, handle, id), "{id}");
+    }
+
+    // Up: 15, 16, 17, each saved and drawn; the window's text follows.
+    for px in [15, 16, 17] {
+        click(&mut cx, handle, "appearance-size-larger");
+        said(&mut cx, &settings, &format!("Font size: {px}."));
+        let size = TextSize::new(px).unwrap();
+        assert_eq!(look(&mut cx).size(), size);
+        assert_eq!(tokens(&mut cx).size, size);
+        assert_eq!(rem(&mut cx), size.rem());
+        assert_eq!(value(&mut cx), Some(px.to_string()));
+        assert_eq!(saved(&saver).expect("saved").font_size, Some(px));
+        assert!(has(&mut cx, handle, "appearance-size-reset"));
+    }
+
+    // At 17 the larger button does nothing.
+    let held = (look(&mut cx), saved(&saver), status(&mut cx, &settings));
+    click(&mut cx, handle, "appearance-size-larger");
+    frame(&mut cx, handle);
+    assert_eq!(
+        (look(&mut cx), saved(&saver), status(&mut cx, &settings)),
+        held,
+        "the largest size has nowhere to go"
+    );
+    assert_eq!(value(&mut cx).as_deref(), Some("17"));
+
+    // Reset puts 14 back, writes nothing, and goes.
+    click(&mut cx, handle, "appearance-size-reset");
+    said(&mut cx, &settings, "Font size: 14.");
+    assert_eq!(look(&mut cx).size(), TextSize::DEFAULT);
+    assert_eq!(rem(&mut cx), TextSize::DEFAULT.rem());
+    assert_eq!(saved(&saver), None, "the default is not written");
+    assert_eq!(value(&mut cx).as_deref(), Some("14"));
+    assert!(!has(&mut cx, handle, "appearance-size-reset"));
+
+    // Down: 13, and there the smaller button does nothing.
+    click(&mut cx, handle, "appearance-size-smaller");
+    said(&mut cx, &settings, "Font size: 13.");
+    assert_eq!(look(&mut cx).size(), TextSize::MIN);
+    assert_eq!(rem(&mut cx), TextSize::MIN.rem());
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
+    assert!(has(&mut cx, handle, "appearance-size-reset"));
+    let held = (look(&mut cx), saved(&saver), status(&mut cx, &settings));
+    click(&mut cx, handle, "appearance-size-smaller");
+    frame(&mut cx, handle);
+    assert_eq!(
+        (look(&mut cx), saved(&saver), status(&mut cx, &settings)),
+        held,
+        "the smallest size has nowhere to go"
+    );
+
+    // The size is the look's own: a colour changed after it keeps it.
+    choose(&mut cx, handle, "appearance-preset", 1);
+    assert_eq!(look(&mut cx).size(), TextSize::MIN);
+    assert_eq!(saved(&saver).expect("saved").font_size, Some(13));
+}
+
 /// Every check of the page but its boards.
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     the_colour_mode_is_three_pictures(context());
@@ -826,4 +905,5 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     custom_left_without_a_colour_puts_the_select_back(context());
     at_the_largest_size_a_row_and_an_input_box_hold_their_line(context());
     a_live_size_change_is_measured_again(context());
+    the_font_size_steps_and_resets(context());
 }

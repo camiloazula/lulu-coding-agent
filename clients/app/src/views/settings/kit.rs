@@ -383,6 +383,20 @@ pub fn icon_button(
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    icon_button_when(id, icon, label, true, t, on_click)
+}
+
+/// [`icon_button`] that is inert while `enabled` is false: its icon in `hint`,
+/// no hover, no pointer and no action, as at the end of a range. It keeps its
+/// place, its tooltip and its label.
+pub fn icon_button_when(
+    id: impl Into<ElementId>,
+    icon: Chrome,
+    label: impl Into<SharedString>,
+    enabled: bool,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     let label = label.into();
     let tip = label.clone();
     let raised = t.raised;
@@ -397,14 +411,39 @@ pub fn icon_button(
         .border_1()
         .border_color(t.line)
         .bg(t.surface)
-        .cursor_pointer()
-        .hover(move |button| button.bg(raised))
         .aria_label(label)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(icon.painted(t.muted))
-        .on_click(on_click)
+        .child(icon.painted(if enabled { t.muted } else { t.hint }))
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |button| button.bg(raised))
+                .on_click(on_click)
+        })
         .into_any_element()
 }
+
+/// The number between two [`icon_button_when`]s that step it: `text` in `Ui`,
+/// strong, centred in a fixed width so the buttons stay where they are as the
+/// number changes. Its accessibility value is `text`.
+pub fn stepper_value(id: impl Into<ElementId>, text: &str, t: &Tokens) -> AnyElement {
+    h_flex()
+        .id(id)
+        .test_support()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(STEPPER_WIDTH))
+        .slot(Slot::Ui, t)
+        .strong()
+        .text_color(t.text)
+        .aria_value(text.to_string())
+        .child(text.to_string())
+        .into_any_element()
+}
+
+/// The width of a [`stepper_value`].
+const STEPPER_WIDTH: f32 = 28.;
 
 /// A switch: its colour is the state (`ok` when on, the track when off) and
 /// its accessibility label names the row, so it carries no word of its own.
