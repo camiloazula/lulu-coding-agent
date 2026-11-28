@@ -1019,8 +1019,7 @@ pub struct Shown {
     /// The colour in force.
     pub colour: Hex,
     /// Whether a colour the person gave was stepped to read, so the colour in
-    /// force is not what they typed: the row says `Drawn as #7189c9 so it
-    /// reads here.`
+    /// force is not what they typed: the field's dot shows the colour drawn.
     pub stepped: bool,
 }
 
@@ -2017,7 +2016,7 @@ mod tests {
         assert!(!Look::default().with_named_accent(&first).is_adjusted());
     }
 
-    /// The page says when a typed colour is drawn as another: the reference
+    /// The page knows when a typed colour is drawn as another: the reference
     /// screen's `#3D59A1` on Tokyo Night is drawn lighter; one that reads is
     /// drawn as typed.
     #[test]

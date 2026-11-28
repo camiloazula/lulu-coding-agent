@@ -258,7 +258,7 @@ pub(crate) fn a_preset_applies_and_is_saved(mut cx: HeadlessAppContext) {
 
 /// A colour typed is for the mode on show: `#3D59A1` is saved as `#3d59a1`
 /// for dark and light keeps its own; the accent drawn is stepped to read, and
-/// the page says so; text that is not a colour is refused with the box
+/// its dot shows the colour drawn; text that is not a colour is refused with the box
 /// showing the saved colour again; empty clears. In light mode `#abc` is
 /// `#aabbcc`, and dark is untouched.
 pub(crate) fn a_colour_is_typed_for_the_mode_on_show(mut cx: HeadlessAppContext) {
@@ -280,7 +280,7 @@ pub(crate) fn a_colour_is_typed_for_the_mode_on_show(mut cx: HeadlessAppContext)
     );
     assert!(
         look(&mut cx).drawn(true).accent.stepped,
-        "and the row says so"
+        "and the accent is drawn stepped"
     );
 
     // Not a colour: refused in the status line, the box goes back.
@@ -1833,9 +1833,9 @@ pub(crate) fn a_press_on_the_strip_jumps_the_hue(mut cx: HeadlessAppContext) {
 }
 
 /// A pick that the mode cannot draw as it is, because the text would not read,
-/// is drawn stepped while it is dragged, and the row says so as the look does:
-/// the colour given stays the picker's, and the saved colour is the given one.
-pub(crate) fn a_stepped_pick_says_how_it_is_drawn(mut cx: HeadlessAppContext) {
+/// is drawn stepped while it is dragged, and the field's dot shows the colour
+/// drawn: the colour given stays the picker's, and the saved colour is the given one.
+pub(crate) fn a_stepped_pick_is_drawn_stepped(mut cx: HeadlessAppContext) {
     use lulu_app::theme::picker::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
@@ -1850,7 +1850,7 @@ pub(crate) fn a_stepped_pick_says_how_it_is_drawn(mut cx: HeadlessAppContext) {
     pointer(&mut cx, handle, on(square, 0.5, 0.95), FREE);
     pointer(&mut cx, handle, on(square, 0.5, 0.95), Pointer::Down);
     let drawn = look(&mut cx).drawn(true).accent;
-    assert!(drawn.stepped, "the row says: Drawn as {}", drawn.colour);
+    assert!(drawn.stepped, "the pick is drawn as {}", drawn.colour);
     assert_ne!(drawn.colour, dark, "what is drawn is not what was given");
     assert_eq!(picked(&mut cx, &settings), Some(("Accent", dark)));
     assert_eq!(accent_in_force(&mut cx), Some(dark), "the look holds it");
@@ -2463,7 +2463,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     a_mode_change_closes_the_picker(context());
     a_drag_previews_live_and_saves_on_release(context());
     a_press_on_the_strip_jumps_the_hue(context());
-    a_stepped_pick_says_how_it_is_drawn(context());
+    a_stepped_pick_is_drawn_stepped(context());
     the_handles_follow_a_colour_typed_in_the_box(context());
     a_pick_in_force_is_saved_when_the_picker_or_the_sheet_goes(context());
     the_arrows_move_the_picker_and_save_on_key_up(context());

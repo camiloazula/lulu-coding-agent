@@ -845,14 +845,6 @@ impl SettingsSheet {
             Which::Background => drawn.background,
             Which::Foreground => drawn.foreground,
         };
-        let described = |which: Which, words: &str| {
-            let shown = shown(which);
-            if shown.stepped {
-                format!("{words} Drawn as {} so it reads here.", shown.colour)
-            } else {
-                words.to_string()
-            }
-        };
         let accent = self.accent_select(&look, t, window, cx);
         let dots = self.appearance.dots.clone();
         let pills = self.appearance.pills.clone();
@@ -886,7 +878,7 @@ impl SettingsSheet {
                             window,
                             cx,
                         )),
-                    Some(&described(which, words)),
+                    Some(words),
                     t,
                 )
             };
