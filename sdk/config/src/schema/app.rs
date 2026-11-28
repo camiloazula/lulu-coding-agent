@@ -40,6 +40,9 @@ pub struct AppearanceSettings {
     /// The window's font: `system`, or an installed family. Unset is Inter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// The Body text size in pixels, 13 to 17. Unset is 14.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u32>,
     /// The adjustments made to the preset in dark mode.
     #[serde(default, skip_serializing_if = "ColourSettings::is_unset")]
     pub dark: ColourSettings,
@@ -201,6 +204,24 @@ mod tests {
         let written = serde_yaml::to_string(&empty).unwrap();
         assert!(!written.contains("dark"), "{written}");
         assert!(!written.contains("light"), "{written}");
+    }
+
+    #[test]
+    fn the_font_size_reads_and_writes_as_yaml() {
+        let cfg = read("app:\n  appearance:\n    font_size: 16\n").unwrap();
+        let appearance = cfg.app.appearance.clone().expect("appearance");
+        assert_eq!(appearance.font_size, Some(16));
+        let written = serde_yaml::to_string(&cfg).unwrap();
+        assert!(written.contains("font_size: 16"), "{written}");
+        assert_eq!(read(&written).unwrap().app, cfg.app, "{written}");
+    }
+
+    #[test]
+    fn an_unset_font_size_writes_nothing() {
+        let cfg = read("app:\n  appearance:\n    font: system\n").unwrap();
+        assert_eq!(cfg.app.appearance.as_ref().and_then(|a| a.font_size), None);
+        let written = serde_yaml::to_string(&cfg).unwrap();
+        assert!(!written.contains("font_size"), "{written}");
     }
 
     #[test]

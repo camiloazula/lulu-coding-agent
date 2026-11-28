@@ -1091,6 +1091,7 @@ impl Look {
         let settings = AppearanceSettings {
             preset: (self.preset != ThemePreset::default()).then_some(self.preset),
             font,
+            font_size: None,
             dark: colours(&self.dark),
             light: colours(&self.light),
         };
@@ -1493,6 +1494,7 @@ mod tests {
         let settings = AppearanceSettings {
             preset: Some(ThemePreset::Lulu),
             font: Some("Comic Sans".to_string()),
+            font_size: None,
             dark: ColourSettings {
                 accent: Some("blue".to_string()),
                 background: Some("#0b0c10".to_string()),
