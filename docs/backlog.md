@@ -1184,3 +1184,31 @@ something seen in the traces and left.
   once already, and raising it again moves the light references. *Done when:*
   the test adds `sunk`, `muted` reaches 4.5:1 on it in both sets, and the
   references are re-blessed and read.
+- **Icons and fixed widths do not follow the text size.** At 13 to 17 px the
+  text grows and the icons do not: they stay 14 px, and the icon-only boxes stay
+  22 to 30 px. The widths stay too: the sidebar at 260 px
+  (`WIDTH` in `clients/app/src/views/sidebar.rs`), the Help sheet's 64 px key
+  column (`KEY_WIDTH` in `clients/app/src/views/help.rs`), the 150 px choice
+  labels in `clients/app/src/views/settings/kit.rs`, and the thresholds that
+  change a layout, the sheet's fill below 760 px (`FILLS_BELOW` in
+  `clients/app/src/views/shell/sheet.rs`) and the tray's narrow case below
+  620 px (`NARROW` in `clients/app/src/views/tray.rs`). *Why left:* each is a
+  layout decision made at the default size, and each needs a board at 17 px to
+  read. *Done when:* the widths and thresholds take the size from `TextSize`,
+  the icon boxes grow with the text, and the large boards show no clipping.
+- **Sizes above 17 are not offered.** The Font size row stops at 17
+  (`TextSize::MAX`), and the boards are drawn only at 13 to 17 px. *Where:*
+  `TextSize::RANGE` in `clients/app/src/theme.rs` and the row's steps in
+  `clients/app/src/views/settings/appearance.rs`. *Why left:* the fixed widths
+  above overflow first. *Done when:* those widths scale, the range is raised,
+  and a board at the new top is read.
+- **Library input text is under the 12 px floor.** The `Input` and `Select` of
+  gpui-component set their text in rems (`text_sm`, 0.875 rem), so at the
+  default it is about 11.4 px, under the 12 px floor, and at 17 px it is about
+  14 px. This is read from the library's source, not measured in a board.
+  *Where:* the rem in `theme::rem` (`clients/app/src/theme.rs`), and the Input
+  and Select uses in `clients/app/src/views/settings/`. *Why left:* the
+  library sets the text, and the rem also sizes every other box, so changing
+  it moves all of them. *Done when:* the input text is measured on a board at
+  12 px or more at the default size, and the boxes still hold a control
+  (`space::control`).
