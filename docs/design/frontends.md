@@ -18,6 +18,10 @@ a rule it wants changed is changed there (below).
   of itself (the answer's first sentence, or the problem's title when it ended
   in one; its steps, `+A −D` and time). The TUI, ACP and one-shot read the flat
   stream of blocks; the app reads the turns.
+- What the conversation is doing as a whole is `Transcript::activity`: idle,
+  working, waiting on a question, or stopped (by you, or failed). A cancel is
+  never a failure, and a client that shows the state outside the transcript
+  reads it there.
 - A rejected draft (`DraftRejected`) is never the answer. Its text becomes one
   `RejectedDraft` block. How far it reaches is decided by counting the answer
   text streamed since the last tool call (the event says so), never by which
@@ -192,8 +196,9 @@ own, so some of what the TUI and the app draw is not theirs to show:
 - **Steps and the footer, in one-shot.** It prints the answer and nothing
   of how it was reached. (ACP sends both.)
 - **The live line, the meter and the tray.** An editor draws its own working
-  state, and `ContextUsage` is not sent over ACP; one-shot prints the answer
-  on stdout and the notices on stderr, so a script reads the answer alone.
+  state, and `ContextUsage` is not sent over ACP; the terminal's progress bar
+  is the TUI's alone; one-shot prints the answer on stdout and the notices on
+  stderr, so a script reads the answer alone.
 - **A folded turn, the review pane, popovers, the palette, Settings and Help.**
   They are drawn views. An editor has its own folding, diff review, command
   list and settings; the setting commands answer as a table, read-only where

@@ -204,6 +204,10 @@ background), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws
 diffs in blue and orange. 24-bit colour is used when `COLORTERM` says so,
 256 colours otherwise, and none at all with `NO_COLOR` set.
 
+In a terminal that draws one (Ghostty, iTerm2 and Windows Terminal among
+them), the progress bar on the tab or taskbar shows a running turn, a
+question waiting for you and a failed one.
+
 <p align="center">
   <img src="docs/screenshots/session.png" width="720" alt="A session: a prompt, the folded reasoning, a read step, and an edit with its diff">
 </p>

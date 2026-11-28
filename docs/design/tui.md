@@ -117,6 +117,17 @@ border asks for attention and is not focus.
   or gone while it is, twelve times a second while text streams. The
   cursor is hidden before the cells and shown after them, so a write too
   large for one send still never shows it travelling.
+- **Progress**: the terminal's own progress bar (OSC 9;4), which shows on
+  the tab or the taskbar while the window is behind another. A running turn
+  is indeterminate; a question waiting for you is paused and full; a turn
+  that failed is red for 5 s, then off. A cancel, a denied approval and an
+  idle prompt show nothing. Lulu writes it only to the terminals on its
+  allow-list (Ghostty 1.2+, iTerm2 3.6.6+, WezTerm, Windows Terminal, ConEmu,
+  tmux 3.7+ and a few more) and never when stdout is not a terminal, so an
+  older iTerm2 reads nothing as a notification. It is sent again each second,
+  as a terminal drops a bar that is not renewed, and it is cleared on every
+  way out: quit, a signal, a panic and a drop. The bar is outside the cell
+  grid, so no golden screen shows it.
 
 ## 5. Glyphs
 

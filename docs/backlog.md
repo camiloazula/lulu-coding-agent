@@ -111,6 +111,22 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   than the default does, recorded in the engines doc; otherwise the item is
   dropped.
 
+### Terminal progress
+
+- **The app reads what the conversation is doing from `Activity`.**
+  `SessionView::state()` (`clients/app/src/views/mod.rs`) classifies it again
+  from its own fields, and reads "stopped" by scanning `turns()` at
+  `TurnIdle`. Moving it onto `agent::turn::Activity` can change when a failed
+  turn's row reads "stopped early", so it is a change of its own, checked on
+  that row and the app's screenshot references. *From:* the terminal progress
+  bar. *Done when:* the app's state is read from `Activity` and the failed-turn
+  row is unchanged, or a different wording is decided.
+- **A one-shot turn can show the bar on stderr.** `lulu -1` keeps stdout for
+  the answer, so a bar on stderr would not break a script, but no bar is
+  drawn there today. *From:* the terminal progress bar. *Done when:* decided;
+  if wanted, a test shows stdout stays the answer alone and the bar goes to
+  stderr only in a terminal on the allow-list.
+
 ## 2. Needs live answers or the cloud
 
 Each needs an engine running (or a cloud account), so it waits for the live
@@ -170,6 +186,16 @@ its reported prompt count includes a cached prefix (`engines.md`).
 | OpenRouter | `openrouter.md` | 11 |
 | Others (DMR, Lemonade, vllm-mlx, TabbyAPI, llamafile) | `others.md` | 9 |
 
+### Terminal progress
+
+Not done: the hand check of the progress bar in Ghostty and in iTerm2 3.6.6
+or later. Each: a turn longer than 20 s keeps its bar; an approval shows it
+paused and a failure red for about 5 s; idle, quit, `kill -TERM` and a forced
+panic each clear it. In Terminal.app, tmux before 3.7, `lulu -1 "hi" | cat`
+and `lulu acp` nothing is drawn. *From:* the terminal progress bar. *Done
+when:* run, and what each terminal drew is recorded in `docs/design/tui.md`
+section 4.
+
 ## 4. Parked, with the reason
 
 Not planned. Each reopens only if its reason changes.
@@ -217,6 +243,11 @@ nothing. Re-add each piece to its file in the release PR.
 - **SECURITY, supported versions:** "Fixes go to the latest release only.
   Install with `cargo install --locked` or the Homebrew tap and update by
   running the same command again."
+- **Terminal progress, opt-out:** a setting `ui.terminal_progress: off` that
+  turns the progress bar off in every terminal, read at start-up like the rest
+  of `ui.*`. Not built yet: a terminal the allow-list gets wrong is fixed in
+  the list first. Add it to the config schema (`sdk/config/src/schema/ui.rs`),
+  to `docs/design/tui.md` section 4 and to the README's colours paragraph.
 - **CHANGELOG:** the first entry, drafted below, dated on the release day.
 
   The draft (written 2026-10-08, after the providers hardening; rewrite it
