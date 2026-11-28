@@ -113,6 +113,103 @@ the TUI).
 | `shadow` | black 45% | black 18% | The shadow under a notification and a menu (an overlay's is `Tokens::shadow()`, §4) |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
+The three other presets are colour sets of the same roles, each taken from a
+published palette. Each gives the nineteen palette roles of the table above
+(`bg` to `chip_paste`, with `mode_bypass` its own role though a preset gives
+it `err`'s value); the tints (`raised`, `accent_soft`, the diff and sign
+tints, `scrim`, `shadow`) follow from them by the rule of the table, the same
+for every preset. The Dark and Light columns say where each value comes from:
+(d) the palette holds no such tone, so it is derived; (s) the palette's own
+colour, stepped darker to reach 3:1 on its ground (the floor for a status
+colour drawn as a graphic); (g) the glint, the accent's lightness raised by
++0.23 in dark and +0.28 in light, hue and saturation kept. Each preset's
+accents follow its table: the first is the preset's own, and the Accent
+choice offers the rest (dark / light).
+
+**Tokyo Night** and Tokyo Night Light: MIT, Copyright (c) 2018-present Enkia,
+https://github.com/tokyo-night/tokyo-night-vscode-theme (`README.md`,
+`themes/tokyo-night-color-theme.json`,
+`themes/tokyo-night-light-color-theme.json`, `LICENSE.txt`).
+
+| Token | Dark | From | Light | From |
+|---|---|---|---|---|
+| `bg` | `#1a1b26` | editor.background | `#e6e7ed` | editor.background |
+| `sunk` | `#16161e` | sideBar.background | `#d6d8df` | sideBar.background |
+| `surface` | `#202330` | list.activeSelectionBackground | `#f3f3f6` | (d) |
+| `line` | `#2b2b3b` | tree.indentGuidesStroke | `#c1c2c7` | panel.border |
+| `text` | `#c0caf5` | variables, terminal white | `#343b58` | editor foreground |
+| `muted` | `#9aa5ce` | Markdown text | `#4a5272` | input.placeholderForeground |
+| `hint` | `#565f89` | comments | `#868891` | editorCodeLens.foreground |
+| `accent` | `#7aa2f7` | blue | `#2959aa` | blue |
+| `glint` | `#dde7fd` | (g) | `#81a5e1` | (g) |
+| `ok`, `mode_manual` | `#9ece6a` | green | `#385f0d` | green |
+| `warn` | `#e0af68` | yellow | `#8f5e15` | yellow |
+| `err`, `mode_bypass` | `#f7768e` | red | `#8c4351` | red |
+| `ahead` | `#bb9af7` | magenta | `#5a3e8e` | magenta |
+| `mode_auto`, `tag_path` | `#7dcfff` | cyan | `#0f4b6e` | cyan |
+| `chip_image` | `#ff9e64` | orange | `#965027` | orange |
+| `chip_paste` | `#73daca` | green (terminal) | `#33635c` | green (terminal) |
+
+Accents: Blue `#7aa2f7` / `#2959aa`, Purple `#bb9af7` / `#5a3e8e`, Cyan
+`#7dcfff` / `#0f4b6e`, Teal `#73daca` / `#33635c`, Orange `#ff9e64` /
+`#965027`, Green `#9ece6a` / `#385f0d`.
+
+**Catppuccin** (Mocha and Latte): MIT, Copyright (c) 2021 Catppuccin,
+https://github.com/catppuccin/palette (`palette.json`, `LICENSE`).
+
+| Token | Dark | From | Light | From |
+|---|---|---|---|---|
+| `bg` | `#1e1e2e` | base | `#eff1f5` | base |
+| `sunk` | `#181825` | mantle | `#e6e9ef` | mantle |
+| `surface` | `#313244` | surface0 | `#f7f8fa` | (d) |
+| `line` | `#45475a` | surface1 | `#ccd0da` | surface0 |
+| `text` | `#cdd6f4` | text | `#4c4f69` | text |
+| `muted` | `#a6adc8` | subtext0 | `#5c5f77` | subtext1 |
+| `hint` | `#6c7086` | overlay0 | `#8c8fa1` | overlay1 |
+| `accent`, `ahead` | `#cba6f7` | mauve | `#8839ef` | mauve |
+| `glint` | `#ecdefc` | (g) | `#d7bdfa` | (g) |
+| `ok`, `mode_manual` | `#a6e3a1` | green | `#3f9e2a` | green `#40a02b` (s) |
+| `warn` | `#f9e2af` | yellow | `#c27b19` | yellow `#df8e1d` (s) |
+| `err`, `mode_bypass` | `#f38ba8` | red | `#d20f39` | red |
+| `mode_auto`, `tag_path` | `#89b4fa` | blue | `#1e66f5` | blue |
+| `chip_image` | `#fab387` | peach | `#f15901` | peach `#fe640b` (s) |
+| `chip_paste` | `#94e2d5` | teal | `#179299` | teal |
+
+Accents: Mauve `#cba6f7` / `#8839ef`, Blue `#89b4fa` / `#1e66f5`, Pink
+`#f5c2e7` / `#ea76cb`, Peach `#fab387` / `#fe640b`, Teal `#94e2d5` /
+`#179299`, Green `#a6e3a1` / `#40a02b`. Where an accent sits under 4.5:1 on
+its ground (Latte's blue, pink, peach, teal and green; Flexoki's light cyan
+and dark blue), the Accent choice draws it stepped, as it draws any typed
+accent.
+
+**Flexoki** (Dark and Light): MIT, Copyright (c) 2023 Steph Ango,
+https://github.com/kepano/flexoki (`README.md`, `LICENSE`), with the author's
+request for attribution at https://stephango.com/flexoki.
+
+| Token | Dark | From | Light | From |
+|---|---|---|---|---|
+| `bg` | `#100f0f` | black | `#fffcf0` | paper |
+| `sunk` | `#0c0c0c` | (d) | `#f2f0e5` | base-50 |
+| `surface` | `#1c1b1a` | base-950 | `#fffef8` | (d) |
+| `line` | `#282726` | base-900 | `#e6e4d9` | base-100 |
+| `text` | `#cecdc3` | base-200 | `#100f0f` | black |
+| `muted` | `#878580` | base-500 | `#6f6e69` | base-600 |
+| `hint` | `#575653` | base-700 | `#9f9d96` | base-400 |
+| `accent` | `#ce5d97` | magenta-400 | `#a02f6f` | magenta-600 |
+| `glint` | `#e9b7d1` | (g) | `#db83b5` | (g) |
+| `ok`, `mode_manual` | `#879a39` | green-400 | `#66800b` | green-600 |
+| `warn` | `#d0a215` | yellow-400 | `#ad8301` | yellow-600 |
+| `err`, `mode_bypass` | `#d14d41` | red-400 | `#af3029` | red-600 |
+| `ahead` | `#8b7ec8` | purple-400 | `#5e409d` | purple-600 |
+| `mode_auto`, `tag_path` | `#4385be` | blue-400 | `#205ea6` | blue-600 |
+| `chip_image` | `#da702c` | orange-400 | `#bc5215` | orange-600 |
+| `chip_paste` | `#3aa99f` | cyan-400 | `#24837b` | cyan-600 |
+
+Accents: Magenta `#ce5d97` / `#a02f6f`, Purple `#8b7ec8` / `#5e409d`, Orange
+`#da702c` / `#bc5215`, Cyan `#3aa99f` / `#24837b`, Blue `#4385be` / `#205ea6`.
+Magenta is the accent because it is the one Flexoki hue no role uses: with
+cyan, a keyword and a string would be one colour in fenced code.
+
 - **Type**: one face for the window and one for code, in a scale of six
   slots (`theme::Slot`), each a size with its line; a view asks for a slot
   (`theme::Type`) and never writes a size, a line, a face or a weight (a

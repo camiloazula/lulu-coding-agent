@@ -56,11 +56,22 @@ pub enum ThemePreset {
     /// lulu's own colours.
     #[default]
     Lulu,
+    /// Tokyo Night's colours (the Tokyo Night and Tokyo Night Light themes).
+    TokyoNight,
+    /// Catppuccin's colours (Mocha and Latte).
+    Catppuccin,
+    /// Flexoki's colours (Dark and Light).
+    Flexoki,
 }
 
 impl ThemePreset {
     /// Every preset, in the order the app offers them; the first is the default.
-    pub const ALL: [Self; 1] = [Self::Lulu];
+    pub const ALL: [Self; 4] = [
+        Self::Lulu,
+        Self::TokyoNight,
+        Self::Catppuccin,
+        Self::Flexoki,
+    ];
 }
 
 /// The adjustments to one colour mode of a preset, each `#rrggbb` text. Unset
