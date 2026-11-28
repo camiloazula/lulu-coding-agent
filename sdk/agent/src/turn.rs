@@ -22,6 +22,7 @@
 //! (prints them as they settle, sends them, draws them all) is its own;
 //! [`Transcript::pending`] and [`Transcript::taken`] are the hand-over.
 
+mod activity;
 mod block;
 pub mod detail;
 pub mod diff;
@@ -37,6 +38,7 @@ mod transcript;
 #[cfg(test)]
 mod tests;
 
+pub use activity::{Activity, Stop};
 pub use block::{Block, Cell, Failure, Progress, Redo, ToolStatus};
 pub use phase::Phase;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};

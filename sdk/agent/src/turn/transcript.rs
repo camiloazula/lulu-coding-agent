@@ -26,7 +26,7 @@ use std::time::Instant;
 use model::ToolLabel;
 use serde_json::Value;
 
-use super::{Block, Cell, Failure, Phase, Progress, Redo, ToolStatus};
+use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus};
 use crate::{present, AgentErrorSource, AgentEvent};
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
@@ -103,6 +103,10 @@ pub struct Live {
     /// with a way forward (design spec §9.10). Cleared when the next turn
     /// begins.
     pub redo: Option<Redo>,
+    /// How the last turn stopped early, when it did: what a frontend shows
+    /// outside the transcript ([`Transcript::activity`]). Cleared when the
+    /// next turn begins, like `redo`; [`Transcript::finish`] keeps it.
+    pub stopped: Option<Stop>,
     started: HashMap<String, Started>,
     /// Calls announced by their permission request whose start has not come.
     announced: HashMap<String, Unstarted>,
@@ -119,6 +123,7 @@ impl Live {
             phase_at: now,
             out_tokens: 0,
             redo: None,
+            stopped: None,
             started: HashMap::new(),
             announced: HashMap::new(),
             settled: HashSet::new(),
@@ -293,6 +298,7 @@ impl Transcript {
         self.copy_continues = false;
         // A new turn answers the last one's problem, whatever it was.
         self.live.redo = None;
+        self.live.stopped = None;
     }
 
     /// Put one turn of a saved session into the conversation, settled. A
@@ -345,6 +351,7 @@ impl Transcript {
         self.live.redo = None;
         self.pending_blocks.push(Block::AgentGone);
         self.finish();
+        self.live.stopped = Some(Stop::Failed);
     }
 
     /// The agent went away and the consumer holds the answer back until it is
@@ -373,6 +380,7 @@ impl Transcript {
         self.running_steps.clear();
         self.live.redo = None;
         self.live.thinking_began = None;
+        self.live.stopped = None;
         if let Ok(mut counts) = self.line_counts.lock() {
             counts.clear();
         }
@@ -462,6 +470,7 @@ impl Transcript {
                 self.last_response.clear();
                 self.copy_continues = false;
                 self.live.redo = (!ending.recovery_spent).then_some(Redo::Resume);
+                self.live.stopped = Some(Stop::Failed);
                 applied.redo = Some(self.live.redo);
                 self.pending_blocks.push(Block::Incomplete {
                     ending: ending.clone(),
@@ -551,6 +560,7 @@ impl Transcript {
                     AgentErrorSource::Cancel => {
                         let elapsed_ms = self.live.began.map_or(0, |began| self.elapsed_ms(began));
                         self.pending_blocks.push(Block::Cancelled { elapsed_ms });
+                        self.live.stopped = Some(Stop::ByYou);
                         None
                     }
                     AgentErrorSource::Run => Some(Failure::Run),
@@ -566,6 +576,7 @@ impl Transcript {
                     // session-layer failure would fail the same way.
                     self.live.redo = failure.worth_retrying().then_some(Redo::TryAgain);
                     applied.redo = Some(self.live.redo);
+                    self.live.stopped = Some(Stop::Failed);
                 }
                 self.finish();
                 applied.finished = true;
