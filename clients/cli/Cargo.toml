@@ -50,6 +50,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 # small, used widely (cargo-edit, jj, etc.). We use `TextDiff::from_lines`
 # + `iter_all_changes` to build Claude-style hunks.
 similar      = "3"
+# The terminal's own progress bar (OSC 9;4): which terminals draw it and its
+# bytes, the pair Cargo uses (`runtime::terminal::progress_bar`). No dependencies.
+anstyle-progress = "0.1"
 
 # Capability crates
 capability-permission    = { path = "../../capabilities/permission" }
