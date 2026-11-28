@@ -1791,7 +1791,7 @@ changes. The tray's popovers save as they choose, as the sheet does.
 context, the key first on each row), Commands (every slash
 command with key, alias and description), What each tool does
 (each tool's label and description, read from the started agent's tools:
-`Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and under them the app's third-party notices, `THIRD-PARTY-NOTICES-lulu-app.md` embedded at build time, as a list that scrolls).
+`Catalog`), About (the mark, the version, the tagline `agent::present::TAGLINE`, and at the foot a licence line, `MIT OR Apache-2.0 · Third-party notices`, which opens `THIRD-PARTY-NOTICES-lulu-app.md` in the repository, on `main`, in the browser).
 One sheet at a time: opening it again shows the section asked for, and
 asking for Settings replaces it. Its search field heads the section list and
 has the keyboard whichever section is on show (About too), so letters narrow
