@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{HeadlessAppContext, WindowAppearance};
-use lulu_app::theme::{self, Colour, Font, Look, Role, Tokens};
+use lulu_app::theme::{self, Colour, Font, Look, Role, TextSize, Tokens};
 
 /// The elements whose fill is a token, and the token (`app.md` §4's table
 /// names each role): the same table is read for both themes, so an element
@@ -152,6 +152,33 @@ pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
 
         assert!(theme::font_installed("Inter", cx), "an embedded face");
         assert!(!theme::font_installed("No Such Face Installed", cx));
+    });
+}
+
+/// A text size put in force reaches the tokens in both modes and the
+/// library's rem (its inputs and selects are in rems), and a colour change
+/// after it keeps it.
+pub(crate) fn a_size_reaches_the_window(mut cx: HeadlessAppContext) {
+    cx.update(|cx| {
+        assert_eq!(theme::tokens(cx).size, TextSize::DEFAULT);
+        assert_eq!(theme::rem(cx), 13., "today's rem");
+        for px in TextSize::RANGE {
+            let size = TextSize::new(px).expect("in range");
+            theme::apply(Look::default().with_size(size), None, cx);
+            assert_eq!(theme::tokens(cx).size, size, "{px}");
+            assert_eq!(theme::look(cx).size(), size, "{px}");
+            assert_eq!(theme::rem(cx), size.rem(), "the rem at {px}");
+            theme::set_dark(false, None, cx);
+            assert_eq!(theme::tokens(cx).size, size, "{px}, light");
+            assert_eq!(theme::rem(cx), size.rem(), "the rem at {px}, light");
+            theme::set_dark(true, None, cx);
+        }
+        assert_eq!(theme::rem(cx), 16., "17 px text is a 16 px rem");
+        let look = theme::look(cx).clone().with_preset(ThemePreset::Flexoki);
+        theme::apply(look, None, cx);
+        assert_eq!(theme::tokens(cx).size, TextSize::MAX, "a preset keeps it");
+        theme::apply(Look::default(), None, cx);
+        assert_eq!(theme::rem(cx), 13., "and the default puts it back");
     });
 }
 

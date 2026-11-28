@@ -873,12 +873,13 @@ impl SettingsSheet {
     }
 
     /// Take the look the clipboard holds, if it holds one: a refusal changes
-    /// nothing. A font that is not installed here leaves the font in use.
+    /// nothing. A font that is not installed here leaves the font in use. The
+    /// text size in force stays whatever the line is.
     fn import_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             return self.say(Tone::Err, "The clipboard holds no text.", cx);
         };
-        let current = theme::look(cx).font().clone();
+        let current = theme::look(cx).clone();
         let taken = Look::from_share(&text, &current, |name| theme::font_installed(name, cx));
         match taken {
             Ok((look, missing)) => {

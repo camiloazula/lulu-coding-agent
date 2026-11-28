@@ -464,6 +464,12 @@ pub fn sans(cx: &App) -> SharedString {
     cx.theme().font_family.clone()
 }
 
+/// The window's rem in force, in pixels: what a gap in rems and a library
+/// box (an input, a select) are measured by ([`TextSize::rem`]).
+pub fn rem(cx: &App) -> f32 {
+    cx.theme().font_size.as_f32()
+}
+
 /// The syntax colours in force (`syn_*`, §4): what a diff and a fenced block
 /// are coloured by.
 pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
@@ -793,7 +799,7 @@ pub fn text_view_style(cx: &App) -> TextViewStyle {
         .rounded(px(8.));
     let table_head = StyleRefinement::default().text_color(t.hint);
     // A gap is in rems, and the window's rem is the theme's font size.
-    let rem = cx.theme().font_size.as_f32();
+    let rem = rem(cx);
     TextViewStyle {
         highlight_theme: highlight_theme(cx),
         is_dark: t.dark,
@@ -988,6 +994,9 @@ pub struct Look {
     /// drawn, and the name is written back with the next change until
     /// another font is chosen.
     unresolved: Option<String>,
+    /// How large the window's text is. Not a colour: a preset, a reset and an
+    /// import never change it, and the theme line never carries it.
+    size: TextSize,
     dark: Adjust,
     light: Adjust,
 }
@@ -1017,7 +1026,8 @@ pub struct Drawn {
 }
 
 impl Look {
-    /// `preset`'s own colours in Inter: a start over, nothing adjusted.
+    /// `preset`'s own colours in Inter at the default text size: a start
+    /// over, nothing adjusted.
     #[must_use]
     pub fn of(preset: ThemePreset) -> Self {
         Self {
@@ -1036,18 +1046,26 @@ impl Look {
         }
     }
 
+    /// The same look at `size`.
+    #[must_use]
+    pub fn with_size(self, size: TextSize) -> Self {
+        Self { size, ..self }
+    }
+
     /// Start over on `preset`: its own colours in both modes, every
-    /// adjustment cleared, the font kept.
+    /// adjustment cleared, the font and the text size kept.
     #[must_use]
     pub fn with_preset(self, preset: ThemePreset) -> Self {
         Self {
             font: self.font,
             unresolved: self.unresolved,
+            size: self.size,
             ..Self::of(preset)
         }
     }
 
-    /// The same preset with every adjustment cleared, the font kept.
+    /// The same preset with every adjustment cleared, the font and the text
+    /// size kept.
     #[must_use]
     pub fn cleared(self) -> Self {
         let preset = self.preset;
@@ -1064,6 +1082,12 @@ impl Look {
     #[must_use]
     pub fn font(&self) -> &Font {
         &self.font
+    }
+
+    /// How large the window's text is.
+    #[must_use]
+    pub fn size(&self) -> TextSize {
+        self.size
     }
 
     /// What is adjusted in one mode.
@@ -1141,10 +1165,14 @@ impl Look {
     }
 
     /// The token set this look draws in one mode: the preset's table verbatim
-    /// where that mode has no adjustment, else [`derive::adjusted`] of it.
+    /// where that mode has no adjustment, else [`derive::adjusted`] of it, at
+    /// the look's text size.
     #[must_use]
     pub fn tokens(&self, dark: bool) -> Tokens {
-        Tokens::made(dark, &self.palette(dark))
+        Tokens {
+            size: self.size,
+            ..Tokens::made(dark, &self.palette(dark))
+        }
     }
 
     /// The three adjustable colours as one mode draws them, and whether each
@@ -1167,7 +1195,8 @@ impl Look {
     /// The look `settings` (`app.appearance`) describe, and what was left
     /// out of it, each as a sentence for the log: a font that `installed`
     /// does not find, a colour that is not `#rrggbb` and a background its mode
-    /// refuses are dropped, and the preset's own stands. Unset is the default
+    /// refuses are dropped, and the preset's own stands. A text size outside
+    /// [`TextSize::RANGE`] is taken as the nearest bound. Unset is the default
     /// look.
     #[must_use]
     pub fn read(
@@ -1192,7 +1221,24 @@ impl Look {
                 Font::Inter
             }
         };
-        let mut look = Self::of(settings.preset.unwrap_or_default()).with_font(font);
+        let size = match settings.font_size {
+            None => TextSize::DEFAULT,
+            Some(px) => {
+                let size = TextSize::clamped(px);
+                if size.px() != px {
+                    left_out.push(format!(
+                        "app.appearance.font_size: {px} is outside {} to {}, so {} is used",
+                        TextSize::MIN.px(),
+                        TextSize::MAX.px(),
+                        size.px()
+                    ));
+                }
+                size
+            }
+        };
+        let mut look = Self::of(settings.preset.unwrap_or_default())
+            .with_font(font)
+            .with_size(size);
         look.unresolved = unresolved;
         for (dark, mode, colours) in [
             (true, "dark", &settings.dark),
@@ -1237,7 +1283,7 @@ impl Look {
         let settings = AppearanceSettings {
             preset: (self.preset != ThemePreset::default()).then_some(self.preset),
             font,
-            font_size: None,
+            font_size: (!self.size.is_default()).then(|| self.size.px()),
             dark: colours(&self.dark),
             light: colours(&self.light),
         };
@@ -1740,6 +1786,119 @@ mod tests {
         );
         assert!(said.is_empty());
         assert_eq!(found.font(), &Font::Family("Avenir Next".into()));
+    }
+
+    fn size_of(px: u32) -> TextSize {
+        TextSize::new(px).expect("in range")
+    }
+
+    fn size_setting(px: u32) -> AppearanceSettings {
+        AppearanceSettings {
+            font_size: Some(px),
+            ..AppearanceSettings::default()
+        }
+    }
+
+    /// Unset is the default size and writes nothing; a size in range is used
+    /// and written back; the default in the file is held as the default and
+    /// left out of the next write.
+    #[test]
+    fn the_size_is_read_and_written() {
+        let (look, said) = Look::read(None, |_| false);
+        assert_eq!((look.size(), said.len()), (TextSize::DEFAULT, 0));
+        assert_eq!(look.settings(), None, "the default size writes nothing");
+        for px in TextSize::RANGE {
+            let (look, said) = Look::read(Some(&size_setting(px)), |_| false);
+            assert_eq!(look.size(), size_of(px), "{px}");
+            assert!(said.is_empty(), "{px}: {said:?}");
+            let written = look.settings();
+            if px == TextSize::DEFAULT.px() {
+                assert_eq!(written, None, "14 is omitted on the next save");
+            } else {
+                assert_eq!(written, Some(size_setting(px)), "{px}");
+            }
+        }
+        // The size is written beside whatever else is held.
+        let look = Look::of(ThemePreset::Flexoki).with_size(size_of(16));
+        let written = look.settings().expect("written");
+        assert_eq!(written.font_size, Some(16));
+        assert_eq!(written.preset, Some(ThemePreset::Flexoki));
+        assert_eq!(Look::read(Some(&written), |_| false).0, look);
+    }
+
+    /// A size outside the scale is taken as the nearest bound and named in the
+    /// log; the next save writes the bound.
+    #[test]
+    fn a_size_out_of_range_is_the_nearest_bound_and_named() {
+        for (px, bound) in [(0, 13), (12, 13), (18, 17), (40, 17), (u32::MAX, 17)] {
+            let (look, said) = Look::read(Some(&size_setting(px)), |_| false);
+            assert_eq!(look.size(), size_of(bound), "{px}");
+            assert_eq!(said.len(), 1, "{px}: {said:?}");
+            assert_eq!(
+                said[0],
+                format!("app.appearance.font_size: {px} is outside 13 to 17, so {bound} is used")
+            );
+            assert_eq!(look.settings(), Some(size_setting(bound)), "{px}");
+        }
+        // Its neighbours stay: the size is one part among the others.
+        let settings = AppearanceSettings {
+            font: Some("Comic Sans".to_string()),
+            font_size: Some(99),
+            ..AppearanceSettings::default()
+        };
+        let (look, said) = Look::read(Some(&settings), |_| false);
+        assert_eq!(look.size(), TextSize::MAX);
+        assert_eq!(said.len(), 2, "{said:?}");
+    }
+
+    /// The text size is not a colour: a preset, Reset, a font and an accent
+    /// each keep it, and the look hands it to its token sets.
+    #[test]
+    fn the_size_survives_every_change_but_its_own() {
+        let large = size_of(17);
+        let look = Look::default().with_size(large);
+        let hex = Hex::read("#3d59a1").expect("a colour");
+        for changed in [
+            look.clone().with_preset(ThemePreset::Flexoki),
+            look.clone().with_preset(ThemePreset::Flexoki).cleared(),
+            look.clone().cleared(),
+            look.clone().with_font(Font::System),
+            look.clone().with_accent(true, Some(hex)),
+            look.clone()
+                .with_named_accent(&presets::accents(ThemePreset::Lulu)[1]),
+        ] {
+            assert_eq!(changed.size(), large);
+        }
+        assert_eq!(look.clone().with_size(size_of(13)).size().px(), 13);
+        assert_eq!(Look::of(ThemePreset::Flexoki).size(), TextSize::DEFAULT);
+        for dark in [true, false] {
+            assert_eq!(look.tokens(dark).size, large, "dark {dark}");
+            assert_eq!(Look::default().tokens(dark).size, TextSize::DEFAULT);
+        }
+        assert_eq!(
+            Tokens {
+                size: TextSize::DEFAULT,
+                ..look.tokens(true)
+            },
+            Look::default().tokens(true),
+            "only the size differs from the default look's tokens"
+        );
+    }
+
+    /// gpui-component's rem is the size's `Ui` text, so its inputs and
+    /// selects follow, and its code is `Ui`'s code size.
+    #[test]
+    fn the_library_theme_follows_the_size() {
+        for size in every_size() {
+            let look = Look::default().with_size(size);
+            let json = theme_config("t", &look.tokens(true), UI_FONT, MONO_FONT);
+            assert_eq!(json["font.size"], serde_json::json!(size.rem()), "{size:?}");
+            assert_eq!(
+                json["mono_font.size"],
+                serde_json::json!(Slot::Ui.code_size_at(size)),
+                "{size:?}"
+            );
+        }
     }
 
     #[test]

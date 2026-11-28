@@ -420,7 +420,7 @@ pub(crate) fn a_theme_is_copied_and_imported(mut cx: HeadlessAppContext) {
         );
     put(&mut cx, &line);
     click(&mut cx, handle, "appearance-import");
-    let (expected, missing) = Look::from_share(&line, &Font::Inter, |_| false).unwrap();
+    let (expected, missing) = Look::from_share(&line, &Look::default(), |_| false).unwrap();
     assert_eq!(missing.as_deref(), Some("No Such Face Installed"));
     assert_eq!(look(&mut cx), expected);
     assert_eq!(saved(&saver), expected.settings());

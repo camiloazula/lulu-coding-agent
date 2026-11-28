@@ -82,7 +82,8 @@ impl Look {
 
     /// The look a line of text describes, or why it is not one. The second
     /// value is the font the line names that `installed` does not find: the
-    /// colours are taken all the same and the font `current` stays. A line
+    /// colours are taken all the same and the font of `current` (the look in
+    /// force) stays. The text size is never in a line: it is `current`'s. A line
     /// that names no font is Inter.
     ///
     /// Text is trimmed, then it must be at most [`MAX_BYTES`], start with
@@ -91,7 +92,7 @@ impl Look {
     /// does not know refuses the whole line.
     pub fn from_share(
         text: &str,
-        current: &Font,
+        current: &Look,
         installed: impl Fn(&str) -> bool,
     ) -> Result<(Self, Option<String>), Refusal> {
         let text = text.trim();
@@ -132,9 +133,9 @@ impl Look {
             None | Some("" | UI_FONT) => (Font::Inter, None),
             Some(SYSTEM_FONT_SETTING) => (Font::System, None),
             Some(name) if installed(name) => (Font::Family(name.to_string().into()), None),
-            Some(name) => (current.clone(), Some(name.to_string())),
+            Some(name) => (current.font().clone(), Some(name.to_string())),
         };
-        Ok((look.with_font(font), missing))
+        Ok((look.with_font(font).with_size(current.size()), missing))
     }
 }
 
@@ -143,6 +144,7 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
+    use crate::theme::TextSize;
 
     fn installed(name: &str) -> bool {
         name == "Avenir Next"
@@ -150,7 +152,7 @@ mod tests {
 
     /// `look` copied and imported again.
     fn round(look: &Look) -> (Look, Option<String>) {
-        Look::from_share(&look.share(), &Font::Inter, installed).expect("the line imports")
+        Look::from_share(&look.share(), &Look::default(), installed).expect("the line imports")
     }
 
     fn adjusted(preset: ThemePreset) -> Look {
@@ -200,12 +202,32 @@ mod tests {
         assert!(Look::default().share().len() < MAX_BYTES / 4);
     }
 
+    /// The text size is the window's, not the theme's: a line never carries
+    /// it, and an import leaves the size in force as it is.
+    #[test]
+    fn a_line_never_carries_the_size_and_an_import_keeps_the_one_in_force() {
+        let large = TextSize::new(17).expect("in range");
+        for look in [Look::default(), adjusted(ThemePreset::Flexoki)] {
+            let share = look.clone().with_size(large).share();
+            assert_eq!(share, look.share(), "the size is not in the line");
+            assert!(!share.contains("size"), "{share}");
+        }
+        let share = adjusted(ThemePreset::Flexoki).share();
+        let current = Look::default().with_size(large);
+        let (look, missing) = Look::from_share(&share, &current, installed).expect("imports");
+        assert_eq!((look.size(), missing), (large, None), "the size stays");
+        assert_eq!(look.preset(), ThemePreset::Flexoki, "the colours are taken");
+        // An import over a default size leaves it default.
+        let (look, _) = Look::from_share(&share, &Look::default(), installed).expect("imports");
+        assert_eq!(look.size(), TextSize::DEFAULT);
+    }
+
     #[test]
     fn whitespace_round_a_line_is_fine() {
         let share = adjusted(ThemePreset::Flexoki).share();
         for padded in [format!("  {share}\n"), format!("\n\t{share}  \r\n")] {
             assert_eq!(
-                Look::from_share(&padded, &Font::Inter, installed).map(|(look, _)| look),
+                Look::from_share(&padded, &Look::default(), installed).map(|(look, _)| look),
                 Ok(adjusted(ThemePreset::Flexoki))
             );
         }
@@ -380,7 +402,7 @@ mod tests {
         ]);
         for (what, text, refusal) in cases {
             assert_eq!(
-                Look::from_share(&text, &Font::Inter, installed),
+                Look::from_share(&text, &Look::default(), installed),
                 Err(refusal),
                 "{what}"
             );
@@ -395,9 +417,9 @@ mod tests {
             )
         };
         assert_eq!(pad(MAX_BYTES).len(), MAX_BYTES);
-        assert!(Look::from_share(&pad(MAX_BYTES), &Font::Inter, installed).is_ok());
+        assert!(Look::from_share(&pad(MAX_BYTES), &Look::default(), installed).is_ok());
         assert_eq!(
-            Look::from_share(&pad(MAX_BYTES + 1), &Font::Inter, installed),
+            Look::from_share(&pad(MAX_BYTES + 1), &Look::default(), installed),
             Err(Refusal::TooLong)
         );
     }
@@ -409,10 +431,10 @@ mod tests {
         let share = adjusted(ThemePreset::Catppuccin)
             .with_font(Font::Family("Comic Sans".into()))
             .share();
-        let current = Font::Family("Avenir Next".into());
+        let current = Look::default().with_font(Font::Family("Avenir Next".into()));
         let (look, missing) = Look::from_share(&share, &current, installed).expect("imports");
         assert_eq!(missing.as_deref(), Some("Comic Sans"));
-        assert_eq!(look.font(), &current, "the font in use stays");
+        assert_eq!(look.font(), current.font(), "the font in use stays");
         assert_eq!(
             look,
             adjusted(ThemePreset::Catppuccin),

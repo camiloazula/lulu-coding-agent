@@ -678,6 +678,7 @@ mod macos {
         theme::icons_are_14_px(context());
         theme::auto_follows_the_system(context());
         theme::a_look_reaches_the_window(context());
+        theme::a_size_reaches_the_window(context());
         a_reader_who_scrolled_up_stays_there();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
