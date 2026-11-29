@@ -1451,7 +1451,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   A capability that cannot be turned off keeps `locked` in italic `hint`
   (`kit::locked_word`) where its switch would be. The Effort page's Effort row
   and the Logs page's Level row are the same row with a single select
-  (gpui-component's `Select`, 160 px) where the switch would be; the Level
+  (gpui-component's `Select`, 160 px) where the switch would be, as are the
+  Defaults page's Provider and Model rows (320 px, the Model's searchable); the Level
   row says under its name what the chosen level logs, and its drop-down of
   the six names opens over the page, the chosen one checked. A **text field**
   (`kit::field`: every box, and the Editor page's macOS row, which holds a
@@ -1460,8 +1461,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   nothing wraps in a label column of its own (there is none). A row of
   buttons is as it was. The Providers and MCP servers lists keep their
   300 px and the form beside them; only the form's rows follow this. A
-  choose-one list (`kit::choice`, the `●`/`○` rows: Defaults,
-  Permissions, Profiles, a server's transport) is not a switch row and is
+  choose-one list (`kit::choice`, the `●`/`○` rows: Permissions, Profiles,
+  a server's transport) is not a switch row and is
   drawn as before, as is its `locked` row.
 - **Providers** is a 300 px list (name over its key words, `err` when the key
   is not used, `+ Add provider`, `saved to ~/.lulu/config.yaml · API keys in
@@ -1476,10 +1477,33 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   config; remove it there.` instead for a provider only the project declares.
   Deleting the provider that served the model in use says `pick another in the
   Model popover` where the TUI says `the Model tab` (`present::Frontend`).
-  Test connection answers on its own line next to the button.
-- **Defaults** is the saved default model: one list of every provider's
-  models (read live as the model popover reads them), the one chosen marked;
-  a provider that lists none says why and has `Fix in Providers`. **Effort and
+  Test connection answers on its own line next to the button when it
+  passes (`reachable · 12 models`) or is being asked. A failure is a pill
+  under the button row (`provider-test-problem`: a dot, one short line of what
+  is wrong and where, `Not reachable at localhost:9090`, and `▸` when there
+  are raw words behind it), the same pill an MCP server's `Error` is
+  (`kit::problem_pill`); pressed, it shows those words, as the transport or
+  the server said them, in the mono face under it (`provider-test-details`).
+  The details close when another provider is chosen or the test runs again.
+- **Defaults** is the saved default model as two selects under the page's
+  note: **Provider** (`defaults-provider`) and **Model** (`defaults-model`).
+  The Provider select only chooses whose models the Model select lists (a
+  provider that does not work has its name in `err` with the faulty glyph
+  (§5) after it); it saves nothing, and the page starts again from the
+  default's provider each time it is opened. The Model select lists that
+  provider's models, read live as the model popover reads them, and is
+  searched: a search field is at the top of its menu, and what is typed
+  narrows the models (case-insensitively, anywhere in the id). Choosing a
+  model saves it as the default at once, with its provider, and says nothing;
+  only a failure speaks. While the list loads the Model select is shut and
+  says `loading models…`, and for a provider that lists none or fails, `no
+  models`; the default's own id is the select's item whenever its provider is
+  the one browsed, so it shows what is saved even when the server is down.
+  Under the rows, a provider that fails has its `defaults-problem` pill (the
+  same pill as above; pressed, `defaults-problem-details` shows the raw words)
+  and **Fix in Providers** (`default-fix`) opens its form; one that lists none
+  has the button alone. `esc` in an open searchable menu (the Model's, the Appearance Font's) shuts the
+  menu and not the sheet. **Effort and
   thinking**, **Permissions** and **Profiles** choose the saved defaults, with
   the TUI's rows (the effort is for the default model's provider), except
   Effort and thinking, which is two rows and nothing else: **Thinking**
@@ -1536,8 +1560,8 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   `error`, and no error text: the list stays short) and the
   server's form. Over the form's fields is a **Status** row: `Connected`,
   `Not connected`, `Not loaded` or, for a server that failed, an `Error` pill
-  that shows what the server said, whole and in the mono face, when it is
-  pressed. Beside it is **Test**, which connects to that server alone and lists
+  (`kit::problem_pill`, shared with the Defaults and Providers pages) that shows
+  what the server said, whole and in the mono face, when it is pressed. Beside it is **Test**, which connects to that server alone and lists
   its tools (`McpCapability::test_server`; what is loaded stays as it is). A
   test that fails puts its error in the pill; one that passes says how many
   tools it found, and has MCP read the servers again if the list said the
@@ -2095,7 +2119,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the forty-four boards again and writes the references that no longer match
+renders the forty-eight boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2117,7 +2141,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Forty-seven boards, ninety-four references (each board is `app-<name>-dark.png` and
+Forty-eight boards, ninety-six references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2142,6 +2166,7 @@ Forty-seven boards, ninety-four references (each board is `app-<name>-dark.png` 
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |
 | Settings sheet | `app-settings-providers-dark.png`, `app-settings-providers-light.png` | 1280 × 820 | The main window under its scrim and the sheet at 1040 × 720 in the middle of it: the search field over the sections, the Providers list, Groq's form with a key that is not used, Test connection answered |
+| Settings sheet, Defaults | `app-settings-defaults-problem-dark.png`, `app-settings-defaults-problem-light.png` | 1280 × 820 | The Defaults page with the default's provider down: the Provider select showing `Local Ollama` in `err` with the faulty glyph, the Model select showing `qwen3-coder` dimmed, the `Not reachable at 127.0.0.1:11434` pill with its details open in the mono face and **Fix in Providers** beside it |
 | Settings sheet, Editor and notifications | `app-settings-editor-dark.png`, `app-settings-editor-light.png` | 1280 × 820 | The sheet, with the Editor box, the Notifications switch and, under it, the macOS row in its outside-a-bundle state (the headless boards run outside one): notifications need the Lulu app, no button; the other states are asserted, not drawn |
 | Settings sheet, Appearance | `app-settings-appearance-dark.png`, `app-settings-appearance-light.png` | 1280 × 820 | The sheet on Lulu's Appearance page with the Theme menu open: the four presets, each with its `Aa` chip |
 | Appearance, Tokyo Night | `app-appearance-tokyo-night-dark.png`, `app-appearance-tokyo-night-light.png` | 1280 × 820 | The Appearance page under Tokyo Night, with the accent typed as `#3d59a1` and drawn stepped (its dot shows the colour drawn), over the Done session behind the sheet's scrim |

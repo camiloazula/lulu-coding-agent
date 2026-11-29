@@ -219,7 +219,11 @@ fn board_lists(openai: ModelListState) -> Vec<ModelList> {
         list("openai", openai),
         list(
             "groq",
-            ModelListState::Error(agent::present::KeyNotUsed::OtherAddress.line(Frontend::App)),
+            ModelListState::Error(
+                agent::present::KeyNotUsed::OtherAddress
+                    .line(Frontend::App)
+                    .into(),
+            ),
         ),
         loaded("anthropic", &["claude-sonnet-5-5", "claude-opus-5-5"]),
     ]
@@ -329,7 +333,7 @@ pub(crate) fn provider_popover(mut cx: HeadlessAppContext, out: &Path, dark: boo
         ws.update(cx, |ws, cx| {
             ws.show_model_lists(
                 board_lists(ModelListState::Error(
-                    "Could not reach http://127.0.0.1:8080/v1: connection refused.".to_string(),
+                    "Could not reach http://127.0.0.1:8080/v1: connection refused.".into(),
                 )),
                 cx,
             );
@@ -510,7 +514,7 @@ fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
         ws.update(cx, |ws, cx| {
             ws.facts.heard_from(
                 ProviderName::new("ollama").unwrap(),
-                Some("connection refused".to_string()),
+                Some("connection refused".into()),
             );
             cx.notify();
         });

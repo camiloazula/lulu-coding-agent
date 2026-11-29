@@ -35,6 +35,7 @@ use crate::text::path_text;
 
 pub mod connection_test;
 mod key_job;
+mod problem;
 mod project;
 
 use key_job::{
@@ -42,6 +43,7 @@ use key_job::{
     timed_out_words,
 };
 pub use key_job::{Edit, Finished, KeyAnswer, KeyJob, KeyWrite, Next, Settled};
+pub use problem::Problem;
 
 /// What the frontend does after an operation.
 #[derive(Debug)]

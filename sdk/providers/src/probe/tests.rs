@@ -410,7 +410,7 @@ async fn a_refused_redirect_says_why_wherever_the_request_is_made() {
     let listed = crate::resolver::list_models(&provider, &cfg, LONG)
         .await
         .unwrap_err();
-    assert!(listed.contains(crate::http::REDIRECT_REFUSED), "{listed}");
+    assert_eq!(listed, ProbeError::Redirected);
     // A turn.
     let turn = crate::resolver::resolve_model(&ModelRef::new(provider, "m"), &cfg)
         .complete(model::CompletionRequest {
@@ -428,4 +428,161 @@ async fn a_refused_redirect_says_why_wherever_the_request_is_made() {
     );
     // The words fit the connection test's line.
     assert!(crate::http::REDIRECT_REFUSED.chars().count() <= 100);
+}
+
+#[test]
+fn every_error_has_a_short_summary_and_only_some_have_a_detail() {
+    let host = "localhost:9090";
+    let cases: [(ProbeError, &str, Option<&str>); 11] = [
+        (
+            ProbeError::Unreachable("error sending request".into()),
+            "Not reachable at localhost:9090",
+            Some("error sending request"),
+        ),
+        (
+            ProbeError::TimedOut(Duration::from_secs(10)),
+            "No answer from localhost:9090 after 10 s",
+            None,
+        ),
+        (
+            ProbeError::TimedOut(Duration::from_millis(120)),
+            "No answer from localhost:9090 after 120 ms",
+            None,
+        ),
+        (
+            ProbeError::AuthRefused {
+                status: 401,
+                key_sent: true,
+            },
+            "The key was refused (401)",
+            None,
+        ),
+        (
+            ProbeError::AuthRefused {
+                status: 403,
+                key_sent: false,
+            },
+            "The server wants an API key (403)",
+            None,
+        ),
+        (ProbeError::NoKey, "No API key", None),
+        (
+            ProbeError::NotAModelList,
+            "localhost:9090 answered, but not with a model list",
+            None,
+        ),
+        (
+            ProbeError::Redirected,
+            "localhost:9090 redirected the request",
+            Some(crate::http::REDIRECT_REFUSED),
+        ),
+        (
+            ProbeError::NotSent("providers.x.base_url `y` is invalid: bad".into()),
+            "providers.x.base_url `y` is invalid: bad",
+            None,
+        ),
+        (
+            ProbeError::NotSent("sends the key in clear. Use https, or opt in.".into()),
+            "sends the key in clear",
+            Some("sends the key in clear. Use https, or opt in."),
+        ),
+        (
+            ProbeError::Failed("502 Bad Gateway".into()),
+            "localhost:9090 answered with an error",
+            Some("502 Bad Gateway"),
+        ),
+    ];
+    for (error, summary, detail) in cases {
+        assert_eq!(error.summary(host), summary, "{error:?}");
+        assert_eq!(error.detail(), detail, "{error:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_model_list_that_cannot_be_had_is_classified_like_a_probe() {
+    use crate::resolver::list_models;
+
+    let provider = ProviderName::new("typed").unwrap();
+    let config_at = |root: &str| {
+        let mut cfg = config::Config::default();
+        cfg.providers.insert(
+            provider.clone(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some(format!("{root}/v1")),
+                ..Default::default()
+            },
+        );
+        cfg.set_resolved_key(&provider, Some(SecretString::from(KEY.to_string())));
+        cfg
+    };
+    // Nothing listens.
+    let closed = config_at(&crate::http::unbound_addr().await);
+    let error = list_models(&provider, &closed, LONG).await.unwrap_err();
+    assert!(matches!(error, ProbeError::Unreachable(_)), "{error:?}");
+    assert!(!error.to_string().contains(KEY), "{error}");
+    // A server that takes the connection and never answers.
+    let silent = config_at(&crate::http::serve_accept_then_stall().await);
+    let error = list_models(&provider, &silent, Duration::from_millis(150))
+        .await
+        .unwrap_err();
+    assert_eq!(error, ProbeError::TimedOut(Duration::from_millis(150)));
+    // A key the server refuses.
+    let (root, _asked) = serve(|_| json("401 Unauthorized", "{}")).await;
+    let error = list_models(&provider, &config_at(&root), LONG)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        ProbeError::AuthRefused {
+            status: 401,
+            key_sent: true
+        }
+    );
+    // A provider that cannot be asked as configured says so, and asks nothing.
+    let mut keyless = config::Config::default();
+    keyless
+        .providers
+        .insert(provider.clone(), config::schema::ProviderConfig::default());
+    let error = list_models(&provider, &keyless, LONG).await.unwrap_err();
+    assert!(matches!(error, ProbeError::NotSent(_)), "{error:?}");
+    // An address with no protocol: the summary is the fix, not a refusal.
+    let mut no_protocol = config::Config::default();
+    no_protocol.providers.insert(
+        provider.clone(),
+        config::schema::ProviderConfig {
+            base_url: Some("http://127.0.0.1:8000".to_string()),
+            ..Default::default()
+        },
+    );
+    let error = list_models(&provider, &no_protocol, LONG)
+        .await
+        .unwrap_err();
+    let summary = error.summary("127.0.0.1:8000");
+    assert!(summary.contains("no `protocol`"), "{summary}");
+    assert!(summary.contains("openai-compatible"), "{summary}");
+    // Cleartext http off the local network: the reason is the summary, the way
+    // out (`allow_insecure_http`) its details; the address's password shows in
+    // neither.
+    let mut cleartext = config::Config::default();
+    cleartext.providers.insert(
+        provider.clone(),
+        config::schema::ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("http://user:s3cretpw@proxy.example.com/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    cleartext.set_resolved_key(&provider, Some(SecretString::from(KEY.to_string())));
+    let error = list_models(&provider, &cleartext, LONG).await.unwrap_err();
+    let summary = error.summary("proxy.example.com");
+    assert!(summary.contains("cleartext http"), "{summary}");
+    let detail = error.detail().expect("the way out is behind the reason");
+    assert!(detail.contains("allow_insecure_http"), "{detail}");
+    for words in [&summary, detail] {
+        assert!(
+            !words.contains("s3cretpw") && !words.contains(KEY),
+            "{words}"
+        );
+    }
 }

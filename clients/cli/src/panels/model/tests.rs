@@ -703,9 +703,14 @@ fn a_list_that_is_loading_or_failed_says_so() {
     let mut cfg = Arc::new(in_use("openai:gpt-test"));
     let mut global = Arc::clone(&cfg);
     let writer = ConfigWriter::test_sink();
+    // With a key to ask with (the cloud with none says so, whatever its list
+    // holds), the list's own words show.
+    let mut keyed = in_use("openai:gpt-test");
+    keyed.set_resolved_key(&ProviderName::openai(), Some("k".into()));
+    let keyed = Arc::new(keyed);
     let mut sheet = sheet(&cfg);
     *sheet.providers[1].state.lock().unwrap() = ModelListState::Loading;
-    sheet.refresh(&cfg, &cfg);
+    sheet.refresh(&keyed, &keyed);
     assert_eq!(
         ids(&sheet),
         ["model:anthropic:claude-test", "provider:openai"],
@@ -721,8 +726,8 @@ fn a_list_that_is_loading_or_failed_says_so() {
     assert_eq!(row.group.as_deref(), Some("openai"));
     assert!(!row.failed);
 
-    *sheet.providers[1].state.lock().unwrap() = ModelListState::Error("down".to_string());
-    sheet.refresh(&cfg, &cfg);
+    *sheet.providers[1].state.lock().unwrap() = ModelListState::Error("down".into());
+    sheet.refresh(&keyed, &keyed);
     let row = &sheet.sheet().rows()[1];
     assert_eq!(
         row.kind,
@@ -751,7 +756,7 @@ fn a_list_that_is_loading_or_failed_says_so() {
     .is_none());
     assert!(matches!(
         &*state.lock().unwrap(),
-        ModelListState::Error(message) if message == "No API key: ctrl+e to add one."
+        ModelListState::Error(problem) if problem.summary == "No API key: ctrl+e to add one."
     ));
 }
 
@@ -796,11 +801,14 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
 
     let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
     match &*guard {
-        ModelListState::Error(message) => {
-            assert!(message.contains("timed out"), "{message}");
+        ModelListState::Error(problem) => {
             assert!(
-                message.contains("reachable"),
-                "the message must name the unreachable endpoint: {message}"
+                problem.summary.starts_with("No answer from "),
+                "{problem:?}"
+            );
+            assert!(
+                problem.summary.contains(&addr.to_string()),
+                "the summary must name the unreachable endpoint: {problem:?}"
             );
         }
         other => panic!("expected a timeout error, got {other:?}"),
@@ -1382,7 +1390,7 @@ fn not_asked(provider: &ProviderName, cfg: &Config) -> String {
     let state = Arc::new(Mutex::new(ModelListState::Loading));
     assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg, Frontend::Tui).is_none());
     let words = match &*state.lock().unwrap() {
-        ModelListState::Error(message) => message.clone(),
+        ModelListState::Error(problem) => problem.summary.clone(),
         other => panic!("not an error: {other:?}"),
     };
     words
@@ -1559,4 +1567,31 @@ fn a_provider_deleted_from_its_form_on_this_tab_closes_the_form() {
     assert!(!cfg.providers.contains_key(&anthropic));
     assert!(store.get("provider:anthropic").unwrap().is_none());
     assert!(sheet.sub.is_none(), "the form is gone with its provider");
+}
+
+/// A provider the config alone cannot use says why on its row, whatever its
+/// list is: an address with no protocol is told the fix, not a refusal.
+#[test]
+fn a_provider_the_config_cannot_use_says_why_even_when_its_list_is_in() {
+    let mut cfg = in_use("openai:gpt-test");
+    let lab = ProviderName::new("lab").unwrap();
+    cfg.providers.insert(
+        lab.clone(),
+        agent::config::schema::ProviderConfig {
+            base_url: Some("http://127.0.0.1:8000".to_string()),
+            ..Default::default()
+        },
+    );
+    let sheet = ModelSheet::with_loaded_models(&cfg, &[(lab, Vec::new())]);
+    let row = sheet
+        .sheet()
+        .rows()
+        .iter()
+        .find(|row| row.id == "provider:lab")
+        .expect("lab has a provider row");
+    assert!(row.failed, "{row:?}");
+    let RowKind::Link { value } = &row.kind else {
+        panic!("a link row, got {row:?}");
+    };
+    assert!(value.contains("no `protocol`"), "{value}");
 }

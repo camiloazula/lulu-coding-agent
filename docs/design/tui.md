@@ -818,7 +818,7 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
   providers, a group each in name order and headed by the name as the user gave
   it (`Local Ollama`, `anthropic`), the model in use marked `in use` with its two
   links under it. A provider whose list is not in says why on one `Provider`
-  row (`loading models…`, `no models`, the server's own error in `err`); `enter`
+  row (`loading models…`, `no models`, a short line of what is wrong in `err`); `enter`
   on it, and `ctrl+e` on any of its rows, open its form with the trail `Settings
   › Providers › Groq` (the Model tab stays the highlighted tab; `esc` comes back
   to the list). A keyless local provider is asked for its models like any

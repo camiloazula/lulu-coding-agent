@@ -137,7 +137,9 @@ fn facts_row(
         .into_any_element()];
     match facts.provider().cloned() {
         Some(provider) => {
-            let problem = facts.provider_problem(&provider);
+            let problem = facts
+                .provider_problem(&provider)
+                .map(|problem| problem.summary);
             let failing = problem.is_some();
             items.push(
                 fact("fact-provider", Which::Provider, open, &bounds, t, cx)

@@ -951,36 +951,20 @@ impl SettingsSheet {
         };
         let testing = *test == TestStanding::Testing;
         let open = self.integrations.raw_open && raw.is_some();
-        let light = div().flex_none().size(px(8.)).rounded_full().bg(colour);
         let status: AnyElement = if raw.is_some() {
-            h_flex()
-                .id("mcp-status")
-                .test_support()
-                .items_center()
-                .gap(px(6.))
-                .px(px(10.))
-                .h(px(Slot::Ui.line_at(t.size) + 6.))
-                .rounded_full()
-                .border_1()
-                .border_color(colour)
-                .text_color(colour)
-                .strong()
-                .cursor_pointer()
-                .hover(|pill| pill.bg(t.raised))
-                .aria_label(if open {
-                    mcp_config::HIDE_ERROR_LABEL
-                } else {
-                    mcp_config::SHOW_ERROR_LABEL
-                })
-                .child(light)
-                .child(word)
-                .child(div().text_color(t.hint).child(if open { "▾" } else { "▸" }))
-                .on_click(cx.listener(|settings, _, _, cx| {
+            kit::problem_pill(
+                "mcp-status",
+                word,
+                Some(open),
+                colour,
+                t,
+                cx.listener(|settings, _, _, cx| {
                     settings.integrations.raw_open = !settings.integrations.raw_open;
                     cx.notify();
-                }))
-                .into_any_element()
+                }),
+            )
         } else {
+            let light = div().flex_none().size(px(8.)).rounded_full().bg(colour);
             h_flex()
                 .id("mcp-status")
                 .test_support()
@@ -1028,20 +1012,10 @@ impl SettingsSheet {
                     )),
             )
             .children(answer.map(|(tone, words)| kit::note("mcp-test-answer", words, tone, t)))
-            .children(raw.filter(|_| open).map(|words| {
-                div()
-                    .id("mcp-raw-error")
-                    .test_support()
-                    .aria_label(words.to_string())
-                    .p(px(10.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(t.line)
-                    .bg(t.sunk)
-                    .code(Slot::Meta, t, mono)
-                    .text_color(t.err)
-                    .child(words.to_string())
-            }))
+            .children(
+                raw.filter(|_| open)
+                    .map(|words| kit::problem_details("mcp-raw-error", words, mono, t)),
+            )
             .into_any_element()
     }
 

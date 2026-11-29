@@ -284,6 +284,8 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(Providers, "Engine", "")
             .row("provider-engine-field")
             .needing(any_provider),
+        Setting::new(Defaults, "Provider", "Browse the list of one provider")
+            .row("defaults-provider"),
         Setting::new(Defaults, "Model", "The model new sessions use")
             .row("defaults-model")
             .listed(|values| values.model.clone()),
