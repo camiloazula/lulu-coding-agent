@@ -50,7 +50,7 @@ pub enum Act {
     /// Commit the session's changes, from the Changes tab (`⌘⏎`).
     Commit,
     /// Close the Settings or Help sheet when one is up; else the palette, the
-    /// inspector, the file picker, the image lightbox, a popover, the pane's
+    /// meter's card, the file picker, the image lightbox, a popover, the pane's
     /// top layer or the pane, then the session in front (the window, when it
     /// is the only one and has said nothing), in that order (`⌘W`).
     CloseTop,
@@ -586,7 +586,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Close",
-        "Settings or Help, or the palette, the inspector, the file picker, the image lightbox, a popover, the pane, then the session, then the window",
+        "Settings or Help, or the palette, the meter's card, the file picker, the image lightbox, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(

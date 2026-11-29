@@ -1,4 +1,4 @@
-//! What the context meter's card says (`app.md` §9.21): the percent of the
+//! What the context meter's card says (`app.md` §9.19): the percent of the
 //! window used, the used count of the window, a bar of the next request's
 //! parts and a row for each. The figures are the agent's last
 //! `ContextUsage`, the count and its three parts (`agent::ContextSplit`),

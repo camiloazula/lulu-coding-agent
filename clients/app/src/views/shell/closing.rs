@@ -2,7 +2,7 @@
 //! deleted and before a workspace's idle sessions are archived (`app.md`
 //! §13).
 //!
-//! A session closes from `⌘W` (once the palette, the inspector, a popover and
+//! A session closes from `⌘W` (once the palette, the meter's card, a popover and
 //! the pane have nothing open), the `×` on its row, or the menu; a workspace
 //! from `⇧⌘W`, the `×` on its header, or the menu. Closing stops the session's
 //! agent (`Fleet::close`: the shared MCP capability runs on for

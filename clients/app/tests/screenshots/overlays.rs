@@ -1,6 +1,5 @@
 //! The overlays of `app.md` §9.12, headless: the model popover with its
-//! lists, the context inspector with Engine and limits… open and the `@`
-//! picker, each centred on the window and inside it, over the sidebar and
+//! lists, the meter's card and the `@` picker, each centred on the window and inside it, over the sidebar and
 //! the strip, at the window's sizes and at one shorter than the app allows, where the cap
 //! bites and the list is what scrolls; with the review pane open beside the
 //! conversation; and the lightbox of an attached image, which fits its image.
@@ -12,7 +11,6 @@ use lulu_app::views::Tab;
 
 use super::composer::{list, loaded, png, settle};
 use super::files::picker_window;
-use super::inspector::scripted;
 
 /// The room an overlay leaves around its panel.
 const MARGIN: f32 = 24.;
@@ -203,8 +201,6 @@ fn overlays_stay_in_the_window(
         })
         .unwrap();
     };
-    let short = height < 500.;
-
     // The model menu, the provider in use listing more models than it shows:
     // it hangs over its fact, inside the window, and its list scrolls.
     cx.update_window(handle, |_, window, cx| window.click("fact-model", cx))
@@ -247,25 +243,25 @@ fn overlays_stay_in_the_window(
     cx.update_window(handle, |_, window, cx| window.press("escape", cx))
         .unwrap();
 
-    // The inspector, its limits open.
-    cx.update_window(handle, |_, window, cx| window.click("meter", cx))
-        .unwrap();
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.show_context_report(&scripted(), cx)));
+    // The meter's card hangs over the meter, inside the window; `esc` closes it.
     cx.update_window(handle, |_, window, cx| {
+        window.click("meter", cx);
         window.render_frame(cx);
-        window.click("inspector-limits-link", cx);
+        let card = window.find("meter-card").bounds();
+        let meter = window.find("meter").bounds();
+        assert!(card.bottom() <= meter.top(), "the card: over the meter");
+        assert!(
+            card.left().as_f32() >= 0. && card.top().as_f32() >= 0.,
+            "the card: inside the window"
+        );
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("meter-card").is_none(),
+            "esc closes the card"
+        );
     })
     .unwrap();
-    inside(&mut cx, "inspector");
-    if short {
-        clipped(
-            &mut cx,
-            "inspector-body",
-            SharedString::from("inspector-limits"),
-        );
-    }
-    cx.update_window(handle, |_, window, cx| window.press("escape", cx))
-        .unwrap();
 
     // The picker.
     cx.update_window(handle, |_, window, cx| {

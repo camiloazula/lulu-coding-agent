@@ -40,14 +40,13 @@ pub struct ContextBreakdown {
     /// What each part of a request may take, beside the window
     /// ([`crate::present::plan_rows`]).
     pub plan: WindowPlan,
-    /// What the segments are made of, and what could be done about it: the
-    /// context inspector's figures, taken from the same request (never a second
-    /// count).
+    /// What the segments are made of, and what could be done about it, taken
+    /// from the same request (never a second count).
     pub detail: ContextDetail,
 }
 
-/// What a [`ContextBreakdown`] says beyond its segments (the context inspector's
-/// figures), from the same request. `workspace_tokens` is a share of the
+/// What a [`ContextBreakdown`] says beyond its segments, from the same
+/// request. `workspace_tokens` is a share of the
 /// system prompt segment, so no token is counted twice; the server's counts
 /// correct it with the segments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

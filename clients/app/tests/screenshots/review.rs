@@ -264,10 +264,10 @@ pub(crate) fn then_review_the_changes(
     // The agent asks nothing: this window cannot answer a question yet.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
-    // The inspector the last step left open is closed first (the meter toggles
-    // it), and the message is put in the composer as typing would, so it does not
-    // depend on where the keyboard is.
-    if cx.update(|cx| ws.read(cx).inspector_shown().is_some()) {
+    // The meter's card the last step left open is closed first (the meter
+    // toggles it), and the message is put in the composer as typing would, so it
+    // does not depend on where the keyboard is.
+    if cx.update(|cx| ws.read(cx).meter_card_open()) {
         click(cx, handle, "meter");
     }
     cx.update_window(handle, |_, window, cx| {

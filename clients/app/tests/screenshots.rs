@@ -17,9 +17,6 @@ mod commands;
 #[path = "screenshots/files.rs"]
 mod files;
 #[cfg(target_os = "macos")]
-#[path = "screenshots/inspector.rs"]
-mod inspector;
-#[cfg(target_os = "macos")]
 #[path = "screenshots/live.rs"]
 mod live;
 #[cfg(target_os = "macos")]
@@ -122,9 +119,9 @@ impl Settle for gpui_kit::HeadlessAppContext {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        appearance, boards, cards, closing, commands, composer, files, golden, inspector, kept,
-        live, markdown, meter, overlays, palette_help, pinned, projects, sessions, settings,
-        sheets, sidebar, theme, viewer, worktrees,
+        appearance, boards, cards, closing, commands, composer, files, golden, kept, live,
+        markdown, meter, overlays, palette_help, pinned, projects, sessions, settings, sheets,
+        sidebar, theme, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -417,9 +414,10 @@ mod macos {
                 &golden::named("app-provider-popover", dark),
             );
             composer::attachments(context(), &out, dark);
-            inspector::board(context(), &out, dark, &golden::named("app-context", dark));
             meter::board(context(), &out, dark);
-            inspector::limits_and_command(context(), &out, dark);
+            if dark {
+                meter::closing_and_command(context());
+            }
             cards::states_board(context(), &out, dark);
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
@@ -667,6 +665,7 @@ mod macos {
             for dark in [true, false] {
                 meter::board(context(), &out_dir(), dark);
             }
+            meter::closing_and_command(context());
             golden::finish(false);
             return;
         }

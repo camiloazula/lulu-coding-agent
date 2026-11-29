@@ -194,7 +194,7 @@ impl Workspace {
     pub(super) fn conversation_cleared(&mut self, cx: &mut Context<Self>) {
         self.current = None;
         self.notices.clear();
-        self.close_inspector_keeping_focus(cx);
+        self.close_meter_card(cx);
     }
 
     // -- /copy ------------------------------------------------------------

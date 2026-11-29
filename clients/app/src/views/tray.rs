@@ -50,9 +50,8 @@ pub(super) fn render(
     };
 
     let near_full = facts.near_full();
-    // The pill: the ring and the percent. The pointer on it brings up its
-    // card (`views::meter`), which hangs from where it was drawn; a press
-    // opens the inspector.
+    // The pill: the ring and the percent. A press opens its card
+    // (`views::meter`), which hangs from where it was drawn.
     let bounds = ws.composer.fact_bounds.clone();
     let meter = h_flex()
         .id("meter")
@@ -65,16 +64,8 @@ pub(super) fn render(
         .rounded(px(6.))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
-        .when(ws.inspector_open() || ws.meter_card_open(), |meter| {
-            meter.bg(t.raised)
-        })
-        .on_hover(cx.listener(|ws, hovered: &bool, _, cx| {
-            if ws.composer.meter_hovered != *hovered {
-                ws.composer.meter_hovered = *hovered;
-                cx.notify();
-            }
-        }))
-        .on_click(cx.listener(|ws, _, window, cx| ws.open_inspector(window, cx)))
+        .when(ws.meter_card_open(), |meter| meter.bg(t.raised))
+        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_meter_card(window, cx)))
         .child(
             gpui_kit::canvas(
                 move |drawn, _, _| {

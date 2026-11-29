@@ -31,7 +31,7 @@ pub(super) const MARGIN: f32 = 24.;
 /// Where an overlay's panel sits on its scrim.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Place {
-    /// Centred, both ways: every popover, the inspector, the image lightbox, the
+    /// Centred, both ways: every popover, the image lightbox, the
     /// file dialog and the commit dialog.
     Centre,
     /// Centred across, and down as if it were this tall, its tallest: the

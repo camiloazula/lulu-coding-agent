@@ -9,7 +9,6 @@ pub use composer::Which;
 mod empty;
 mod files;
 pub mod help;
-mod inspector;
 mod keycap;
 mod lightbox;
 mod meter;
@@ -108,8 +107,6 @@ pub struct Workspace {
     /// The palette over the window, while it is open.
     palette: Option<Entity<Palette>>,
     palette_events: Option<Subscription>,
-    /// The context inspector over the session, while it is open.
-    inspector: Option<inspector::Open>,
     /// The image lightbox over the session, while it is open.
     lightbox: Option<lightbox::Open>,
     /// The saved sessions of every workspace, for the palette's Sessions
@@ -209,7 +206,6 @@ impl Workspace {
             composer,
             palette: None,
             palette_events: None,
-            inspector: None,
             lightbox: None,
             all_sessions: Vec::new(),
             pinned: None,
@@ -265,7 +261,6 @@ impl Workspace {
         let asked_before = self.conversation.question.is_some();
         let mut saved = false;
         let mut idle = false;
-        let mut refresh_inspector = false;
         for event in &events {
             match event {
                 AgentEvent::SessionSettingChanged {
@@ -304,7 +299,6 @@ impl Workspace {
                 } => {
                     self.facts
                         .context_usage(*used_tokens, *window_tokens, *split);
-                    refresh_inspector = true;
                 }
                 AgentEvent::SessionCleared => {
                     self.facts.reset_settings();
@@ -352,12 +346,6 @@ impl Workspace {
             if !self.looking {
                 self.unseen = self.unseen.saturating_add(1);
             }
-        }
-        // The meter moved: the inspector reads again the figures it explains,
-        // once no turn is running (a report is over the saved conversation,
-        // which holds a running turn only after it settles).
-        if (refresh_inspector || idle) && self.inspector.is_some() && !self.conversation.running() {
-            self.fetch_context_report(cx);
         }
         // The turn that just ended frees what was written behind it.
         // A revert or a commit asked during that turn goes ahead of the
@@ -743,15 +731,12 @@ impl Render for Workspace {
             .children(beside.then(|| pane::render(self, window, cx, true)))
             .children(pane::commit::render(self, window, cx))
             // The overlays (§9.12), over the conversation and the pane beside
-            // it: a popover, the picker, the inspector and the lightbox are
+            // it: a popover, the meter's card, the picker and the lightbox are
             // exclusive (each closes the others as it opens), the palette closes
             // them and draws above.
-            // The meter's card, while the pointer is on the meter: it only
-            // reads, so it stands aside for any of them.
-            .children(meter::render(self, cx))
             .children(popover::render(self, window, cx))
+            .children(meter::render(self, cx))
             .children(files::render(self, window, cx))
-            .children(inspector::render(self, window, cx))
             .children(lightbox::render(self, window, cx))
             .children(self.palette.clone())
     }

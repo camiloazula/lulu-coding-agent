@@ -23,7 +23,6 @@ pub mod fleet;
 pub mod glint;
 pub mod help;
 pub mod icons;
-pub mod inspector;
 pub mod keymap;
 pub mod menus;
 pub mod meter;

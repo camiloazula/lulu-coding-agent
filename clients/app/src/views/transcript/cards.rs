@@ -205,7 +205,7 @@ impl Workspace {
 
     /// Whether something is open over the conversation that `esc` closes
     /// before it answers a question (tui.md §6.2, rungs 1 and 2): the palette,
-    /// a tray popover, the file dialog, the inspector, the lightbox, the pane,
+    /// a tray popover, the file dialog, the meter's card, the lightbox, the pane,
     /// and the window's sheet of Settings or Help, which the window is asked.
     /// The keys of a question are not read while one is open: a letter typed
     /// into a filter must never answer it.
@@ -213,7 +213,7 @@ impl Workspace {
         self.palette.is_some()
             || self.composer.open.is_some()
             || self.files_open()
-            || self.inspector_open()
+            || self.meter_card_open()
             || self.lightbox_open()
             || self.pane_covers()
             || self.sheet_open(cx)
@@ -245,7 +245,7 @@ impl Workspace {
                 || self.palette.is_some()
                 || self.composer.open.is_some()
                 || self.files_open()
-                || self.inspector_open()
+                || self.meter_card_open()
                 || self.lightbox_open(),
             approval: self.conversation.question.is_some(),
             confirmation: false,
