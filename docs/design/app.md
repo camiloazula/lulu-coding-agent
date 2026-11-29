@@ -806,10 +806,12 @@ by default.
     a row's actions are: the menu holds Rename, so there is no pencil. The
     workspace's name stays where it is. The menu, on
     `…` and on a right click, is a `surface` sheet with a `line` border, 8 px
-    radius, 180 px wide at the default text size (228 px on a workspace
-    header's, for `New session in a worktree`), its room for words growing
-    with the text so no item runs past it; the key is in the bar, Help and the palette), hung from the row's `…` (its right edge on the
-    button's; at the pointer for a right click): Rename, Pin (Unpin on a
+    radius, 180 px wide at the default text size (219 px on a workspace
+    header's, for `New session in a worktree`; the key is in the bar, Help
+    and the palette), its room for words growing with the text so no item
+    runs past it, hung from the row's `…` (its right edge on the button's,
+    kept there as the text size changes under it, and never closer than 8 px
+    to the window's edge; at the pointer for a right click): Rename, Pin (Unpin on a
     pinned session), Reveal folder, Copy session id, Archive (no row names its key: the bar, Help and the palette do), a separator,
     then Close for an open session (it stops the agent; the row stays as a saved
     one) and Delete… in `err`. A session not saved yet has Reveal folder and
@@ -2261,7 +2263,7 @@ Forty-nine boards, ninety-eight references (each board is `app-<name>-dark.png` 
 | Close ask | `app-close-ask-dark.png`, `app-close-ask-light.png` | 1440 × 900 | `⌘W` pressed on a session whose turn runs: the card centred in the window on its scrim asking `Close “Refactor the bridge”?`, with Close session, Keep open and the keys `⌘W` closes and `⏎` or `esc` keeps (§13) |
 | Project dialog | `app-project-dialog-dark.png`, `app-project-dialog-light.png` | 1440 × 900 | Edit project over two workspaces, the first named `LULU` by its project in the sidebar: the name `lulu`, the folders `~/Development/lulu-coding-agent` marked `primary` and `~/Development/milo-guards` with its remove `×`, Add folder…, Cancel and Save (§7, §9.20) |
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed: the model menu over it, the search field with its placeholder, the server in use's models as a plain list, the one in use ticked in `accent`, the pointer's row `raised`; the tray's `openai ⌄ │ model ⌄` |
-| Provider popover | `app-provider-popover-dark.png`, `app-provider-popover-light.png` | 1440 × 900 | The tray's provider pressed while the server in use does not answer: the provider in `err` with the alert icon in the tray, and the provider menu over it with the one in use filled and ticked, the providers that do not work (no key, a key not used, the server down) in `err` with the alert icon, and `Providers…` under a rule |
+| Provider popover | `app-provider-popover-dark.png`, `app-provider-popover-light.png` | 1440 × 900 | The tray's provider pressed while the server in use does not answer: the provider in `err` with the alert icon in the tray, and the provider menu over it with the one in use ticked in `accent`, the providers that do not work (no key, a key not used, the server down) in `err` with the alert icon, and `Providers…` under a rule |
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | The tray's reasoning pressed on a server that declares its levels: the brain before `Low` in the tray, and the effort menu over it, `None` to `Extra` by their titles, `Low` ticked; no title, filter, detail line or keys row (§9.12) |
 | Add menu | `app-add-menu-dark.png`, `app-add-menu-light.png` | 1440 × 900 | The composer's `+` pressed: the Add menu over the composer, Add files or photos with `⌘U`, Add folder, Slash commands, Skills with its chevron, and Plugins with its chevron, opened and lit: the submenu beside it with `session-notes` on and `turn-log` just switched off, and `Manage plugins…` behind the gear under a rule (§9.1, "The Add menu") |
 | Context meter card | `app-context-card-dark.png`, `app-context-card-light.png` | 1440 × 900 | The meter pressed at 14% of a 262K window: the ring's arc in `accent`, the card over the meter with `14% of context used` and `~39.1K / 262K`, the bar of its three parts and their rows, `~1.4K`, `~7.6K`, `~30.1K`, and under a rule `Context details…` behind the gear (§9.19) |
@@ -3246,7 +3248,7 @@ How the transcript differs from the first design, and what it adds:
   detail line and a keys row), is now two facts with a rule between them,
   the provider and the model, each opening a menu over itself (§9.12): the
   provider menu lists the providers, the model menu one provider's models
-  under a search field, and the row in use is filled with the accent.
+  under a search field, and the row in use is ticked in `accent`.
   A provider that does not work is marked in `err` with the alert icon,
   from SDK state the TUI and ACP can read too
   (`agent::model_ops::provider_problem`, `ModelListState::problem`). The
