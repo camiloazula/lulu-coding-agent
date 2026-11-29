@@ -41,11 +41,16 @@ use crate::icons::Chrome;
 use crate::sessions;
 use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
-/// The menu's width.
-const WIDTH: f32 = 180.;
-/// A workspace header's menu is wider, to hold `New session in a worktree`; it
-/// stays inside the sidebar.
-const HEADER_WIDTH: f32 = 212.;
+/// What a menu's width holds besides its words, at any text size: the
+/// sheet's border (2) and padding (10), an item's padding (18), its icon (14)
+/// and the gap after it (9). The view menu's tick comes out of its words'
+/// room, which its short words leave.
+const FRAME: f32 = 53.;
+/// The room for a menu's words at the default text size: 180 px wide.
+const WORDS: f32 = 127.;
+/// A workspace header's menu holds `New session in a worktree` (about 162 px
+/// at the default size): 219 px wide.
+const HEADER_WORDS: f32 = 166.;
 /// The separator's height and the sheet's padding; an item is a control tall
 /// (`space::control`).
 const SEPARATOR: f32 = 11.;
@@ -234,9 +239,13 @@ pub(in crate::views) struct Menu {
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
     /// the menu is for, when it is drawn more than once (Needs you, Pinned).
     key: String,
-    /// Where it was asked to hang its top-left corner, in the window: it is
-    /// drawn where [`placed`] keeps it in the window at the size in force.
+    /// Where it was asked to hang, in the window: its top-left corner, or its
+    /// top-right one when `right` (a menu hung from a button by its right
+    /// edge keeps that edge on the button as its width follows the text size).
+    /// It is drawn where [`placed`] keeps it in the window at the size in force.
     at: Point<Pixels>,
+    /// `at` is the sheet's top-right corner.
+    right: bool,
     /// The item the keyboard is on.
     cur: usize,
 }
@@ -675,32 +684,35 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let width = menu_width(&target);
-        let at = pointer.unwrap_or_else(|| {
-            self.row_bounds
-                .borrow()
-                .get(&key)
-                .map_or(point(px(EDGE), px(EDGE)), |row| {
-                    // The 22 px button ends 4 px inside the row's right edge and
-                    // is centred in it: the sheet starts under the row.
-                    // The strip's title: the sheet starts at its left.
-                    if key == STRIP_TITLE {
-                        return point(row.left(), row.bottom() + px(4.));
-                    }
-                    // The view menu's button: the sheet ends where it does.
-                    if key == VIEW_MENU {
-                        return point(row.right() - px(width), row.bottom() + px(4.));
-                    }
-                    // A workspace header's `…` has the new-session button
-                    // (24 px and a gap of 8) after it.
-                    let inset = if key.starts_with("group-") {
-                        BUTTON_EDGE + 32.
-                    } else {
-                        BUTTON_EDGE
-                    };
-                    point(row.right() - px(inset + width), row.bottom())
-                })
-        });
+        let (at, right) = pointer.map_or_else(
+            || {
+                self.row_bounds.borrow().get(&key).map_or(
+                    (point(px(EDGE), px(EDGE)), false),
+                    |row| {
+                        // The strip's title: the sheet starts at its left.
+                        if key == STRIP_TITLE {
+                            return (point(row.left(), row.bottom() + px(4.)), false);
+                        }
+                        // The view menu's button: the sheet ends where it does.
+                        if key == VIEW_MENU {
+                            return (point(row.right(), row.bottom() + px(4.)), true);
+                        }
+                        // The 22 px button ends 4 px inside the row's right
+                        // edge and is centred in it: the sheet starts under
+                        // the row, its right edge on the button's. A workspace
+                        // header's `…` has the new-session button (24 px and a
+                        // gap of 8) after it.
+                        let inset = if key.starts_with("group-") {
+                            BUTTON_EDGE + 32.
+                        } else {
+                            BUTTON_EDGE
+                        };
+                        (point(row.right() - px(inset), row.bottom()), true)
+                    },
+                )
+            },
+            |at| (at, false),
+        );
         let (this, own) = (cx.weak_entity(), window.window_handle());
         self.menu_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
@@ -721,6 +733,7 @@ impl Shell {
             target,
             key,
             at,
+            right,
             cur: 0,
         });
         cx.notify();
@@ -1326,13 +1339,15 @@ impl Shell {
     }
 }
 
-/// The menu's width.
-fn menu_width(target: &Target) -> f32 {
-    if target.workspace {
-        HEADER_WIDTH
+/// The menu's width at the text `size`: its frame, and its words' room grown
+/// as far as `Ui` text has, so the longest item stays inside the sheet.
+fn menu_width(target: &Target, size: TextSize) -> f32 {
+    let words = if target.workspace {
+        HEADER_WORDS
     } else {
-        WIDTH
-    }
+        WORDS
+    };
+    FRAME + words * Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT)
 }
 
 /// The menu's height: its items, the separator, the padding both sides.
@@ -1342,19 +1357,22 @@ fn menu_height(target: &Target, size: TextSize) -> f32 {
     PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
 }
 
-/// Where the menu of `target` is drawn when it was asked to hang at `at`: as
-/// near as it fits in a window of `bounds` with `EDGE` to spare, its height
-/// taken at the text `size` now in force (a size changed under an open menu
-/// makes it taller).
+/// Where the menu of `target` is drawn when it was asked to hang at `at` (its
+/// top-right corner when `right`): as near as it fits in a window of `bounds`
+/// with `EDGE` to spare, its width and height taken at the text `size` now in
+/// force (a size changed under an open menu makes it wider and taller, and a
+/// menu hung by its right edge keeps that edge).
 fn placed(
     at: Point<Pixels>,
+    right: bool,
     target: &Target,
     bounds: Size<Pixels>,
     size: TextSize,
 ) -> Point<Pixels> {
-    let (width, height) = (menu_width(target), menu_height(target, size));
+    let (width, height) = (menu_width(target, size), menu_height(target, size));
+    let left = if right { at.x - px(width) } else { at.x };
     point(
-        at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
+        left.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
         at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
     )
 }
@@ -1368,7 +1386,13 @@ pub(in crate::views) fn layer(
 ) -> Option<AnyElement> {
     let menu = shell.menu.as_ref()?;
     let t = *tokens(cx);
-    let at = placed(menu.at, &menu.target, window.bounds().size, t.size);
+    let at = placed(
+        menu.at,
+        menu.right,
+        &menu.target,
+        window.bounds().size,
+        t.size,
+    );
     let list = items(&menu.target);
     let cur = menu.cur;
     let mut sheet = v_flex()
@@ -1377,7 +1401,7 @@ pub(in crate::views) fn layer(
         .absolute()
         .left(at.x)
         .top(at.y)
-        .w(px(menu_width(&menu.target)))
+        .w(px(menu_width(&menu.target, t.size)))
         .p(px(PADDING))
         .rounded(px(8.))
         .border_1()
@@ -1456,7 +1480,13 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
             item.chrome()
                 .painted(if item.danger() { err } else { muted }),
         )
-        .child(div().flex_1().child(label))
+        .child(
+            div()
+                .id(("menu-words", at))
+                .test_support()
+                .flex_1()
+                .child(label),
+        )
         .when(checked, |row| row.child(Chrome::Checked.painted(t.accent)))
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();

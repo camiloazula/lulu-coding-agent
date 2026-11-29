@@ -29,6 +29,11 @@ use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 pub(super) const WIDTH: f32 = 300.;
 /// How far above the meter it opens.
 const GAP: f32 = 6.;
+/// The card's inset, its parts' and the rule's.
+const INSET: f32 = 14.;
+/// The footer row's inset from the card's edges, a menu's padding, so its
+/// highlight sits as a menu item's does and its gear lines up with the parts.
+const FOOT: f32 = 5.;
 /// The bar's height.
 const BAR: f32 = 4.;
 /// What the card's bar and its segments are named by (`{BAR_ID}-0`).
@@ -180,8 +185,7 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .id("meter-card")
         .test_support()
         .w(px(WIDTH))
-        .p(px(14.))
-        .gap(px(12.))
+        .pb(px(FOOT))
         .rounded(px(10.))
         .border_1()
         .border_color(t.line)
@@ -195,9 +199,14 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         }])
         .occlude()
         .slot(Slot::Ui, &t)
-        .child(head(&card, &t))
-        .child(bar(&card, &t, BAR_ID))
-        .child(rows(&card, &t))
+        .child(
+            v_flex()
+                .p(px(INSET))
+                .gap(px(12.))
+                .child(head(&card, &t))
+                .child(bar(&card, &t, BAR_ID))
+                .child(rows(&card, &t)),
+        )
         .child(details(&card, &t, cx))
         // A press outside closes it; when that press is on the meter, the
         // meter's click does not open it again.
@@ -291,29 +300,36 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
 }
 
 /// The footer: a rule, and `Context details…` behind the gear in `hint`,
-/// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12).
+/// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12),
+/// inset `FOOT` from the card's sides and foot as a menu item is.
 fn details(card: &Card, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     let raised = t.raised;
     v_flex()
         .id("meter-card-footer")
         .test_support()
-        .gap(px(4.))
-        .child(div().flex_none().h(px(1.)).bg(t.line))
+        .px(px(FOOT))
+        .gap(px(FOOT))
+        .child(div().flex_none().h(px(1.)).mx(px(INSET - FOOT)).bg(t.line))
         .child(
             h_flex()
                 .id("meter-card-details")
                 .test_support()
                 .aria_label(card.details)
                 .min_h(px(space::row(t.size)))
-                .px(px(6.))
-                .mx(px(-6.))
+                .px(px(INSET - FOOT))
                 .gap(px(8.))
                 .items_center()
                 .rounded(px(5.))
                 .text_color(t.hint)
                 .cursor_pointer()
                 .hover(move |row| row.bg(raised))
-                .child(Chrome::Settings.painted(t.hint))
+                .child(
+                    div()
+                        .id("meter-card-details-gear")
+                        .test_support()
+                        .flex()
+                        .child(Chrome::Settings.painted(t.hint)),
+                )
                 .child(div().min_w_0().truncate().child(card.details))
                 .on_click(cx.listener(|ws, _, _, cx| ws.open_context_details(cx))),
         )

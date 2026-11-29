@@ -359,6 +359,24 @@ pub(crate) fn the_card_opens_the_context_page(mut cx: HeadlessAppContext) {
             panel.contains(&row.origin) && row.bottom() <= panel.bottom(),
             "inside the card"
         );
+        // Inset as a menu item is, the same room at its sides and its foot
+        // (the card's 1 px border aside), and its gear in line with the parts.
+        let (left, right, foot) = (
+            row.left() - panel.left(),
+            panel.right() - row.right(),
+            panel.bottom() - row.bottom(),
+        );
+        assert!(
+            (left - right).abs() < px(0.5) && (left - foot).abs() < px(0.5),
+            "the same inset all round: {left:?} {right:?} {foot:?}"
+        );
+        assert!(left < px(8.), "a menu's inset, not the card's: {left:?}");
+        let swatch = window.find("meter-card-row-0").bounds();
+        let gear = window.find("meter-card-details-gear").bounds();
+        assert!(
+            (gear.left() - swatch.left()).abs() < px(0.5),
+            "the gear lines up with the swatches: {gear:?} {swatch:?}"
+        );
     })
     .unwrap();
 

@@ -255,8 +255,7 @@ fn hangs_over(window: &gpui_kit::Window, fact: &'static str) {
 
 /// The Model popover board: the tray's model pressed, the switcher over it
 /// as a menu: the search field, the server in use's models as a plain list,
-/// the one in use filled with the accent and ticked, the pointer over
-/// another.
+/// the one in use ticked in the accent, the pointer over another.
 pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
     let config = board_config();
     let model = config.model.clone();

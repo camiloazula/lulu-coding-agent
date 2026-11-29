@@ -1893,6 +1893,54 @@ pub(crate) fn an_open_menu_stays_in_the_window_when_the_text_grows(mut cx: Headl
         large.bottom() <= window.height - px(4.),
         "the open menu is still inside the window at 17: {large:?} in {window:?}"
     );
+    // It is wider too: every item's words, `New session in a worktree` the
+    // longest, stay inside the sheet at the largest text size.
+    assert!(
+        large.size.width > sheet.size.width,
+        "the menu is wider at 17: {sheet:?} then {large:?}"
+    );
+    let count = cx.update(|cx| rig.shell.read(cx).menu_words().len());
+    assert!(count > 0);
+    for at in 0..count {
+        let words = bounds_of(&mut cx, handle, ("menu-words", at));
+        // The sheet's border (1) and padding (5) and the item's padding (9).
+        assert!(
+            words.right() <= large.right() - px(14.5),
+            "item {at}'s words fit inside the menu at 17: {words:?} in {large:?}"
+        );
+    }
+
+    // A menu hung from a row's `…` by its right edge keeps that edge on the
+    // button when the text grows under it: it widens to the left.
+    let sized = |cx: &mut HeadlessAppContext, size| {
+        cx.update(|cx| {
+            let look = lulu_app::theme::look(cx).clone().with_size(size);
+            lulu_app::theme::apply(look, None, cx);
+            cx.refresh_windows();
+        });
+        render(cx, handle);
+        render(cx, handle);
+    };
+    sized(&mut cx, lulu_app::theme::TextSize::DEFAULT);
+    cx.update_window(handle.into(), |_, window, cx| {
+        rig.shell.update(cx, |shell, cx| {
+            shell.close_menu(cx);
+            shell.open_menu_of("s-c1", window, cx);
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let hung = bounds_of(&mut cx, handle, "row-menu");
+    sized(&mut cx, lulu_app::theme::TextSize::MAX);
+    let grown = bounds_of(&mut cx, handle, "row-menu");
+    assert!(
+        grown.size.width > hung.size.width,
+        "wider at 17: {hung:?} then {grown:?}"
+    );
+    assert!(
+        (grown.right() - hung.right()).abs() < px(0.5),
+        "its right edge stays on the button: {hung:?} then {grown:?}"
+    );
 }
 
 /// A session's row from the keyboard: `⇥` reaches the rows, `↓` moves, `F2`

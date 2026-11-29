@@ -424,13 +424,6 @@ const fn menu_width(which: Which) -> f32 {
     }
 }
 
-/// Whether a menu's chosen row is filled with the accent: the provider and
-/// model switchers, lists of the user's own (§9.12). A fixed choice is
-/// ticked only.
-const fn fills_chosen(which: Which) -> bool {
-    matches!(which, Which::Model | Which::Provider)
-}
-
 /// Which list a row is drawn in: a menu, or the Add menu's submenu.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum List {
@@ -451,11 +444,11 @@ impl List {
 /// A popover from the tray as a menu over its fact (`app.md` §9.12): a
 /// `surface` sheet with a `line` border; the model's has a search field over
 /// its list. A row is the choice's icon where it has one, its name and a
-/// tick on the one in use (the switchers fill it with the accent); a group's
-/// name over its rows and a rule between groups; a locked row in `hint`
-/// with its reason in a tooltip, a provider that does not work in `err`
-/// with the alert icon. It has the keyboard (`↑↓`, `⏎`, `esc`, and letters
-/// that search the model list or jump elsewhere); a press outside closes it.
+/// tick on the one in use; a group's name over its rows and a rule between
+/// groups; a locked row in `hint` with its reason in a tooltip, a provider
+/// that does not work in `err` with the alert icon. It has the keyboard
+/// (`↑↓`, `⏎`, `esc`, and letters that search the model list or jump
+/// elsewhere); a press outside closes it.
 /// The Add menu's Plugins submenu is drawn beside its row.
 fn menu(
     ws: &Workspace,
@@ -800,16 +793,16 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
         .child(div().size(px(12.)).rounded_full().bg(t.bg))
 }
 
-/// One row of the menu: the choice's icon where it has one, its name, and a
-/// tick on the one in use, the switchers' filled with the accent; `raised`
-/// under the pointer or the keyboard. A locked row is `hint` and answers
-/// nothing; what a row means is its tooltip. A provider that does not work
-/// is `err` with the alert icon after its name; the model list's row that
-/// says why it lists nothing is its words, `err` with the alert icon when
-/// the provider failed, and links to its form. The Add menu's rows have
-/// their icon and, on the right, their key or the submenu's chevron, and its
-/// one highlight is its focus, which the pointer moves (`add_pointer`); the
-/// submenu's rows a switch, its link the gear.
+/// One row of the menu: the choice's icon where it has one, its name, and
+/// an `accent` tick on the one in use, as every menu draws it; `raised` under
+/// the pointer or the keyboard. A locked row is `hint` and answers nothing;
+/// what a row means is its tooltip. A provider that does not work is `err`
+/// with the alert icon after its name; the model list's row that says why it
+/// lists nothing is its words, `err` with the alert icon when the provider
+/// failed, and links to its form. The Add menu's rows have their icon and,
+/// on the right, their key or the submenu's chevron, and its one highlight
+/// is its focus, which the pointer moves (`add_pointer`); the submenu's rows
+/// a switch, its link the gear.
 fn menu_item(
     list: List,
     row: &Row,
@@ -835,12 +828,9 @@ fn menu_item(
         row.kind,
         Kind::Choice { chosen: true } | Kind::Toggle { on: true }
     );
-    let filled = chosen && which.is_some_and(fills_chosen);
     let locked = matches!(row.kind, Kind::Locked);
     let link = matches!(row.kind, Kind::Link);
-    let paint = if filled {
-        t.bg
-    } else if row.failing {
+    let paint = if row.failing {
         t.err
     } else if locked || link {
         t.hint
@@ -875,7 +865,7 @@ fn menu_item(
     } else {
         row.describe.clone().into()
     };
-    let raised = if filled { t.accent } else { t.raised };
+    let raised = t.raised;
     // A row of the Add menu that opens a submenu, and whether that one is up.
     let opens = add.then(|| Submenu::of_row(&row.id)).flatten();
     let expanded = opens.is_some() && opens == sub_open;
@@ -899,8 +889,7 @@ fn menu_item(
         .items_center()
         .rounded(px(5.))
         .text_color(paint)
-        .when(filled, |el| el.bg(t.accent))
-        .when((focused || expanded) && !filled, |el| el.bg(t.raised))
+        .when(focused || expanded, |el| el.bg(t.raised))
         .when(!tip.is_empty(), |el| {
             el.tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
@@ -962,7 +951,7 @@ fn menu_item(
                 }),
         )
         .when(chosen && !toggle, |el| {
-            el.child(crate::icons::Chrome::Checked.painted(paint))
+            el.child(crate::icons::Chrome::Checked.painted(t.accent))
         })
         .when(toggle, |el| el.child(switch_look(chosen, &t)))
         .when(add && !row.value.is_empty(), |el| {
