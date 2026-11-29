@@ -23,8 +23,9 @@ use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::{ActiveTheme, Theme, ThemeConfig, ThemeMode};
 use gpui_kit::{
-    px, rems, rgb, App, FontWeight, Global, HighlightStyle, Hsla, Pixels, Rgba, SharedString,
-    StyleRefinement, Styled, Window, WindowAppearance,
+    linear_color_stop, linear_gradient, px, rems, rgb, App, Background, FontWeight, Global,
+    HighlightStyle, Hsla, Pixels, Rgba, SharedString, StyleRefinement, Styled, Window,
+    WindowAppearance,
 };
 use serde_json::json;
 
@@ -359,6 +360,17 @@ impl Tokens {
     /// Nothing at all: a box with no fill.
     pub fn clear(&self) -> Hsla {
         at(self.bg, 0.)
+    }
+
+    /// The fade at the transcript's foot while the reader is above the end:
+    /// clear at its top, the window's colour at its foot, at `shown` of its
+    /// strength as it comes and goes.
+    pub fn fade_down(&self, shown: f32) -> Background {
+        linear_gradient(
+            180.,
+            linear_color_stop(self.clear(), 0.),
+            linear_color_stop(at(self.bg, shown.clamp(0., 1.)), 1.),
+        )
     }
 }
 

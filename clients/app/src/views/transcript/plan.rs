@@ -231,9 +231,11 @@ pub(super) struct Change {
     pub remeasure: Vec<usize>,
 }
 
-/// The least that turns `old` into `new`: rows alike at both ends stay, a
-/// middle of the same length is measured again where it differs, any other
-/// middle is replaced.
+/// The least that turns `old` into `new`: rows alike at both ends stay, the
+/// rows that open the middle in the same places are measured again where
+/// they differ (a fold's row whose chevron turned), and the rest of the
+/// middle is replaced. A row measured again keeps the reader's place in it;
+/// a row replaced does not.
 pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..]
@@ -242,30 +244,18 @@ pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
         .zip(new[prefix..].iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
-    let old_mid = prefix..old.len() - suffix;
-    let new_mid = prefix..new.len() - suffix;
-    if old_mid.is_empty() && new_mid.is_empty() {
-        return Change {
-            splice: None,
-            remeasure: Vec::new(),
-        };
-    }
-    if old_mid.len() == new_mid.len()
-        && old[old_mid.clone()]
-            .iter()
-            .zip(&new[new_mid.clone()])
-            .all(|(a, b)| a.place == b.place)
-    {
-        let remeasure = old_mid.filter(|at| old[*at] != new[*at]).collect();
-        return Change {
-            splice: None,
-            remeasure,
-        };
-    }
-    Change {
-        splice: Some((old_mid, new_mid.len())),
-        remeasure: Vec::new(),
-    }
+    let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
+    let kept = old[prefix..old_end]
+        .iter()
+        .zip(&new[prefix..new_end])
+        .take_while(|(a, b)| a.place == b.place)
+        .count();
+    let remeasure = (prefix..prefix + kept)
+        .filter(|at| old[*at] != new[*at])
+        .collect();
+    let start = prefix + kept;
+    let splice = (start < old_end || start < new_end).then(|| (start..old_end, new_end - start));
+    Change { splice, remeasure }
 }
 
 /// A turn's message, cut to what a folded row has room for.
@@ -459,6 +449,14 @@ mod tests {
         assert_eq!(open.len(), 7);
         assert_eq!(open[2].place, Place::Member(0, 1, 0));
         assert_ne!(open[1].stamp, shut[1].stamp, "the fold row changed");
+        // The fold's row stays a row, measured again, so a reader whose view
+        // starts inside it keeps their place; its reads come in below it.
+        let opening = change(&shut, &open);
+        assert_eq!(opening.remeasure, [1]);
+        assert_eq!(opening.splice, Some((2..2, 3)));
+        let closing = change(&open, &shut);
+        assert_eq!(closing.remeasure, [1]);
+        assert_eq!(closing.splice, Some((2..5, 0)));
     }
 
     #[test]
