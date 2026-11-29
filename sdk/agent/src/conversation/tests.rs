@@ -712,7 +712,7 @@ async fn the_bundles_contexts_carry_the_models_engine_profile() {
 }
 
 /// A capability that adds workspace context to every request and a
-/// maintainer that estimates one fold: what the context inspector reads.
+/// maintainer that estimates one fold: what a breakdown's detail reads.
 struct Inspected;
 
 #[async_trait::async_trait]

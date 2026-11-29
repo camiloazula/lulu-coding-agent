@@ -400,7 +400,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
     );
 
     then_choose_a_model_and_send_a_png(&mut cx, handle.into(), &ws, &workspace, &requests);
-    super::inspector::compact_now(&mut cx, handle.into(), &ws, &bridge, &ops);
+    super::meter::compact_now(&mut cx, handle.into(), &ws, &bridge, &ops);
 
     super::review::then_review_the_changes(&mut cx, handle.into(), &ws, &workspace);
     super::review::then_queue_a_commit_during_a_turn(&mut cx, handle.into(), &ws, &workspace);

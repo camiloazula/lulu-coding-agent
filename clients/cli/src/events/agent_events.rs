@@ -50,6 +50,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
         AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
+            ..
         } => {
             app.turn.context_used_tokens = used_tokens;
             app.turn.context_window_tokens = window_tokens;
@@ -349,6 +350,7 @@ mod tests {
                 AgentEvent::ContextUsage {
                     used_tokens: used,
                     window_tokens: 32_768,
+                    split: agent::ContextSplit::default(),
                 },
             )
             .await;

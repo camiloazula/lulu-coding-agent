@@ -206,6 +206,8 @@ pub enum RunEvent<O> {
     RequestCounted {
         tokens: usize,
         window: usize,
+        /// The request in its three parts, scaled to `tokens`.
+        split: crate::ContextSplit,
     },
     /// The server read far less of the request than lulu sent
     /// ([`capabilities_core::budget::Observed::Cut`]): it cut the

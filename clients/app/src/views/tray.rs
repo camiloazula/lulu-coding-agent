@@ -14,8 +14,6 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
 };
 
-use agent::commands::Builtin;
-
 use super::composer::{FactBounds, Which};
 use super::Workspace;
 use crate::icons::{self, Chrome, Glyph, Page};
@@ -52,21 +50,32 @@ pub(super) fn render(
     };
 
     let near_full = facts.near_full();
+    // The pill: the ring and the percent. A press opens its card
+    // (`views::meter`), which hangs from where it was drawn.
+    let bounds = ws.composer.fact_bounds.clone();
     let meter = h_flex()
         .id("meter")
         .test_support()
+        .relative()
+        .flex_none()
         .gap(px(6.))
         .px(px(6.))
         .py(px(3.))
-        .rounded(px(4.))
+        .rounded(px(6.))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
-        .when(ws.inspector_open(), |meter| meter.bg(t.raised))
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(Act::Command(Builtin::Context).name())
-                .build(window, cx)
-        })
-        .on_click(cx.listener(|ws, _, window, cx| ws.open_inspector(window, cx)))
+        .when(ws.meter_card_open(), |meter| meter.bg(t.raised))
+        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_meter_card(window, cx)))
+        .child(
+            gpui_kit::canvas(
+                move |drawn, _, _| {
+                    bounds.borrow_mut().insert("meter", drawn);
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
         .child(icons::meter(&t, facts.fraction(), near_full))
         .when_some(facts.percent(), |meter, percent| {
             meter.child(

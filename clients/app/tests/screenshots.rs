@@ -17,14 +17,14 @@ mod commands;
 #[path = "screenshots/files.rs"]
 mod files;
 #[cfg(target_os = "macos")]
-#[path = "screenshots/inspector.rs"]
-mod inspector;
-#[cfg(target_os = "macos")]
 #[path = "screenshots/live.rs"]
 mod live;
 #[cfg(target_os = "macos")]
 #[path = "screenshots/markdown.rs"]
 mod markdown;
+#[cfg(target_os = "macos")]
+#[path = "screenshots/meter.rs"]
+mod meter;
 #[cfg(target_os = "macos")]
 #[path = "screenshots/overlays.rs"]
 mod overlays;
@@ -119,8 +119,8 @@ impl Settle for gpui_kit::HeadlessAppContext {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        appearance, boards, cards, closing, commands, composer, files, golden, inspector, kept,
-        live, markdown, overlays, palette_help, pinned, projects, sessions, settings, sheets,
+        appearance, boards, cards, closing, commands, composer, files, golden, kept, live,
+        markdown, meter, overlays, palette_help, pinned, projects, sessions, settings, sheets,
         sidebar, theme, viewer, worktrees,
     };
     use std::path::PathBuf;
@@ -173,6 +173,11 @@ mod macos {
             AgentEvent::ContextUsage {
                 used_tokens: 13_800,
                 window_tokens: 32_768,
+                split: agent::ContextSplit {
+                    system: 1_400,
+                    tools: 3_600,
+                    messages: 8_800,
+                },
             },
             AgentEvent::ToolStart {
                 name: "read".to_string(),
@@ -409,8 +414,10 @@ mod macos {
                 &golden::named("app-provider-popover", dark),
             );
             composer::attachments(context(), &out, dark);
-            inspector::board(context(), &out, dark, &golden::named("app-context", dark));
-            inspector::limits_and_command(context(), &out, dark);
+            meter::board(context(), &out, dark);
+            if dark {
+                meter::closing_and_command(context());
+            }
             cards::states_board(context(), &out, dark);
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
@@ -651,6 +658,15 @@ mod macos {
             sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
             sidebar::the_rails_numbers_count_its_rows(context());
             sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
+            return;
+        }
+        // `-- meter`: the context meter's card board, its ring and its bar.
+        if std::env::args().nth(1).as_deref() == Some("meter") {
+            for dark in [true, false] {
+                meter::board(context(), &out_dir(), dark);
+            }
+            meter::closing_and_command(context());
+            golden::finish(false);
             return;
         }
         // `-- switchers`: the tray's provider, model and effort menus: their

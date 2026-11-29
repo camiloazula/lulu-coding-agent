@@ -2798,6 +2798,7 @@ mod cli_tests {
             AgentEvent::ContextUsage {
                 used_tokens: 1,
                 window_tokens: 2,
+                split: agent::ContextSplit::default(),
             },
             AgentEvent::SlashCommandsUpdated {
                 commands: Vec::new(),

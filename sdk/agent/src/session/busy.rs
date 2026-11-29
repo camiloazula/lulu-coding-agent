@@ -82,6 +82,7 @@ impl Agent {
             .send(AgentEvent::ContextUsage {
                 used_tokens: breakdown.used_tokens,
                 window_tokens: breakdown.window_tokens,
+                split: breakdown.split(),
             })
             .await;
     }

@@ -153,7 +153,7 @@ impl Workspace {
             return;
         }
         // One overlay at a time: the palette takes the place of a popover or
-        // the inspector, it does not stack on it.
+        // the meter's card, it does not stack on it.
         self.close_popover_keeping_focus(cx);
         let (entries, whens) = self.palette_entries(cx);
         let palette = cx.new(|cx| Palette::new(entries, scope, whens, window, cx));
@@ -224,7 +224,7 @@ impl Workspace {
     /// Close what is open over the conversation, as `esc` would, each in turn:
     /// the palette (from `/`, its line goes back to the composer), the `@`
     /// dialog (what its filter holds goes back too), a tray popover, the
-    /// inspector, the lightbox, and the pane's commit dialog or question. The
+    /// meter's card, the lightbox, and the pane's commit dialog or question. The
     /// window's sheet opens over all of them and takes the keyboard, so one
     /// left up would be stranded behind it.
     pub(in crate::views) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -550,7 +550,7 @@ impl Workspace {
             // The palette, then the popover, then the pane, then the session
             // and last the window (§6, §13).
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
-            Act::CloseTop if self.inspector_open() => self.close_inspector(window, cx),
+            Act::CloseTop if self.meter_card_open() => self.close_meter_card(cx),
             Act::CloseTop if self.files_open() => self.close_files(window, cx),
             Act::CloseTop if self.lightbox_open() => self.close_lightbox(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
@@ -591,8 +591,8 @@ impl Workspace {
             Builtin::Model => self.open_popover(Which::Model, window, cx),
             Builtin::Effort | Builtin::Thinking => self.open_popover(Which::Effort, window, cx),
             Builtin::Profile => self.open_popover(Which::Profile, window, cx),
-            // The meter's inspector, and the compaction it offers.
-            Builtin::Context => self.open_inspector(window, cx),
+            // The meter's card, and the compaction.
+            Builtin::Context => self.open_meter_card(window, cx),
             Builtin::Compact => self.compact_now(cx),
             // The sheets and acts the terminal has (`sheets.rs`).
             Builtin::Status => self.open_status(window, cx),

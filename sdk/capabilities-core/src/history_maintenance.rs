@@ -124,7 +124,7 @@ pub enum HistoryMaintenanceOutcome {
 }
 
 /// What compacting the conversation now would do, estimated before it is
-/// done (the context inspector says it beside the meter): how much of the
+/// done: how much of the
 /// conversation would be folded into a summary and how large the summary
 /// would be. The numbers are [`model::estimate`]'s, so they are counted
 /// as the rest of the request is.

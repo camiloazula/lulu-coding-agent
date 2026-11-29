@@ -6,10 +6,9 @@
 //! through the shared cache, off the window's thread, and the panel is as
 //! large as the image is, or as large as the room the window leaves when the
 //! image is larger than that. `esc`, a press on the scrim and `⌘W` close it,
-//! and the composer's text takes the keyboard back. It is the inspector's
-//! shape (an `Option` on the workspace, opened and closed by its methods,
-//! drawn after the inspector) because it is the same kind of thing: one
-//! overlay at a time, with the keyboard while it is open.
+//! and the composer's text takes the keyboard back. It is an `Option` on the
+//! workspace, opened and closed by its methods: one overlay at a time, with
+//! the keyboard while it is open.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -58,7 +57,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_popover(window, cx);
-        self.close_inspector_keeping_focus(cx);
+        self.close_meter_card(cx);
         self.drop_files(cx);
         self.composer.esc_armed = None;
         let focus = cx.focus_handle();

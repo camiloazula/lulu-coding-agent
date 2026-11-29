@@ -5660,6 +5660,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
             let usage = || AgentEvent::ContextUsage {
                 used_tokens: 0,
                 window_tokens: 0,
+                split: agent::ContextSplit::default(),
             };
             let thinking_updates = |harness: &Harness| {
                 harness

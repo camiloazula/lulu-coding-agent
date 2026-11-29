@@ -389,6 +389,11 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
         RunEvent::RequestCounted {
             tokens: 1_200,
             window: 32_768,
+            split: crate::ContextSplit {
+                system: 100,
+                tools: 300,
+                messages: 800,
+            },
         },
         RunEvent::PromptCut {
             expected: 9_100,
@@ -409,6 +414,10 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
         RunEvent::RequestCounted {
             tokens: 9_100,
             window: 32_768,
+            split: crate::ContextSplit {
+                messages: 9_100,
+                ..crate::ContextSplit::default()
+            },
         },
     ] {
         run_tx.send(event).await.expect("forwarder input is open");
@@ -422,7 +431,11 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
             AgentEvent::ContextUsage {
                 used_tokens,
                 window_tokens,
-            } => format!("gauge {used_tokens}/{window_tokens}"),
+                split,
+            } => format!(
+                "gauge {used_tokens}/{window_tokens} {}+{}+{}",
+                split.system, split.tools, split.messages
+            ),
             AgentEvent::PromptCut { expected, reported } => format!("cut {reported}/{expected}"),
             AgentEvent::ThinkingCut { thought, limit } => {
                 format!("thought {thought}/{limit}")
@@ -437,13 +450,13 @@ async fn forwarder_moves_the_gauge_per_response_and_relays_a_cut() {
     assert_eq!(
         seen,
         [
-            "gauge 1200/32768",
+            "gauge 1200/32768 100+300+800",
             "cut 4000/9100",
             "thought 2500/2000",
             "looped 300/1200",
             // No text had reached the frontends, so none of it is the loop.
             "repeat 600/0",
-            "gauge 9100/32768"
+            "gauge 9100/32768 0+0+9100"
         ]
     );
 }

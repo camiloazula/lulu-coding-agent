@@ -119,6 +119,11 @@ pub(super) struct Composer {
     /// The fact a press outside the menu landed on as it closed the menu:
     /// that press's click does not open the menu again at once.
     pub(super) shut_by_press: Option<Which>,
+    /// The meter's card is open (`views::meter`).
+    pub(super) meter_open: bool,
+    /// A press outside the card that closed it landed on the meter: that
+    /// press's click does not open it again at once.
+    pub(super) meter_shut_by_press: bool,
     /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
     /// with the workspace's files it lists from, and what the window keeps
     /// of the dialog while it is open.
@@ -181,6 +186,8 @@ impl Composer {
             open: None,
             fact_bounds: FactBounds::default(),
             shut_by_press: None,
+            meter_open: false,
+            meter_shut_by_press: false,
             files: agent::file_picker::Picker::default(),
             files_view: None,
             before: String::new(),
@@ -659,12 +666,18 @@ impl Workspace {
     }
 
     /// `esc`, the ladder (tui.md §6.2, `agent::ladder`, the one the TUI walks):
-    /// close the palette, the inspector, the file dialog, the lightbox or the
+    /// close the palette, the meter's card, the file dialog, the lightbox or the
     /// popover; answer an open question with its safe choice, a
     /// deny; leave the shell card's runs out, then close the aside card; stop
     /// the `!cmd` runs going; stop the running turn; clear the text on the second press in a row within
     /// two seconds. Whether it did anything.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The meter's card is the top layer and never has the keyboard: the
+        // first `esc` is its, whatever lies under it.
+        if self.meter_card_open() {
+            self.close_meter_card(cx);
+            return true;
+        }
         use agent::ladder::Rung;
         let rung = self.ladder_rung(!self.composer.text(cx).is_empty(), cx);
         if rung != Rung::Clear {
@@ -677,11 +690,11 @@ impl Workspace {
                 true
             }
             Rung::Surface => {
-                // The palette is the one on top, then the inspector.
+                // The palette is the one on top, then the meter's card.
                 if self.palette.is_some() {
                     self.close_palette(window, cx);
-                } else if self.inspector_open() {
-                    self.close_inspector(window, cx);
+                } else if self.meter_card_open() {
+                    self.close_meter_card(cx);
                 } else if self.files_open() {
                     self.close_files(window, cx);
                 } else if self.lightbox_open() {
@@ -785,7 +798,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_inspector_keeping_focus(cx);
+        self.close_meter_card(cx);
         self.close_lightbox_keeping_focus(cx);
         self.drop_files(cx);
         let sheet = match which {
@@ -842,7 +855,7 @@ impl Workspace {
 
     /// Close the popover when the text already has the keyboard.
     pub(super) fn close_popover_keeping_focus(&mut self, cx: &mut Context<Self>) {
-        self.close_inspector_keeping_focus(cx);
+        self.close_meter_card(cx);
         self.close_lightbox_keeping_focus(cx);
         if self.drop_files(cx) {
             cx.notify();

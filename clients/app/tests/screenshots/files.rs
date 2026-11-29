@@ -580,7 +580,7 @@ pub(crate) fn then_pick_a_file_and_send(
     };
     let turns_before = cx.update(|cx| ws.read(cx).conversation.turns().len());
     cx.update_window(handle, |_, window, cx| {
-        // The steps before left the keyboard in the pane or the inspector.
+        // The steps before left the keyboard in the pane.
         ws.update(cx, |ws, cx| ws.composer_takes_keyboard(window, cx));
         window.input("read @notes/pl", cx);
         window.render_frame(cx);

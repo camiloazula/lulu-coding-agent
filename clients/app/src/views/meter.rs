@@ -1,0 +1,265 @@
+//! The context meter's card (`app.md` §9.19): a press on the meter, or
+//! `/context`, opens it over the meter, its right edge on the meter's. A
+//! `surface` card with a `line` border and the menus' shadow: `15% of
+//! context used` and `~39.1K / 262K` on one row, a thin bar of the next
+//! request's parts on the track, and a row for each part, its swatch, its
+//! name and its count. It only reads and never takes the keyboard: `esc`,
+//! `⌘W`, a press outside it or a second press on the meter closes it. What
+//! it says is `meter::Card`. `/compact` is here too: it is the meter's
+//! command.
+
+use std::future::Future;
+
+use agent::AgentOp;
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::{
+    anchored, deferred, div, point, px, relative, AnyElement, BoxShadow, Context,
+    InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, SharedString,
+    Styled as _, TestSupportExt as _, Window,
+};
+
+use super::{Link, Workspace};
+use crate::meter::Card;
+use crate::theme::{tokens, Slot, Tokens, Type as _};
+
+/// The card's width.
+pub(super) const WIDTH: f32 = 300.;
+/// How far above the meter it opens.
+const GAP: f32 = 6.;
+/// The bar's height.
+const BAR: f32 = 4.;
+
+/// Send the op `make` builds with a reply channel, and wait for the reply.
+fn ask<T: Send + 'static>(
+    link: &Link,
+    make: impl FnOnce(tokio::sync::oneshot::Sender<T>) -> AgentOp + Send + 'static,
+) -> impl Future<Output = Result<T, String>> + Send + 'static {
+    let op_tx = link.op_tx.clone();
+    let asked = link.bridge.run(async move {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        op_tx
+            .send(make(reply))
+            .await
+            .map_err(|_| "the agent stopped".to_string())?;
+        answer
+            .await
+            .map_err(|_| "the agent dropped the reply".to_string())
+    });
+    async move { asked.await.map_err(|failed| failed.to_string())? }
+}
+
+impl Workspace {
+    /// Whether the meter's card is open.
+    #[must_use]
+    pub fn meter_card_open(&self) -> bool {
+        self.composer.meter_open
+    }
+
+    /// What the meter's card says now.
+    #[must_use]
+    pub fn meter_card(&self) -> Card {
+        Card::of(&self.facts)
+    }
+
+    /// Open the card over the meter (a press on it, `/context`). It is one
+    /// of the overlays: the others close. The text has the keyboard, so `esc`
+    /// and `⌘W` reach the ladder that closes it.
+    pub fn open_meter_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_popover_keeping_focus(cx);
+        self.composer_takes_keyboard(window, cx);
+        self.composer.esc_armed = None;
+        self.composer.meter_open = true;
+        cx.notify();
+    }
+
+    /// Take the card away.
+    pub(super) fn close_meter_card(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.composer.meter_open) {
+            cx.notify();
+        }
+    }
+
+    /// A press on the meter: open the card, or close it when it is open. A
+    /// press that closed it from outside is the same press: it opens nothing.
+    pub(super) fn toggle_meter_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.composer.meter_shut_by_press) {
+            return;
+        }
+        if self.meter_card_open() {
+            self.close_meter_card(cx);
+        } else {
+            self.open_meter_card(window, cx);
+        }
+    }
+
+    /// Compact now, `/compact`: the conversation saved under the session is
+    /// summarised in the store; the transcript gets its `Compacted` notice,
+    /// and the meter its new count, from the agent's events. A refusal is a
+    /// notice above the conversation.
+    pub fn compact_now(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            self.notice("Compacting is not available here".to_string(), cx);
+            return;
+        };
+        let session_id = self.current.clone().unwrap_or_default();
+        let asked = ask(&link, move |reply| AgentOp::Compact { session_id, reply });
+        cx.spawn(async move |this, cx| {
+            let outcome = asked.await;
+            let _ = this.update(cx, |ws, cx| match outcome {
+                Ok(Ok(_)) => {}
+                Ok(Err(why)) | Err(why) => ws.notice(agent::present::sentence(&why), cx),
+            });
+        })
+        .detach();
+    }
+}
+
+/// The card, while it is open.
+pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    if !ws.meter_card_open() {
+        return None;
+    }
+    let meter = ws.composer.fact_bounds.borrow().get("meter").copied()?;
+    let t = *tokens(cx);
+    let card = ws.meter_card();
+    let panel = v_flex()
+        .id("meter-card")
+        .test_support()
+        .w(px(WIDTH))
+        .p(px(14.))
+        .gap(px(12.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .shadow(vec![BoxShadow {
+            color: t.shadow,
+            offset: point(px(0.), px(10.)),
+            blur_radius: px(30.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .occlude()
+        .slot(Slot::Ui, &t)
+        .child(head(&card, &t))
+        .child(bar(&card, &t))
+        .child(rows(&card, &t))
+        // A press outside closes it; when that press is on the meter, the
+        // meter's click does not open it again.
+        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
+            ws.composer.meter_shut_by_press = meter.contains(&event.position);
+            ws.close_meter_card(cx);
+        }));
+    Some(
+        deferred(
+            anchored()
+                .position(point(meter.right(), meter.top() - px(GAP)))
+                .anchor(gpui_kit::Anchor::BottomRight)
+                .child(panel),
+        )
+        .with_priority(1)
+        .into_any_element(),
+    )
+}
+
+/// `15% of context used`, the percent strong and the words muted, and the
+/// used count of the window on the right. An unknown window has no percent:
+/// the count takes its place.
+fn head(card: &Card, t: &Tokens) -> impl IntoElement {
+    let (figure, right) = match card.percent {
+        Some(percent) => (format!("{percent}%"), card.used.clone()),
+        None => (card.used.clone(), String::new()),
+    };
+    h_flex()
+        .id("meter-card-head")
+        .test_support()
+        .gap(px(8.))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .id("meter-card-percent")
+                        .test_support()
+                        .strong()
+                        .text_color(if card.warn { t.warn } else { t.text })
+                        .child(figure),
+                )
+                .child(
+                    div()
+                        .text_color(t.muted)
+                        .child(agent::present::OF_CONTEXT_USED),
+                ),
+        )
+        .child(
+            div()
+                .id("meter-card-used")
+                .test_support()
+                .flex_none()
+                .text_color(t.text)
+                .child(right),
+        )
+}
+
+/// The thin bar: each part its share of the window in its colour, from the
+/// left, on the `raised` track.
+fn bar(card: &Card, t: &Tokens) -> impl IntoElement {
+    h_flex()
+        .id("meter-card-bar")
+        .test_support()
+        .w_full()
+        .h(px(BAR))
+        .gap(px(2.))
+        .rounded(px(BAR / 2.))
+        .overflow_hidden()
+        .bg(t.raised)
+        .children(
+            card.parts
+                .iter()
+                .enumerate()
+                .filter(|(_, part)| part.share > 0.)
+                .map(|(index, part)| {
+                    div()
+                        .id(SharedString::from(format!("meter-card-bar-{index}")))
+                        .test_support()
+                        .flex_none()
+                        .h_full()
+                        .w(relative(part.share))
+                        .rounded(px(BAR / 2.))
+                        .bg(t.of(part.role))
+                }),
+        )
+}
+
+/// A row for each part: its swatch, its name, and its count on the right.
+fn rows(card: &Card, t: &Tokens) -> impl IntoElement {
+    v_flex()
+        .id("meter-card-rows")
+        .test_support()
+        .gap(px(8.))
+        .children(card.parts.iter().enumerate().map(|(index, part)| {
+            h_flex()
+                .id(SharedString::from(format!("meter-card-row-{index}")))
+                .test_support()
+                .gap(px(8.))
+                .items_center()
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(10.))
+                        .rounded(px(2.))
+                        .bg(t.of(part.role)),
+                )
+                .child(div().flex_1().text_color(t.text).child(part.label))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("meter-card-tokens-{index}")))
+                        .test_support()
+                        .flex_none()
+                        .text_color(t.text)
+                        .child(part.tokens.clone()),
+                )
+        }))
+}

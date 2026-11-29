@@ -245,7 +245,7 @@ of a tool call) are not printed.
   and light, and compared with a reference in `docs/design/app-screens/`
   (`golden.rs`; `-- bless` writes the ones that changed). The same files assert
   on rows by id, their `aria` label and value, and what a click or a key does
-  (`boards`, `cards`, `composer`, `inspector`, `palette_help`, `review`,
+  (`boards`, `cards`, `composer`, `meter`, `palette_help`, `review`,
   `sessions`, `settings`, `theme`). `live.rs` runs the real agent on the
   bridge against a loopback fake model: a turn, two workspaces at once, a
   question answered from another session's card, a session found by search.

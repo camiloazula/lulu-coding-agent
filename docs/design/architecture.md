@@ -177,7 +177,7 @@ The seam to understand first is **agent -> capabilities**.
     (`menus.rs`), the palette and Help.
   - `views/` draws: the transcript (over `agent::turn`), the composer and tray
     and their popovers, the question, shell and aside cards, the context
-    inspector, the review pane (Steps and Changes), the Settings sheet, the
+    meter's card, the review pane (Steps and Changes), the Settings sheet, the
     palette and Help.
   - Tests: unit tests, and the screenshot tests of `tests/screenshots/` whose
     references are `docs/design/app-screens/` ([app.md](app.md) §11).

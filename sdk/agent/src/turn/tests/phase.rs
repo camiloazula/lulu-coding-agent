@@ -48,6 +48,7 @@ fn each_event_names_what_the_turn_does_now() {
     let counted = AgentEvent::ContextUsage {
         used_tokens: 1,
         window_tokens: 2,
+        split: crate::ContextSplit::default(),
     };
     assert_eq!(
         labels(&[
@@ -81,6 +82,7 @@ fn a_gauge_leaves_the_phase_as_it_is() {
         &AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,
+            split: crate::ContextSplit::default(),
         },
         false,
     );

@@ -23,9 +23,9 @@ use image::RgbaImage;
 /// board (a turn running when `⌘W` is pressed), the sidebar's nine (full, the
 /// rail under 1180 px, a search with its words marked, the Archived view, By
 /// time, a header with its menu, a selection, the Pinned section, and the
-/// strip's menu), and the three that
-/// show the review pane and the inspector's limits, which the Working, Done
-/// and Context boards of the design drew, the Markdown board (§9.8), the
+/// strip's menu), and the two that
+/// show the review pane, which the Working and Done boards of the design
+/// drew, the Markdown board (§9.8), the
 /// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, the project dialog (`app-project-dialog`, §9.20), and
@@ -34,8 +34,9 @@ use image::RgbaImage;
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
-/// tray's provider menu (`app-provider-popover`, §9.12).
-pub(crate) const BOARDS: [&str; 47] = [
+/// tray's provider menu (`app-provider-popover`, §9.12), and the context
+/// meter's card (`app-context-card`, §9.19).
+pub(crate) const BOARDS: [&str; 46] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -52,8 +53,7 @@ pub(crate) const BOARDS: [&str; 47] = [
     "app-model-popover",
     "app-effort-popover",
     "app-provider-popover",
-    "app-context",
-    "app-context-limits",
+    "app-context-card",
     "app-states",
     "app-composer-image",
     "app-palette",
