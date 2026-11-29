@@ -45,6 +45,8 @@ pub(super) struct State {
     /// Delete was pressed and is waiting to be confirmed.
     pub asking_delete: bool,
     pub menu: Option<Menu>,
+    /// The details of a failed test are showing under its pill.
+    pub test_details_open: bool,
 }
 
 impl SettingsSheet {
@@ -70,6 +72,7 @@ impl SettingsSheet {
     pub(super) fn select_provider(&mut self, provider: ProviderName, cx: &mut Context<Self>) {
         self.providers.form = Some(Form::edit(provider));
         self.providers.asking_delete = false;
+        self.providers.test_details_open = false;
         self.providers.menu = None;
         self.resync_fields("p.");
         cx.notify();
@@ -115,6 +118,7 @@ impl SettingsSheet {
     fn add_provider(&mut self, cx: &mut Context<Self>) {
         self.providers.form = Some(Form::new_provider());
         self.providers.asking_delete = false;
+        self.providers.test_details_open = false;
         self.providers.menu = None;
         self.resync_fields("p.");
         cx.notify();
@@ -246,6 +250,7 @@ impl SettingsSheet {
 
     fn delete_provider(&mut self, cx: &mut Context<Self>) {
         self.providers.asking_delete = false;
+        self.providers.test_details_open = false;
         if self.refuse_while_busy(cx) {
             return;
         }
@@ -272,6 +277,7 @@ impl SettingsSheet {
         if form.test.running() {
             return;
         }
+        self.providers.test_details_open = false;
         // The SDK's form starts the test (as a task of the runtime the guard enters).
         let effect = {
             let _runtime = self.backend.bridge.enter();
@@ -435,6 +441,7 @@ impl SettingsSheet {
         let (engine_detail, engine_fails) = engine_field(&view);
         let test = form.test.standing();
         let asking = self.providers.asking_delete;
+        let details_open = self.providers.test_details_open;
         let menu = self.providers.menu;
         let protocol = view.protocol;
         let engine = view.engine;
@@ -543,14 +550,14 @@ impl SettingsSheet {
         let test_words = match &test {
             Standing::Idle => None,
             Standing::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
-            Standing::Answered(outcome) => Some((
-                if outcome.reachable {
-                    Tone::Hint
-                } else {
-                    Tone::Err
-                },
-                outcome.words.clone(),
-            )),
+            // A failure is a pill under the button, with its details when
+            // asked; what beside the button stays the server's good news.
+            Standing::Answered(outcome) if outcome.problem.is_some() => None,
+            Standing::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
+        };
+        let test_problem = match &test {
+            Standing::Answered(outcome) => outcome.problem.clone(),
+            Standing::Idle | Standing::Asking => None,
         };
         let key_tone = if key.failing { Tone::Err } else { Tone::Hint };
 
@@ -717,6 +724,28 @@ impl SettingsSheet {
             .child(kit::title(title, t))
             .child(fields)
             .child(bar)
+            .children(test_problem.map(|problem| {
+                let open = problem.detail.as_ref().map(|_| details_open);
+                v_flex()
+                    .gap(px(8.))
+                    .child(
+                        h_flex().child(kit::problem_pill(
+                            "provider-test-problem",
+                            problem.summary,
+                            open,
+                            t.err,
+                            t,
+                            cx.listener(|settings, _, _, cx| {
+                                settings.providers.test_details_open =
+                                    !settings.providers.test_details_open;
+                                cx.notify();
+                            }),
+                        )),
+                    )
+                    .children(problem.detail.filter(|_| details_open).map(|words| {
+                        kit::problem_details("provider-test-details", &words, mono.clone(), t)
+                    }))
+            }))
             .child(kit::note(
                 "provider-footer",
                 if creating {

@@ -32,7 +32,7 @@ pub struct Facts {
     agent_providers: BTreeSet<ProviderName>,
     /// What each provider's model list last said, where one was read: why it
     /// failed, or `None` for a provider that answered.
-    heard: HashMap<ProviderName, Option<String>>,
+    heard: HashMap<ProviderName, Option<agent::provider_ops::Problem>>,
     used_tokens: usize,
     window_tokens: usize,
     split: agent::ContextSplit,
@@ -373,14 +373,21 @@ impl Facts {
     /// Why `provider` does not work, if anything says so: the config alone
     /// (`agent::model_ops::provider_problem`: no protocol, no key to send),
     /// else its model list, the last time one was read.
-    pub fn provider_problem(&self, provider: &ProviderName) -> Option<String> {
+    pub fn provider_problem(
+        &self,
+        provider: &ProviderName,
+    ) -> Option<agent::provider_ops::Problem> {
         agent::model_ops::provider_problem(provider, &self.config, Frontend::App)
             .or_else(|| self.heard.get(provider).cloned().flatten())
     }
 
     /// `provider`'s model list answered: `problem` is why it failed, `None`
     /// when its server listed its models.
-    pub fn heard_from(&mut self, provider: ProviderName, problem: Option<String>) {
+    pub fn heard_from(
+        &mut self,
+        provider: ProviderName,
+        problem: Option<agent::provider_ops::Problem>,
+    ) {
         self.heard.insert(provider, problem);
     }
 }

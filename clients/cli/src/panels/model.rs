@@ -24,7 +24,7 @@ use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use agent::config::{Config, ModelRef, ProviderName};
 use agent::config_writer::ConfigWriter;
-use agent::model_ops::{provider_note, sync_lists, ModelList, ModelListState};
+use agent::model_ops::{problem_of, provider_note, sync_lists, ModelList, ModelListState};
 use agent::present::Frontend;
 
 mod settings;
@@ -146,7 +146,7 @@ impl ModelSheet {
     pub(crate) fn fail(&mut self, provider: &ProviderName, message: &str, cfg: &Config) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
             *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
-                ModelListState::Error(message.to_string());
+                ModelListState::Error(message.into());
         }
         self.refresh_list(cfg);
     }
@@ -175,8 +175,21 @@ impl ModelSheet {
             let group = provider.as_str();
             let note = provider_note(provider, cfg);
             let state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let (words, failed) = match &*state {
-                ModelListState::Loaded(models) if !models.is_empty() => {
+            // What the config says is wrong comes before what a list that failed,
+            // or came back empty, says. A list still loading is left to its fetch
+            // (one with nothing to ask with fails at once), and models that were
+            // listed are shown.
+            let settled = match &*state {
+                ModelListState::Loading => false,
+                ModelListState::Loaded(models) => models.is_empty(),
+                ModelListState::Error(_) => true,
+            };
+            let problem = settled
+                .then(|| problem_of(provider, cfg, Frontend::Tui, Some(&state)))
+                .flatten();
+            let (words, failed) = match (&problem, &*state) {
+                (Some(problem), _) => (problem.summary.clone(), true),
+                (None, ModelListState::Loaded(models)) if !models.is_empty() => {
                     for bare in models {
                         let reference = ModelRef::new(provider.clone(), bare.clone());
                         let chosen = cfg.is_active_model(&reference);
@@ -208,9 +221,10 @@ impl ModelSheet {
                     }
                     continue;
                 }
-                ModelListState::Loaded(_) => ("no models".to_string(), false),
-                ModelListState::Loading => ("loading models…".to_string(), false),
-                ModelListState::Error(message) => (message.clone(), true),
+                (None, ModelListState::Loaded(_)) => ("no models".to_string(), false),
+                (None, ModelListState::Loading) => ("loading models…".to_string(), false),
+                // A failed list is the problem above.
+                (None, ModelListState::Error(_)) => (String::new(), true),
             };
             let mut row = Row::link(&provider_id(provider), "Provider", &words)
                 .in_group(group)

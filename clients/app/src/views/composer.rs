@@ -864,7 +864,7 @@ impl Workspace {
                 browsing
                     .as_ref()
                     .and_then(|provider| self.facts.provider_problem(provider))
-                    .as_deref(),
+                    .as_ref(),
             ),
             Which::Status => popovers::status_loading(),
             Which::Clear => popovers::clear_ask(),
@@ -982,10 +982,9 @@ impl Workspace {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             match &*state {
                 agent::model_ops::ModelListState::Loading => loading = true,
-                answered => self.facts.heard_from(
-                    list.provider.clone(),
-                    answered.problem().map(str::to_string),
-                ),
+                answered => self
+                    .facts
+                    .heard_from(list.provider.clone(), answered.problem().cloned()),
             }
         }
         let facts = &self.facts;
@@ -1003,7 +1002,7 @@ impl Workspace {
                 facts.model_ref(),
                 open.browsing.as_ref(),
                 &open.lists,
-                problem.as_deref(),
+                problem.as_ref(),
             )
         };
         open.sheet.set_rows(sheet.rows().to_vec());
@@ -1043,7 +1042,7 @@ impl Workspace {
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     match &*state {
                         agent::model_ops::ModelListState::Loading => None,
-                        answered => Some(answered.problem().map(str::to_string)),
+                        answered => Some(answered.problem().cloned()),
                     }
                 };
                 if let Some(problem) = answered {

@@ -46,6 +46,7 @@ impl ProviderForm {
             |(words, reachable)| agent::provider_ops::connection_test::Outcome {
                 words: words.to_string(),
                 reachable,
+                problem: (!reachable).then(|| agent::provider_ops::Problem::plain(words)),
             },
         ));
         self

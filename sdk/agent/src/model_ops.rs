@@ -18,7 +18,7 @@ use std::time::Duration;
 use config::{BackendProtocol, Config, ProviderName};
 
 use crate::present::{Frontend, Unset, FACT_SEPARATOR};
-use crate::provider_ops::strict_tools;
+use crate::provider_ops::{strict_tools, Problem};
 
 pub mod settings;
 
@@ -28,12 +28,14 @@ pub mod settings;
 pub const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Where one provider's model list stands.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ModelListState {
     Loading,
     /// Bare model names for this provider (no `provider:` prefix).
     Loaded(Vec<String>),
-    Error(String),
+    /// The fetch failed, or was never started: what is wrong, in a short line
+    /// and the raw words behind it.
+    Error(Problem),
 }
 
 impl ModelListState {
@@ -41,7 +43,7 @@ impl ModelListState {
     /// was never started ([`provider_problem`]). `None` while it loads, and
     /// for a provider that answered, with models or none.
     #[must_use]
-    pub fn problem(&self) -> Option<&str> {
+    pub fn problem(&self) -> Option<&Problem> {
         match self {
             Self::Error(why) => Some(why),
             Self::Loading | Self::Loaded(_) => None,
@@ -57,20 +59,48 @@ impl ModelListState {
 /// ([`ModelListState::problem`]). A frontend marks a provider with either as
 /// one that does not work.
 #[must_use]
-pub fn provider_problem(provider: &ProviderName, cfg: &Config, words: Frontend) -> Option<String> {
+pub fn provider_problem(provider: &ProviderName, cfg: &Config, words: Frontend) -> Option<Problem> {
     if let Err(why) = providers::resolver::protocol_for(provider, cfg) {
-        return Some(format!("It cannot be used: {why}."));
+        return Some(Problem::plain(format!("It cannot be used: {why}.")));
     }
     if !providers::resolver::api_key_missing(provider, cfg) {
         return None;
     }
-    Some(if cfg.keyring_unavailable() {
+    Some(Problem::plain(if cfg.keyring_unavailable() {
         cfg.keyring_unavailable_note(provider)
     } else if let Some(unused) = crate::present::KeyNotUsed::of(cfg, provider) {
         unused.line(words)
     } else {
         words.no_api_key().to_string()
-    })
+    }))
+}
+
+/// What is wrong with `provider`, from every source a frontend has: its config
+/// ([`provider_problem`]) first, then what its model list says
+/// ([`ModelListState::problem`]) when it was asked. `None` when nothing says it
+/// does not work.
+#[must_use]
+pub fn problem_of(
+    provider: &ProviderName,
+    cfg: &Config,
+    words: Frontend,
+    list: Option<&ModelListState>,
+) -> Option<Problem> {
+    provider_problem(provider, cfg, words)
+        .or_else(|| list.and_then(ModelListState::problem).cloned())
+}
+
+/// [`problem_of`] for the list of `provider` among `lists`, which it reads.
+#[must_use]
+pub fn problem_in(
+    lists: &[ModelList],
+    provider: &ProviderName,
+    cfg: &Config,
+    words: Frontend,
+) -> Option<Problem> {
+    let list = lists.iter().find(|list| &list.provider == provider);
+    let state = list.map(|list| list.state.lock().unwrap_or_else(PoisonError::into_inner));
+    problem_of(provider, cfg, words, state.as_deref())
 }
 
 /// One provider's live model-list fetch. The fetch is aborted on drop, so
@@ -175,19 +205,28 @@ pub fn spawn_models_fetch_within(
     timeout: Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {
     if providers::resolver::api_key_missing(provider, cfg) {
-        let message = provider_problem(provider, cfg, words)
-            .unwrap_or_else(|| words.no_api_key().to_string());
-        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(message);
+        let problem = provider_problem(provider, cfg, words)
+            .unwrap_or_else(|| Problem::plain(words.no_api_key()));
+        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(problem);
         return None;
     }
     let cfg = cfg.clone();
     let provider = provider.clone();
     Some(tokio::spawn(async move {
         // The picker is interactive, so it needs a deadline the transport does
-        // not give it; the helper explains a timeout in terms of the endpoint.
+        // not give it; a timeout is said in terms of the endpoint.
         let next = match providers::resolver::list_models(&provider, &cfg, timeout).await {
             Ok(ids) => ModelListState::Loaded(ids),
-            Err(message) => ModelListState::Error(message),
+            Err(error) => {
+                let host = providers::resolver::host_of(&providers::resolver::resolved_base_url(
+                    &provider, &cfg,
+                ));
+                let secrets = providers::probe::secrets_of(
+                    cfg.api_key(&provider).as_ref(),
+                    cfg.provider_base_url(&provider).as_deref(),
+                );
+                ModelListState::Error(Problem::of(&error, &host, &secrets))
+            }
         };
         if let Ok(mut guard) = state.lock() {
             *guard = next;
@@ -204,8 +243,8 @@ mod tests {
         let mut cfg = Config::default();
         let anthropic = ProviderName::anthropic();
         assert_eq!(
-            provider_problem(&anthropic, &cfg, Frontend::App).as_deref(),
-            Some(Frontend::App.no_api_key()),
+            provider_problem(&anthropic, &cfg, Frontend::App),
+            Some(Problem::plain(Frontend::App.no_api_key())),
             "the official cloud with no key"
         );
         cfg.providers.entry(anthropic.clone()).or_default().base_url =
@@ -218,18 +257,183 @@ mod tests {
         let ghost = ProviderName::new("ghost").unwrap();
         assert!(
             provider_problem(&ghost, &cfg, Frontend::App)
-                .is_some_and(|why| why.starts_with("It cannot be used: ")),
+                .is_some_and(|why| why.summary.starts_with("It cannot be used: ")),
             "no protocol to speak"
         );
+    }
+
+    #[test]
+    fn a_provider_does_not_work_by_its_config_or_by_its_list() {
+        let (name, cfg) = provider_at("http://127.0.0.1:9/v1", "k");
+        let down = ModelListState::Error(Problem::plain("Not reachable at 127.0.0.1:9"));
+        let lists = [ModelList {
+            provider: name.clone(),
+            state: Arc::new(Mutex::new(down)),
+            fetch: None,
+            words: Frontend::App,
+        }];
+        assert_eq!(
+            problem_in(&lists, &name, &cfg, Frontend::App),
+            Some(Problem::plain("Not reachable at 127.0.0.1:9")),
+            "the list says"
+        );
+        assert_eq!(
+            problem_in(&[], &name, &cfg, Frontend::App),
+            None,
+            "never asked"
+        );
+        let loaded = ModelListState::Loaded(Vec::new());
+        assert_eq!(problem_of(&name, &cfg, Frontend::App, Some(&loaded)), None);
+        // The config's reason comes before the list's.
+        let ghost = ProviderName::new("ghost").unwrap();
+        let said = problem_of(
+            &ghost,
+            &cfg,
+            Frontend::App,
+            Some(&ModelListState::Error(Problem::plain("late"))),
+        )
+        .expect("a ghost cannot be used");
+        assert!(said.summary.starts_with("It cannot be used: "), "{said:?}");
     }
 
     #[test]
     fn a_list_names_a_problem_only_when_it_failed() {
         assert_eq!(ModelListState::Loading.problem(), None);
         assert_eq!(ModelListState::Loaded(Vec::new()).problem(), None);
+        let problem = Problem::plain("refused");
         assert_eq!(
-            ModelListState::Error("refused".to_string()).problem(),
-            Some("refused")
+            ModelListState::Error(problem.clone()).problem(),
+            Some(&problem)
+        );
+    }
+
+    fn provider_at(address: &str, key: &str) -> (ProviderName, Config) {
+        let name = ProviderName::new("lab").unwrap();
+        let mut cfg = Config::default();
+        cfg.providers.insert(
+            name.clone(),
+            config::schema::ProviderConfig {
+                protocol: Some(BackendProtocol::OpenAi),
+                base_url: Some(address.to_string()),
+                ..Default::default()
+            },
+        );
+        cfg.set_resolved_key(&name, Some(key.into()));
+        (name, cfg)
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_down_is_a_short_line_with_the_raw_words_behind_it() {
+        let key = "sk-secret-0123456789";
+        // A port nothing listens on: bind, note it, let go.
+        let port = {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let (name, cfg) = provider_at(&format!("http://127.0.0.1:{port}/v1"), key);
+        let state = Arc::new(Mutex::new(ModelListState::Loading));
+        spawn_models_fetch_within(
+            Arc::clone(&state),
+            &name,
+            &cfg,
+            Frontend::App,
+            Duration::from_secs(10),
+        )
+        .expect("a key is configured, so the fetch starts")
+        .await
+        .expect("the fetch task completes");
+        let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let ModelListState::Error(problem) = &*guard else {
+            panic!("expected an error, got {guard:?}");
+        };
+        assert_eq!(
+            problem.summary,
+            format!("Not reachable at 127.0.0.1:{port}")
+        );
+        let detail = problem.detail.as_deref().expect("the transport's words");
+        assert!(!detail.is_empty() && !detail.contains(key), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn the_password_of_an_address_shows_in_neither_the_summary_nor_the_details() {
+        let port = {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let (name, cfg) = provider_at(&format!("http://user:pw-9f3a1c@127.0.0.1:{port}/v1"), "k");
+        let state = Arc::new(Mutex::new(ModelListState::Loading));
+        spawn_models_fetch_within(
+            Arc::clone(&state),
+            &name,
+            &cfg,
+            Frontend::App,
+            Duration::from_secs(10),
+        )
+        .unwrap()
+        .await
+        .unwrap();
+        let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let ModelListState::Error(problem) = &*guard else {
+            panic!("expected an error, got {guard:?}");
+        };
+        assert_eq!(
+            problem.summary,
+            format!("Not reachable at 127.0.0.1:{port}")
+        );
+        let detail = problem.detail.as_deref().expect("the transport's words");
+        assert!(!detail.contains("pw-9f3a1c"), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_a_timeout_with_nothing_behind_it() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let (name, cfg) = provider_at(&format!("http://127.0.0.1:{port}"), "k");
+        let state = Arc::new(Mutex::new(ModelListState::Loading));
+        spawn_models_fetch_within(
+            Arc::clone(&state),
+            &name,
+            &cfg,
+            Frontend::App,
+            Duration::from_millis(120),
+        )
+        .unwrap()
+        .await
+        .unwrap();
+        let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let ModelListState::Error(problem) = &*guard else {
+            panic!("expected an error, got {guard:?}");
+        };
+        assert_eq!(
+            problem.summary,
+            format!("No answer from 127.0.0.1:{port} after 120 ms")
+        );
+        assert_eq!(problem.detail, None);
+    }
+
+    #[test]
+    fn a_provider_with_no_key_never_starts_its_fetch_and_says_why() {
+        let cfg = Config::default();
+        let state = Arc::new(Mutex::new(ModelListState::Loading));
+        assert!(spawn_models_fetch_within(
+            Arc::clone(&state),
+            &ProviderName::anthropic(),
+            &cfg,
+            Frontend::App,
+            Duration::from_secs(1),
+        )
+        .is_none());
+        assert_eq!(
+            *state.lock().unwrap(),
+            ModelListState::Error(Problem::plain(Frontend::App.no_api_key()))
         );
     }
 }
