@@ -22,6 +22,7 @@ pub mod facts;
 pub mod fleet;
 pub mod glint;
 pub mod help;
+pub mod history;
 pub mod icons;
 pub mod keymap;
 pub mod menus;

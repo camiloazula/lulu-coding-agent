@@ -551,6 +551,7 @@ mod macos {
         sidebar::collapsed_workspaces_keep_their_spacing_in_a_crowded_list(context());
         sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
         sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
+        sidebar::back_and_forward_walk_the_sessions_that_were_in_front(context());
         sidebar::the_grouping_survives_a_relaunch(context());
         sidebar::the_collapse_survives_a_relaunch(context());
         pinned_flows();
@@ -704,6 +705,7 @@ mod macos {
             sidebar::a_crowded_by_time_list_keeps_its_rows_tall(context());
             sidebar::plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(context());
             sidebar::ctrl_tab_cycles_the_recent_sessions_across_workspaces(context());
+            sidebar::back_and_forward_walk_the_sessions_that_were_in_front(context());
             sidebar::the_grouping_survives_a_relaunch(context());
             golden::finish(false);
             return;

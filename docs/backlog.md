@@ -798,9 +798,14 @@ badge and its notifications are written against the Metal path.
   is not the strip's), but that the window follows a press-and-move and that a
   double click zooms or minimizes as the system's setting says is for a look in
   `just run-app`.
-- **The sidebar's toggle in the native title bar** may lose its click to the
-  window-drag area on macOS (the bar moves the window on a press); the
-  headless test clicks it, a person must.
+- **The title row's buttons (the sidebar's toggle, Back and Forward)** may lose
+  their clicks to the window-drag area on macOS (the bar moves the window on a
+  press); the headless test clicks them, a person must.
+- **Back and Forward from the trackpad**: the mouse's back and forward buttons
+  and the three-finger swipe between pages (when the system sends it as a swipe
+  event) arrive as navigation presses and are heard; the two-finger swipe
+  arrives as a scroll and is not. `⌘[` cannot be typed where `[` needs `⌥` (some
+  layouts). A look in `just run-app`.
 - **Leaving the rename field cancels it** (only `⏎` saves). Saving on blur is
   a one-line change in `Shell::on_rename_input` if people expect it.
 

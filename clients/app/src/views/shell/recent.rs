@@ -133,6 +133,7 @@ impl Shell {
         }
         if let Some(key) = self.open.get(self.front).map(|slot| slot.key) {
             self.touch_recent(key);
+            self.history.visit(key);
         }
         cx.notify();
     }

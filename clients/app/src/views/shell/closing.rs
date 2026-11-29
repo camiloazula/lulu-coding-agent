@@ -463,6 +463,7 @@ impl Shell {
             gone.push(slot.key);
         }
         self.forget_recent(&gone);
+        self.history.forget(&gone);
         for key in gone {
             self.withdraw(key, cx);
         }
@@ -473,8 +474,17 @@ impl Shell {
         // The one in front stays in front, wherever it is now.
         if let Some(at) = front_key.and_then(|key| self.slot_of_key(key)) {
             self.front = at;
+        } else if let Some(at) = self
+            .history
+            .current()
+            .and_then(|key| self.slot_of_key(*key))
+        {
+            // It went: the session the history stands on, as a browser does
+            // after a closed tab, so what is ahead of it is not lost.
+            self.switch_to(at, window, cx);
         } else {
-            // It went: the nearest session of its workspace, else the first.
+            // Nothing to stand on: the nearest session of its workspace, else
+            // the first.
             let near = front_group
                 .and_then(|group| {
                     let before = places.first().copied().unwrap_or(0).min(self.open.len());

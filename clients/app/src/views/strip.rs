@@ -1,10 +1,10 @@
 //! The strip over the centre column (`app.md` §7): 34 px, the height of the
 //! sidebar's title row, so the two read as one bar across the window, with a
 //! `line` rule along its bottom edge. It says where you are and acts on it:
-//! at the left, after the window controls and the sidebar's toggle while the
-//! sidebar is hidden, the session's title (a click opens the session's menu,
-//! hung from it), the workspace's folder (a click reveals it) and its branch;
-//! at the right the changes the session's tools made (`2 files · +14 −3`, a
+//! at the left, after the window controls, the sidebar's toggle while the
+//! sidebar is hidden and Back and Forward (which start the strip in the rail),
+//! the session's title (a click opens the session's menu, hung from it), the
+//! workspace's folder (a click reveals it) and its branch; at the right the changes the session's tools made (`2 files · +14 −3`, a
 //! click opens the pane on Changes), the window's corner (Open workspace,
 //! Settings and Help) and the review pane's toggle. Apart from
 //! its buttons it is the window's handle: a press and a move drag the window
@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 
 use super::shell::{Shell, STRIP_TITLE};
-use super::sidebar::{corner_button, panel_toggle, toggle_sidebar};
+use super::sidebar::{corner_button, panel_toggle, title_buttons};
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{Act, Do};
 use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
@@ -122,8 +122,14 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement
                 .gap(px(8.))
                 .items_center()
                 .min_w_0()
-                .when(hidden, |left| {
-                    left.child(toggle_sidebar("show-sidebar", true, &t))
+                // Back and Forward, with the sidebar's toggle before them while
+                // the sidebar is hidden; in the rail they start the strip.
+                .when(hidden || shell.compact(), |left| {
+                    left.child(title_buttons(
+                        shell,
+                        hidden.then_some(("show-sidebar", true)),
+                        &t,
+                    ))
                 })
                 .child(title_el)
                 .children(

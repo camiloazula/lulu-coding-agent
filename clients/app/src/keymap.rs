@@ -1,7 +1,7 @@
 //! The app's keymap (`docs/design/app.md` §6): every key the window answers
 //! to, in one table the other surfaces read. The grammar is the TUI's with
 //! `⌘` where it says `ctrl`, plus the keys only a window has (`⌘N`, `⌘O`,
-//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`), spelled the way the menu bar spells them.
+//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`, `⌘[`, `⌘]`), spelled the way the menu bar spells them.
 //!
 //! [`BINDINGS`] is the table. The chords in it are what [`bind`] hands GPUI;
 //! the menu bar (`menus`) puts each chord's [`Act`] in a menu, where the
@@ -15,6 +15,7 @@ use agent::commands::Builtin;
 use gpui_kit::{App, KeyBinding};
 
 use crate::directory::View;
+use crate::history::Way;
 use crate::theme::TextSize;
 
 /// Something the app does that a key, a menu item, the palette or a button
@@ -77,6 +78,9 @@ pub enum Act {
     /// The other way along them: the one least recently in front first
     /// (`⌃⇧⇥`).
     RecentPrevious,
+    /// Back or Forward along the sessions that were in front (`⌘[`, `⌘]`, the
+    /// title row's buttons, the mouse's).
+    Go(Way),
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
     /// The window's text one size larger or smaller, or the default size back
@@ -136,6 +140,7 @@ impl Act {
             Self::View(view) => view.words().to_string(),
             Self::RecentNext => "Next recent session".to_string(),
             Self::RecentPrevious => "Previous recent session".to_string(),
+            Self::Go(way) => way.words().to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
             Self::TextSize(TextStep::Larger) => "Larger text".to_string(),
             Self::TextSize(TextStep::Smaller) => "Smaller text".to_string(),
@@ -174,6 +179,7 @@ impl Act {
             | Self::View(_)
             | Self::RecentNext
             | Self::RecentPrevious
+            | Self::Go(_)
             | Self::ToggleSidebar => Some(WORKSPACE),
         }
     }
@@ -181,6 +187,8 @@ impl Act {
 
 /// The key context of the conversation's window.
 pub const WORKSPACE: &str = "Workspace";
+/// The key context of the composer's message box, around its editor.
+pub const COMPOSER: &str = "Composer";
 /// The key context of the Help sheet.
 pub const HELP: &str = "Help";
 /// The key context of the Settings sheet.
@@ -467,6 +475,20 @@ pub const BINDINGS: &[Binding] = &[
     Binding::new(
         Sessions,
         "",
+        "Back",
+        "The session that was in front before this one, as a browser goes back; the mouse's back button too",
+    )
+    .chords(&[chord("cmd-[", Act::Go(Way::Back))]),
+    Binding::new(
+        Sessions,
+        "",
+        "Forward",
+        "The session Back left; nowhere to go once another session is opened",
+    )
+    .chords(&[chord("cmd-]", Act::Go(Way::Forward))]),
+    Binding::new(
+        Sessions,
+        "",
         "Close workspace",
         "Its sessions close with it; a turn or a question waiting asks first",
     )
@@ -664,6 +686,15 @@ pub fn bind(cx: &mut App) {
             .flat_map(|binding| binding.chords)
             .map(|chord| KeyBinding::new(chord.stroke, Do(chord.act), chord.act.context())),
     );
+    // `⌘[` and `⌘]` in the message box are the window's Back and Forward, not
+    // the editor's block outdent and indent (a message has no blocks). Bound
+    // after the editor's own, to the same depth, so these win; every other
+    // input keeps them.
+    let in_composer = format!("{COMPOSER} > Input");
+    cx.bind_keys([
+        KeyBinding::new("cmd-[", Do(Act::Go(Way::Back)), Some(&in_composer)),
+        KeyBinding::new("cmd-]", Do(Act::Go(Way::Forward)), Some(&in_composer)),
+    ]);
     // `esc` in the Help sheet, wherever its keyboard is: the sheet's own
     // ladder (clear the search, then close).
     cx.bind_keys([KeyBinding::new(
@@ -729,6 +760,8 @@ mod tests {
             ("cmd-=", "⌘="),
             ("cmd--", "⌘−"),
             ("cmd-0", "⌘0"),
+            ("cmd-[", "⌘["),
+            ("cmd-]", "⌘]"),
         ] {
             assert_eq!(chord_label(stroke), label);
         }
@@ -763,6 +796,8 @@ mod tests {
             (Act::TextSize(TextStep::Reset), "⌘0"),
             (Act::RecentNext, "⌃⇥"),
             (Act::RecentPrevious, "⌃⇧⇥"),
+            (Act::Go(Way::Back), "⌘["),
+            (Act::Go(Way::Forward), "⌘]"),
         ] {
             assert_eq!(
                 for_act(act).map(Binding::label).as_deref(),

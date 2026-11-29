@@ -531,6 +531,7 @@ impl Workspace {
             | Act::View(_)
             | Act::RecentNext
             | Act::RecentPrevious
+            | Act::Go(_)
             | Act::ToggleSidebar
             | Act::TextSize(_) => self.ask_shell(act, window, cx),
             // A close the window is asking about is answered by the key that

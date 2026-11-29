@@ -40,6 +40,7 @@ use super::add_menu::Submenu;
 use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
+use crate::keymap::COMPOSER;
 use crate::pictures::Picture;
 use crate::popover::{Answer, Sheet};
 use crate::popovers;
@@ -1550,6 +1551,8 @@ pub(super) fn render(
                     .child(super::add_menu::button(ws, &t, cx))
                     .child(
                         div()
+                            // Where `⌘[` and `⌘]` are the window's (`keymap::bind`).
+                            .key_context(COMPOSER)
                             .flex_1()
                             .min_w_0()
                             .slot(Slot::Body, &t)
