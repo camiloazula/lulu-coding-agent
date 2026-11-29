@@ -206,9 +206,6 @@ impl SettingsSheet {
         cx.notify();
     }
 
-    pub(super) fn save_models_field(&mut self, _field: &str, _text: &str, _cx: &mut Context<Self>) {
-    }
-
     /// Save a change of the defaults and rebuild the agent from it, saying
     /// `message` when it is done. A choice that shows itself in the control
     /// that made it says nothing: only a failure speaks.
@@ -596,7 +593,7 @@ impl SettingsSheet {
             self.models.effort = None;
             let body = vec![kit::note(
                 "effort-empty",
-                "no model yet: choose one in Defaults",
+                agent::present::NO_MODEL_YET,
                 Tone::Hint,
                 t,
             )];

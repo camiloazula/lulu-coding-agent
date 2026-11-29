@@ -182,6 +182,14 @@ impl Saver {
             .unwrap_or(global)
     }
 
+    /// The config the agent on `op_tx` runs on: its own folder's
+    /// ([`Self::config_in`]), the merged one when the saver does not know the
+    /// agent.
+    pub fn config_of(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>) -> Config {
+        self.agent(op_tx)
+            .map_or_else(|| self.config(), |own| self.config_in(&own.folder))
+    }
+
     /// The project config of `folder` (resolved) as it was read now: `None`
     /// when it has none, or the file could not be read.
     pub fn set_project(&self, folder: std::path::PathBuf, file: Option<ProjectFile>) {

@@ -1,4 +1,4 @@
-//! The sections of the Settings sheet (`app.md` §10): thirteen, in four
+//! The sections of the Settings sheet (`app.md` §10): fourteen, in four
 //! groups, and the slash commands that open them. The one list the window's
 //! navigation, the palette's Settings rows and the command dispatcher read.
 
@@ -41,6 +41,7 @@ pub enum Section {
     Providers,
     Defaults,
     Effort,
+    Context,
     Permissions,
     Profiles,
     Capabilities,
@@ -54,10 +55,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Providers,
         Self::Defaults,
         Self::Effort,
+        Self::Context,
         Self::Permissions,
         Self::Profiles,
         Self::Capabilities,
@@ -77,6 +79,7 @@ impl Section {
             Self::Providers => "Providers",
             Self::Defaults => "Defaults",
             Self::Effort => "Effort and thinking",
+            Self::Context => "Context",
             Self::Permissions => "Permissions",
             Self::Profiles => "Profiles",
             Self::Capabilities => "Capabilities",
@@ -93,7 +96,7 @@ impl Section {
     #[must_use]
     pub const fn group(self) -> Group {
         match self {
-            Self::Providers | Self::Defaults | Self::Effort => Group::Model,
+            Self::Providers | Self::Defaults | Self::Effort | Self::Context => Group::Model,
             Self::Permissions
             | Self::Profiles
             | Self::Capabilities
@@ -139,7 +142,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_groups_hold_thirteen_sections_in_the_designs_order() {
+    fn four_groups_hold_fourteen_sections_in_the_designs_order() {
         let names: Vec<(&str, Vec<&str>)> = Group::ALL
             .into_iter()
             .map(|group| (group.name(), group.sections().map(Section::name).collect()))
@@ -149,7 +152,7 @@ mod tests {
             vec![
                 (
                     "Model",
-                    vec!["Providers", "Defaults", "Effort and thinking"]
+                    vec!["Providers", "Defaults", "Effort and thinking", "Context"]
                 ),
                 (
                     "Agent",

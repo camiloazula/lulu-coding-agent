@@ -176,7 +176,7 @@ impl SettingsSheet {
 
     // -- Capabilities ---------------------------------------------------
 
-    fn toggle_cap(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn toggle_cap(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.refuse_while_busy(cx) {
             return;
         }

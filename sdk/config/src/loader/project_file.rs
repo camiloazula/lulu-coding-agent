@@ -68,6 +68,17 @@ impl ProjectFile {
         Ok(merged)
     }
 
+    /// What this file sets on `model`'s settings that lulu honours when it is
+    /// merged over the user's config: the sampling knobs a project may set. A
+    /// context window, reply room, thinking budget or stop sequences it sets are
+    /// the user's own file's alone (`project_providers`), so they are not here.
+    #[must_use]
+    pub fn model_settings(&self, model: &model::ModelRef) -> model::ModelSettings {
+        let mut kept = self.doc.clone();
+        super::project_providers::keep_project_providers(&mut kept);
+        kept.model_settings(model)
+    }
+
     /// What this file set that lulu ignores. `global` is the user's own
     /// config; `merged` is the config [`Self::over`] made of it.
     #[must_use]
