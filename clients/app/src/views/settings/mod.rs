@@ -1,4 +1,4 @@
-//! The Settings sheet (`app.md` §10): thirteen sections on the left in four
+//! The Settings sheet (`app.md` §10): fourteen sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
 //! window hosts (`views::shell`'s `sheet`), with a search field over the
 //! section list (`search`). Every field saves as you leave it,
@@ -10,6 +10,7 @@
 
 mod app_prefs;
 mod appearance;
+mod context;
 pub mod index;
 mod integrations;
 pub mod jobs;
@@ -353,6 +354,8 @@ pub struct SettingsSheet {
     /// The Appearance page's selects and fonts, once it has been drawn.
     appearance: appearance::State,
     models: model_pages::State,
+    /// The Context page's report from the agent.
+    context: context::State,
     integrations: integrations::State,
     skills: skills::State,
     plugins: plugins::State,
@@ -380,6 +383,7 @@ impl SettingsSheet {
             log_level: None,
             appearance: appearance::State::default(),
             models: model_pages::State::default(),
+            context: context::State::default(),
             integrations: integrations::State::default(),
             skills: skills::State::default(),
             plugins: plugins::State::default(),
@@ -412,7 +416,7 @@ impl SettingsSheet {
     /// view and gives its text box the keyboard.
     fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
         match &spot.needs {
-            Needs::Nothing | Needs::Reasoning => {}
+            Needs::Nothing | Needs::Reasoning | Needs::Model | Needs::Session => {}
             Needs::Provider { openai } => self.open_provider_of_kind(*openai, cx),
             Needs::Server(transport) => self.open_server_of_kind(*transport, cx),
             Needs::Expanded(id) => self.expand_capability(id.clone()),
@@ -667,6 +671,11 @@ impl SettingsSheet {
                 app.update(|cx| match outcome {
                     Ok(reloaded) => {
                         backend.land(&reloaded, cx);
+                        // What the agent reports follows what it was rebuilt on.
+                        let _ = window.update(cx, |settings, cx| {
+                            settings.context.expire();
+                            cx.notify();
+                        });
                         if let Some((tone, words)) = outcome_words(&reloaded, message) {
                             let _ = window.update(cx, |settings, cx| settings.say(tone, words, cx));
                         }
@@ -874,6 +883,7 @@ impl Render for SettingsSheet {
         // when it went stale or the session in front changed.
         let _ = self.skills_found(cx);
         let _ = self.plugins_found(cx);
+        self.note_session(cx);
         let aim = self.aim.clone();
         // Where the element was is only what this frame says: a page that
         // does not draw it leaves it unplaced.
@@ -884,6 +894,7 @@ impl Render for SettingsSheet {
             Section::Providers => self.providers_page(&t, window, cx),
             Section::Defaults => self.defaults_page(&t, window, cx),
             Section::Effort => self.effort_page(&t, window, cx),
+            Section::Context => self.context_page(&t, window, cx),
             Section::Permissions => self.permissions_page(&t, cx),
             Section::Profiles => self.profiles_page(&t, cx),
             Section::Capabilities => self.capabilities_page(&t, window, cx),

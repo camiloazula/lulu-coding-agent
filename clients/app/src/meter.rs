@@ -3,6 +3,7 @@
 //! parts and a row for each. The figures are the agent's last
 //! `ContextUsage`, the count and its three parts (`agent::ContextSplit`),
 //! which add up; the words and the counts' format are `agent::present`'s.
+//! Under the parts is one row that opens Settings on the Context page.
 //! `views::meter` draws it.
 
 use crate::facts::Facts;
@@ -20,6 +21,9 @@ pub struct Card {
     pub warn: bool,
     /// The parts, in the bar's order, left to right.
     pub parts: Vec<Part>,
+    /// The words of the row under the parts, which opens Settings on the
+    /// Context page.
+    pub details: &'static str,
 }
 
 /// One part of the next request: its name, its count, its share of the bar
@@ -62,6 +66,7 @@ impl Card {
             used: agent::present::context_used(facts.used_tokens(), window),
             warn: facts.near_full(),
             parts,
+            details: agent::present::CONTEXT_DETAILS,
         }
     }
 }
@@ -90,6 +95,7 @@ mod tests {
         assert_eq!(card.percent, Some(14));
         assert_eq!(card.used, "~39.1K / 262K");
         assert!(!card.warn);
+        assert_eq!(card.details, "Context details…");
         let rows: Vec<_> = card
             .parts
             .iter()

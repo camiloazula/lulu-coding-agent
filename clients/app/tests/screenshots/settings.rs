@@ -1071,7 +1071,7 @@ pub(crate) fn pressing_create_saves_the_field_being_typed(mut cx: HeadlessAppCon
 
 /// [`backend`] with the agent's registry behind it, the way the app starts it,
 /// so the capabilities, MCP and Web search pages have what they list.
-fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+pub(crate) fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
@@ -1166,11 +1166,12 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
             settings.set_model_lists(lists, cx);
         });
     });
-    // Appearance has its own board, with the Theme menu open.
+    // Appearance has its own board, with the Theme menu open, and Context one
+    // with a session in front (`context.rs`).
     for section in Section::ALL
         .into_iter()
         .skip(1)
-        .filter(|section| *section != Section::Appearance)
+        .filter(|section| !matches!(section, Section::Appearance | Section::Context))
     {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
@@ -2606,6 +2607,8 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
             },
         ),
         "~/.lulu",
+        // No session in front: the Context page draws no session's rows.
+        index::Front::default(),
     );
     let providers: Vec<String> = saver
         .config()
