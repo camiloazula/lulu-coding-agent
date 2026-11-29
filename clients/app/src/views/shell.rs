@@ -20,6 +20,7 @@ mod archiving;
 mod arranging;
 mod closing;
 mod git;
+mod history;
 mod pinning;
 mod project;
 mod recent;
@@ -59,6 +60,7 @@ use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group, GroupBy, Open, State};
 use crate::fleet::{Fleet, Started};
+use crate::history::{History, Way};
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Notice, Poster};
 use crate::platform::Platform;
@@ -238,6 +240,10 @@ pub struct Shell {
     /// The open sessions by the key of their slot, the one last in front first
     /// (see [`recent`]).
     recent: Vec<u64>,
+    /// The sessions that were in front one after the other, by the key of their
+    /// slot, and the one in front: what Back and Forward walk along (see
+    /// [`history`]).
+    history: History<u64>,
     /// `ctrl-tab` is cycling through [`Self::recent`] and `ctrl` is held.
     cycling: Option<recent::Cycle>,
     /// Sessions on their way between the lists (being archived or restored):
@@ -423,6 +429,7 @@ impl Shell {
             unfolded_days: HashSet::new(),
             pinned_collapsed: kept.pinned_collapsed,
             recent: Vec::new(),
+            history: History::new(),
             cycling: None,
             moving: HashSet::new(),
             fence: directory::Fence::default(),
@@ -989,7 +996,9 @@ impl Shell {
         }
         self.front = at;
         if self.cycling.is_none() {
-            self.touch_recent(self.open[at].key);
+            let key = self.open[at].key;
+            self.touch_recent(key);
+            self.history.visit(key);
         }
         // The session in front always has its row in sight: a fold that hides
         // it opens (until it is folded again; it is not kept), and so does the
@@ -1470,6 +1479,7 @@ impl Shell {
             Act::View(view) => self.show_view(view, window, cx),
             Act::RecentNext => self.cycle_recent(1, window, cx),
             Act::RecentPrevious => self.cycle_recent(-1, window, cx),
+            Act::Go(way) => self.go(way, window, cx),
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
@@ -1988,6 +1998,17 @@ impl Render for Shell {
                     .bg(t.bg)
                     .text_color(t.text)
                     .on_action(cx.listener(Self::on_do))
+                    // The mouse's back and forward buttons (and the system's
+                    // swipe, which arrives as them) go along the history. A
+                    // layer over the window takes the press before it gets here.
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
+                        cx.listener(|shell, _, window, cx| shell.go(Way::Back, window, cx)),
+                    )
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
+                        cx.listener(|shell, _, window, cx| shell.go(Way::Forward, window, cx)),
+                    )
                     // The sidebar's edge, held, follows the pointer over the
                     // whole window; let go anywhere, it is dropped.
                     .on_mouse_move(cx.listener(Self::drag_sidebar_edge))

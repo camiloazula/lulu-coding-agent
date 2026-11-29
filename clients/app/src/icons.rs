@@ -255,11 +255,15 @@ pub enum Chrome {
     Attach,
     /// Back to the end of the transcript, once the reader scrolled up.
     Latest,
+    /// Back along the sessions that were in front, in the window's title row.
+    HistoryBack,
+    /// Forward along them again, in the window's title row.
+    HistoryForward,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 44] = [
         Self::Search,
         Self::Add,
         Self::Sidebar,
@@ -302,6 +306,8 @@ impl Chrome {
         Self::Effort,
         Self::Attach,
         Self::Latest,
+        Self::HistoryBack,
+        Self::HistoryForward,
     ];
 
     /// The shape of this control's icon.
@@ -348,6 +354,8 @@ impl Chrome {
             Self::Effort => IconName::Brain,
             Self::Attach => IconName::Paperclip,
             Self::Latest => IconName::ArrowDown,
+            Self::HistoryBack => IconName::ChevronLeft,
+            Self::HistoryForward => IconName::ChevronRight,
         }
     }
 
@@ -642,7 +650,8 @@ mod tests {
 
     /// One shape, one meaning: no two glyphs share a shape, and a control's
     /// or a section's icon is never another's, except that closing,
-    /// dismissing and removing are all the one cross.
+    /// dismissing and removing are all the one cross. The right chevron is
+    /// the fold's in a list and Forward's in the window's title row.
     #[test]
     fn one_shape_carries_one_meaning() {
         let mut seen: Vec<(String, String)> = Vec::new();
@@ -660,8 +669,11 @@ mod tests {
                 let crosses = ["ClosePane", "Dismiss", "Remove"];
                 let both_crosses =
                     crosses.contains(&who.as_str()) && crosses.contains(&other.as_str());
+                let chevrons = ["Folded", "HistoryForward"];
+                let both_chevrons =
+                    chevrons.contains(&who.as_str()) && chevrons.contains(&other.as_str());
                 assert!(
-                    path != other_path || both_crosses,
+                    path != other_path || both_crosses || both_chevrons,
                     "{who} and {other} are both {path}"
                 );
             }

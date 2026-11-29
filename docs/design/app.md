@@ -97,7 +97,7 @@ the TUI).
 | `sunk` | `#111214` | `#f2f2f3` | The sidebar, the pane, a window's title bar |
 | `surface` | `#1c1d20` | `#ffffff` | A card, the composer, a popover, inputs, fenced code |
 | `raised` | white 8% | black 6% | The focused row, hover, the focused choice, the pressed fact; inline code in an answer |
-| `line` | `#26282c` | `#e0e0e3` | Every 1 px border, the meter's empty cells |
+| `line` | `#26282c` | `#e0e0e3` | Every 1 px border, the meter's empty cells, the ink of a title-row button with nowhere to go |
 | `text` | `#e3e4e6` | `#2a2b2e` | Labels, typed text, keys |
 | `muted` | `#8a8d93` | `#717379` | Paths, descriptions, notices, summaries, inactive tabs |
 | `hint` | `#5f626a` | `#9a9ca3` | Meta on the right, placeholders, group headings; the border of the one box that has the keyboard |
@@ -314,7 +314,7 @@ icon (what an icon-only button does; the button paints it) or a `Page` icon
 when another module names an icon or an SVG path, so a status icon is never
 drawn from a literal elsewhere. Other tests assert the table by identity (each
 glyph's shape and `Role`), that no shape carries two meanings (closing,
-dismissing and removing are the one cross), the send button's states, the
+dismissing and removing are the one cross; the right chevron is the fold's in a list and Forward's in the title row), the send button's states, the
 meter's colours, that every icon resolves in the asset source, and, on a drawn
 window, that each icon is 14 px wide and high.
 
@@ -403,6 +403,11 @@ window, that each icon is 14 px wide and high.
   shares `Copy` (which copies a theme) and `Revert` (which puts a preset's
   colours back) with the controls above, each keeping its one meaning: copy,
   put back. `Chrome::Latest` (a down arrow) is the transcript's way back to the end once the reader scrolled up (§9.4).
+  The title row's (§7): `Chrome::HistoryBack` and `HistoryForward` (Lucide's
+  `chevron-left` and `chevron-right`, gpui-kit's own), `hint`, and `line` while
+  there is nowhere to go; Forward's chevron is the fold's too (the one shape
+  two meanings share, apart from the cross), since one is a row in a list and
+  the other a button in the window's title row.
   The tray's (§7): `Chrome::Effort` (a brain, Lucide's `brain`, added in
   `assets.rs`) before the reasoning's words, in `muted`; the profile takes
   its Settings section's icon (`Page`, `user-round`), the same meaning; the provider and the
@@ -441,6 +446,7 @@ says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
+`⌘[` and `⌘]` Back and Forward along the sessions that were in front (§7),
 `⌘U` add files or photos to the message (§9.1), `⌘,` settings, `⌘=` larger text, `⌘−` smaller text and `⌘0` the default
 text size (the View menu's three items; they work over Settings too, §10),
 `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
@@ -458,7 +464,8 @@ takes it first. `⌘W`, the `×` and a press on the scrim close
 the sheet at once, saving a field mid-edit as leaving it does. While it is up
 its keys are its own: `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help
 and About still work, and the conversation's chords (`⌘1…9`, `⌘N`, `⌘O`, `⌘K`,
-`⌘B`) are not heard (the sheet is drawn outside the window's key context), and
+`⌘B`, `⌘[`, `⌘]`) are not heard (the sheet is drawn outside the window's key
+context), and
 `⌘Q` goes through the session's quit guard (§9.12). Opening a sheet closes the
 overlays that are up first (§9.12). In
 Settings and Help `esc` clears the search field and then closes (§10). Keys are spelled the way the menu
@@ -472,7 +479,7 @@ ways the terminal lacked, and the app uses all three:
   bar. An item asks for the same action the key does (`keymap::Do`), so the
   system draws the key beside it and the two cannot disagree. Menus: Lulu
   (About, Settings…, Quit), File (sessions, the next and previous recent
-  session, workspaces, Add files or photos, Archive session, Close), View (the
+  session, Back and Forward, workspaces, Add files or photos, Archive session, Close), View (the
   palette, the sidebar, the review pane, commit, the sidebar's views By workspace, By time and
   Archived, the mode) and Help. There is no Commands menu: it repeated the
   palette's list, so the commands live in the palette and Help alone.
@@ -518,7 +525,7 @@ by default.
 
 ```
 ┌ sidebar ──────┬ centre ─────────────────────────────────┬ review pane ─────┐
-│ ● ● ●       ▯ │ title ▾ folder ⎇ branch  +14 −3  ⊕ ⚙ ? ▯ │                  │
+│ ● ● ●  ▯ ‹ ›  │ title ▾ folder ⎇ branch  +14 −3  ⊕ ⚙ ? ▯ │                  │
 │ Search        │ ▸ map the shell card code   summary 3 steps│ Steps 5 Changes 2│
 │ Needs you  1  │ ▸ why does esc say leave out?   summary  │ ───────────────  │
 │ ⊘ waiting·coco│ ▌ your message                           │ M tui/shell.rs   │
@@ -581,17 +588,24 @@ by default.
   stands before the toggle: it puts the pane in the session's place, the
   transcript and the composer both out of sight, at every width; the button is
   then Show session (`Minimize2`, its name in the tooltip only), which puts the
-  session back beside the pane. Hiding the pane leaves the expanded view. With the sidebar hidden
-  (`⌘B`) the strip starts after the window controls with the sidebar's toggle
-  (`Show sidebar`) before the title, so the folder is never out of sight
-  (built, #458, #517). Apart from its buttons the strip is the window's handle:
-  a press and a move drag the window and a double click zooms it
-  (`window.titlebar_double_click()` on macOS, which follows the system's
-  setting; `zoom_window()` elsewhere), as the sidebar's row does; a press on a
-  button is no press on the strip. The sidebar's own toggle (`Hide sidebar  ⌘B`)
-  is at the right of its top row, always (the native title bar's drag area may
-  take its click on macOS: a live check, [backlog](../backlog.md)). Both toggles
-  press what their keys press.
+  session back beside the pane. Hiding the pane leaves the expanded view. With
+  the sidebar hidden (`⌘B`) the strip starts after the window controls with the
+  sidebar's toggle (`Show sidebar`) and Back and Forward before the title, so
+  the folder is never out of sight (built, #458, #517). Apart from its buttons
+  the strip is the window's handle: a press and a move drag the window and a
+  double click zooms it (`window.titlebar_double_click()` on macOS, which
+  follows the system's setting; `zoom_window()` elsewhere), as the sidebar's row
+  does; a press on a button is no press on the strip. The title row's buttons
+  sit right after the window controls, in this order: the sidebar's toggle
+  (`Hide sidebar`), **Back** and **Forward** (`Chrome::HistoryBack` and
+  `HistoryForward`, chevrons; 28 px with a 16 px icon, `hint`, 4 px apart;
+  `sidebar::title_buttons`). They are in the sidebar's top row, and in the strip,
+  in the same place, while the sidebar is hidden (`⌘B` does not move them); in
+  the rail they start the strip. A button with nowhere to go is `line`, with no
+  pointer, no hover and no click, and keeps its tooltip (`Back`, `Forward`,
+  never their keys) and its label; a press on it is no drag of the window
+  either. The native title bar's drag area may take their clicks on macOS: a
+  live check, [backlog](../backlog.md). The buttons press what their keys press.
 - **Sidebar** (260 px, or as dragged, `sunk`, `⌘B` hides it): its right edge
   is a 6 px zone over the rule beside the centre column, under the title row
   so it never takes a press that moves the window; held and dragged, the
@@ -1030,6 +1044,27 @@ by default.
     them. The view button is a stop of the keyboard, before the rows (`⇥` or
     `↓` from the search field lands on it, `⏎` or space opens its menu, `↓` goes
     on to the rows).
+  - **Back and Forward walk the sessions that were in front** (`⌘[`, `⌘]`, the
+    title row's buttons and the mouse's back and forward buttons). An entry is
+    an open session, by the key of its slot (a new empty session is one); the
+    window keeps them in the order they were in front, with a cursor
+    (`history::History`, `Shell::history`). Back and Forward move the cursor and
+    bring that session to the front without writing the history; any other
+    session coming to the front goes after the cursor and drops what was ahead,
+    as in a browser. A `⌃⇥` cycle records only the session it ends on. Closing,
+    archiving or deleting a session takes it out (every one goes through
+    `Shell::take_slots`), and neighbours that become the same session are one;
+    when the one in front is closed, the session the history then stands on
+    comes to the front (else its workspace's nearest), so what is ahead of it
+    is not lost. Per window, in memory, at most 100 entries. Settings and Help
+    are not entries (a sheet, with its own keys: Back and Forward are not heard
+    under it), nor are the sidebar's view, the review pane or a popover. In the
+    composer `⌘[` and `⌘]` are the window's, not the editor's block outdent and
+    indent: a message has no blocks (bound in the composer's key context,
+    `keymap::bind`). The mouse's back and forward buttons and the system's
+    three-finger swipe between pages (when the system sends it as a swipe
+    event) reach the window as navigation presses and are heard; the two-finger
+    trackpad swipe reaches it as a scroll and is not.
   - **`⌃⇥` and `⌃⇧⇥` cycle the recent sessions** (#537). The window keeps the
     open sessions in the order they were last in front, the one in front first
     (`Shell::recent`, by the key of each session's slot, so a close or a move of
@@ -2224,12 +2259,12 @@ Forty-seven boards, ninety-four references (each board is `app-<name>-dark.png` 
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | `@` list | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the list over the composer's top edge as the `/` list is, no filter or footer of its own, the names that start with it first, a folder among them, each with its icon, the matched letters in `accent` bold and their folder muted, the second row focused by `↓` |
 | Sidebar | `app-sidebar-dark.png`, `app-sidebar-light.png` | 1440 × 900 | The design "Sessions in the sidebar" (#517, #534, §7): Needs you with a session that ended and one that waits, each naming its workspace; the first workspace's sessions in one list by last activity (the running one, the one that ended, the one in front, one being renamed in its row) with the newest six and `▸ 38 more`; the second workspace with its waiting session; no day heading; each workspace's header with the open folder before its name; no row with a glyph column or a time; the git icon at the right end of every row whose folder is a repository, `warn` in the first workspace's (three files changed), `ahead` in the second's (two commits ahead), `hint` in a clean worktree and `ahead` in one with commits of its own (each with its branch in its tooltip), while the sessions that wait or ended show their state's icon in its place; the running session's title with the light on three of its letters; a row under the pointer with its `…` alone in the slot's place and its menu open on Delete…; both panel toggles, the review pane's with its tooltip showing |
-| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with its toggle, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Edit project…, Archive all done, Close workspace) (§7) |
+| Sidebar, workspace | `app-sidebar-workspace-dark.png`, `app-sidebar-workspace-light.png` | 1440 × 900 | The strip with the toggle, Back and Forward, the first workspace collapsed to its header (the closed folder, its branch, no row) and the pointer on the second workspace's header, which is open (the open folder): its branch replaced by `…` (the first keeps its branch) and its menu open (New session, Reveal folder, Edit project…, Archive all done, Close workspace) (§7) |
 | Sidebar, selection | `app-sidebar-selection-dark.png`, `app-sidebar-selection-light.png` | 1440 × 900 | The Sidebar board's window with two open sessions selected (#549, §7): the one that ended and the one in front, `accent_soft` in their rows and the first also in Needs you, each workspace's header with its open folder, the pointer on one of them and the selection's menu open (Archive 2 sessions, Close 2 sessions, a separator, Delete 2 sessions… in `err`) |
 | Sidebar, pinned | `app-sidebar-pinned-dark.png`, `app-sidebar-pinned-light.png` | 1440 × 900 | The Sidebar board's window with three sessions pinned (#539, §7): Pinned with its pin icon under Needs you, its rows in pin order, not by activity (the waiting session, which is in Needs you too, then one from behind its workspace's fold, then the session in front, with the `accent` bar), each naming its workspace in `hint` before its slot (the waiting one's state icon, the others' git icon); the three gone from their workspaces' lists (the first workspace's fold says `▸ 36 more`, the second lists its one other session); the pointer on a pinned row, its `…` in the slot's place and its menu open (Rename, Unpin, Reveal folder, Copy session id, Archive, Delete…) |
 | Sidebar, archived | `app-sidebar-archived-dark.png`, `app-sidebar-archived-light.png` | 1440 × 900 | The Archived view (#536, §7), reached from the view menu at the search field: `← Back to sessions` on top, seven archived sessions of both workspaces by time under Today, Yesterday, Last 7 days and Older, each naming its workspace with an empty slot at the right (its time is the tooltip), Needs you not drawn though a session waits, and a row's menu open (Restore, Reveal folder, Copy session id, Delete…) |
 | Sidebar, by time | `app-sidebar-time-dark.png`, `app-sidebar-time-light.png` | 1440 × 900 | The By time view (#537, §7), reached from the view menu at the search field: Needs you on top with a session that ended and one that waits (a mirror: both are in their day group too), no workspace header, Today with its newest six of eight rows and `▸ 2 more` (a session running, one done and one waiting lead because their agents did something, then the saved ones by time), then Yesterday, Last 7 days and Older, each row naming its workspace (`lulu-coding-agent`, in what the title's 120 px leave, cut to `…`) before its slot, with no time or state in words (they and the branch and counts are the tooltip: `2h ago · lulu/link-files · 2 commits ahead`), the git icon at the right end of every row that does not need you, as on the Sidebar board (`warn` for the first workspace's three changed files, `ahead` for the second's two commits and for a worktree with commits of its own, `hint` for a clean worktree), the running session's title with the light on three letters, the session in front marked, the pointer on a row (its `…` alone in the slot's place, the workspace's name still there), and the `+` at the search row before the view button |
-| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule: the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, then `3 files +184 −15`, the corner's Open workspace, Settings and Help, and the pane's toggle (§7) |
+| Strip | `app-strip-dark.png`, `app-strip-light.png` | 1440 × 900 | The strip with its rule and, in the sidebar's title row, the toggle with Back and Forward (both `line`: one session is open): the session's title with its menu open (Rename, Pin, Reveal folder, Copy session id, Archive, Close, Delete…), the folder and the branch, then `3 files +184 −15`, the corner's Open workspace, Settings and Help, and the pane's toggle (§7) |
 | Sidebar, narrow | `app-sidebar-narrow-dark.png`, `app-sidebar-narrow-light.png` | 1100 × 900 | Two workspaces with a session in each state (running, waiting on you, stopped early, two done), under 1180 px: the rail of state icons, Needs you's four rows first with a rule under them, then the workspaces as their initials with their open sessions, a dot for a session with nothing to say (§7) |
 | Sidebar, search | `app-sidebar-search-dark.png`, `app-sidebar-search-light.png` | 1440 × 900 | `state` searched: the matching sessions with the words around the match and the matched words marked on `accent_soft` |
 | Markdown | `app-markdown-dark.png`, `app-markdown-light.png` | 1100 × 1000 | One answer with every element once (§9.8): h1, h2 and h3 (and an h4, drawn as h3), a paragraph that wraps around two inline code spans (one a link to a file), fenced code, a list nested three deep and a numbered one, a link, a block quote, a rule and a table |
@@ -2264,7 +2299,8 @@ notifications and a dock badge; folded turns; the review pane with Changes,
 revert, open in editor and commit; menus from the tray; the context
 meter's card; Settings and Help as windows; thumbnails and drag and drop in the
 composer, and thumbnails of a sent message's images in its turn; links on paths and hover actions; buttons on problems and cards;
-session search; an editable queue; starters from the workspace.
+session search; an editable queue; starters from the workspace; Back and
+Forward along the sessions that were in front.
 
 Not added: a second design. No rule, setting or word exists only in the app:
 every setting is the SDK's and reachable from the TUI, and the words are the
@@ -2273,8 +2309,9 @@ with their notifications, the review pane's Changes with Revert and Commit,
 links, hover and drag and drop. No toolbar, no icons where a glyph has a meaning, no badges in the
 transcript; the window's corner holds its two panel toggles and its two doors
 (Settings, Help) as icons with tooltips (Open workspace is the sidebar's,
-beside the list it adds to), and nothing
-else is ever added to it (no "what's new", no `…` menu); no hover-only controls, no modal dialogs beyond the platform's
+beside the list it adds to), the title row holds the sidebar's toggle with
+Back and Forward, and nothing else is ever added to either
+of them (no "what's new", no `…` menu); no hover-only controls, no modal dialogs beyond the platform's
 own (a file chooser, the commit message).
 
 Taken away, because a window does not need them: the welcome banner, mark
@@ -2452,6 +2489,8 @@ Where several sessions and workspaces differ from the first design, and why:
   and `directory::archivable` the sessions Archive all done takes.
   `views/shell/recent.rs` keeps the order the open sessions were last in front
   and `⌃⇥`'s cycle and draws its chooser.
+  `history.rs` is the pure history (entries, cursor, cap, forgetting) and
+  `views/shell/history.rs` is Back and Forward on the shell.
   `views/shell/archiving.rs` is Archive, Restore, Archive all done and the view:
   the SDK's `archive` and `archive_current` say every outcome, the app closes
   the open session first (the agent is stopped before the mark is set, as
@@ -2627,8 +2666,10 @@ Where several sessions and workspaces differ from the first design, and why:
   Settings group, the fold of each day group, `⌘1…9`, the way back from
   Archived, the rail, the `+` at the search row in the workspace in front and
   as a stop of the keyboard, the choice read back from `app-state.json` after a
-  relaunch), walks `⌃⇥` and `⌃⇧⇥` across two workspaces (the chooser while `⌃`
-  is held, the list unchanged on the way, `⌃` released), walks Archive
+  relaunch), walks Back and Forward (`⌘[`, `⌘]`, the buttons and the mouse's,
+  the composer and a sheet, a cycle, closing a session), walks `⌃⇥` and `⌃⇧⇥`
+  across two workspaces (the chooser while `⌃` is held, the list unchanged on
+  the way, `⌃` released), walks Archive
   (the menu and `⇧⌘A` on real memory: the row gone at once, the mark on disk, an
   open session closed first, the refusal while a turn runs), Archive all done
   (the ask and its count, `esc` and `⌘W` keep, the button archives, the window

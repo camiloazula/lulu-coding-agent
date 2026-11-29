@@ -11,6 +11,7 @@ use agent::commands::Builtin;
 use gpui_kit::{Menu, MenuItem};
 
 use crate::directory::View;
+use crate::history::Way;
 use crate::keymap::{Act, Do, TextStep};
 use crate::APP_NAME;
 
@@ -92,6 +93,8 @@ pub fn model() -> Vec<MenuModel> {
                 },
                 item(Act::RecentNext),
                 item(Act::RecentPrevious),
+                item(Act::Go(Way::Back)),
+                item(Act::Go(Way::Forward)),
                 Entry::Separator,
                 item(Act::AttachFiles),
                 Entry::Separator,
@@ -248,6 +251,8 @@ mod tests {
         assert!(acts().contains(&Act::View(View::Time)));
         assert!(items("File").contains(&"Next recent session".to_string()));
         assert!(items("File").contains(&"Previous recent session".to_string()));
+        assert!(items("File").contains(&"Back".to_string()));
+        assert!(items("File").contains(&"Forward".to_string()));
     }
 
     #[test]

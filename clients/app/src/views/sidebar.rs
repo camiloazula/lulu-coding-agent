@@ -1,11 +1,11 @@
 //! The sidebar (`app.md` §7): 260 px of `sunk`, or as wide as its right edge
 //! was dragged (200 to 420 px, [`edge`]), running to the window's top edge,
-//! the window controls in its top row with the sidebar's toggle at its right,
-//! a search over every session's title and transcript, then Needs you
-//! (what waits on you, across every workspace, drawn only when something
-//! does), then each open workspace as a group (a folder, its name, its branch
-//! and a new-session button) with its sessions in one list by last activity,
-//! open or saved alike: the newest six and a `▸ N more` row that unfolds the
+//! the window controls in its top row with the sidebar's toggle, Back and
+//! Forward after them, a search over every session's title and transcript,
+//! then Needs you (what waits on you, across every workspace, drawn only when
+//! something does), then each open workspace as a group (a folder, its name,
+//! its branch and a new-session button) with its sessions in one list by last
+//! activity, open or saved alike: the newest six and a `▸ N more` row that unfolds the
 //! rest. A click on the header collapses the group to the header alone, the
 //! folder closed (Needs you still mirrors its waiting rows). The list runs to
 //! the window's bottom edge: Open workspace, Settings and Help are in the
@@ -31,9 +31,9 @@
 //! ([`rail`]), Needs you's first; `⌘B` hides it as well.
 //!
 //! With the sidebar hidden (`⌘B`) the window controls sit at the left of the
-//! strip over the transcript (`views/strip.rs`) with the toggle beside them and
-//! the current session's title and workspace in muted after it, so the folder
-//! is never out of sight.
+//! strip over the transcript (`views/strip.rs`) with the toggle, Back and
+//! Forward beside them and the current session's title and workspace in muted
+//! after it, so the folder is never out of sight.
 
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
@@ -53,6 +53,7 @@ use super::shell::{
 };
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::glint;
+use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{Act, Do};
 use crate::sessions::Age;
@@ -122,16 +123,12 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
         .border_r_1()
         .border_color(t.line)
         // The window controls sit in the sidebar's top row, the sidebar's
-        // toggle at its right; the row moves the window.
-        .child(
-            TitleBar::new().bg(t.sunk).border_b_0().child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .pr(px(10.))
-                    .child(toggle_sidebar("sidebar-toggle", false, &t)),
-            ),
-        )
+        // toggle, Back and Forward after them; the row moves the window.
+        .child(TitleBar::new().bg(t.sunk).border_b_0().child(title_buttons(
+            shell,
+            Some(("sidebar-toggle", false)),
+            &t,
+        )))
         .child(search_field(shell, window, &t, cx))
         .child(
             v_flex()
@@ -2092,6 +2089,21 @@ pub(super) fn corner_button(
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    corner_control(id, icon, label, tip, true, t, on_click)
+}
+
+/// A corner button that may have nowhere to go: then it is `line`, with no
+/// pointer cursor, no hover and no click, and keeps its tooltip and its label.
+/// Its press still never starts a drag of the window.
+fn corner_control(
+    id: &'static str,
+    icon: Icon,
+    label: &'static str,
+    tip: String,
+    enabled: bool,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let (raised, text) = (t.raised, t.text);
     div()
         .id(id)
@@ -2102,9 +2114,13 @@ pub(super) fn corner_button(
         .justify_center()
         .size(px(CORNER))
         .rounded(px(5.))
-        .cursor_pointer()
-        .text_color(t.hint)
-        .hover(move |button| button.bg(raised).text_color(text))
+        .text_color(if enabled { t.hint } else { t.line })
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |button| button.bg(raised).text_color(text))
+                .on_click(on_click)
+        })
         .aria_label(label)
         // A press on it is no press on the strip it sits in: it never starts
         // a drag of the window.
@@ -2116,7 +2132,6 @@ pub(super) fn corner_button(
             icon,
             px(CORNER_ICON),
         ))
-        .on_click(on_click)
 }
 
 /// The sidebar's toggle (`⌘B`): in the sidebar's top row, beside the window
@@ -2128,4 +2143,43 @@ pub(super) fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl
         "Hide sidebar"
     };
     panel_toggle(id, Chrome::Sidebar, words, Act::ToggleSidebar, t)
+}
+
+/// The top row's buttons after the window controls: the sidebar's toggle where
+/// this row holds it (`toggle` is its id and whether it shows the sidebar
+/// hidden), then Back and Forward.
+pub(super) fn title_buttons(
+    shell: &Shell,
+    toggle: Option<(&'static str, bool)>,
+    t: &Tokens,
+) -> impl IntoElement {
+    h_flex()
+        .id("title-buttons")
+        .test_support()
+        .gap(px(4.))
+        .items_center()
+        .flex_none()
+        .children(toggle.map(|(id, hidden)| toggle_sidebar(id, hidden, t).into_any_element()))
+        .child(history_button(shell, Way::Back, t))
+        .child(history_button(shell, Way::Forward, t))
+}
+
+/// Back or Forward (`⌘[`, `⌘]`): a `hint` chevron that asks for what the key
+/// asks for, `line` and dead while there is nowhere to go.
+fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
+    let (id, chrome) = match way {
+        Way::Back => ("history-back", Chrome::HistoryBack),
+        Way::Forward => ("history-forward", Chrome::HistoryForward),
+    };
+    corner_control(
+        id,
+        chrome.icon(),
+        way.words(),
+        way.words().to_string(),
+        shell.can_go(way),
+        t,
+        move |_, window, cx| {
+            window.dispatch_action(Box::new(Do(Act::Go(way))), cx);
+        },
+    )
 }
