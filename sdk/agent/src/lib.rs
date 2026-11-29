@@ -168,8 +168,8 @@ pub use conversation::{
 };
 pub use effort::{
     effort_key, effort_levels_for, effort_setting, effort_shown, effort_unavailable,
-    reasoning_shown, thinking_key, thinking_setting, EffortUnavailable, EFFORT_SETTING,
-    THINKING_SETTING,
+    reasoning_brief_shown, reasoning_shown, thinking_key, thinking_setting, EffortUnavailable,
+    EFFORT_SETTING, THINKING_SETTING,
 };
 pub use model::{
     BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolLabel,

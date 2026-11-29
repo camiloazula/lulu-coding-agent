@@ -33,8 +33,9 @@ use image::RgbaImage;
 /// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), the
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
-/// Accent colour picker open on Tokyo Night (`app-appearance-picker`).
-pub(crate) const BOARDS: [&str; 46] = [
+/// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
+/// tray's provider menu (`app-provider-popover`, §9.12).
+pub(crate) const BOARDS: [&str; 47] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -50,6 +51,7 @@ pub(crate) const BOARDS: [&str; 46] = [
     "app-project-dialog",
     "app-model-popover",
     "app-effort-popover",
+    "app-provider-popover",
     "app-context",
     "app-context-limits",
     "app-states",

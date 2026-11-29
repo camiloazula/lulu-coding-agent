@@ -1,8 +1,9 @@
 //! The tray (`app.md` §7): inside the composer's box under the text and a
-//! `line` rule, the TUI's status line on the left — the mode as its icon and
-//! word in its token, the model without its provider, the reasoning words,
-//! the profile — and on the right the meter with its figure and `Commands`.
-//! Every fact is live (`Facts`) and a press opens its popover
+//! `line` rule, the facts of the TUI's status line on the left — the mode as
+//! its icon and word in its token, the provider and the model with a rule
+//! between, the reasoning behind its brain icon, the profile — and on the
+//! right the meter with its figure and `Commands`. Every fact is live
+//! (`Facts`) and a press opens its popover
 //! (§9.12). The transient words (`press esc again to clear`, `enter queues
 //! while the turn runs`) take the left side for the moment they apply.
 
@@ -17,10 +18,11 @@ use agent::commands::Builtin;
 
 use super::composer::{FactBounds, Which};
 use super::Workspace;
-use crate::icons::{self, Glyph};
+use crate::icons::{self, Chrome, Glyph, Page};
 use crate::keymap::Act;
 use crate::palette::Scope;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _};
+use crate::sections::Section;
+use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
 /// under [`NARROW`] shortens the model to its first word (§7).
@@ -110,8 +112,11 @@ pub(super) fn render(
         )
 }
 
-/// The facts on the left, each a button that opens its popover, with a `·`
-/// between.
+/// The facts on the left, each a button that opens its popover: the mode,
+/// then the provider and the model with a rule between them, each with the
+/// chevron of a menu, then the reasoning behind its brain icon and the
+/// profile. A provider that does not work is `err` with the alert icon, and
+/// its tooltip says why.
 fn facts_row(
     ws: &Workspace,
     t: &Tokens,
@@ -135,25 +140,70 @@ fn facts_row(
             model
         }
     };
-    let reasoning = facts.reasoning();
+    let reasoning = facts.reasoning_brief();
     let bounds = ws.composer.fact_bounds.clone();
+    let chevron = || Glyph::Unfolded.icon(t).into_any_element();
 
-    let mut items: Vec<AnyElement> = vec![
-        fact("fact-mode", Which::Mode, open, &bounds, t, cx)
-            .text_color(mode_colour)
-            .gap(px(5.))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
-            })
-            .child(mode_glyph.icon(t))
-            .child(mode.title())
-            .into_any_element(),
+    let mut items: Vec<AnyElement> = vec![fact("fact-mode", Which::Mode, open, &bounds, t, cx)
+        .text_color(mode_colour)
+        .gap(px(5.))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Cycle mode").build(window, cx)
+        })
+        .child(mode_glyph.icon(t))
+        .child(mode.title())
+        .into_any_element()];
+    match facts.provider().cloned() {
+        Some(provider) => {
+            let problem = facts.provider_problem(&provider);
+            let failing = problem.is_some();
+            items.push(
+                fact("fact-provider", Which::Provider, open, &bounds, t, cx)
+                    .gap(px(4.))
+                    .text_color(if failing { t.err } else { t.text })
+                    .when_some(problem, |el, why| {
+                        el.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(why.clone())
+                                .build(window, cx)
+                        })
+                    })
+                    .child(provider.as_str().to_string())
+                    .when(failing, |el| {
+                        el.child(
+                            div()
+                                .id("fact-provider-alert")
+                                .test_support()
+                                .flex()
+                                .child(Glyph::Faulty.icon(t)),
+                        )
+                    })
+                    .child(chevron())
+                    .into_any_element(),
+            );
+            items.push(
+                div()
+                    .id("fact-divider")
+                    .test_support()
+                    .flex_none()
+                    .w(px(1.))
+                    .h(px(16.))
+                    .mx(px(2.))
+                    .bg(t.hint)
+                    .into_any_element(),
+            );
+        }
+        None => {
+            bounds.borrow_mut().remove("fact-provider");
+        }
+    }
+    items.push(
         fact("fact-model", Which::Model, open, &bounds, t, cx)
+            .gap(px(4.))
             .text_color(t.text)
-            .code(Slot::Ui, t, mono(cx))
-            .child(model)
+            .child(div().min_w_0().truncate().child(model))
+            .child(chevron())
             .into_any_element(),
-    ];
+    );
     // A fact the tray does not draw now has no place for a menu to hang from.
     if reasoning.is_empty() {
         bounds.borrow_mut().remove("fact-reasoning");
@@ -162,30 +212,45 @@ fn facts_row(
         bounds.borrow_mut().remove("fact-profile");
     }
     if !reasoning.is_empty() {
+        let sentence = facts.reasoning();
         items.push(
             fact("fact-reasoning", Which::Effort, open, &bounds, t, cx)
+                .gap(px(5.))
                 .text_color(t.muted)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(sentence.clone()).build(window, cx)
+                })
+                .child(Chrome::Effort.painted(t.muted))
                 .child(reasoning)
                 .into_any_element(),
         );
     }
     if centre >= COMPACT {
+        // The Profiles section's icon, and what the profile reads as its tooltip.
+        let profile = facts.profile();
+        let profile_tip = format!(
+            "Profile{}{}",
+            agent::present::FACT_SEPARATOR,
+            agent::choices::profile_reads(profile)
+        );
         items.push(
             fact("fact-profile", Which::Profile, open, &bounds, t, cx)
+                .gap(px(5.))
                 .text_color(t.muted)
-                .child(facts.profile().title())
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(profile_tip.clone())
+                        .build(window, cx)
+                })
+                .child(Page::Settings(Section::Profiles).painted(t.muted))
+                .child(profile.title())
                 .into_any_element(),
         );
     }
-    let separated: Vec<AnyElement> = items
-        .into_iter()
-        .enumerate()
-        .flat_map(|(at, element)| {
-            let dot = (at > 0).then(|| div().text_color(t.hint).child("·").into_any_element());
-            dot.into_iter().chain(std::iter::once(element))
-        })
-        .collect();
-    h_flex().gap(px(4.)).children(separated).into_any_element()
+    h_flex()
+        .gap(px(4.))
+        .items_center()
+        .children(items)
+        .into_any_element()
 }
 
 /// One fact as a button: `raised` while its popover is open or the pointer

@@ -1,5 +1,6 @@
 //! The tray's popovers, built from the agent's facts (`app.md` §9.12): the
-//! mode, the model, the reasoning and the profile, each a [`Sheet`]. The
+//! mode, the provider, the model, the reasoning and the profile, each a
+//! [`Sheet`]. The
 //! words are the SDK's: `agent::choices` for the Effort groups and what a
 //! profile reads, `Mode::blurb`, `agent::model_ops::provider_note` and
 //! `agent::present` for the engine facts. Nothing here draws or touches a
@@ -50,79 +51,119 @@ pub fn profile(current: Profile) -> Sheet {
 }
 
 /// `/effort` and `/thinking`: the Effort tab's two groups for the model in
-/// use, thinking and effort, with the rows the engine locks.
+/// use, thinking and effort, with the rows the engine locks. Each choice is
+/// named by its title (`Low`, `Extra`); a locked row is left out while
+/// another can be chosen, and with one group left the rows have no heading.
 pub fn effort(facts: &Facts) -> Sheet {
-    let rows = choices::reasoning(
+    let choices = choices::reasoning(
         &facts.effort_levels(),
         &facts.effort(),
         facts.effort_unavailable(),
         facts.thinking().as_deref(),
-    )
-    .into_iter()
-    .map(|choice| {
-        let row = match choice.locked {
-            Some(why) => Row::locked(&choice.id, &choice.label).describe(why),
-            None => Row::choice(&choice.id, &choice.label, choice.chosen),
-        };
-        row.in_group(choice.group)
-    })
-    .collect();
+    );
+    let open = choices.iter().any(|choice| choice.locked.is_none());
+    let kept: Vec<_> = choices
+        .into_iter()
+        .filter(|choice| !open || choice.locked.is_none())
+        .collect();
+    let grouped = kept.iter().any(|choice| choice.group != kept[0].group);
+    let rows = kept
+        .into_iter()
+        .map(|choice| {
+            let label = agent::present::effort_title(&choice.label);
+            let row = match choice.locked {
+                Some(why) => Row::locked(&choice.id, &label).describe(why),
+                None => Row::choice(&choice.id, &label, choice.chosen),
+            };
+            if grouped {
+                row.in_group(choice.group)
+            } else {
+                row
+            }
+        })
+        .collect();
     Sheet::new("Effort", Scope::Saved, Filter::None, rows)
         .with_note(choices::REASONING_NOTE)
         .with_empty("no model yet: choose one on the Model popover")
 }
 
-/// `/model`: every provider a group, its models as rows, the one in use
-/// chosen: the model the session runs, which is the configured default until
-/// one is swapped in. A provider that lists no model has one row saying why: it is
-/// loading, lists none, or its list failed (a key that is not used among the
-/// reasons), and links to Settings.
-pub fn model(cfg: &Config, current: Option<&ModelRef>, lists: &[ModelList]) -> Sheet {
-    let mut rows = Vec::new();
-    for list in lists {
-        let provider = &list.provider;
-        let group = group_title(provider, cfg);
-        let note = provider_note(provider, cfg);
-        let state = list.state.lock().unwrap_or_else(PoisonError::into_inner);
-        match &*state {
-            ModelListState::Loaded(models) if !models.is_empty() => {
-                for bare in models {
-                    let reference = ModelRef::new(provider.clone(), bare.clone());
-                    let chosen = current == Some(&reference);
-                    let mut row = Row::choice(&model_id(&reference), bare, chosen)
-                        .in_group(&group)
-                        .detail(&note);
-                    if chosen {
-                        row = row
-                            .describe(&agent::present::model_fact_summary(&ModelFacts::for_model(
-                                &reference, cfg,
-                            )))
-                            .detail(&limits_line(&reference, cfg));
-                    }
-                    rows.push(row);
+/// `/model`: the models of one provider, `browsing` (the provider of the
+/// model in use, or the one chosen on the provider menu), as a plain list
+/// with the one in use chosen: the model the session runs, which is the
+/// configured default until one is swapped in. A provider that does not work
+/// (`problem`: its config, or its list failed) has one row saying why, and
+/// one that lists no model says that it loads or lists none; both link to
+/// its form in Settings.
+pub fn model(
+    cfg: &Config,
+    current: Option<&ModelRef>,
+    browsing: Option<&ProviderName>,
+    lists: &[ModelList],
+    problem: Option<&str>,
+) -> Sheet {
+    let Some(provider) = browsing else {
+        return Sheet::new("Model", Scope::Saved, Filter::Open, Vec::new())
+            .with_empty("no providers yet: add one in Providers");
+    };
+    let state = lists.iter().find(|list| &list.provider == provider);
+    let state = state.map(|list| list.state.lock().unwrap_or_else(PoisonError::into_inner));
+    let reason = |words: &str| {
+        Row::link(&provider_id(provider), "Provider")
+            .describe(words)
+            .value("fix in Providers")
+            .detail(&provider_note(provider, cfg))
+    };
+    let failed = problem.or_else(|| state.as_deref().and_then(ModelListState::problem));
+    let rows = match (failed, state.as_deref()) {
+        (Some(why), _) => vec![reason(why).failing()],
+        (None, Some(ModelListState::Loaded(models))) if !models.is_empty() => models
+            .iter()
+            .map(|bare| {
+                let reference = ModelRef::new(provider.clone(), bare.clone());
+                let chosen = current == Some(&reference);
+                let row = Row::choice(&model_id(&reference), bare, chosen);
+                if chosen {
+                    row.describe(&agent::present::model_fact_summary(&ModelFacts::for_model(
+                        &reference, cfg,
+                    )))
+                    .detail(&limits_line(&reference, cfg))
+                } else {
+                    row
                 }
-            }
-            other => {
-                let (words, failing) = match other {
-                    ModelListState::Loaded(_) => ("no models".to_string(), false),
-                    ModelListState::Loading => ("loading models…".to_string(), false),
-                    ModelListState::Error(message) => (message.clone(), true),
-                };
-                let mut row = Row::link(&provider_id(provider), "Provider")
-                    .describe(&words)
-                    .value("fix in Providers")
-                    .in_group(&group)
-                    .detail(&note);
-                if failing {
-                    row = row.failing();
-                }
-                rows.push(row);
-            }
+            })
+            .collect(),
+        (None, Some(ModelListState::Loaded(_))) => vec![reason("no models")],
+        (None, Some(ModelListState::Loading | ModelListState::Error(_)) | None) => {
+            vec![reason("loading models…")]
         }
-    }
+    };
     Sheet::new("Model", Scope::Saved, Filter::Open, rows)
         .with_corner("Providers…", PROVIDERS_LINK)
-        .with_empty("no providers yet: add one in Providers")
+        .with_empty("no models")
+}
+
+/// The provider menu: every configured provider, the one whose models the
+/// model menu lists chosen, and one that does not work (`problem` says why)
+/// failing, its reason the row's words; last, a link to Providers in
+/// Settings.
+pub fn provider(
+    cfg: &Config,
+    current: Option<&ProviderName>,
+    problem: impl Fn(&ProviderName) -> Option<String>,
+) -> Sheet {
+    let mut rows: Vec<Row> = cfg
+        .provider_names()
+        .iter()
+        .map(|name| {
+            let row = Row::choice(&provider_id(name), name.as_str(), current == Some(name));
+            match problem(name) {
+                Some(why) => row.describe(&why).failing(),
+                None => row.describe(&group_title(name, cfg)),
+            }
+        })
+        .collect();
+    rows.push(Row::link(PROVIDERS_LINK, "Providers…").in_group(PROVIDERS_LINK));
+    Sheet::new("Provider", Scope::Saved, Filter::None, rows)
 }
 
 /// The model a row names, if it is a model row.
@@ -294,26 +335,24 @@ mod tests {
     }
 
     #[test]
-    fn the_model_popover_groups_models_by_provider_and_marks_the_one_in_use() {
+    fn the_model_popover_lists_one_providers_models_and_marks_the_one_in_use() {
         let cfg = config();
         let lists = [
             loaded("ollama", &["qwen3-coder:30b", "gemma3:27b"]),
             loaded("openai", &["nemotron", "gpt-oss-20b"]),
         ];
-        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
-        let groups: Vec<_> = sheet
-            .rows()
-            .iter()
-            .filter_map(|row| row.group.clone())
-            .collect();
+        let openai = ProviderName::new("openai").unwrap();
+        let sheet = model(&cfg, cfg.model.as_ref(), Some(&openai), &lists, None);
+        let ids: Vec<_> = sheet.rows().iter().map(|row| row.id.as_str()).collect();
         assert_eq!(
-            groups[0], "ollama",
-            "the provider as configured, not in capitals"
+            ids,
+            ["model:openai:nemotron", "model:openai:gpt-oss-20b"],
+            "the browsed provider's models alone, with no group"
         );
-        assert!(groups[2].starts_with("openai"), "{groups:?}");
+        assert!(sheet.rows().iter().all(|row| row.group.is_none()));
         let current = sheet.focused().unwrap();
         assert_eq!(current.id, "model:openai:nemotron");
-        assert_eq!(current.value, "in use");
+        assert!(matches!(current.kind, Kind::Choice { chosen: true }));
         assert!(
             current
                 .detail
@@ -323,21 +362,24 @@ mod tests {
             "the model in use says its engine and limits: {:?}",
             current.detail
         );
-        let other = sheet
+        assert_eq!(model_of(&current.id), cfg.model);
+
+        // Another provider browsed: its models, none chosen.
+        let ollama = ProviderName::new("ollama").unwrap();
+        let sheet = model(&cfg, cfg.model.as_ref(), Some(&ollama), &lists, None);
+        assert_eq!(sheet.rows().len(), 2);
+        assert!(sheet
             .rows()
             .iter()
-            .find(|row| row.label == "gemma3:27b")
-            .unwrap();
-        assert!(other
-            .detail
-            .as_deref()
-            .unwrap()
-            .starts_with("Provider  base URL"));
-        assert_eq!(model_of(&current.id), cfg.model);
+            .all(|row| matches!(row.kind, Kind::Choice { chosen: false })));
+        // No provider at all.
+        let sheet = model(&cfg, None, None, &[], None);
+        assert!(sheet.rows().is_empty());
+        assert!(sheet.empty.contains("no providers yet"));
     }
 
     #[test]
-    fn a_provider_with_no_usable_key_says_why_and_links_to_settings() {
+    fn a_provider_that_lists_no_model_says_why_and_links_to_settings() {
         let cfg = config();
         let lists = [
             loaded("openai", &["nemotron"]),
@@ -348,12 +390,14 @@ mod tests {
             with_state("lab", ModelListState::Loading),
             with_state("empty", ModelListState::Loaded(Vec::new())),
         ];
-        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
-        let groq = sheet
-            .rows()
-            .iter()
-            .find(|row| row.id == "provider:groq")
-            .unwrap();
+        let browse = |name: &str| {
+            let provider = ProviderName::new(name).unwrap();
+            model(&cfg, cfg.model.as_ref(), Some(&provider), &lists, None)
+                .rows()
+                .to_vec()
+        };
+        let groq = &browse("groq")[0];
+        assert_eq!(groq.id, "provider:groq");
         assert_eq!(groq.describe, "No API key.");
         assert!(groq.failing);
         assert_eq!(groq.value, "fix in Providers");
@@ -362,21 +406,78 @@ mod tests {
             provider_of(&groq.id),
             Some(ProviderName::new("groq").unwrap())
         );
-        let words = |id: &str| {
-            sheet
-                .rows()
-                .iter()
-                .find(|row| row.id == id)
-                .unwrap()
-                .describe
-                .clone()
-        };
-        assert_eq!(words("provider:lab"), "loading models…");
-        assert_eq!(words("provider:empty"), "no models");
-        assert_eq!(
-            sheet.corner,
-            Some(("Providers…".to_string(), PROVIDERS_LINK.to_string()))
+        assert_eq!(browse("lab")[0].describe, "loading models…");
+        assert!(!browse("lab")[0].failing);
+        assert_eq!(browse("empty")[0].describe, "no models");
+        // What the config says wins over a list that answered.
+        let openai = ProviderName::new("openai").unwrap();
+        let sheet = model(
+            &cfg,
+            cfg.model.as_ref(),
+            Some(&openai),
+            &lists,
+            Some("It cannot be used: no protocol."),
         );
+        assert_eq!(sheet.rows().len(), 1);
+        assert!(sheet.rows()[0].failing);
+        assert_eq!(sheet.rows()[0].describe, "It cannot be used: no protocol.");
+    }
+
+    #[test]
+    fn the_provider_menu_marks_the_one_in_use_and_the_ones_that_fail() {
+        let mut cfg = config();
+        for name in ["groq", "ollama", "openai"] {
+            cfg.providers
+                .entry(ProviderName::new(name).unwrap())
+                .or_default()
+                .base_url = Some("http://127.0.0.1:9".to_string());
+        }
+        let openai = ProviderName::new("openai").unwrap();
+        let sheet = provider(&cfg, Some(&openai), |name| {
+            (name.as_str() == "groq").then(|| "connection refused".to_string())
+        });
+        let rows = sheet.rows();
+        let chosen: Vec<_> = rows
+            .iter()
+            .filter(|row| matches!(row.kind, Kind::Choice { chosen: true }))
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(chosen, ["provider:openai"]);
+        let groq = rows.iter().find(|row| row.id == "provider:groq").unwrap();
+        assert!(groq.failing);
+        assert_eq!(groq.describe, "connection refused");
+        let ollama = rows.iter().find(|row| row.id == "provider:ollama").unwrap();
+        assert!(!ollama.failing);
+        assert_eq!(ollama.describe, "ollama · 127.0.0.1:9");
+        let last = rows.last().unwrap();
+        assert_eq!(last.id, PROVIDERS_LINK);
+        assert!(matches!(last.kind, Kind::Link));
+        assert!(!sheet.filterable(), "a few providers: letters jump");
+    }
+
+    #[test]
+    fn the_effort_menu_names_its_levels_and_leaves_out_the_locked_thinking_row() {
+        let mut cfg = config();
+        let section = cfg
+            .providers
+            .entry(ProviderName::new("openai").unwrap())
+            .or_default();
+        section.base_url = Some("http://127.0.0.1:9/v1".to_string());
+        section.effort_levels = Some(
+            ["none", "low", "medium", "high", "xhigh"]
+                .map(str::to_string)
+                .to_vec(),
+        );
+        cfg.set_effort(&ProviderName::openai(), "low");
+        let model = cfg.model.clone();
+        let sheet = effort(&Facts::new(cfg, model));
+        let labels: Vec<_> = sheet.rows().iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, ["None", "Low", "Medium", "High", "Extra"]);
+        assert!(
+            sheet.rows().iter().all(|row| row.group.is_none()),
+            "one group left: no heading"
+        );
+        assert_eq!(sheet.focused().unwrap().id, "low");
     }
 
     #[test]
@@ -386,7 +487,13 @@ mod tests {
             "openai",
             ModelListState::Error("connection refused".to_string()),
         )];
-        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
+        let sheet = model(
+            &cfg,
+            cfg.model.as_ref(),
+            Some(&ProviderName::new("openai").unwrap()),
+            &lists,
+            None,
+        );
         assert_eq!(sheet.rows()[0].describe, "connection refused");
         assert!(sheet.rows()[0].failing);
     }
@@ -411,7 +518,13 @@ mod tests {
         let cfg = config();
         let lists = [loaded("openai", &["nemotron", "gpt-oss-20b"])];
         let running: ModelRef = "openai:gpt-oss-20b".parse().unwrap();
-        let sheet = model(&cfg, Some(&running), &lists);
+        let sheet = model(
+            &cfg,
+            Some(&running),
+            Some(&ProviderName::openai()),
+            &lists,
+            None,
+        );
         let in_use: Vec<_> = sheet
             .rows()
             .iter()
@@ -471,7 +584,13 @@ mod tests {
             "groq",
             ModelListState::Error(reason.line(Frontend::App)),
         )];
-        let sheet = model(&cfg, cfg.model.as_ref(), &lists);
+        let sheet = model(
+            &cfg,
+            cfg.model.as_ref(),
+            Some(&ProviderName::new("groq").unwrap()),
+            &lists,
+            None,
+        );
         assert_eq!(sheet.rows()[0].describe, reason.reason());
         assert!(!sheet.rows()[0].describe.contains("ctrl+"));
     }
@@ -480,7 +599,13 @@ mod tests {
     fn only_the_open_ended_sheets_have_a_filter() {
         let cfg = config();
         let lists = [loaded("openai", &["nemotron", "gpt-oss-20b"])];
-        let mut model = model(&cfg, cfg.model.as_ref(), &lists);
+        let mut model = model(
+            &cfg,
+            cfg.model.as_ref(),
+            Some(&ProviderName::new("openai").unwrap()),
+            &lists,
+            None,
+        );
         assert!(model.filterable());
         "gpt".chars().for_each(|ch| model.type_char(ch));
         assert_eq!(model.filter(), "gpt", "letters filter the model list");

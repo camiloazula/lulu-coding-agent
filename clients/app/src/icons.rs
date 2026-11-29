@@ -246,11 +246,13 @@ pub enum Chrome {
     Refresh,
     /// Bring something in: import a theme from the clipboard.
     Import,
+    /// How much the model reasons: the tray's effort, before its level.
+    Effort,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::Search,
         Self::NewSession,
         Self::Sidebar,
@@ -290,6 +292,7 @@ impl Chrome {
         Self::Commit,
         Self::Refresh,
         Self::Import,
+        Self::Effort,
     ];
 
     /// The shape of this control's icon.
@@ -333,6 +336,7 @@ impl Chrome {
             Self::Commit => IconName::GitCommitHorizontal,
             Self::Refresh => IconName::RefreshCw,
             Self::Import => IconName::Download,
+            Self::Effort => IconName::Brain,
         }
     }
 

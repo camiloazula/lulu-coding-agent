@@ -11,6 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use agent::config::Config;
+use agent::present::Frontend;
 use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 
@@ -29,6 +30,9 @@ pub struct Facts {
     /// The providers of the last config the agent took, for what it forgets and
     /// moves when it rebuilds ([`Self::reloaded`]).
     agent_providers: BTreeSet<ProviderName>,
+    /// What each provider's model list last said, where one was read: why it
+    /// failed, or `None` for a provider that answered.
+    heard: HashMap<ProviderName, Option<String>>,
     used_tokens: usize,
     window_tokens: usize,
 }
@@ -43,6 +47,7 @@ impl Facts {
             chosen: HashMap::new(),
             effort: HashMap::new(),
             thinking: HashMap::new(),
+            heard: HashMap::new(),
             used_tokens: 0,
             window_tokens: 0,
         }
@@ -210,6 +215,9 @@ impl Facts {
             table.extend(carried);
         }
         self.agent_providers = sent;
+        // A provider's address or key may have changed: what its server said
+        // before is no longer known.
+        self.heard.clear();
         if resolved.is_some() && resolved != self.model {
             self.model = resolved;
         } else if resolved.is_none() && self.config.model.is_none() {
@@ -319,6 +327,37 @@ impl Facts {
     /// Whether a model is selected at all.
     pub fn has_model(&self) -> bool {
         self.model.is_some()
+    }
+
+    /// The provider of the model in use.
+    pub fn provider(&self) -> Option<&ProviderName> {
+        self.model.as_ref().map(|model| &model.provider)
+    }
+
+    /// The reasoning in one or two words (`agent::reasoning_brief_shown`):
+    /// what the tray shows behind its brain icon; [`Self::reasoning`] is its
+    /// tooltip.
+    pub fn reasoning_brief(&self) -> String {
+        agent::reasoning_brief_shown(
+            &self.config,
+            self.model.as_ref(),
+            self.chosen_effort(),
+            self.chosen_thinking(),
+        )
+    }
+
+    /// Why `provider` does not work, if anything says so: the config alone
+    /// (`agent::model_ops::provider_problem`: no protocol, no key to send),
+    /// else its model list, the last time one was read.
+    pub fn provider_problem(&self, provider: &ProviderName) -> Option<String> {
+        agent::model_ops::provider_problem(provider, &self.config, Frontend::App)
+            .or_else(|| self.heard.get(provider).cloned().flatten())
+    }
+
+    /// `provider`'s model list answered: `problem` is why it failed, `None`
+    /// when its server listed its models.
+    pub fn heard_from(&mut self, provider: ProviderName, problem: Option<String>) {
+        self.heard.insert(provider, problem);
     }
 }
 

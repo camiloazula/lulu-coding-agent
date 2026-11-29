@@ -1,8 +1,8 @@
-//! A popover from the tray (`app.md` §9.12): 540 px, `surface`, a `hint`
-//! border (it has the keyboard), centred in the window on a scrim. A title row
-//! with its scope, a filter only where the list
-//! is open-ended (the model list, the skills), rows in groups, a
-//! detail line for the focused row and a keys row. What it shows is a
+//! The tray's choices as menus over their facts, the model's with a search
+//! field, and `/status` and `/clear`'s ask as a popover (`app.md` §9.12):
+//! 540 px, `surface`, a `hint` border (it has the keyboard), centred in the
+//! window on a scrim, a title row with its scope, rows in groups, a detail
+//! line for the focused row and a keys row. What it shows is a
 //! `popover::Sheet`; this draws it and turns its keys into answers.
 
 use gpui_kit::component::{h_flex, v_flex};
@@ -14,7 +14,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::composer::Open;
+use super::composer::{Open, Which};
 use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
@@ -147,7 +147,6 @@ pub(super) fn render(
             ws.popover_key(event, window, cx);
         }))
         .child(title_row(sheet, &t, cx))
-        .when(sheet.filterable(), |el| el.child(filter_row(sheet, &t)))
         .child(list(open, &t, cx))
         .child(foot(sheet, &t));
     Some(overlay(
@@ -194,40 +193,6 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
         })
 }
 
-fn filter_row(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
-    let filter = sheet.filter().to_string();
-    h_flex()
-        .id("popover-filter")
-        .test_support()
-        .flex_none()
-        .px(px(space::L))
-        .pt(px(space::M))
-        .pb(px(space::XS))
-        .gap(px(10.))
-        .slot(Slot::Ui, t)
-        .child(div().text_color(t.hint).child("filter"))
-        .child(if filter.is_empty() {
-            h_flex()
-                .gap(px(6.))
-                .child(caret(t))
-                .child(div().text_color(t.hint).child("type to narrow the list"))
-                .into_any_element()
-        } else {
-            h_flex()
-                .child(div().text_color(t.text).child(filter))
-                .child(caret(t))
-                .into_any_element()
-        })
-}
-
-/// The caret: a 7 × 15 block in `accent` (§4).
-fn caret(t: &Tokens) -> impl IntoElement {
-    div()
-        .w(px(7.))
-        .h(px(Slot::Ui.size_at(t.size) + 2.))
-        .bg(t.accent)
-}
-
 fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     let sheet = &open.sheet;
     let focused = sheet.focused().map(|row| row.id.clone());
@@ -270,9 +235,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
         .test_support()
         .px(px(space::L))
         .pb(px(8.))
-        // The filter row gives the list its room above; without one the list
-        // keeps its own.
-        .when(!sheet.filterable(), |el| el.pt(px(8.)))
+        .pt(px(8.))
         .max_h(px(LIST_HEIGHT))
         .flex_shrink(1.)
         .min_h_0()
@@ -421,32 +384,52 @@ pub(super) fn answer_of(sheet: &mut Sheet, event: &KeyDownEvent) -> Answer {
     }
 }
 
-/// The tray facts a fixed-choice popover hangs from, drawn as a menu, the
-/// first the tray draws: its own, else the one beside it (the tray shows no
-/// reasoning for a model with none, and drops the profile when narrow). The
-/// mode, the effort and the profile have a few rows that never change, so
-/// they need no title, filter, detail line or keys row. The model list is
-/// open-ended and keeps the popover.
-fn menu_fact(which: super::composer::Which) -> Option<&'static [&'static str]> {
-    use super::composer::Which;
+/// The tray facts a menu hangs from, the first the tray draws: its own, else
+/// the one beside it (the tray shows no reasoning for a model with none, no
+/// provider without a model, and drops the profile when narrow). Every
+/// popover the tray opens is a menu over its fact; `/status` and `/clear`
+/// are not the tray's and stay centred.
+fn menu_fact(which: Which) -> Option<&'static [&'static str]> {
     match which {
         Which::Mode => Some(&["fact-mode"]),
+        Which::Provider => Some(&["fact-provider", "fact-model"]),
+        Which::Model => Some(&["fact-model"]),
         Which::Effort => Some(&["fact-reasoning", "fact-model"]),
         Which::Profile => Some(&["fact-profile", "fact-mode"]),
-        Which::Model | Which::Status | Which::Clear => None,
+        Which::Status | Which::Clear => None,
     }
 }
 
-/// The menu's width, and how far above its fact it opens.
-const MENU_WIDTH: f32 = 220.;
+/// How far above its fact a menu opens.
 const MENU_GAP: f32 = 6.;
+/// The most a menu's list shows before it scrolls.
+const MENU_LIST_HEIGHT: f32 = 320.;
 
-/// A fixed-choice popover as a menu over its tray fact (`app.md` §9.12): a
-/// `surface` sheet with a `line` border, its rows each an icon where the
-/// choice has one, its name and a tick on the one in use; a group's name
-/// over its rows and a rule between groups; a locked row in `hint` with its
-/// reason in a tooltip. It has the keyboard (`↑↓`, `⏎`, `esc`, the
-/// popover's keys); a press outside closes it.
+/// A menu's width: the model's names are long, a provider's shorter, a
+/// fixed choice's a word.
+const fn menu_width(which: Which) -> f32 {
+    match which {
+        Which::Model => 320.,
+        Which::Provider => 240.,
+        _ => 220.,
+    }
+}
+
+/// Whether a menu's chosen row is filled with the accent: the provider and
+/// model switchers, lists of the user's own (§9.12). A fixed choice is
+/// ticked only.
+const fn fills_chosen(which: Which) -> bool {
+    matches!(which, Which::Model | Which::Provider)
+}
+
+/// A popover from the tray as a menu over its fact (`app.md` §9.12): a
+/// `surface` sheet with a `line` border; the model's has a search field over
+/// its list. A row is the choice's icon where it has one, its name and a
+/// tick on the one in use (the switchers fill it with the accent); a group's
+/// name over its rows and a rule between groups; a locked row in `hint`
+/// with its reason in a tooltip, a provider that does not work in `err`
+/// with the alert icon. It has the keyboard (`↑↓`, `⏎`, `esc`, and letters
+/// that search the model list or jump elsewhere); a press outside closes it.
 fn menu(
     ws: &Workspace,
     open: &Open,
@@ -459,14 +442,18 @@ fn menu(
     let sheet = &open.sheet;
     let focused = sheet.focused().map(|row| row.id.clone());
     let which = open.which;
+    let rows = sheet.visible();
+    // Headings only where every row has a group: a link set apart under a
+    // rule of its own is not a group with a name.
+    let headed = rows.iter().all(|row| row.group.is_some());
     let mut children: Vec<AnyElement> = Vec::new();
     let mut group: Option<&str> = None;
-    let rows = sheet.visible();
     for row in &rows {
         if row.group.as_deref() != group {
-            if group.is_some() {
+            if !children.is_empty() {
                 children.push(
                     div()
+                        .flex_none()
                         .h(px(1.))
                         .mx(px(4.))
                         .my(px(4.))
@@ -476,16 +463,17 @@ fn menu(
             }
             group = row.group.as_deref();
             // A group of one row that says what its heading says (`Thinking`
-            // over `thinking`) needs no heading.
+            // over `Thinking`) needs no heading.
             let alone = rows
                 .iter()
                 .filter(|other| other.group.as_deref() == group)
                 .count()
                 == 1;
             let repeats = group.is_some_and(|heading| heading.eq_ignore_ascii_case(&row.label));
-            if let Some(heading) = group.filter(|_| !(alone && repeats)) {
+            if let Some(heading) = group.filter(|_| headed && !(alone && repeats)) {
                 children.push(
                     div()
+                        .flex_none()
                         .px(px(10.))
                         .pt(px(4.))
                         .pb(px(2.))
@@ -498,6 +486,9 @@ fn menu(
             }
         }
         let is_focus = focused.as_deref() == Some(row.id.as_str());
+        if is_focus {
+            open.scroll.scroll_to_item(children.len());
+        }
         children.push(menu_item(which, row, is_focus, &t, cx));
     }
     if children.is_empty() {
@@ -510,6 +501,22 @@ fn menu(
                 .into_any_element(),
         );
     }
+    // Over its fact, its left edge on the fact's; with none drawn, over the
+    // tray's left.
+    let at = fact
+        .and_then(|fact| ws.composer.fact_bounds.borrow().get(fact).copied())
+        .map_or_else(
+            || point(px(MARGIN), window.viewport_size().height - px(MARGIN + 40.)),
+            |bounds| point(bounds.left(), bounds.top() - px(MENU_GAP)),
+        );
+    // The list scrolls where the window is shorter than it: the search
+    // field and the menu's padding come off the room above the fact.
+    let search = if sheet.filterable() {
+        space::row(t.size) + 10.
+    } else {
+        0.
+    };
+    let room = (at.y.as_f32() - MARGIN - search - 10.).max(space::row(t.size));
     let sheet_el = v_flex()
         .id("popover")
         .test_support()
@@ -518,7 +525,7 @@ fn menu(
         .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
             ws.popover_key(event, window, cx);
         }))
-        .w(px(MENU_WIDTH))
+        .w(px(menu_width(which)))
         .p(px(4.))
         .rounded(px(8.))
         .border_1()
@@ -533,11 +540,15 @@ fn menu(
         }])
         .occlude()
         .slot(Slot::Ui, &t)
+        .when(sheet.filterable(), |el| el.child(search_field(sheet, &t)))
         .child(
             v_flex()
                 .id("popover-list")
                 .test_support()
                 .gap(px(1.))
+                .max_h(px(MENU_LIST_HEIGHT.min(room)))
+                .overflow_y_scroll()
+                .track_scroll(&open.scroll)
                 .children(children),
         )
         // A press outside closes it; when that press is on its own fact, the
@@ -552,14 +563,6 @@ fn menu(
             ws.composer.shut_by_press = on_fact.then_some(which);
             ws.close_popover(window, cx);
         }));
-    // Over its fact, its left edge on the fact's; with none drawn, over the
-    // tray's left.
-    let at = fact
-        .and_then(|fact| ws.composer.fact_bounds.borrow().get(fact).copied())
-        .map_or_else(
-            || point(px(MARGIN), window.viewport_size().height - px(MARGIN + 40.)),
-            |bounds| point(bounds.left(), bounds.top() - px(MENU_GAP)),
-        );
     deferred(
         anchored()
             .position(at)
@@ -570,11 +573,48 @@ fn menu(
     .into_any_element()
 }
 
+/// The search field over the model list: the magnifier in `hint`, what is
+/// typed (or `Search models` in `hint`) and a 2 px `accent` caret, over a
+/// `line` rule. The menu has the keyboard, so letters land here.
+fn search_field(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
+    let typed = sheet.filter().to_string();
+    let caret = div().flex_none().w(px(2.)).h(px(16.)).bg(t.accent);
+    h_flex()
+        .id("popover-filter")
+        .test_support()
+        .flex_none()
+        .h(px(space::row(t.size) + 6.))
+        .px(px(10.))
+        .mb(px(4.))
+        .gap(px(8.))
+        .items_center()
+        .border_b_1()
+        .border_color(t.line)
+        .child(crate::icons::Chrome::Search.painted(t.hint))
+        .child(if typed.is_empty() {
+            h_flex()
+                .items_center()
+                .child(caret)
+                .child(div().text_color(t.hint).child("Search models"))
+                .into_any_element()
+        } else {
+            h_flex()
+                .items_center()
+                .child(div().text_color(t.text).child(typed))
+                .child(caret)
+                .into_any_element()
+        })
+}
+
 /// One row of the menu: the choice's icon where it has one, its name, and a
-/// tick on the one in use; `raised` under the pointer or the keyboard. A
-/// locked row is `hint` and answers nothing; what a row means is its tooltip.
+/// tick on the one in use, the switchers' filled with the accent; `raised`
+/// under the pointer or the keyboard. A locked row is `hint` and answers
+/// nothing; what a row means is its tooltip. A provider that does not work
+/// is `err` with the alert icon after its name; the model list's row that
+/// says why it lists nothing is its words, `err` with the alert icon when
+/// the provider failed, and links to its form.
 fn menu_item(
-    which: super::composer::Which,
+    which: Which,
     row: &Row,
     focused: bool,
     t: &Tokens,
@@ -587,29 +627,58 @@ fn menu_item(
         row.kind,
         Kind::Choice { chosen: true } | Kind::Toggle { on: true }
     );
+    let filled = chosen && fills_chosen(which);
     let locked = matches!(row.kind, Kind::Locked);
+    let link = matches!(row.kind, Kind::Link);
+    let paint = if filled {
+        t.bg
+    } else if row.failing {
+        t.err
+    } else if locked || link {
+        t.hint
+    } else {
+        t.text
+    };
+    // The model list's reason row shows its reason; the provider menu's link
+    // shows its name.
+    let reason = link && which == Which::Model;
+    let words = if reason {
+        row.describe.clone()
+    } else {
+        row.label.clone()
+    };
     let icon = match which {
-        super::composer::Which::Mode => capability_permission::Mode::parse(&row.id)
+        Which::Mode => capability_permission::Mode::parse(&row.id)
             .map(|mode| crate::icons::Glyph::Mode(mode).icon(&t)),
+        Which::Provider if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
+        Which::Model if reason && row.failing => Some(crate::icons::Glyph::Faulty.icon(&t)),
         _ => None,
     };
     let tip: SharedString = if locked && row.describe.is_empty() {
         "locked".into()
+    } else if reason {
+        row.value.clone().into()
+    } else if which == Which::Provider && !row.failing {
+        SharedString::default()
     } else {
         row.describe.clone().into()
     };
+    let raised = if filled { t.accent } else { t.raised };
     h_flex()
         .id(SharedString::from(format!("popover-row-{}", row.id)))
         .test_support()
+        .flex_none()
         .aria_label(SharedString::from(row.label.clone()))
         .aria_expanded(chosen)
-        .h(px(space::row(t.size)))
+        .min_h(px(space::row(t.size)))
+        .when(reason, |el| el.py(px(6.)))
         .px(px(10.))
-        .gap(px(10.))
+        .gap(px(8.))
         .items_center()
         .rounded(px(5.))
-        .text_color(if locked { t.hint } else { t.text })
-        .when(focused, |el| el.bg(t.raised))
+        .text_color(paint)
+        .when(filled, |el| el.bg(t.accent))
+        .when(focused && !filled, |el| el.bg(t.raised))
         .when(!tip.is_empty(), |el| {
             el.tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
@@ -617,15 +686,37 @@ fn menu_item(
         })
         .when(actionable, |el| {
             el.cursor_pointer()
-                .hover(move |style| style.bg(t.raised))
+                .hover(move |style| style.bg(raised))
                 .on_click(
                     cx.listener(move |ws, _, window, cx| ws.click_popover_row(&id, window, cx)),
                 )
         })
         .children(icon)
-        .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .items_center()
+                // A reason is read whole, so it wraps; a name is one line.
+                .child(
+                    div()
+                        .min_w_0()
+                        .when(!reason, gpui_kit::Styled::truncate)
+                        .child(words),
+                )
+                .when(which == Which::Provider && row.failing, |el| {
+                    el.child(
+                        div()
+                            .id(SharedString::from(format!("popover-alert-{}", row.id)))
+                            .test_support()
+                            .flex()
+                            .child(crate::icons::Glyph::Faulty.icon(&t).text_color(paint)),
+                    )
+                }),
+        )
         .when(chosen, |el| {
-            el.child(crate::icons::Chrome::Checked.painted(t.text))
+            el.child(crate::icons::Chrome::Checked.painted(paint))
         })
         .into_any_element()
 }

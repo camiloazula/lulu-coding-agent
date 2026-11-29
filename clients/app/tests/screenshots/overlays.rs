@@ -121,8 +121,8 @@ fn the_lightbox_stays_in_the_window(mut cx: HeadlessAppContext) {
     .unwrap();
 }
 
-/// One overlay at a time: `⌘K` over an open popover closes it, so there is
-/// one scrim, and dismissing the palette does not bring the popover back; a
+/// One surface at a time: `⌘K` over the open model menu closes it, and
+/// dismissing the palette does not bring the menu back; a
 /// press on the palette's scrim where the tray's fact is closes the palette
 /// and goes no further, so it does not open that fact's popover.
 fn the_palette_takes_the_place_of_a_popover(mut cx: HeadlessAppContext) {
@@ -142,19 +142,13 @@ fn the_palette_takes_the_place_of_a_popover(mut cx: HeadlessAppContext) {
     };
     cx.update_window(handle, |_, window, cx| window.click("fact-model", cx))
         .unwrap();
-    assert!(has(&mut cx, "popover-scrim"));
+    assert!(has(&mut cx, "popover"));
     key(&mut cx, "cmd-k");
     assert!(has(&mut cx, "palette-scrim"), "the palette");
-    assert!(
-        !has(&mut cx, "popover-overlay"),
-        "the popover gave way: one scrim, not two"
-    );
+    assert!(!has(&mut cx, "popover"), "the menu gave way");
     key(&mut cx, "escape");
     assert!(!has(&mut cx, "palette-overlay"), "esc closed the palette");
-    assert!(
-        !has(&mut cx, "popover-overlay"),
-        "the popover did not come back"
-    );
+    assert!(!has(&mut cx, "popover"), "the popover did not come back");
     // The scrim blocks the fact under it.
     key(&mut cx, "cmd-k");
     assert!(has(&mut cx, "palette-overlay"));
@@ -165,7 +159,7 @@ fn the_palette_takes_the_place_of_a_popover(mut cx: HeadlessAppContext) {
         "a press outside closed it"
     );
     assert!(
-        !has(&mut cx, "popover-overlay"),
+        !has(&mut cx, "popover"),
         "and the fact under the scrim was not pressed"
     );
 }
@@ -211,7 +205,8 @@ fn overlays_stay_in_the_window(
     };
     let short = height < 500.;
 
-    // The model popover, every provider's list loaded.
+    // The model menu, the provider in use listing more models than it shows:
+    // it hangs over its fact, inside the window, and its list scrolls.
     cx.update_window(handle, |_, window, cx| window.click("fact-model", cx))
         .unwrap();
     cx.update(|cx| {
@@ -231,14 +226,24 @@ fn overlays_stay_in_the_window(
             );
         });
     });
-    inside(&mut cx, "popover");
-    if short {
-        clipped(
-            &mut cx,
-            "popover-list",
-            SharedString::from("popover-row-model:openai:model-39"),
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let menu = window.find("popover").bounds();
+        let fact = window.find("fact-model").bounds();
+        let what = what("the model menu");
+        assert!(menu.origin.y.as_f32() >= MARGIN - 0.5, "{what}: top");
+        assert!(menu.bottom() <= fact.top(), "{what}: over its fact");
+        assert!(
+            menu.right().as_f32() <= window.viewport_size().width.as_f32(),
+            "{what}: right"
         );
-    }
+    })
+    .unwrap();
+    clipped(
+        &mut cx,
+        "popover-list",
+        SharedString::from("popover-row-model:openai:model-39"),
+    );
     cx.update_window(handle, |_, window, cx| window.press("escape", cx))
         .unwrap();
 

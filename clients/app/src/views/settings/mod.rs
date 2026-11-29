@@ -145,6 +145,7 @@ impl Backend {
         );
         let _ = workspace.update(cx, |ws, cx| {
             ws.facts.reloaded(config, &renames, model);
+            ws.check_provider(cx);
             cx.notify();
         });
     }

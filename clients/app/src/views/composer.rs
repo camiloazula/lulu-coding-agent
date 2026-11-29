@@ -83,6 +83,8 @@ pub(super) type FactBounds = std::rc::Rc<
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Which {
     Mode,
+    /// The provider whose models the model menu lists.
+    Provider,
     Model,
     Effort,
     Profile,
@@ -99,6 +101,8 @@ pub(super) struct Open {
     /// The model lists the Model popover reads, fetched live; dropping them
     /// ends the fetches.
     lists: Vec<ModelList>,
+    /// The provider the Model popover lists the models of.
+    browsing: Option<agent::ProviderName>,
     pub(super) focus: FocusHandle,
     pub(super) scroll: ScrollHandle,
 }
@@ -755,6 +759,32 @@ impl Workspace {
 
     /// Open `which`'s popover over the session; it has the keyboard.
     pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
+        let browsing = self.facts.provider().cloned();
+        self.open_popover_on(which, browsing, Vec::new(), window, cx);
+    }
+
+    /// Open the Model popover on `provider`'s models, as choosing it on the
+    /// provider menu does.
+    pub fn open_models_of(
+        &mut self,
+        provider: agent::ProviderName,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_popover_on(Which::Model, Some(provider), Vec::new(), window, cx);
+    }
+
+    /// Open `which`'s popover, the Model popover on `browsing`'s models;
+    /// `lists` are fetches already under way (the provider menu's), else the
+    /// provider and model popovers start their own.
+    fn open_popover_on(
+        &mut self,
+        which: Which,
+        browsing: Option<agent::ProviderName>,
+        lists: Vec<ModelList>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_inspector_keeping_focus(cx);
         self.close_lightbox_keeping_focus(cx);
         self.drop_files(cx);
@@ -762,7 +792,21 @@ impl Workspace {
             Which::Mode => popovers::mode(self.facts.mode()),
             Which::Profile => popovers::profile(self.facts.profile()),
             Which::Effort => popovers::effort(&self.facts),
-            Which::Model => popovers::model(self.facts.config(), self.facts.model_ref(), &[]),
+            Which::Provider => {
+                popovers::provider(self.facts.config(), self.facts.provider(), |provider| {
+                    self.facts.provider_problem(provider)
+                })
+            }
+            Which::Model => popovers::model(
+                self.facts.config(),
+                self.facts.model_ref(),
+                browsing.as_ref(),
+                &[],
+                browsing
+                    .as_ref()
+                    .and_then(|provider| self.facts.provider_problem(provider))
+                    .as_deref(),
+            ),
             Which::Status => popovers::status_loading(),
             Which::Clear => popovers::clear_ask(),
         };
@@ -772,11 +816,16 @@ impl Workspace {
             which,
             sheet,
             lists: Vec::new(),
+            browsing,
             focus,
             scroll: ScrollHandle::new(),
         });
-        if which == Which::Model {
-            self.start_model_lists(cx);
+        if matches!(which, Which::Model | Which::Provider) {
+            if lists.is_empty() {
+                self.start_model_lists(cx);
+            } else {
+                self.show_model_lists(lists, cx);
+            }
         }
         cx.notify();
     }
@@ -826,14 +875,15 @@ impl Workspace {
         .detach();
     }
 
-    /// The Model popover reads `lists` (fetches in flight or done), and again
-    /// while any is loading. A window with no agent hands it lists it made.
+    /// The provider and model popovers read `lists` (fetches in flight or
+    /// done), and again while any is loading. A window with no agent hands
+    /// them lists it made.
     pub fn show_model_lists(&mut self, lists: Vec<ModelList>, cx: &mut Context<Self>) {
         let Some(open) = self
             .composer
             .open
             .as_mut()
-            .filter(|open| open.which == Which::Model)
+            .filter(|open| matches!(open.which, Which::Model | Which::Provider))
         else {
             return;
         };
@@ -851,34 +901,105 @@ impl Workspace {
         .detach();
     }
 
-    /// Rebuild the Model popover's rows from its lists; whether any list is
-    /// still loading (the caller reads again).
+    /// Note what each list answered as its provider's health (the tray marks
+    /// a provider whose list failed), and rebuild the open popover's rows
+    /// from the lists; whether any is still loading (the caller reads again).
     fn refresh_model_rows(&mut self, cx: &mut Context<Self>) -> bool {
-        let config = self.facts.config().clone();
-        let current = self.facts.model_ref().cloned();
         let Some(open) = self
             .composer
             .open
             .as_mut()
-            .filter(|open| open.which == Which::Model)
+            .filter(|open| matches!(open.which, Which::Model | Which::Provider))
         else {
             return false;
         };
-        let rows = popovers::model(&config, current.as_ref(), &open.lists)
-            .rows()
-            .to_vec();
-        open.sheet.set_rows(rows);
-        let loading = open.lists.iter().any(|list| {
-            matches!(
-                *list
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-                agent::model_ops::ModelListState::Loading
+        let mut loading = false;
+        for list in &open.lists {
+            let state = list
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match &*state {
+                agent::model_ops::ModelListState::Loading => loading = true,
+                answered => self.facts.heard_from(
+                    list.provider.clone(),
+                    answered.problem().map(str::to_string),
+                ),
+            }
+        }
+        let facts = &self.facts;
+        let sheet = if open.which == Which::Provider {
+            popovers::provider(facts.config(), facts.provider(), |provider| {
+                facts.provider_problem(provider)
+            })
+        } else {
+            let problem = open
+                .browsing
+                .as_ref()
+                .and_then(|provider| facts.provider_problem(provider));
+            popovers::model(
+                facts.config(),
+                facts.model_ref(),
+                open.browsing.as_ref(),
+                &open.lists,
+                problem.as_deref(),
             )
-        });
+        };
+        open.sheet.set_rows(sheet.rows().to_vec());
         cx.notify();
         loading
+    }
+
+    /// Ask the server of the provider in use for its models once, so the
+    /// tray can mark a provider that does not answer before any popover is
+    /// opened. Only a provider with an address of its own is asked unbidden
+    /// (a local server, most often): the official clouds are checked by
+    /// their config alone until a popover lists them. A window with no agent
+    /// asks nothing.
+    pub(super) fn check_provider(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.clone() else {
+            return;
+        };
+        let Some(provider) = self.facts.provider().cloned() else {
+            return;
+        };
+        if self.facts.config().provider_base_url(&provider).is_none() {
+            return;
+        }
+        let config = self.facts.config().clone();
+        let started = link
+            .bridge
+            .run(async move { ModelList::start(provider, &config, Frontend::App) });
+        cx.spawn(async move |this, cx| {
+            let Ok(list) = started.await else {
+                return;
+            };
+            loop {
+                let answered = {
+                    let state = list
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match &*state {
+                        agent::model_ops::ModelListState::Loading => None,
+                        answered => Some(answered.problem().map(str::to_string)),
+                    }
+                };
+                if let Some(problem) = answered {
+                    let provider = list.provider.clone();
+                    let _ = this.update(cx, |ws, cx| {
+                        ws.facts.heard_from(provider, problem);
+                        cx.notify();
+                    });
+                    return;
+                }
+                cx.background_executor().timer(POLL).await;
+                if this.update(cx, |_, _| ()).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     /// A key while a popover has the keyboard.
@@ -938,6 +1059,22 @@ impl Workspace {
                     cx,
                 );
             }
+            // A provider chosen opens the Model popover on its models, with
+            // the fetches the provider menu started.
+            Answer::Choose { id } if which == Which::Provider => {
+                let lists = self
+                    .composer
+                    .open
+                    .take()
+                    .map(|open| open.lists)
+                    .unwrap_or_default();
+                match popovers::provider_of(&id) {
+                    Some(provider) => {
+                        self.open_popover_on(Which::Model, Some(provider), lists, window, cx);
+                    }
+                    None => self.composer_takes_keyboard(window, cx),
+                }
+            }
             Answer::Choose { id } => {
                 self.close_popover(window, cx);
                 match which {
@@ -966,7 +1103,7 @@ impl Workspace {
                         }
                     }
                     // Facts to read.
-                    Which::Status => {}
+                    Which::Status | Which::Provider => {}
                 }
             }
         }
@@ -1170,6 +1307,7 @@ impl Workspace {
                 Ok(Ok(resolved)) => {
                     let adopted = resolved.unwrap_or(model);
                     ws.facts.set_model(adopted.clone());
+                    ws.check_provider(cx);
                     ws.save_default(move |cfg| cfg.model = Some(adopted.clone()), cx);
                     cx.notify();
                 }
