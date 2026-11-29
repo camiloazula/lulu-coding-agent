@@ -173,8 +173,8 @@ impl Glyph {
 pub enum Chrome {
     /// Search a list.
     Search,
-    /// A new session.
-    NewSession,
+    /// Add: a new session, a plugin, or files and more to a message.
+    Add,
     /// The sidebar's toggle.
     Sidebar,
     /// The review pane's toggle.
@@ -209,7 +209,7 @@ pub enum Chrome {
     More,
     /// Delete a session.
     Delete,
-    /// Reveal a folder.
+    /// A folder: reveal one, or add one to a message.
     Folder,
     /// A workspace's header while it is open (collapsed it is [`Self::Folder`]).
     FolderOpen,
@@ -251,13 +251,15 @@ pub enum Chrome {
     Import,
     /// How much the model reasons: the tray's effort, before its level.
     Effort,
+    /// Attach files or photos to a message.
+    Attach,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::Search,
-        Self::NewSession,
+        Self::Add,
         Self::Sidebar,
         Self::PaneToggle,
         Self::ExpandPane,
@@ -296,6 +298,7 @@ impl Chrome {
         Self::Refresh,
         Self::Import,
         Self::Effort,
+        Self::Attach,
     ];
 
     /// The shape of this control's icon.
@@ -303,7 +306,7 @@ impl Chrome {
     pub fn shape(self) -> IconName {
         match self {
             Self::Search => IconName::Search,
-            Self::NewSession => IconName::Plus,
+            Self::Add => IconName::Plus,
             Self::Sidebar => IconName::PanelLeft,
             Self::PaneToggle => IconName::PanelRight,
             Self::ExpandPane => IconName::Maximize2,
@@ -340,6 +343,7 @@ impl Chrome {
             Self::Refresh => IconName::RefreshCw,
             Self::Import => IconName::Download,
             Self::Effort => IconName::Brain,
+            Self::Attach => IconName::Paperclip,
         }
     }
 

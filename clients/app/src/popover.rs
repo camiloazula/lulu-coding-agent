@@ -209,6 +209,10 @@ pub struct Sheet {
     /// The person moved the focus or typed: the rows no longer pull it back
     /// to the one in use.
     moved: bool,
+    /// No row shows the focus until a key or the pointer picks one, as in a
+    /// menu opened by a press (the Add menu): `↓` then lands on the first
+    /// row, `↑` on the last, and `enter` does nothing.
+    quiet: bool,
 }
 
 impl Sheet {
@@ -224,9 +228,25 @@ impl Sheet {
             filter: String::new(),
             focus: None,
             moved: false,
+            quiet: false,
         };
         sheet.focus_chosen();
         sheet
+    }
+
+    /// A sheet whose focus shows only once a key or the pointer picks a row.
+    #[must_use]
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// The focused row as drawn: none on a quiet sheet nothing picked yet.
+    pub fn shown_focus(&self) -> Option<&Row> {
+        if self.quiet && !self.moved {
+            return None;
+        }
+        self.focused()
     }
 
     pub fn with_corner(mut self, label: &str, id: &str) -> Self {
@@ -369,6 +389,13 @@ impl Sheet {
         if order.is_empty() {
             return;
         }
+        // A quiet sheet's first key picks an end.
+        if self.quiet && !self.moved {
+            let end = if by < 0 { order.last() } else { order.first() };
+            self.focus = end.map(|row| row.id.clone());
+            self.moved = true;
+            return;
+        }
         let at = self
             .focused()
             .and_then(|focused| order.iter().position(|row| row.id == focused.id))
@@ -382,7 +409,7 @@ impl Sheet {
 
     /// `enter`.
     pub fn enter(&self) -> Answer {
-        let Some(row) = self.focused() else {
+        let Some(row) = self.shown_focus() else {
             return Answer::None;
         };
         match &row.kind {
@@ -634,5 +661,33 @@ mod tests {
     #[test]
     fn the_scope_says_where_a_choice_applies() {
         assert_eq!(Scope::Saved.words(), "saved in your config");
+    }
+
+    /// A quiet sheet shows no focus and `enter` does nothing until a key
+    /// picks a row: `↓` the first, `↑` the last; the pointer's row too.
+    #[test]
+    fn a_quiet_sheet_shows_no_focus_until_one_is_picked() {
+        let rows = || {
+            vec![
+                Row::choice("a", "Add files", false),
+                Row::choice("b", "Add folder", false),
+                Row::choice("c", "Plugins", false),
+            ]
+        };
+        let quiet = || Sheet::new("Add", Scope::Saved, Filter::None, rows()).quiet();
+        let mut sheet = quiet();
+        assert!(sheet.shown_focus().is_none());
+        assert_eq!(sheet.enter(), Answer::None);
+        sheet.move_focus(1);
+        assert_eq!(sheet.shown_focus().map(|row| row.id.as_str()), Some("a"));
+        let mut sheet = quiet();
+        sheet.move_focus(-1);
+        assert_eq!(sheet.shown_focus().map(|row| row.id.as_str()), Some("c"));
+        let mut sheet = quiet();
+        sheet.focus_on("b");
+        assert_eq!(sheet.enter(), Answer::Choose { id: "b".into() });
+        // A sheet that is not quiet shows its first row at once, as before.
+        let loud = Sheet::new("Add", Scope::Saved, Filter::None, rows());
+        assert_eq!(loud.shown_focus().map(|row| row.id.as_str()), Some("a"));
     }
 }

@@ -2,8 +2,10 @@
 //! window controls, the transcript, and the composer with its tray. No
 //! header, no status line, no hint row.
 
+mod add_menu;
 mod commands;
 mod composer;
+pub use add_menu::Submenu;
 pub use commands::on_app_action;
 pub use composer::Which;
 mod empty;

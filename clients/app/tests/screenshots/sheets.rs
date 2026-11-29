@@ -936,7 +936,7 @@ fn three_plugins(folder: &Path) -> [std::path::PathBuf; 3] {
 
 /// A hermetic Lulu home with no global plugin and no check record: the one
 /// the boards share.
-fn plugins_home() -> std::path::PathBuf {
+pub(crate) fn plugins_home() -> std::path::PathBuf {
     let home = super::live::process_home().to_path_buf();
     std::fs::remove_dir_all(home.join("plugins")).ok();
     std::fs::remove_dir_all(home.join("plugin-checks")).ok();
@@ -965,7 +965,7 @@ fn registry_says(
 }
 
 /// A global plugin `name`, written straight into the Lulu home.
-fn global_plugin(name: &str, description: &str) {
+pub(crate) fn global_plugin(name: &str, description: &str) {
     let dir = super::live::process_home().join("plugins").join(name);
     std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
     std::fs::write(
@@ -1733,7 +1733,112 @@ pub(crate) fn plugins_keys_board(mut cx: HeadlessAppContext, out: &Path, dark: b
     super::golden::record(&image, out, &super::golden::named("app-plugins-keys", dark));
 }
 
+/// The composer's Add menu on a window with an agent behind it: a plugin's
+/// switch in its Plugins submenu writes the user's config, as the page's
+/// switch does, and `Manage plugins…` closes the menu and opens Settings on
+/// Plugins.
+pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: HeadlessAppContext) {
+    plugins_home();
+    global_plugin(
+        "session-notes",
+        "Keeps a running summary of the session in a file",
+    );
+    let rig = rig(&mut cx);
+    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let entries = lulu_sdk::capabilities::plugins::sheet::entries(
+        &rig.saver.config(),
+        std::slice::from_ref(&folder),
+    );
+    let row = format!(
+        "plugins-row-plugin:{}",
+        entries
+            .iter()
+            .find(|entry| entry.name == "session-notes")
+            .unwrap()
+            .dir
+            .display()
+    );
+    let click = |cx: &mut HeadlessAppContext, id: String| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            window.click(gpui_kit::SharedString::from(id), cx);
+        })
+        .unwrap();
+        rig.frame(cx);
+    };
+    let off = || {
+        use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+        rig.saver.config().plugins_off().len()
+    };
+
+    click(&mut cx, "composer-add".to_string());
+    click(&mut cx, "popover-row-add-plugins".to_string());
+    assert_eq!(off(), 0);
+    click(&mut cx, row.clone());
+    assert_eq!(off(), 1, "the switch is written to the config");
+    click(&mut cx, row);
+    assert_eq!(off(), 0, "and back");
+
+    // Skills the same way: its submenu in Plugins' place, a switch written
+    // to the config, and `Manage skills…` opening Settings on Skills.
+    let skill_dir = super::live::process_home().join("skills/menu-notes");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: menu-notes\ndescription: Notes from the menu\n---\nBody\n",
+    )
+    .unwrap();
+    let config = rig.saver.config();
+    let roots = lulu_sdk::capabilities::plugins::session_skill_roots(
+        &config,
+        std::slice::from_ref(&folder),
+    );
+    let skill = capability_skills::sheet::entries(
+        &config,
+        config.profile(),
+        std::slice::from_ref(&folder),
+        &roots,
+    )
+    .into_iter()
+    .find(|entry| entry.skill.name == "menu-notes")
+    .unwrap();
+    let skills_off = || {
+        use capability_skills::SkillsConfigExt as _;
+        rig.saver.config().skills_off().len()
+    };
+    click(&mut cx, "popover-row-add-skills".to_string());
+    assert_eq!(skills_off(), 0);
+    click(&mut cx, format!("skills-row-skill:{}", skill.id()));
+    assert_eq!(
+        skills_off(),
+        1,
+        "the skill's switch is written to the config"
+    );
+    click(&mut cx, "skills-row-manage-skills".to_string());
+    rig.frame(&mut cx);
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).map(|sheet| sheet.read(cx).section())),
+        Some(Section::Skills),
+        "Manage skills… opens Settings on Skills"
+    );
+    std::fs::remove_dir_all(&skill_dir).ok();
+    rig.press(&mut cx, "escape");
+    assert!(!rig.settings_up(&mut cx));
+
+    click(&mut cx, "composer-add".to_string());
+    click(&mut cx, "popover-row-add-plugins".to_string());
+    click(&mut cx, "plugins-row-manage-plugins".to_string());
+    rig.frame(&mut cx);
+    assert!(rig.settings_up(&mut cx), "Manage plugins… opens Settings");
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
+        Section::Plugins
+    );
+    cx.update(|cx| assert!(!rig.ws.read(cx).add_menu_open(), "the menu is gone"));
+    plugins_home();
+}
+
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
+    the_add_menus_plugins_reach_the_file_and_settings(context());
     the_corner_opens_settings_and_help(context());
     skills_are_managed_in_settings(context());
     plugins_are_managed_in_settings(context());

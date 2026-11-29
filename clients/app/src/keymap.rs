@@ -27,6 +27,9 @@ pub enum Act {
     Palette,
     /// The next permission mode (`⇧⇥`).
     CycleMode,
+    /// The platform's file chooser, whose files and photos the composer
+    /// attaches (`⌘U`, the composer's Add menu).
+    AttachFiles,
     /// A session in the current workspace (`⌘N`).
     NewSession,
     /// A session in a worktree of its own, under the current workspace
@@ -114,6 +117,7 @@ impl Act {
             Self::Command(builtin) => format!("/{}", builtin.name()),
             Self::Palette => "Commands".to_string(),
             Self::CycleMode => "Cycle mode".to_string(),
+            Self::AttachFiles => "Add files or photos".to_string(),
             Self::NewSession => "New session".to_string(),
             Self::NewWorktreeSession => "New session in a worktree".to_string(),
             Self::OpenWorkspace => "Open workspace".to_string(),
@@ -156,6 +160,7 @@ impl Act {
             | Self::TextSize(_)
             | Self::Command(_) => None,
             Self::CycleMode
+            | Self::AttachFiles
             | Self::NewSession
             | Self::NewWorktreeSession
             | Self::OpenWorkspace
@@ -385,6 +390,13 @@ pub const BINDINGS: &[Binding] = &[
     )
     .chords(&[chord("shift-tab", Act::CycleMode)])
     .command(Builtin::Mode),
+    Binding::new(
+        Composer,
+        "",
+        "Add files or photos",
+        "From the file chooser, attached to the message",
+    )
+    .chords(&[chord("cmd-u", Act::AttachFiles)]),
     Binding::new(
         Composer,
         "",
@@ -751,6 +763,7 @@ mod tests {
         }
         for (act, key) in [
             (Act::Palette, "⌘K"),
+            (Act::AttachFiles, "⌘U"),
             (Act::NewSession, "⌘N"),
             (Act::NewWorktreeSession, "⌥⌘N"),
             (Act::OpenWorkspace, "⌘O"),

@@ -36,6 +36,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
+use super::add_menu::Submenu;
 use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
@@ -65,9 +66,9 @@ fn row(size: TextSize) -> f32 {
 fn char_width(size: TextSize) -> f32 {
     7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
 }
-/// The text's room beside the box's padding and the send button; the sidebar's
-/// width (`Workspace::sidebar_width`) comes off the window too.
-const CHROME: f32 = 2. * COLUMN_MARGIN + 70.;
+/// The text's room beside the box's padding, the `+` and the send button; the
+/// sidebar's width (`Workspace::sidebar_width`) comes off the window too.
+const CHROME: f32 = 2. * COLUMN_MARGIN + 106.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
 /// across, 8 px down), which the composer takes back with a negative margin.
 const EDITOR_PAD: (f32, f32) = (10., 8.);
@@ -92,6 +93,9 @@ pub enum Which {
     Status,
     /// `/clear` while a turn runs: asks first.
     Clear,
+    /// The composer's `+`: files or photos, a folder, the slash commands
+    /// and the plugins (§9.1).
+    Add,
 }
 
 /// A popover that is open.
@@ -105,6 +109,8 @@ pub(super) struct Open {
     browsing: Option<agent::ProviderName>,
     pub(super) focus: FocusHandle,
     pub(super) scroll: ScrollHandle,
+    /// The Add menu's Plugins submenu, while it is open.
+    pub(super) sub: Option<super::add_menu::Sub>,
 }
 
 /// The composer's state, beside the window's.
@@ -124,6 +130,8 @@ pub(super) struct Composer {
     /// A press outside the card that closed it landed on the meter: that
     /// press's click does not open it again at once.
     pub(super) meter_shut_by_press: bool,
+    /// The platform's file chooser is up for the Add menu, and what for.
+    pub(super) choosing: Option<crate::platform::Choose>,
     /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
     /// with the workspace's files it lists from, and what the window keeps
     /// of the dialog while it is open.
@@ -188,6 +196,7 @@ impl Composer {
             shut_by_press: None,
             meter_open: false,
             meter_shut_by_press: false,
+            choosing: None,
             files: agent::file_picker::Picker::default(),
             files_view: None,
             before: String::new(),
@@ -822,6 +831,7 @@ impl Workspace {
             ),
             Which::Status => popovers::status_loading(),
             Which::Clear => popovers::clear_ask(),
+            Which::Add => popovers::add(),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -832,6 +842,7 @@ impl Workspace {
             browsing,
             focus,
             scroll: ScrollHandle::new(),
+            sub: None,
         });
         if matches!(which, Which::Model | Which::Provider) {
             if lists.is_empty() {
@@ -1025,7 +1036,28 @@ impl Workspace {
         let Some(open) = self.composer.open.as_mut() else {
             return;
         };
+        // `→` on a row of the Add menu that has a submenu opens it, as
+        // `enter` does.
+        let submenu = open
+            .sheet
+            .shown_focus()
+            .and_then(|row| Submenu::of_row(&row.id))
+            .filter(|_| open.which == Which::Add && event.keystroke.key == "right");
+        if let Some(kind) = submenu {
+            cx.stop_propagation();
+            self.open_submenu(kind, true, window, cx);
+            return;
+        }
         let answer = popover::answer_of(&mut open.sheet, event);
+        // A submenu the pointer opened goes once the keys leave its row.
+        let kept = open.sub.as_ref().is_some_and(|sub| {
+            open.sheet
+                .shown_focus()
+                .is_some_and(|row| row.id == sub.kind.row())
+        });
+        if !kept {
+            open.sub = None;
+        }
         cx.stop_propagation();
         cx.notify();
         self.answer_popover(answer, window, cx);
@@ -1088,6 +1120,17 @@ impl Workspace {
                     None => self.composer_takes_keyboard(window, cx),
                 }
             }
+            // Skills and Plugins open their submenu beside them, with the
+            // keyboard; the Add menu stays.
+            Answer::Choose { id } if which == Which::Add && Submenu::of_row(&id).is_some() => {
+                if let Some(kind) = Submenu::of_row(&id) {
+                    self.open_submenu(kind, true, window, cx);
+                }
+            }
+            Answer::Choose { id } if which == Which::Add => {
+                self.close_popover(window, cx);
+                self.add_chosen(&id, window, cx);
+            }
             Answer::Choose { id } => {
                 self.close_popover(window, cx);
                 match which {
@@ -1115,8 +1158,8 @@ impl Workspace {
                             self.clear_now(cx);
                         }
                     }
-                    // Facts to read.
-                    Which::Status | Which::Provider => {}
+                    // Facts to read; the Add menu is answered above.
+                    Which::Status | Which::Provider | Which::Add => {}
                 }
             }
         }
@@ -1355,10 +1398,15 @@ fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
 }
 
 /// The `@` mention of a dropped file: relative to the workspace when it is
-/// inside it, whole otherwise.
+/// inside it, whole otherwise; a folder ends in `/`, as the file dialog
+/// writes one, and the agent reads it as its listing.
 fn mention_of(path: &Path, workspace: &Path) -> String {
-    let shown = path.strip_prefix(workspace).unwrap_or(path);
-    agent::file_picker::mention(&shown.display().to_string())
+    let shown = path.strip_prefix(workspace).unwrap_or(path).display();
+    if path.is_dir() {
+        agent::file_picker::mention(&format!("{shown}/"))
+    } else {
+        agent::file_picker::mention(&shown.to_string())
+    }
 }
 
 /// Whether a file's name says it is an image the model takes.
@@ -1420,12 +1468,26 @@ pub(super) fn render(
         .cloned()
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
+    let bounds = ws.composer.fact_bounds.clone();
 
     v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
             .id("composer")
             .test_support()
             .relative()
+            // Where the box is drawn: the Add menu opens over it.
+            .child(
+                gpui_kit::canvas(
+                    move |drawn, _, _| {
+                        bounds
+                            .borrow_mut()
+                            .insert(super::add_menu::COMPOSER_BOX, drawn);
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
             .bg(t.surface)
             .rounded(px(10.))
             .border_1()
@@ -1446,9 +1508,9 @@ pub(super) fn render(
                 h_flex()
                     .items_end()
                     .gap(px(10.))
-                    .pl(px(14.))
-                    .pr(px(10.))
+                    .px(px(10.))
                     .py(px(10.))
+                    .child(super::add_menu::button(ws, &t, cx))
                     .child(
                         div()
                             .flex_1()
@@ -1726,6 +1788,14 @@ mod tests {
             mention_of(Path::new("/elsewhere/notes.md"), workspace),
             "@/elsewhere/notes.md"
         );
+    }
+
+    #[test]
+    fn a_folder_is_mentioned_with_its_slash() {
+        let workspace = tempfile::tempdir().unwrap();
+        let docs = workspace.path().join("design docs");
+        std::fs::create_dir(&docs).unwrap();
+        assert_eq!(mention_of(&docs, workspace.path()), "@design\\ docs/");
     }
 
     #[test]

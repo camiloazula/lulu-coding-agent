@@ -376,7 +376,8 @@ window, that each icon is 14 px wide and high.
   whenever a question waits (a running turn's, or the pane's own run).
 - **Controls that are not a meaning of the TUI** are `Chrome`, each with a
   shape no glyph uses, painted by the control: a search field's magnifier,
-  the sidebar's plus, the two panel toggles (a rectangle with a left rule for
+  the plus (`Chrome::Add`: the sidebar's new session, Add plugin, and the
+  composer's `+`), the two panel toggles (a rectangle with a left rule for
   the sidebar, with a right rule for the review pane, `hint`), open in editor,
   copy (a path, a session's id, or a theme), edit (a queued message, and **Rename** in a
   session's menu: the one pencil), remove, close, a pasted text's file, **Resume**
@@ -409,6 +410,11 @@ window, that each icon is 14 px wide and high.
   press opens a menu, and a provider that does not work takes
   `Glyph::Faulty` (the circled `!` in `err`), as an MCP server that failed
   does.
+  The Add menu's (§9.1): `Chrome::Attach` (a paperclip, Lucide's
+  `paperclip`, added in `assets.rs`) for Add files or photos; Add folder
+  takes `Chrome::Folder`, Slash commands the Commands section's slash in a
+  square, Skills the Skills section's scroll and Plugins the Plugins section's
+  piece (`Page`, the same meanings), and a submenu's chevron is the fold's `▸`.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
@@ -435,7 +441,7 @@ says `ctrl`. `esc` is the same ladder; letters filter where a list has a filter
 acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
-`⌘,` settings, `⌘=` larger text, `⌘−` smaller text and `⌘0` the default
+`⌘U` add files or photos to the message (§9.1), `⌘,` settings, `⌘=` larger text, `⌘−` smaller text and `⌘0` the default
 text size (the View menu's three items; they work over Settings too, §10),
 `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
 open sessions in the order they were last in front (§7), `⌘W` closes the Settings or Help sheet when one is up, else the palette, the meter's card, the `@`
@@ -466,12 +472,13 @@ ways the terminal lacked, and the app uses all three:
   bar. An item asks for the same action the key does (`keymap::Do`), so the
   system draws the key beside it and the two cannot disagree. Menus: Lulu
   (About, Settings…, Quit), File (sessions, the next and previous recent
-  session, workspaces, Archive session, Close), View (the
+  session, workspaces, Add files or photos, Archive session, Close), View (the
   palette, the sidebar, the review pane, commit, the sidebar's views By workspace, By time and
   Archived, the mode) and Help. There is no Commands menu: it repeated the
   palette's list, so the commands live in the palette and Help alone.
-- **`Commands`** in the tray, the one visible entry point; the palette
-  lists every command with its key beside its name.
+- **The composer's `+`**, the one visible entry point: its Add menu's
+  Slash commands opens the palette on the commands, which lists every
+  command with its key beside its name (§9.1).
 - **No key on a control.** A button, a field, a tooltip, a dialog, a menu
   row and an empty state say what they do, never which key does it: the
   search field has no `⇧⌘F`, the corner's tooltips are `Settings` and
@@ -1106,7 +1113,7 @@ by default.
   reads as its tooltip, `Profile · Reads AGENTS.md and the skills in …`), with
   no `·` between them, and on the right the meter, a pill of the ring (§5) and
   its figure (`warn` past the proactive threshold), `raised` under the pointer
-  and while its card is open, and `Commands`. A press on the meter opens its
+  and while its card is open. A press on the meter opens its
   card (§9.19). A provider
   that does not work is drawn in `err` with the alert icon (`Glyph::Faulty`,
   a circled `!`) after its name, its tooltip the reason: what the config
@@ -1173,7 +1180,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 
 | § | Component | In the app | Widget |
 |---|---|---|---|
-| 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the send button at its right (§5); then the tray (§7). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
+| 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the `+` at its left and the send button at its right (§5); then the tray (§7). The `+` is a 30 px square icon button (`muted`, `raised` under the pointer and while its menu is open, tooltip `Add files and more` while its menu is closed) that opens the **Add menu** over the box (§9.12): Add files or photos (`⌘U`, beside it), Add folder, Slash commands, Skills `▸` and Plugins `▸`, each of the last two a submenu (below, "The Add menu"). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
 | 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from a saved session has none of those and leaves the place empty; the notice `A saved session shows your messages and its answers, not the steps behind them.` is said once, above the saved turns, §13); click unfolds, and an earlier turn unfolded is drawn in a band, its rows under your words (§15). The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
@@ -1184,7 +1191,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.9 | Notice | `→ ` and one line in muted | own row |
 | 9.10 | Problem states | A block: glyph and medium title in its colour, the cause, then buttons: Resume / Start over / Try another model…; Try again / Compact the conversation / Cap the context window…; the first is primary. `enter` on an empty composer is still the first button | own block, own button (`cards/button.rs`) |
 | 9.11 | Question card | In the live area: `warn` border, title by verb, the mode's reason and `why am I asked?`, the preview (a diff, `$ command in dir`, or one line), the choices as buttons with their letter (a revert's question has two, Allow once and Deny: no rule covers a revert, so it never offers to allow it for the session; neither does a command the gate judged risky, which also shows a `warn` row under the command for each finding, `<reason> · <target>`, the target only where the finding has one). A question in another session shows as a notification with Allow once / Deny / Open session (§13) | own card; the notification is own too (`views/toast.rs`) and, with the window behind, gpui's system one |
-| 9.12 | Sheet | Every choice from the tray (the mode, the provider, the model, the effort and thinking, the profile) is a **menu** over its fact, not a centred popover: a `surface` sheet with a `line` border, 8 px radius and a shadow, 220 px wide (the provider's 240 px, the model's 320 px), its bottom 6 px over the fact and its left edge on the fact's (over the model when the tray shows no reasoning or no provider, over the mode when it drops the profile), no scrim, no title, detail line or keys row; a row is the choice's icon where it has one (the mode's shield or bolt), its name and a tick on the one in use, `raised` under the pointer and under the keyboard, what it means is its tooltip, a locked row is `hint` (and left out of the effort menu while another row there can be chosen); a group's name over its rows only where every row has a group, and a rule between groups (no name over a group of one row that repeats it). The two **switchers**, provider and model, fill the row in use with `accent` and draw its words and tick in the background's colour. The **model** menu lists one provider's models, as a plain list: the provider in use's, or the one chosen on the provider menu, which opens it; over the list a search field (a magnifier in `hint`, `Search models` in `hint` until something is typed, a 2 px `accent` caret, a `line` rule under it) takes every letter typed, and the list is what scrolls, never taller than the room above the fact less a 24 px margin. A provider that lists no model has one row instead: its reason, in `err` behind the alert icon when it failed, or `loading models…`, `no models`, with `fix in Providers` as its tooltip, and a press opens Providers on it. The **provider** menu lists every provider by name, one that does not work in `err` with the alert icon after its name and its reason as its tooltip, and, under a rule, `Providers…` behind the gear, which opens that Settings section. It has the keyboard as a popover does; a press outside closes it, and a press on its own fact closes it without opening it again. Two shapes otherwise. A **popover** (`/status`, and `/clear` while a turn runs): 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with its scope; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key).
+| 9.12 | Sheet | Every choice from the tray (the mode, the provider, the model, the effort and thinking, the profile) is a **menu** over its fact, not a centred popover, and so is the composer's Add menu over its `+`: a `surface` sheet with a `line` border, 8 px radius and a shadow, 220 px wide (the provider's 240 px, the Add menu's 260 px, the model's 320 px), its bottom 6 px over the fact and its left edge on the fact's (over the model when the tray shows no reasoning or no provider, over the mode when it drops the profile), no scrim, no title, detail line or keys row; a row is the choice's icon where it has one (the mode's shield or bolt), its name and a tick on the one in use, `raised` under the pointer and under the keyboard, what it means is its tooltip, a locked row is `hint` (and left out of the effort menu while another row there can be chosen); a group's name over its rows only where every row has a group, and a rule between groups (no name over a group of one row that repeats it). The two **switchers**, provider and model, fill the row in use with `accent` and draw its words and tick in the background's colour. The **model** menu lists one provider's models, as a plain list: the provider in use's, or the one chosen on the provider menu, which opens it; over the list a search field (a magnifier in `hint`, `Search models` in `hint` until something is typed, a 2 px `accent` caret, a `line` rule under it) takes every letter typed, and the list is what scrolls, never taller than the room above the fact less a 24 px margin. A provider that lists no model has one row instead: its reason, in `err` behind the alert icon when it failed, or `loading models…`, `no models`, with `fix in Providers` as its tooltip, and a press opens Providers on it. The **provider** menu lists every provider by name, one that does not work in `err` with the alert icon after its name and its reason as its tooltip, and, under a rule, `Providers…` behind the gear, which opens that Settings section. It has the keyboard as a popover does; a press outside closes it, and a press on its own fact closes it without opening it again. Two shapes otherwise. A **popover** (`/status`, and `/clear` while a turn runs): 540 px, `surface`, `hint` border, an **overlay**: centred in the window, both ways, on a scrim (`scrim`) over all of it, the sidebar and the strip too (it is drawn deferred, anchored at the window's corner, so it covers the window whichever view draws it), never taller than the window less a 24 px margin, so its list is what scrolls and it cannot leave the window at any size; a press on the scrim closes it and is not passed to what is under it (the tray's facts and the meter under it cannot be pressed while it is open). Every overlay, the palette, the image lightbox, the commit dialog, the recent sessions chooser and the Close ask too, is this one shell (`popover::overlay`, with a placement: centred, or centred at a fixed tallest height so its top stays put) and shows one at a time; a title row with its scope; rows in groups; a detail line (the focused row's, else the sheet's note, as the TUI's: `/status` the Warnings note); a keys row (the image lightbox has none: `esc` is its one key).
  A **sheet** for Settings and Help (§10), on the same overlay (`popover::Place::Margin`) drawn by `Shell` (`views/shell/sheet.rs`): centred in the window, 1040 × 720 at most and never nearer than 40 px to its edges, and under 760 px of window width it fills the window with no margin and no rounding; 10 px radius, `surface`, a `line` border and the popovers' shadow; sections on the left (220 px, both pages) under a search field (§10), each with its icon (§5: 14 px, before its name, in the row's text colour), content on the right, no title bar, a 24 px close `×` at the page's top right (the panel toggles' button, `sidebar::corner_button`, tooltip `Close`), fields that save as you leave them. One sheet at a time: Settings asked for while Help is up replaces it, and the other way round; asked for again, it shows the section asked for. Overlays show one at a time too, so opening a sheet (the one place `Shell` makes it, whoever asked: `⌘,`, the menu bar, the palette, a link) first closes what else is up, as `esc` would: the session's palette (from `/`, its line goes back to the composer), tray popover, meter card, image lightbox, `@` dialog (what its filter holds goes back too) and the pane's commit dialog or question, and the shell's own, a row's menu, the `⌃⇥` chooser, a title being renamed, and a Close ask, which is kept, as `esc` keeps it. Nothing is left drawn behind the scrim, and when the sheet closes the keyboard is in the composer. It closes on `esc` (after the search field's text, then what is open in it, §6), `⌘W`, the `×` and a press on the scrim, a field in hand being saved or refused as leaving it does (a settings sheet saves as it goes, so a press on the scrim loses nothing). It is modal: it is drawn beside the window's root, outside the key context the conversation's chords are bound in, so `⌘N`, `⌘O`, `⌘1…9`, `⌘K` and `⌘B` are not heard while it is up, and `⌘,`, `⌘W`, `esc`, `⌘Q` and the menu bar's Settings, Help and About are; `⌘Q` goes through the session in front, which guards a revert or a commit queued for the end of the turn (the first `⌘Q` with one queued closes the sheet, so that the guard's notice is seen, and the second quits); a turn goes on underneath, and a question that arrives does not take the keyboard from it, with the review pane open too (the pane gives way without moving the keyboard; the window tells the session, `Workspace::surface_open`, as it does for the palette, and `esc` that did reach the conversation under a sheet denies nothing: the ladder counts the sheet as a surface), while the sidebar's row and the system notification still say it. `⌘,`, the menu bar and the other openers find the one main window (closing it quits the app), bring it forward and open the sheet on it. Choice, toggle, value, link, action and locked rows as in the TUI; a toggle is a switch on its row's right with no word (the Settings pages' rows, §9 "The Settings sheet") | own popover shell (`views/popover.rs`) over a `popover::Sheet` model; Settings and Help are pages of that sheet with their own sections and controls (`views/settings/kit.rs`) and gpui-component's `Switch` and `Input` |
 | 9.13 | Palette | The overlay of §9.12 on its scrim, 640 px, centred in the window at its tallest (at the default text size: a 36 px filter row, the 430 px list, a 40 px keys row; `palette::tallest(size)`), and its top stays there as the list shrinks while you type, so the filter never moves (the first design put it 120 px from the top); filter, groups (Commands, Settings, Skills, Sessions across every workspace, matching titles and transcript text), rows; a command's key beside its name as a bordered `kbd`, the alias at the end of its description; a keys row, read from the keymap's Palette rows. `⌘K` opens every group; `/` at the start of an empty composer opens Commands and Skills. Matching is the TUI's (`agent::commands::fuzzy`: starts with, holds, letters apart, then an alias, a value, a word of a description under `⌘K`; the typed letters, the slash included, in `accent`; a name typed whole takes the focus), so with `mo` `/mode` comes before `/model` (the table is alphabetical) and `/status` follows, whose description names a model. Sessions: the 200 newest of every workspace are listed (read again each time the palette opens and when a session is saved), matched by title with the same rules; a hit in a transcript comes from the memory capability's search (`SessionMemory::search_transcripts`, run 150 ms after the typing pauses, so what was just said is found) and quotes the words around it; five sessions when the filter is empty, eight when it is not. `enter` runs, opens or loads, `tab` completes a command or skill into the composer, `esc` clears the filter and then closes. From `/` the palette keeps the composer's line as the TUI does: what follows the verb is the command's argument (`enter` runs `/model openai:x` with it), `esc` closes and puts the line back in the composer, and `tab` completes the verb and keeps the argument. A command line sent from the composer (`enter` on text that starts with `/` and a verb) is never chat: a builtin goes to the window (`Workspace::run`), any other verb, a skill, to the agent as `AgentOp::Slash` (its outcome is a notice or a prompt that starts a turn); a skill chosen with `enter` and no argument goes into the composer. A session chosen opens in the window (`Shell::open_session`); a setting opens the Settings sheet where it shows it: the rows are `Section › Row` over §10's thirteen sections, named by `sections::Section`, the one list the window's navigation reads too. With an empty filter the Settings group lists one headline row for each section (with the value the tray holds, where it holds one); with text in it the group also finds every other row the sheet's index holds (§10: `views/settings/index.rs`, the one source the sheet's search reads too), by a query of three characters or more that starts a word of the row's own name, after the `Section › ` (or by the row's whole name, however short: a server called `gh`) (`Entry::tail`: never by letters apart, never by the section's name, so `e` or `pr` lists none of it and Sessions stay in view), and `enter` goes to that row as the sheet's own search does; only rows the sheet can land on now are listed (§10). The filter is the first and largest thing in it: a search icon in `hint`, the typed text at 15 px (`Slot::Filter`, the Files dialog's too) and a placeholder in `hint`, not the first design's `⌘K` label | `Command` (`filterable(false)`, `searchable(false)`, the TUI's rules) under a header of its own: an `Input` at `Slot::Filter`, because `Command` fixes the size of the field it draws itself; a bordered key cap of its own (`views/keycap.rs`) |
 | 9.14 | File dialog | An overlay on the shell of §9.12, centred in the window (§9.12) and 640 px wide, opened by an `@` that starts a word (the start of the text or after whitespace: `me@home` is an address, not a mention) and that an edit typed or pasted: a caret that moves into a mention already written (`←` after a file was inserted, a click at its end), a message recalled from the history or put in the box by code, and typing on in a mention `esc` closed open nothing. Shaped like the palette (§9.13): the filter is the first row and the largest thing in it, with no `Files` title and no `filter` label: a search icon in `hint`, then the typed text at 15 px (`Slot::Filter`) in mono, a 2 px `accent` caret, and the placeholder `a name, or a folder ending in /` in `hint` (13 px) while nothing is typed. The folder it is in is a `hint` prefix before the typed text, like a shell's prompt (`clients/` before `ap`; nothing at the workspace root), so `←` and `→` visibly move it; it is the part of the filter up to its last `/`, so the SDK's picker is told what it always was. The workspace is the footer's, on its left in `hint`: `in ~/Development/lulu-coding-agent · 2 selected` (the count only when something is selected), cut from the left when long (the window's home folder, fixed to `/Users/you` while its clock is held still, so the board reads the same on every machine); the keys are on its right. It takes the keyboard on the frame it opens, so no key reaches the composer first, and has a filter of its own: what was typed after the `@` when it opened is the filter to begin with, and everything typed after goes to the filter, never to the composer, whose text keeps the `@` until the dialog writes over it. Each row has a checkbox (15 px, a `hint` border, filled in `accent` with a tick in the background's colour when selected), then the TUI's row (`agent::file_picker`, which the TUI calls too, its goldens unchanged) in mono 13 px: a path with the folder it sits in muted and the filter's match in `accent` bold as the palette's, and on the right in `hint` `folder · N files` (every file below it) for a folder or the file's size (`4.1 KB`, from `FileEntry::len`, which the one walk reads) for a file, from the SDK's one walk (`workspace_fs::walk_nofollow`: six folders deep, 5,000 entries, hidden files and build folders left out), read off the window's thread each time a mention starts, so a file made a moment ago is found; it lists up to 200 rows (`file_picker::DIALOG_LIMIT`; the terminal's list is 20) and scrolls, to the focused row when it moves and not on every frame, so a wheel scroll stays where it was put. `↑↓` move, `space` (or a press on a row) selects a file or a folder, any number, and the selection stays while the filter changes; `→` goes into the focused folder (the filter becomes `dir/`) and `←` up one folder (from `src/ma` to the top, from `clients/cli/` to `clients/`); `enter` writes every row selected, in the order they were selected, in place of the whole mention (to its end, not only to the caret: opened in the middle of a word, the rest of the word goes) as `@path` mentions separated by a space and followed by one unless a space already follows (a folder with its `/`), the text after it kept and the caret after the last mention, and with nothing selected it writes the focused file (a folder is gone into instead); `tab` writes the focused file alone, the caret against it and no space, as the terminal's `tab` does, whatever is selected (a folder is gone into); a double press on a row writes exactly that row and nothing else selected (the first press selected it, the second lets it go; a folder is gone into); `backspace` edits the filter and on an empty one backs out of the dialog, the `@` kept, so the next `backspace` takes the `@` away. The footer says where the dialog lists from and counts (`in ~/… · 2 selected`) and has the keys (↑↓ move, space select, ← → up or into a folder, enter insert, esc close; `tab` is bound in the dialog's key context but not listed there, the footer having no room for a sixth key). A path's spaces, backslashes and a leading `~` are written escaped as a dropped file's are (`agent::file_picker::mention`, `attach::escape`), so the model reads the file and the composer colours it whole. `esc` or a press on the scrim closes it and writes back exactly what was typed after the `@` (`@READ` stays `@READ`, the caret after it), and it stays closed until the caret leaves that mention (the ladder's first rung, `agent::ladder`'s surface, above a running turn's stop). A popover, the palette or the meter's card opening closes it; a question that arrives does not take the keyboard from it (a letter typed in its filter never answers the question: `surface_open` counts the dialog) and has it once `esc` closes the dialog. Help lists its keys under File picker | `popover::overlay` and `views::files` (the presentation and the keys), over `agent::file_picker::Picker`, which holds the dialog's state for every frontend: the filter, the rows, the selection, going into and up out of folders, the text it writes (`started_by_edit`, `open_dialog`, `enter`, `leave`), with its own tests; the terminal drives the same `Picker` inline, one row, and its goldens are unchanged |
@@ -1275,6 +1282,7 @@ How they are built, where it differs from the first design, and why:
   | Meter card (§9.19) | no |
   | Image lightbox | no |
   | Commit dialog | no |
+  | Add menu, and its Skills and Plugins submenus | no |
 
   A sheet's `filterable` is set by the builder that makes it
   (`popovers.rs`, as `Filter::Open` or `Filter::None`, an argument of
@@ -1285,7 +1293,8 @@ How they are built, where it differs from the first design, and why:
   to the next row that can be chosen whose label starts with it (any case,
   wrapping past the end, a locked row skipped; a letter nothing starts with
   leaves the focus), as a macOS menu does; repeating a letter walks the rows
-  that share it. `space` does nothing there (no such sheet has a switch);
+  that share it. `space` does nothing there (the Add menu's submenus' switches
+  flip on `enter`);
   `↑↓`, `enter` and `esc` are as everywhere. The terminal keeps its letter filter on
   every sheet (tui.md §9.12). Help's Popovers rows say it: letters search the
   model list and jump elsewhere.
@@ -1303,6 +1312,74 @@ How they are built, where it differs from the first design, and why:
   model's last (it was the one centred popover left), and a menu's list
   scrolls inside the room above its fact. `esc`, a press outside or a second
   press on the fact closes it.
+
+### The Add menu
+
+The composer's `+` (§9.1) opens a menu over the composer's box (its bottom
+6 px over the box's top edge, its left edge on the `+`'s), the tray's
+menus' shape (§9.12), 260 px; `app-add-menu-dark.png` and `-light.png` are
+its references. It took the place of the tray's `Commands` button, which
+only opened the palette. Each row is an icon, its name and, on the right,
+its key or the submenu's chevron:
+
+- **Add files or photos** (`⌘U`, `Act::AttachFiles`, also in the File menu)
+  opens the platform's file chooser, any number of files; what it answers is
+  attached as a drop is: an image as its `[Image #N]` chip and card, any
+  other file as an `@path` mention at the caret. A cancelled chooser adds
+  nothing; either way the text has the keyboard after.
+- **Add folder** opens the chooser on folders; each is an `@folder/`
+  mention, the `/` written as the `@` dialog writes one, and the agent reads
+  it as the folder's listing (`agent::at_expand`, which already took a
+  folder, inside the workspace or not), so nothing new was needed in the SDK.
+  A folder dropped on the composer is mentioned the same way.
+- **Slash commands** opens the palette on the commands and skills, as `/`
+  at the start of an empty composer does.
+- **Skills `▸`** and **Plugins `▸`** each open a submenu beside their row,
+  240 px, its bottom on the row's: a switch for each skill or plugin the
+  session finds (`capability_skills::sheet::entries` and
+  `capability_plugins::sheet::entries`, read when it opens, project skills
+  first as Settings › Skills lists them), what it does as its tooltip, drawn
+  as Settings' small switch (`ok` on, `hint` off, so an off switch shows on
+  a lit row too) but answering nothing itself, so the menu keeps the
+  keyboard; a plugin that cannot be switched (shadowed, refused) is locked,
+  its state its tooltip; `No skills` or `No plugins` when there is none; and
+  under a rule `Manage skills…` or `Manage plugins…` behind the gear, which
+  closes the menu and opens that Settings page. A switch goes through its
+  capability's one flow (`ops::run(Command::Switch)`, `/skills on|off`,
+  `/plugins on|off`), is written to the user's config as the page's switch
+  is, and the agents rebuild from it (`settings::jobs::reload_agent`); the
+  submenu stays open and redraws from the file, and a refusal or a failed
+  rebuild is said in the tray. Switches, not ticks: a skill or a plugin is
+  on or off, as on its page. Skills take the Skills section's scroll and
+  Plugins its piece (`Page`), the same meanings.
+
+One row is lit at a time, and none when the menu opens: the pointer moves
+the highlight (there is no second hover tint), and the keys go on from it;
+the first `↓` lands on the first row and the first `↑` on the last
+(`Sheet::quiet`, which the tray's menus do not use: theirs open on the
+choice in use). On Skills or Plugins, `→` or `enter` opens the submenu with
+the keyboard and its first row lit, and in it `←` or `esc` closes it alone
+and gives the keyboard back to the menu; the pointer on the row opens it
+without taking the keyboard, and on another row closes it, except on its
+way to the submenu: while the pointer stays inside the triangle from where
+it left the row to the submenu's near edge (`add_menu::heading_for`), the
+rows it crosses neither light nor close the submenu, as a macOS menu does.
+A submenu that had the keyboard (a press on one of its rows) gives it back
+to the menu when the other replaces it. A press outside both closes both;
+a press on the `+` closes the menu without opening it again; the `+`'s
+tooltip is not shown while its menu is open. The choosers are asked through
+a test seam (`platform::Choosers`), so the window tests answer them without
+a system dialog.
+
+How the first build went wrong, found in use and each pinned by a window
+test (`tests/screenshots/add_menu.rs`) that fails with the old behaviour:
+the first row was lit on opening and the pointer lit a second beside it
+(three with the submenu's first), and `↓` skipped the first row; the menu
+hung 6 px over the `+`, which is inside the box, so it covered the box's top
+edge; the pointer crossing Slash commands on its way to the submenu closed
+it; an off switch's `line` track vanished on a lit row; and a submenu that
+had the keyboard took it with it when the other replaced it, so `esc` did
+nothing.
 
 ### The context meter's card
 
@@ -1972,7 +2049,7 @@ palette:
   `redact-paths` opened, and the registry's rows) and `app-plugins-empty` (no
   plugin, the registry's rows) show it in both themes. A plugin whose server is owed a key (`agent::server_keys`) shows it in its opened row, on a **Key** line: a masked box that names the key while it is empty, under it the key's state in a word (`KeyRow::state_words`: `Set`, `Missing`, `Optional: none set`) and the address to get it at, in `err` when the server cannot be called without it or the keyring cannot be read, and **Forget** beside a kept key. A missing one is the row's `Needs key` pill (`warn`; quiet while the plugin is off, since it calls nothing, and behind `Asks before it loads` for a plugin not yet trusted). The board `app-plugins-keys` has one plugin with a key set and one without. The same boxes are on the MCP servers page (a plugin's server is listed after the configured ones, its form its keys) and under a plugin on Web search, each under a label that names the key, so the empty box says what to do with it (`Paste the key`, `Paste a new key`). The words `/status` and the terminal print (`key missing: <label>`) are for where nothing names the key beside them. `Chrome::Refresh`
   (Lucide's `refresh-cw`) is the Refresh button's icon; the plus is
-  `Chrome::NewSession`'s and the chevron `Glyph::Unfolded`'s.
+  `Chrome::Add`'s and the chevron `Glyph::Unfolded`'s.
 - **`/clear`** sends `AgentOp::NewSession`, as the terminal does (it stops a
   running turn and answers with `SessionCleared`), and clears the view at
   once: the transcript, the cards, the queue and the pane go, and the session
@@ -2039,7 +2116,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Forty-six boards, ninety-two references (each board is `app-<name>-dark.png` and
+Forty-seven boards, ninety-four references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2058,6 +2135,7 @@ Forty-six boards, ninety-two references (each board is `app-<name>-dark.png` and
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed: the model menu over it, the search field with its placeholder, the server in use's models as a plain list, the one in use filled with the accent and ticked, the pointer's row `raised`; the tray's `openai ⌄ │ model ⌄` |
 | Provider popover | `app-provider-popover-dark.png`, `app-provider-popover-light.png` | 1440 × 900 | The tray's provider pressed while the server in use does not answer: the provider in `err` with the alert icon in the tray, and the provider menu over it with the one in use filled and ticked, the providers that do not work (no key, a key not used, the server down) in `err` with the alert icon, and `Providers…` under a rule |
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | The tray's reasoning pressed on a server that declares its levels: the brain before `Low` in the tray, and the effort menu over it, `None` to `Extra` by their titles, `Low` ticked; no title, filter, detail line or keys row (§9.12) |
+| Add menu | `app-add-menu-dark.png`, `app-add-menu-light.png` | 1440 × 900 | The composer's `+` pressed: the Add menu over the composer, Add files or photos with `⌘U`, Add folder, Slash commands, Skills with its chevron, and Plugins with its chevron, opened and lit: the submenu beside it with `session-notes` on and `turn-log` just switched off, and `Manage plugins…` behind the gear under a rule (§9.1, "The Add menu") |
 | Context meter card | `app-context-card-dark.png`, `app-context-card-light.png` | 1440 × 900 | The meter pressed at 14% of a 262K window: the ring's arc in `accent`, the card over the meter with `14% of context used` and `~39.1K / 262K`, the bar of its three parts and their rows, `~1.4K`, `~7.6K`, `~30.1K` (§9.21) |
 | Image lightbox | `app-composer-image-dark.png`, `app-composer-image-light.png` | 1440 × 900 | A press on the first attachment's card in the composer: the lightbox centred in the window over its scrim, a panel that fits its image (the 160 × 112 image drawn at its own size in a box, the panel the title row's least width, 320 px), `Image` in semibold and `shot.png · PNG · 160×112 · weight` in `hint` on its title row (§9.1, §9.12) |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |

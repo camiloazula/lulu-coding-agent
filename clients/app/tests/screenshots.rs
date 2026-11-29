@@ -11,6 +11,9 @@
 #![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
 
 #[cfg(target_os = "macos")]
+#[path = "screenshots/add_menu.rs"]
+mod add_menu;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/commands.rs"]
 mod commands;
 #[cfg(target_os = "macos")]
@@ -119,9 +122,9 @@ impl Settle for gpui_kit::HeadlessAppContext {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        appearance, boards, cards, closing, commands, composer, files, golden, kept, live,
-        markdown, meter, overlays, palette_help, pinned, projects, sessions, settings, sheets,
-        sidebar, theme, viewer, worktrees,
+        add_menu, appearance, boards, cards, closing, commands, composer, files, golden, kept,
+        live, markdown, meter, overlays, palette_help, pinned, projects, sessions, settings,
+        sheets, sidebar, theme, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -414,6 +417,7 @@ mod macos {
                 &golden::named("app-provider-popover", dark),
             );
             composer::attachments(context(), &out, dark);
+            add_menu::board(context(), &out, dark);
             meter::board(context(), &out, dark);
             if dark {
                 meter::closing_and_command(context());
@@ -669,6 +673,16 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- add`: the composer's `+`, its Add menu and its submenus.
+        if std::env::args().nth(1).as_deref() == Some("add") {
+            for dark in [true, false] {
+                add_menu::board(context(), &out_dir(), dark);
+            }
+            add_menu::run(context);
+            sheets::the_add_menus_plugins_reach_the_file_and_settings(context());
+            golden::finish(false);
+            return;
+        }
         // `-- switchers`: the tray's provider, model and effort menus: their
         // boards, the clicks and keys, and where they sit.
         if std::env::args().nth(1).as_deref() == Some("switchers") {
@@ -740,6 +754,7 @@ mod macos {
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         composer::run(context);
+        add_menu::run(context);
         files::run(context);
         overlays::run(context);
         settings::run(context, &out_dir());

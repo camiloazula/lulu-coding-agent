@@ -2,7 +2,7 @@
 //! `line` rule, the facts of the TUI's status line on the left — the mode as
 //! its icon and word in its token, the provider and the model with a rule
 //! between, the reasoning behind its brain icon, the profile — and on the
-//! right the meter with its figure and `Commands`. Every fact is live
+//! right the meter with its figure. Every fact is live
 //! (`Facts`) and a press opens its popover
 //! (§9.12). The transient words (`press esc again to clear`, `enter queues
 //! while the turn runs`) take the left side for the moment they apply.
@@ -17,8 +17,6 @@ use gpui_kit::{
 use super::composer::{FactBounds, Which};
 use super::Workspace;
 use crate::icons::{self, Chrome, Glyph, Page};
-use crate::keymap::Act;
-use crate::palette::Scope;
 use crate::sections::Section;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 
@@ -94,31 +92,6 @@ pub(super) fn render(
         .slot(Slot::Ui, &t)
         .child(h_flex().flex_1().min_w_0().overflow_hidden().child(left))
         .child(meter)
-        .child(div().text_color(t.hint).child("·"))
-        .child(
-            // `Commands`, the one visible way in (§6): a button. Its key is
-            // the palette's and Help's to tell, never the button's.
-            h_flex()
-                .id("fact-commands")
-                .test_support()
-                .gap(px(4.))
-                .px(px(6.))
-                .py(px(3.))
-                .rounded(px(4.))
-                .text_color(t.hint)
-                .cursor_pointer()
-                .hover(|style| style.bg(t.raised))
-                .child(Act::Palette.name())
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(
-                        "Commands, settings, skills, sessions",
-                    )
-                    .build(window, cx)
-                })
-                .on_click(cx.listener(|ws, _, window, cx| {
-                    ws.open_palette(Scope::Everything, window, cx);
-                })),
-        )
 }
 
 /// The facts on the left, each a button that opens its popover: the mode,

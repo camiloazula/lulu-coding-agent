@@ -712,7 +712,7 @@ impl SettingsSheet {
             .cursor_pointer()
             .hover(move |face| face.bg(hover))
             .aria_label("Add plugin")
-            .child(Chrome::NewSession.painted(t.bg))
+            .child(Chrome::Add.painted(t.bg))
             .child("Add plugin")
             .on_click(cx.listener(|settings, _, _, cx| {
                 settings.plugins.menu = false;
