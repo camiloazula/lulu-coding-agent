@@ -1688,6 +1688,16 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 recovery_spent: false,
             },
         },
+        AgentEvent::RequestStart {
+            n: 1,
+            model: "m".into(),
+        },
+        AgentEvent::RequestEnd {
+            n: 1,
+            usage: agent::model::Usage::default(),
+            first_token_ms: Some(5),
+            stop: None,
+        },
         AgentEvent::UsageUpdate {
             input_tokens: 1,
             output_tokens: 1,
@@ -1771,6 +1781,8 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
                 AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
+                AgentEvent::RequestStart { .. } => "RequestStart",
+                AgentEvent::RequestEnd { .. } => "RequestEnd",
                 AgentEvent::UsageUpdate { .. } => "UsageUpdate",
                 AgentEvent::Done { .. } => "Done",
                 AgentEvent::TurnIdle => "TurnIdle",

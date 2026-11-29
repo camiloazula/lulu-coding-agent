@@ -247,6 +247,9 @@ impl Frame {
             RunEvent::ToolArgsRewritten { .. } => None,
             // A hook's live word: this host has no live line.
             RunEvent::HookRunning { .. } => None,
+            // A request's boundaries: this host draws no trace, and the
+            // terminal frame carries the run's usage.
+            RunEvent::RequestStart { .. } | RunEvent::RequestEnd { .. } => None,
             RunEvent::FinalOutput(_)
             | RunEvent::Deferred(_)
             | RunEvent::TurnIncomplete(_)

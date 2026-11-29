@@ -21,11 +21,12 @@
 //! reach back into them, and says so in [`Applied::reprint`]).
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use model::ToolLabel;
 use serde_json::Value;
 
+use super::trace::{NodeId, NodeStatus, TraceLog};
 use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus};
 use crate::{present, AgentErrorSource, AgentEvent};
 
@@ -84,6 +85,10 @@ pub(super) struct Mark {
     pub(super) ended: Option<Instant>,
     /// The turn was replayed from a saved session ([`Transcript::replay_saved`]).
     pub(super) saved: bool,
+    /// When it began by the wall clock ([`Transcript::set_clock_origin`]).
+    pub(super) wall: SystemTime,
+    /// When each of its parts began and ended, for its trace.
+    pub(super) log: TraceLog,
 }
 
 /// What the turn does and has done, apart from its blocks.
@@ -192,6 +197,14 @@ pub struct Transcript {
     /// of the file, and [`Transcript::turns`] is asked again after every
     /// event.
     pub(super) line_counts: LineCounts,
+    /// The last trace node id given out ([`super::trace::NodeId`]): ids are
+    /// never given twice in a conversation.
+    pub(super) node_ids: u64,
+    /// The trace part (a thought, a text) the active block is.
+    pub(super) active_part: Option<NodeId>,
+    /// One instant and the wall-clock time it was, so a turn's start on the
+    /// reducer's clock reads as a time of day.
+    origin: (Instant, SystemTime),
 }
 
 impl Default for Transcript {
@@ -219,6 +232,26 @@ impl Transcript {
             marks: Vec::new(),
             narration_solid: 0,
             line_counts: std::sync::Mutex::default(),
+            node_ids: 0,
+            active_part: None,
+            origin: (Instant::now(), SystemTime::now()),
+        }
+    }
+
+    /// Read the reducer's clock as the wall clock from `at`, which was
+    /// `wall`: a turn begun at `at + d` began at `wall + d`. A held clock
+    /// (a test, a scripted window) sets both, so a turn's time of day is
+    /// fixed too.
+    pub fn set_clock_origin(&mut self, at: Instant, wall: SystemTime) {
+        self.origin = (at, wall);
+    }
+
+    fn wall_at(&self, at: Instant) -> SystemTime {
+        let (origin, wall) = self.origin;
+        if at >= origin {
+            wall + at.duration_since(origin)
+        } else {
+            wall - origin.duration_since(at)
         }
     }
 
@@ -228,7 +261,7 @@ impl Transcript {
         self.trim_taken();
     }
 
-    fn now(&self) -> Instant {
+    pub(super) fn now(&self) -> Instant {
         self.at.unwrap_or_else(Instant::now)
     }
 
@@ -269,10 +302,14 @@ impl Transcript {
     /// [`Self::begin`] at `now`.
     pub fn begin_at(&mut self, message: Option<UserMessage>, now: Instant) {
         self.active_block = None;
+        self.active_part = None;
         // A turn left unfinished ends where this one begins.
         if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
+            mark.log.close(now);
             mark.ended = Some(now);
         }
+        let log = TraceLog::new(&mut self.node_ids);
+        let wall = self.wall_at(now);
         let start = self.stream_len();
         let text = message.as_ref().map(|message| message.text.clone());
         if let Some(UserMessage { text, verb_len }) = message {
@@ -284,6 +321,8 @@ impl Transcript {
             began: now,
             ended: None,
             saved: false,
+            wall,
+            log,
         });
         self.live.streaming = true;
         self.live.began = Some(now);
@@ -331,7 +370,9 @@ impl Transcript {
     pub fn finish(&mut self) {
         self.settle_running_steps(present::STEP_STOPPED);
         let now = self.now();
+        self.active_part = None;
         if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
+            mark.log.close(now);
             mark.ended = Some(now);
         }
         self.live.streaming = false;
@@ -381,6 +422,7 @@ impl Transcript {
         self.live.redo = None;
         self.live.thinking_began = None;
         self.live.stopped = None;
+        self.active_part = None;
         if let Ok(mut counts) = self.line_counts.lock() {
             counts.clear();
         }
@@ -423,6 +465,14 @@ impl Transcript {
     /// Apply one event of the turn.
     pub fn apply(&mut self, event: &AgentEvent) -> Applied {
         let mut applied = Applied::default();
+        // When the event happened, for the trace. A question about a call
+        // settled already (denied, stopped) asks nothing.
+        if !matches!(
+            event,
+            AgentEvent::ApprovalRequest { call_id, .. } if self.live.settled.contains(call_id)
+        ) {
+            self.trace_event(event);
+        }
         // What the turn does now (§7). A start or an end for a call settled
         // already (a deny, a stop) says nothing of it.
         let settled = matches!(
@@ -621,6 +671,10 @@ impl Transcript {
             // meter belongs to the conversation, not to one turn).
             AgentEvent::ContextUsage { .. }
             | AgentEvent::HookRunning { .. }
+            // A request's boundaries draw nothing: the trace reads them
+            // (`trace_event` above).
+            | AgentEvent::RequestStart { .. }
+            | AgentEvent::RequestEnd { .. }
             | AgentEvent::SlashCommandsUpdated { .. }
             | AgentEvent::SessionSaved { .. }
             | AgentEvent::SessionCleared
@@ -705,7 +759,10 @@ impl Transcript {
             return;
         };
         let drop_empty = match &block {
-            Block::Text { text } | Block::Thinking { text, .. } => text.is_empty(),
+            Block::Text { text } | Block::Thinking { text, .. } => {
+                self.trace_part_ended();
+                text.is_empty()
+            }
             _ => false,
         };
         if let Block::Thinking {
@@ -732,6 +789,7 @@ impl Transcript {
             self.active_block = Some(Block::Text {
                 text: String::new(),
             });
+            self.trace_part_began(false);
             // The reply starts over with this text, unless it carries on the
             // reply so far (after a thought or a notice, or after a rejected
             // draft left the earlier part standing).
@@ -743,6 +801,7 @@ impl Transcript {
             text.push_str(data);
             self.last_response.push_str(data);
             self.copy_continues = true;
+            self.trace_part_grew(data);
         }
     }
 
@@ -756,9 +815,11 @@ impl Transcript {
                 elapsed_ms: None,
             });
             self.live.thinking_began = Some(self.now());
+            self.trace_part_began(true);
         }
         if let Some(Block::Thinking { text, .. }) = &mut self.active_block {
             text.push_str(data);
+            self.trace_part_grew(data);
         }
     }
 
@@ -788,6 +849,7 @@ impl Transcript {
         self.copy_continues = false;
         // A call announced by its permission request has started.
         self.live.announced.remove(call_id);
+        self.trace_call_started(call_id, name, label);
         self.live.started.insert(
             call_id.to_string(),
             Started {
@@ -829,6 +891,7 @@ impl Transcript {
     /// its permission request, running in the active block or pushed out of
     /// it). A call that is not live (it ended, or never started) is left.
     fn rewrite_step(&mut self, call_id: &str, new_label: &ToolLabel, new_args: &Value) {
+        self.trace_call_renamed(call_id, new_label);
         if let Some(started) = self.live.started.get_mut(call_id) {
             started.label = new_label.clone();
             started.args = new_args.clone();
@@ -854,6 +917,12 @@ impl Transcript {
         let started = self.live.started.remove(call_id);
         let elapsed_ms = started.as_ref().map(|tool| self.elapsed_ms(tool.at));
         let status = status_of(result);
+        let traced = if status == ToolStatus::Done {
+            NodeStatus::Done
+        } else {
+            NodeStatus::Failed
+        };
+        self.trace_call_ended(call_id, traced, Some(result), None);
         // Most of the time the active block is this call (serial execution).
         if let Some(Block::ToolCall {
             call_id: cid,
@@ -984,6 +1053,19 @@ impl Transcript {
             call
         });
         let unstarted = unstarted.or(announced);
+        let traced = match why {
+            present::STEP_DENIED => NodeStatus::Denied,
+            present::STEP_STOPPED => NodeStatus::Stopped,
+            _ => NodeStatus::Failed,
+        };
+        self.trace_call_ended(
+            call_id,
+            traced,
+            None,
+            unstarted
+                .as_ref()
+                .map(|call| (call.name.as_str(), &call.label, call.since)),
+        );
         let result = present::unfinished_step(why);
         let elapsed = self
             .live

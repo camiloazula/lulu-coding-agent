@@ -111,6 +111,14 @@ where
                 )
             })
             .flatten();
+        // The request's own boundary, beside its `gen_ai.call` span: one
+        // request per iteration, so it takes the iteration's number.
+        let _ = tx
+            .send(RunEvent::RequestStart {
+                n: state.iteration,
+                model: self.model.name().to_string(),
+            })
+            .await;
         let stream = self
             .consume_stream(request, think_limit, &state.continued_text, &span, tx)
             .await;
@@ -147,13 +155,26 @@ where
         // A stream the run cut before anything reported its input (Chat
         // Completions reports usage at the end) still spent it: the turn's
         // usage takes the corrected estimate of what was sent.
+        let mut usage = stream.usage_delta.clone();
         if stream.cut_without_input() {
             let estimate = state.request_count.count(self.model.name(), sent);
+            let input_tokens = u32::try_from(estimate).unwrap_or(u32::MAX);
+            usage.input_tokens = input_tokens;
             state.record_usage(&model::Usage {
-                input_tokens: u32::try_from(estimate).unwrap_or(u32::MAX),
+                input_tokens,
                 ..model::Usage::default()
             });
         }
+        let _ = tx
+            .send(RunEvent::RequestEnd {
+                n: state.iteration,
+                usage,
+                first_token_ms: stream
+                    .first_token
+                    .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),
+                stop: stream.last_stop.clone(),
+            })
+            .await;
         if let Err(error) = &stream.result {
             span.set_status(Status::error(error.to_string()));
         }

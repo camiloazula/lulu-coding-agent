@@ -15,7 +15,9 @@
 //! - [`Transcript::deny`] settles a denied call and the calls it stops;
 //! - [`steps`] holds what a step is beyond its words and the fold rule;
 //! - [`detail`] holds what the detail view shows of a step: which steps exist,
-//!   what a step opens on, stepping, search and copy.
+//!   what a step opens on, stepping, search and copy;
+//! - [`Transcript::trace`] reads the turns as a graph of typed nodes with
+//!   their times and the cells they sit in ([`trace`]).
 //!
 //! Nothing here draws: a block has no colour, glyph, width or key. The words
 //! a block says come from [`crate::present`]. How a frontend takes blocks
@@ -31,6 +33,7 @@ mod fold;
 mod phase;
 mod release;
 pub mod steps;
+pub mod trace;
 mod turns;
 
 mod transcript;

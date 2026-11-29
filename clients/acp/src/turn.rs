@@ -638,6 +638,8 @@ impl AcpState {
                             for op in AgentOp::answer_approval(*approval_id, answer) {
                                 self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
                             }
+                            // The turn stops waiting on the editor's user.
+                            wire.turn.answered(call_id, answer != ApprovalAnswer::Deny);
                             // The answer settles the pending call: it runs,
                             // or it failed, in the TUI's words (§9.11). The
                             // stop after a deny can land before the call's
@@ -778,6 +780,8 @@ impl AcpState {
                 }
                 // Never forwarded to a turn (`is_turn_event` says why each).
                 AgentEvent::UsageUpdate { .. }
+                | AgentEvent::RequestStart { .. }
+                | AgentEvent::RequestEnd { .. }
                 | AgentEvent::ToolProgress { .. }
                 | AgentEvent::ToolCalling { .. }
                 | AgentEvent::HookRunning { .. }
@@ -1392,6 +1396,8 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // Gauges with no ACP wire equivalent: the token count and the
         // context meter.
         AgentEvent::UsageUpdate { .. } | AgentEvent::ContextUsage { .. } => false,
+        // A request's boundaries feed the trace, which ACP does not send.
+        AgentEvent::RequestStart { .. } | AgentEvent::RequestEnd { .. } => false,
         // The lines a running command has printed: the editor shows the step
         // once, when it ends, with the result.
         AgentEvent::ToolProgress { .. } => false,

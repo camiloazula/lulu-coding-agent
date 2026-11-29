@@ -221,7 +221,7 @@ fn view<'a>(
 }
 
 /// The title of the problem a turn ended on (§9.10).
-fn problem_title(block: &Block) -> String {
+pub(super) fn problem_title(block: &Block) -> String {
     match block {
         Block::Incomplete { ending } => Problem::incomplete(ending).title().to_string(),
         Block::Failed { failure, .. } => match failure {

@@ -190,6 +190,22 @@ pub enum RunEvent<O> {
     /// follows. None of these calls ran. The first one may already have had
     /// a `ToolStart` (it is emitted before the gate); it gets no `ToolEnd`.
     Deferred(Vec<DeferredCall>),
+    /// Request `n` of the run (its iteration `n`, one request each) is sent
+    /// to `model`: sent where the `gen_ai.call` span opens.
+    RequestStart {
+        n: u32,
+        model: String,
+    },
+    /// Request `n` is over: `usage` is its own, the cache counts included,
+    /// `first_token_ms` the time to its first output, `stop` the reason the
+    /// server reported. Sent once the request's usage is settled, after its
+    /// `RequestCounted`; a cancelled run sends none.
+    RequestEnd {
+        n: u32,
+        usage: Usage,
+        first_token_ms: Option<u64>,
+        stop: Option<model::StopReason>,
+    },
     /// Mid-stream usage update — forwarded from the provider so the UI
     /// can display live token counts in the "Working" indicator. Not
     /// every provider sends these per-chunk; if absent, the live count

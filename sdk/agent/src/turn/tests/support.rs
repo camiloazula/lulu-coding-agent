@@ -3,8 +3,10 @@
 //! stand-in for a consumer that takes what settles (the TUI prints it).
 
 use std::ops::{Deref, DerefMut};
+use std::time::{Duration, Instant, SystemTime};
 
-use crate::turn::{Applied, Block, Transcript};
+use crate::turn::trace::Trace;
+use crate::turn::{Applied, Block, Transcript, UserMessage};
 use crate::{present, AgentErrorSource, AgentEvent};
 
 /// A transcript with a turn begun, and whether any event reached into blocks
@@ -163,4 +165,100 @@ pub(super) fn steps(turn: &Turn) -> Vec<(String, crate::turn::ToolStatus, Option
             _ => None,
         })
         .collect()
+}
+
+/// A transcript on a held clock, for what the reducer times: every event
+/// lands a given number of milliseconds after the clock's start, which the
+/// wall clock reads as [`wall`].
+pub(super) struct Held {
+    pub(super) t: Transcript,
+    t0: Instant,
+}
+
+/// The wall-clock time a [`Held`] clock starts at.
+pub(super) fn wall() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_764_431_089)
+}
+
+impl Held {
+    pub(super) fn new() -> Self {
+        let t0 = Instant::now();
+        let mut t = Transcript::new();
+        t.set_clock_origin(t0, wall());
+        Self { t, t0 }
+    }
+
+    pub(super) fn at(&self, ms: u64) -> Instant {
+        self.t0 + Duration::from_millis(ms)
+    }
+
+    /// Begin a turn with `message`, `ms` in.
+    pub(super) fn begin(&mut self, ms: u64, message: &str) {
+        let at = self.at(ms);
+        self.t.begin_at(
+            Some(UserMessage {
+                text: message.to_string(),
+                verb_len: None,
+            }),
+            at,
+        );
+    }
+
+    /// `event`, `ms` in.
+    pub(super) fn on(&mut self, ms: u64, event: &AgentEvent) {
+        let at = self.at(ms);
+        self.t.apply_at(event, at);
+    }
+
+    /// The trace as it stands `ms` in.
+    pub(super) fn trace(&self, ms: u64) -> Trace {
+        self.t.trace_at(self.at(ms))
+    }
+}
+
+pub(super) fn request_start(n: u32) -> AgentEvent {
+    AgentEvent::RequestStart {
+        n,
+        model: "nemotron".to_string(),
+    }
+}
+
+/// Request `n` ends, having read `input` tokens (`cached` of them from the
+/// cache) and written `output`, its first token `first_token_ms` in.
+pub(super) fn request_end(
+    n: u32,
+    input: u32,
+    output: u32,
+    cached: u32,
+    first_token_ms: u64,
+) -> AgentEvent {
+    AgentEvent::RequestEnd {
+        n,
+        usage: model::Usage {
+            input_tokens: input,
+            output_tokens: output,
+            cache_read_tokens: cached,
+            cache_creation_tokens: 0,
+        },
+        first_token_ms: Some(first_token_ms),
+        stop: Some(model::StopReason::EndTurn),
+    }
+}
+
+pub(super) fn start_read(call_id: &str, path: &str) -> AgentEvent {
+    let args = serde_json::json!({ "path": path });
+    AgentEvent::ToolStart {
+        name: "read".to_string(),
+        label: capabilities_core::tool_label("read", &args),
+        args,
+        call_id: call_id.to_string(),
+    }
+}
+
+/// `call_id` ends with a result that is not a failure.
+pub(super) fn end_ok(call_id: &str) -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: call_id.to_string(),
+        result: r#"{"code":"ok","data":{"content":"a\nb\n"}}"#.to_string(),
+    }
 }

@@ -162,8 +162,8 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
         request: request("test-session"),
     };
 
-    // Capacity one deterministically parks the event forwarder on its
-    // second delta while the first occupies the channel.
+    // Capacity one deterministically parks the event forwarder on its first
+    // delta while the request's start occupies the channel.
     let (event_tx, mut event_rx) = mpsc::channel(1);
     let reset_tx = event_tx.clone();
     let handle = tokio::spawn(turn.run(event_tx));
@@ -173,7 +173,7 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
         }
     })
     .await
-    .expect("first delta should reach the agent event channel");
+    .expect("the turn's first event should reach the agent event channel");
     // Give the producer enough polls to queue more deltas behind the
     // blocked forwarder before cancellation.
     for _ in 0..16 {
@@ -199,9 +199,11 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
             .await
             .expect("test receiver stays open");
     });
+    // The one event in the channel is the turn's first, its request's
+    // start; the forwarder was parked on the delta after it.
     assert!(matches!(
         event_rx.recv().await,
-        Some(AgentEvent::TextDelta { .. })
+        Some(AgentEvent::RequestStart { n: 1, .. })
     ));
     assert!(matches!(
         tokio::time::timeout(Duration::from_secs(2), event_rx.recv())

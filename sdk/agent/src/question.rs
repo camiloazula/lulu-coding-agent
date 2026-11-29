@@ -273,11 +273,15 @@ impl Prompt {
         }
     }
 
-    /// Settle what answering with `choice` settles in `transcript`: a deny
-    /// settles the call's step as denied now, because the stop that follows
-    /// usually ends the turn before the call's own end arrives. Nothing else
-    /// settles anything.
+    /// Settle what answering with `choice` settles in `transcript`: the turn
+    /// stops waiting on you now, whatever you chose (the trace's wait ends
+    /// here, [`Transcript::answered`]), and a deny settles the call's step as
+    /// denied now, because the stop that follows usually ends the turn before
+    /// the call's own end arrives. Nothing else settles anything.
     pub fn settle(&self, choice: Choice, transcript: &mut Transcript) {
+        if let Some(call_id) = &self.call_id {
+            transcript.answered(call_id, choice != Choice::Deny);
+        }
         if choice != Choice::Deny {
             return;
         }

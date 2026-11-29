@@ -661,6 +661,7 @@ mod recover;
 mod redaction_order;
 mod repeat_cutoff;
 mod request_boundary;
+mod request_events;
 mod request_history;
 mod run_limits;
 mod sanitizer;
