@@ -185,8 +185,6 @@ pub const WORKSPACE: &str = "Workspace";
 pub const HELP: &str = "Help";
 /// The key context of the Settings sheet.
 pub const SETTINGS: &str = "Settings";
-/// The key context of the `@` file dialog.
-pub const FILES: &str = "Files";
 
 /// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
@@ -209,7 +207,8 @@ pub enum Context {
     Palette,
     /// A popover over the session.
     Popover,
-    /// The @ file picker, which the text keeps the keyboard under.
+    /// The `@` list over the composer, which the text keeps the keyboard
+    /// under.
     Files,
     /// The window and the app.
     Window,
@@ -355,7 +354,7 @@ pub const BINDINGS: &[Binding] = &[
         Composer,
         "/",
         "Commands",
-        "At the start: the palette, filtered to commands and skills",
+        "At the start: a list of commands and skills to put in the text",
     ),
     Binding::new(
         Composer,
@@ -564,20 +563,14 @@ pub const BINDINGS: &[Binding] = &[
     ),
     Binding::new(Popover, "esc", "Close", ""),
     Binding::new(Files, "↑ ↓", "Move", ""),
-    Binding::new(Files, "space", "Select", "Any number of files, in the order chosen"),
-    Binding::new(Files, "← →", "Up or into a folder", ""),
     Binding::new(
         Files,
         "enter",
         "Insert",
-        "Every file selected as an @path, or the focused one",
+        "As an @path and a space; a folder lists what is in it",
     ),
-    Binding::new(
-        Files,
-        "esc",
-        "Close",
-        "What was typed after the @ is written back",
-    ),
+    Binding::new(Files, "⇥", "Insert, no space", ""),
+    Binding::new(Files, "esc", "Close", "Until the text changes"),
     Binding::new(
         Window,
         "",
@@ -598,7 +591,7 @@ pub const BINDINGS: &[Binding] = &[
         Window,
         "",
         "Close",
-        "Settings or Help, or the palette, the meter's card, the file picker, the image lightbox, a popover, the pane, then the session, then the window",
+        "Settings or Help, or the palette, the / or @ list, the meter's card, the image lightbox, a popover, the pane, then the session, then the window",
     )
     .chords(&[chord("cmd-w", Act::CloseTop)]),
     Binding::new(
@@ -671,16 +664,6 @@ pub fn bind(cx: &mut App) {
             .flat_map(|binding| binding.chords)
             .map(|chord| KeyBinding::new(chord.stroke, Do(chord.act), chord.act.context())),
     );
-    // `tab` in the file dialog is its own (the focused file written), not the
-    // window's move of the focus; `⇧⇥` is nothing there.
-    cx.bind_keys([
-        KeyBinding::new("tab", gpui_kit::component::input::IndentInline, Some(FILES)),
-        KeyBinding::new(
-            "shift-tab",
-            gpui_kit::component::input::OutdentInline,
-            Some(FILES),
-        ),
-    ]);
     // `esc` in the Help sheet, wherever its keyboard is: the sheet's own
     // ladder (clear the search, then close).
     cx.bind_keys([KeyBinding::new(
@@ -808,7 +791,7 @@ mod tests {
         assert_eq!(keyed.len(), 4);
     }
 
-    /// `@` opens the file dialog, whose own keys Help lists under File picker.
+    /// `@` shows the `@` list, whose keys Help lists under File picker.
     #[test]
     fn the_file_pickers_keys_are_in_the_keymap() {
         let keys: Vec<String> = BINDINGS
@@ -816,7 +799,7 @@ mod tests {
             .filter(|binding| binding.context == Files)
             .map(Binding::label)
             .collect();
-        assert_eq!(keys, ["↑ ↓", "space", "← →", "enter", "esc"]);
+        assert_eq!(keys, ["↑ ↓", "enter", "⇥", "esc"]);
     }
 
     /// A step takes a size one along, and goes nowhere at an end of the range

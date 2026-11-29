@@ -4,10 +4,8 @@
 //! letters the query matched) and what choosing one writes into the text.
 //! A frontend keeps how the sheet looks and which key reaches it; when the
 //! picker opens, narrows and closes is [`Picker`], one state both of them
-//! drive. The terminal drives it inline, narrowed by the text; a frontend
-//! that gives it the keyboard drives it as a dialog (`dialog.rs`): a filter of
-//! its own, any number of files selected, folders gone into and out of, and
-//! what is written into the text.
+//! drive. Every frontend drives it inline, narrowed by the text and the caret:
+//! the terminal's list under the input, the window's over the composer.
 //!
 //! The walk goes through `workspace_fs::walk_nofollow`, the one place the
 //! workspace's files are traversed; a frontend keeps the result for as long
@@ -26,9 +24,6 @@ pub const FOLDER: &str = "folder";
 
 /// The rows a query that names no folder leaves at most.
 pub const LIMIT: usize = 20;
-
-/// The rows a dialog lists at most: its list scrolls.
-pub const DIALOG_LIMIT: usize = 200;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -227,6 +222,11 @@ pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, Strin
     // by whitespace before the cursor. Work in char-space throughout so
     // multibyte characters before the `@` don't desync the index.
     let at_pos = chars[..cursor].iter().rposition(|&c| c == '@')?;
+    // An `@` starts a mention only at the start of a word: `me@home` is an
+    // address.
+    if at_pos > 0 && !chars[at_pos - 1].is_whitespace() {
+        return None;
+    }
     let fragment = &chars[at_pos + 1..cursor];
     // A backslash and the char after it are one escape (`\ ` is a space in
     // the path, as the loader reads it); a bare whitespace ends the fragment.
@@ -288,9 +288,6 @@ pub struct Pick {
     pub is_dir: bool,
     /// A file's size in bytes (0 for a folder).
     pub len: u64,
-    /// The files below a folder, at any depth: a dialog fills it in (the
-    /// terminal's rows leave it 0).
-    pub below: usize,
 }
 
 /// `entry`'s row for `query` (what follows the `@`).
@@ -312,7 +309,6 @@ pub fn pick(entry: &FileEntry, query: &str) -> Pick {
         hits: hits(entry, query, lead),
         is_dir: entry.is_dir,
         len: entry.len,
-        below: 0,
     }
 }
 
@@ -413,27 +409,7 @@ pub struct Picker {
     /// `esc` closed the picker at this text; it opens again when the text
     /// changes.
     closed_for: Option<String>,
-    /// Set while a frontend drives it as a dialog.
-    dialog: Option<Dialog>,
 }
-
-/// What a dialog holds besides the rows: where the caret was when it opened
-/// (in chars) and what is selected, in the order it was.
-struct Dialog {
-    end: usize,
-    picked: Vec<Picked>,
-}
-
-/// One file or folder selected in a dialog.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Picked {
-    /// The entry's path relative to the scan root.
-    pub path: String,
-    pub is_dir: bool,
-}
-
-mod dialog;
-pub use dialog::Entered;
 
 impl Picker {
     /// A picker already listing `entries` for what follows an `@`: what a
@@ -456,9 +432,6 @@ impl Picker {
     pub fn set_index(&mut self, files: Vec<FileEntry>) {
         self.index = Some(Arc::new(files));
         self.seen = None;
-        if self.dialog.is_some() {
-            self.relist();
-        }
     }
 
     /// Whether the workspace's files have been read.
@@ -470,9 +443,6 @@ impl Picker {
     /// Follow the text and the caret (in chars): open on a mention, narrow
     /// it, close when the caret leaves it.
     pub fn follow(&mut self, text: &str, cursor: usize) -> Follow {
-        if self.dialog.is_some() {
-            return Follow::Same;
-        }
         if self
             .seen
             .as_ref()
@@ -582,7 +552,6 @@ impl Picker {
 
     /// `esc`: close at this text; typing opens it again.
     pub fn close(&mut self, text: &str) {
-        self.dialog = None;
         self.closed_for = Some(text.to_string());
         self.mention = None;
         self.entries.clear();

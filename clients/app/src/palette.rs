@@ -77,7 +77,7 @@ pub enum Target {
 pub enum Scope {
     /// `⌘K`: every group.
     Everything,
-    /// `/` at the start of the composer: the commands and the skills.
+    /// The composer's `/` list: the commands and the skills.
     Commands,
 }
 

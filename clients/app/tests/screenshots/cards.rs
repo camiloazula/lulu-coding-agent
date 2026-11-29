@@ -991,7 +991,7 @@ fn the_keyboard_is_never_the_questions_while_something_is_open(mut cx: HeadlessA
     // to it, and `enter` picks nothing for it.
     cx.update_window(agent.handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
-            ws.open_palette(lulu_app::palette::Scope::Everything, window, cx);
+            ws.open_palette(window, cx);
         });
         window.render_frame(cx);
     })

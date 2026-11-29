@@ -151,11 +151,11 @@ fn a_spec_carries_the_row() {
 mod plan {
     use config::{Config, ModelRef, Profile};
 
-    use crate::commands::command_parts;
     use crate::commands::plan::{
         check_thinking, effort, effort_message, profile, profile_message, resume, thinking,
         thinking_message, Ask, EffortState, Refusal, Resume, ThinkingState,
     };
+    use crate::commands::{command_parts, typed_verb, verb_at};
 
     fn effort_state<'a>(
         model: Option<&'a ModelRef>,
@@ -180,6 +180,27 @@ mod plan {
             ("session", "load\tsession-id")
         );
         assert_eq!(command_parts("/clear"), ("/clear", ""));
+    }
+
+    #[test]
+    fn the_verb_being_typed_is_the_word_after_a_leading_slash() {
+        assert_eq!(typed_verb("/"), Some(""));
+        assert_eq!(typed_verb("/mo"), Some("mo"));
+        assert_eq!(typed_verb("/mode auto"), None, "the verb is finished");
+        assert_eq!(typed_verb("/mode\n"), None);
+        assert_eq!(typed_verb("a/b"), None);
+        assert_eq!(typed_verb(" /mo"), None);
+    }
+
+    #[test]
+    fn the_verb_at_the_caret_is_the_first_word_while_the_caret_is_in_it() {
+        assert_eq!(verb_at("/", 1), Some(""));
+        assert_eq!(verb_at("/as why", 3), Some("as"));
+        assert_eq!(verb_at("/as why", 1), Some("as"), "just after the slash");
+        assert_eq!(verb_at("/ why", 1), Some(""), "a slash before words");
+        assert_eq!(verb_at("/as why", 4), None, "in what follows");
+        assert_eq!(verb_at("/as why", 0), None, "before the slash");
+        assert_eq!(verb_at("a/b", 2), None);
     }
 
     #[test]

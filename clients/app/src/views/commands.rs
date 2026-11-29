@@ -18,7 +18,7 @@ use super::{help, settings, Which, Workspace};
 use crate::catalog::Catalog;
 use crate::help::Section as HelpSection;
 use crate::keymap::{Act, Do};
-use crate::palette::{self as listing, Scope, SettingValues, Target};
+use crate::palette::{self as listing, SettingValues, Target};
 use crate::sections::{opens_settings, Section};
 
 /// How long the filter waits after a keystroke before it searches transcripts.
@@ -92,7 +92,7 @@ impl Workspace {
     }
 
     /// What the palette lists now.
-    fn palette_entries(
+    pub(super) fn palette_entries(
         &self,
         cx: &App,
     ) -> (
@@ -146,9 +146,9 @@ impl Workspace {
         )
     }
 
-    /// Open the palette over the window (`⌘K`, or `/` in an empty
-    /// composer); the sessions it lists are read again each time.
-    pub fn open_palette(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+    /// Open the palette over the window (`⌘K`); the sessions it lists are
+    /// read again each time.
+    pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             return;
         }
@@ -156,7 +156,7 @@ impl Workspace {
         // the meter's card, it does not stack on it.
         self.close_popover_keeping_focus(cx);
         let (entries, whens) = self.palette_entries(cx);
-        let palette = cx.new(|cx| Palette::new(entries, scope, whens, window, cx));
+        let palette = cx.new(|cx| Palette::new(entries, whens, window, cx));
         self.palette_events = Some(cx.subscribe_in(&palette, window, Self::on_palette_event));
         self.palette = Some(palette);
         self.refresh_all_sessions(cx);
@@ -222,22 +222,17 @@ impl Workspace {
     }
 
     /// Close what is open over the conversation, as `esc` would, each in turn:
-    /// the palette (from `/`, its line goes back to the composer), the `@`
-    /// dialog (what its filter holds goes back too), a tray popover, the
-    /// meter's card, the lightbox, and the pane's commit dialog or question. The
-    /// window's sheet opens over all of them and takes the keyboard, so one
-    /// left up would be stranded behind it.
+    /// the palette, the composer's `/` list, the `@` dialog (what its filter
+    /// holds goes back to the text), a tray popover, the meter's card, the
+    /// lightbox, and the pane's commit dialog or question. The window's sheet
+    /// opens over all of them and takes the keyboard, so one left up would be
+    /// stranded behind it.
     pub(in crate::views) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(palette) = self.palette.clone() {
-            let closing = palette.read(cx).closing();
+        if self.palette.is_some() {
             self.close_palette(window, cx);
-            if let PaletteEvent::Close { typed: Some(typed) } = closing {
-                self.set_text(&typed, window, cx);
-            }
         }
-        if self.files_open() {
-            self.close_files(window, cx);
-        }
+        self.close_slash(cx);
+        self.close_files(cx);
         self.close_popover_keeping_focus(cx);
         self.close_pane_dialog_keeping_focus(cx);
     }
@@ -250,28 +245,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            // Closed from `/`, what was typed goes back to the composer.
-            PaletteEvent::Close { typed } => {
-                self.close_palette(window, cx);
-                if let Some(typed) = typed {
-                    self.set_text(typed, window, cx);
-                }
-            }
+            PaletteEvent::Close => self.close_palette(window, cx),
             PaletteEvent::Complete(text) => {
                 self.close_palette(window, cx);
-                self.set_text(text, window, cx);
+                self.put_command(text, window, cx);
             }
             PaletteEvent::Query(query) => self.search_transcripts(query.clone(), window, cx),
-            PaletteEvent::Run { row, arg } => {
+            PaletteEvent::Run(row) => {
                 self.close_palette(window, cx);
                 match &row.target {
-                    Target::Command(builtin) => self.command(*builtin, arg, window, cx),
-                    // A skill takes what you say next: with nothing after
-                    // its name it goes into the composer, as `tab` puts it.
-                    Target::Skill(name) if arg.is_empty() => {
-                        self.set_text(&format!("/{name} "), window, cx);
-                    }
-                    Target::Skill(name) => self.dispatch_slash(name, arg, window, cx),
+                    Target::Command(builtin) => self.command(*builtin, "", window, cx),
+                    // A skill takes what you say next: it goes into the
+                    // composer, as `tab` puts it.
+                    Target::Skill(name) => self.put_command(&format!("/{name} "), window, cx),
                     Target::Setting(show) => settings::open((**show).clone(), cx),
                     Target::Session(id) => self.open_in_shell(id, window, cx),
                     Target::View(view) => self.ask_shell(Act::View(*view), window, cx),
@@ -521,7 +507,7 @@ impl Workspace {
     /// Do what a key, a menu item, the palette or a button asked for.
     pub(in crate::views) fn run(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
-            Act::Palette => self.open_palette(Scope::Everything, window, cx),
+            Act::Palette => self.open_palette(window, cx),
             Act::About => help::open(HelpSection::About, cx),
             Act::Command(builtin) => self.run_builtin(builtin, window, cx),
             // `⇧⇥`: the composer's own path, whoever asked.
@@ -551,11 +537,12 @@ impl Workspace {
             Act::CloseTop | Act::CloseSession if self.shell_asks(cx) => {
                 self.ask_shell(Act::CloseSession, window, cx);
             }
-            // The palette, then the popover, then the pane, then the session
+            // The palette, the `/` list, then the popover, then the pane, then the session
             // and last the window (§6, §13).
             Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
+            Act::CloseTop if self.slash_open() => self.close_slash(cx),
             Act::CloseTop if self.meter_card_open() => self.close_meter_card(cx),
-            Act::CloseTop if self.files_open() => self.close_files(window, cx),
+            Act::CloseTop if self.files_open() => self.close_files(cx),
             Act::CloseTop if self.lightbox_open() => self.close_lightbox(window, cx),
             Act::CloseTop if self.composer.open.is_some() => self.close_popover(window, cx),
             Act::CloseTop if self.pane_has_layer() => self.close_pane_top(window, cx),
@@ -675,8 +662,8 @@ impl Workspace {
         self.run(action.0, window, cx);
     }
 
-    /// `/` at the start of an empty composer opens the palette on commands
-    /// and skills; `?` there opens Help. Anywhere else they are typed.
+    /// `?` at the start of an empty composer opens Help; anywhere else it is
+    /// typed. (`/` there is typed and shows the `/` list, `slash_menu`.)
     pub(super) fn on_key(
         &mut self,
         event: &KeyDownEvent,
@@ -688,19 +675,14 @@ impl Workspace {
         if self.palette.is_some() || modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
-        let typed = keystroke.key_char.as_deref();
-        if !matches!(typed, Some("/" | "?")) {
+        if keystroke.key_char.as_deref() != Some("?") {
             return;
         }
         let editor = self.composer.editor.read(cx);
         if !editor.focus_handle(cx).is_focused(window) || !self.composer.text(cx).is_empty() {
             return;
         }
-        if typed == Some("/") {
-            self.open_palette(Scope::Commands, window, cx);
-        } else {
-            help::open(HelpSection::Keys, cx);
-        }
+        help::open(HelpSection::Keys, cx);
         cx.stop_propagation();
     }
 }

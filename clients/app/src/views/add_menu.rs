@@ -28,7 +28,6 @@ use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 use super::composer::{FactBounds, Which};
 use super::{popover, settings, Workspace};
 use crate::icons::Chrome;
-use crate::palette::Scope;
 use crate::platform::{Choose, Choosers};
 use crate::popover::{Answer, Kind, Sheet};
 use crate::popovers;
@@ -169,7 +168,7 @@ impl Workspace {
         match id {
             popovers::ADD_FILES => self.choose_attachments(Choose::Files, window, cx),
             popovers::ADD_FOLDER => self.choose_attachments(Choose::Folders, window, cx),
-            popovers::ADD_COMMANDS => self.open_palette(Scope::Commands, window, cx),
+            popovers::ADD_COMMANDS => self.open_slash(window, cx),
             _ => {}
         }
     }

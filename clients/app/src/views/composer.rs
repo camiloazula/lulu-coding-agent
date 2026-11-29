@@ -136,7 +136,10 @@ pub(super) struct Composer {
     /// with the workspace's files it lists from, and what the window keeps
     /// of the dialog while it is open.
     pub(super) files: agent::file_picker::Picker,
-    pub(super) files_view: Option<super::files::DialogView>,
+    pub(super) files_scroll: super::composer_list::Scroll,
+    /// The `/` list, while the text is a command word being typed
+    /// ([`super::slash_menu`]).
+    pub(super) slash: Option<super::slash_menu::Menu>,
     /// The text as of the last change, to tell what an edit changed.
     pub(super) before: String,
     /// Words the tray shows for a moment, and which saying they are.
@@ -170,22 +173,22 @@ impl Composer {
         let decorations = editor.update(cx, |state, cx| {
             state.create_decorations_collection(Vec::new(), cx)
         });
-        let events =
-            cx.subscribe_in(
-                &editor,
-                window,
-                |ws, _, event: &InputEvent, window, cx| match event {
-                    InputEvent::Change => {
-                        let text = ws.composer.text(cx);
-                        let before = std::mem::replace(&mut ws.composer.before, text);
-                        ws.edited(cx);
-                        ws.files_after_edit(&before, window, cx);
-                    }
-                    // The keyboard went back to the text: a popover is closed.
-                    InputEvent::Focus => ws.close_popover_keeping_focus(cx),
-                    _ => {}
-                },
-            );
+        let events = cx.subscribe_in(
+            &editor,
+            window,
+            |ws, _, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => {
+                    let text = ws.composer.text(cx);
+                    let before = std::mem::replace(&mut ws.composer.before, text);
+                    ws.edited(cx);
+                    ws.files_follow(cx);
+                    ws.slash_after_edit(&before, cx);
+                }
+                // The keyboard went back to the text: a popover is closed.
+                InputEvent::Focus => ws.close_popover_keeping_focus(cx),
+                _ => {}
+            },
+        );
         editor.update(cx, |state, cx| state.focus(window, cx));
         Self {
             editor,
@@ -198,7 +201,8 @@ impl Composer {
             meter_shut_by_press: false,
             choosing: None,
             files: agent::file_picker::Picker::default(),
-            files_view: None,
+            files_scroll: super::composer_list::Scroll::default(),
+            slash: None,
             before: String::new(),
             say: None,
             said: 0,
@@ -335,7 +339,39 @@ impl Workspace {
         self.composer.decorations.set(decorations, cx);
     }
 
-    /// Replace the text, with the caret at its end.
+    /// Put `text` in the composer with the caret at byte `caret` (clamped to
+    /// a character boundary), to be written on: a command put there by the
+    /// `/` list or the palette, the caret after it.
+    pub(super) fn set_text_caret_at(
+        &mut self,
+        text: &str,
+        caret: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_text(text, window, cx);
+        let mut caret = caret.min(text.len());
+        while !text.is_char_boundary(caret) {
+            caret -= 1;
+        }
+        let before = &text[..caret];
+        let line = before.matches('\n').count();
+        let column = before
+            .rsplit('\n')
+            .next()
+            .map_or(0, |last| last.encode_utf16().count());
+        self.composer.editor.update(cx, |state, cx| {
+            state.set_cursor_position(
+                gpui_kit::component::input::Position::new(line as u32, column as u32),
+                window,
+                cx,
+            );
+        });
+    }
+
+    /// Replace the text. The caret goes to its start (the editor's
+    /// `set_value` on a text of many lines); [`Self::set_text_caret_at`]
+    /// puts it elsewhere.
     pub(super) fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.to_string();
         // Set by code: not an edit that typed anything (a recalled message
@@ -705,7 +741,7 @@ impl Workspace {
                 } else if self.meter_card_open() {
                     self.close_meter_card(cx);
                 } else if self.files_open() {
-                    self.close_files(window, cx);
+                    self.close_files(cx);
                 } else if self.lightbox_open() {
                     self.close_lightbox(window, cx);
                 } else if self.composer.open.is_some() {
@@ -1455,6 +1491,8 @@ pub(super) fn render(
     let waiting = ws.conversation.waiting.is_some();
     sync_editor(ws, waiting, window, cx);
     // The caret may have moved without the text changing.
+    ws.slash_follow_caret(cx);
+    ws.files_follow(cx);
 
     let text = ws.composer.text(cx);
     let columns = ((window.viewport_size().width.as_f32() - ws.sidebar_width() - CHROME)
@@ -1522,6 +1560,16 @@ pub(super) fn render(
                             // `enter` sends: stopped here, so the editor never takes it for a
                             // newline; `shift+enter` is the editor's own.
                             .capture_action(cx.listener(|ws, action: &Enter, window, cx| {
+                                if ws.slash_open() && !action.shift && !action.secondary {
+                                    ws.slash_pick(None, window, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if ws.files_open() && !action.shift && !action.secondary {
+                                    ws.files_pick(true, window, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 // `shift+enter` and `⌘⏎` are the editor's own.
                                 if !action.shift && !action.secondary {
                                     ws.send(window, cx);
@@ -1534,16 +1582,46 @@ pub(super) fn render(
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &Escape, window, cx| {
+                                if ws.slash_open() {
+                                    ws.close_slash(cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if ws.files_open() {
+                                    ws.close_files(cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 if ws.escape(window, cx) {
                                     cx.stop_propagation();
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &MoveUp, window, cx| {
+                                if ws.slash_open() {
+                                    ws.slash_move(true, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if ws.files_open() {
+                                    ws.files_move(-1, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 if ws.walk_history(true, window, cx) {
                                     cx.stop_propagation();
                                 }
                             }))
                             .capture_action(cx.listener(|ws, _: &MoveDown, window, cx| {
+                                if ws.slash_open() {
+                                    ws.slash_move(false, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if ws.files_open() {
+                                    ws.files_move(1, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 if ws.walk_history(false, window, cx) {
                                     cx.stop_propagation();
                                 }
@@ -1553,6 +1631,16 @@ pub(super) fn render(
                                 cx.stop_propagation();
                             }))
                             .capture_action(cx.listener(|ws, _: &IndentInline, window, cx| {
+                                if ws.slash_open() {
+                                    ws.slash_pick(None, window, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if ws.files_open() {
+                                    ws.files_pick(false, window, cx);
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 // `tab` indents nothing in a message: in an
                                 // empty session it goes to the starters.
                                 ws.enter_starters(window, cx);

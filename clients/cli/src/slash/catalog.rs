@@ -312,8 +312,8 @@ pub(crate) fn cmd_focus(app: &App) -> (Vec<Cmd>, usize) {
 /// The word the `/` palette matches: what follows the slash, while the
 /// input starts with one, holds no space and nothing hides the list.
 pub(crate) fn command_query(app: &App) -> Option<&str> {
-    let query = app.composer.input_buf.strip_prefix('/')?;
-    if query.chars().any(char::is_whitespace) || app.lists_closed() || app.panel.is_open() {
+    let query = agent::commands::typed_verb(&app.composer.input_buf)?;
+    if app.lists_closed() || app.panel.is_open() {
         return None;
     }
     Some(query)

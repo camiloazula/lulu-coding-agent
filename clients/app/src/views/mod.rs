@@ -5,6 +5,7 @@
 mod add_menu;
 mod commands;
 mod composer;
+mod composer_list;
 pub use add_menu::Submenu;
 pub use commands::on_app_action;
 pub use composer::Which;
@@ -21,6 +22,7 @@ pub mod settings;
 mod sheets;
 mod shell;
 mod sidebar;
+mod slash_menu;
 mod strip;
 mod toast;
 mod transcript;
@@ -738,7 +740,8 @@ impl Render for Workspace {
             // them and draws above.
             .children(popover::render(self, window, cx))
             .children(meter::render(self, cx))
-            .children(files::render(self, window, cx))
+            .children(files::render(self, cx))
+            .children(slash_menu::render(self, cx))
             .children(lightbox::render(self, window, cx))
             .children(self.palette.clone())
     }

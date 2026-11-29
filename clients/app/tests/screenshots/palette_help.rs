@@ -374,45 +374,63 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     let (handle, ws) = workspace(&mut cx);
     frame(&mut cx, handle);
 
-    // `/` opens the palette on commands and skills, and is not typed.
+    // `/` is typed, and the `/` list shows over the composer: the commands
+    // and the skills, the text keeping the keyboard. No palette.
     type_text(&mut cx, handle, "/");
-    let rows = listed(&mut cx, &ws);
-    assert!(rows
-        .iter()
-        .all(|(group, _)| matches!(group, Group::Commands | Group::Skills)));
-    cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), ""));
-    // `esc` closes it, and the slash stays in the composer.
-    press(&mut cx, handle, "escape");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none());
+        assert!(ws.read(cx).palette().is_none(), "no palette");
         assert_eq!(ws.read(cx).composer_text(cx), "/");
     });
+    let slash = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).slash_rows());
+    let (all, _) = slash(&mut cx).expect("the list is up");
+    assert!(
+        all.iter().any(|label| label == "/release-model"),
+        "skills too"
+    );
+    cx.update_window(handle.into(), |_, window, _| {
+        let list = window.find("slash-menu").bounds();
+        let composer = window.find("composer").bounds();
+        assert!(
+            list.bottom() <= composer.top(),
+            "over the composer's top edge"
+        );
+    })
+    .unwrap();
 
-    // What was typed after the slash stays too, on `esc`.
-    composer(&mut cx, handle, &ws, "");
-    type_text(&mut cx, handle, "/");
+    // What follows the slash narrows it; `esc` hides it and keeps the text.
     type_text(&mut cx, handle, "mo");
+    let (rows, focus) = slash(&mut cx).expect("the list is up");
+    assert_eq!(&rows[..2], ["/mode", "/model"], "{rows:?}");
+    assert_eq!(focus, 0);
     press(&mut cx, handle, "escape");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none());
+        assert!(ws.read(cx).slash_rows().is_none(), "esc hid it");
         assert_eq!(ws.read(cx).composer_text(cx), "/mo");
     });
 
-    // And on `enter` a command is run with its argument, not sent to the
-    // model: `/model` opens the tray's popover, the one a press on the
-    // model fact opens.
-    composer(&mut cx, handle, &ws, "");
-    type_text(&mut cx, handle, "/");
-    type_text(&mut cx, handle, "model openai:x");
-    let rows = listed(&mut cx, &ws);
-    assert_eq!(rows[0].1, "/model", "the verb alone is matched");
+    // The next edit shows it again; `↓` moves; `enter` puts the focused
+    // command in the text with a space and runs nothing.
+    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    type_text(&mut cx, handle, "d");
+    press(&mut cx, handle, "down");
+    assert_eq!(slash(&mut cx).expect("shown again").1, 1, "on /model");
     press(&mut cx, handle, "enter");
     frame(&mut cx, handle);
-    let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
     cx.update(|cx| {
-        assert!(ws.read(cx).palette().is_none());
+        assert_eq!(ws.read(cx).composer_text(cx), "/model ");
+        assert!(ws.read(cx).slash_rows().is_none(), "the word is finished");
+        assert_eq!(ws.read(cx).open_popover_kind(), None, "nothing ran");
+        assert_eq!(ws.read(cx).conversation.turns().len(), turns);
+    });
+
+    // `enter` again sends the line, a command and not a message: `/model`
+    // opens the tray's popover, the one a press on the model fact opens.
+    type_text(&mut cx, handle, "openai:x");
+    press(&mut cx, handle, "enter");
+    frame(&mut cx, handle);
+    cx.update(|cx| {
         assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Model));
         assert_eq!(ws.read(cx).conversation.turns().len(), turns);
     });
@@ -421,6 +439,23 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "cmd-w");
     cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), None));
     assert_eq!(windows(&mut cx), before_close, "the window stayed");
+
+    // `⇥` puts the focused one in the text as `enter` does: a skill here.
+    composer(&mut cx, handle, &ws, "");
+    type_text(&mut cx, handle, "/");
+    type_text(&mut cx, handle, "release");
+    press(&mut cx, handle, "tab");
+    cx.update(|cx| assert_eq!(ws.read(cx).composer_text(cx), "/release-model "));
+
+    // The list goes once the caret leaves the word (a space finishes it).
+    composer(&mut cx, handle, &ws, "");
+    type_text(&mut cx, handle, "/");
+    type_text(&mut cx, handle, "as");
+    cx.update(|cx| assert!(ws.read(cx).slash_open()));
+    type_text(&mut cx, handle, " why");
+    frame(&mut cx, handle);
+    cx.update(|cx| assert!(!ws.read(cx).slash_open(), "the word is finished"));
+    composer(&mut cx, handle, &ws, "");
 
     // A line that starts with a slash is a command wherever it is sent
     // from: no turn starts for it, and `/mode` opens the same popover from
@@ -521,14 +556,19 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     })
     .unwrap();
 
-    // The composer's `+` holds the slash commands.
+    // The composer's `+` holds the slash commands: the `/` list, which `⌘W`
+    // closes before the session; the palette too.
+    composer(&mut cx, handle, &ws, "");
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("composer-add", cx);
         window.render_frame(cx);
         window.click("popover-row-add-commands", cx);
     })
     .unwrap();
-    cx.update(|cx| assert!(ws.read(cx).palette().is_some(), "the Add menu's entry"));
+    cx.update(|cx| assert!(ws.read(cx).slash_open(), "the Add menu's entry"));
+    press(&mut cx, handle, "cmd-w");
+    cx.update(|cx| assert!(!ws.read(cx).slash_open(), "⌘W closes the / list first"));
+    press(&mut cx, handle, "cmd-k");
     press(&mut cx, handle, "cmd-w");
     cx.update(|cx| {
         assert!(
