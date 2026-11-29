@@ -91,7 +91,7 @@ exclusive backends for a role; open capabilities can be enabled together.
 | `web-fetch-direct` | Fetches HTTP and HTTPS URLs behind an SSRF gate. | Separate `web-fetch` slot. |
 | `skills` | Discovers Agent Skills in lulu's own folders (`~/.lulu/skills`, the workspace's `.lulu/skills`, under every profile) and the session profile's, turns each on or off, and enforces trust when they are used. | Manage with `/skills`: `new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`. |
 | `mcp` | Connects configured Model Context Protocol servers. | Manage with `/mcp`; untrusted tools still require approval. |
-| `plugins` | Discovers plugin folders (`~/.lulu/plugins`, the workspace's `.lulu/plugins`): an Agent Plugins 1.0.0 `plugin.json` with skills, MCP servers and hooks. A project plugin asks before it loads. Browsing is two plugins, `lulu-chrome` and `lulu-playwright`, wrapping a browser vendor's MCP server: `lulu plugin add lulu-chrome`. Lulu ships no search provider: web search is a plugin too, `lulu plugin add lulu-duckduckgo` (no key), or `lulu-tavily` (a key is optional), `lulu-exa`, `lulu-brave` (a key each, set with `lulu keys set`). | Registered last; manage with `/plugins` and `lulu plugin`. An opt-in feature of `lulu-sdk`, on in `lulu` and the app. A hook is any program that reads one JSON-RPC line and writes one, and can change a turn but never allow a call: [writing a plugin](docs/plugins.md). |
+| `plugins` | Discovers plugin folders (`~/.lulu/plugins`, the workspace's `.lulu/plugins`): an Agent Plugins 1.0.0 `plugin.json` with skills, MCP servers and hooks. A project plugin asks before it loads. Browsing is two plugins, `lulu-chrome` and `lulu-playwright`, wrapping a browser vendor's MCP server: `lulu plugin add lulu-chrome`. Lulu ships no search provider: web search is a plugin too, `lulu plugin add lulu-tavily` (a key is optional), or `lulu-brave`, `lulu-exa` (a key each, set with `lulu keys set`). | Registered last; manage with `/plugins` and `lulu plugin`. An opt-in feature of `lulu-sdk`, on in `lulu` and the app. A hook is any program that reads one JSON-RPC line and writes one, and can change a turn but never allow a call: [writing a plugin](docs/plugins.md). |
 | `vision` | Sends an image file to the model and returns a description or an answer about it. | `describe_image`; needs a model that accepts images. |
 
 ### MCP servers
@@ -188,7 +188,7 @@ commands below open their tab. Old names (`/permissions`,
 | `/logger`, `/telemetry` | Configure local logging and optional telemetry export. |
 | `/capabilities`, `/mcp`, `/skills` | Configure and inspect capability-backed integrations. |
 | `/plugins` | List plugins, turn one on or off, trust or untrust a project plugin, remove one or reload them all. |
-| `/websearch` | Choose which search plugin serves `web_search` and set its key (lulu ships no search of its own: add one with `lulu plugin add lulu-duckduckgo`, or `lulu-tavily`, `lulu-exa`, `lulu-brave`). |
+| `/websearch` | Choose which search plugin serves `web_search` and set its key (lulu ships no search of its own: add one with `lulu plugin add lulu-tavily`, or `lulu-brave`, `lulu-exa`). |
 | `/resume`, `/archive`, `/exit` | Browse saved sessions (`enter` loads one, `ctrl+d` deletes it after asking), put the current one away (`/archive`; `/resume --archived` lists the archived ones and loading one restores it) or leave. |
 
 A line starting with `!` runs as your own shell command, without the

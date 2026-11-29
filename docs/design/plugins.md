@@ -479,13 +479,14 @@ canonical name, and lulu publishes it with the canonical contract.
   an old one in a config file is read like any key lulu does not know (a
   project's is named in the ignored-settings notice), except the switch-off
   of an old backend, which forbids web search (above).
-- **Parity.** What lulu offered with its own DuckDuckGo backend, the registry's
-  `lulu-duckduckgo` offers: with no search plugin the request carries no
-  `web_search`, and with the plugin installed it carries the contract's tool.
-  `capabilities/plugins/tests/parity_search_plugin.rs` installs the plugin by
-  name from a checkout of the registry (`LULU_LIVE_PLUGINS`, skipped when unset;
-  no network), points the installed copy at the test MCP server in place of
-  the vendor's package (`uvx` is never run), and asserts both, and the
+- **Parity.** What lulu offered with its own search backends, a registry
+  search plugin offers: with no search plugin the request carries no
+  `web_search`, and with one installed it carries the contract's tool.
+  `capabilities/plugins/tests/parity_search_plugin.rs` installs `lulu-tavily`
+  (its key is optional) by name from a checkout of the registry
+  (`LULU_LIVE_PLUGINS`, skipped when unset; no network), points the installed
+  copy at the test MCP server, serving the tool the alias names, in place of
+  the vendor's package (`npx` is never run), and asserts both, and the
   arguments a call reaches the server with.
 
 The stanza's schema is vendored as
@@ -1126,10 +1127,13 @@ write one.
 
 ## First-party plugins
 
-Six plugins are lulu's own, in the registry
-`camiloazula/lulu-coding-agents-plugins`, each wrapping an MCP server it does
-not bundle, the vendor's own or, for DuckDuckGo, an independent project's
-([the install steps](../plugins.md#first-party-plugins)). The rule for what
+Five plugins are lulu's own, in the registry
+`camiloazula/lulu-coding-agents-plugins`, each wrapping the vendor's own MCP
+server, which it does not bundle
+([the install steps](../plugins.md#first-party-plugins)). There is no
+DuckDuckGo plugin: DuckDuckGo answers the independent server that scraped its
+search page with a bot challenge, so every search came back empty, and
+keeping it working would mean keeping ahead of that detection. The rule for what
 becomes one: judge a capability by the `Capability` methods it overrides, not
 by its name. One that overrides only `tools` is a set of tools a plugin can
 wrap; one that overrides hooks, or binds a resource of lulu's, stays. Browsing
@@ -1144,16 +1148,13 @@ access and gets no provider key.
 |---|---|---|---|---|
 | `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Apache-2.0) | `arg: --proxy-server={proxy}` | none | none |
 | `lulu-playwright` | `@playwright/mcp` 0.0.84 (Apache-2.0) | `arg: --proxy-server=http://{proxy}` | none | none |
-| `lulu-duckduckgo` | `duckduckgo-mcp-server` 0.7.0 (MIT), `uvx` | `env: HTTPS_PROXY` | `web_search` = `search` (`query`, `max_results`) | none |
 | `lulu-tavily` | `tavily-mcp` 0.2.22 (MIT), `npx` | `env: HTTPS_PROXY` | `web_search` = `tavily_search` (`query`, `max_results`) | `TAVILY_API_KEY`, `"optional": true`: the server searches without one |
 | `lulu-exa` | `exa-mcp-server` 3.4.3 (MIT), `npx`; `ENABLED_TOOLS=web_search_exa` | `env: HTTPS_PROXY` | `web_search` = `web_search_exa` (`query`, `max_results` as `numResults`) | `EXA_API_KEY` |
 | `lulu-brave` | `@brave/brave-search-mcp-server` 2.1.4 (MIT), `npx`; `--enabled-tools brave_web_search` | `env: HTTPS_PROXY` | `web_search` = `brave_web_search` (`query`, `max_results` as `count`) | `BRAVE_API_KEY` |
 
-Each plugin is `MIT OR Apache-2.0`; the vendors' servers are fetched by `npx`
-or `uvx`, never bundled. Exa's and Brave's servers are limited to their search
-tool; DuckDuckGo's and Tavily's keep their other tools (DuckDuckGo's
-`fetch_content` and `expand_link`, Tavily's extract, crawl, map, research and
-feedback). Every server tool, the aliased one included, stays reachable under
+Each plugin is `MIT OR Apache-2.0`; the vendors' servers are fetched by `npx`,
+never bundled. Exa's and Brave's servers are limited to their search tool;
+Tavily's keeps its other tools (extract, crawl, map, research and feedback). Every server tool, the aliased one included, stays reachable under
 its `mcp__<plugin>_<server>__<tool>` name ([Canonical tools](#canonical-tools)).
 The browser plugins' stanzas also include `outside_sandbox`.
 

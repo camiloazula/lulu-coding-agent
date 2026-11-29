@@ -154,7 +154,7 @@ async fn websearch_says_when_no_plugin_is_installed() {
     assert!(shown.contains("| plugin | none |"), "{shown}");
     assert!(
         shown.contains(
-            "Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-duckduckgo`"
+            "Lulu has no web search of its own. Add a plugin with `lulu plugin add lulu-tavily`"
         ),
         "{shown}"
     );

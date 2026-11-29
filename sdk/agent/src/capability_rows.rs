@@ -554,8 +554,7 @@ pub fn web_search_members(
 
 /// The search plugins of lulu's registry, the first the one to start with:
 /// what the chooser names when no web search plugin is installed.
-pub const WEB_SEARCH_PLUGINS: &[&str] =
-    &["lulu-duckduckgo", "lulu-tavily", "lulu-exa", "lulu-brave"];
+pub const WEB_SEARCH_PLUGINS: &[&str] = &["lulu-tavily", "lulu-brave", "lulu-exa"];
 
 /// What the web search chooser says when no installed plugin declares a
 /// `web_search` alias: that plainly, and the command that adds one. `None`
@@ -585,7 +584,7 @@ pub fn web_search_notice(cfg: &Config, members: &[Member]) -> Option<String> {
 }
 
 /// The member of `members` that `text` names: its id, or its name without
-/// regard to case (`duckduckgo`, `lulu-tavily`).
+/// regard to case (`brave`, `lulu-tavily`).
 #[must_use]
 pub fn web_search_member_named<'a>(members: &'a [Member], text: &str) -> Option<&'a Member> {
     let text = text.trim();

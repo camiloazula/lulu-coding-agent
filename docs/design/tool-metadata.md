@@ -665,7 +665,7 @@ exempt the way an `mcp__` proxy tool is: it carries the contract's metadata,
 pinned by `sdk/capabilities-core/golden/canonical_tools/web_search.json` and
 by the tests that compare the published tool with the contract
 (`the_alias_is_the_contract_and_its_call_is_renamed_for_the_server` and, with
-the real `lulu-duckduckgo` declaration, `parity_search_plugin`, both in
+the real `lulu-tavily` declaration, `parity_search_plugin`, both in
 `capability-plugins`).
 
 ## Results that pass a backend's answer through
