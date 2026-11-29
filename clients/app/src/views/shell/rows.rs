@@ -41,11 +41,14 @@ use crate::icons::Chrome;
 use crate::sessions;
 use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
-/// The menu's width.
-const WIDTH: f32 = 180.;
-/// A workspace header's menu is wider, to hold `New session in a worktree`; it
-/// stays inside the sidebar.
-const HEADER_WIDTH: f32 = 212.;
+/// What a menu's width holds besides its words, at any text size: the
+/// sheet's padding and border, an item's padding, its icon and the gap after
+/// it, and room for a tick.
+const FRAME: f32 = 52.;
+/// The room for a menu's words at the default text size: 180 px wide.
+const WORDS: f32 = 128.;
+/// A workspace header's menu holds `New session in a worktree`: 228 px wide.
+const HEADER_WORDS: f32 = 176.;
 /// The separator's height and the sheet's padding; an item is a control tall
 /// (`space::control`).
 const SEPARATOR: f32 = 11.;
@@ -675,7 +678,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let width = menu_width(&target);
+        let width = menu_width(&target, tokens(cx).size);
         let at = pointer.unwrap_or_else(|| {
             self.row_bounds
                 .borrow()
@@ -1326,13 +1329,15 @@ impl Shell {
     }
 }
 
-/// The menu's width.
-fn menu_width(target: &Target) -> f32 {
-    if target.workspace {
-        HEADER_WIDTH
+/// The menu's width at the text `size`: its frame, and its words' room grown
+/// as far as `Ui` text has, so the longest item stays inside the sheet.
+fn menu_width(target: &Target, size: TextSize) -> f32 {
+    let words = if target.workspace {
+        HEADER_WORDS
     } else {
-        WIDTH
-    }
+        WORDS
+    };
+    FRAME + words * Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT)
 }
 
 /// The menu's height: its items, the separator, the padding both sides.
@@ -1352,7 +1357,7 @@ fn placed(
     bounds: Size<Pixels>,
     size: TextSize,
 ) -> Point<Pixels> {
-    let (width, height) = (menu_width(target), menu_height(target, size));
+    let (width, height) = (menu_width(target, size), menu_height(target, size));
     point(
         at.x.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
         at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
@@ -1377,7 +1382,7 @@ pub(in crate::views) fn layer(
         .absolute()
         .left(at.x)
         .top(at.y)
-        .w(px(menu_width(&menu.target)))
+        .w(px(menu_width(&menu.target, t.size)))
         .p(px(PADDING))
         .rounded(px(8.))
         .border_1()
@@ -1456,7 +1461,13 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
             item.chrome()
                 .painted(if item.danger() { err } else { muted }),
         )
-        .child(div().flex_1().child(label))
+        .child(
+            div()
+                .id(("menu-words", at))
+                .test_support()
+                .flex_1()
+                .child(label),
+        )
         .when(checked, |row| row.child(Chrome::Checked.painted(t.accent)))
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();

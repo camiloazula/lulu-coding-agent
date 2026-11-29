@@ -1893,6 +1893,21 @@ pub(crate) fn an_open_menu_stays_in_the_window_when_the_text_grows(mut cx: Headl
         large.bottom() <= window.height - px(4.),
         "the open menu is still inside the window at 17: {large:?} in {window:?}"
     );
+    // It is wider too: every item's words, `New session in a worktree` the
+    // longest, stay inside the sheet at the largest text size.
+    assert!(
+        large.size.width > sheet.size.width,
+        "the menu is wider at 17: {sheet:?} then {large:?}"
+    );
+    let count = cx.update(|cx| rig.shell.read(cx).menu_words().len());
+    assert!(count > 0);
+    for at in 0..count {
+        let words = bounds_of(&mut cx, handle, ("menu-words", at));
+        assert!(
+            words.right() <= large.right() - px(5.),
+            "item {at}'s words fit inside the menu at 17: {words:?} in {large:?}"
+        );
+    }
 }
 
 /// A session's row from the keyboard: `⇥` reaches the rows, `↓` moves, `F2`
