@@ -30,7 +30,7 @@ mod tray;
 
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use shell::{Env, Shell};
-pub use transcript::TranscriptState;
+pub use transcript::{ScrollerState, TranscriptState};
 
 use std::path::PathBuf;
 use std::sync::Arc;

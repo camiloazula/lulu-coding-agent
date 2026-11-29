@@ -19,6 +19,7 @@ mod images;
 mod live;
 mod plan;
 mod prose;
+mod scroller;
 mod step;
 mod turn;
 
@@ -30,15 +31,13 @@ use std::sync::Arc;
 
 use agent::turn::{detail, Block};
 use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextViewStyle;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, App, AppContext as _, ClickEvent, Context, Entity,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, TestSupportExt as _, WeakEntity,
-    Window,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
 };
 
 pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
@@ -50,6 +49,8 @@ pub(in crate::views) use self::diff::{
 use self::frame::Frame;
 use self::plan::{Band, Opened, Place, Row};
 use self::prose::Linked;
+use self::scroller::Scroller;
+pub use self::scroller::ScrollerState;
 use super::pane::StepKey;
 use super::Workspace;
 use crate::conversation::Conversation;
@@ -62,7 +63,7 @@ use super::COLUMN_MARGIN;
 /// What the transcript remembers between frames: its list, the reducer's
 /// turns as the list reads them, the rows, and what the person opened.
 pub struct TranscriptState {
-    list: Entity<MessageScrollerState>,
+    list: Entity<ScrollerState>,
     /// The text size and the face the list's rows were last measured at: a
     /// row's height depends on both, and the list keeps the heights it
     /// measured until it is told otherwise.
@@ -99,7 +100,7 @@ impl TranscriptState {
         // A decode that ends draws the window again.
         cx.observe(&pictures, |_, _, cx| cx.notify()).detach();
         Self {
-            list: cx.new(|cx| MessageScrollerState::new(0, cx)),
+            list: cx.new(|cx| ScrollerState::new(0, cx)),
             measured: None,
             frame: Rc::new(Frame::default()),
             rows: Rc::new(Vec::new()),
@@ -127,7 +128,7 @@ impl TranscriptState {
         }
         // The first frame measures everything anyway.
         if self.measured.replace(now).is_some() {
-            self.list.update(cx, MessageScrollerState::remeasure);
+            self.list.update(cx, ScrollerState::remeasure);
         }
     }
 
@@ -168,7 +169,7 @@ impl TranscriptState {
 
     /// The list's scroll state: whether the reader follows the end, whether
     /// they scrolled up.
-    pub fn list(&self) -> &Entity<MessageScrollerState> {
+    pub fn list(&self) -> &Entity<ScrollerState> {
         &self.list
     }
 
@@ -255,7 +256,7 @@ impl TranscriptState {
 
     /// Show the end of the conversation and follow it again.
     pub(super) fn follow(&self, cx: &mut Context<Workspace>) {
-        self.list.update(cx, MessageScrollerState::scroll_to_end);
+        self.list.update(cx, ScrollerState::scroll_to_end);
     }
 
     fn opened_mut(&mut self) -> &mut Opened {
@@ -364,7 +365,10 @@ pub(super) struct Paint {
 }
 
 impl Paint {
-    /// A click handler that changes what is open and draws again.
+    /// A click handler that changes what is open and draws again. The rows
+    /// in view stay where they are, the clicked one with them: a reader at
+    /// the end is held there rather than taken to the new end, and the rows
+    /// a fold opens grow below it.
     fn act(
         &self,
         change: impl Fn(&mut TranscriptState) + 'static,
@@ -372,6 +376,7 @@ impl Paint {
         let view = self.view.clone();
         move |_, _, cx| {
             let _ = view.update(cx, |ws, cx| {
+                ws.transcript.list.update(cx, |list, _| list.hold());
                 change(&mut ws.transcript);
                 ws.transcript.stale = true;
                 cx.notify();
@@ -475,13 +480,12 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     };
     let rows = ws.transcript.rows.clone();
     let list = ws.transcript.list.clone();
-    let scroller = MessageScroller::new("transcript-list", list, move |ix, _, cx| {
+    let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
-    // The rows carry their own margin and spacing (`plan::Row::gap`).
-    .with_list_style(StyleRefinement::default().pt(px(24.)).pb(px(16.)))
-    .with_row_style(StyleRefinement::default().px(px(COLUMN_MARGIN)).pb(px(0.)))
-    .with_bottom_fade(t.bg);
+    // The rows carry their own spacing (`plan::Row::gap`).
+    .side(COLUMN_MARGIN)
+    .ends(24., 16.);
     let live = live::area(ws, &t, &mono, ws.tick(), cx);
     v_flex()
         .id("transcript")

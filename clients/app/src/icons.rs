@@ -253,11 +253,13 @@ pub enum Chrome {
     Effort,
     /// Attach files or photos to a message.
     Attach,
+    /// Back to the end of the transcript, once the reader scrolled up.
+    Latest,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::Search,
         Self::Add,
         Self::Sidebar,
@@ -299,6 +301,7 @@ impl Chrome {
         Self::Import,
         Self::Effort,
         Self::Attach,
+        Self::Latest,
     ];
 
     /// The shape of this control's icon.
@@ -344,6 +347,7 @@ impl Chrome {
             Self::Import => IconName::Download,
             Self::Effort => IconName::Brain,
             Self::Attach => IconName::Paperclip,
+            Self::Latest => IconName::ArrowDown,
         }
     }
 

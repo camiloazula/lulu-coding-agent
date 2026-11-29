@@ -308,6 +308,68 @@ mod macos {
         eprintln!("wrote {}", path.display());
     }
 
+    /// A reader at the end who unfolds a run of reads sees the row they
+    /// clicked stay where it was, its reads under it, rather than the view
+    /// following the new end (§9.4).
+    fn an_unfolded_row_stays_under_the_pointer() {
+        let mut cx = context();
+        let facts = Facts::new(agent::Config::default(), None);
+        let mut workspace_entity = None;
+        let handle = cx
+            .open_window(size(px(1100.), px(640.)), |window, cx| {
+                let workspace = cx.new(|cx| {
+                    let mut ws =
+                        Workspace::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
+                    ws.begin_turn("read them", cx);
+                    let mut events = vec![text(&"A line of the answer.\n\n".repeat(40))];
+                    for (id, path) in [("a", "a.rs"), ("b", "b.rs"), ("c", "c.rs")] {
+                        events.push(boards::read(id, path));
+                        events.push(boards::read_end(id, 10));
+                    }
+                    events.push(text("Read."));
+                    ws.apply_events(events, cx);
+                    ws
+                });
+                workspace_entity = Some(workspace.clone());
+                let shell = lulu_app::views::Shell::over(workspace, window, cx);
+                cx.new(|cx| Root::new(shell, window, cx))
+            })
+            .unwrap();
+        let workspace = workspace_entity.unwrap();
+        let list = cx.update(|cx| workspace.read(cx).transcript.list().clone());
+        let fold = ("fold", 2usize);
+        let top = |cx: &mut HeadlessAppContext| {
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.render_frame(cx);
+                window.find(fold).bounds().top()
+            })
+            .unwrap()
+        };
+        let before = top(&mut cx);
+        cx.update(|cx| {
+            assert!(
+                list.read(cx).is_following_tail(),
+                "the reader is at the end"
+            );
+        });
+        cx.update_window(handle.into(), |_, window, cx| window.click(fold, cx))
+            .unwrap();
+        let after = top(&mut cx);
+        assert_eq!(after, before, "the clicked row did not move");
+        cx.update(|cx| {
+            assert_eq!(
+                workspace.read(cx).transcript.row_count(),
+                7,
+                "its three reads came in"
+            );
+            assert!(
+                list.read(cx).is_scrolled_up(),
+                "the new end is below, and the way to it is offered"
+            );
+        });
+    }
+
     /// A reader at the end follows what streams in; one who scrolled up to
     /// read stays where they are, with a button to come back (§9.4).
     fn a_reader_who_scrolled_up_stays_there() {
@@ -367,10 +429,7 @@ mod macos {
         });
         // The way back: the view follows again.
         cx.update(|cx| {
-            list.update(
-                cx,
-                gpui_kit::component::message_scroller::MessageScrollerState::scroll_to_end,
-            );
+            list.update(cx, lulu_app::views::ScrollerState::scroll_to_end);
         });
         render(&mut cx);
         cx.update(|cx| assert!(list.read(cx).is_following_tail()));
@@ -721,6 +780,12 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- scroll`: where the transcript keeps the reader.
+        if std::env::args().nth(1).as_deref() == Some("scroll") {
+            a_reader_who_scrolled_up_stays_there();
+            an_unfolded_row_stays_under_the_pointer();
+            return;
+        }
         if std::env::args().nth(1).as_deref() == Some("live") {
             live::turn(context(), out_dir());
             return;
@@ -751,6 +816,7 @@ mod macos {
         theme::a_look_reaches_the_window(context());
         theme::a_size_reaches_the_window(context());
         a_reader_who_scrolled_up_stays_there();
+        an_unfolded_row_stays_under_the_pointer();
         capture("app-turn-dark", true);
         capture("app-turn-light", false);
         composer::run(context);
