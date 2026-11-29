@@ -93,6 +93,8 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::RecentNext),
                 item(Act::RecentPrevious),
                 Entry::Separator,
+                item(Act::AttachFiles),
+                Entry::Separator,
                 item(Act::ArchiveSession),
                 Entry::Separator,
                 item(Act::CloseTop),

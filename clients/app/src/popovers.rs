@@ -13,6 +13,7 @@ use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
 use agent::{choices, ModelRef, ProviderName, StatusReport};
 use capability_permission::Mode;
+use lulu_sdk::capabilities::plugins::sheet::Entry as PluginEntry;
 
 use crate::facts::Facts;
 use crate::popover::{Filter, Row, Scope, Sheet};
@@ -238,6 +239,60 @@ pub fn clear_ask() -> Sheet {
     let mut sheet = Sheet::new("Clear", Scope::Asks, Filter::None, rows);
     sheet.focus_on(KEEP);
     sheet
+}
+
+/// The Add menu's rows (§9.1): what the composer's `+` opens.
+pub const ADD_FILES: &str = "add-files";
+pub const ADD_FOLDER: &str = "add-folder";
+pub const ADD_COMMANDS: &str = "add-commands";
+pub const ADD_PLUGINS: &str = "add-plugins";
+/// What a plugin row's id starts with, then the plugin's folder.
+pub const PLUGIN: &str = "plugin:";
+/// The Plugins submenu's way to Settings › Plugins.
+pub const PLUGINS_LINK: &str = "manage-plugins";
+/// The Plugins submenu's row when no plugin is found.
+pub const NO_PLUGINS: &str = "no-plugins";
+
+/// The composer's Add menu: files or photos (with their key), a folder, the
+/// slash commands, and the plugins, a submenu.
+pub fn add() -> Sheet {
+    let files_key = crate::keymap::for_act(crate::keymap::Act::AttachFiles)
+        .map(crate::keymap::Binding::label)
+        .unwrap_or_default();
+    let rows = vec![
+        Row::choice(ADD_FILES, "Add files or photos", false).value(&files_key),
+        Row::choice(ADD_FOLDER, "Add folder", false),
+        Row::choice(ADD_COMMANDS, "Slash commands", false),
+        Row::choice(ADD_PLUGINS, "Plugins", false),
+    ];
+    Sheet::new("Add", Scope::Saved, Filter::None, rows)
+}
+
+/// The Add menu's Plugins submenu: a switch for each plugin the session
+/// finds (one that cannot be switched is locked, its state its tooltip),
+/// then the way to Settings › Plugins under a rule.
+pub fn plugins(entries: &[PluginEntry]) -> Sheet {
+    let mut rows: Vec<Row> = entries
+        .iter()
+        .map(|entry| {
+            let id = plugin_id(&entry.dir);
+            if entry.can_switch {
+                Row::toggle(&id, &entry.name, entry.on).describe(&entry.description)
+            } else {
+                Row::locked(&id, &entry.name).describe(&entry.state_words())
+            }
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(Row::locked(NO_PLUGINS, "No plugins"));
+    }
+    rows.push(Row::link(PLUGINS_LINK, "Manage plugins…").in_group(PLUGINS_LINK));
+    Sheet::new("Plugins", Scope::Saved, Filter::None, rows)
+}
+
+/// A plugin row's id: its folder, which no two plugins share.
+pub fn plugin_id(dir: &std::path::Path) -> String {
+    format!("{PLUGIN}{}", dir.display())
 }
 
 /// `/status` before the agent has answered.

@@ -14,10 +14,12 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::composer::{Open, Which};
+use super::add_menu;
+use super::composer::{FactBounds, Open, Which};
 use super::Workspace;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
+use crate::popovers;
 use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// A popover's width.
@@ -387,8 +389,9 @@ pub(super) fn answer_of(sheet: &mut Sheet, event: &KeyDownEvent) -> Answer {
 /// The tray facts a menu hangs from, the first the tray draws: its own, else
 /// the one beside it (the tray shows no reasoning for a model with none, no
 /// provider without a model, and drops the profile when narrow). Every
-/// popover the tray opens is a menu over its fact; `/status` and `/clear`
-/// are not the tray's and stay centred.
+/// popover the tray opens is a menu over its fact, and the composer's Add
+/// menu over its `+`; `/status` and `/clear` are not the tray's and stay
+/// centred.
 fn menu_fact(which: Which) -> Option<&'static [&'static str]> {
     match which {
         Which::Mode => Some(&["fact-mode"]),
@@ -396,6 +399,7 @@ fn menu_fact(which: Which) -> Option<&'static [&'static str]> {
         Which::Model => Some(&["fact-model"]),
         Which::Effort => Some(&["fact-reasoning", "fact-model"]),
         Which::Profile => Some(&["fact-profile", "fact-mode"]),
+        Which::Add => Some(&[add_menu::BUTTON]),
         Which::Status | Which::Clear => None,
     }
 }
@@ -404,12 +408,17 @@ fn menu_fact(which: Which) -> Option<&'static [&'static str]> {
 const MENU_GAP: f32 = 6.;
 /// The most a menu's list shows before it scrolls.
 const MENU_LIST_HEIGHT: f32 = 320.;
+/// A menu's padding and border, which the submenu clears to sit beside it.
+const MENU_INSET: f32 = 5.;
+/// The Plugins submenu's width.
+const SUBMENU_WIDTH: f32 = 240.;
 
 /// A menu's width: the model's names are long, a provider's shorter, a
-/// fixed choice's a word.
+/// fixed choice's a word; the Add menu's rows carry a key too.
 const fn menu_width(which: Which) -> f32 {
     match which {
         Which::Model => 320.,
+        Which::Add => 260.,
         Which::Provider => 240.,
         _ => 220.,
     }
@@ -422,6 +431,23 @@ const fn fills_chosen(which: Which) -> bool {
     matches!(which, Which::Model | Which::Provider)
 }
 
+/// Which list a row is drawn in: a menu, or the Add menu's Plugins submenu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum List {
+    Menu(Which),
+    Plugins,
+}
+
+impl List {
+    /// What a row's id is drawn under, for a test to find.
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::Menu(_) => "popover-row",
+            Self::Plugins => "plugins-row",
+        }
+    }
+}
+
 /// A popover from the tray as a menu over its fact (`app.md` §9.12): a
 /// `surface` sheet with a `line` border; the model's has a search field over
 /// its list. A row is the choice's icon where it has one, its name and a
@@ -430,6 +456,7 @@ const fn fills_chosen(which: Which) -> bool {
 /// with its reason in a tooltip, a provider that does not work in `err`
 /// with the alert icon. It has the keyboard (`↑↓`, `⏎`, `esc`, and letters
 /// that search the model list or jump elsewhere); a press outside closes it.
+/// The Add menu's Plugins submenu is drawn beside its row.
 fn menu(
     ws: &Workspace,
     open: &Open,
@@ -440,8 +467,125 @@ fn menu(
 ) -> AnyElement {
     let t = *t;
     let sheet = &open.sheet;
-    let focused = sheet.focused().map(|row| row.id.clone());
     let which = open.which;
+    let children = rows(
+        List::Menu(which),
+        sheet,
+        &open.scroll,
+        open.sub.is_some(),
+        &ws.composer.fact_bounds,
+        &t,
+        cx,
+    );
+    // Over its fact, its left edge on the fact's; with none drawn, over the
+    // tray's left.
+    let at = fact
+        .and_then(|fact| ws.composer.fact_bounds.borrow().get(fact).copied())
+        .map_or_else(
+            || point(px(MARGIN), window.viewport_size().height - px(MARGIN + 40.)),
+            |bounds| point(bounds.left(), bounds.top() - px(MENU_GAP)),
+        );
+    // The list scrolls where the window is shorter than it: the search
+    // field and the menu's padding come off the room above the fact.
+    let search = if sheet.filterable() {
+        space::row(t.size) + 10.
+    } else {
+        0.
+    };
+    let room = (at.y.as_f32() - MARGIN - search - 10.).max(space::row(t.size));
+    let sheet_el = panel("popover", menu_width(which), &t)
+        .test_support()
+        .track_focus(&open.focus)
+        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
+            ws.popover_key(event, window, cx);
+        }))
+        .when(sheet.filterable(), |el| el.child(search_field(sheet, &t)))
+        .child(
+            v_flex()
+                .id("popover-list")
+                .test_support()
+                .gap(px(1.))
+                .max_h(px(MENU_LIST_HEIGHT.min(room)))
+                .overflow_y_scroll()
+                .track_scroll(&open.scroll)
+                .children(children),
+        )
+        // A press outside closes it; when that press is on its own fact, the
+        // fact's click does not open it again. A press on its submenu is
+        // the submenu's.
+        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, window, cx| {
+            let drawn = ws.composer.fact_bounds.borrow();
+            let on_fact = drawn
+                .get(fact.unwrap_or_default())
+                .is_some_and(|bounds| bounds.contains(&event.position));
+            let on_submenu = ws
+                .composer
+                .open
+                .as_ref()
+                .is_some_and(|open| open.sub.is_some())
+                && drawn
+                    .get(add_menu::SUBMENU)
+                    .is_some_and(|bounds| bounds.contains(&event.position));
+            drop(drawn);
+            if on_submenu {
+                return;
+            }
+            ws.composer.shut_by_press = on_fact.then_some(which);
+            ws.close_popover(window, cx);
+        }));
+    let menu = deferred(
+        anchored()
+            .position(at)
+            .anchor(gpui_kit::Anchor::BottomLeft)
+            .child(sheet_el),
+    )
+    .with_priority(1);
+    let submenu = open
+        .sub
+        .as_ref()
+        .and_then(|sub| plugins_menu(ws, sub, &t, cx));
+    div()
+        .absolute()
+        .child(menu)
+        .children(submenu)
+        .into_any_element()
+}
+
+/// A menu's sheet: `surface`, a `line` border, 8 px radius and a shadow, the
+/// keyboard's key context; it occludes what is under it.
+fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_kit::Div> {
+    v_flex()
+        .id(id)
+        .key_context("Popover")
+        .w(px(width))
+        .p(px(MENU_INSET - 1.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.surface)
+        .shadow(vec![BoxShadow {
+            color: t.shadow,
+            offset: point(px(0.), px(10.)),
+            blur_radius: px(30.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+        .occlude()
+        .slot(Slot::Ui, t)
+}
+
+/// The rows of a menu's list: a rule between groups, a group's name over
+/// its rows where every row has one, the focused row kept in view.
+fn rows(
+    list: List,
+    sheet: &Sheet,
+    scroll: &gpui_kit::ScrollHandle,
+    sub_open: bool,
+    bounds: &FactBounds,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Vec<AnyElement> {
+    let focused = sheet.focused().map(|row| row.id.clone());
     let rows = sheet.visible();
     // Headings only where every row has a group: a link set apart under a
     // rule of its own is not a group with a name.
@@ -477,7 +621,7 @@ fn menu(
                         .px(px(10.))
                         .pt(px(4.))
                         .pb(px(2.))
-                        .slot(Slot::Meta, &t)
+                        .slot(Slot::Meta, t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading.to_string())
@@ -487,9 +631,9 @@ fn menu(
         }
         let is_focus = focused.as_deref() == Some(row.id.as_str());
         if is_focus {
-            open.scroll.scroll_to_item(children.len());
+            scroll.scroll_to_item(children.len());
         }
-        children.push(menu_item(which, row, is_focus, &t, cx));
+        children.push(menu_item(list, row, is_focus, sub_open, bounds, t, cx));
     }
     if children.is_empty() {
         children.push(
@@ -501,76 +645,79 @@ fn menu(
                 .into_any_element(),
         );
     }
-    // Over its fact, its left edge on the fact's; with none drawn, over the
-    // tray's left.
-    let at = fact
-        .and_then(|fact| ws.composer.fact_bounds.borrow().get(fact).copied())
-        .map_or_else(
-            || point(px(MARGIN), window.viewport_size().height - px(MARGIN + 40.)),
-            |bounds| point(bounds.left(), bounds.top() - px(MENU_GAP)),
-        );
-    // The list scrolls where the window is shorter than it: the search
-    // field and the menu's padding come off the room above the fact.
-    let search = if sheet.filterable() {
-        space::row(t.size) + 10.
-    } else {
-        0.
-    };
-    let room = (at.y.as_f32() - MARGIN - search - 10.).max(space::row(t.size));
-    let sheet_el = v_flex()
-        .id("popover")
+    children
+}
+
+/// The Add menu's Plugins submenu (§9.1): the menu's shape, beside the
+/// Plugins row, its bottom on the row's and its left past the menu's edge,
+/// so it rises over the conversation as the menu does. A switch for each
+/// plugin, then `Manage plugins…` behind the gear under a rule. It has the
+/// keyboard when `enter`, `→` or a press opened it (`←` and `esc` give it
+/// back), not when the pointer did.
+fn plugins_menu(
+    ws: &Workspace,
+    sub: &add_menu::Sub,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
+    let row = ws
+        .composer
+        .fact_bounds
+        .borrow()
+        .get(add_menu::PLUGINS_ROW)
+        .copied()?;
+    let at = point(
+        row.right() + px(MENU_INSET + MENU_GAP),
+        row.bottom() + px(MENU_INSET),
+    );
+    let room = (at.y.as_f32() - MARGIN - 10.).max(space::row(t.size));
+    let children = rows(
+        List::Plugins,
+        &sub.sheet,
+        &sub.scroll,
+        false,
+        &ws.composer.fact_bounds,
+        t,
+        cx,
+    );
+    let bounds = ws.composer.fact_bounds.clone();
+    let el = panel("plugins-menu", SUBMENU_WIDTH, t)
         .test_support()
-        .key_context("Popover")
-        .track_focus(&open.focus)
+        .relative()
+        .track_focus(&sub.focus)
         .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.popover_key(event, window, cx);
+            ws.plugins_menu_key(event, window, cx);
         }))
-        .w(px(menu_width(which)))
-        .p(px(4.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
-        .shadow(vec![BoxShadow {
-            color: t.shadow,
-            offset: point(px(0.), px(10.)),
-            blur_radius: px(30.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-        .occlude()
-        .slot(Slot::Ui, &t)
-        .when(sheet.filterable(), |el| el.child(search_field(sheet, &t)))
+        .child(
+            gpui_kit::canvas(
+                move |drawn, _, _| {
+                    bounds.borrow_mut().insert(add_menu::SUBMENU, drawn);
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
         .child(
             v_flex()
-                .id("popover-list")
+                .id("plugins-menu-list")
                 .test_support()
                 .gap(px(1.))
                 .max_h(px(MENU_LIST_HEIGHT.min(room)))
                 .overflow_y_scroll()
-                .track_scroll(&open.scroll)
+                .track_scroll(&sub.scroll)
                 .children(children),
+        );
+    Some(
+        deferred(
+            anchored()
+                .position(at)
+                .anchor(gpui_kit::Anchor::BottomLeft)
+                .child(el),
         )
-        // A press outside closes it; when that press is on its own fact, the
-        // fact's click does not open it again.
-        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, window, cx| {
-            let on_fact = ws
-                .composer
-                .fact_bounds
-                .borrow()
-                .get(fact.unwrap_or_default())
-                .is_some_and(|bounds| bounds.contains(&event.position));
-            ws.composer.shut_by_press = on_fact.then_some(which);
-            ws.close_popover(window, cx);
-        }));
-    deferred(
-        anchored()
-            .position(at)
-            .anchor(gpui_kit::Anchor::BottomLeft)
-            .child(sheet_el),
+        .with_priority(2)
+        .into_any_element(),
     )
-    .with_priority(1)
-    .into_any_element()
 }
 
 /// The search field over the model list: the magnifier in `hint`, what is
@@ -606,28 +753,70 @@ fn search_field(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         })
 }
 
+/// The icon of an Add menu row: the paperclip, the folder, the Commands
+/// section's slash and the Plugins section's piece, in the row's colour.
+fn add_icon(id: &str, paint: crate::theme::Colour) -> Option<gpui_kit::component::Icon> {
+    use crate::icons::{Chrome, Page};
+    use crate::sections::Section;
+    match id {
+        popovers::ADD_FILES => Some(Chrome::Attach.painted(paint)),
+        popovers::ADD_FOLDER => Some(Chrome::Folder.painted(paint)),
+        popovers::ADD_COMMANDS => Some(Page::Help(crate::help::Section::Commands).painted(paint)),
+        popovers::ADD_PLUGINS => Some(Page::Settings(Section::Plugins).painted(paint)),
+        _ => None,
+    }
+}
+
+/// A plugin's switch in the submenu, drawn as Settings' small one (its
+/// track `ok` when on, `line` when off, its thumb the background's colour)
+/// but answering nothing itself: a press on its row flips it, so the menu
+/// keeps the keyboard.
+fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(28.))
+        .h(px(16.))
+        .p(px(2.))
+        .rounded_full()
+        .bg(if on { t.ok } else { t.line })
+        .when(on, gpui_kit::Styled::justify_end)
+        .child(div().size(px(12.)).rounded_full().bg(t.bg))
+}
+
 /// One row of the menu: the choice's icon where it has one, its name, and a
 /// tick on the one in use, the switchers' filled with the accent; `raised`
 /// under the pointer or the keyboard. A locked row is `hint` and answers
 /// nothing; what a row means is its tooltip. A provider that does not work
 /// is `err` with the alert icon after its name; the model list's row that
 /// says why it lists nothing is its words, `err` with the alert icon when
-/// the provider failed, and links to its form.
+/// the provider failed, and links to its form. The Add menu's rows have
+/// their icon and, on the right, their key or the submenu's chevron; the
+/// submenu's plugins a switch, its link the gear.
 fn menu_item(
-    which: Which,
+    list: List,
     row: &Row,
     focused: bool,
+    sub_open: bool,
+    bounds: &FactBounds,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let t = *t;
     let id = row.id.clone();
+    let which = match list {
+        List::Menu(which) => Some(which),
+        List::Plugins => None,
+    };
+    let add = which == Some(Which::Add);
     let actionable = row.actionable();
+    let toggle = matches!(row.kind, Kind::Toggle { .. });
     let chosen = matches!(
         row.kind,
         Kind::Choice { chosen: true } | Kind::Toggle { on: true }
     );
-    let filled = chosen && fills_chosen(which);
+    let filled = chosen && which.is_some_and(fills_chosen);
     let locked = matches!(row.kind, Kind::Locked);
     let link = matches!(row.kind, Kind::Link);
     let paint = if filled {
@@ -641,35 +830,42 @@ fn menu_item(
     };
     // The model list's reason row shows its reason; the provider menu's link
     // shows its name.
-    let reason = link && which == Which::Model;
+    let reason = link && which == Some(Which::Model);
     let words = if reason {
         row.describe.clone()
     } else {
         row.label.clone()
     };
     let icon = match which {
-        Which::Mode => capability_permission::Mode::parse(&row.id)
+        Some(Which::Mode) => capability_permission::Mode::parse(&row.id)
             .map(|mode| crate::icons::Glyph::Mode(mode).icon(&t)),
-        Which::Provider if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
-        Which::Model if reason && row.failing => Some(crate::icons::Glyph::Faulty.icon(&t)),
+        Some(Which::Provider) if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
+        Some(Which::Model) if reason && row.failing => Some(crate::icons::Glyph::Faulty.icon(&t)),
+        Some(Which::Add) => add_icon(&row.id, paint),
+        None if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
         _ => None,
     };
-    let tip: SharedString = if locked && row.describe.is_empty() {
+    let tip: SharedString = if row.id == popovers::NO_PLUGINS {
+        SharedString::default()
+    } else if locked && row.describe.is_empty() {
         "locked".into()
     } else if reason {
         row.value.clone().into()
-    } else if which == Which::Provider && !row.failing {
+    } else if which == Some(Which::Provider) && !row.failing {
         SharedString::default()
     } else {
         row.describe.clone().into()
     };
     let raised = if filled { t.accent } else { t.raised };
+    let plugins_row = add && row.id == popovers::ADD_PLUGINS;
+    let hover_id = id.clone();
     h_flex()
-        .id(SharedString::from(format!("popover-row-{}", row.id)))
+        .id(SharedString::from(format!("{}-{}", list.prefix(), row.id)))
         .test_support()
+        .relative()
         .flex_none()
         .aria_label(SharedString::from(row.label.clone()))
-        .aria_expanded(chosen)
+        .aria_expanded(chosen || (plugins_row && sub_open))
         .min_h(px(space::row(t.size)))
         .when(reason, |el| el.py(px(6.)))
         .px(px(10.))
@@ -678,7 +874,9 @@ fn menu_item(
         .rounded(px(5.))
         .text_color(paint)
         .when(filled, |el| el.bg(t.accent))
-        .when(focused && !filled, |el| el.bg(t.raised))
+        .when((focused || (plugins_row && sub_open)) && !filled, |el| {
+            el.bg(t.raised)
+        })
         .when(!tip.is_empty(), |el| {
             el.tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
@@ -687,9 +885,32 @@ fn menu_item(
         .when(actionable, |el| {
             el.cursor_pointer()
                 .hover(move |style| style.bg(raised))
-                .on_click(
-                    cx.listener(move |ws, _, window, cx| ws.click_popover_row(&id, window, cx)),
+                .on_click(cx.listener(move |ws, _, window, cx| match list {
+                    List::Menu(_) => ws.click_popover_row(&id, window, cx),
+                    List::Plugins => ws.click_plugins_row(&id, window, cx),
+                }))
+        })
+        // The pointer on an Add menu row opens the submenu or closes it.
+        .when(add, |el| {
+            el.on_hover(cx.listener(move |ws, hovered: &bool, window, cx| {
+                if *hovered {
+                    ws.hover_add_row(&hover_id, window, cx);
+                }
+            }))
+        })
+        // Where the Plugins row is drawn: its submenu opens beside it.
+        .when(plugins_row, |el| {
+            let bounds = bounds.clone();
+            el.child(
+                gpui_kit::canvas(
+                    move |drawn, _, _| {
+                        bounds.borrow_mut().insert(add_menu::PLUGINS_ROW, drawn);
+                    },
+                    |_, (), _, _| {},
                 )
+                .absolute()
+                .inset_0(),
+            )
         })
         .children(icon)
         .child(
@@ -705,7 +926,7 @@ fn menu_item(
                         .when(!reason, gpui_kit::Styled::truncate)
                         .child(words),
                 )
-                .when(which == Which::Provider && row.failing, |el| {
+                .when(which == Some(Which::Provider) && row.failing, |el| {
                     el.child(
                         div()
                             .id(SharedString::from(format!("popover-alert-{}", row.id)))
@@ -715,8 +936,20 @@ fn menu_item(
                     )
                 }),
         )
-        .when(chosen, |el| {
+        .when(chosen && !toggle, |el| {
             el.child(crate::icons::Chrome::Checked.painted(paint))
+        })
+        .when(toggle, |el| el.child(switch_look(chosen, &t)))
+        .when(add && !row.value.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex_none()
+                    .text_color(t.hint)
+                    .child(row.value.clone()),
+            )
+        })
+        .when(plugins_row, |el| {
+            el.child(crate::icons::Glyph::Folded.icon(&t))
         })
         .into_any_element()
 }

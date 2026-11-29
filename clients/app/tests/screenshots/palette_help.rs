@@ -521,12 +521,14 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     })
     .unwrap();
 
-    // The tray's `Commands` is a control.
+    // The composer's `+` holds the slash commands.
     cx.update_window(handle.into(), |_, window, cx| {
-        window.click("fact-commands", cx);
+        window.click("composer-add", cx);
+        window.render_frame(cx);
+        window.click("popover-row-add-commands", cx);
     })
     .unwrap();
-    cx.update(|cx| assert!(ws.read(cx).palette().is_some(), "the tray's entry"));
+    cx.update(|cx| assert!(ws.read(cx).palette().is_some(), "the Add menu's entry"));
     press(&mut cx, handle, "cmd-w");
     cx.update(|cx| {
         assert!(

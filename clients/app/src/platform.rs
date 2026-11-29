@@ -255,6 +255,23 @@ pub struct Launched(pub std::rc::Rc<std::cell::RefCell<Vec<Launch>>>);
 
 impl gpui_kit::Global for Launched {}
 
+/// What the platform's file chooser is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choose {
+    /// Files, any number: what Add files or photos attaches.
+    Files,
+    /// Folders, any number: what Add folder mentions.
+    Folders,
+}
+
+/// What a test keeps of the choosers the window would open for it, in place
+/// of opening them: set as a global, it takes each ask, and the test answers
+/// it itself.
+#[derive(Debug, Clone, Default)]
+pub struct Choosers(pub std::rc::Rc<std::cell::RefCell<Vec<Choose>>>);
+
+impl gpui_kit::Global for Choosers {}
+
 /// [`run`], unless a test set [`Launched`]: then the first of `launches` is
 /// kept there and nothing starts.
 pub fn run_in(cx: &gpui_kit::App, what: &str, launches: &[Launch]) -> bool {

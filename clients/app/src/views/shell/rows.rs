@@ -172,7 +172,7 @@ impl Item {
             Self::Restore | Self::RestoreSelected => Chrome::Restore,
             Self::Close | Self::CloseWorkspace | Self::CloseSelected => Chrome::Remove,
             Self::Delete | Self::DeleteSelected => Chrome::Delete,
-            Self::NewSession => Chrome::NewSession,
+            Self::NewSession => Chrome::Add,
             Self::NewWorktree => Chrome::Branch,
             Self::ViewWorkspaces => Chrome::Folder,
             Self::ViewTime => Chrome::Time,

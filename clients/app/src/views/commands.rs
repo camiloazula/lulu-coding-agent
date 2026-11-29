@@ -526,6 +526,10 @@ impl Workspace {
             Act::Command(builtin) => self.run_builtin(builtin, window, cx),
             // `⇧⇥`: the composer's own path, whoever asked.
             Act::CycleMode => self.cycle_mode(cx),
+            // `⌘U`: the Add menu's first row, whoever asked.
+            Act::AttachFiles => {
+                self.choose_attachments(crate::platform::Choose::Files, window, cx);
+            }
             // The window's own: the sessions, the workspaces, the sidebar.
             Act::NewSession
             | Act::NewWorktreeSession

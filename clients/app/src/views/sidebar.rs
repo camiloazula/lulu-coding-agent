@@ -275,7 +275,7 @@ fn new_button(
         .tooltip(|window, cx| {
             gpui_kit::component::tooltip::Tooltip::new("New session").build(window, cx)
         })
-        .child(Chrome::NewSession.button_icon())
+        .child(Chrome::Add.button_icon())
         .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
             shell.run(Act::NewSession, window, cx);
         }))
@@ -806,7 +806,7 @@ fn header(
                 .text_color(muted)
                 .hover(move |button| button.bg(raised).text_color(text))
                 .aria_label(label)
-                .child(Chrome::NewSession.icon())
+                .child(Chrome::Add.icon())
                 .on_click(cx.listener(move |shell, _, window, cx| {
                     cx.stop_propagation();
                     shell.new_session(path.clone(), window, cx);
