@@ -908,7 +908,7 @@ What the gate now decides for the file tools beyond the workspace is in
 ## Web search as plugins (epic #763, milestone 23)
 
 Browsing left the tree as `lulu-chrome` and `lulu-playwright` (epic #726), and
-web search as `lulu-duckduckgo`, `lulu-tavily`, `lulu-exa` and `lulu-brave`
+web search as `lulu-tavily`, `lulu-exa` and `lulu-brave`
 ([plugins.md](design/plugins.md#first-party-plugins)). Lulu ships no search
 provider. What is left:
 
@@ -925,6 +925,13 @@ Decided, so the question is not asked again:
   resource. `vision` overrides only `tools`, but its tool makes its own model
   call, and a plugin has no model access and gets no provider key. *From:*
   #763.
+- **DuckDuckGo is dropped.** `lulu-duckduckgo` wrapped duckduckgo-mcp-server,
+  which scrapes DuckDuckGo's search page. DuckDuckGo answers it with an HTTP
+  202 challenge, to httpx and to the curl_cffi fallback alike, so every search
+  came back empty, and the server reported the block as "no results", which
+  sent a weak model searching again. Keeping it working would mean keeping
+  ahead of DuckDuckGo's bot detection. Its live check is not done.
+  *From:* #763.
 - **LangSearch is dropped.** No vendor server was checked. If anyone wants it,
   it is a plugin by the same pattern. *From:* #763.
 - **`instant_answer` and `find_similar` are gone with no replacement.** Exa's

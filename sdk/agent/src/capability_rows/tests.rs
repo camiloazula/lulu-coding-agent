@@ -589,8 +589,5 @@ fn with_no_search_plugin_the_chooser_says_so_and_how_to_add_one() {
         words.starts_with("Lulu has no web search of its own. Add a plugin with"),
         "{words}"
     );
-    assert!(
-        words.contains("`lulu plugin add lulu-duckduckgo`"),
-        "{words}"
-    );
+    assert!(words.contains("`lulu plugin add lulu-tavily`"), "{words}");
 }

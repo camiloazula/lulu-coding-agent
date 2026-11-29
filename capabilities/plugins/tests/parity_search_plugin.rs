@@ -1,16 +1,18 @@
 //! Web search through a real search plugin's declaration (milestone 23, ticket
-//! #770): what lulu offered with its own `DuckDuckGo` backend is now offered by
-//! `lulu-duckduckgo` alone, and the model must see the same tool.
+//! #770): lulu ships no search of its own, a search plugin offers
+//! `web_search`, and the model must see the contract's tool. The plugin is
+//! `lulu-tavily`, whose key is optional, so it installs with none.
 //!
 //! The test is **skipped** (it prints why and passes) unless
 //! `LULU_LIVE_PLUGINS` names a checkout of the plugins repository whose
-//! `index.json` and `lulu-duckduckgo/` are committed. It needs no network and
-//! never starts the vendor's package (`uvx duckduckgo-mcp-server`): the plugin
-//! is installed by name from that checkout used as the registry (`file://`),
-//! and then the installed copy's `mcp.json` is pointed at this repository's
-//! own test MCP server, serving a `search(query, max_results)` tool as the
-//! vendor's does. Everything else is the plugin's own: its `web_search` alias
-//! in `dev.lulu/hooks.json` is what the bundle publishes.
+//! `index.json` and `lulu-tavily/` are committed. It needs no network and
+//! never starts the vendor's package (`npx tavily-mcp`): the plugin is
+//! installed by name from that checkout used as the registry (`file://`), and
+//! then the installed copy's `mcp.json` is pointed at this repository's own
+//! test MCP server, serving the vendor's search tool, under the name the
+//! plugin's alias gives it, with `query` and `max_results`. Everything else is
+//! the plugin's own: its `web_search` alias in `dev.lulu/hooks.json` is what
+//! the bundle publishes.
 //!
 //! ```text
 //! LULU_LIVE_PLUGINS=/path/to/lulu-coding-agents-plugins \
@@ -18,7 +20,7 @@
 //! ```
 //!
 //! It asserts, through the real bundle assembly: with no search plugin the
-//! model's tools hold no `web_search`; with `lulu-duckduckgo` installed the
+//! model's tools hold no `web_search`; with `lulu-tavily` installed the
 //! tool is there, equal to the contract in `capabilities-core` (description,
 //! schema, flags, display), and a call with `query` and `max_results` reaches
 //! the server under the arguments the plugin declares.
@@ -49,6 +51,9 @@ use live_support::NoModel;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
+/// The search plugin the test installs.
+const PLUGIN: &str = "lulu-tavily";
+
 /// The plugins checkout to use, or why the test is skipped.
 fn checkout() -> Result<PathBuf, String> {
     let path = std::env::var_os("LULU_LIVE_PLUGINS")
@@ -57,8 +62,8 @@ fn checkout() -> Result<PathBuf, String> {
     if !path.join("index.json").is_file() {
         return Err(format!("{} has no index.json", path.display()));
     }
-    if !path.join("lulu-duckduckgo/dev.lulu/hooks.json").is_file() {
-        return Err(format!("{} has no lulu-duckduckgo", path.display()));
+    if !path.join(PLUGIN).join("dev.lulu/hooks.json").is_file() {
+        return Err(format!("{} has no {PLUGIN}", path.display()));
     }
     Ok(path)
 }
@@ -105,7 +110,7 @@ fn settled(mcp: &capability_mcp::McpCapability) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_is_none() {
+async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     let registry = match checkout() {
         Ok(path) => path,
         Err(why) => {
@@ -140,7 +145,7 @@ async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_i
         "the model's request carries none"
     );
 
-    // `lulu plugin add lulu-duckduckgo`, with the checkout as the registry.
+    // `lulu plugin add lulu-tavily`, with the checkout as the registry.
     let roots = Roots {
         roots: vec![RootSpec {
             base: home.path().to_path_buf(),
@@ -153,7 +158,7 @@ async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_i
     let address = format!("file://{}", registry.display());
     let report = install::add(
         &Source::Name {
-            name: "lulu-duckduckgo".to_owned(),
+            name: PLUGIN.to_owned(),
             tag: None,
         },
         &address,
@@ -164,21 +169,30 @@ async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_i
         None,
     )
     .await
-    .expect("lulu-duckduckgo installs from the registry");
+    .expect("the search plugin installs from the registry");
     assert!(!report.failed(), "{report:?}");
-    let installed = home.path().join("plugins/lulu-duckduckgo");
+    let installed = home.path().join("plugins").join(PLUGIN);
     assert!(installed.join("plugin.json").is_file());
 
     // The vendor's package is swapped for the test server, which answers as
-    // the vendor's `search` tool does; the server's name in the plugin's
-    // `mcp.json` (the one its alias names) is kept.
+    // the vendor's search tool does, under the server and tool names the
+    // plugin's alias gives.
+    let hooks: Value = serde_json::from_str(
+        &std::fs::read_to_string(installed.join("dev.lulu/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    let alias = &hooks["tools"]["web_search"];
+    assert_eq!(
+        alias["args"],
+        json!({"query": "query", "max_results": "max_results"}),
+        "the test server takes the contract's argument names"
+    );
+    let server = alias["server"].as_str().expect("the alias names a server");
+    let tool = alias["tool"].as_str().expect("the alias names a tool");
     let declared: Value =
         serde_json::from_str(&std::fs::read_to_string(installed.join("mcp.json")).unwrap())
             .unwrap();
-    let server = declared["mcpServers"]
-        .as_object()
-        .and_then(|servers| servers.keys().next().cloned())
-        .expect("the plugin bundles one server");
+    assert!(declared["mcpServers"][server].is_object(), "{declared}");
     std::fs::create_dir_all(installed.join("bin")).unwrap();
     std::fs::copy(
         env!("CARGO_BIN_EXE_test_mcp_server"),
@@ -186,8 +200,8 @@ async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_i
     )
     .unwrap();
     let mut swapped = declared.clone();
-    swapped["mcpServers"][&server]["command"] = json!("./bin/server");
-    swapped["mcpServers"][&server]["args"] = json!(["search"]);
+    swapped["mcpServers"][server]["command"] = json!("./bin/server");
+    swapped["mcpServers"][server]["args"] = json!(["search", tool]);
     std::fs::write(installed.join("mcp.json"), swapped.to_string()).unwrap();
 
     // A fresh session: the plugin owns `web_search`, and once its server is
@@ -200,7 +214,7 @@ async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_i
     settled(&mcp);
     let statuses = mcp.server_statuses();
     assert_eq!(statuses.len(), 1, "{statuses:?}");
-    assert_eq!(statuses[0].id, format!("lulu-duckduckgo/{server}"));
+    assert_eq!(statuses[0].id, format!("{PLUGIN}/{server}"));
     assert_eq!(statuses[0].status, "ok", "{statuses:?}");
     let bundle = build(&home, &mcp, &plugins);
     let defs = web_search_defs(&bundle);
@@ -240,12 +254,8 @@ async fn lulu_duckduckgo_serves_the_contract_and_without_a_search_plugin_there_i
     )
     .await
     .unwrap();
-    let args = std::fs::read_to_string(
-        home.path()
-            .join("plugins/data/lulu-duckduckgo")
-            .join("args"),
-    )
-    .unwrap();
+    let args = std::fs::read_to_string(home.path().join("plugins/data").join(PLUGIN).join("args"))
+        .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(args.lines().next().unwrap()).unwrap(),
         json!({"query": "rust async", "max_results": 3}),

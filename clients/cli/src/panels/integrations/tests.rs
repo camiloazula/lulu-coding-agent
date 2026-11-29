@@ -75,7 +75,7 @@ fn the_page_links_every_integration_and_says_when_no_search_plugin_is_installed(
         rows[1]
             .detail
             .starts_with("Lulu has no web search of its own. Add a plugin with")
-            && rows[1].detail.contains("`lulu plugin add lulu-duckduckgo`"),
+            && rows[1].detail.contains("`lulu plugin add lulu-tavily`"),
         "{}",
         rows[1].detail
     );

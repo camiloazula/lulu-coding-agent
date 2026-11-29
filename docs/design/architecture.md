@@ -106,8 +106,9 @@ The seam to understand first is **agent -> capabilities**.
   contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
   reads of `web_search`, whoever serves it. Lulu ships no search of its own:
   with nothing installed the model has no `web_search`; it exists only while a
-  search plugin serves it (`lulu-duckduckgo`, which needs no key, or
-  `lulu-tavily`, `lulu-exa` or `lulu-brave`; [plugins.md](plugins.md#canonical-tools)).
+  search plugin serves it (`lulu-tavily`, whose key is optional, or `lulu-brave`
+  or `lulu-exa`;
+  [plugins.md](plugins.md#canonical-tools)).
   One is added with `lulu plugin add <name>`, and a keyed one's key is kept in
   the credential store (`lulu keys set "mcp:<plugin>/<server>:<VARIABLE>"`, or
   Settings; [plugins.md](plugins.md#secrets)).
@@ -145,7 +146,7 @@ The seam to understand first is **agent -> capabilities**.
     The rule for what leaves the tree: a capability that is only tools becomes a
     first-party plugin wrapping a vendor MCP server, behind lulu's egress proxy
     (browsing is `lulu-chrome` and `lulu-playwright`, web search is
-    `lulu-duckduckgo`, `lulu-tavily`, `lulu-exa` and `lulu-brave`, all in
+    `lulu-tavily`, `lulu-brave` and `lulu-exa`, all in
     `camiloazula/lulu-coding-agents-plugins`); a capability with hooks or
     resources stays in-tree. The test is the `Capability` methods it overrides,
     not its name, and passing it is not enough on its own: `code` binds `io`'s
