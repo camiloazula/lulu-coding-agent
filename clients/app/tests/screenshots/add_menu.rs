@@ -341,13 +341,34 @@ fn rows_keys_and_closing(mut cx: HeadlessAppContext) {
     let text = draft(&mut cx);
     assert!(text.contains(&format!("@{}/", docs.display())), "{text}");
 
-    // Slash commands: the palette on the commands, the menu gone.
+    // Slash commands: the menu gone, no palette, a slash before what is
+    // written and the `/` list up over the composer, the one `/` typed shows.
+    let written = draft(&mut cx);
     click(&mut cx, handle, "composer-add");
     click(&mut cx, handle, "popover-row-add-commands");
     assert!(!open(&mut cx, &ws));
-    cx.update(|cx| assert!(ws.read(cx).palette().is_some(), "the palette"));
-    press(&mut cx, handle, "escape");
-    cx.update(|cx| assert!(ws.read(cx).palette().is_none()));
+    cx.update(|cx| {
+        assert!(ws.read(cx).palette().is_none(), "no palette");
+        assert!(ws.read(cx).slash_open(), "the / list");
+        assert_eq!(ws.read(cx).draft(cx), format!("/ {}", written.trim_start()));
+    });
+    // What is typed narrows it; `enter` puts the command in place of the
+    // word, before what was written, and runs nothing.
+    cx.update_window(handle, |_, window, cx| window.input("as", cx))
+        .unwrap();
+    frame(&mut cx, handle);
+    press(&mut cx, handle, "enter");
+    cx.update(|cx| {
+        assert!(!ws.read(cx).slash_open());
+        assert_eq!(
+            ws.read(cx).draft(cx),
+            format!("/aside {}", written.trim_start())
+        );
+    });
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+    })
+    .unwrap();
 
     // The keys: `↓` to Plugins, `→` opens the submenu with the keyboard and
     // its first row lit, `←` gives it back, `enter` opens it again, `esc`

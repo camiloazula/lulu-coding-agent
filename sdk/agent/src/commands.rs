@@ -26,6 +26,28 @@ pub fn command_parts(command: &str) -> (&str, &str) {
     }
 }
 
+/// The command word being typed, which a frontend's `/` list matches: what
+/// follows the slash while the text starts with one and holds no whitespace
+/// yet (`"/mo"` is `"mo"`, `"/"` is `""`; `"/mode auto"` and `"a/b"` are
+/// none).
+#[must_use]
+pub fn typed_verb(text: &str) -> Option<&str> {
+    let verb = text.strip_prefix('/')?;
+    (!verb.contains(char::is_whitespace)).then_some(verb)
+}
+
+/// The command word the caret is in: what follows the leading slash up to
+/// the first whitespace, while the caret (a byte offset) is within it, after
+/// the slash. `"/as why"` with the caret at 3 is `"as"`; at 4 or later, in
+/// what follows, none. A window's `/` list reads it, so a command can be
+/// put before words already written.
+#[must_use]
+pub fn verb_at(text: &str, caret: usize) -> Option<&str> {
+    let rest = text.strip_prefix('/')?;
+    let end = 1 + rest.find(char::is_whitespace).unwrap_or(rest.len());
+    (1..=end).contains(&caret).then(|| &text[1..end])
+}
+
 /// A builtin command under its canonical name (§10), in alphabetical order.
 /// A command is a place or an action, never a provider: a slot with
 /// alternatives (web search) has one command.

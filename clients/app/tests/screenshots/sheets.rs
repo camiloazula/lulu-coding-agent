@@ -30,7 +30,9 @@ struct Rig {
     _other: Option<Entity<Workspace>>,
     shell: Entity<Shell>,
     saver: std::sync::Arc<Saver>,
-    _dir: Option<tempfile::TempDir>,
+    /// The workspace's folder (or the one it is made in), kept while the rig
+    /// lives.
+    kept: Option<tempfile::TempDir>,
 }
 
 fn rig(cx: &mut HeadlessAppContext) -> Rig {
@@ -120,7 +122,7 @@ fn build(
         _other: other,
         shell,
         saver,
-        _dir: Some(temp),
+        kept: Some(temp),
     };
     rig.frame(cx);
     rig
@@ -450,8 +452,8 @@ fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessAppContext) 
     });
     typed_after(&rig, &mut cx, "popover");
 
-    // What was typed is kept as `esc` keeps it: the palette's line from `/`,
-    // and the `@` dialog's filter, go back to the composer.
+    // What was typed is kept as `esc` keeps it: the `/` list and the `@` list
+    // go and their text stays.
     let typed = |cx: &mut HeadlessAppContext, text: &str| {
         cx.update_window(rig.handle.into(), |_, window, cx| window.input(text, cx))
             .unwrap();
@@ -466,31 +468,41 @@ fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessAppContext) 
     };
     typed(&mut cx, "/");
     typed(&mut cx, "mo");
-    cx.update(|cx| assert!(rig.ws.read(cx).palette().is_some()));
-    left_for_the_sheet(&mut cx, "the palette from /");
+    cx.update(|cx| assert!(rig.ws.read(cx).slash_open()));
+    left_for_the_sheet(&mut cx, "the / list");
     cx.update(|cx| {
-        assert!(rig.ws.read(cx).palette().is_none());
-        assert_eq!(
-            rig.ws.read(cx).composer_text(cx),
-            "/mo",
-            "the line came back"
-        );
+        assert!(!rig.ws.read(cx).slash_open(), "the / list went");
+        assert_eq!(rig.ws.read(cx).composer_text(cx), "/mo", "the text is kept");
     });
     cx.update_window(rig.handle.into(), |_, window, cx| {
         rig.ws
             .update(cx, |ws, cx| ws.set_composer_text("", window, cx));
     })
     .unwrap();
+    // A file in the workspace for the `@` list to show: the window reads the
+    // workspace when a mention starts.
+    let folder = rig.kept.as_ref().expect("the rig's folder").path();
+    std::fs::write(folder.join("README.md"), "# Readme\n").unwrap();
     typed(&mut cx, "@");
     typed(&mut cx, "READ");
-    cx.update(|cx| assert!(rig.ws.read(cx).files_open()));
-    left_for_the_sheet(&mut cx, "the @ dialog");
+    // The files are read off the window's thread; the row shows when they land.
+    let started = std::time::Instant::now();
+    while !cx.update(|cx| rig.ws.read(cx).files_open()) {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the @ list shows README.md"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.settle();
+        rig.frame(&mut cx);
+    }
+    left_for_the_sheet(&mut cx, "the @ list");
     cx.update(|cx| {
         assert!(!rig.ws.read(cx).files_open());
         assert_eq!(
             rig.ws.read(cx).composer_text(cx),
             "@READ",
-            "the filter came back"
+            "the text is kept"
         );
     });
 }

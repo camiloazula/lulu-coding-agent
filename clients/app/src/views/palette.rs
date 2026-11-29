@@ -49,16 +49,14 @@ pub fn tallest(size: TextSize) -> f32 {
 /// What the palette asks the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteEvent {
-    /// `enter` on a row, or a click: run, open or load it, with what was
-    /// typed after a command's name (the palette opened by `/`).
-    Run { row: Row, arg: String },
+    /// `enter` on a row, or a click: run, open or load it.
+    Run(Row),
     /// `tab` on a command or skill: put it in the composer.
     Complete(String),
     /// The filter changed: the transcripts may hold it.
     Query(String),
-    /// `esc` on an empty filter, or a click on the scrim. From `/`, what
-    /// was typed goes back to the composer.
-    Close { typed: Option<String> },
+    /// `esc` on an empty filter, or a click on the scrim.
+    Close,
 }
 
 pub struct Palette {
@@ -67,7 +65,6 @@ pub struct Palette {
     /// is [`FILTER_SIZE`] (`Command` fixes its own field's).
     input: Entity<InputState>,
     entries: Vec<Entry>,
-    scope: Scope,
     query: String,
     /// The query the focus was last chosen for.
     focused_for: Option<String>,
@@ -93,17 +90,15 @@ impl Palette {
     /// long ago each session id was used.
     pub fn new(
         entries: Vec<Entry>,
-        scope: Scope,
         whens: HashMap<String, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let state = cx.new(|cx| CommandState::new(window, cx));
-        let placeholder = match scope {
-            Scope::Everything => "commands, settings, skills, sessions across workspaces",
-            Scope::Commands => "commands and skills",
-        };
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("commands, settings, skills, sessions across workspaces")
+        });
         input.update(cx, |input, cx| input.focus(window, cx));
         let typing = cx.subscribe_in(&input, window, Self::on_typing);
         let this = cx.entity().downgrade();
@@ -115,35 +110,15 @@ impl Palette {
             if window.window_handle() != own || key.modifiers.modified() {
                 return;
             }
-            match key.key.as_str() {
-                "tab" => {
-                    let _ = this.update(cx, Palette::complete_focused);
-                    cx.stop_propagation();
-                }
-                // Opened by `/`, `esc` leaves with what was typed (the
-                // filter's own `esc` would clear it first).
-                "escape" => {
-                    let from_slash = this
-                        .update(cx, |palette, cx| {
-                            let from_slash = palette.scope == Scope::Commands;
-                            if from_slash {
-                                cx.emit(palette.closing());
-                            }
-                            from_slash
-                        })
-                        .unwrap_or(false);
-                    if from_slash {
-                        cx.stop_propagation();
-                    }
-                }
-                _ => {}
+            if key.key == "tab" {
+                let _ = this.update(cx, Palette::complete_focused);
+                cx.stop_propagation();
             }
         });
         Self {
             state,
             input,
             entries,
-            scope,
             query: String::new(),
             focused_for: None,
             whens,
@@ -187,20 +162,6 @@ impl Palette {
         cx.notify();
     }
 
-    /// The filter as a command line: the verb to match, and what follows
-    /// it, which only a palette opened by `/` takes as the command's
-    /// argument.
-    fn split(&self) -> (&str, &str) {
-        match self.scope {
-            Scope::Everything => (self.query.as_str(), ""),
-            Scope::Commands => {
-                let line = self.query.trim_start();
-                line.split_once(char::is_whitespace)
-                    .map_or((line, ""), |(verb, arg)| (verb, arg.trim()))
-            }
-        }
-    }
-
     /// Show the transcripts' hits for `query`, if it is still the filter.
     pub fn set_quotes(
         &mut self,
@@ -211,13 +172,6 @@ impl Palette {
         if query == self.query {
             self.quotes = quotes;
             cx.notify();
-        }
-    }
-
-    /// What closing says: from `/`, the line typed so far.
-    pub(super) fn closing(&self) -> PaletteEvent {
-        PaletteEvent::Close {
-            typed: (self.scope == Scope::Commands).then(|| format!("/{}", self.query)),
         }
     }
 
@@ -244,16 +198,14 @@ impl Palette {
     /// Run the focused row (`enter`), for a test.
     pub fn run_focused(&mut self, cx: &mut Context<Self>) {
         if let Some(row) = self.focused_row(cx).cloned() {
-            let arg = self.split().1.to_string();
-            cx.emit(PaletteEvent::Run { row, arg });
+            cx.emit(PaletteEvent::Run(row));
         }
     }
 
     /// Complete the focused row into the composer (`tab`).
     pub fn complete_focused(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.focused_row(cx).and_then(|row| row.completes.clone()) {
-            let arg = self.split().1;
-            cx.emit(PaletteEvent::Complete(format!("{text}{arg}")));
+            cx.emit(PaletteEvent::Complete(text));
         }
     }
 }
@@ -376,11 +328,10 @@ impl Render for Palette {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let whens = &self.whens;
-        let (verb, _) = self.split();
         let (rows, focus) = matching(
             &self.entries,
-            verb,
-            self.scope,
+            &self.query,
+            Scope::Everything,
             |id| whens.get(id).cloned().unwrap_or_default(),
             &self.quotes,
         );
@@ -438,8 +389,7 @@ impl Render for Palette {
                         .and_then(|row| palette.shown.get(row))
                         .cloned()
                     {
-                        let arg = palette.split().1.to_string();
-                        cx.emit(PaletteEvent::Run { row, arg });
+                        cx.emit(PaletteEvent::Run(row));
                     }
                 });
             }
@@ -451,7 +401,7 @@ impl Render for Palette {
                 window.defer(cx, move |window, cx| {
                     let _ = this.update(cx, |palette, cx| {
                         if palette.query.is_empty() {
-                            cx.emit(palette.closing());
+                            cx.emit(PaletteEvent::Close);
                         } else {
                             palette.input.update(cx, |input, cx| {
                                 input.set_value("", window, cx);
@@ -466,7 +416,7 @@ impl Render for Palette {
             }
         };
         let input = self.input.clone();
-        let close = cx.listener(|palette, _, _, cx| cx.emit(palette.closing()));
+        let close = cx.listener(|_, _, _, cx| cx.emit(PaletteEvent::Close));
         let panel = shell("palette-panel", WIDTH, &t).test_support().child(
             Command::new(&self.state)
                 .filterable(false)

@@ -1,6 +1,6 @@
 //! The overlays of `app.md` §9.12, headless: the model popover with its
-//! lists, the meter's card and the `@` picker, each centred on the window and inside it, over the sidebar and
-//! the strip, at the window's sizes and at one shorter than the app allows, where the cap
+//! lists, the meter's card and the `@` list over the composer, each inside the window, over the sidebar
+//! and the strip, at the window's sizes and at one shorter than the app allows, where the cap
 //! bites and the list is what scrolls; with the review pane open beside the
 //! conversation; and the lightbox of an attached image, which fits its image.
 
@@ -184,14 +184,6 @@ fn overlays_stay_in_the_window(
     .unwrap();
     let what = |part: &str| format!("{part} at {width} × {height}, pane {pane}");
 
-    // Inside the window, centred on it both ways.
-    let inside = |cx: &mut HeadlessAppContext, part: &'static str| {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            placed(window, part, height, &what(part));
-        })
-        .unwrap();
-    };
     // `inner` ends below `outer`'s bottom: it does not fit, so it scrolls.
     let clipped = |cx: &mut HeadlessAppContext, outer: &'static str, inner: SharedString| {
         cx.update_window(handle, |_, window, _| {
@@ -263,10 +255,19 @@ fn overlays_stay_in_the_window(
     })
     .unwrap();
 
-    // The picker.
+    // The `@` list: over the composer and inside the window, a short window
+    // leaving it less room.
     cx.update_window(handle, |_, window, cx| {
         window.input("where is the picker drawn? @", cx);
     })
     .unwrap();
-    inside(&mut cx, "files");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let list = window.find("files").bounds();
+        let composer = window.find("composer").bounds();
+        let what = what("the @ list");
+        assert!(list.top().as_f32() >= 0., "{what}: inside the window");
+        assert!(list.bottom() <= composer.top(), "{what}: over the composer");
+    })
+    .unwrap();
 }
