@@ -29,14 +29,14 @@ use image::RgbaImage;
 /// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
 /// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
 /// that fits its image, the project dialog (`app-project-dialog`, §9.20), and
-/// Settings › Appearance's four (`app-settings-appearance` with the Theme
+/// Settings › Context (`app-settings-context`, §10), and Settings › Appearance's four (`app-settings-appearance` with the Theme
 /// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), the
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
 /// tray's provider menu (`app-provider-popover`, §9.12), and the context
 /// meter's card (`app-context-card`, §9.19).
-pub(crate) const BOARDS: [&str; 47] = [
+pub(crate) const BOARDS: [&str; 48] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -60,6 +60,7 @@ pub(crate) const BOARDS: [&str; 47] = [
     "app-palette",
     "app-settings-providers",
     "app-settings-editor",
+    "app-settings-context",
     "app-settings-appearance",
     "app-appearance-tokyo-night",
     "app-appearance-catppuccin",

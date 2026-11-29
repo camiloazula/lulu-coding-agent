@@ -382,11 +382,12 @@ pub enum Page {
 }
 
 impl Page {
-    /// Every section of both sheets: thirteen of Settings, then four of Help.
-    pub const ALL: [Self; 17] = [
+    /// Every section of both sheets: fourteen of Settings, then four of Help.
+    pub const ALL: [Self; 18] = [
         Self::Settings(sections::Section::Providers),
         Self::Settings(sections::Section::Defaults),
         Self::Settings(sections::Section::Effort),
+        Self::Settings(sections::Section::Context),
         Self::Settings(sections::Section::Permissions),
         Self::Settings(sections::Section::Profiles),
         Self::Settings(sections::Section::Capabilities),
@@ -411,6 +412,7 @@ impl Page {
             Self::Settings(S::Providers) => IconName::Server,
             Self::Settings(S::Defaults) => IconName::Cpu,
             Self::Settings(S::Effort) => IconName::Gauge,
+            Self::Settings(S::Context) => IconName::ChartPie,
             Self::Settings(S::Permissions) => IconName::Lock,
             Self::Settings(S::Profiles) => IconName::UserRound,
             Self::Settings(S::Capabilities) => IconName::Blocks,

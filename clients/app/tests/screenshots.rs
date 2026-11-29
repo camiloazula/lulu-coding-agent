@@ -17,6 +17,9 @@ mod add_menu;
 #[path = "screenshots/commands.rs"]
 mod commands;
 #[cfg(target_os = "macos")]
+#[path = "screenshots/context.rs"]
+mod context_page;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/files.rs"]
 mod files;
 #[cfg(target_os = "macos")]
@@ -122,9 +125,9 @@ impl Settle for gpui_kit::HeadlessAppContext {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{
-        add_menu, appearance, boards, cards, closing, commands, composer, files, golden, kept,
-        live, markdown, meter, overlays, palette_help, pinned, projects, sessions, settings,
-        sheets, sidebar, theme, viewer, worktrees,
+        add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
+        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, sessions,
+        settings, sheets, sidebar, theme, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -485,6 +488,7 @@ mod macos {
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
             settings::editor(context(), &out, dark);
+            context_page::board(context(), &out, dark);
             appearance::boards(context, &out, dark);
             sheets::plugins_board(context(), &out, dark);
             sheets::plugins_empty_board(context(), &out, dark);
@@ -618,13 +622,26 @@ mod macos {
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
+                context_page::board(context(), &out_dir(), dark);
+                context_page::crowded(context(), &out_dir(), dark);
                 appearance::boards(context, &out_dir(), dark);
                 sheets::plugins_board(context(), &out_dir(), dark);
                 sheets::plugins_empty_board(context(), &out_dir(), dark);
                 sheets::plugins_keys_board(context(), &out_dir(), dark);
             }
             settings::run(context, &out_dir());
+            context_page::run(context);
             sheets::run(context, &out_dir());
+            golden::finish(false);
+            return;
+        }
+        // `-- context`: Settings › Context and the meter card's way to it.
+        if std::env::args().nth(1).as_deref() == Some("context") {
+            for dark in [true, false] {
+                context_page::board(context(), &out_dir(), dark);
+                context_page::crowded(context(), &out_dir(), dark);
+            }
+            context_page::run(context);
             golden::finish(false);
             return;
         }
@@ -824,6 +841,7 @@ mod macos {
         files::run(context);
         overlays::run(context);
         settings::run(context, &out_dir());
+        context_page::run(context);
         sheets::run(context, &out_dir());
         kept::run(context);
         cards::run(context);

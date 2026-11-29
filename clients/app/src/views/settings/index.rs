@@ -39,7 +39,7 @@ use agent::{BackendProtocol, Config, ProviderName};
 use capability_permission::Mode;
 use gpui_kit::ElementId;
 
-use super::{app_prefs, appearance, integrations, kit, plugins, skills, Show};
+use super::{app_prefs, appearance, context, integrations, kit, plugins, skills, Show};
 use crate::facts::Facts;
 use crate::palette::SettingValues;
 use crate::sections::Section;
@@ -87,13 +87,19 @@ pub enum Needs {
     /// The default model has reasoning to set (the Effort page's groups): the
     /// sheet cannot change the model, so this lists the row or does not.
     Reasoning,
+    /// A model whose limits the Context page edits: the session in front's
+    /// or the config's default.
+    Model,
+    /// A session is in front: what the Context page says of it is drawn for
+    /// one only.
+    Session,
 }
 
 impl Needs {
     /// Whether the config holds something that draws what is needed:
     /// `config` is the effective one, `global` the user's (what the MCP page
     /// lists).
-    fn held(&self, config: &Config, global: &Config) -> bool {
+    fn held(&self, config: &Config, global: &Config, front: Front) -> bool {
         match self {
             Self::Nothing | Self::Expanded(_) => true,
             Self::Provider { openai } => config
@@ -104,6 +110,8 @@ impl Needs {
                 transport
                     .is_none_or(|transport| mcp_config::server_transport(global, id) == transport)
             }),
+            Self::Model => front.model || config.model.is_some(),
+            Self::Session => front.session,
             Self::Reasoning => {
                 let facts = Facts::new(config.clone(), config.model.clone());
                 !choices::reasoning(
@@ -122,6 +130,16 @@ impl Needs {
 #[must_use]
 pub fn speaks_openai(config: &Config, provider: &ProviderName) -> bool {
     config.protocol_of(provider) == Some(BackendProtocol::OpenAi)
+}
+
+/// What the sheet knows of the session in front, for what a page draws only
+/// for one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Front {
+    /// A session is in front.
+    pub session: bool,
+    /// The model it runs on is known.
+    pub model: bool,
 }
 
 /// What the palette shows at the right of a row it lists with an empty
@@ -203,7 +221,8 @@ fn nothing(_: &SettingValues) -> String {
 /// of the session in front (`skills`, as the page last read them), its plugins
 /// (`plugins`, the same), and, where the agent's registry is at
 /// hand, the capabilities and the Web search members with their settings. A
-/// row tied to a kind the config has none of is left out.
+/// row tied to a kind the config has none of is left out, and so is one that
+/// is drawn only for a session when none is in front (`front`).
 #[must_use]
 pub fn settings(
     config: &Config,
@@ -212,6 +231,7 @@ pub fn settings(
     skills: &skills::Found,
     plugins: &plugins::Found,
     home: &str,
+    front: Front,
 ) -> Vec<Setting> {
     let mut all = statics(home);
     all.extend(provider_rows(config));
@@ -223,7 +243,7 @@ pub fn settings(
         all.extend(member_rows(config, registry, &plugins.at.folders));
     }
     all.retain(|setting| match &setting.show.place {
-        Place::Row(spot) => spot.needs.held(config, global),
+        Place::Row(spot) => spot.needs.held(config, global, front),
         _ => true,
     });
     all
@@ -248,8 +268,8 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 #[must_use]
 pub fn statics(home: &str) -> Vec<Setting> {
     use Section::{
-        Appearance, Capabilities, Defaults, Editor, Effort, Logs, Mcp, Permissions, Plugins,
-        Profiles, Providers, Skills, WebSearch,
+        Appearance, Capabilities, Context, Defaults, Editor, Effort, Logs, Mcp, Permissions,
+        Plugins, Profiles, Providers, Skills, WebSearch,
     };
     let any_provider = Needs::Provider { openai: false };
     let mut all = vec![
@@ -305,6 +325,22 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(Effort, EFFORT_GROUP, EFFORT_DESCRIPTION)
             .row("effort-effort")
             .needing(Needs::Reasoning),
+        Setting::new(Context, "Context", agent::present::CONTEXT_SECTION).listed(nothing),
+        Setting::new(
+            Context,
+            context::COMPACT_LABEL,
+            context::COMPACT_DESCRIPTION,
+        )
+        .row(context::COMPACT_ID)
+        .needing(Needs::Session),
+    ];
+    all.extend(context::LIMITS.into_iter().map(|limit| {
+        Setting::new(Context, limit.field.label(), limit.field.detail())
+            .row(limit.id)
+            .typed(limit.key)
+            .needing(Needs::Model)
+    }));
+    all.extend([
         Setting::new(
             Permissions,
             "Mode",
@@ -350,7 +386,7 @@ pub fn statics(home: &str) -> Vec<Setting> {
         Setting::new(Plugins, plugins::REGISTRY, "Plugins the registry offers")
             .row(kit::heading_id(plugins::REGISTRY)),
         Setting::new(Mcp, "Servers", "Servers whose tools lulu may call").listed(nothing),
-    ];
+    ]);
     all.extend(mcp_form_rows());
     all.extend([
         Setting::new(
@@ -578,7 +614,16 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
             // A slot's members are on the Web search page.
             Node::Capability { .. } => continue,
         };
-        rows.push(Setting::new(Section::Capabilities, name, description).row(("capability", at)));
+        rows.push(
+            Setting::new(Section::Capabilities, name.clone(), description.clone())
+                .row(("capability", at)),
+        );
+        // Compaction's switch is on the Context page too.
+        if matches!(node, Node::Capability { level: 0, cap } if cap.id == context::COMPACTION) {
+            rows.push(
+                Setting::new(Section::Context, name, description).row(context::COMPACTION_ID),
+            );
+        }
         // The page offers a capability's settings, a locked one's too (io's
         // are the sandbox's switches).
         if let Node::Capability { level: 0, cap } = node {
@@ -657,7 +702,7 @@ mod tests {
             .collect();
         for key in &keys {
             let (page, _) = key.split_once('.').unwrap();
-            assert!(["p", "a", "i", "s"].contains(&page), "{key}");
+            assert!(["p", "m", "a", "i", "s"].contains(&page), "{key}");
         }
         assert!(keys.contains(&"i.mcp.primary".to_string()));
     }
@@ -712,6 +757,7 @@ mod tests {
             &skills::Found::default(),
             &plugins::Found::default(),
             "~/.lulu",
+            Front::default(),
         );
         assert!(
             rows_named(&all, "Headers").is_empty(),
@@ -738,6 +784,7 @@ mod tests {
             &skills::Found::default(),
             &plugins::Found::default(),
             "~/.lulu",
+            Front::default(),
         );
         let headers = rows_named(&all, "Headers");
         assert_eq!(headers.len(), 1);
@@ -756,6 +803,7 @@ mod tests {
             &skills::Found::default(),
             &plugins::Found::default(),
             "~/.lulu",
+            Front::default(),
         );
         assert!(
             rows_named(&all, "Env").is_empty()
@@ -775,7 +823,8 @@ mod tests {
                 None,
                 &skills::Found::default(),
                 &plugins::Found::default(),
-                "~/.lulu"
+                "~/.lulu",
+                Front::default(),
             ),
             "API key"
         )
@@ -792,6 +841,7 @@ mod tests {
             &skills::Found::default(),
             &plugins::Found::default(),
             "~/.lulu",
+            Front::default(),
         );
         assert_eq!(rows_named(&all, "API key").len(), 1);
         assert!(
@@ -809,6 +859,7 @@ mod tests {
             &skills::Found::default(),
             &plugins::Found::default(),
             "~/.lulu",
+            Front::default(),
         );
         let strict = rows_named(&all, "Strict tool calls");
         assert_eq!(strict.len(), 1);
@@ -830,6 +881,7 @@ mod tests {
                 &skills::Found::default(),
                 &plugins::Found::default(),
                 "~/.lulu",
+                Front::default(),
             );
             over_draft(&mut all, openai);
             all
@@ -857,6 +909,7 @@ mod tests {
             &skills::Found::default(),
             &plugins::Found::default(),
             "~/.lulu",
+            Front::default(),
         );
         assert!(rows_named(&all, THINKING_GROUP).is_empty());
         assert!(rows_named(&all, EFFORT_GROUP).is_empty());
@@ -864,6 +917,63 @@ mod tests {
             all.iter().any(|setting| setting.name == "Reasoning"),
             "the section's headline stays"
         );
+    }
+
+    #[test]
+    fn the_context_pages_rows_are_listed_only_where_they_are_drawn() {
+        let found = |config: &Config, front: Front| {
+            settings(
+                config,
+                config,
+                None,
+                &skills::Found::default(),
+                &plugins::Found::default(),
+                "~/.lulu",
+                front,
+            )
+        };
+        let in_front = |model| Front {
+            session: true,
+            model,
+        };
+        let limits = ["Context window", "Reply room", "Thinking budget"];
+        let none = Config::default();
+        let all = found(&none, in_front(false));
+        assert!(
+            all.iter().any(|setting| setting.name == "Context"),
+            "the section's headline stays"
+        );
+        for name in limits {
+            assert!(
+                rows_named(&all, name).is_empty(),
+                "{name}: no model to set them for"
+            );
+        }
+        let config = Config {
+            model: Some("local:m".parse().unwrap()),
+            ..Config::default()
+        };
+        let all = found(&config, Front::default());
+        for name in limits {
+            assert_eq!(rows_named(&all, name).len(), 1, "{name}");
+        }
+        // A session's own model counts, though the config names none.
+        let all_for_a_session_model = found(&none, in_front(true));
+        for name in limits {
+            assert_eq!(
+                rows_named(&all_for_a_session_model, name).len(),
+                1,
+                "{name}"
+            );
+        }
+        assert!(
+            rows_named(&all, "Compact the conversation").is_empty(),
+            "it is drawn for a session only"
+        );
+        let spot = &rows_named(&found(&config, in_front(true)), "Compact the conversation")[0];
+        assert_eq!(spot.needs, Needs::Session);
+        let window = &rows_named(&all, "Context window")[0];
+        assert_eq!(window.field.as_deref(), Some("m.context-window"));
     }
 
     #[test]

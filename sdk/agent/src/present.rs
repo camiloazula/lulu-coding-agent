@@ -1635,6 +1635,22 @@ pub const fn limit_source(source: model::LimitSource) -> &'static str {
     }
 }
 
+/// A limit with where it came from, as every frontend says it: `262,144
+/// tokens, reported by the engine`; `unknown` when nothing is known.
+#[must_use]
+pub fn limit_words(limit: Option<model::Limit>) -> String {
+    limit.map_or_else(
+        || "unknown".to_string(),
+        |limit| {
+            format!(
+                "{} tokens, {}",
+                exact_tokens(limit.tokens),
+                limit_source(limit.source)
+            )
+        },
+    )
+}
+
 /// What each part of a request may take under `plan`, a row each, in the words
 /// every frontend shows them in (`/model`, `/status`, ACP's `/settings`,
 /// `/context`): the room held for the reply, the room a reasoning request adds
@@ -1643,14 +1659,9 @@ pub const fn limit_source(source: model::LimitSource) -> &'static str {
 /// result goes to a file (counted in characters; a `read` is never moved).
 #[must_use]
 pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow> {
-    let allowance = if plan.reasoning_allowance == 0 {
-        "none beyond the reply room".to_string()
-    } else {
-        format!("{} tokens", exact_tokens(plan.reasoning_allowance))
-    };
     vec![
         StatusRow::new("Reply room", format!("{} tokens", exact_tokens(plan.reply))),
-        StatusRow::new("Thinking allowance", allowance),
+        StatusRow::new("Thinking allowance", allowance_words(plan)),
         StatusRow::new(
             "Tool result cap",
             format!(
@@ -1659,6 +1670,16 @@ pub fn plan_rows(plan: &capabilities_core::budget::WindowPlan) -> Vec<StatusRow>
             ),
         ),
     ]
+}
+
+/// The tokens a reply may spend thinking under `plan`, as [`plan_rows`] says
+/// them.
+fn allowance_words(plan: &capabilities_core::budget::WindowPlan) -> String {
+    if plan.reasoning_allowance == 0 {
+        "none beyond the reply room".to_string()
+    } else {
+        format!("{} tokens", exact_tokens(plan.reasoning_allowance))
+    }
 }
 
 /// What is known of a model's server and limits, a row each, in the words
@@ -1675,23 +1696,11 @@ pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow>
         EngineFound::OfficialCloud(engine) => format!("{}, the official endpoint", engine.label()),
         EngineFound::NotDetected => "not detected yet".to_string(),
     };
-    let limit = |limit: Option<model::Limit>| {
-        limit.map_or_else(
-            || "unknown".to_string(),
-            |limit| {
-                format!(
-                    "{} tokens, {}",
-                    exact_tokens(limit.tokens),
-                    limit_source(limit.source)
-                )
-            },
-        )
-    };
     let mut rows = vec![
         StatusRow::new("Engine", engine),
-        StatusRow::new("Window", limit(facts.limits.window)),
-        StatusRow::new("Input limit", limit(facts.limits.input)),
-        StatusRow::new("Output cap", limit(facts.limits.output_cap)),
+        StatusRow::new("Window", limit_words(facts.limits.window)),
+        StatusRow::new("Input limit", limit_words(facts.limits.input)),
+        StatusRow::new("Output cap", limit_words(facts.limits.output_cap)),
         StatusRow::new(
             "Input budget",
             facts.input_budget.map_or_else(
@@ -1730,6 +1739,228 @@ pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
         |window| format!("{} tokens", exact_tokens(window.tokens)),
     );
     format!("{engine}{FACT_SEPARATOR}{window}")
+}
+
+/// The row under the context meter's card (§9.19) that opens the context
+/// page of the settings.
+pub const CONTEXT_DETAILS: &str = "Context details…";
+
+/// What the Context section's headline says it holds (the settings search's
+/// description of it).
+pub const CONTEXT_SECTION: &str = "What a request carries, the model's limits and compaction";
+
+/// The headings of the context page's three blocks.
+pub const CONTEXT_THIS_SESSION: &str = "This session";
+pub const CONTEXT_LIMITS: &str = "Limits for this model";
+pub const CONTEXT_COMPACTION: &str = "Compaction";
+
+/// Said where a page needs a model and there is none: the settings pages that
+/// are for the default model (Effort and thinking) and the context page's
+/// limits.
+pub const NO_MODEL_YET: &str = "no model yet: choose one in Defaults";
+
+/// Said under the compact row until the agent's report of the conversation
+/// arrives.
+pub const READING_REPORT: &str = "reading…";
+
+/// The window's line on the context page: `Window: 262,144 tokens, set in
+/// config`.
+#[must_use]
+pub fn window_line(window: Option<model::Limit>) -> String {
+    format!("Window: {}", limit_words(window))
+}
+
+/// The word after the percent on the context page's headline: `14% used`.
+pub const PERCENT_USED: &str = "used";
+
+/// The button that compacts the conversation now (`/compact`).
+pub const COMPACT_NOW: &str = "Compact now";
+
+/// Said while the conversation compacts from the context page.
+pub const COMPACTING_NOW: &str = "Compacting the conversation…";
+
+/// The context page's row that compacts the conversation, and what it says
+/// it does.
+pub const COMPACT_ROW: &str = "Compact the conversation";
+
+/// What [`COMPACT_ROW`] does, where there is nothing to say of the size yet.
+pub const COMPACT_ROW_DESCRIPTION: &str = "Folds the older turns into a summary to make room";
+
+/// The note over the limits of a model on the context page: whose they are.
+/// `from_session` is whether `model` is the one the session in front runs
+/// (it is the default model when the session has none, or none is in front).
+#[must_use]
+pub fn limits_note(model: &str, from_session: bool) -> String {
+    let whose = if from_session {
+        "the model of the session in front"
+    } else {
+        "the default model"
+    };
+    format!("Set for {model}, {whose}. A blank box is automatic.")
+}
+
+/// Said when compacting cannot be asked of an agent: the window has none.
+pub const COMPACT_UNAVAILABLE: &str = "Compacting is not available here.";
+
+/// Said by the context page when compacting has nothing to fold: the
+/// conversation is short, or no compaction capability is on.
+pub const NOTHING_TO_COMPACT: &str = "Nothing to compact yet.";
+
+/// The note under the system prompt's count: how much of it the workspace and
+/// the skills add to every request.
+#[must_use]
+pub fn workspace_share(tokens: usize) -> String {
+    format!(
+        "{} of it is the workspace and skills",
+        approx_tokens(tokens)
+    )
+}
+
+/// The note under the messages' count: the turns the conversation carries.
+#[must_use]
+pub fn turns_carried(turns: usize) -> String {
+    plural(turns as u64, "turn", "turns")
+}
+
+/// Where a conversation compacts itself: `Compacts itself at ~209K, 80% of the
+/// window`. An unknown window has no such point.
+#[must_use]
+pub fn compaction_trigger(plan: &capabilities_core::budget::WindowPlan) -> String {
+    if !plan.is_bounded() {
+        return "Compacts itself once the window is known".to_string();
+    }
+    format!(
+        "Compacts itself at {}, {}% of the window",
+        approx_tokens(plan.compact_trigger),
+        plan.compact_trigger as u128 * 100 / plan.window as u128
+    )
+}
+
+/// What compacting now would do: `Folds 4 turns (~12.3K) into a summary of
+/// ~1.2K and frees ~11.1K`.
+#[must_use]
+pub fn compaction_preview(estimate: &capabilities_core::CompactionEstimate) -> String {
+    format!(
+        "Folds {} ({}) into a summary of {} and frees {}",
+        plural(estimate.folded_turns as u64, "turn", "turns"),
+        approx_tokens(estimate.folded_tokens),
+        approx_tokens(estimate.summary_tokens),
+        approx_tokens(estimate.freed_tokens())
+    )
+}
+
+/// What a limit's setting does and what blank gives, from `automatic`, the
+/// model's facts with the limit's settings blank
+/// ([`crate::model_ops::settings::automatic`]): `Tokens the model reads at
+/// most. Blank is automatic: 262,144 tokens, reported by the engine.`
+#[must_use]
+pub fn limit_hint(
+    field: crate::model_ops::settings::Field,
+    automatic: &crate::model_facts::ModelFacts,
+) -> String {
+    use crate::model_ops::settings::Field;
+    match field {
+        Field::ContextWindow => match automatic.limits.window {
+            Some(window) => format!(
+                "Tokens the model reads at most. Blank is automatic: {}.",
+                limit_words(Some(window))
+            ),
+            None => "Tokens the model reads at most. Blank is automatic, and nothing says the window yet."
+                .to_string(),
+        },
+        Field::MaxTokens => format!(
+            "The room held for one reply's answer. Blank is automatic: {} tokens.",
+            exact_tokens(automatic.plan.reply)
+        ),
+        Field::ReasoningBudget => format!(
+            "Tokens a reply may spend thinking, on top of the answer's room. Blank is automatic: {}.",
+            allowance_words(&automatic.plan)
+        ),
+        other => other.detail().to_string(),
+    }
+}
+
+/// What an empty limit box shows: `automatic · 262,144`, or `automatic` where
+/// automatic gives no number (an unknown window, no thinking allowance).
+#[must_use]
+pub fn limit_placeholder(
+    field: crate::model_ops::settings::Field,
+    automatic: &crate::model_facts::ModelFacts,
+) -> String {
+    use crate::model_ops::settings::Field;
+    let value = match field {
+        Field::ContextWindow => automatic
+            .limits
+            .window
+            .map(|window| exact_tokens(window.tokens)),
+        Field::MaxTokens => Some(exact_tokens(automatic.plan.reply)),
+        Field::ReasoningBudget => (automatic.plan.reasoning_allowance > 0)
+            .then(|| exact_tokens(automatic.plan.reasoning_allowance)),
+        _ => None,
+    };
+    value.map_or_else(
+        || "automatic".to_string(),
+        |value| format!("automatic{FACT_SEPARATOR}{value}"),
+    )
+}
+
+/// Said when a setting's box was left holding something that is not saved,
+/// and why: nothing was changed.
+#[must_use]
+pub fn setting_refused(
+    field: crate::model_ops::settings::Field,
+    refusal: crate::model_ops::settings::Refusal,
+) -> String {
+    use crate::model_ops::settings::{Field, Refusal};
+    let title = field.label();
+    match (refusal, field) {
+        (Refusal::NotANumber, Field::ContextWindow | Field::MaxTokens | Field::ReasoningBudget) => {
+            format!("{title} takes a whole number of tokens, or nothing for automatic.")
+        }
+        (Refusal::NotANumber, _) => {
+            format!("{title} takes a number, or nothing for the default.")
+        }
+        (Refusal::Zero, Field::ReasoningBudget) => format!(
+            "A {} of 0 is ignored: use a number above 0, or nothing for automatic. Thinking is turned off with the Thinking switch.",
+            title.to_lowercase()
+        ),
+        (Refusal::Zero, _) => format!(
+            "A {} of 0 is ignored: use a number above 0, or nothing for automatic.",
+            title.to_lowercase()
+        ),
+        (Refusal::ImplausibleWindow, _) => format!(
+            "{title} must be between 1 and {} tokens; a window outside that is ignored. Leave it blank for automatic.",
+            exact_tokens(providers::MAX_REASONABLE_CONTEXT_WINDOW as usize)
+        ),
+    }
+}
+
+/// Said once a limit was saved for `model` (`provider:id`): `Context window
+/// for local:qwen is 32768 tokens.`; a cleared box says it is automatic again.
+#[must_use]
+pub fn limit_saved(field: crate::model_ops::settings::Field, model: &str, value: &str) -> String {
+    let value = value.trim();
+    let title = field.label();
+    if value.is_empty() {
+        format!("{title} for {model} is automatic again.")
+    } else {
+        format!("{title} for {model} is {value} tokens.")
+    }
+}
+
+/// Said instead of a save's own words when the project's config sets the
+/// field to `project` and wins: the user's file has the value, the session
+/// and the next start do not use it.
+#[must_use]
+pub fn setting_overridden(
+    field: crate::model_ops::settings::Field,
+    model: &str,
+    project: &str,
+) -> String {
+    format!(
+        "{} for {model} is saved in your config, but this project's config sets it to {project}, which wins here.",
+        field.label()
+    )
 }
 
 /// A folder as a title row or a status table names it: under `home` it starts

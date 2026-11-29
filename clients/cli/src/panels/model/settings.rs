@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use agent::config::{Config, ModelRef, AGENT_DEFAULT_TEMPERATURE};
+use agent::config::{Config, ModelRef, ModelSettings, AGENT_DEFAULT_TEMPERATURE};
 use agent::model_ops::settings::Field;
 
 use super::super::sheet::Row;
@@ -41,7 +41,9 @@ pub(super) fn rows(model: &ModelRef, cfg: &Config) -> Vec<Row> {
 }
 
 /// Enter in the field of `row`: save `text` as `model`'s setting, and
-/// rebuild the bundle when it changed.
+/// rebuild the bundle when it changed. What a refusal, a limit saved and a
+/// project's config that still wins say is `agent::present`'s, as the app says
+/// it.
 pub(super) fn save(
     model: &ModelRef,
     row: &str,
@@ -50,10 +52,38 @@ pub(super) fn save(
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
-    if agent::model_ops::settings::save(model, row, text, cfg, global_cfg, writer) {
-        PanelAction::ReloadConfig
-    } else {
-        PanelAction::None
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let project = agent::model_ops::settings::project_settings(&cwd, model);
+    save_over(model, row, text, &project, cfg, global_cfg, writer)
+}
+
+/// [`save`], with `project` what the project config of the folder sets for
+/// the model.
+pub(super) fn save_over(
+    model: &ModelRef,
+    row: &str,
+    text: &str,
+    project: &ModelSettings,
+    cfg: &mut Arc<Config>,
+    global_cfg: &mut Arc<Config>,
+    writer: &ConfigWriter,
+) -> PanelAction {
+    use agent::model_ops::settings::Saved;
+    let saved =
+        agent::model_ops::settings::save(model, row, text, project, cfg, global_cfg, writer);
+    let Some(field) = Field::of(row) else {
+        return PanelAction::None;
+    };
+    match saved {
+        Saved::Nothing => PanelAction::None,
+        Saved::Refused(why) => PanelAction::Message(agent::present::setting_refused(field, why)),
+        Saved::Written if field.is_limit() => PanelAction::ReloadConfigWithMessage(
+            agent::present::limit_saved(field, &model.to_string(), text),
+        ),
+        Saved::Written => PanelAction::ReloadConfig,
+        Saved::Overridden(project) => PanelAction::ReloadConfigWithMessage(
+            agent::present::setting_overridden(field, &model.to_string(), &project),
+        ),
     }
 }
 
@@ -61,7 +91,7 @@ pub(super) fn save(
 mod tests {
     use super::*;
     use crate::panels::sheet::RowKind;
-    use agent::config::ModelSettings;
+    use agent::model_ops::settings::Refusal;
 
     fn model() -> ModelRef {
         ModelRef::new(agent::config::ProviderName::openai(), "m")
@@ -110,29 +140,57 @@ mod tests {
         }
     }
 
-    /// A saved field is written under the model and rebuilds the bundle;
-    /// an unparseable one changes nothing.
+    /// A saved field is written under the model and rebuilds the bundle,
+    /// saying what the app says; a refused value, a value no one would use
+    /// and a project that still wins say why in the same words.
     #[test]
-    fn saving_a_field_writes_the_models_settings() {
+    fn saving_a_field_writes_the_models_settings_and_says_what_happened() {
         let mut cfg = Arc::new(Config::default());
         let mut global = Arc::clone(&cfg);
         let writer = ConfigWriter::test_sink();
-        let action = save(
-            &model(),
-            "Max tokens",
-            " 4096 ",
-            &mut cfg,
-            &mut global,
-            &writer,
+        let none = ModelSettings::default();
+        let mut go = |row: &str, text: &str, project: &ModelSettings| {
+            save_over(&model(), row, text, project, &mut cfg, &mut global, &writer)
+        };
+        let action = go("Reply room", " 4096 ", &none);
+        assert!(
+            matches!(&action, PanelAction::ReloadConfigWithMessage(words)
+                if *words == agent::present::limit_saved(Field::MaxTokens, "openai:m", " 4096 ")),
+            "{action:?}"
         );
-        assert!(matches!(action, PanelAction::ReloadConfig));
+        // Temperature has no tokens to speak of: the bundle reloads, silently.
+        assert!(matches!(
+            go("Temperature", "0.5", &none),
+            PanelAction::ReloadConfig
+        ));
+
+        let action = go("Top k", "many", &none);
+        assert!(
+            matches!(&action, PanelAction::Message(words)
+                if *words == agent::present::setting_refused(Field::TopK, Refusal::NotANumber)),
+            "{action:?}"
+        );
+        let action = go("Reply room", "0", &none);
+        assert!(
+            matches!(&action, PanelAction::Message(words)
+                if *words == agent::present::setting_refused(Field::MaxTokens, Refusal::Zero)),
+            "{action:?}"
+        );
+        let hot = ModelSettings {
+            temperature: Some(0.9),
+            ..ModelSettings::default()
+        };
+        let action = go("Temperature", "0.1", &hot);
+        assert!(
+            matches!(&action, PanelAction::ReloadConfigWithMessage(words)
+                if *words == agent::present::setting_overridden(Field::Temperature, "openai:m", "0.9")),
+            "{action:?}"
+        );
+        assert!(matches!(go("Nope", "1", &none), PanelAction::None));
+        drop(go);
         assert_eq!(cfg.model_settings(&model()).max_tokens, Some(4096));
         assert_eq!(global.model_settings(&model()).max_tokens, Some(4096));
-
-        let action = save(&model(), "Top k", "many", &mut cfg, &mut global, &writer);
-        assert!(matches!(action, PanelAction::None));
         assert_eq!(cfg.model_settings(&model()).top_k, None);
-        let action = save(&model(), "Nope", "1", &mut cfg, &mut global, &writer);
-        assert!(matches!(action, PanelAction::None));
+        assert_eq!(global.model_settings(&model()).temperature, Some(0.1));
     }
 }

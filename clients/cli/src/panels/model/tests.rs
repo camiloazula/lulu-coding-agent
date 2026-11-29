@@ -401,11 +401,11 @@ fn the_settings_link_edits_the_model_in_use() {
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(&sheet.sub, Some(Sub::Settings(model, _)) if model.id == "gpt-test"));
     assert_eq!(sheet.sheet().title(), "gpt-test settings");
-    sheet.sheet_mut().set_focus("Max tokens");
+    sheet.sheet_mut().set_focus("Reply room");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     type_text(&mut sheet, "2048", &mut cfg, &mut global, &writer);
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
-    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert!(matches!(action, PanelAction::ReloadConfigWithMessage(_)));
     let model: ModelRef = "openai:gpt-test".parse().unwrap();
     assert_eq!(cfg.model_settings(&model).max_tokens, Some(2048));
     assert_eq!(focused(&sheet), "Top p", "enter saves and moves on");
@@ -414,11 +414,11 @@ fn the_settings_link_edits_the_model_in_use() {
         RowKind::Value { value: Some(value), .. } if value == "2048"
     ));
     // The thinking allowance is a setting beside the context window.
-    sheet.sheet_mut().set_focus("Reasoning budget");
+    sheet.sheet_mut().set_focus("Thinking budget");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     type_text(&mut sheet, "4096", &mut cfg, &mut global, &writer);
     let action = press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
-    assert!(matches!(action, PanelAction::ReloadConfig));
+    assert!(matches!(action, PanelAction::ReloadConfigWithMessage(_)));
     assert_eq!(cfg.model_settings(&model).reasoning_budget, Some(4096));
     assert_eq!(cfg.model_settings(&model).max_tokens, Some(2048));
 }

@@ -3,24 +3,27 @@
 //! `surface` card with a `line` border and the menus' shadow: `15% of
 //! context used` and `~39.1K / 262K` on one row, a thin bar of the next
 //! request's parts on the track, and a row for each part, its swatch, its
-//! name and its count. It only reads and never takes the keyboard: `esc`,
-//! `⌘W`, a press outside it or a second press on the meter closes it. What
-//! it says is `meter::Card`. `/compact` is here too: it is the meter's
-//! command.
+//! name and its count, then a rule and `Context details…` behind the gear,
+//! which closes the card and opens Settings on the Context page. It never
+//! takes the keyboard: `esc`, `⌘W`, a press outside it or a second press on
+//! the meter closes it. What it says is `meter::Card`. `/compact` is here
+//! too: it is the meter's command.
 
 use std::future::Future;
 
 use agent::AgentOp;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    anchored, deferred, div, point, px, relative, AnyElement, BoxShadow, Context,
+    anchored, deferred, div, point, px, relative, AnyElement, App, BoxShadow, Context,
     InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, SharedString,
-    Styled as _, TestSupportExt as _, Window,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::{Link, Workspace};
+use super::{settings, Link, Workspace};
+use crate::icons::Chrome;
 use crate::meter::Card;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::sections::Section;
+use crate::theme::{space, tokens, Slot, Tokens, Type as _};
 
 /// The card's width.
 pub(super) const WIDTH: f32 = 300.;
@@ -28,6 +31,8 @@ pub(super) const WIDTH: f32 = 300.;
 const GAP: f32 = 6.;
 /// The bar's height.
 const BAR: f32 = 4.;
+/// What the card's bar and its segments are named by (`{BAR_ID}-0`).
+const BAR_ID: &str = "meter-card-bar";
 
 /// Send the op `make` builds with a reply channel, and wait for the reply.
 fn ask<T: Send + 'static>(
@@ -72,6 +77,35 @@ impl Workspace {
         cx.notify();
     }
 
+    /// What the Settings sheet and the palette know of the session in front,
+    /// for the rows drawn only for one: its model counts only with a session.
+    #[must_use]
+    pub fn settings_front(&self) -> settings::index::Front {
+        let session = self.current.is_some();
+        settings::index::Front {
+            session,
+            model: session && self.facts.model_ref().is_some(),
+        }
+    }
+
+    /// The config the session in front runs on: the user's file with its own
+    /// folder's project config over it (`Saver::config_of`); the tray's
+    /// facts' with no agent behind the window.
+    #[must_use]
+    pub fn session_config(&self) -> agent::Config {
+        self.link.as_ref().map_or_else(
+            || self.facts.config().clone(),
+            |link| link.saver.config_of(&link.op_tx),
+        )
+    }
+
+    /// A press on `Context details…`: the card goes and Settings opens on the
+    /// Context page.
+    pub fn open_context_details(&mut self, cx: &mut Context<Self>) {
+        self.close_meter_card(cx);
+        settings::open(settings::Show::section(Section::Context), cx);
+    }
+
     /// Take the card away.
     pub(super) fn close_meter_card(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.composer.meter_open) {
@@ -97,18 +131,38 @@ impl Workspace {
     /// and the meter its new count, from the agent's events. A refusal is a
     /// notice above the conversation.
     pub fn compact_now(&mut self, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        self.compact_then(cx, move |outcome, app| {
+            if let Err(why) = outcome {
+                let _ = this.update(app, |ws, cx| ws.notice(why, cx));
+            }
+        });
+    }
+
+    /// Compact the conversation, and `done` is told how it ended once it has:
+    /// the messages before and after, or the refusal in the SDK's words. It
+    /// is the only place the outcome is said: the caller says it, as the
+    /// composer's `/compact` does with a notice and the context page of
+    /// Settings with its status line. `done` never runs inside this call (the
+    /// caller may be inside an update of its own).
+    pub fn compact_then(
+        &mut self,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(Result<(usize, usize), String>, &mut App) + 'static,
+    ) {
         let Some(link) = self.link.clone() else {
-            self.notice("Compacting is not available here".to_string(), cx);
+            let why = agent::present::COMPACT_UNAVAILABLE.to_string();
+            cx.defer(move |app| done(Err(why), app));
             return;
         };
         let session_id = self.current.clone().unwrap_or_default();
         let asked = ask(&link, move |reply| AgentOp::Compact { session_id, reply });
-        cx.spawn(async move |this, cx| {
-            let outcome = asked.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(Ok(_)) => {}
-                Ok(Err(why)) | Err(why) => ws.notice(agent::present::sentence(&why), cx),
-            });
+        cx.spawn(async move |_, cx| {
+            let outcome = match asked.await {
+                Ok(Ok(sizes)) => Ok(sizes),
+                Ok(Err(why)) | Err(why) => Err(agent::present::sentence(&why)),
+            };
+            cx.update(|app| done(outcome, app));
         })
         .detach();
     }
@@ -142,8 +196,9 @@ pub(super) fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyE
         .occlude()
         .slot(Slot::Ui, &t)
         .child(head(&card, &t))
-        .child(bar(&card, &t))
+        .child(bar(&card, &t, BAR_ID))
         .child(rows(&card, &t))
+        .child(details(&card, &t, cx))
         // A press outside closes it; when that press is on the meter, the
         // meter's click does not open it again.
         .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
@@ -204,11 +259,13 @@ fn head(card: &Card, t: &Tokens) -> impl IntoElement {
 }
 
 /// The thin bar: each part its share of the window in its colour, from the
-/// left, on the `raised` track.
-fn bar(card: &Card, t: &Tokens) -> impl IntoElement {
+/// left, on the `raised` track. The Context page draws the same bar under
+/// ids of its own (`id`).
+pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement {
     h_flex()
-        .id("meter-card-bar")
+        .id(id)
         .test_support()
+        .flex_none()
         .w_full()
         .h(px(BAR))
         .gap(px(2.))
@@ -222,7 +279,7 @@ fn bar(card: &Card, t: &Tokens) -> impl IntoElement {
                 .filter(|(_, part)| part.share > 0.)
                 .map(|(index, part)| {
                     div()
-                        .id(SharedString::from(format!("meter-card-bar-{index}")))
+                        .id(SharedString::from(format!("{id}-{index}")))
                         .test_support()
                         .flex_none()
                         .h_full()
@@ -230,6 +287,35 @@ fn bar(card: &Card, t: &Tokens) -> impl IntoElement {
                         .rounded(px(BAR / 2.))
                         .bg(t.of(part.role))
                 }),
+        )
+}
+
+/// The footer: a rule, and `Context details…` behind the gear in `hint`,
+/// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12).
+fn details(card: &Card, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let raised = t.raised;
+    v_flex()
+        .id("meter-card-footer")
+        .test_support()
+        .gap(px(4.))
+        .child(div().flex_none().h(px(1.)).bg(t.line))
+        .child(
+            h_flex()
+                .id("meter-card-details")
+                .test_support()
+                .aria_label(card.details)
+                .min_h(px(space::row(t.size)))
+                .px(px(6.))
+                .mx(px(-6.))
+                .gap(px(8.))
+                .items_center()
+                .rounded(px(5.))
+                .text_color(t.hint)
+                .cursor_pointer()
+                .hover(move |row| row.bg(raised))
+                .child(Chrome::Settings.painted(t.hint))
+                .child(div().min_w_0().truncate().child(card.details))
+                .on_click(cx.listener(|ws, _, _, cx| ws.open_context_details(cx))),
         )
 }
 

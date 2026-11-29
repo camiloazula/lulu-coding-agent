@@ -597,6 +597,7 @@ mod tests {
             &crate::views::settings::skills::Found::default(),
             &crate::views::settings::plugins::Found::default(),
             "~/.lulu",
+            index::Front::default(),
         )
     }
 
@@ -928,6 +929,7 @@ mod tests {
                 &crate::views::settings::skills::Found::default(),
                 &crate::views::settings::plugins::Found::default(),
                 "~/.lulu",
+                index::Front::default(),
             ),
             &[],
             None,
@@ -961,6 +963,7 @@ mod tests {
                 &crate::views::settings::skills::Found::default(),
                 &crate::views::settings::plugins::Found::default(),
                 "~/.lulu",
+                index::Front::default(),
             ),
             &[],
             None,

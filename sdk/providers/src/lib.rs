@@ -33,7 +33,7 @@ mod unconfigured;
 mod withheld_key_wire_tests;
 
 pub use anthropic::AnthropicProvider;
-pub use context_window::ModelInfo;
+pub use context_window::{plausible_context_window, ModelInfo, MAX_REASONABLE_CONTEXT_WINDOW};
 pub use engine::{detected_engine, ensure_detected};
 pub use http::{set_raw_stream_sink, RawStreamSink};
 pub use instrumented::{set_trace_payloads, trace_payloads_enabled, InstrumentedModel};

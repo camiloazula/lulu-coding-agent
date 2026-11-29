@@ -108,7 +108,7 @@ impl Workspace {
         };
         // The Settings sheet's own index: the sheet lists its servers from the
         // user's config and the capabilities from the registry.
-        let config = self.facts.config();
+        let config = &self.session_config();
         let global = cx
             .try_global::<settings::Hub>()
             .map_or_else(|| config.clone(), |hub| hub.link.saver.global());
@@ -122,6 +122,7 @@ impl Workspace {
             &settings::skills::Found::read(config, self.skills_at()),
             &settings::plugins::Found::read(config, self.skills_at()),
             &crate::settings::home_label(),
+            self.settings_front(),
         );
         let now = self.clock.now_utc();
         let whens = self

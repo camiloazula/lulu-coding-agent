@@ -7,7 +7,7 @@ use model::{BackendProtocol, Limit, LimitSource, ModelLimits};
 
 /// Reject tokenizer sentinels such as `1e30` while leaving room for future
 /// million-token models.
-pub(crate) const MAX_REASONABLE_CONTEXT_WINDOW: u64 = 100_000_000;
+pub const MAX_REASONABLE_CONTEXT_WINDOW: u64 = 100_000_000;
 
 /// Accept a context window only if it could plausibly be one.
 ///
@@ -19,7 +19,8 @@ pub(crate) const MAX_REASONABLE_CONTEXT_WINDOW: u64 = 100_000_000;
 /// it. Out-of-range means "unknown" (`None`), which leaves the guards off too
 /// but keeps the provider's own overflow response authoritative and lets
 /// `/model` settings report a window it did not accept.
-pub(crate) fn plausible_context_window(window: usize) -> Option<usize> {
+#[must_use]
+pub fn plausible_context_window(window: usize) -> Option<usize> {
     let n = u64::try_from(window).ok()?;
     (1..=MAX_REASONABLE_CONTEXT_WINDOW)
         .contains(&n)
