@@ -413,6 +413,37 @@ pub(crate) fn endpoint_of(protocol: BackendProtocol, custom: Option<String>) -> 
     }
 }
 
+/// The host (and port, when the address names one) of `base_url`: what a person
+/// reads to know which server is meant. No scheme, path or user info (an
+/// address may carry a password). Text that is not an address (`host:8080/v1`,
+/// `user:pass@host:8080`) is cut to what follows its last `@` and precedes its
+/// first `/`, so no password is left in it.
+#[must_use]
+pub fn host_of(base_url: &str) -> String {
+    let trimmed = base_url.trim();
+    if let Ok(parsed) = url::Url::parse(trimmed) {
+        match (parsed.host_str(), parsed.port()) {
+            (Some(host), Some(port)) => return format!("{host}:{port}"),
+            (Some(host), None) => return host.to_string(),
+            (None, _) => {}
+        }
+    }
+    let after_user = trimmed.rsplit_once('@').map_or(trimmed, |(_, host)| host);
+    after_user
+        .split('/')
+        .next()
+        .unwrap_or(after_user)
+        .to_string()
+}
+
+/// The host of the endpoint requests on `protocol` go to: `custom` when the
+/// provider has an address of its own, else the protocol's own cloud
+/// ([`host_of`]).
+#[must_use]
+pub fn endpoint_host(protocol: BackendProtocol, custom: Option<&str>) -> String {
+    host_of(&endpoint_of(protocol, custom.map(str::to_string)))
+}
+
 /// The models a provider's endpoint offers right now, as their bare ids.
 /// What the `/model` panel and the ACP model picker both list, so a local
 /// server's whole catalogue shows up without being named in the config.
@@ -420,34 +451,41 @@ pub(crate) fn endpoint_of(protocol: BackendProtocol, custom: Option<String>) -> 
 /// which for a localhost endpoint also probes several native metadata paths
 /// in series and can stall for minutes on a server that accepts the
 /// connection and then hangs.
+///
+/// # Errors
+///
+/// Why the list could not be had, classified as a connection test's is
+/// ([`crate::ProbeError`]): a provider that cannot be asked as configured is
+/// [`crate::ProbeError::NotSent`] with the words that fix it. No error holds
+/// the key.
 pub async fn list_models(
     provider: &ProviderName,
     cfg: &Config,
     timeout: Duration,
-) -> Result<Vec<String>, String> {
-    let protocol = protocol_for(provider, cfg)?;
-    check_configured_transport(provider, cfg)?;
+) -> Result<Vec<String>, crate::ProbeError> {
+    use crate::ProbeError;
+
+    let api_key = cfg.api_key(provider);
+    let custom = cfg.provider_base_url(provider);
+    let secrets = crate::probe::secrets_of(api_key.as_ref(), custom.as_deref());
+    let not_sent = |words: String| ProbeError::NotSent(crate::probe::scrubbed(&words, &secrets));
+    let protocol = protocol_for(provider, cfg).map_err(not_sent)?;
+    check_configured_transport(provider, cfg).map_err(not_sent)?;
     if api_key_missing(provider, cfg) {
-        return Err(crate::missing_key_message(
+        return Err(not_sent(crate::missing_key_message(
             provider.as_str(),
             cfg.keyring_unavailable(),
-        ));
+        )));
     }
-    let api_key = cfg.api_key(provider);
+    let key_sent = api_key
+        .as_ref()
+        .is_some_and(|key| !secrecy::ExposeSecret::expose_secret(key).is_empty());
     let base_url = resolved_base_url(provider, cfg);
-    let fetch = fetch_model_ids(
-        protocol,
-        &base_url,
-        api_key,
-        cfg.provider_base_url(provider).is_none(),
-    );
+    let fetch = fetch_model_ids(protocol, &base_url, api_key, custom.is_none());
     match tokio::time::timeout(timeout, fetch).await {
         Ok(Ok(ids)) => Ok(ids),
-        Ok(Err(error)) => Err(format!("failed to list models: {error}")),
-        Err(_) => Err(format!(
-            "timed out after {}s listing models — is {base_url} reachable?",
-            timeout.as_secs()
-        )),
+        Ok(Err(error)) => Err(crate::probe::classified(&error, key_sent, &secrets)),
+        Err(_) => Err(ProbeError::TimedOut(timeout)),
     }
 }
 
@@ -570,6 +608,32 @@ mod tests {
     use config::Config;
     use secrecy::SecretString;
 
+    #[test]
+    fn a_host_is_what_a_person_reads_of_an_address() {
+        for (address, host) in [
+            ("http://localhost:9090/v1", "localhost:9090"),
+            ("https://api.openai.com/v1", "api.openai.com"),
+            ("http://user:secret@10.0.0.2:8080/v1/", "10.0.0.2:8080"),
+            ("http://[::1]:11434", "[::1]:11434"),
+            ("  not an address  ", "not an address"),
+            ("user:s3cret@10.0.0.2:8080", "10.0.0.2:8080"),
+            ("user:s3cret@host:8080/v1", "host:8080"),
+            ("localhost:1234", "localhost:1234"),
+            ("localhost:1234/v1", "localhost:1234"),
+            ("pa@ss:word@host", "host"),
+        ] {
+            assert_eq!(host_of(address), host, "{address}");
+        }
+        assert_eq!(
+            endpoint_host(BackendProtocol::Anthropic, None),
+            "api.anthropic.com"
+        );
+        assert_eq!(
+            endpoint_host(BackendProtocol::OpenAi, Some("http://127.0.0.1:1234")),
+            "127.0.0.1:1234"
+        );
+    }
+
     /// The former `unsupported_provider_returns_useful_error` test is gone.
     /// `resolve_model` takes a `ModelRef`, so a malformed selection cannot be
     /// constructed to hand it; a provider nothing configures resolves to a
@@ -632,14 +696,17 @@ mod tests {
             let error = list_models(&reference.provider, &cfg, Duration::from_secs(1))
                 .await
                 .expect_err("official cloud requires a key");
-            assert!(error.ends_with("(OS keyring unavailable)"), "{error}");
+            assert!(
+                error.to_string().ends_with("(OS keyring unavailable)"),
+                "{error}"
+            );
         }
         // With a keyring the words are unchanged.
         let plain = Config::default();
         let error = list_models(&ProviderName::openai(), &plain, Duration::from_secs(1))
             .await
             .expect_err("official cloud requires a key");
-        assert_eq!(error, "no API key configured for openai");
+        assert_eq!(error.to_string(), "no API key configured for openai");
     }
 
     #[tokio::test]
@@ -957,6 +1024,7 @@ mod tests {
             list_models(&ProviderName::openai(), &cfg, Duration::from_secs(1))
                 .await
                 .unwrap_err()
+                .to_string()
                 .contains("allow_insecure_http"),
             "the model list goes through the same gate"
         );
@@ -1173,6 +1241,7 @@ mod tests {
         )
         .await
         .unwrap_err()
+        .to_string()
         .contains("Groq"));
         assert_eq!(
             preload_model_metadata(&"Grok:m".parse().unwrap(), &cfg).await,

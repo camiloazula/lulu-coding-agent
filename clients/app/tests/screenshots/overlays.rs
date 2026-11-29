@@ -207,7 +207,7 @@ fn overlays_stay_in_the_window(
                     loaded("openai", &models),
                     list(
                         "groq",
-                        agent::model_ops::ModelListState::Error("no key".to_string()),
+                        agent::model_ops::ModelListState::Error("no key".into()),
                     ),
                 ],
                 cx,

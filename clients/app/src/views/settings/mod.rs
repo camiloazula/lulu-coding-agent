@@ -1015,6 +1015,12 @@ impl SettingsSheet {
         if self.close_picker(window, cx) {
             return;
         }
+        // The menu of a searchable select that is open (Model, Font): its
+        // search field has the keyboard, and the key would close the sheet.
+        if self.model_menu_open(window, cx) || self.font_menu_open(window, cx) {
+            window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
+            return;
+        }
         // The Protocol and Engine lists, the Add plugin menu and the delete
         // questions are drawn by the sheet, with no keyboard of their own:
         // they go first.

@@ -30,6 +30,12 @@ pub const TAGLINE: &str = "coding agent for local LLMs";
 /// Between facts on one row: `5.4s · 1.8k in · 312 out`.
 pub const FACT_SEPARATOR: &str = " · ";
 
+/// What a pill that holds an error offers: to show, and to hide, the raw words
+/// behind it (an MCP server's status, a provider's failed model list or
+/// connection test).
+pub const SHOW_ERROR_LABEL: &str = "Show error";
+pub const HIDE_ERROR_LABEL: &str = "Hide error";
+
 /// A secret's stored value, never shown.
 pub const SECRET_MASK: &str = "••••••••";
 

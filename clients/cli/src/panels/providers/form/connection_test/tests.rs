@@ -517,6 +517,7 @@ fn an_answer_put_in_by_hand_shows_like_a_real_one() {
     form.model.test = Test::standing_at(Some(Outcome {
         words: "reachable · 12 models".to_string(),
         reachable: true,
+        problem: None,
     }));
     form.refresh(&Config::default());
     let row = form

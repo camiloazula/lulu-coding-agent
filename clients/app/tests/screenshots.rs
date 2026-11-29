@@ -487,6 +487,7 @@ mod macos {
             cards::states_board(context(), &out, dark);
             palette_help::palette(context(), &out, dark);
             settings::providers(context(), &out, dark);
+            settings::defaults(context(), &out, dark);
             settings::editor(context(), &out, dark);
             context_page::board(context(), &out, dark);
             appearance::boards(context, &out, dark);
@@ -621,6 +622,7 @@ mod macos {
             live::process_home();
             for dark in [true, false] {
                 settings::providers(context(), &out_dir(), dark);
+                settings::defaults(context(), &out_dir(), dark);
                 settings::editor(context(), &out_dir(), dark);
                 context_page::board(context(), &out_dir(), dark);
                 context_page::crowded(context(), &out_dir(), dark);

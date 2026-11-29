@@ -39,9 +39,10 @@ pub struct ProbeTarget<'a> {
 /// person reads; none of them holds the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeError {
-    /// The address is one lulu does not send a key to (cleartext `http` to a
-    /// host outside the local network, or not an address at all). No request
-    /// was made.
+    /// Nothing was asked: the provider cannot be asked as configured (its
+    /// protocol cannot be resolved, or its address is one lulu does not send a
+    /// key to: cleartext `http` to a host outside the local network, or not an
+    /// address at all). No request was made.
     NotSent(String),
     /// The protocol's own cloud needs a key and there is none. No request was
     /// made.
@@ -91,6 +92,63 @@ impl fmt::Display for ProbeError {
 
 impl std::error::Error for ProbeError {}
 
+/// The first sentence of `words` without its full stop, and whether more
+/// follows it: a refusal's reason up front, and its fix behind it.
+fn sentence(words: &str) -> (&str, bool) {
+    match words.split_once(". ") {
+        Some((first, _)) => (first, true),
+        None => (words.trim_end_matches('.'), false),
+    }
+}
+
+impl ProbeError {
+    /// A short line of what is wrong, for a pill: it names the `host` (host and
+    /// port, see [`crate::resolver::host_of`]) and never holds the key or the
+    /// server's own words ([`Self::detail`] has those).
+    #[must_use]
+    pub fn summary(&self, host: &str) -> String {
+        match self {
+            Self::Unreachable(_) => format!("Not reachable at {host}"),
+            Self::TimedOut(after) if after.as_secs() >= 1 => {
+                format!("No answer from {host} after {} s", after.as_secs())
+            }
+            Self::TimedOut(after) => {
+                format!("No answer from {host} after {} ms", after.as_millis())
+            }
+            Self::AuthRefused {
+                status,
+                key_sent: true,
+            } => format!("The key was refused ({status})"),
+            Self::AuthRefused {
+                status,
+                key_sent: false,
+            } => format!("The server wants an API key ({status})"),
+            Self::NoKey => "No API key".to_string(),
+            Self::NotAModelList => format!("{host} answered, but not with a model list"),
+            Self::Redirected => format!("{host} redirected the request"),
+            Self::NotSent(words) => sentence(words).0.to_string(),
+            Self::Failed(_) => format!("{host} answered with an error"),
+        }
+    }
+
+    /// The raw words behind the [`summary`](Self::summary), when there are any
+    /// (the transport's cause, the server's own words, the refusal's reason),
+    /// for a person who asks. Scrubbed of the key like `Display`.
+    #[must_use]
+    pub fn detail(&self) -> Option<&str> {
+        match self {
+            Self::Unreachable(words) | Self::Failed(words) => Some(words),
+            // The words are the summary; what follows its first sentence is
+            // the rest of them.
+            Self::NotSent(words) => sentence(words).1.then_some(words.as_str()),
+            Self::Redirected => Some(crate::http::REDIRECT_REFUSED),
+            Self::NoKey | Self::AuthRefused { .. } | Self::NotAModelList | Self::TimedOut(_) => {
+                None
+            }
+        }
+    }
+}
+
 /// List the models `target` offers, bare ids, within `timeout`.
 ///
 /// # Errors
@@ -128,7 +186,7 @@ pub async fn probe_models(
 /// The answer's error as a [`ProbeError`], with every secret taken out of its
 /// words (a server may echo what it was sent, and a transport error names the
 /// address, userinfo included).
-fn classified(error: &ModelError, key_sent: bool, secrets: &[String]) -> ProbeError {
+pub(crate) fn classified(error: &ModelError, key_sent: bool, secrets: &[String]) -> ProbeError {
     match error {
         ModelError::Auth { status, .. } => ProbeError::AuthRefused {
             status: *status,
@@ -148,12 +206,17 @@ fn classified(error: &ModelError, key_sent: bool, secrets: &[String]) -> ProbeEr
 /// Everything in `target` that must not show: the key, and the password of an
 /// address that carries one.
 fn secrets_in(target: &ProbeTarget<'_>) -> Vec<String> {
+    secrets_of(target.api_key.as_ref(), target.base_url)
+}
+
+/// The key, and the password of the address when it carries one: what must not
+/// show in words about a request to `base_url`.
+pub fn secrets_of(key: Option<&SecretString>, base_url: Option<&str>) -> Vec<String> {
     let mut secrets = Vec::new();
-    if let Some(key) = &target.api_key {
+    if let Some(key) = key {
         secrets.push(key.expose_secret().to_string());
     }
-    if let Some(password) = target
-        .base_url
+    if let Some(password) = base_url
         .and_then(|address| reqwest::Url::parse(address).ok())
         .and_then(|address| address.password().map(str::to_string))
     {
@@ -164,7 +227,7 @@ fn secrets_in(target: &ProbeTarget<'_>) -> Vec<String> {
 }
 
 /// `words` with each secret replaced by `…`.
-fn scrubbed(words: &str, secrets: &[String]) -> String {
+pub(crate) fn scrubbed(words: &str, secrets: &[String]) -> String {
     secrets.iter().fold(words.to_string(), |words, secret| {
         words.replace(secret, "…")
     })

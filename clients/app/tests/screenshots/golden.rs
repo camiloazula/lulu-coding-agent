@@ -36,7 +36,7 @@ use image::RgbaImage;
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
 /// tray's provider menu (`app-provider-popover`, §9.12), and the context
 /// meter's card (`app-context-card`, §9.19).
-pub(crate) const BOARDS: [&str; 48] = [
+pub(crate) const BOARDS: [&str; 49] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -59,6 +59,7 @@ pub(crate) const BOARDS: [&str; 48] = [
     "app-composer-image",
     "app-palette",
     "app-settings-providers",
+    "app-settings-defaults-problem",
     "app-settings-editor",
     "app-settings-context",
     "app-settings-appearance",

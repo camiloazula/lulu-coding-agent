@@ -656,10 +656,6 @@ pub const TESTING: &str = "Testing…";
 /// beside it (the error itself is the status's to show).
 pub const ERROR_WORD: &str = "Error";
 pub const TEST_FAILED: &str = "Test failed.";
-/// What the status of a failed server offers: to show, and to hide, the raw
-/// error.
-pub const SHOW_ERROR_LABEL: &str = "Show error";
-pub const HIDE_ERROR_LABEL: &str = "Hide error";
 
 /// Where a server's test stands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

@@ -11,6 +11,8 @@ use std::sync::PoisonError;
 use agent::config::{Config, Profile};
 use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
+use agent::provider_ops::Problem;
+use agent::providers::resolver::host_of;
 use agent::{choices, ModelRef, ProviderName, StatusReport};
 use capability_permission::Mode;
 use capability_skills::sheet::Entry as SkillEntry;
@@ -93,7 +95,8 @@ pub fn effort(facts: &Facts) -> Sheet {
 /// model in use, or the one chosen on the provider menu), as a plain list
 /// with the one in use chosen: the model the session runs, which is the
 /// configured default until one is swapped in. A provider that does not work
-/// (`problem`: its config, or its list failed) has one row saying why, and
+/// (`remembered`: its config says so or the window last heard it failed; or its
+/// list failed) has one row saying why, and
 /// one that lists no model says that it loads or lists none; both link to
 /// its form in Settings.
 pub fn model(
@@ -101,7 +104,7 @@ pub fn model(
     current: Option<&ModelRef>,
     browsing: Option<&ProviderName>,
     lists: &[ModelList],
-    problem: Option<&str>,
+    remembered: Option<&Problem>,
 ) -> Sheet {
     let Some(provider) = browsing else {
         return Sheet::new("Model", Scope::Saved, Filter::Open, Vec::new())
@@ -115,9 +118,13 @@ pub fn model(
             .value("fix in Providers")
             .detail(&provider_note(provider, cfg))
     };
-    let failed = problem.or_else(|| state.as_deref().and_then(ModelListState::problem));
+    // What the window knows of the provider (its config, and what it last heard
+    // of it) comes before what the list says.
+    let failed = remembered
+        .cloned()
+        .or_else(|| state.as_deref().and_then(ModelListState::problem).cloned());
     let rows = match (failed, state.as_deref()) {
-        (Some(why), _) => vec![reason(why).failing()],
+        (Some(why), _) => vec![reason(&why.summary).failing()],
         (None, Some(ModelListState::Loaded(models))) if !models.is_empty() => models
             .iter()
             .map(|bare| {
@@ -151,7 +158,7 @@ pub fn model(
 pub fn provider(
     cfg: &Config,
     current: Option<&ProviderName>,
-    problem: impl Fn(&ProviderName) -> Option<String>,
+    problem: impl Fn(&ProviderName) -> Option<Problem>,
 ) -> Sheet {
     let mut rows: Vec<Row> = cfg
         .provider_names()
@@ -159,7 +166,7 @@ pub fn provider(
         .map(|name| {
             let row = Row::choice(&provider_id(name), name.as_str(), current == Some(name));
             match problem(name) {
-                Some(why) => row.describe(&why).failing(),
+                Some(why) => row.describe(&why.summary).failing(),
                 None => row.describe(&group_title(name, cfg)),
             }
         })
@@ -196,14 +203,6 @@ fn group_title(provider: &ProviderName, cfg: &Config) -> String {
         Some(host) if !host.is_empty() => format!("{name} · {host}"),
         _ => name,
     }
-}
-
-/// An address without its scheme and path: `127.0.0.1:8080`.
-fn host_of(base_url: &str) -> &str {
-    let rest = base_url
-        .split_once("://")
-        .map_or(base_url, |(_, rest)| rest);
-    rest.split('/').next().unwrap_or("")
 }
 
 /// The model in use's engine and limits on the detail line, in the words of
@@ -473,7 +472,7 @@ mod tests {
             loaded("openai", &["nemotron"]),
             with_state(
                 "groq",
-                ModelListState::Error(Frontend::App.no_api_key().to_string()),
+                ModelListState::Error(Frontend::App.no_api_key().into()),
             ),
             with_state("lab", ModelListState::Loading),
             with_state("empty", ModelListState::Loaded(Vec::new())),
@@ -499,12 +498,13 @@ mod tests {
         assert_eq!(browse("empty")[0].describe, "no models");
         // What the config says wins over a list that answered.
         let openai = ProviderName::new("openai").unwrap();
+        let remembered = Problem::plain("It cannot be used: no protocol.");
         let sheet = model(
             &cfg,
             cfg.model.as_ref(),
             Some(&openai),
             &lists,
-            Some("It cannot be used: no protocol."),
+            Some(&remembered),
         );
         assert_eq!(sheet.rows().len(), 1);
         assert!(sheet.rows()[0].failing);
@@ -522,7 +522,7 @@ mod tests {
         }
         let openai = ProviderName::new("openai").unwrap();
         let sheet = provider(&cfg, Some(&openai), |name| {
-            (name.as_str() == "groq").then(|| "connection refused".to_string())
+            (name.as_str() == "groq").then(|| Problem::plain("connection refused"))
         });
         let rows = sheet.rows();
         let chosen: Vec<_> = rows
@@ -573,7 +573,7 @@ mod tests {
         let cfg = config();
         let lists = [with_state(
             "openai",
-            ModelListState::Error("connection refused".to_string()),
+            ModelListState::Error("connection refused".into()),
         )];
         let sheet = model(
             &cfg,
@@ -670,7 +670,7 @@ mod tests {
         let reason = agent::present::KeyNotUsed::OtherAddress;
         let lists = [with_state(
             "groq",
-            ModelListState::Error(reason.line(Frontend::App)),
+            ModelListState::Error(reason.line(Frontend::App).into()),
         )];
         let sheet = model(
             &cfg,

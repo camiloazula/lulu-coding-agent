@@ -15,9 +15,9 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{h_flex, v_flex, IndexPath};
 use gpui_kit::{
-    div, px, AnyElement, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity,
-    IntoElement as _, ParentElement as _, Pixels, Point, SharedString, Styled as _, Subscription,
-    Window,
+    div, px, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity,
+    FocusHandle, Focusable as _, IntoElement as _, ParentElement as _, Pixels, Point, SharedString,
+    Styled as _, Subscription, Window,
 };
 
 use super::kit::{self, Tone};
@@ -195,7 +195,7 @@ impl gpui_kit::component::searchable_list::SearchableListItem for PresetItem {
         Some(self.drawn().into_any_element())
     }
 
-    fn render(&self, _: &mut Window, _: &mut gpui_kit::App) -> impl gpui_kit::IntoElement {
+    fn render(&self, _: &mut Window, _: &mut App) -> impl gpui_kit::IntoElement {
         self.drawn()
     }
 
@@ -252,7 +252,7 @@ impl gpui_kit::component::searchable_list::SearchableListItem for AccentItem {
         Some(self.drawn().into_any_element())
     }
 
-    fn render(&self, _: &mut Window, _: &mut gpui_kit::App) -> impl gpui_kit::IntoElement {
+    fn render(&self, _: &mut Window, _: &mut App) -> impl gpui_kit::IntoElement {
         self.drawn()
     }
 
@@ -364,6 +364,8 @@ pub(super) struct State {
     /// `Custom` was chosen in the accent select and no colour typed yet.
     custom: bool,
     font: Option<Chooser<Fonts>>,
+    /// The Font select's own focus handle while its menu is shut.
+    font_trigger: Option<FocusHandle>,
     size: Option<Chooser<Sizes>>,
     /// The colour picker, while it is open.
     pub(super) picker: Option<picker::Open>,
@@ -608,6 +610,14 @@ impl SettingsSheet {
         state
     }
 
+    /// Whether the Font menu is open.
+    pub(super) fn font_menu_open(&self, window: &Window, cx: &App) -> bool {
+        match (&self.appearance.font, &self.appearance.font_trigger) {
+            (Some((state, _)), Some(trigger)) => kit::menu_is_open(state, trigger, window, cx),
+            _ => false,
+        }
+    }
+
     /// The Font select: Inter, System, then the installed families, which are
     /// read the first time.
     fn font_select(
@@ -656,6 +666,7 @@ impl SettingsSheet {
                 }
             },
         );
+        self.appearance.font_trigger = Some(state.read(cx).focus_handle(cx));
         self.appearance.font = Some((state.clone(), subscription));
         state
     }
@@ -696,7 +707,7 @@ impl SettingsSheet {
     /// The words the Font size select shows, for a test: the item at its
     /// selected place among its items.
     #[must_use]
-    pub fn size_shown(&self, cx: &gpui_kit::App) -> Option<String> {
+    pub fn size_shown(&self, cx: &App) -> Option<String> {
         use gpui_kit::component::searchable_list::SearchableListItem as _;
         let (state, _) = self.appearance.size.as_ref()?;
         let at = state.read(cx).selected_index(cx)?.row;
@@ -706,7 +717,7 @@ impl SettingsSheet {
     /// The name the Accent select shows, for a test: the item at its selected
     /// place among the items it was last given.
     #[must_use]
-    pub fn accent_shown(&self, cx: &gpui_kit::App) -> Option<&'static str> {
+    pub fn accent_shown(&self, cx: &App) -> Option<&'static str> {
         let (state, _) = self.appearance.accent.as_ref()?;
         let (preset, ..) = self.appearance.accent_for?;
         let at = state.read(cx).selected_index(cx)?.row;
@@ -1161,12 +1172,7 @@ impl SettingsSheet {
 /// Put `look` in force and hand it to `saver` as `app.appearance`, to be
 /// written by [`Saver::flush`]: what a choice on this page and a text-size key
 /// pressed anywhere in the window both do.
-pub(in crate::views) fn put_in_force(
-    look: Look,
-    saver: &Saver,
-    window: &mut Window,
-    cx: &mut gpui_kit::App,
-) {
+pub(in crate::views) fn put_in_force(look: Look, saver: &Saver, window: &mut Window, cx: &mut App) {
     let settings = look.settings();
     saver.change(move |cfg| cfg.app.appearance.clone_from(&settings));
     theme::apply(look, Some(window), cx);
@@ -1176,7 +1182,7 @@ pub(in crate::views) fn put_in_force(
 /// Put `look` in force in every window without saving it: what a colour being
 /// picked shows while the pointer is still down. The pick is saved when it is
 /// let go ([`SettingsSheet::commit_pick`]).
-pub(in crate::views) fn preview_look(look: Look, window: &mut Window, cx: &mut gpui_kit::App) {
+pub(in crate::views) fn preview_look(look: Look, window: &mut Window, cx: &mut App) {
     theme::apply(look, Some(window), cx);
     cx.refresh_windows();
 }

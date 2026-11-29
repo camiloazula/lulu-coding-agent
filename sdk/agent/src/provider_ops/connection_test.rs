@@ -23,9 +23,11 @@ use std::time::Duration;
 
 use capabilities_core::sanitize_text;
 use config::{BackendProtocol, Config, ProviderName};
+use providers::probe::secrets_of;
+use providers::resolver::endpoint_host;
 use providers::{probe_models, ProbeError, ProbeTarget};
 
-use super::NewProvider;
+use super::{NewProvider, Problem};
 use crate::credentials::{ExposeSecret, SecretString};
 use crate::present::{models, FACT_SEPARATOR};
 use crate::text::truncate_to_width;
@@ -49,6 +51,10 @@ pub struct Outcome {
     pub words: String,
     /// The server listed its models.
     pub reachable: bool,
+    /// What is wrong, when the test failed: a short line and the raw words
+    /// behind it, for a frontend that shows a pill and the details on demand
+    /// instead of `words`. `None` when the server answered.
+    pub problem: Option<Problem>,
 }
 
 #[derive(Debug)]
@@ -84,9 +90,11 @@ impl Run {
             .as_ref()
             .is_some_and(tokio::task::JoinHandle::is_finished);
         if matches!(*state, State::Running) && ended {
+            let words = "the test ended without an answer";
             *state = State::Done(Outcome {
-                words: "the test ended without an answer".to_string(),
+                words: words.to_string(),
                 reachable: false,
+                problem: Some(Problem::plain(words)),
             });
         }
         match &*state {
@@ -154,11 +162,8 @@ impl Test {
         let answer = Arc::clone(&state);
         // What the words must not hold, kept to take out of them again after
         // they are made printable.
-        let secrets: Vec<String> = request
-            .key
-            .iter()
-            .map(|key| key.expose_secret().to_string())
-            .collect();
+        let secrets = secrets_of(request.key.as_ref(), request.base_url.as_deref());
+        let host = endpoint_host(request.protocol, request.base_url.as_deref());
         let task = tokio::spawn(async move {
             let outcome = describe(
                 probe_models(
@@ -172,6 +177,7 @@ impl Test {
                     timeout,
                 )
                 .await,
+                &host,
                 &secrets,
             );
             *answer.lock().unwrap_or_else(PoisonError::into_inner) = State::Done(outcome);
@@ -290,16 +296,19 @@ impl Request {
     }
 }
 
-/// What the row says of a probe's answer; `secrets` never show in it.
-fn describe(result: Result<Vec<String>, ProbeError>, secrets: &[String]) -> Outcome {
+/// What the row says of a probe's answer from the server at `host`; `secrets`
+/// never show in it.
+fn describe(result: Result<Vec<String>, ProbeError>, host: &str, secrets: &[String]) -> Outcome {
     match result {
         Ok(ids) => Outcome {
             words: format!("reachable{FACT_SEPARATOR}{}", models(ids.len())),
             reachable: true,
+            problem: None,
         },
         Err(error) => Outcome {
             words: shown(&error.to_string(), secrets),
             reachable: false,
+            problem: Some(Problem::of(&error, host, secrets)),
         },
     }
 }
@@ -316,4 +325,44 @@ fn shown(words: &str, secrets: &[String]) -> String {
         .filter(|secret| !secret.is_empty())
         .fold(line, |line, secret| line.replace(secret, "…"));
     truncate_to_width(&line, WIDEST)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_test_has_a_problem_and_a_reachable_one_has_none() {
+        let key = "sk-secret-0123456789".to_string();
+        let down = describe(
+            Err(ProbeError::Unreachable(format!("refused, sent {key}"))),
+            "h:9090",
+            std::slice::from_ref(&key),
+        );
+        assert!(!down.reachable);
+        assert!(down.words.starts_with("could not connect: "), "{down:?}");
+        assert!(!down.words.contains(&key), "{down:?}");
+        let problem = down.problem.expect("a failure says what is wrong");
+        assert_eq!(problem.summary, "Not reachable at h:9090");
+        let detail = problem.detail.expect("the transport's words");
+        assert!(detail.starts_with("refused, sent"), "{detail}");
+        assert!(!detail.contains(&key), "{detail}");
+
+        let up = describe(Ok(vec!["a".into(), "b".into()]), "h", &[]);
+        assert!(up.reachable);
+        assert_eq!(up.problem, None);
+
+        let wrong = describe(
+            Err(ProbeError::AuthRefused {
+                status: 401,
+                key_sent: true,
+            }),
+            "h",
+            &[],
+        );
+        assert_eq!(
+            wrong.problem,
+            Some(Problem::plain("The key was refused (401)"))
+        );
+    }
 }

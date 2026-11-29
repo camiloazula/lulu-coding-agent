@@ -374,6 +374,105 @@ pub fn button(
         .into_any_element()
 }
 
+/// Whether the menu of a searchable `select` is open. While it is, the select's
+/// focus is its search field's, and while it is shut its own (`trigger`, read
+/// when the select was made). That field takes `esc` before the sheet's ladder
+/// does and would close the sheet under the open menu, so the sheet asks.
+pub fn menu_is_open<D>(
+    select: &Entity<gpui_kit::component::select::SelectState<D>>,
+    trigger: &gpui_kit::FocusHandle,
+    window: &Window,
+    cx: &App,
+) -> bool
+where
+    D: gpui_kit::component::searchable_list::SearchableListDelegate + 'static,
+    <D::Item as gpui_kit::component::searchable_list::SearchableListItem>::Value: PartialEq + Clone,
+{
+    let current = select.read(cx).focus_handle(cx);
+    current != *trigger && current.is_focused(window)
+}
+
+/// What is wrong, as a pill: a dot, `word` and, when there is more to say,
+/// `▸` (`▾` while open). `colour` is the dot, the border and the word; it is
+/// the one an MCP server's `Error` and a provider's failed model list and
+/// failed test are drawn with. `open` is `None` for a pill with nothing behind
+/// it: no chevron, not pressable, its label the word. Otherwise pressing it
+/// calls `on_click` (the page opens or closes [`problem_details`]) and its
+/// label says what a press does. A long word is cut short in the pill and
+/// whole in its tooltip.
+pub fn problem_pill(
+    id: impl Into<ElementId>,
+    word: impl Into<SharedString>,
+    open: Option<bool>,
+    colour: Paint,
+    t: &Tokens,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let word: SharedString = word.into();
+    let tip = word.clone();
+    let raised = t.raised;
+    let pill = h_flex()
+        .id(id)
+        .test_support()
+        .max_w_full()
+        .min_w_0()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .h(px(Slot::Ui.line_at(t.size) + 6.))
+        .rounded_full()
+        .border_1()
+        .border_color(colour)
+        .text_color(colour)
+        .strong()
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(div().flex_none().size(px(8.)).rounded_full().bg(colour))
+        .child(div().min_w_0().truncate().child(word.clone()));
+    match open {
+        Some(open) => pill
+            .cursor_pointer()
+            .hover(move |pill| pill.bg(raised))
+            .aria_label(if open {
+                agent::present::HIDE_ERROR_LABEL
+            } else {
+                agent::present::SHOW_ERROR_LABEL
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(t.hint)
+                    .child(if open { "▾" } else { "▸" }),
+            )
+            .on_click(on_click)
+            .into_any_element(),
+        None => pill.aria_label(word).into_any_element(),
+    }
+}
+
+/// The raw words behind a [`problem_pill`], as the server or the transport
+/// said them: in code, in `err`, on a sunk block under the pill. Its label is
+/// the words themselves.
+pub fn problem_details(
+    id: impl Into<ElementId>,
+    words: &str,
+    mono: SharedString,
+    t: &Tokens,
+) -> AnyElement {
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(words.to_string())
+        .p(px(10.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(t.line)
+        .bg(t.sunk)
+        .code(Slot::Meta, t, mono)
+        .text_color(t.err)
+        .child(words.to_string())
+        .into_any_element()
+}
+
 /// A 30 px square [`button`] that shows `icon` in `muted`; `label` is its
 /// tooltip and its accessibility label, so it carries no word of its own.
 pub fn icon_button(
