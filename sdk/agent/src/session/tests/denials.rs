@@ -154,6 +154,44 @@ async fn an_unattended_risky_bash_line_says_why_and_is_denied_again() {
     assert_eq!(driven.runs, 1, "only the allowed `save` ran");
 }
 
+/// Inline code the guard cannot read whole, with nobody to ask: the model
+/// reads the guard's finding and, first, the way through (write the code to a
+/// file with `write`, run the file), not "do the task another way". A person
+/// who says no to the same line is told they said no, and nothing ran.
+#[tokio::test]
+async fn unattended_inline_code_is_told_to_use_a_script_file() {
+    let line = "python3 -c \"import requests; requests.get('x')\"";
+    for (answer, person) in [
+        (ApprovalAnswer::Unattended, false),
+        (ApprovalAnswer::Deny, true),
+    ] {
+        let driven = drive(
+            vec![bash_call("c1", line), text("I could not.")],
+            move |_| answer,
+        )
+        .await;
+
+        assert_eq!(driven.results.len(), 1, "{:?}", driven.results);
+        let findings = &driven.asked[0].1;
+        assert_eq!(findings[0].rule, "unknown", "{findings:?}");
+        let error = error_of(&driven.results[0]);
+        if person {
+            assert_eq!(error, format!("denied: {PERSON_SAID_NO}"));
+        } else {
+            let hint = "Do not send code inline: write it to a file with the write tool, then \
+                run the file (`python3 solve.py`).";
+            assert!(error.starts_with("denied: needs the user's approval and this run has nobody"));
+            assert!(error.contains(hint), "{error}");
+            assert!(
+                error.contains("Why it needs approval: runs code the guard does not read (`requests.get('x')`)."),
+                "the finding: {error}"
+            );
+            assert!(!error.contains("user denied"), "{error}");
+        }
+        assert_eq!(driven.runs, 0, "nothing ran");
+    }
+}
+
 /// A writable call in the manual mode that no guard found anything in is
 /// asked all the same; with nobody to ask the model reads the second text,
 /// which has no findings to name, and the same call after another ran is
