@@ -673,7 +673,7 @@ mod macos {
             golden::finish(false);
             return;
         }
-        // `-- add`: the composer's `+`, its Add menu and Plugins submenu.
+        // `-- add`: the composer's `+`, its Add menu and its submenus.
         if std::env::args().nth(1).as_deref() == Some("add") {
             for dark in [true, false] {
                 add_menu::board(context(), &out_dir(), dark);

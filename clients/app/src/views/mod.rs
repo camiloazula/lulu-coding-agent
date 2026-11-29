@@ -5,6 +5,7 @@
 mod add_menu;
 mod commands;
 mod composer;
+pub use add_menu::Submenu;
 pub use commands::on_app_action;
 pub use composer::Which;
 mod empty;

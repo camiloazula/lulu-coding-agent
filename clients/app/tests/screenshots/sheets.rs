@@ -1778,6 +1778,54 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
     click(&mut cx, row);
     assert_eq!(off(), 0, "and back");
 
+    // Skills the same way: its submenu in Plugins' place, a switch written
+    // to the config, and `Manage skills…` opening Settings on Skills.
+    let skill_dir = super::live::process_home().join("skills/menu-notes");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: menu-notes\ndescription: Notes from the menu\n---\nBody\n",
+    )
+    .unwrap();
+    let config = rig.saver.config();
+    let roots = lulu_sdk::capabilities::plugins::session_skill_roots(
+        &config,
+        std::slice::from_ref(&folder),
+    );
+    let skill = capability_skills::sheet::entries(
+        &config,
+        config.profile(),
+        std::slice::from_ref(&folder),
+        &roots,
+    )
+    .into_iter()
+    .find(|entry| entry.skill.name == "menu-notes")
+    .unwrap();
+    let skills_off = || {
+        use capability_skills::SkillsConfigExt as _;
+        rig.saver.config().skills_off().len()
+    };
+    click(&mut cx, "popover-row-add-skills".to_string());
+    assert_eq!(skills_off(), 0);
+    click(&mut cx, format!("skills-row-skill:{}", skill.id()));
+    assert_eq!(
+        skills_off(),
+        1,
+        "the skill's switch is written to the config"
+    );
+    click(&mut cx, "skills-row-manage-skills".to_string());
+    rig.frame(&mut cx);
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).map(|sheet| sheet.read(cx).section())),
+        Some(Section::Skills),
+        "Manage skills… opens Settings on Skills"
+    );
+    std::fs::remove_dir_all(&skill_dir).ok();
+    rig.press(&mut cx, "escape");
+    assert!(!rig.settings_up(&mut cx));
+
+    click(&mut cx, "composer-add".to_string());
+    click(&mut cx, "popover-row-add-plugins".to_string());
     click(&mut cx, "plugins-row-manage-plugins".to_string());
     rig.frame(&mut cx);
     assert!(rig.settings_up(&mut cx), "Manage plugins… opens Settings");

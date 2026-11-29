@@ -36,6 +36,7 @@ use gpui_kit::{
 
 use futures::FutureExt as _;
 
+use super::add_menu::Submenu;
 use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
 use crate::composer::{self, Attached, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
@@ -1035,25 +1036,26 @@ impl Workspace {
         let Some(open) = self.composer.open.as_mut() else {
             return;
         };
-        // `→` on the Add menu's Plugins opens its submenu, as `enter` does.
-        let submenu = open.which == Which::Add
-            && event.keystroke.key == "right"
-            && open
-                .sheet
-                .focused()
-                .is_some_and(|row| row.id == popovers::ADD_PLUGINS);
-        if submenu {
+        // `→` on a row of the Add menu that has a submenu opens it, as
+        // `enter` does.
+        let submenu = open
+            .sheet
+            .shown_focus()
+            .and_then(|row| Submenu::of_row(&row.id))
+            .filter(|_| open.which == Which::Add && event.keystroke.key == "right");
+        if let Some(kind) = submenu {
             cx.stop_propagation();
-            self.open_plugins_menu(true, window, cx);
+            self.open_submenu(kind, true, window, cx);
             return;
         }
         let answer = popover::answer_of(&mut open.sheet, event);
         // A submenu the pointer opened goes once the keys leave its row.
-        if open
-            .sheet
-            .focused()
-            .is_none_or(|row| row.id != popovers::ADD_PLUGINS)
-        {
+        let kept = open.sub.as_ref().is_some_and(|sub| {
+            open.sheet
+                .shown_focus()
+                .is_some_and(|row| row.id == sub.kind.row())
+        });
+        if !kept {
             open.sub = None;
         }
         cx.stop_propagation();
@@ -1118,10 +1120,12 @@ impl Workspace {
                     None => self.composer_takes_keyboard(window, cx),
                 }
             }
-            // Plugins opens its submenu beside it, with the keyboard; the
-            // Add menu stays.
-            Answer::Choose { id } if which == Which::Add && id == popovers::ADD_PLUGINS => {
-                self.open_plugins_menu(true, window, cx);
+            // Skills and Plugins open their submenu beside them, with the
+            // keyboard; the Add menu stays.
+            Answer::Choose { id } if which == Which::Add && Submenu::of_row(&id).is_some() => {
+                if let Some(kind) = Submenu::of_row(&id) {
+                    self.open_submenu(kind, true, window, cx);
+                }
             }
             Answer::Choose { id } if which == Which::Add => {
                 self.close_popover(window, cx);
@@ -1464,12 +1468,26 @@ pub(super) fn render(
         .cloned()
         .collect();
     let pastes = ws.composer.held.pastes_in(&text);
+    let bounds = ws.composer.fact_bounds.clone();
 
     v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
         v_flex()
             .id("composer")
             .test_support()
             .relative()
+            // Where the box is drawn: the Add menu opens over it.
+            .child(
+                gpui_kit::canvas(
+                    move |drawn, _, _| {
+                        bounds
+                            .borrow_mut()
+                            .insert(super::add_menu::COMPOSER_BOX, drawn);
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
             .bg(t.surface)
             .rounded(px(10.))
             .border_1()

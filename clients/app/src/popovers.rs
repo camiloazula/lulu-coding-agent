@@ -13,6 +13,7 @@ use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
 use agent::{choices, ModelRef, ProviderName, StatusReport};
 use capability_permission::Mode;
+use capability_skills::sheet::Entry as SkillEntry;
 use lulu_sdk::capabilities::plugins::sheet::Entry as PluginEntry;
 
 use crate::facts::Facts;
@@ -245,6 +246,7 @@ pub fn clear_ask() -> Sheet {
 pub const ADD_FILES: &str = "add-files";
 pub const ADD_FOLDER: &str = "add-folder";
 pub const ADD_COMMANDS: &str = "add-commands";
+pub const ADD_SKILLS: &str = "add-skills";
 pub const ADD_PLUGINS: &str = "add-plugins";
 /// What a plugin row's id starts with, then the plugin's folder.
 pub const PLUGIN: &str = "plugin:";
@@ -254,7 +256,7 @@ pub const PLUGINS_LINK: &str = "manage-plugins";
 pub const NO_PLUGINS: &str = "no-plugins";
 
 /// The composer's Add menu: files or photos (with their key), a folder, the
-/// slash commands, and the plugins, a submenu.
+/// slash commands, and the skills and the plugins, each a submenu.
 pub fn add() -> Sheet {
     let files_key = crate::keymap::for_act(crate::keymap::Act::AttachFiles)
         .map(crate::keymap::Binding::label)
@@ -263,9 +265,10 @@ pub fn add() -> Sheet {
         Row::choice(ADD_FILES, "Add files or photos", false).value(&files_key),
         Row::choice(ADD_FOLDER, "Add folder", false),
         Row::choice(ADD_COMMANDS, "Slash commands", false),
+        Row::choice(ADD_SKILLS, "Skills", false),
         Row::choice(ADD_PLUGINS, "Plugins", false),
     ];
-    Sheet::new("Add", Scope::Saved, Filter::None, rows)
+    Sheet::new("Add", Scope::Saved, Filter::None, rows).quiet()
 }
 
 /// The Add menu's Plugins submenu: a switch for each plugin the session
@@ -287,12 +290,42 @@ pub fn plugins(entries: &[PluginEntry]) -> Sheet {
         rows.push(Row::locked(NO_PLUGINS, "No plugins"));
     }
     rows.push(Row::link(PLUGINS_LINK, "Manage plugins…").in_group(PLUGINS_LINK));
-    Sheet::new("Plugins", Scope::Saved, Filter::None, rows)
+    Sheet::new("Plugins", Scope::Saved, Filter::None, rows).quiet()
 }
 
 /// A plugin row's id: its folder, which no two plugins share.
 pub fn plugin_id(dir: &std::path::Path) -> String {
     format!("{PLUGIN}{}", dir.display())
+}
+
+/// What a skill row's id starts with, then the skill's root and name.
+pub const SKILL: &str = "skill:";
+/// The Skills submenu's way to Settings › Skills.
+pub const SKILLS_LINK: &str = "manage-skills";
+/// The Skills submenu's row when no skill is found.
+pub const NO_SKILLS: &str = "no-skills";
+
+/// The Add menu's Skills submenu: a switch for each skill the session finds,
+/// project ones first as Settings › Skills lists them, what it does its
+/// tooltip, then the way to Settings › Skills under a rule.
+pub fn skills(entries: &[SkillEntry]) -> Sheet {
+    let mut rows: Vec<Row> = entries
+        .iter()
+        .map(|entry| {
+            Row::toggle(&skill_id(entry), &entry.skill.name, entry.on)
+                .describe(&entry.skill.description)
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(Row::locked(NO_SKILLS, "No skills"));
+    }
+    rows.push(Row::link(SKILLS_LINK, "Manage skills…").in_group(SKILLS_LINK));
+    Sheet::new("Skills", Scope::Saved, Filter::None, rows).quiet()
+}
+
+/// A skill row's id: its root and its name, which no two skills share.
+pub fn skill_id(entry: &SkillEntry) -> String {
+    format!("{SKILL}{}", entry.id())
 }
 
 /// `/status` before the agent has answered.

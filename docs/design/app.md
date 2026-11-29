@@ -413,8 +413,8 @@ window, that each icon is 14 px wide and high.
   The Add menu's (§9.1): `Chrome::Attach` (a paperclip, Lucide's
   `paperclip`, added in `assets.rs`) for Add files or photos; Add folder
   takes `Chrome::Folder`, Slash commands the Commands section's slash in a
-  square and Plugins the Plugins section's piece (`Page`, the same
-  meanings), and its submenu's chevron is the fold's `▸`.
+  square, Skills the Skills section's scroll and Plugins the Plugins section's
+  piece (`Page`, the same meanings), and a submenu's chevron is the fold's `▸`.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
@@ -1180,7 +1180,7 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 
 | § | Component | In the app | Widget |
 |---|---|---|---|
-| 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the `+` at its left and the send button at its right (§5); then the tray (§7). The `+` is a 30 px square icon button (`muted`, `raised` under the pointer and while its menu is open, tooltip `Add files and more`) that opens the **Add menu** over it (§9.12): Add files or photos (`⌘U`, beside it), Add folder, Slash commands and Plugins `▸`, a submenu (below, "The Add menu"). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
+| 9.1 | Input | The composer: `surface`, 10 px radius, full width. Attachments as thumbnails on a row above the text (an image shows itself, a long paste its name and size, each with a remove; a press on an image's card opens it whole in a lightbox, an overlay of §9.12, closed by `esc`, the scrim or `⌘W`, with its name, format, size and weight on its title row); then the text, one to eight rows, typed text in its colours, with the `+` at its left and the send button at its right (§5); then the tray (§7). The `+` is a 30 px square icon button (`muted`, `raised` under the pointer and while its menu is open, tooltip `Add files and more` while its menu is closed) that opens the **Add menu** over the box (§9.12): Add files or photos (`⌘U`, beside it), Add folder, Slash commands, Skills `▸` and Plugins `▸`, each of the last two a submenu (below, "The Add menu"). Files and images drop onto it or paste into it. `enter` sends or queues; `⇧enter` a new line. Placeholder `Ask Lulu anything, or drop files here`; disabled under a question with `Answer the question above to continue` | `Editor` (gpui-component's input in editor mode, the only mode that colours ranges; see below) with the TUI's typed-text colouring; the tray's facts are own buttons |
 | 9.2 | Hint row | None (§6) | |
 | 9.3 | Status line | The tray (§7) | own row in the composer |
 | 9.4 | Your message, and the turn | A turn is the unit. Open: your message behind an `accent` bar, its steps grouped under it, the answer, the footer with `N files changed` linking to the Changes tab. A message that carried images shows a thumbnail each in a row under its words (§15); a click opens the image whole in the pane (§14). Done and not the last, it folds to one row: `▸`, your words cut to a third of the width behind the bar, the summary in muted, `N steps · +A −D · time` on the right (a turn replayed from a saved session has none of those and leaves the place empty; the notice `A saved session shows your messages and its answers, not the steps behind them.` is said once, above the saved turns, §13); click unfolds, and an earlier turn unfolded is drawn in a band, its rows under your words (§15). The last turn stays open; a turn with a problem stays open | `MessageScroller` (a virtual list that follows its tail) over own rows |
@@ -1282,7 +1282,7 @@ How they are built, where it differs from the first design, and why:
   | Meter card (§9.19) | no |
   | Image lightbox | no |
   | Commit dialog | no |
-  | Add menu, and its Plugins submenu | no |
+  | Add menu, and its Skills and Plugins submenus | no |
 
   A sheet's `filterable` is set by the builder that makes it
   (`popovers.rs`, as `Filter::Open` or `Filter::None`, an argument of
@@ -1293,7 +1293,7 @@ How they are built, where it differs from the first design, and why:
   to the next row that can be chosen whose label starts with it (any case,
   wrapping past the end, a locked row skipped; a letter nothing starts with
   leaves the focus), as a macOS menu does; repeating a letter walks the rows
-  that share it. `space` does nothing there (the Plugins submenu's switches
+  that share it. `space` does nothing there (the Add menu's submenus' switches
   flip on `enter`);
   `↑↓`, `enter` and `esc` are as everywhere. The terminal keeps its letter filter on
   every sheet (tui.md §9.12). Help's Popovers rows say it: letters search the
@@ -1315,17 +1315,18 @@ How they are built, where it differs from the first design, and why:
 
 ### The Add menu
 
-The composer's `+` (§9.1) opens a menu over itself, the tray's menus'
-shape (§9.12), 260 px; `app-add-menu-dark.png` and `-light.png` are its
-references. It took the place of the tray's `Commands` button, which only
-opened the palette. Each row is an icon, its name and, on the right, its key
-or the submenu's chevron:
+The composer's `+` (§9.1) opens a menu over the composer's box (its bottom
+6 px over the box's top edge, its left edge on the `+`'s), the tray's
+menus' shape (§9.12), 260 px; `app-add-menu-dark.png` and `-light.png` are
+its references. It took the place of the tray's `Commands` button, which
+only opened the palette. Each row is an icon, its name and, on the right,
+its key or the submenu's chevron:
 
 - **Add files or photos** (`⌘U`, `Act::AttachFiles`, also in the File menu)
   opens the platform's file chooser, any number of files; what it answers is
   attached as a drop is: an image as its `[Image #N]` chip and card, any
   other file as an `@path` mention at the caret. A cancelled chooser adds
-  nothing.
+  nothing; either way the text has the keyboard after.
 - **Add folder** opens the chooser on folders; each is an `@folder/`
   mention, the `/` written as the `@` dialog writes one, and the agent reads
   it as the folder's listing (`agent::at_expand`, which already took a
@@ -1333,28 +1334,52 @@ or the submenu's chevron:
   A folder dropped on the composer is mentioned the same way.
 - **Slash commands** opens the palette on the commands and skills, as `/`
   at the start of an empty composer does.
-- **Plugins `▸`** opens a submenu beside its row, 240 px, its bottom on the
-  row's: a switch for each plugin the session finds
-  (`capability_plugins::sheet::entries`, read when it opens), drawn as
-  Settings' small switch (`ok` on, `line` off) but answering nothing itself,
-  so the menu keeps the keyboard; a plugin that cannot be switched (shadowed,
-  refused) is locked, its state its tooltip; `No plugins` when there is none;
-  and under a rule `Manage plugins…` behind the gear, which closes the menu
-  and opens Settings › Plugins. A switch goes through the plugins
-  capability's one flow (`ops::run(Command::Switch)`, `/plugins on|off`),
-  is written to the user's config as the page's switch is, and the agents
-  rebuild from it (`settings::jobs::reload_agent`); the submenu stays open
-  and redraws from the file, and a refusal or a failed rebuild is said in
-  the tray. Switches, not ticks: a plugin is on or off, as on its page.
+- **Skills `▸`** and **Plugins `▸`** each open a submenu beside their row,
+  240 px, its bottom on the row's: a switch for each skill or plugin the
+  session finds (`capability_skills::sheet::entries` and
+  `capability_plugins::sheet::entries`, read when it opens, project skills
+  first as Settings › Skills lists them), what it does as its tooltip, drawn
+  as Settings' small switch (`ok` on, `hint` off, so an off switch shows on
+  a lit row too) but answering nothing itself, so the menu keeps the
+  keyboard; a plugin that cannot be switched (shadowed, refused) is locked,
+  its state its tooltip; `No skills` or `No plugins` when there is none; and
+  under a rule `Manage skills…` or `Manage plugins…` behind the gear, which
+  closes the menu and opens that Settings page. A switch goes through its
+  capability's one flow (`ops::run(Command::Switch)`, `/skills on|off`,
+  `/plugins on|off`), is written to the user's config as the page's switch
+  is, and the agents rebuild from it (`settings::jobs::reload_agent`); the
+  submenu stays open and redraws from the file, and a refusal or a failed
+  rebuild is said in the tray. Switches, not ticks: a skill or a plugin is
+  on or off, as on its page. Skills take the Skills section's scroll and
+  Plugins its piece (`Page`), the same meanings.
 
-The keys are a menu's (`↑↓`, `enter`, `esc`, a letter jumps). On Plugins,
-`→` or `enter` opens the submenu with the keyboard, and in it `←` or `esc`
-closes it alone and gives the keyboard back to the menu; the pointer on
-Plugins opens it without taking the keyboard, and on another row closes it.
-A press outside both closes both; a press on the `+` closes the menu
-without opening it again. The choosers are asked through a test seam
-(`platform::Choosers`), so the window tests answer them without a system
-dialog.
+One row is lit at a time, and none when the menu opens: the pointer moves
+the highlight (there is no second hover tint), and the keys go on from it;
+the first `↓` lands on the first row and the first `↑` on the last
+(`Sheet::quiet`, which the tray's menus do not use: theirs open on the
+choice in use). On Skills or Plugins, `→` or `enter` opens the submenu with
+the keyboard and its first row lit, and in it `←` or `esc` closes it alone
+and gives the keyboard back to the menu; the pointer on the row opens it
+without taking the keyboard, and on another row closes it, except on its
+way to the submenu: while the pointer stays inside the triangle from where
+it left the row to the submenu's near edge (`add_menu::heading_for`), the
+rows it crosses neither light nor close the submenu, as a macOS menu does.
+A submenu that had the keyboard (a press on one of its rows) gives it back
+to the menu when the other replaces it. A press outside both closes both;
+a press on the `+` closes the menu without opening it again; the `+`'s
+tooltip is not shown while its menu is open. The choosers are asked through
+a test seam (`platform::Choosers`), so the window tests answer them without
+a system dialog.
+
+How the first build went wrong, found in use and each pinned by a window
+test (`tests/screenshots/add_menu.rs`) that fails with the old behaviour:
+the first row was lit on opening and the pointer lit a second beside it
+(three with the submenu's first), and `↓` skipped the first row; the menu
+hung 6 px over the `+`, which is inside the box, so it covered the box's top
+edge; the pointer crossing Slash commands on its way to the submenu closed
+it; an off switch's `line` track vanished on a lit row; and a submenu that
+had the keyboard took it with it when the other replaced it, so `esc` did
+nothing.
 
 ### The context meter's card
 
@@ -2110,7 +2135,7 @@ Forty-seven boards, ninety-four references (each board is `app-<name>-dark.png` 
 | Model popover | `app-model-popover-dark.png`, `app-model-popover-light.png` | 1440 × 900 | The tray's model pressed: the model menu over it, the search field with its placeholder, the server in use's models as a plain list, the one in use filled with the accent and ticked, the pointer's row `raised`; the tray's `openai ⌄ │ model ⌄` |
 | Provider popover | `app-provider-popover-dark.png`, `app-provider-popover-light.png` | 1440 × 900 | The tray's provider pressed while the server in use does not answer: the provider in `err` with the alert icon in the tray, and the provider menu over it with the one in use filled and ticked, the providers that do not work (no key, a key not used, the server down) in `err` with the alert icon, and `Providers…` under a rule |
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | The tray's reasoning pressed on a server that declares its levels: the brain before `Low` in the tray, and the effort menu over it, `None` to `Extra` by their titles, `Low` ticked; no title, filter, detail line or keys row (§9.12) |
-| Add menu | `app-add-menu-dark.png`, `app-add-menu-light.png` | 1440 × 900 | The composer's `+` pressed: the Add menu over it, Add files or photos with `⌘U`, Add folder, Slash commands, and Plugins with its chevron, opened: the submenu beside it with `session-notes` on and `turn-log` just switched off, and `Manage plugins…` behind the gear under a rule (§9.1, "The Add menu") |
+| Add menu | `app-add-menu-dark.png`, `app-add-menu-light.png` | 1440 × 900 | The composer's `+` pressed: the Add menu over the composer, Add files or photos with `⌘U`, Add folder, Slash commands, Skills with its chevron, and Plugins with its chevron, opened and lit: the submenu beside it with `session-notes` on and `turn-log` just switched off, and `Manage plugins…` behind the gear under a rule (§9.1, "The Add menu") |
 | Context meter card | `app-context-card-dark.png`, `app-context-card-light.png` | 1440 × 900 | The meter pressed at 14% of a 262K window: the ring's arc in `accent`, the card over the meter with `14% of context used` and `~39.1K / 262K`, the bar of its three parts and their rows, `~1.4K`, `~7.6K`, `~30.1K` (§9.21) |
 | Image lightbox | `app-composer-image-dark.png`, `app-composer-image-light.png` | 1440 × 900 | A press on the first attachment's card in the composer: the lightbox centred in the window over its scrim, a panel that fits its image (the 160 × 112 image drawn at its own size in a box, the panel the title row's least width, 320 px), `Image` in semibold and `shot.png · PNG · 160×112 · weight` in `hint` on its title row (§9.1, §9.12) |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
