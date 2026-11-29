@@ -234,7 +234,7 @@ fn the_web_search_section_says_when_no_plugin_is_installed() {
             assert_eq!(column("MCP servers"), column("Search plugins"), "{rows:#?}");
             assert!(
                 rows.iter()
-                    .any(|row| row.contains("`lulu plugin add lulu-duckduckgo`")),
+                    .any(|row| row.contains("`lulu plugin add lulu-tavily`")),
                 "the detail line names the command: {rows:#?}"
             );
             // The fact in `hint`.

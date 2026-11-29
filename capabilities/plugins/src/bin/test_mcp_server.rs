@@ -7,7 +7,9 @@
 //! `search` serves only the one tool of a search server, `search(query,
 //! max_results)`, the shape a search plugin's `web_search` alias names (so the
 //! parity test can check an alias against a real plugin's declaration without
-//! starting the vendor's package); any other value, or none, serves. It writes its process id to
+//! starting the vendor's package), under the name the second argument gives
+//! when there is one (the vendor's own tool name); any other value, or none,
+//! serves. It writes its process id to
 //! `$PLUGIN_DATA/pid` when it starts, so a test can see it gone, and appends
 //! the name of each tool it is called with to `$PLUGIN_DATA/calls`, so a test
 //! can see a call never reached it, and each call's arguments, as one JSON
@@ -32,6 +34,9 @@ fn main() {
         std::process::exit(1);
     }
     let search_server = behaviour.as_deref() == Some("search");
+    let search_tool = std::env::args()
+        .nth(2)
+        .unwrap_or_else(|| "search".to_owned());
     if let Some(data) = std::env::var_os("PLUGIN_DATA") {
         let _ = std::fs::write(
             std::path::Path::new(&data).join("pid"),
@@ -62,7 +67,7 @@ fn main() {
                 "jsonrpc": "2.0",
                 "id": id,
                 "result": {"tools": [{
-                    "name": "search",
+                    "name": search_tool,
                     "description": "Search the web.",
                     "inputSchema": {
                         "type": "object",
@@ -133,7 +138,7 @@ fn main() {
                         "{name}={}",
                         std::env::var(name).unwrap_or_else(|_| "<unset>".to_owned())
                     )
-                } else if tool == "search" {
+                } else if tool == search_tool {
                     format!(
                         "Search result for {} ({} results)",
                         request["params"]["arguments"]["query"],

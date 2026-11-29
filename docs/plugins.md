@@ -494,10 +494,9 @@ servers at once, and keeps its folder and storage.
 ## First-party plugins
 
 lulu has no browser and no web search of its own. Each is a plugin that wraps
-an MCP server: the vendor's own, or for DuckDuckGo an independent project's
-(Nick Clyde's). The plugins live in their own repository,
+the vendor's own MCP server. The plugins live in their own repository,
 [`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
-the official registry. Each folder in it is one plugin. There are six today.
+the official registry. Each folder in it is one plugin. There are five today.
 
 The rule for what leaves lulu: judge a capability by the `Capability` methods
 it overrides, not by its name. One that overrides only `tools` is a set of
@@ -513,11 +512,11 @@ Browsing:
 | `lulu-chrome` | `chrome-devtools-mcp` 1.12.0 (Google) | The Chrome you already have installed. Nothing is downloaded |
 | `lulu-playwright` | `@playwright/mcp` 0.0.84 (Microsoft) | Playwright's own Chromium, which you install once |
 
-Web search:
+Web search (there is no DuckDuckGo plugin: DuckDuckGo answers a scraping
+server with a bot challenge, so every search came back empty):
 
 | Plugin | Wraps | Key |
 |---|---|---|
-| `lulu-duckduckgo` | `duckduckgo-mcp-server` 0.7.0 (PyPI, run with `uvx`) | None |
 | `lulu-tavily` | `tavily-mcp` 0.2.22 (npm) | Optional: Tavily's server also works without one |
 | `lulu-exa` | `exa-mcp-server` 3.4.3 (npm) | Required |
 | `lulu-brave` | `@brave/brave-search-mcp-server` 2.1.4 (npm) | Required |
@@ -529,9 +528,8 @@ search tool and its arguments onto lulu's one `web_search(query, max_results)`
 ([the spec](design/plugins.md#canonical-tools)), and, for the three vendors
 that take a key, `secrets` ([below](#keys-for-a-search-plugin)). Exa's and
 Brave's are limited to their search tool (`ENABLED_TOOLS` for Exa,
-`--enabled-tools` for Brave); DuckDuckGo's server also serves `fetch_content`
-and `expand_link`, and Tavily's `tavily_extract`, `tavily_crawl`,
-`tavily_map`, `tavily_research` and `tavily_feedback`. The servers are MIT;
+`--enabled-tools` for Brave); Tavily's server also serves `tavily_extract`,
+`tavily_crawl`, `tavily_map`, `tavily_research` and `tavily_feedback`. The servers are MIT;
 the plugins are `MIT OR Apache-2.0`.
 
 The repository is private for now. lulu fetches it with your own git
@@ -539,17 +537,16 @@ credentials, the way `git clone` would, so you need access to it.
 
 ### Install a search plugin
 
-You need `npx` (Node.js) for Tavily, Exa and Brave, and `uvx` (from `uv`) for
-DuckDuckGo. Both are yours to install: lulu ships neither.
-
-```sh
-lulu plugin add lulu-duckduckgo
-```
-
-That is all `lulu-duckduckgo` needs: no key. For the others:
+You need `npx` (Node.js). It is yours to install: lulu does not ship it.
 
 ```sh
 lulu plugin add lulu-tavily
+```
+
+Tavily's server searches without a key. To give it one, or for Exa and Brave,
+which need theirs:
+
+```sh
 lulu keys set "mcp:lulu-tavily/tavily:TAVILY_API_KEY"
 ```
 
