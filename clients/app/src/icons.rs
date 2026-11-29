@@ -6,16 +6,19 @@
 //! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
 //! icon-only button does) or a [`Page`] icon (a section of the Settings or
 //! Help sheet), and a test fails when another module names one.
-//! The ring that turns, the git icon of a session's row, the meter's bar and the
+//! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
 
 use agent::worktree::Standing;
 use capability_permission::Mode;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
 use gpui_kit::{
-    div, percentage, px, AnyElement, IntoElement as _, ParentElement as _, Styled as _,
-    Transformation,
+    canvas, div, percentage, point, px, AnyElement, Bounds, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, PathBuilder, Pixels, Point, Styled as _,
+    TestSupportExt as _, Transformation,
 };
 
 use crate::help;
@@ -473,8 +476,13 @@ pub fn git(standing: Standing, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-/// The meter's bar (§5, `▰`): 56 × 6 px.
-pub const METER: (f32, f32) = (56., 6.);
+/// The meter's ring (§5, `◔`): 14 px across, as an icon, drawn with a
+/// 2 px stroke.
+pub const RING: f32 = 14.;
+/// The ring's stroke.
+pub const RING_STROKE: f32 = 2.;
+/// The segments a whole turn of the ring is drawn with.
+const RING_STEPS: f32 = 64.;
 
 /// The role the meter fills with: `accent`, `warn` past the proactive mark.
 #[must_use]
@@ -486,20 +494,68 @@ pub fn meter_role(near_full: bool) -> Role {
     }
 }
 
-/// The meter's bar: `fraction` of it filled, on `line`.
+/// The points of the ring's arc for `fraction` of a turn, round `centre` at
+/// `radius`: from twelve o'clock, clockwise (down the screen is `+y`). Empty
+/// for nothing.
+#[must_use]
+pub fn ring_arc(fraction: f32, centre: Point<Pixels>, radius: f32) -> Vec<Point<Pixels>> {
+    let fraction = fraction.clamp(0., 1.);
+    if fraction <= 0. {
+        return Vec::new();
+    }
+    let steps = (RING_STEPS * fraction).ceil().max(2.) as usize;
+    (0..=steps)
+        .map(|step| {
+            let angle = -FRAC_PI_2 + TAU * fraction * step as f32 / steps as f32;
+            point(
+                centre.x + px(radius * angle.cos()),
+                centre.y + px(radius * angle.sin()),
+            )
+        })
+        .collect()
+}
+
+/// The meter's ring: a thin `hint` track, and `fraction` of it filled from
+/// the top, clockwise, `accent` or `warn` past the mark ([`meter_role`]).
 #[must_use]
 pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
+    let track = t.of(Role::Hint);
+    let fill = t.of(meter_role(near_full));
     div()
-        .w(px(METER.0))
-        .h(px(METER.1))
-        .rounded(px(3.))
-        .bg(t.of(Role::Line))
+        .id("meter-ring")
+        .test_support()
+        .flex_none()
+        .size(px(RING))
         .child(
-            div()
-                .h_full()
-                .rounded(px(3.))
-                .w(px(METER.0 * fraction))
-                .bg(t.of(meter_role(near_full))),
+            canvas(
+                |_, _, _| {},
+                move |bounds: Bounds<Pixels>, (), window, _| {
+                    let radius =
+                        (bounds.size.width.min(bounds.size.height).as_f32() - RING_STROKE) / 2.;
+                    let centre = bounds.center();
+                    let stroke = |points: &[Point<Pixels>], closed: bool| {
+                        let mut path = PathBuilder::stroke(px(RING_STROKE));
+                        path.add_polygon(points, closed);
+                        path.build().ok()
+                    };
+                    let mut whole = ring_arc(1., centre, radius);
+                    whole.pop();
+                    if let Some(path) = stroke(&whole, true) {
+                        window.paint_path(path, track);
+                    }
+                    let used = ring_arc(fraction, centre, radius);
+                    if fraction >= 1. {
+                        if let Some(path) = stroke(&whole, true) {
+                            window.paint_path(path, fill);
+                        }
+                    } else if !used.is_empty() {
+                        if let Some(path) = stroke(&used, false) {
+                            window.paint_path(path, fill);
+                        }
+                    }
+                },
+            )
+            .size_full(),
         )
         .into_any_element()
 }
@@ -632,7 +688,33 @@ mod tests {
     fn the_meter_is_accent_and_warn_past_the_mark() {
         assert_eq!(meter_role(false), Role::Accent);
         assert_eq!(meter_role(true), Role::Warn);
-        assert!((METER.0 - 56.).abs() < f32::EPSILON && (METER.1 - 6.).abs() < f32::EPSILON);
+        assert!(
+            (RING - SIZE).abs() < f32::EPSILON,
+            "the ring is an icon's size"
+        );
+    }
+
+    /// The ring fills from twelve o'clock, clockwise: a quarter ends at three
+    /// o'clock, a half at six; nothing draws no arc, and too much is a turn.
+    #[test]
+    fn the_ring_fills_from_the_top_clockwise() {
+        let centre = point(px(10.), px(10.));
+        let near = |a: Point<Pixels>, x: f32, y: f32| {
+            (a.x.as_f32() - x).abs() < 0.01 && (a.y.as_f32() - y).abs() < 0.01
+        };
+        let quarter = ring_arc(0.25, centre, 6.);
+        assert!(near(quarter[0], 10., 4.), "it starts at the top");
+        assert!(
+            near(*quarter.last().unwrap(), 16., 10.),
+            "a quarter ends on the right"
+        );
+        let half = ring_arc(0.5, centre, 6.);
+        assert!(
+            near(*half.last().unwrap(), 10., 16.),
+            "a half ends at the bottom"
+        );
+        assert!(ring_arc(0., centre, 6.).is_empty());
+        assert_eq!(ring_arc(1.5, centre, 6.), ring_arc(1., centre, 6.));
     }
 
     /// The icons the app can draw all resolve in the asset source.

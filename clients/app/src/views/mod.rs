@@ -12,6 +12,7 @@ pub mod help;
 mod inspector;
 mod keycap;
 mod lightbox;
+mod meter;
 pub mod palette;
 pub mod pane;
 mod popover;
@@ -299,8 +300,10 @@ impl Workspace {
                 AgentEvent::ContextUsage {
                     used_tokens,
                     window_tokens,
+                    split,
                 } => {
-                    self.facts.context_usage(*used_tokens, *window_tokens);
+                    self.facts
+                        .context_usage(*used_tokens, *window_tokens, *split);
                     refresh_inspector = true;
                 }
                 AgentEvent::SessionCleared => {
@@ -743,6 +746,9 @@ impl Render for Workspace {
             // it: a popover, the picker, the inspector and the lightbox are
             // exclusive (each closes the others as it opens), the palette closes
             // them and draws above.
+            // The meter's card, while the pointer is on the meter: it only
+            // reads, so it stands aside for any of them.
+            .children(meter::render(self, cx))
             .children(popover::render(self, window, cx))
             .children(files::render(self, window, cx))
             .children(inspector::render(self, window, cx))

@@ -188,9 +188,12 @@ pub enum AgentEvent {
     /// cheap char-based estimate (see `model::estimate`), not a true
     /// tokenisation — err generous. `window_tokens == 0` means the endpoint did
     /// not advertise a window, so the UI must present it as unknown.
+    /// `split` is the same count in its three parts (the system prompt, the
+    /// tool definitions, the messages), adding up to `used_tokens`.
     ContextUsage {
         used_tokens: usize,
         window_tokens: usize,
+        split: crate::ContextSplit,
     },
     /// The command catalog changed after a live model/config/capability
     /// rebuild, as the session the rebuild named sees it. Frontends use this to

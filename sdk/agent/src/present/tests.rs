@@ -3,9 +3,9 @@ use capabilities_core::ToolIdentity;
 use serde_json::json;
 
 use super::{
-    ago, allow_for_session, duration, exact_tokens, file_change, footer, meta, model_fact_rows,
-    model_fact_summary, models, output, since, size, tokens, with_meta, FileChange, OutputRow,
-    Problem, Step, Way,
+    ago, allow_for_session, approx_tokens, context_used, duration, exact_tokens, file_change,
+    footer, meta, model_fact_rows, model_fact_summary, models, output, since, size, tokens,
+    with_meta, FileChange, OutputRow, Problem, Step, Way,
 };
 
 #[test]
@@ -960,4 +960,24 @@ fn the_websearch_command_words() {
         super::unknown_web_search(" brave ", &[]),
         "No web search choice is named brave: there is none."
     );
+}
+
+/// The context meter's card: one decimal below a hundred of a unit, `~` on
+/// an estimate, the window after a slash, the used count alone when the
+/// window is unknown.
+#[test]
+fn the_meter_card_reads_approximate_counts_of_the_window() {
+    for (n, shown) in [
+        (840, "~840"),
+        (1_400, "~1.4K"),
+        (7_000, "~7K"),
+        (39_149, "~39.1K"),
+        (99_999, "~99.9K"),
+        (262_144, "~262K"),
+        (1_250_000, "~1.2M"),
+    ] {
+        assert_eq!(approx_tokens(n), shown, "{n}");
+    }
+    assert_eq!(context_used(39_100, 262_144), "~39.1K / 262K");
+    assert_eq!(context_used(39_100, 0), "~39.1K");
 }

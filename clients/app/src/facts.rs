@@ -35,6 +35,7 @@ pub struct Facts {
     heard: HashMap<ProviderName, Option<String>>,
     used_tokens: usize,
     window_tokens: usize,
+    split: agent::ContextSplit,
 }
 
 impl Facts {
@@ -50,6 +51,7 @@ impl Facts {
             heard: HashMap::new(),
             used_tokens: 0,
             window_tokens: 0,
+            split: agent::ContextSplit::default(),
         }
     }
 
@@ -76,10 +78,32 @@ impl Facts {
         self.thinking.clear();
     }
 
-    /// The estimated size of the next request against the model's window.
-    pub fn context_usage(&mut self, used_tokens: usize, window_tokens: usize) {
+    /// The estimated size of the next request against the model's window,
+    /// and the same count in its three parts.
+    pub fn context_usage(
+        &mut self,
+        used_tokens: usize,
+        window_tokens: usize,
+        split: agent::ContextSplit,
+    ) {
         self.used_tokens = used_tokens;
         self.window_tokens = window_tokens;
+        self.split = split;
+    }
+
+    /// The estimated size of the next request.
+    pub fn used_tokens(&self) -> usize {
+        self.used_tokens
+    }
+
+    /// The model's window, `0` when unknown.
+    pub fn window_tokens(&self) -> usize {
+        self.window_tokens
+    }
+
+    /// The next request in its three parts (`ContextSplit::parts`).
+    pub fn split(&self) -> agent::ContextSplit {
+        self.split
     }
 
     /// The permission mode the session runs in.
@@ -439,10 +463,10 @@ mod tests {
     #[test]
     fn the_meter_rounds_down_and_warns_at_the_plan_threshold() {
         let mut facts = Facts::new(Config::default(), None);
-        facts.context_usage(4_299, 10_000);
+        facts.context_usage(4_299, 10_000, agent::ContextSplit::default());
         assert_eq!(facts.percent(), Some(42));
         assert!(!facts.near_full());
-        facts.context_usage(9_990, 10_000);
+        facts.context_usage(9_990, 10_000, agent::ContextSplit::default());
         assert_eq!(facts.percent(), Some(99));
         assert!(facts.near_full());
         assert!((facts.fraction() - 0.999).abs() < 1e-6);

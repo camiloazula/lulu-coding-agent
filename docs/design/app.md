@@ -105,9 +105,9 @@ the TUI).
 | `accent_soft` | accent 16% | accent 12% | Search matches, the Needs you count |
 | `glint` | `#ffc6a8` | `#f2905e` | The light that crosses the live line's word, and a running session's title in the sidebar |
 | `ok` / `warn` / `err` | `#8fc26b` / `#e0b24a` / `#ff5c5c` | `#3f8f2f` / `#a66f00` / `#d92d20` | Done, needs attention, failed; `warn` is also a session waiting on you, and a session whose folder has changes not committed (its git icon) |
-| `ahead` | `#a78bfa` | `#7c3aed` | The git icon of a session whose folder is clean with commits not yet pushed (§7) |
+| `ahead` | `#a78bfa` | `#7c3aed` | The git icon of a session whose folder is clean with commits not yet pushed (§7); the tool definitions in the context meter's card (§9.21) |
 | `mode_manual` / `mode_auto` / `mode_bypass` | `#b5d46a` / `#5b9cff` / `#ff5c5c` | `#5e7f12` / `#2563eb` / `#d92d20` | The permission mode's icon and word |
-| `tag_path` / `chip_image` / `chip_paste` | `#86aaf5` / `#f2c4a2` / `#7fcfc8` | `#1e4ed0` / `#7a3514` / `#146e68` | Typed text's colours (tui.md §9.1); the context inspector's segments reuse them |
+| `tag_path` / `chip_image` / `chip_paste` | `#86aaf5` / `#f2c4a2` / `#7fcfc8` | `#1e4ed0` / `#7a3514` / `#146e68` | Typed text's colours (tui.md §9.1); the context inspector's segments reuse them, and the meter card's messages `tag_path` |
 | `diff_*`, `sign_*` | from `ok` and `err` at 12% and 32% | the same at 10% and 28% | Row and word tints and the sign cell |
 | `scrim` | black 35% | black 20% | What an overlay dims the workspace with (§9.12) |
 | `shadow` | black 45% | black 18% | The shadow under a notification and a menu (an overlay's is `Tokens::shadow()`, §4) |
@@ -338,7 +338,7 @@ window, that each icon is 14 px wide and high.
 | `▸` `▾` | a chevron, right or down, `hint` | folded, unfolded; the down chevron also marks the strip's title as a menu (§7) |
 | `└` | a 2 px `line` rule down the left of the sub-rows | a step's output |
 | `↳` | a corner-down-right arrow, `hint` | a queued message |
-| `▰` | a bar, 56 × 6 px, `accent` fill on `line`, `warn` past the proactive mark | the context meter |
+| `◔` | a ring, 14 px with a 2 px stroke: a `hint` track, the used share filled from the top, clockwise, in `accent`, `warn` past the proactive mark | the context meter |
 | none | a rectangle with a rule down its left (Lucide `panel-left`), `hint` | the sidebar's toggle (§7) |
 | none | a rectangle with a rule down its right (`panel-right`), `hint` | the review pane's toggle (§7) |
 | none | three dots (`ellipsis`), the button's colour | a session row's menu (§7), drawn where the row's slot is |
@@ -366,7 +366,8 @@ window, that each icon is 14 px wide and high.
   that waits, a title being renamed, a held clock, the `⌃⇥` chooser (which, like
   the rail, has no title to light: a running session has the git icon there, and
   in the rail its ring, standing still).
-- **The meter** is `icons::meter`: its fill is `accent` and `warn` past the
+- **The meter** is `icons::meter`, a ring drawn on a canvas (a `PathBuilder`
+  stroke along `icons::ring_arc`): its fill is `accent` and `warn` past the
   mark, and the figure beside it is `warn` past the mark too.
 - **The send button** is `icons::send_look`: 30 px round; Send an up arrow in
   `accent`, Stop a square in `accent` while a turn or a `!cmd` runs (so a
@@ -1103,8 +1104,10 @@ by default.
   sentence, `Thinking: on · Effort: low`, as its tooltip; the profile
   behind the Profiles section's person icon, `user-round`, with what it
   reads as its tooltip, `Profile · Reads AGENTS.md and the skills in …`), with
-  no `·` between them, and on the right the meter, a bar (§5) with its
-  figure (`warn` past the proactive threshold), and `Commands`. A provider
+  no `·` between them, and on the right the meter, a pill of the ring (§5) and
+  its figure (`warn` past the proactive threshold), `raised` under the pointer,
+  and `Commands`. The pointer on the meter brings up its card (§9.21); a press
+  opens the context inspector (§9.19). A provider
   that does not work is drawn in `err` with the alert icon (`Glyph::Faulty`,
   a circled `!`) after its name, its tooltip the reason: what the config
   alone says (`agent::model_ops::provider_problem`: no protocol, or the
@@ -1118,8 +1121,8 @@ by default.
   Every fact is live and
   opens a menu over itself (§9.12): the mode a three-row choice, the
   provider its providers, the model the switcher of that provider's models,
-  the reasoning its levels, the profile its list, and the meter the context
-  inspector (§9.19). A choice in the mode, model,
+  the reasoning its levels, the profile its list; the meter is the one fact
+  that opens no menu (above). A choice in the mode, model,
   reasoning or profile menu, and `⇧⇥` on the mode, applies to the session
   at once and is saved as the default, so a new session starts with it; every
   running agent is handed the new config, and a session that never chose
@@ -1189,8 +1192,9 @@ gpui-component widget fits and the app draws it from `div`s and tokens.
 | 9.16 | Welcome | None. An empty session has the usual layout (§7): the composer and its tray at the bottom of the centre column, where they stay when the first message goes (nothing moves, and no overlay of §9.12 has to cover them). In the middle of the room above it, **Pick up**, the last session as one chip (`Resume … · running`), and **Or begin with**, three chips drawn from the workspace (the files changed since the last session, the gates, a symbol); the chips are as wide as their words, on `surface` with a `line` border and `raised` under the pointer, and wrap within 760 px. One click sends them. They are on the keyboard too: `tab` in the composer of an empty session goes to Pick up, `↑↓` or `←→` move (the one the keys are on has a `hint` border, as any focused box), `enter` runs it and `esc` (or `tab`) returns to the composer; Help lists it under Composer. The first design centred the composer with the starters as 760 px rows under it. No mark, version, tagline or path: those are the app icon and About (§10); the workspace is the sidebar | own |
 | 9.17 | Aside | A card in the live area, `line` border, `Aside` and `not saved`, the answer, then Keep in the conversation / Dismiss as buttons | own card |
 | 9.18 | Shell card | The same card: the run's row with `open in the pane`, the output's tail, then Save into the conversation (primary) / Skip | own card |
-| 9.19 | Context inspector | The meter's popover, 460 px, centred in the window: a stacked bar of what the next request carries (system prompt and tools, workspace and skills, the conversation, the reply room kept free), each with its tokens; what compacting now would fold and free, and when autocompaction fires; Compact now (primary), Engine and limits… | the popover shell of §9.12, and a `Button` for Compact now |
+| 9.19 | Context inspector | A press on the meter or `/context`, 460 px, centred in the window: a stacked bar of what the next request carries (system prompt and tools, workspace and skills, the conversation, the reply room kept free), each with its tokens; what compacting now would fold and free, and when autocompaction fires; Compact now (primary), Engine and limits… | the popover shell of §9.12, and a `Button` for Compact now |
 | 9.20 | Project dialog | An overlay of §9.12, centred, 480 px, that writes the user's record of a project ([projects.md](projects.md)). Titled `Create project` (from the File menu or the palette's `Sessions › Create project`, empty, or from a header whose folder no project has) or `Edit project` (a header's Edit project…, or `Sessions › Edit project` for the workspace in front, when the record exists). Opening it closes what else is up, a sheet included, as a sheet opening does. A **Name** field (the record's name, or the folder's for a new one; it has the keyboard, `enter` saves); then **Folders**, one 30 px row each in mono with `~` for the home, the first marked `primary` in `hint` and each other with a remove `×`; **Add folder…** opens the platform's folder chooser, and with no folder yet it picks the primary (the dialog then becomes that folder's record if it has one); a chooser that answers after its dialog closed adds nothing. Cancel, and Create or Save (primary). A save runs off the window's thread (`Saver::save_project`): it reads the file's `projects:` again through the SDK's loader, since the window does not watch the file and an entry removed by hand must stay removed, applies `agent::project::set` to that list, and writes it through the saver's config writer, as a provider is saved. A refusal is said under the name in `err`, in the SDK's words (`The project is not saved: it has no name.`; a folder not on this machine adds that such an entry can be kept in `config.yaml`), as is a file that could not be written (`agent::present::config_not_saved`), and nothing is written. After a save the workspaces are named again from the file, a primary not in the sidebar is opened as a workspace, and, when the folders changed, the session in front says `Saved project "lulu". Its folders apply to new sessions.` (`agent::present`: a running session's folders were fixed when it started; a rename alone says nothing). `esc`, `⌘W`, Cancel and the scrim cancel. No Delete: a record is removed in `config.yaml` ([backlog](../backlog.md)) | `views/shell/project.rs` over `project_dialog::Draft`, which holds the name, the folders and the refusal, with its own tests |
+| 9.21 | Context meter card | Over the meter while the pointer is on it, its right edge on the meter's, 300 px: a `surface` card with a `line` border, 10 px radius and the menus' shadow. `14% of context used` (the percent strong, the words `muted`) with `~39.1K / 262K` on the right; a 4 px bar on the `raised` track, each part its share of the window in its colour; a row for each part, a 10 px swatch, its name and its count on the right: System prompt (`muted`), Tool definitions (`ahead`), Messages (`tag_path`). No title, buttons or keys; it never has the keyboard | `views::meter`, what it says `meter::Card` |
 
 Steps' words, the problem titles, footers and notices are `agent::present`'s;
 the app says nothing of its own except its chrome.
@@ -1331,6 +1335,35 @@ why:
   first design hung it from the composer's right edge), shares its shell and
   has no filter. `esc` or a press on the scrim closes it, `enter` is Compact
   now, and opening a fact's popover closes it.
+
+### The context meter's card
+
+The meter is a pill of a ring and its percent; the pointer on it brings up a
+card (§9.21) of what the next request carries, and a press still opens the
+inspector. `app-context-card-dark.png` and `-light.png` are its references.
+How it is built, and why:
+
+- **The card reads, the inspector acts.** The card is a glance: the percent,
+  the count of the window and three parts. Compact now and the plan's marks
+  stay the inspector's, one press away, so the card has no button and never
+  takes the keyboard. It stands aside while a menu or the inspector is open,
+  and the pill stays `raised` while it is up.
+- **The parts come with the count.** `AgentEvent::ContextUsage` carries a
+  `ContextSplit` (system prompt, tool definitions, messages) that adds up to
+  its `used_tokens`: between turns the breakdown `/context` lists, during a
+  turn each counted request (`RunEvent::RequestCounted`) split by the run's
+  estimate and scaled to the count. So the card is never a second report
+  fetched on hover, its rows always add up to its figure, and it follows a
+  running turn as the ring does. The meter still has one writer.
+- **Three parts, not the inspector's four.** The card divides the request the
+  way the request is sent (the leading system message, the tools, the rest);
+  the inspector divides the same count further, to say what could be done
+  about it. The names and the `~39.1K` counts (one decimal below a hundred of
+  a unit, `K` and `M`) are `agent::present`'s and `ContextSplit::parts`', so
+  another frontend shows the same words.
+- **Colours from the tokens.** The parts are `muted`, `ahead` and `tag_path`,
+  the bar's track `raised`, the ring's track `hint`; no colour is the card's
+  own.
 
 ### The Settings sheet
 
@@ -2054,6 +2087,7 @@ Forty-six boards, ninety-two references (each board is `app-<name>-dark.png` and
 | Effort popover | `app-effort-popover-dark.png`, `app-effort-popover-light.png` | 1440 × 900 | The tray's reasoning pressed on a server that declares its levels: the brain before `Low` in the tray, and the effort menu over it, `None` to `Extra` by their titles, `Low` ticked; no title, filter, detail line or keys row (§9.12) |
 | Context inspector | `app-context-dark.png`, `app-context-light.png` | 1440 × 900 | The meter at 82% opened: the inspector centred in the window over its scrim, the stacked bar and its legend, what compacting would free, Compact now |
 | Context inspector, limits | `app-context-limits-dark.png`, `app-context-limits-light.png` | 1440 × 900 | The same with Engine and limits… opened: `/model`'s read-only rows inside the popover |
+| Context meter card | `app-context-card-dark.png`, `app-context-card-light.png` | 1440 × 900 | The pointer on the meter at 14% of a 262K window: the ring's arc in `accent`, the card over the meter with `14% of context used` and `~39.1K / 262K`, the bar of its three parts and their rows, `~1.4K`, `~7.6K`, `~30.1K` (§9.21) |
 | Image lightbox | `app-composer-image-dark.png`, `app-composer-image-light.png` | 1440 × 900 | A press on the first attachment's card in the composer: the lightbox centred in the window over its scrim, a panel that fits its image (the 160 × 112 image drawn at its own size in a box, the panel the title row's least width, 320 px), `Image` in semibold and `shot.png · PNG · 160×112 · weight` in `hint` on its title row (§9.1, §9.12) |
 | States | `app-states-dark.png`, `app-states-light.png` | 1100 × 900 | Notices, a `/retry` turn with a rejected draft and a failed run, two problem blocks with their buttons, the shell and aside cards with buttons, two attachments in the composer, bypass in the tray |
 | Palette | `app-palette-dark.png`, `app-palette-light.png` | 1280 × 820 | `⌘K` over `mo`: Commands with keys beside names, Settings, Skills, Sessions across workspaces matching transcript text |

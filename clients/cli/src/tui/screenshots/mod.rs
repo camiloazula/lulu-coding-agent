@@ -449,6 +449,7 @@ async fn record_tour() -> Vec<Shot> {
     s.agent(AgentEvent::ContextUsage {
         used_tokens: 12_400,
         window_tokens: 128_000,
+        split: agent::ContextSplit::default(),
     })
     .await;
     s.shoot(0);

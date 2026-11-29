@@ -119,6 +119,8 @@ pub(super) struct Composer {
     /// The fact a press outside the menu landed on as it closed the menu:
     /// that press's click does not open the menu again at once.
     pub(super) shut_by_press: Option<Which>,
+    /// The pointer is on the meter: its card is up (`views::meter`).
+    pub(super) meter_hovered: bool,
     /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
     /// with the workspace's files it lists from, and what the window keeps
     /// of the dialog while it is open.
@@ -181,6 +183,7 @@ impl Composer {
             open: None,
             fact_bounds: FactBounds::default(),
             shut_by_press: None,
+            meter_hovered: false,
             files: agent::file_picker::Picker::default(),
             files_view: None,
             before: String::new(),

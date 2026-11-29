@@ -8,7 +8,7 @@ use capabilities_core::budget::Observed;
 use capabilities_core::history;
 use model::{LimitSource, ToolDef};
 
-use super::request::{post_hook_request_tokens, request_floor_tokens};
+use super::request::request_floor_tokens;
 use super::run_state::{Advertised, InTurnPass, RunState};
 use super::stream::StreamOutcome;
 use super::turn_history::TurnHistory;
@@ -90,7 +90,9 @@ where
         state.advertised = Advertised::of_request(&request.tools, tool_defs);
         // What was sent, estimated the way the next request will be, so the
         // reported size can correct the estimate.
-        let sent = post_hook_request_tokens(&request.messages, &request.tools);
+        // Split as the meter names its parts, which add up to it.
+        let split = crate::ContextSplit::of_request(&request.messages, &request.tools);
+        let sent = split.total();
         let floor = request_floor_tokens(&request.messages, &request.tools);
 
         // Only an engine whose thinking can be turned off has a re-ask that
@@ -135,7 +137,9 @@ where
             let count = |estimate| state.request_count.count(self.model.name(), estimate);
             self.learn_memory_limit(count(sent), count(floor));
         } else {
-            let held = self.count_request(state, history, sent, reported, tx).await;
+            let held = self
+                .count_request(state, history, split, reported, tx)
+                .await;
             if let (Some(held), true) = (held, stream.result.is_ok()) {
                 self.forget_memory_limit_below(held);
             }
@@ -289,10 +293,11 @@ where
         &self,
         state: &mut RunState,
         history: &mut TurnHistory,
-        sent: usize,
+        split: crate::ContextSplit,
         reported: u32,
         tx: &mpsc::Sender<RunEvent<O>>,
     ) -> Option<usize> {
+        let sent = split.total();
         let model = self.model.name();
         let window = capabilities_core::budget::effective_window(self.model.as_ref());
         let (tokens, held) = match state.request_count.observe(model, sent, reported) {
@@ -321,7 +326,13 @@ where
                 (expected, None)
             }
         };
-        let _ = tx.send(RunEvent::RequestCounted { tokens, window }).await;
+        let _ = tx
+            .send(RunEvent::RequestCounted {
+                tokens,
+                window,
+                split: split.scaled_to(tokens),
+            })
+            .await;
         held
     }
 

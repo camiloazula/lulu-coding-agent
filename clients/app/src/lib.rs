@@ -26,6 +26,7 @@ pub mod icons;
 pub mod inspector;
 pub mod keymap;
 pub mod menus;
+pub mod meter;
 pub mod notify;
 pub mod palette;
 pub mod pictures;

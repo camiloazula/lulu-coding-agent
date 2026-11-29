@@ -149,6 +149,48 @@ pub fn tokens(n: u64) -> String {
     }
 }
 
+/// A count as the context meter's card writes it: `840`, `1.4K`, `39.1K`,
+/// `262K`, `1.2M`. One decimal below a hundred of a unit, none above;
+/// rounds down, and a whole value drops its `.0`.
+fn meter_tokens(n: usize) -> String {
+    fn scaled(n: usize, unit: usize, suffix: char) -> String {
+        if n < 100 * unit {
+            let tenths = n / (unit / 10);
+            match tenths % 10 {
+                0 => format!("{}{suffix}", tenths / 10),
+                tenth => format!("{}.{tenth}{suffix}", tenths / 10),
+            }
+        } else {
+            format!("{}{suffix}", n / unit)
+        }
+    }
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => scaled(n, 1_000, 'K'),
+        _ => scaled(n, 1_000_000, 'M'),
+    }
+}
+
+/// The words after the context meter's percent in its card.
+pub const OF_CONTEXT_USED: &str = "of context used";
+
+/// An estimated count, as the context meter's card lists a part: `~1.4K`.
+#[must_use]
+pub fn approx_tokens(n: usize) -> String {
+    format!("~{}", meter_tokens(n))
+}
+
+/// What the context meter's card says is used of the window: `~39.1K /
+/// 262K`, the used count alone when the window is unknown (`0`).
+#[must_use]
+pub fn context_used(used: usize, window: usize) -> String {
+    if window == 0 {
+        approx_tokens(used)
+    } else {
+        format!("{} / {}", approx_tokens(used), meter_tokens(window))
+    }
+}
+
 /// The turn footer (§8): `5.4s · 1.8k in · 312 out`, the time alone when
 /// the turn used no tokens.
 #[must_use]

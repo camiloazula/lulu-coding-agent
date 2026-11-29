@@ -26,6 +26,9 @@ mod live;
 #[path = "screenshots/markdown.rs"]
 mod markdown;
 #[cfg(target_os = "macos")]
+#[path = "screenshots/meter.rs"]
+mod meter;
+#[cfg(target_os = "macos")]
 #[path = "screenshots/overlays.rs"]
 mod overlays;
 #[cfg(target_os = "macos")]
@@ -120,8 +123,8 @@ impl Settle for gpui_kit::HeadlessAppContext {
 mod macos {
     use super::{
         appearance, boards, cards, closing, commands, composer, files, golden, inspector, kept,
-        live, markdown, overlays, palette_help, pinned, projects, sessions, settings, sheets,
-        sidebar, theme, viewer, worktrees,
+        live, markdown, meter, overlays, palette_help, pinned, projects, sessions, settings,
+        sheets, sidebar, theme, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -173,6 +176,11 @@ mod macos {
             AgentEvent::ContextUsage {
                 used_tokens: 13_800,
                 window_tokens: 32_768,
+                split: agent::ContextSplit {
+                    system: 1_400,
+                    tools: 3_600,
+                    messages: 8_800,
+                },
             },
             AgentEvent::ToolStart {
                 name: "read".to_string(),
@@ -410,6 +418,7 @@ mod macos {
             );
             composer::attachments(context(), &out, dark);
             inspector::board(context(), &out, dark, &golden::named("app-context", dark));
+            meter::board(context(), &out, dark);
             inspector::limits_and_command(context(), &out, dark);
             cards::states_board(context(), &out, dark);
             palette_help::palette(context(), &out, dark);
@@ -651,6 +660,14 @@ mod macos {
             sidebar::the_rows_say_when_the_sessions_were_saved_and_no_heading_is_drawn(context());
             sidebar::the_rails_numbers_count_its_rows(context());
             sidebar::an_open_session_not_in_the_list_yet_can_be_renamed(context());
+            return;
+        }
+        // `-- meter`: the context meter's card board, its ring and its bar.
+        if std::env::args().nth(1).as_deref() == Some("meter") {
+            for dark in [true, false] {
+                meter::board(context(), &out_dir(), dark);
+            }
+            golden::finish(false);
             return;
         }
         // `-- switchers`: the tray's provider, model and effort menus: their

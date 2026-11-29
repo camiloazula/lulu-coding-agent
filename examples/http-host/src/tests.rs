@@ -587,6 +587,7 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
     let frame = Frame::progress(agent::RunEvent::RequestCounted {
         tokens: 1_200,
         window: 32_768,
+        split: agent::ContextSplit::default(),
     })
     .expect("a client can follow the context size");
     assert_eq!(

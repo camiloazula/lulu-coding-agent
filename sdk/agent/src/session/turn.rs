@@ -156,11 +156,16 @@ async fn forward_agent_events(
                     .await;
             }
             // The gauge follows the turn: each response's counted request.
-            RunEvent::RequestCounted { tokens, window } => {
+            RunEvent::RequestCounted {
+                tokens,
+                window,
+                split,
+            } => {
                 let _ = tx
                     .send(AgentEvent::ContextUsage {
                         used_tokens: tokens,
                         window_tokens: window,
+                        split,
                     })
                     .await;
             }

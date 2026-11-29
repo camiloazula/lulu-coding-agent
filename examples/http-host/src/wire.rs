@@ -204,7 +204,9 @@ impl Frame {
                 reason,
                 draft_bytes,
             }),
-            RunEvent::RequestCounted { tokens, window } => Some(Self::Context { tokens, window }),
+            RunEvent::RequestCounted { tokens, window, .. } => {
+                Some(Self::Context { tokens, window })
+            }
             RunEvent::PromptCut { expected, reported } => Some(Self::PromptCut {
                 expected,
                 reported,

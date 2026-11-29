@@ -73,14 +73,11 @@ pub(crate) fn build_breakdown_from_request(
     plan: WindowPlan,
     system_suffix: &str,
 ) -> ContextBreakdown {
-    let (system_messages, carried_messages) = match messages.first() {
-        Some(first) if first.role == Role::System => messages.split_at(1),
-        _ => messages.split_at(0),
-    };
-
-    let messages_tokens = estimate::history_tokens(carried_messages);
-    let tools_tokens = estimate::tooldefs_tokens(tool_defs);
-    let system_tokens = estimate::history_tokens(system_messages);
+    let ContextSplit {
+        system: system_tokens,
+        tools: tools_tokens,
+        messages: messages_tokens,
+    } = ContextSplit::of_request(messages, tool_defs);
     let used_tokens = messages_tokens + tools_tokens + system_tokens;
     let detail = ContextDetail {
         workspace_tokens: estimate::text_tokens(system_suffix).min(system_tokens),
@@ -112,7 +109,87 @@ pub(crate) fn build_breakdown_from_request(
     }
 }
 
+/// What a request carries, in the three parts every frontend's meter names:
+/// the system prompt (the leading system message, with what capabilities add
+/// to it), the tool definitions, and the messages. It travels with each
+/// [`crate::AgentEvent::ContextUsage`] and adds up to its `used_tokens`, so
+/// a meter's figure and its parts are one count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ContextSplit {
+    pub system: usize,
+    pub tools: usize,
+    pub messages: usize,
+}
+
+impl ContextSplit {
+    /// The three parts together.
+    #[must_use]
+    pub const fn total(&self) -> usize {
+        self.system + self.tools + self.messages
+    }
+
+    /// Each part with its name, in the order a meter draws them: `System
+    /// prompt`, `Tool definitions`, `Messages`.
+    #[must_use]
+    pub const fn parts(&self) -> [(&'static str, usize); 3] {
+        [
+            ("System prompt", self.system),
+            ("Tool definitions", self.tools),
+            ("Messages", self.messages),
+        ]
+    }
+
+    /// The estimate of an assembled request: its leading system messages,
+    /// its tool definitions, and every other message.
+    pub(crate) fn of_request(messages: &[Message], tool_defs: &[ToolDef]) -> Self {
+        let system = messages
+            .iter()
+            .take_while(|message| message.role == Role::System)
+            .count();
+        Self {
+            system: estimate::history_tokens(&messages[..system]),
+            tools: estimate::tooldefs_tokens(tool_defs),
+            messages: estimate::history_tokens(&messages[system..]),
+        }
+    }
+
+    /// The split scaled so its parts add up to `total` exactly (a count the
+    /// server reported for the whole request), each in its share; the
+    /// rounding goes to the messages. A split of nothing puts it all there.
+    #[must_use]
+    pub fn scaled_to(self, total: usize) -> Self {
+        let whole = self.total();
+        if whole == 0 {
+            return Self {
+                messages: total,
+                ..Self::default()
+            };
+        }
+        let share = |part: usize| {
+            usize::try_from(part as u128 * total as u128 / whole as u128).unwrap_or(usize::MAX)
+        };
+        let system = share(self.system);
+        let tools = share(self.tools);
+        Self {
+            system,
+            tools,
+            messages: total.saturating_sub(system + tools),
+        }
+    }
+}
+
 impl ContextBreakdown {
+    /// The breakdown's segments as the meter's three parts; they add up to
+    /// `used_tokens`.
+    #[must_use]
+    pub fn split(&self) -> ContextSplit {
+        ContextSplit {
+            system: self.segment_tokens(SYSTEM_SEGMENT),
+            tools: self.segment_tokens(TOOLS_SEGMENT),
+            messages: self.segment_tokens(HISTORY_SEGMENT),
+        }
+    }
+
     /// The tokens of the segment `label` ([`HISTORY_SEGMENT`],
     /// [`TOOLS_SEGMENT`], [`SYSTEM_SEGMENT`]); `0` for a label it has none of.
     #[must_use]
@@ -252,6 +329,80 @@ mod tests {
             [1_500, 750]
         );
         assert_eq!(counted.used_tokens, 2_250);
+    }
+
+    /// A split scaled to a reported count keeps its shares and adds up to the
+    /// count exactly; a split of nothing is all messages.
+    #[test]
+    fn a_split_scales_to_the_count_and_adds_up() {
+        let split = ContextSplit {
+            system: 1_000,
+            tools: 3_000,
+            messages: 6_000,
+        };
+        let scaled = split.scaled_to(15_001);
+        assert_eq!((scaled.system, scaled.tools), (1_500, 4_500));
+        assert_eq!(scaled.messages, 9_001, "the rounding goes to the messages");
+        assert_eq!(scaled.total(), 15_001);
+        assert_eq!(split.scaled_to(split.total()), split);
+        assert_eq!(
+            ContextSplit::default().scaled_to(42),
+            ContextSplit {
+                messages: 42,
+                ..ContextSplit::default()
+            }
+        );
+    }
+
+    /// A request's split is its leading system message, its tools and the
+    /// rest, and adds up to what the run estimates it sends.
+    #[test]
+    fn a_request_splits_into_system_tools_and_messages() {
+        let messages = vec![
+            Message::system("You are lulu.".repeat(10)),
+            Message::user("hello there"),
+            Message::assistant_text("hi"),
+        ];
+        let tools = vec![ToolDef::new(
+            "read",
+            "Read a file.",
+            serde_json::json!({"type": "object"}),
+        )];
+        let split = ContextSplit::of_request(&messages, &tools);
+        assert_eq!(split.system, estimate::history_tokens(&messages[..1]));
+        assert_eq!(split.messages, estimate::history_tokens(&messages[1..]));
+        assert_eq!(split.tools, estimate::tooldefs_tokens(&tools));
+        assert_eq!(
+            split.total(),
+            estimate::history_tokens(&messages) + estimate::tooldefs_tokens(&tools)
+        );
+    }
+
+    /// A breakdown's split is its segments by their labels, adding up to its
+    /// total.
+    #[test]
+    fn a_breakdown_splits_by_its_segments() {
+        let segment = |label: &str, tokens| ContextSegment {
+            label: label.into(),
+            tokens,
+        };
+        let breakdown = ContextBreakdown {
+            window_tokens: 32_768,
+            used_tokens: 1_600,
+            segments: vec![
+                segment(HISTORY_SEGMENT, 1_000),
+                segment(TOOLS_SEGMENT, 500),
+                segment(SYSTEM_SEGMENT, 100),
+            ],
+            plan: WindowPlan::new(32_768),
+            detail: ContextDetail::default(),
+        };
+        let split = breakdown.split();
+        assert_eq!(
+            (split.system, split.tools, split.messages),
+            (100, 500, 1_000)
+        );
+        assert_eq!(split.total(), breakdown.used_tokens);
     }
 
     /// What each part of a request may take follows the breakdown, in the

@@ -790,6 +790,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
             .send(AgentEvent::ContextUsage {
                 used_tokens,
                 window_tokens: 100,
+                split: agent::ContextSplit::default(),
             })
             .await
             .unwrap();
@@ -1725,6 +1726,7 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         AgentEvent::ContextUsage {
             used_tokens: 1,
             window_tokens: 2,
+            split: agent::ContextSplit::default(),
         },
         AgentEvent::SlashCommandsUpdated {
             commands: Vec::new(),

@@ -51,7 +51,7 @@ pub(crate) fn scripted() -> ContextBreakdown {
     }
 }
 
-fn window(
+pub(crate) fn window(
     cx: &mut HeadlessAppContext,
     facts: Facts,
     dark: bool,
@@ -94,7 +94,7 @@ fn window(
     (handle.into(), entity.unwrap())
 }
 
-fn board_facts() -> Facts {
+pub(crate) fn board_facts() -> Facts {
     let config: agent::Config = serde_json::from_value(serde_json::json!({
         "model": {"provider": "openai", "id": "nemotron-3.5-lightning"},
         "providers": {"openai": {"base_url": "http://127.0.0.1:8080/v1"}}
@@ -123,6 +123,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &s
                 vec![AgentEvent::ContextUsage {
                     used_tokens: 26_900,
                     window_tokens: 32_768,
+                    split: scripted().split(),
                 }],
                 cx,
             );

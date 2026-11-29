@@ -34,8 +34,9 @@ use image::RgbaImage;
 /// two boards at the largest text size: the Appearance page
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
-/// tray's provider menu (`app-provider-popover`, §9.12).
-pub(crate) const BOARDS: [&str; 47] = [
+/// tray's provider menu (`app-provider-popover`, §9.12), and the context
+/// meter's card (`app-context-card`, §9.21).
+pub(crate) const BOARDS: [&str; 48] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -54,6 +55,7 @@ pub(crate) const BOARDS: [&str; 47] = [
     "app-provider-popover",
     "app-context",
     "app-context-limits",
+    "app-context-card",
     "app-states",
     "app-composer-image",
     "app-palette",
