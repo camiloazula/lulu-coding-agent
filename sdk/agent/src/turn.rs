@@ -42,7 +42,7 @@ mod transcript;
 mod tests;
 
 pub use activity::{Activity, Stop};
-pub use block::{Block, Cell, Failure, Progress, Redo, ToolStatus};
+pub use block::{Block, Cell, Failure, Progress, Redo, ToolStatus, Unfinished};
 pub use phase::Phase;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};
 pub use transcript::{status_of, Applied, Live, Started, Transcript, Unstarted, UserMessage};

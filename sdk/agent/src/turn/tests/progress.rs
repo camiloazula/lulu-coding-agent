@@ -88,7 +88,7 @@ fn a_step_that_settles_without_its_output_keeps_the_lines_as_a_partial_output() 
     let mut turn = turn();
     turn.apply(&start_bash("c2"));
     turn.apply(&progress("c2", "half\n"));
-    turn.settle_running_steps(present::STEP_STOPPED);
+    turn.settle_running_steps(crate::turn::Unfinished::Stopped);
     turn.apply(&progress("c2", "after the stop\n"));
     let stopped = settled(&turn, "c2");
     assert_eq!(printed(stopped), "half\n", "late lines change nothing");

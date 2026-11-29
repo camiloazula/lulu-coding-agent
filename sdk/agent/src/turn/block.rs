@@ -18,6 +18,33 @@ pub enum ToolStatus {
     Error,
 }
 
+/// Why a step settled without its own end. Its words are
+/// [`crate::present`]'s (`STEP_DENIED`, `STEP_STOPPED`, `STEP_NO_RESULT`);
+/// what the reducer decides from it keys on this, never on the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfinished {
+    /// You denied the call.
+    Denied,
+    /// The turn stopped (a cancel, a deny's stop, a failed run) while it
+    /// ran.
+    Stopped,
+    /// The turn finished (or ended incomplete) and the step never reported
+    /// a result.
+    NoResult,
+}
+
+impl Unfinished {
+    /// The words a step settled this way says.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Denied => crate::present::STEP_DENIED,
+            Self::Stopped => crate::present::STEP_STOPPED,
+            Self::NoResult => crate::present::STEP_NO_RESULT,
+        }
+    }
+}
+
 /// Where a failed turn failed: the run or its server running out of memory
 /// (both worth running again), or the session layer around it (it would fail
 /// the same way).

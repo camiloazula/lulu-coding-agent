@@ -127,6 +127,17 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   if wanted, a test shows stdout stays the answer alone and the bar goes to
   stderr only in a terminal on the allow-list.
 
+### Trace view
+
+- **A turn's trace record is never trimmed.** What `Transcript::trace` reads
+  (each turn's requests, calls, waits, parts and asides, `TraceLog` in
+  `sdk/agent/src/turn/trace/record.rs`, kept in the turn's `Mark`) grows with
+  the conversation; `set_taken_cap` bounds the blocks, not it. It is small per
+  turn (a first line of text, no payloads), but a long session keeps all of
+  it. *From:* the trace in the reducer (Trace view PR 1). *Done when:* the
+  record of a turn whose blocks were all dropped past the cap is dropped too,
+  with a test that a capped transcript's record stays bounded.
+
 ## 2. Needs live answers or the cloud
 
 Each needs an engine running (or a cloud account), so it waits for the live

@@ -177,8 +177,8 @@ pub use model::{
     ToolTarget,
 };
 pub use runtime::{
-    first_line, AgentError, AgentResult, CapabilitySet, IncompleteReason, RunEnd, RunEvent, Runner,
-    RunnerBuildError, ShutdownBoundary, TurnIncomplete,
+    first_line, AgentError, AgentResult, CapabilitySet, IncompleteReason, RequestEnding, RunEnd,
+    RunEvent, Runner, RunnerBuildError, ShutdownBoundary, TurnIncomplete,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;

@@ -249,7 +249,8 @@ impl Conversation {
         let prompt = self.question.take()?;
         self.waiting = None;
         let ops = if in_turn {
-            prompt.answer(choice, &mut self.transcript)
+            let now = self.now();
+            prompt.answer_at(choice, &mut self.transcript, now)
         } else {
             AgentOp::answer_approval(prompt.approval_id, choice.answer())
         };

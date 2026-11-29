@@ -20,6 +20,17 @@
 //!
 //! The record behind it (`record`) is kept as the events arrive, on the
 //! reducer's clock, so a test on a held clock reads fixed times.
+//!
+//! What streams between a request's `RequestStart` and the next one is that
+//! request's, a block left open across them (a reply continued past the
+//! length limit) being a part of each. The one exception is text the
+//! session's leak filter held back (a piece that might have been a reasoning
+//! or tool-call tag): it reaches the reducer when the filter lets it go,
+//! which can be after its request's `RequestEnd` (it is still that request's,
+//! timed past its end) or, when the run asks again with no call between (a
+//! nudge after a stall or a malformed call), after the next `RequestStart`,
+//! and then it counts as the next request's. The trace has no way to tell
+//! without changing the stream, so it does not.
 
 mod record;
 
@@ -31,7 +42,7 @@ pub(super) use record::TraceLog;
 use record::{AsideKind, CallLog, PartKind};
 
 use super::{detail, steps, Block, Transcript, TurnView};
-use crate::present;
+use crate::{present, RequestEnding};
 
 /// A reply's calls stand side by side up to this many; more fold into one
 /// node.
@@ -97,17 +108,31 @@ pub enum NodeStatus {
     Stopped,
 }
 
+impl From<super::Unfinished> for NodeStatus {
+    fn from(why: super::Unfinished) -> Self {
+        match why {
+            super::Unfinished::Denied => Self::Denied,
+            super::Unfinished::Stopped => Self::Stopped,
+            super::Unfinished::NoResult => Self::Failed,
+        }
+    }
+}
+
 /// What a request did, as its node says it.
 #[derive(Debug, Clone)]
 pub struct RequestFacts {
     /// Its number in the turn, from 1 (`AgentEvent::RequestStart`).
     pub n: u32,
+    /// How its stream ended (`AgentEvent::RequestEnd`); `None` while it
+    /// runs, or when the turn ended first. The node's status says the same.
+    pub ending: Option<RequestEnding>,
     pub model: String,
     /// Its own tokens: in, out, and the input read from and written to the
     /// server's cache. Zero until it ends.
     pub usage: Usage,
     /// How much of its input the server read from its cache, in percent;
-    /// `None` when its input is not known.
+    /// `None` when its input, or its cache, is not known (the server reported
+    /// no closing usage).
     pub cache_read_percent: Option<u8>,
     /// How long the model took to begin answering.
     pub first_token_ms: Option<u64>,
@@ -360,7 +385,8 @@ enum Prev {
 struct Layout {
     nodes: Vec<TraceNode>,
     edges: Vec<TraceEdge>,
-    /// When each row began, from the turn's start.
+    /// When each row was first under way, from the turn's start: never
+    /// before the row above it.
     rows: Vec<u64>,
     prev: Prev,
 }
@@ -396,13 +422,21 @@ impl Layout {
                 }
             }
         }
-        self.rows.push(node.began_ms);
+        self.open_row(node.began_ms);
         self.nodes.push(node);
     }
 
+    /// A row begins, under way from `at` (never before the row above).
+    fn open_row(&mut self, at: u64) {
+        let at = self.rows.last().map_or(at, |above| at.max(*above));
+        self.rows.push(at);
+    }
+
     /// The calls of one reply in a row of their own, under the spine node
-    /// before them; folded into `fold` past [`FAN_MAX`].
-    fn fan(&mut self, mut calls: Vec<TraceNode>, fold: NodeId) {
+    /// before them; folded into `fold` past [`FAN_MAX`]. The row is under
+    /// way from `opened_ms`: the first call heard of, its question included
+    /// (a call's own start is after its answer).
+    fn fan(&mut self, mut calls: Vec<TraceNode>, fold: NodeId, opened_ms: u64) {
         if calls.is_empty() {
             return;
         }
@@ -461,11 +495,12 @@ impl Layout {
             }
         }
         self.prev = Prev::Fan(shown);
-        self.rows.push(began);
+        self.open_row(opened_ms);
         self.nodes.extend(calls);
     }
 
-    /// The row that was under way at `began_ms`.
+    /// The row that was under way at `began_ms`: the last to open by then
+    /// (the rows open in order).
     fn row_at(&self, began_ms: u64) -> usize {
         self.rows
             .iter()
@@ -591,19 +626,29 @@ fn call_node(log: &TraceLog, call: &CallLog, clock: Clock) -> TraceNode {
 
 /// Which thoughts and drafts open which block of the turn: the `k`th of a
 /// kind recorded is the `k`th of that kind the turn holds, when both count
-/// the same (blocks dropped past a cap, or taken back, and none is said).
+/// the same (blocks dropped past a cap, or taken back, and none is said). A
+/// part that carries on the one before it (a thought continued in the next
+/// request) opens the same block.
 fn step_refs(turn: usize, log: &TraceLog, view: &TurnView<'_>) -> Vec<(NodeId, StepRef)> {
-    let parts = |thinking: bool| -> Vec<NodeId> {
-        log.parts
-            .iter()
-            .filter(|part| part.shown)
-            .filter(|part| match part.kind {
+    // The parts of a kind, grouped by the block each group is.
+    let groups = |thinking: bool| -> Vec<Vec<&record::PartLog>> {
+        let mut groups: Vec<Vec<&record::PartLog>> = Vec::new();
+        for part in &log.parts {
+            let of_kind = match part.kind {
                 PartKind::Thinking => thinking,
                 PartKind::Draft { .. } => !thinking,
                 PartKind::Text => false,
-            })
-            .map(|part| part.id)
-            .collect()
+            };
+            if !of_kind {
+                continue;
+            }
+            match groups.last_mut() {
+                Some(group) if part.continues => group.push(part),
+                _ => groups.push(vec![part]),
+            }
+        }
+        groups.retain(|group| group.iter().any(|part| part.shown));
+        groups
     };
     let blocks = |thinking: bool| -> Vec<usize> {
         view.blocks
@@ -619,14 +664,15 @@ fn step_refs(turn: usize, log: &TraceLog, view: &TurnView<'_>) -> Vec<(NodeId, S
     };
     let mut refs = Vec::new();
     for thinking in [true, false] {
-        let (parts, blocks) = (parts(thinking), blocks(thinking));
-        if parts.len() == blocks.len() {
-            refs.extend(
-                parts
-                    .into_iter()
-                    .zip(blocks)
-                    .map(|(id, at)| (id, StepRef::Block { turn, at })),
-            );
+        let (groups, blocks) = (groups(thinking), blocks(thinking));
+        if groups.len() == blocks.len() {
+            for (group, at) in groups.into_iter().zip(blocks) {
+                refs.extend(
+                    group
+                        .into_iter()
+                        .map(|part| (part.id, StepRef::Block { turn, at })),
+                );
+            }
         }
     }
     refs
@@ -653,8 +699,23 @@ fn live(
             .map(|call| call_node(log, call, clock))
             .collect()
     };
+    // When a reply's row of calls was first under way: its first call
+    // started or was asked about.
+    let opened = |request: Option<u32>| -> u64 {
+        let calls = || log.calls.iter().filter(move |call| call.request == request);
+        let asked = log
+            .waits
+            .iter()
+            .filter(|wait| calls().any(|call| call.call_id == wait.call_id))
+            .map(|wait| wait.began);
+        calls()
+            .map(|call| call.began)
+            .chain(asked)
+            .min()
+            .map_or(0, |at| clock.at(at))
+    };
     // Calls made before any request (a run resumed on them).
-    layout.fan(calls_of(None), log.loose_fold);
+    layout.fan(calls_of(None), log.loose_fold, opened(None));
     let last = log.requests.last().map(|request| request.id);
     for request in &log.requests {
         let calls = calls_of(Some(request.n));
@@ -675,14 +736,17 @@ fn live(
             && calls.is_empty()
             && request.drafted.is_none()
             && !text.is_empty();
-        let status = match (request.answered, request.ended, built.outcome) {
-            (true, _, _) => NodeStatus::Done,
-            (false, None, _) => NodeStatus::Running,
-            (false, Some(_), Outcome::Cancelled) => NodeStatus::Stopped,
-            (false, Some(_), _) => NodeStatus::Failed,
+        let status = match (request.ending, request.ended, built.outcome) {
+            (Some(RequestEnding::Answered), _, _) => NodeStatus::Done,
+            (Some(RequestEnding::Failed), _, _) => NodeStatus::Failed,
+            (Some(RequestEnding::Stopped), _, _) => NodeStatus::Stopped,
+            (None, None, _) => NodeStatus::Running,
+            (None, Some(_), Outcome::Cancelled) => NodeStatus::Stopped,
+            (None, Some(_), _) => NodeStatus::Failed,
         };
         let usage = &request.usage;
-        let cache_read_percent = (usage.input_tokens > 0).then(|| {
+        // Unknown, not none, where the server did not report it.
+        let cache_read_percent = (request.cache_reported && usage.input_tokens > 0).then(|| {
             let share = u64::from(usage.cache_read_tokens) * 100 / u64::from(usage.input_tokens);
             u8::try_from(share.min(100)).unwrap_or(100)
         });
@@ -690,6 +754,7 @@ fn live(
             id: request.id,
             kind: NodeKind::Request(RequestFacts {
                 n: request.n,
+                ending: request.ending,
                 model: request.model.clone(),
                 usage: usage.clone(),
                 cache_read_percent,
@@ -747,7 +812,7 @@ fn live(
                     .map(|(_, step)| step.clone()),
             });
         }
-        layout.fan(calls, request.fold);
+        layout.fan(calls, request.fold, opened(Some(request.n)));
     }
     // Each wait sits on the edge into the call it held.
     let mut waits = Vec::new();

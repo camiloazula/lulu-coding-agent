@@ -102,6 +102,8 @@ struct Outcome {
     order: Vec<&'static str>,
     /// The last error the run ended with, if any.
     error: Option<String>,
+    /// Each request's number and how it ended.
+    endings: Vec<(u32, RequestEnding)>,
     /// The text of every message the last request sent.
     last_sent: String,
     /// The body of every tool result the last request sent.
@@ -193,8 +195,10 @@ async fn run_turn_with(
         .map(|maintainer| maintainer as Arc<dyn HistoryMaintainer>);
     let (mut rx, handle) = agent.run_stream(ctx, &turn.prompt, carried);
     let (mut full, mut compacted, mut order, mut last_error) = (false, None, Vec::new(), None);
+    let mut endings = Vec::new();
     while let Some(event) = rx.recv().await {
         match event {
+            RunEvent::RequestEnd { n, ending, .. } => endings.push((n, ending)),
             RunEvent::Error(error) => {
                 last_error = Some(error.to_string());
                 if error.to_string().contains("context full") {
@@ -238,6 +242,7 @@ async fn run_turn_with(
         compacted,
         order,
         error: last_error,
+        endings,
         passes: maintainer
             .as_ref()
             .map_or_else(Vec::new, |m| m.passes.lock().unwrap().clone()),
@@ -483,6 +488,11 @@ async fn a_server_overflow_compacts_and_retries_once() {
     assert!(
         !outcome.last_sent.contains("question 3:"),
         "the retry carries the compacted conversation"
+    );
+    assert_eq!(
+        outcome.endings,
+        [(1, RequestEnding::Failed), (2, RequestEnding::Answered)],
+        "the refused request failed; the retry is the next request"
     );
 }
 

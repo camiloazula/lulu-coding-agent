@@ -2774,7 +2774,9 @@ mod cli_tests {
             },
             AgentEvent::RequestEnd {
                 n: 1,
+                ending: agent::RequestEnding::Answered,
                 usage: agent::model::Usage::default(),
+                cache_reported: true,
                 first_token_ms: Some(5),
                 stop: None,
             },

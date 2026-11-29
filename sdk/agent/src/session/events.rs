@@ -109,28 +109,39 @@ pub enum AgentEvent {
     },
     /// The run sends request `n` of the turn to the model `model`: what
     /// streams from here (thoughts, text, the calls the reply makes) belongs
-    /// to it. Sent where the `gen_ai.call` span opens, inside the turn's
-    /// `agent.iteration` span `n`: the run sends one request per iteration,
-    /// so `n` counts from 1 in each turn and a re-ask (a rejected draft, a
-    /// thought cut off, a broken stream sent again, a reply continued past
-    /// the length limit) is the next request, with the next `n`. The summary
+    /// to it, but for text the leak filter held back from the request before
+    /// and lets go after this event (`crate::turn::trace` says when). Sent
+    /// just before the model's stream, and its `gen_ai.call` span, opens,
+    /// inside the turn's `agent.iteration` span `n`: the run sends one
+    /// request per iteration, so `n` counts from 1 in each turn and a re-ask
+    /// (a rejected draft, a thought cut off, a broken stream sent again, a
+    /// reply continued past the length limit) is the next request, with the
+    /// next `n`. The summary
     /// call of a compaction is not one of the turn's requests. A frontend
     /// that draws no trace ignores it.
     RequestStart {
         n: u32,
         model: String,
     },
-    /// Request `n` is over: its stream ended, cleanly or not. `usage` is that
-    /// request's alone (the input, the output, and the input read from and
-    /// written to the server's cache), `first_token_ms` how long the model
-    /// took to begin answering (`None` when it never did), and `stop` the
-    /// stop reason the server reported (`None` when it reported none, or the
-    /// stream broke or was stopped by the run). Sent where the `gen_ai.call`
-    /// span closes; a cancelled turn sends none for the request it stopped.
-    /// The tool calls the reply made start after it and belong to it.
+    /// Request `n` is over: its stream ended, and `ending` says how (it
+    /// answered, it failed, or the run stopped it). `usage` is that
+    /// request's alone: the input and the output, and the input read from
+    /// and written to the server's cache when `cache_reported` (only a
+    /// stream's closing frame reports them; when the run fell back on a
+    /// mid-stream count, or on its estimate of what it sent, they are zero
+    /// and not known). `first_token_ms` is how long the model took to begin
+    /// answering (`None` when it never did), and `stop` the stop reason the
+    /// server reported (`None` when it reported none, or the stream broke or
+    /// was stopped by the run). Sent after the stream has ended (the
+    /// `gen_ai.call` span is closed), once the request's usage is settled,
+    /// after its `ContextUsage`; a cancelled turn sends none for the request
+    /// it stopped. The tool calls the reply made start after it and belong to
+    /// it.
     RequestEnd {
         n: u32,
+        ending: crate::RequestEnding,
         usage: model::Usage,
+        cache_reported: bool,
         first_token_ms: Option<u64>,
         stop: Option<model::StopReason>,
     },

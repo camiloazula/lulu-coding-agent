@@ -21,6 +21,7 @@
 //! them a face.
 
 use std::path::Path;
+use std::time::Instant;
 
 use capabilities_core::ToolIdentity;
 use model::RiskFinding;
@@ -279,8 +280,14 @@ impl Prompt {
     /// denied now, because the stop that follows usually ends the turn before
     /// the call's own end arrives. Nothing else settles anything.
     pub fn settle(&self, choice: Choice, transcript: &mut Transcript) {
+        self.settle_at(choice, transcript, Instant::now());
+    }
+
+    /// [`Self::settle`], answered at `at` on the frontend's own clock (a
+    /// held one, in a scripted window).
+    pub fn settle_at(&self, choice: Choice, transcript: &mut Transcript, at: Instant) {
         if let Some(call_id) = &self.call_id {
-            transcript.answered(call_id, choice != Choice::Deny);
+            transcript.answered_at(call_id, choice != Choice::Deny, at);
         }
         if choice != Choice::Deny {
             return;
@@ -302,7 +309,18 @@ impl Prompt {
     /// ([`AgentOp::answer_approval`]).
     #[must_use]
     pub fn answer(&self, choice: Choice, transcript: &mut Transcript) -> Vec<AgentOp> {
-        self.settle(choice, transcript);
+        self.answer_at(choice, transcript, Instant::now())
+    }
+
+    /// [`Self::answer`], answered at `at` on the frontend's own clock.
+    #[must_use]
+    pub fn answer_at(
+        &self,
+        choice: Choice,
+        transcript: &mut Transcript,
+        at: Instant,
+    ) -> Vec<AgentOp> {
+        self.settle_at(choice, transcript, at);
         AgentOp::answer_approval(self.approval_id, choice.answer())
     }
 }

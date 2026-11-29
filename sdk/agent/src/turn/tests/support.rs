@@ -234,6 +234,8 @@ pub(super) fn request_end(
 ) -> AgentEvent {
     AgentEvent::RequestEnd {
         n,
+        ending: crate::RequestEnding::Answered,
+        cache_reported: true,
         usage: model::Usage {
             input_tokens: input,
             output_tokens: output,

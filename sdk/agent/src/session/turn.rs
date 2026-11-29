@@ -155,14 +155,18 @@ async fn forward_agent_events(
             }
             RunEvent::RequestEnd {
                 n,
+                ending,
                 usage,
+                cache_reported,
                 first_token_ms,
                 stop,
             } => {
                 let _ = tx
                     .send(AgentEvent::RequestEnd {
                         n,
+                        ending,
                         usage,
+                        cache_reported,
                         first_token_ms,
                         stop,
                     })

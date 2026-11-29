@@ -628,6 +628,12 @@ fn a_rejected_draft_is_not_the_answer() {
     assert!(two.answer);
     let draft = only(turn, |node| matches!(node.kind, NodeKind::Draft { .. }));
     assert_eq!(draft.inside, Some(first.id));
+    // The draft's text is the draft now, as its block is: the only text
+    // left is the answer's.
+    let text = only(turn, |node| matches!(node.kind, NodeKind::Text { .. }));
+    assert_eq!(text.inside, Some(second.id));
+    assert_eq!(text.label, "The answer.");
+    assert_eq!(draft.began_ms, 100, "from where its text began");
     assert_eq!(draft.label, "unsupported claim");
     let blocks = held.t.turns();
     let Some(StepRef::Block { turn: 0, at }) = draft.step else {
@@ -771,4 +777,224 @@ fn cuts_renames_and_calls_before_any_request() {
         ]
     );
     assert_eq!(trace.turns.len(), 2);
+}
+
+fn text_nodes(turn: &TraceTurn) -> Vec<&TraceNode> {
+    turn.nodes
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Text { .. }))
+        .collect()
+}
+
+/// With a count, only this stream's text is the draft: the text an earlier
+/// request wrote stands.
+#[test]
+fn a_rejected_stream_takes_only_its_own_text() {
+    let mut held = Held::new();
+    held.begin(0, "explain");
+    held.on(10, &request_start(1));
+    held.on(100, &text_delta("Kept part. "));
+    held.on(200, &request_end(1, 900, 10, 0, 50));
+    held.on(210, &request_start(2));
+    held.on(300, &text_delta("drafted bit"));
+    held.on(400, &super::support::stream_rejected("drafted bit"));
+    held.on(410, &request_end(2, 900, 10, 0, 50));
+    held.on(420, &request_start(3));
+    held.on(500, &text_delta("final"));
+    held.on(600, &request_end(3, 950, 10, 0, 50));
+    held.on(610, &done());
+    held.on(620, &idle());
+
+    let trace = held.trace(620);
+    let turn = &trace.turns[0];
+    let labels: Vec<(&str, Option<NodeId>)> = text_nodes(turn)
+        .iter()
+        .map(|node| (node.label.as_str(), node.inside))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("Kept part.", Some(request(turn, 1).id)),
+            ("final", Some(request(turn, 3).id)),
+        ]
+    );
+    let draft = only(turn, |node| matches!(node.kind, NodeKind::Draft { .. }));
+    assert_eq!(draft.inside, Some(request(turn, 2).id));
+}
+
+/// A reply continued past the length limit is one block in the turn and a
+/// part of each request in the trace: each request holds the text it
+/// streamed, timed within it, and a thought carried on opens the same block.
+#[test]
+fn a_continued_reply_is_a_part_of_each_request() {
+    let mut held = Held::new();
+    held.begin(0, "write it all");
+    held.on(10, &request_start(1));
+    held.on(100, &text_delta("The first half"));
+    held.on(500, &request_end(1, 900, 2_000, 0, 50));
+    held.on(510, &request_start(2));
+    held.on(600, &text_delta(" and the rest."));
+    held.on(900, &request_end(2, 950, 10, 0, 50));
+    held.on(950, &done());
+    held.on(1_000, &idle());
+
+    let trace = held.trace(1_000);
+    let turn = &trace.turns[0];
+    let (first, second) = (request(turn, 1), request(turn, 2));
+    let texts = text_nodes(turn);
+    let [one, two] = texts.as_slice() else {
+        panic!("a text part of each request: {texts:#?}");
+    };
+    assert_eq!(
+        (one.inside, one.label.as_str()),
+        (Some(first.id), "The first half")
+    );
+    assert_eq!((one.began_ms, one.elapsed_ms), (100, 410));
+    assert_eq!(
+        (two.inside, two.label.as_str()),
+        (Some(second.id), "and the rest.")
+    );
+    assert_eq!((two.began_ms, two.elapsed_ms), (510, 440));
+    assert!(matches!(two.kind, NodeKind::Text { answer: true }));
+    let blocks = held.t.turns();
+    let text_blocks = blocks[0]
+        .blocks
+        .iter()
+        .filter(|block| matches!(block, Block::Text { .. }))
+        .count();
+    assert_eq!(text_blocks, 1, "the blocks are as they were");
+
+    let mut held = Held::new();
+    held.begin(0, "think it through");
+    held.on(10, &request_start(1));
+    held.on(100, &thinking("Step one"));
+    held.on(500, &request_end(1, 900, 2_000, 0, 50));
+    held.on(510, &request_start(2));
+    held.on(600, &thinking(", step two."));
+    let trace = held.trace(700);
+    let thoughts: Vec<&TraceNode> = trace.turns[0]
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Thinking))
+        .collect();
+    let [one, two] = thoughts.as_slice() else {
+        panic!("a thought part of each request: {thoughts:#?}");
+    };
+    assert!(one.step.is_some());
+    assert_eq!(one.step, two.step, "one block, opened from either part");
+}
+
+/// One delta past the head's bound keeps no more than the bound, cut where
+/// a character ends.
+#[test]
+fn an_oversized_delta_keeps_a_bounded_head() {
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(100, &text_delta(&"é".repeat(1_000)));
+    let trace = held.trace(200);
+    let turn = &trace.turns[0];
+    let text = only(turn, |node| matches!(node.kind, NodeKind::Text { .. }));
+    assert_eq!(text.label, "é".repeat(256));
+    let NodeKind::Request(facts) = &request(turn, 1).kind else {
+        unreachable!()
+    };
+    assert_eq!(facts.text, "é".repeat(256));
+}
+
+/// A hook that runs while a call waits on you sits in the call's row, not
+/// in the request's above it: the row was under way from the question.
+#[test]
+fn a_hook_during_a_wait_sits_in_the_calls_row() {
+    let mut held = Held::new();
+    held.begin(0, "run it");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    held.on(1_000, &start_bash("c1"));
+    held.on(1_000, &ask_bash("c1"));
+    held.on(
+        1_500,
+        &AgentEvent::HookRunning {
+            label: Some("Checking the call".to_string()),
+        },
+    );
+    held.on(1_600, &AgentEvent::HookRunning { label: None });
+    let at = held.at(4_000);
+    held.t.answered_at("c1", true, at);
+    held.on(4_500, &end_ok("c1"));
+    let trace = held.trace(4_500);
+    let turn = &trace.turns[0];
+    let hook = only(turn, |node| matches!(node.kind, NodeKind::Hook));
+    assert_eq!(hook.cell.row, call(turn, "c1").cell.row);
+}
+
+/// An allow through the question, on the frontend's own clock, ends the
+/// wait there: the call runs from the answer.
+#[test]
+fn an_allow_through_the_question_ends_the_wait_on_its_clock() {
+    let mut held = Held::new();
+    held.begin(0, "run it");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    held.on(1_000, &start_bash("c1"));
+    held.on(1_010, &ask_bash("c1"));
+    let prompt = Prompt::new(
+        7,
+        "bash".to_string(),
+        serde_json::json!({ "command": "echo hi" }),
+        None,
+        Path::new("."),
+    )
+    .with_call_id("c1".to_string());
+    let at = held.at(3_010);
+    let ops = prompt.answer_at(Choice::AllowOnce, &mut held.t, at);
+    assert!(!ops.is_empty());
+    held.on(3_510, &end_ok("c1"));
+
+    let trace = held.trace(3_600);
+    let turn = &trace.turns[0];
+    let wait = only(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
+    assert_eq!((wait.elapsed_ms, wait.status), (2_000, NodeStatus::Done));
+    let run = call(turn, "c1");
+    assert_eq!((run.began_ms, run.elapsed_ms), (3_010, 500));
+    assert_eq!(run.status, NodeStatus::Done);
+}
+
+/// How a request's stream ended is its node's status; a usage the server
+/// did not close with has no cache share.
+#[test]
+fn a_failed_or_stopped_request_says_so() {
+    let ended = |n, ending, cache_reported| AgentEvent::RequestEnd {
+        n,
+        ending,
+        usage: model::Usage {
+            input_tokens: 900,
+            output_tokens: 10,
+            cache_read_tokens: 0,
+            cache_creation_tokens: 0,
+        },
+        cache_reported,
+        first_token_ms: None,
+        stop: None,
+    };
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    held.on(100, &ended(1, crate::RequestEnding::Failed, false));
+    held.on(110, &request_start(2));
+    held.on(200, &ended(2, crate::RequestEnding::Stopped, false));
+    held.on(210, &request_start(3));
+    held.on(300, &ended(3, crate::RequestEnding::Answered, true));
+    let trace = held.trace(400);
+    let turn = &trace.turns[0];
+    let facts = |n| match &request(turn, n).kind {
+        NodeKind::Request(facts) => facts.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(request(turn, 1).status, NodeStatus::Failed);
+    assert_eq!(request(turn, 2).status, NodeStatus::Stopped);
+    assert_eq!(request(turn, 3).status, NodeStatus::Done);
+    assert_eq!(facts(1).ending, Some(crate::RequestEnding::Failed));
+    assert_eq!(facts(2).cache_read_percent, None, "not known");
+    assert_eq!(facts(3).cache_read_percent, Some(0));
 }

@@ -27,7 +27,7 @@ use model::ToolLabel;
 use serde_json::Value;
 
 use super::trace::{NodeId, NodeStatus, TraceLog};
-use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus};
+use super::{Block, Cell, Failure, Phase, Progress, Redo, Stop, ToolStatus, Unfinished};
 use crate::{present, AgentErrorSource, AgentEvent};
 
 /// A tool call as its `ToolStart` named it (design spec §9.6).
@@ -368,7 +368,7 @@ impl Transcript {
     /// end came) settle as stopped, so none is ever left running, and the
     /// live state is at rest.
     pub fn finish(&mut self) {
-        self.settle_running_steps(present::STEP_STOPPED);
+        self.settle_running_steps(Unfinished::Stopped);
         let now = self.now();
         self.active_part = None;
         if let Some(mark) = self.marks.last_mut().filter(|mark| mark.ended.is_none()) {
@@ -387,7 +387,7 @@ impl Transcript {
     /// stop, and the agent being gone is the turn's last block. A frontend
     /// shows one typed failure instead of an endless wait.
     pub fn agent_gone(&mut self) {
-        self.settle_running_steps(present::STEP_STOPPED);
+        self.settle_running_steps(Unfinished::Stopped);
         self.flush_active();
         self.live.redo = None;
         self.pending_blocks.push(Block::AgentGone);
@@ -402,7 +402,7 @@ impl Transcript {
     /// judge them. (A frontend that already shows its text calls
     /// [`Self::agent_gone`] and keeps it.)
     pub fn abandon(&mut self) -> Vec<Block> {
-        self.settle_running_steps(present::STEP_STOPPED);
+        self.settle_running_steps(Unfinished::Stopped);
         self.finish();
         let steps = self.take_steps();
         self.active_block = None;
@@ -511,7 +511,7 @@ impl Transcript {
             // The model stopped before finishing: the narration stays where it
             // streamed, and the problem closes it where an answer would be.
             AgentEvent::TurnIncomplete { ending } => {
-                self.settle_running_steps(present::STEP_NO_RESULT);
+                self.settle_running_steps(Unfinished::NoResult);
                 self.flush_active();
                 // The text since the last call was the model saying what it
                 // would do ([`Transcript::take_narration`]); `/copy` takes the
@@ -585,7 +585,7 @@ impl Transcript {
                 output_tokens,
             } => {
                 // A step that lost its end settles above the footer.
-                self.settle_running_steps(present::STEP_NO_RESULT);
+                self.settle_running_steps(Unfinished::NoResult);
                 self.flush_active();
                 let elapsed = self.live.began.map_or(0, |began| self.elapsed_ms(began));
                 if *input_tokens > 0 || *output_tokens > 0 || elapsed > 0 {
@@ -601,7 +601,7 @@ impl Transcript {
                 applied.finished = true;
             }
             AgentEvent::Error { message, source } => {
-                self.settle_running_steps(present::STEP_STOPPED);
+                self.settle_running_steps(Unfinished::Stopped);
                 self.flush_active();
                 // A user-initiated cancel arrives on this channel too, but
                 // it is not a failure: it closes the turn in place of the
@@ -1038,12 +1038,17 @@ impl Transcript {
     }
 
     /// Settle `call_id`'s step without its own end, as a failure that says
-    /// `why` ([`present::STEP_DENIED`]): in the active block, among the
+    /// `why` ([`Unfinished::words`]): in the active block, among the
     /// running steps, or, when its start has not arrived yet, as a new step
     /// drawn from `unstarted` (or from the call announced by its request),
     /// timed from the request. A `ToolStart` or `ToolEnd` that arrives for it
     /// later changes nothing.
-    pub fn settle_unfinished(&mut self, call_id: &str, why: &str, unstarted: Option<Unstarted>) {
+    pub fn settle_unfinished(
+        &mut self,
+        call_id: &str,
+        why: Unfinished,
+        unstarted: Option<Unstarted>,
+    ) {
         if !self.live.settled.insert(call_id.to_string()) {
             return;
         }
@@ -1053,20 +1058,15 @@ impl Transcript {
             call
         });
         let unstarted = unstarted.or(announced);
-        let traced = match why {
-            present::STEP_DENIED => NodeStatus::Denied,
-            present::STEP_STOPPED => NodeStatus::Stopped,
-            _ => NodeStatus::Failed,
-        };
         self.trace_call_ended(
             call_id,
-            traced,
+            NodeStatus::from(why),
             None,
             unstarted
                 .as_ref()
                 .map(|call| (call.name.as_str(), &call.label, call.since)),
         );
-        let result = present::unfinished_step(why);
+        let result = present::unfinished_step(why.words());
         let elapsed = self
             .live
             .started
@@ -1143,10 +1143,10 @@ impl Transcript {
     }
 
     /// Every step still running settles without its own end, as a failure
-    /// that says `why` ([`present::STEP_STOPPED`] when the turn stopped,
-    /// [`present::STEP_NO_RESULT`] when it finished), in the order they
+    /// that says `why` ([`Unfinished::Stopped`] when the turn stopped,
+    /// [`Unfinished::NoResult`] when it finished), in the order they
     /// started, so none reads `running` once the turn is over.
-    pub fn settle_running_steps(&mut self, why: &str) {
+    pub fn settle_running_steps(&mut self, why: Unfinished) {
         for call_id in self.running_call_ids() {
             self.settle_unfinished(&call_id, why, None);
         }
@@ -1165,11 +1165,11 @@ impl Transcript {
             .position(|id| id == call_id)
             .unwrap_or(running.len());
         for id in &running[..at] {
-            self.settle_unfinished(id, present::STEP_STOPPED, None);
+            self.settle_unfinished(id, Unfinished::Stopped, None);
         }
-        self.settle_unfinished(call_id, present::STEP_DENIED, unstarted);
+        self.settle_unfinished(call_id, Unfinished::Denied, unstarted);
         for id in running.iter().skip(at + 1) {
-            self.settle_unfinished(id, present::STEP_STOPPED, None);
+            self.settle_unfinished(id, Unfinished::Stopped, None);
         }
     }
 }

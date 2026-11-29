@@ -1694,7 +1694,9 @@ fn one_of_each_event() -> Vec<(&'static str, AgentEvent)> {
         },
         AgentEvent::RequestEnd {
             n: 1,
+            ending: agent::RequestEnding::Answered,
             usage: agent::model::Usage::default(),
+            cache_reported: true,
             first_token_ms: Some(5),
             stop: None,
         },
@@ -1853,6 +1855,8 @@ async fn every_event_variant_has_its_place_in_the_router() {
             "ToolEnd",
             "DraftRejected",
             "TurnIncomplete",
+            "RequestStart",
+            "RequestEnd",
             "Done",
             "TurnIdle",
             "Error",
@@ -2193,4 +2197,62 @@ async fn websearch_lists_the_search_plugins_and_chooses_one_by_name() {
         "{unknown}"
     );
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The editor's answer to a permission request ends the turn's wait on its
+/// user, so the wait is never the call's time; a deny also settles the call.
+#[test]
+fn the_editors_answer_ends_the_turns_wait() {
+    use agent::turn::trace::{NodeKind, NodeStatus};
+    for (answer, wait, call) in [
+        (
+            ApprovalAnswer::AllowOnce,
+            NodeStatus::Done,
+            NodeStatus::Running,
+        ),
+        (ApprovalAnswer::Deny, NodeStatus::Denied, NodeStatus::Denied),
+    ] {
+        let args = serde_json::json!({ "command": "echo hi" });
+        let label = agent::capabilities_core::tool_label("bash", &args);
+        let mut turn = agent::turn::Transcript::new();
+        turn.begin(None);
+        for event in [
+            AgentEvent::ToolStart {
+                name: "bash".into(),
+                label: label.clone(),
+                args: args.clone(),
+                call_id: "c1".into(),
+            },
+            AgentEvent::ApprovalRequest {
+                approval_id: 1,
+                tool_name: "bash".into(),
+                args: args.clone(),
+                label: label.clone(),
+                call_id: "c1".into(),
+                session_rule: None,
+                findings: Vec::new(),
+            },
+        ] {
+            turn.apply(&event);
+        }
+        settle_answer(&mut turn, "c1", answer);
+        let trace = turn.trace();
+        let status = |pick: fn(&NodeKind) -> bool| {
+            trace.turns[0]
+                .nodes
+                .iter()
+                .find(|node| pick(&node.kind))
+                .map(|node| node.status)
+        };
+        assert_eq!(
+            status(|kind| matches!(kind, NodeKind::Waiting { .. })),
+            Some(wait),
+            "{answer:?}"
+        );
+        assert_eq!(
+            status(|kind| matches!(kind, NodeKind::Tool(_))),
+            Some(call),
+            "{answer:?}"
+        );
+    }
 }

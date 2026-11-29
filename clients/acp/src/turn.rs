@@ -10,7 +10,7 @@ use tokio::sync::futures::Notified;
 use tokio::sync::Notify;
 
 use agent::shell::{Ended, Runs};
-use agent::turn::{Block, Transcript, Unstarted};
+use agent::turn::{Block, Transcript, Unfinished, Unstarted};
 use agent::{first_line, present, IncompleteReason};
 
 use super::{
@@ -638,16 +638,13 @@ impl AcpState {
                             for op in AgentOp::answer_approval(*approval_id, answer) {
                                 self.op_tx.send(op).await.map_err(|_| Self::agent_gone())?;
                             }
-                            // The turn stops waiting on the editor's user.
-                            wire.turn.answered(call_id, answer != ApprovalAnswer::Deny);
                             // The answer settles the pending call: it runs,
                             // or it failed, in the TUI's words (§9.11). The
                             // stop after a deny can land before the call's
                             // end, so the editor's call must not wait for it.
+                            settle_answer(&mut wire.turn, call_id, answer);
                             if answer == ApprovalAnswer::Deny {
                                 stop_reason = StopReason::Cancelled;
-                                wire.turn
-                                    .settle_unfinished(call_id, present::STEP_DENIED, None);
                                 self.send_steps(cx, sid, &mut wire, cwd.as_deref(), &mut rx)
                                     .await?;
                             } else {
@@ -778,10 +775,13 @@ impl AcpState {
                 AgentEvent::Compacted { .. } => {
                     tracing::debug!("dropping a compaction from before this turn");
                 }
+                // A request's boundaries: the reducer holds the same turn
+                // as every frontend's, and nothing goes on the wire.
+                AgentEvent::RequestStart { .. } | AgentEvent::RequestEnd { .. } => {
+                    wire.turn.apply_at(&event, arrived);
+                }
                 // Never forwarded to a turn (`is_turn_event` says why each).
                 AgentEvent::UsageUpdate { .. }
-                | AgentEvent::RequestStart { .. }
-                | AgentEvent::RequestEnd { .. }
                 | AgentEvent::ToolProgress { .. }
                 | AgentEvent::ToolCalling { .. }
                 | AgentEvent::HookRunning { .. }
@@ -1368,6 +1368,16 @@ pub(super) fn advertise_live_commands(
     }
 }
 
+/// The editor answered the permission request on `call_id` with `answer`:
+/// the turn stops waiting on its user (the wait ends now, and the call's own
+/// time starts), and a deny settles the call as denied at once.
+pub(super) fn settle_answer(turn: &mut Transcript, call_id: &str, answer: ApprovalAnswer) {
+    turn.answered(call_id, answer != ApprovalAnswer::Deny);
+    if answer == ApprovalAnswer::Deny {
+        turn.settle_unfinished(call_id, Unfinished::Denied, None);
+    }
+}
+
 /// Whether `event` belongs to the turn in flight, which the router forwards
 /// to it. Every variant is named, so a new one fails to compile here until it
 /// is placed.
@@ -1389,6 +1399,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         | AgentEvent::ThinkingCut { .. }
         | AgentEvent::ThinkingRepeat { .. }
         | AgentEvent::RepeatCut { .. }
+        // A request's boundaries reach the turn's reducer, which sends
+        // nothing for them.
+        | AgentEvent::RequestStart { .. }
+        | AgentEvent::RequestEnd { .. }
         | AgentEvent::ApprovalRequest { .. }
         | AgentEvent::Done { .. }
         | AgentEvent::TurnIdle
@@ -1396,8 +1410,6 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
         // Gauges with no ACP wire equivalent: the token count and the
         // context meter.
         AgentEvent::UsageUpdate { .. } | AgentEvent::ContextUsage { .. } => false,
-        // A request's boundaries feed the trace, which ACP does not send.
-        AgentEvent::RequestStart { .. } | AgentEvent::RequestEnd { .. } => false,
         // The lines a running command has printed: the editor shows the step
         // once, when it ends, with the result.
         AgentEvent::ToolProgress { .. } => false,

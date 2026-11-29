@@ -469,6 +469,18 @@ fn results_as_sent(requests: &[CompletionRequest]) -> Vec<String> {
     results
 }
 
+/// Each request's number and how it ended (`RunEvent::RequestEnd`), in the
+/// order they ended.
+fn endings(events: &[RunEvent<String>]) -> Vec<(u32, RequestEnding)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::RequestEnd { n, ending, .. } => Some((*n, *ending)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn call_turn(id: &str, name: &str, args: &str) -> Vec<StreamEvent> {
     vec![
         StreamEvent::ToolCallStart {

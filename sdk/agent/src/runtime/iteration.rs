@@ -165,10 +165,21 @@ where
                 ..model::Usage::default()
             });
         }
+        let ending = if stream.result.is_err() {
+            super::RequestEnding::Failed
+        } else if stream.stopped() {
+            super::RequestEnding::Stopped
+        } else {
+            super::RequestEnding::Answered
+        };
         let _ = tx
             .send(RunEvent::RequestEnd {
                 n: state.iteration,
+                ending,
                 usage,
+                // Only a stream's closing frame reports the cache; the
+                // fallback and the estimate know nothing of it.
+                cache_reported: stream.saw_done,
                 first_token_ms: stream
                     .first_token
                     .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),

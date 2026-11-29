@@ -10,7 +10,7 @@ use model::{StopReason, ToolLabel, Usage};
 
 use super::{NodeId, NodeStatus};
 use crate::turn::Transcript;
-use crate::{present, AgentEvent};
+use crate::{present, AgentEvent, RequestEnding};
 
 /// How much of a part's text is kept for its first line: past this, or once
 /// a line with words in it is whole, the rest is not.
@@ -45,9 +45,11 @@ pub(super) struct RequestLog {
     pub(super) model: String,
     pub(super) began: Instant,
     pub(super) ended: Option<Instant>,
-    /// It ended with its own `RequestEnd`, not with the turn.
-    pub(super) answered: bool,
+    /// How it ended, when its own `RequestEnd` said (not the turn's end).
+    pub(super) ending: Option<RequestEnding>,
     pub(super) usage: Usage,
+    /// The server reported the cache counts in `usage`.
+    pub(super) cache_reported: bool,
     pub(super) first_token_ms: Option<u64>,
     pub(super) stop: Option<StopReason>,
     /// The start of the text it streamed.
@@ -102,6 +104,9 @@ pub(super) struct PartLog {
     /// It has words in it, not only whitespace: a thought that is a step of
     /// the detail view ([`crate::turn::detail::is_step`]).
     pub(super) shown: bool,
+    /// It carries on the block of the part before it, which a reply
+    /// continued in the next request (past the length limit) left open.
+    pub(super) continues: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,15 +207,21 @@ impl TraceLog {
     }
 }
 
-/// Add `data` to `head` until it holds a whole line with words in it.
+/// Add `data` to `head` until it holds a whole line with words in it, and
+/// never past [`HEAD_BYTES`] (cut where a character ends).
 fn grow_head(head: &mut String, data: &str) {
     let whole = head.len() >= HEAD_BYTES
         || head
             .split_inclusive('\n')
             .any(|line| line.ends_with('\n') && !line.trim().is_empty());
-    if !whole {
-        head.push_str(data);
+    if whole {
+        return;
     }
+    let mut end = data.len().min(HEAD_BYTES - head.len());
+    while !data.is_char_boundary(end) {
+        end -= 1;
+    }
+    head.push_str(&data[..end]);
 }
 
 impl Transcript {
@@ -233,8 +244,8 @@ impl Transcript {
     /// made, so a call settled already is passed over as it is there.
     pub(in crate::turn) fn trace_event(&mut self, event: &AgentEvent) {
         let now = self.now();
-        // The events that make a node take their ids (a request two: its
-        // own and its fold's); the rest take none.
+        // The events that make a node take their ids (a request three: its
+        // own, its fold's and the part it carries on); the rest take none.
         let makes_node = matches!(
             event,
             AgentEvent::RequestStart { .. }
@@ -248,11 +259,12 @@ impl Transcript {
                 | AgentEvent::ThinkingRepeat { .. }
                 | AgentEvent::RepeatCut { .. }
         );
-        let (id, fold) = if makes_node && self.log_mut().is_some() {
-            (self.next_node(), self.next_node())
+        let (id, fold, carried) = if makes_node && self.log_mut().is_some() {
+            (self.next_node(), self.next_node(), self.next_node())
         } else {
-            (NodeId(0), NodeId(0))
+            (NodeId(0), NodeId(0), NodeId(0))
         };
+        let mut active = self.active_part;
         let Some(log) = self.log_mut() else {
             return;
         };
@@ -280,25 +292,50 @@ impl Transcript {
                     model: model.clone(),
                     began: now,
                     ended: None,
-                    answered: false,
+                    ending: None,
                     usage: Usage::default(),
+                    cache_reported: false,
                     first_token_ms: None,
                     stop: None,
                     head: String::new(),
                     drafted: None,
                 });
                 log.current = Some(*n);
+                // A block still open (a reply cut at the length limit, which
+                // this request continues) is a part of each request: the
+                // part so far ends here, and the rest is this one's.
+                let open = active
+                    .and_then(|open| log.parts.iter_mut().rev().find(|part| part.id == open))
+                    .filter(|part| part.ended.is_none());
+                if let Some(part) = open {
+                    part.ended = Some(now);
+                    let kind = part.kind.clone();
+                    log.parts.push(PartLog {
+                        id: carried,
+                        kind,
+                        request: Some(*n),
+                        began: now,
+                        ended: None,
+                        head: String::new(),
+                        shown: false,
+                        continues: true,
+                    });
+                    active = Some(carried);
+                }
             }
             AgentEvent::RequestEnd {
                 n,
+                ending,
                 usage,
+                cache_reported,
                 first_token_ms,
                 stop,
             } => {
                 if let Some(request) = log.request_mut(*n) {
                     request.ended = Some(now);
-                    request.answered = true;
+                    request.ending = Some(*ending);
                     request.usage = usage.clone();
+                    request.cache_reported = *cache_reported;
                     request.first_token_ms = *first_token_ms;
                     request.stop.clone_from(stop);
                 }
@@ -343,11 +380,31 @@ impl Transcript {
                 }
             }
             AgentEvent::DraftRejected {
-                capability, reason, ..
+                capability,
+                reason,
+                draft_solid_bytes,
             } => {
                 if let Some(request) = log.current_mut() {
                     request.drafted = Some(now);
                 }
+                // The text that was the draft is the draft's, as the blocks
+                // make it one `RejectedDraft`: the text since the last call
+                // (the whole reply), or with a count only this stream's, the
+                // current request's (what came before it stands).
+                let since = log.calls.iter().map(|call| call.began).max();
+                let drafted = |part: &PartLog| {
+                    part.kind == PartKind::Text
+                        && since.is_none_or(|since| part.began >= since)
+                        && (draft_solid_bytes.is_none() || part.request == current)
+                };
+                let began = log
+                    .parts
+                    .iter()
+                    .filter(|part| drafted(part))
+                    .map(|part| part.began)
+                    .min()
+                    .unwrap_or(now);
+                log.parts.retain(|part| !drafted(part));
                 log.parts.push(PartLog {
                     id,
                     kind: PartKind::Draft {
@@ -355,10 +412,11 @@ impl Transcript {
                         reason: reason.clone(),
                     },
                     request: current,
-                    began: now,
+                    began,
                     ended: Some(now),
                     head: String::new(),
                     shown: true,
+                    continues: false,
                 });
             }
             AgentEvent::HookRunning { label } => {
@@ -411,6 +469,7 @@ impl Transcript {
             } => log.totals = Some((*input_tokens, *output_tokens)),
             _ => {}
         }
+        self.active_part = active;
     }
 
     /// The person answered the question on `call_id` (`allowed`, or not):
@@ -542,6 +601,7 @@ impl Transcript {
             ended: None,
             head: String::new(),
             shown: false,
+            continues: false,
         });
         self.active_part = Some(id);
     }
