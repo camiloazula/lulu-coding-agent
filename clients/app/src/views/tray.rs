@@ -18,9 +18,10 @@ use agent::commands::Builtin;
 
 use super::composer::{FactBounds, Which};
 use super::Workspace;
-use crate::icons::{self, Chrome, Glyph};
+use crate::icons::{self, Chrome, Glyph, Page};
 use crate::keymap::Act;
 use crate::palette::Scope;
+use crate::sections::Section;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
@@ -225,10 +226,23 @@ fn facts_row(
         );
     }
     if centre >= COMPACT {
+        // The Profiles section's icon, and what the profile reads as its tooltip.
+        let profile = facts.profile();
+        let profile_tip = format!(
+            "Profile{}{}",
+            agent::present::FACT_SEPARATOR,
+            agent::choices::profile_reads(profile)
+        );
         items.push(
             fact("fact-profile", Which::Profile, open, &bounds, t, cx)
+                .gap(px(5.))
                 .text_color(t.muted)
-                .child(facts.profile().title())
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(profile_tip.clone())
+                        .build(window, cx)
+                })
+                .child(Page::Settings(Section::Profiles).painted(t.muted))
+                .child(profile.title())
                 .into_any_element(),
         );
     }

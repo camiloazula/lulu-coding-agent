@@ -402,7 +402,8 @@ window, that each icon is 14 px wide and high.
   colours back) with the controls above, each keeping its one meaning: copy,
   put back.
   The tray's (§7): `Chrome::Effort` (a brain, Lucide's `brain`, added in
-  `assets.rs`) before the reasoning's words, in `muted`; the provider and the
+  `assets.rs`) before the reasoning's words, in `muted`; the profile takes
+  its Settings section's icon (`Page`, `user-round`), the same meaning; the provider and the
   model take the fold's down chevron, as the strip's title does, to say a
   press opens a menu, and a provider that does not work takes
   `Glyph::Faulty` (the circled `!` in `err`), as an MCP server that failed
@@ -1099,7 +1100,9 @@ by default.
   between them, the provider being what separates the model from the
   mode; the reasoning in one or two words, `Low`, `Off`, `On`
   (`agent::reasoning_brief_shown`), behind the brain icon, with the TUI's
-  sentence, `Thinking: on · Effort: low`, as its tooltip; the profile), with
+  sentence, `Thinking: on · Effort: low`, as its tooltip; the profile
+  behind the Profiles section's person icon, `user-round`, with what it
+  reads as its tooltip, `Profile · Reads AGENTS.md and the skills in …`), with
   no `·` between them, and on the right the meter, a bar (§5) with its
   figure (`warn` past the proactive threshold), and `Commands`. A provider
   that does not work is drawn in `err` with the alert icon (`Glyph::Faulty`,
