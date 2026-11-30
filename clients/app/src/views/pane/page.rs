@@ -12,6 +12,7 @@
 
 use std::rc::Rc;
 
+use agent::present;
 use agent::turn::detail::{Row, Tone};
 use agent::turn::trace::{Fact, FactTone, NodeKind, Outcome, Share, TraceTurn, Track};
 use gpui_kit::component::{h_flex, v_flex};
@@ -49,6 +50,8 @@ pub(super) struct PageView {
     /// The calls it lists, each opening its step: a request's that wrote
     /// nothing, a fold's.
     pub calls: Vec<CallRow>,
+    /// What the list of calls is called: a request's, or a fold's.
+    pub calls_title: &'static str,
 }
 
 /// What the facts block over a step says: its type and its facts.
@@ -82,38 +85,38 @@ fn call_rows<'a>(
 
 impl Workspace {
     /// The trace of turn `turn` as the pane reads it: the Trace view's when
-    /// it is on and has read it, else read here, and kept once it has
-    /// ended (a turn that ended never changes).
+    /// it is on and has read it, else read here once per change of the
+    /// conversation (its revision, and the tick while it runs, which moves
+    /// a running step's time), and kept once it has ended (a turn that ended
+    /// never changes).
     pub(super) fn pane_trace_turn(&mut self, turn: usize) -> Option<Rc<TraceTurn>> {
         if self.view() == View::Trace {
             if let Some(read) = self.trace.turn(turn) {
                 return Some(read);
             }
         }
-        if let Some((at, ended, kept)) = &self.pane.traced {
-            if *at == turn && *ended {
-                return Some(kept.clone());
+        let (revision, tick) = (self.transcript.revision(), self.tick());
+        if let Some(kept) = &self.pane.traced {
+            if kept.turn == turn && (kept.ended || (kept.revision, kept.tick) == (revision, tick)) {
+                return Some(kept.read.clone());
             }
         }
         let read = Rc::new(self.conversation.trace_turn(turn)?);
-        self.pane.traced = Some((turn, read.outcome != Outcome::Running, read.clone()));
+        self.pane.traced = Some(super::Traced {
+            turn,
+            ended: read.outcome != Outcome::Running,
+            revision,
+            tick,
+            read: read.clone(),
+        });
         Some(read)
     }
 
-    /// The facts block over the step `key`: its node's type and facts.
-    /// Nothing for a step the trace has no node for (your own `!cmd`).
-    pub(super) fn step_facts(&mut self, key: &StepKey) -> Option<StepFacts> {
+    /// The facts block over the step `key` of turn `turn`: its node's type
+    /// and facts. Nothing for a step the trace has no node for (your own
+    /// `!cmd`).
+    pub(super) fn step_facts(&mut self, turn: usize, key: &StepKey) -> Option<StepFacts> {
         let step = key.step_ref()?;
-        let turn = match key {
-            StepKey::Block(turn, _) => *turn,
-            _ => {
-                self.transcript
-                    .steps_by_turn()
-                    .into_iter()
-                    .find(|(_, at, _)| at == key)?
-                    .0
-            }
-        };
         let read = self.pane_trace_turn(turn)?;
         let node = read.node_of_step(&step)?;
         let offset = self.conversation.clock().offset();
@@ -131,21 +134,24 @@ impl Workspace {
         match key {
             StepKey::Turn(turn) => {
                 let read = self.pane_trace_turn(*turn)?;
+                let caption = read.turn_caption();
                 Some(PageView {
                     kind: Kind::of(&NodeKind::End(read.outcome)),
-                    word: format!("Turn {}", read.n),
-                    title: read.turn_caption().title,
+                    word: caption.word,
+                    title: caption.title,
                     turn: *turn,
                     facts: read.turn_facts(offset),
                     shares: read.shares(),
                     text: None,
                     calls: Vec::new(),
+                    calls_title: present::CALLS_MADE,
                 })
             }
             StepKey::Node { turn, id } => {
                 let read = self.pane_trace_turn(*turn)?;
                 let node = read.node(*id)?;
                 let words = read.words(node);
+                let mut calls_title = present::CALLS_MADE;
                 let (text, calls) = match &node.kind {
                     NodeKind::Request(facts) => {
                         match self.conversation.request_text(*turn, facts.n) {
@@ -161,10 +167,13 @@ impl Workspace {
                         Vec::new(),
                     ),
                     NodeKind::Text { .. } => (Some(node.label.clone()), Vec::new()),
-                    NodeKind::Fold { calls } => (
-                        None,
-                        call_rows(&read, calls.iter().filter_map(|call| read.node(*call))),
-                    ),
+                    NodeKind::Fold { calls } => {
+                        calls_title = present::CALLS_HELD;
+                        (
+                            None,
+                            call_rows(&read, calls.iter().filter_map(|call| read.node(*call))),
+                        )
+                    }
                     NodeKind::Hook | NodeKind::Context => (None, Vec::new()),
                     _ => return None,
                 };
@@ -177,50 +186,60 @@ impl Workspace {
                     shares: Vec::new(),
                     text: text.filter(|text| !text.trim().is_empty()),
                     calls,
+                    calls_title,
                 })
             }
             StepKey::Call(_) | StepKey::Block(..) => None,
         }
     }
 
-    /// Where page `key` sits among the steps: the place of the first step
-    /// at or after its node in time (a step of a later turn, or of its own
-    /// turn in its row or under it). A whole turn's page sits after the
-    /// turn.
-    pub(super) fn page_place(&mut self, key: &StepKey) -> Option<usize> {
+    /// The steps around page `key`, before it and after it: it sits where
+    /// its node is in time, before the first step at or after it (a step of
+    /// a later turn, or of its own turn in its row or under it). A whole
+    /// turn's page sits after the turn. One walk of the steps, and of the
+    /// turn's nodes.
+    pub(super) fn page_neighbours(&mut self, key: &StepKey) -> (Option<StepKey>, Option<StepKey>) {
         let turn = match key {
             StepKey::Node { turn, .. } | StepKey::Turn(turn) => *turn,
-            StepKey::Call(_) | StepKey::Block(..) => return None,
+            StepKey::Call(_) | StepKey::Block(..) => return (None, None),
         };
-        let read = self.pane_trace_turn(turn)?;
+        let Some(read) = self.pane_trace_turn(turn) else {
+            return (None, None);
+        };
         let row = match key {
-            StepKey::Node { id, .. } => read.node(*id)?.cell.row,
+            StepKey::Node { id, .. } => match read.node(*id) {
+                Some(node) => node.cell.row,
+                None => return (None, None),
+            },
             _ => usize::MAX,
         };
+        // The row of each step of the turn, by its name in the trace; a
+        // wait names its call too, and the call itself wins.
+        let mut rows: std::collections::HashMap<&agent::turn::trace::StepRef, usize> =
+            std::collections::HashMap::new();
+        for node in &read.nodes {
+            if let Some(step) = &node.step {
+                if !matches!(node.kind, NodeKind::Waiting { .. }) || !rows.contains_key(step) {
+                    rows.insert(step, node.cell.row);
+                }
+            }
+        }
         let steps = self.transcript.steps_by_turn();
         let row_of = |key: &StepKey| {
             key.step_ref()
-                .and_then(|step| read.node_of_step(&step))
-                .map_or(usize::MAX - 1, |node| node.cell.row)
+                .and_then(|step| rows.get(&step).copied())
+                .unwrap_or(usize::MAX - 1)
         };
-        Some(
-            steps
-                .iter()
-                .position(|(at, step, _)| *at > turn || (*at == turn && row_of(step) >= row))
-                .unwrap_or(steps.len()),
-        )
-    }
-
-    /// The step `←` (`next` false) or `→` goes to from page `key`.
-    pub(super) fn page_neighbour(&mut self, key: &StepKey, next: bool) -> Option<StepKey> {
-        let place = self.page_place(key)?;
-        let steps = self.transcript.steps();
-        let to = if next {
-            Some(place)
-        } else {
-            place.checked_sub(1)
-        }?;
-        steps.get(to).map(|(key, _)| key.clone())
+        let place = steps
+            .iter()
+            .position(|(at, step, _)| *at > turn || (*at == turn && row_of(step) >= row))
+            .unwrap_or(steps.len());
+        let before = place
+            .checked_sub(1)
+            .and_then(|at| steps.get(at))
+            .map(|(_, key, _)| key.clone());
+        let after = steps.get(place).map(|(_, key, _)| key.clone());
+        (before, after)
     }
 }
 
@@ -305,7 +324,7 @@ pub(super) fn facts_block(kind: Kind, word: &str, facts: &[Fact], t: &Tokens) ->
                 .iter()
                 .map(|fact| format!("{}: {}", fact.name, fact.value))
                 .collect::<Vec<_>>()
-                .join(agent::present::FACT_SEPARATOR),
+                .join(present::FACT_SEPARATOR),
         ))
         .flex_none()
         .gap(px(space::S))
@@ -358,12 +377,7 @@ fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
         .border_b_1()
         .border_color(t.line)
         .slot(Slot::Meta, t)
-        .child(
-            div()
-                .text_color(t.muted)
-                .strong()
-                .child("Where the time went"),
-        )
+        .child(div().text_color(t.muted).strong().child(present::TIME_WENT))
         .children(shares.iter().map(|share| {
             let filled = f32::from(share.percent) / 100.;
             h_flex()
@@ -407,7 +421,7 @@ fn head(page: &PageView, t: &Tokens) -> AnyElement {
     h_flex()
         .id("pane-head")
         .test_support()
-        .aria_value(SharedString::from(format!("turn {}", page.turn + 1)))
+        .aria_value(SharedString::from(present::turn_place(page.turn)))
         .flex_none()
         .items_center()
         .gap(px(10.))
@@ -438,14 +452,19 @@ fn head(page: &PageView, t: &Tokens) -> AnyElement {
                 .flex_none()
                 .slot(Slot::Meta, t)
                 .text_color(t.hint)
-                .child(SharedString::from(format!("turn {}", page.turn + 1))),
+                .child(SharedString::from(present::turn_place(page.turn))),
         )
         .into_any_element()
 }
 
 /// The calls a page lists, a row each: its tile and word, its title and
 /// what qualifies it; a press opens its step.
-fn calls(rows: Vec<CallRow>, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+fn calls(
+    title: &'static str,
+    rows: Vec<CallRow>,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     let raised = t.raised;
     v_flex()
         .id("pane-calls")
@@ -461,7 +480,7 @@ fn calls(rows: Vec<CallRow>, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElem
                 .slot(Slot::Meta, t)
                 .strong()
                 .text_color(t.muted)
-                .child("Calls it made"),
+                .child(title),
         )
         .children(rows.into_iter().enumerate().map(|(at, row)| {
             let key = row.key.clone();
@@ -520,7 +539,9 @@ pub(super) fn tab(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let Some(page) = ws.page_view(key) else {
-        return super::empty("This node is no longer drawn.", t);
+        // Nothing of the step shown before stays to be searched or copied.
+        ws.pane.drawn = None;
+        return super::empty(present::NODE_GONE, t);
     };
     // The text drawn again only when it changed: the search reads it.
     let text = page.text.clone().unwrap_or_default();
@@ -547,7 +568,7 @@ pub(super) fn tab(
     let held = if page.text.is_some() {
         Some(super::steps::content(&mut ws.pane, t, cx))
     } else if !page.calls.is_empty() {
-        Some(calls(page.calls, t, cx))
+        Some(calls(page.calls_title, page.calls, t, cx))
     } else {
         None
     };

@@ -247,7 +247,7 @@ pub struct Cell {
 
 /// What opens a node in the detail view: the step's key as the pane knows
 /// it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StepRef {
     /// A call, by its id.
     Call(String),

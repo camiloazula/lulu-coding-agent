@@ -51,14 +51,15 @@ pub(super) fn tab(
     // The facts of the step shown (the last when none is), from its turn's
     // trace, whichever way it was opened.
     let shown = {
-        let steps = ws.transcript.steps();
-        ws.pane
-            .shown
-            .clone()
-            .filter(|key| steps.iter().any(|(step, _)| step == key))
-            .or_else(|| steps.last().map(|(key, _)| key.clone()))
+        let steps = ws.transcript.steps_by_turn();
+        let wanted = ws.pane.shown.as_ref();
+        steps
+            .iter()
+            .find(|(_, step, _)| Some(step) == wanted)
+            .or_else(|| steps.last())
+            .map(|(turn, key, _)| (*turn, key.clone()))
     };
-    let facts = shown.and_then(|key| ws.step_facts(&key));
+    let facts = shown.and_then(|(turn, key)| ws.step_facts(turn, &key));
     let Workspace {
         transcript, pane, ..
     } = ws;

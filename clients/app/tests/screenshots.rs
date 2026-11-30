@@ -820,6 +820,7 @@ mod macos {
             trace::the_switch_and_its_key_change_the_view(context());
             trace::a_click_chooses_and_opens_and_the_ground_pans(context());
             trace::reading_a_node(context());
+            trace::asides_far_search_and_gone(context());
             trace::the_zoom_steps_fits_and_follows(context());
             trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
             cards::the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
@@ -827,6 +828,12 @@ mod macos {
             trace::forty_turns_idle(context());
             trace::a_running_turn_after_forty(context());
             golden::finish(false);
+            return;
+        }
+        // `-- long`: the 2,000-step board alone, its numbers on stderr (not
+        // compared).
+        if std::env::args().nth(1).as_deref() == Some("long") {
+            boards::two_thousand_steps(context(), &out_dir(), true);
             return;
         }
         // `-- trace-cost`: what a frame of the Trace plane costs, alone.
@@ -894,6 +901,7 @@ mod macos {
         trace::the_switch_and_its_key_change_the_view(context());
         trace::a_click_chooses_and_opens_and_the_ground_pans(context());
         trace::reading_a_node(context());
+        trace::asides_far_search_and_gone(context());
         trace::the_zoom_steps_fits_and_follows(context());
         trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
         trace::three_hundred_nodes(context());

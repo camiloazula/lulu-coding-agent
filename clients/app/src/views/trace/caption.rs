@@ -78,18 +78,24 @@ pub(super) fn caption(
         y: rect.y + pan.y,
         ..rect
     };
+    // A node that has left the view (the plane followed its turn on)
+    // has no caption: one held at the edge would be beside nothing.
+    if !on_screen.meets(&Rect {
+        x: 0.,
+        y: 0.,
+        w: view.w,
+        h: view.h,
+    }) {
+        return None;
+    }
     let measured = ws.trace.caption_h.get();
     let h = match measured {
         Some((seen, h)) if seen == target => h,
         _ => estimate(&said, m, t),
     };
-    // The map runs down the plane's right edge: the caption keeps off it.
-    let reserve = if map::Map::of(plane, m, view).is_some() {
-        m.map_w + 2. * space::M
-    } else {
-        0.
-    };
-    let at = geometry::caption_at(on_screen, m.caption_w, h, view, reserve);
+    // Clear of the controls at the top and of the map down the right edge.
+    let safe = geometry::Safe::of(m, map::Map::of(plane, m, view).is_some());
+    let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
     let measure = ws.trace.caption_h.clone();
     let card = v_flex()
         .id("trace-caption")
@@ -158,6 +164,7 @@ pub(super) fn caption(
 /// press on it is never a press on the plane.
 pub(super) fn find_field(
     ws: &Workspace,
+    place: Option<String>,
     m: &Metrics,
     t: &Tokens,
     cx: &mut Context<Workspace>,
@@ -171,7 +178,7 @@ pub(super) fn find_field(
         },
         &find.input,
         find.search.query.to_string(),
-        ws.trace_find_place(),
+        place,
         t,
         cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
             ws.close_trace_find(window, cx);

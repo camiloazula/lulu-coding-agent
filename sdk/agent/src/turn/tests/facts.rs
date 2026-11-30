@@ -366,3 +366,60 @@ fn a_status_says_itself_as_a_fact() {
         "10:44:49"
     );
 }
+
+/// A request that runs says how long so far and its thought, and nothing
+/// of what its end brings (tokens, cache read, first token, stop reason),
+/// which may still come: no `not reported` while it runs.
+#[test]
+fn a_running_request_says_nothing_its_end_brings() {
+    let mut held = Held::new();
+    held.begin(0, "think");
+    held.on(10, &request_start(1));
+    held.on(20, &thinking("Hm."));
+    let trace = held.trace(1_010);
+    let turn = &trace.turns[0];
+    let running = request(turn, 1);
+    let names: Vec<&str> = turn
+        .request_facts(running, utc())
+        .iter()
+        .map(|fact| fact.name)
+        .collect();
+    assert_eq!(names, ["Model", "Status", "Started", "Took", "Thought"]);
+    let caption = turn.caption(running, utc());
+    assert_eq!(
+        said(&caption.facts),
+        [
+            ("Took", "1s so far".to_string()),
+            ("Thought", "990ms".to_string()),
+        ]
+    );
+}
+
+/// A saved turn kept your message and the answer, not their times: its
+/// times say so rather than the moment it was replayed.
+#[test]
+fn a_saved_turn_says_its_times_are_not_kept() {
+    let mut held = Held::new();
+    held.t
+        .replay_saved("what is it?".to_string(), "A reducer.".to_string());
+    let trace = held.trace(5_000);
+    let turn = &trace.turns[0];
+    assert!(turn.saved);
+    let you = find(turn, |node| matches!(node.kind, NodeKind::You));
+    let sent = &turn.caption(you, utc()).facts[0];
+    assert_eq!((sent.name, sent.value.as_str()), ("Sent", "not kept"));
+    assert_eq!(sent.tone, FactTone::Quiet);
+    assert_eq!(turn.facts(you, utc())[0].value, "not kept");
+    let facts = turn.turn_facts(utc());
+    assert!(facts.contains(&Fact {
+        name: "Started",
+        value: "not kept".to_string(),
+        tone: FactTone::Quiet,
+    }));
+    assert!(facts.contains(&Fact {
+        name: "Took",
+        value: "not kept".to_string(),
+        tone: FactTone::Plain,
+    }));
+    assert!(turn.shares().is_empty(), "no times, no shares");
+}

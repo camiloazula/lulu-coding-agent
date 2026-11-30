@@ -137,6 +137,13 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   it. *From:* the trace in the reducer (Trace view PR 1). *Done when:* the
   record of a turn whose blocks were all dropped past the cap is dropped too,
   with a test that a capped transcript's record stays bounded.
+- **A time of day in the trace is read at today's offset.** `Clock::offset()`
+  (`clients/app/src/clock.rs`) gives the offset from universal time now, and
+  the trace's facts (`Started`, `Sent`) read every turn at it, so a turn from
+  before a change of clocks (summer time) says its time an hour off. *From:*
+  reading a node (Trace view PR 4). *Done when:* the facts read each moment at
+  the offset in force then (the SDK takes a way to find it, not one offset),
+  with a test across a change of clocks.
 
 ## 2. Needs live answers or the cloud
 

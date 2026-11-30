@@ -180,6 +180,17 @@ pub(super) enum Asking {
     All,
 }
 
+/// A turn's trace as the Steps tab last read it for its facts.
+pub(super) struct Traced {
+    pub turn: usize,
+    /// It had ended, and so never changes.
+    pub ended: bool,
+    /// The conversation's revision and the window's tick it was read at.
+    pub revision: u64,
+    pub tick: u32,
+    pub read: Rc<agent::turn::trace::TraceTurn>,
+}
+
 /// The pane's state.
 pub struct Pane {
     focus: FocusHandle,
@@ -240,7 +251,7 @@ pub struct Pane {
     wide: bool,
     /// The trace of the turn the Steps tab last read for its facts, by
     /// turn, with whether that turn had ended (and so is read once).
-    traced: Option<(usize, bool, Rc<agent::turn::trace::TraceTurn>)>,
+    traced: Option<Traced>,
 }
 
 impl Pane {
@@ -504,8 +515,9 @@ impl Workspace {
         }
     }
 
-    /// A click on a row: the pane on that step.
-    pub(super) fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
+    /// A click on a row: the pane on that step (or page); for a scripted
+    /// window too.
+    pub fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
         self.choose_step(key);
         self.open_pane(Tab::Steps, window, cx);
     }
@@ -575,10 +587,9 @@ impl Workspace {
 
     /// Select the last step when none (or one that is gone) is shown.
     fn show_last_step_unless_shown(&mut self) {
-        if let Some(page) = self.pane.shown.clone().filter(StepKey::is_page) {
-            if self.page_view(&page).is_some() {
-                return;
-            }
+        // A page stays: one whose node is gone says so (its empty state).
+        if self.pane.shown.as_ref().is_some_and(StepKey::is_page) {
+            return;
         }
         let steps = self.transcript.steps();
         let shown = self
@@ -604,7 +615,12 @@ impl Workspace {
     /// `←` `→`: the previous or the next step, from its top.
     fn step_by(&mut self, next: bool, cx: &mut Context<Self>) {
         let target = if let Some(page) = self.pane.shown.clone().filter(StepKey::is_page) {
-            self.page_neighbour(&page, next)
+            let (before, after) = self.page_neighbours(&page);
+            if next {
+                after
+            } else {
+                before
+            }
         } else {
             let steps = self.transcript.steps();
             let Some(at) = self.shown_at(&steps) else {
@@ -1066,9 +1082,10 @@ fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Optio
     // copy: a page of the Trace view sits among the steps where its node
     // is in time, and may hold no text.
     let (before, after, text) = if let Some(page) = ws.pane.shown.clone().filter(StepKey::is_page) {
+        let (before, after) = ws.page_neighbours(&page);
         (
-            ws.page_neighbour(&page, false).is_some(),
-            ws.page_neighbour(&page, true).is_some(),
+            before.is_some(),
+            after.is_some(),
             !ws.shown_lines().is_empty(),
         )
     } else {

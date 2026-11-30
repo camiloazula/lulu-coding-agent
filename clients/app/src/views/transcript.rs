@@ -83,6 +83,9 @@ pub struct TranscriptState {
     /// The conversation or what is open changed: read the turns again
     /// before the next frame.
     stale: bool,
+    /// How many times the conversation moved on: what reads it once per
+    /// change (the pane's facts) keys on it.
+    revision: u64,
     /// A turn to bring into view once the rows are planned (a search hit
     /// opened at its turn).
     reveal: Option<usize>,
@@ -110,6 +113,7 @@ impl TranscriptState {
             known_files: HashSet::new(),
             cards: cards::Cards::new(cx),
             stale: true,
+            revision: 0,
             reveal: None,
             pictures,
             copied: None,
@@ -143,9 +147,15 @@ impl TranscriptState {
         self.cards.is_up()
     }
 
+    /// How many times the conversation has moved on.
+    pub(in crate::views) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// The conversation moved on: read its turns again before the next frame.
     pub(super) fn touch(&mut self) {
         self.stale = true;
+        self.revision += 1;
     }
 
     /// A new conversation: nothing read, opened or linked before belongs to
@@ -157,6 +167,7 @@ impl TranscriptState {
         self.linked = Rc::new(HashMap::new());
         self.cards.reset();
         self.stale = true;
+        self.revision += 1;
         self.reveal = None;
     }
 

@@ -182,9 +182,17 @@ fn count(count: usize) -> String {
 }
 
 impl TraceTurn {
-    /// When `ms` into the turn was by the wall clock, at `offset`.
-    fn wall_at(&self, ms: u64, offset: FixedOffset) -> String {
-        present::time_of_day(self.began + Duration::from_millis(ms), offset)
+    /// Fact `name`: when `ms` into the turn was by the wall clock, at
+    /// `offset`. A saved turn kept no time (its `began` is when it was
+    /// replayed), and says so.
+    fn when(&self, name: &'static str, ms: u64, offset: FixedOffset) -> Fact {
+        if self.saved {
+            return Fact::new(name, present::NOT_KEPT).toned(FactTone::Quiet);
+        }
+        Fact::new(
+            name,
+            present::time_of_day(self.began + Duration::from_millis(ms), offset),
+        )
     }
 
     fn running(&self) -> bool {
@@ -249,14 +257,17 @@ impl TraceTurn {
         let running = node.status == NodeStatus::Running;
         let mut facts = Vec::new();
         match &node.kind {
-            NodeKind::You => facts.push(Fact::new("Sent", self.wall_at(0, offset))),
+            NodeKind::You => facts.push(self.when("Sent", 0, offset)),
             NodeKind::Request(request) => {
                 facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
-                facts.push(tokens(
-                    request.usage.input_tokens,
-                    request.usage.output_tokens,
-                ));
-                facts.push(cache_read(request.cache_read_percent));
+                // Its tokens and its cache read come with its end.
+                if !running {
+                    facts.push(tokens(
+                        request.usage.input_tokens,
+                        request.usage.output_tokens,
+                    ));
+                    facts.push(cache_read(request.cache_read_percent));
+                }
                 if request.thought_ms > 0 {
                     facts.push(Fact::new("Thought", present::duration(request.thought_ms)));
                 }
@@ -352,7 +363,7 @@ impl TraceTurn {
         let mut facts = Vec::new();
         match &node.kind {
             NodeKind::You => {
-                facts.push(Fact::new("Sent", self.wall_at(0, offset)));
+                facts.push(self.when("Sent", 0, offset));
                 return facts;
             }
             NodeKind::Text { .. } if self.saved => {
@@ -362,7 +373,7 @@ impl TraceTurn {
             _ => {}
         }
         facts.push(status(node.status));
-        facts.push(Fact::new("Started", self.wall_at(node.began_ms, offset)));
+        facts.push(self.when("Started", node.began_ms, offset));
         if !matches!(node.kind, NodeKind::Text { .. }) {
             facts.push(Fact::new("Took", took(node.elapsed_ms, running)));
         }
@@ -405,9 +416,17 @@ impl TraceTurn {
         let mut facts = vec![
             Fact::new("Model", request.model.clone()),
             Fact::new("Status", request_status(node, request.ending)).toned(node.status.tone()),
-            Fact::new("Started", self.wall_at(node.began_ms, offset)),
+            self.when("Started", node.began_ms, offset),
             Fact::new("Took", took(node.elapsed_ms, running)),
         ];
+        // What the server reports comes with the request's end: while it
+        // runs there is nothing to say of it yet.
+        if running {
+            if request.thought_ms > 0 {
+                facts.push(Fact::new("Thought", present::duration(request.thought_ms)));
+            }
+            return facts;
+        }
         if request.usage.input_tokens > 0 || request.usage.output_tokens > 0 {
             facts.push(Fact::new(
                 "Tokens in",
@@ -417,7 +436,7 @@ impl TraceTurn {
                 "Tokens out",
                 present::tokens(u64::from(request.usage.output_tokens)),
             ));
-        } else if !running {
+        } else {
             facts.push(named("Tokens", not_reported()));
         }
         facts.push(cache_read(request.cache_read_percent));
@@ -430,8 +449,7 @@ impl TraceTurn {
         }
         match &request.stop {
             Some(stop) => facts.push(Fact::new("Stopped on", stop_words(stop))),
-            None if !running => facts.push(named("Stopped on", not_reported())),
-            None => {}
+            None => facts.push(named("Stopped on", not_reported())),
         }
         facts
     }
@@ -453,7 +471,7 @@ impl TraceTurn {
             .count();
         let mut facts = vec![
             Fact::new("Status", self.outcome.fact()).toned(self.outcome.tone()),
-            Fact::new("Started", self.wall_at(0, offset)),
+            self.when("Started", 0, offset),
             Fact::new("Took", self.turn_took()),
         ];
         if self.tokens_in > 0 || self.tokens_out > 0 {

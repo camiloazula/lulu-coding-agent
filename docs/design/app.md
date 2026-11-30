@@ -2358,10 +2358,10 @@ Sixty-five boards, a hundred and thirty references (each board is `app-<name>-da
 | Trace, switch | `app-trace-switch-dark.png`, `app-trace-switch-light.png` | 1440 × 900 | A finished turn on the chat: the strip's switch with Chat in use (on `raised`, its icon in `accent`) and the pointer on Trace, its tooltip `Trace`, the name alone (§7) |
 | Trace, Mid | `app-trace-mid-dark.png`, `app-trace-mid-light.png` | 1440 × 900 | The zoom control's `−` and then Fit on a turn of each shape Mid is for: every node a chip of its tile and its word, a fan of three side by side, the wait on the edge into the run the glyph alone, six reads one `Read` chip, the run that failed with its `err` edge, the whole turn in the middle of the view and the control saying `Mid` |
 | Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 900 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` (the click opened the turn's facts in the pane, and `esc` closed it again) |
-| Trace, map | `app-trace-map-dark.png`, `app-trace-map-light.png` | 1440 × 900 | A long session at Near after a press in the map: the plane on the third turn, the map down the right edge under the zoom control with the rectangle where the view is, and a card clicked, its turn's block in `accent` (the click opened its page in the pane, and `esc` closed it again) |
+| Trace, map | `app-trace-map-dark.png`, `app-trace-map-light.png` | 1440 × 900 | A long session at Near after a press in the map: the plane on the third turn, the map down the right edge under the zoom control with the rectangle where the view is, and a card clicked, its turn's block in `muted` (the click opened its page in the pane, and `esc` closed it again); every frame placed under the row of controls |
 | Trace, Follow | `app-trace-follow-dark.png`, `app-trace-follow-light.png` | 1440 × 900 | A turn that runs with the plane moved up to the session's top, away from the newest node: the `Follow` chip at the plane's foot, the map beside it |
 | Trace, Mid large | `app-trace-mid-large-dark.png`, `app-trace-mid-large-light.png` | 1440 × 900 | The Mid board at the largest text size (17 px): every chip 34 px high, its tile and its word whole in its nine letters of width, the fan, the wait's glyph and the fold as at the default size |
-| Trace, call | `app-trace-call-dark.png`, `app-trace-call-light.png` | 1440 × 900 | The fan's run chosen with a click at full width: the pane beside the plane on its step, and over the step its facts block, the `Run` tile and word, `Done`, when it started by the clock, `40ms`, `Waited on you 3.1s, allowed` in `warn` and `Request 1` (§14) |
+| Trace, call | `app-trace-call-dark.png`, `app-trace-call-light.png` | 1440 × 900 | The fan's run chosen with a click at full width: the pane beside the plane on its step, the run whole in the narrowed plane and no map (the turn is no taller than the view), and over the step its facts block, the `Run` tile and word, `Done`, when it started by the clock, `40ms`, `Waited on you 3.1s, allowed` in `warn` and `Request 1` (§14) |
 | Trace, request | `app-trace-request-dark.png`, `app-trace-request-light.png` | 1440 × 900 | The request that wrote no text chosen: its page in the Steps tab, `Model Called 3 tools` and `turn 1` on the rule, its facts (the model on a row of its own, `Answered`, when it started, `1.9s`, its tokens in and out, `72%` read from the cache, its first token, its thought, `End of reply`), then `Calls it made`, a row a call with its tile, word, title and size |
 | Trace, end | `app-trace-end-dark.png`, `app-trace-end-light.png` | 1440 × 900 | The end chosen: the turn's page, its facts (`Done`, when it started, `6.4s`, its tokens, `2` requests, `3` calls) and `Where the time went`, a bar for the model, the tools and waiting on you, each its share and its time |
 | Trace, caption on a request | `app-trace-caption-request-dark.png`, `app-trace-caption-request-light.png` | 1440 × 900 | The pointer at rest on the first request for 350 ms: its caption to its right, the `Model` tile and word, `Called 3 tools` whole, then `Took 1.9s`, `Tokens 12k → 96`, `Cache read 72%`, `Thought 1.5s` |
@@ -3381,8 +3381,19 @@ only places and draws them (`views/trace/`).
   node that comes in view, never moves it. At a new size it is placed again
   as it was placed (opened, or following); when the column narrows or widens
   under a node chosen (the pane opening beside it), the node stays where it
-  was on screen, or comes just inside the column when that is past its edge.
-  A search hit opened on the Trace view brings its turn's frame into view.
+  was on screen, or comes whole into the safe part of the column when it is
+  no longer in it. A search hit opened on the Trace view brings its turn's
+  frame into view.
+- **The safe part.** Content is placed clear of what is drawn over the
+  plane: the row of its controls at the top (the `Search nodes` field at the
+  left, the zoom control at the right: 12 px, a control's height and 8 px)
+  and, when the map is drawn, the map's strip at the right
+  (`geometry::Safe`). Opening the view, showing a turn (a search hit
+  opened, the map), Fit, and keeping the node chosen in view (after a click,
+  an arrow, a search hit, a step of zoom, the pane opening or closing beside
+  the plane) all place within it, so a frame's top, border and title are
+  under the controls, never under the field, and the node chosen is whole and
+  clear of the map. A pan by hand goes where the reader takes it.
 - **The layout** is the reducer's cells: a row for each step in time (the
   card's height and 48 px for the edge to curve through), the spine down the
   middle for your message, each request and the end, a reply's calls in the
@@ -3440,13 +3451,16 @@ only places and draws them (`views/trace/`).
   plane, and the plane keeps the keyboard: a call, or a wait on one, opens the
   call's step; a request, your message, a fold, a hook or a cut and a saved
   answer open a page of their own (below); the end opens the turn's page. At
-  Far a click on a turn's block chooses the turn and opens the turn's page.
-  The second click of a double click there does nothing, since the plane
-  narrowed under it. Where the pane would take the centre column's place
-  (under 1280 px, or expanded) a click only chooses, and shows the node's
-  caption at once; a double click, or `enter`, opens the pane in the plane's
-  place, with the keyboard, and closing it gives the keyboard back to the
-  plane. A node chosen that is no longer drawn (its call folded when a sixth
+  Far a click on a turn's block chooses the turn and opens the turn's page,
+  and a double click on it, or `enter`, fits it, at every width. The second
+  click of a double click on a node does nothing, since the plane narrowed
+  under it. Where the pane would take the centre column's place (under
+  1280 px, or expanded) a click on a node only chooses, and shows its caption
+  at once (a click on a block at Far chooses its turn and shows the turn's
+  caption); a double click on a node, or `enter`, opens the pane in the
+  plane's place, with the keyboard, and closing it gives the keyboard back to
+  the plane. A hook or a cut aside its row is chosen, captioned and walked
+  by the arrows as a card is. A node chosen that is no longer drawn (its call folded when a sixth
   came) is no longer chosen, and its caption goes with it.
 - **Reading a node.** The Steps tab is the inspector: there is no other. Over
   a step, whether it was opened from the plane or from the conversation, a
@@ -3478,21 +3492,32 @@ only places and draws them (`views/trace/`).
   beside it (`views/trace/caption.rs`): on `surface` in a `hint` border, the
   type's tile and word, the title whole and wrapped, and up to four facts
   (`TraceTurn::caption`): a request's time, tokens in and out, cache read and
-  thought; a call's status, time, result and the time it waited on you; your
-  message's time of day; the end's time and tokens; a turn's block its
-  status, time and tokens. It holds no payload. It sits to the node's right,
-  to its left when there is no room (the map's room kept), under it on a
-  narrow plane, and never leaves the plane (`geometry::caption_at`); it is
-  drawn over everything, takes no press and no hover of its own, and goes
-  when the pointer leaves, on a press, a pan, a step of zoom or Fit, and
-  when its node is opened.
+  thought (while it runs, its time so far and its thought: the rest comes
+  with its end); a call's status, time, result and the time it waited on
+  you; your message's time of day (`not kept` for a saved turn); the end's
+  time and tokens; a turn's block its status, time and tokens. It holds no
+  payload. It sits to the node's right, to its left when there is no room,
+  under it on a narrow plane and over it when there is no room under it
+  either, never over its node and never out of the safe part
+  (`geometry::caption_at`); it is drawn over everything and takes no press
+  and no hover of its own. It goes on a press, a pan, a step of zoom or Fit,
+  when its node is opened, and when its node leaves the view (the plane
+  following its turn on); one the pointer put up goes when the pointer
+  leaves, and a pointer that leaves before the 350 ms are over shows none.
+  One a key or a search hit put up stays when a key makes the resting
+  pointer seem to leave.
 - **Search.** The plane's `Search nodes` field sits at its top left, clear of
   the zoom control and the map, and takes no press of the plane's; `/` gives
   it the keyboard. It finds nodes by their title and their type's word,
   ignoring case (`TraceTurn::find`, a thought found as the request it rides
   in, a folded call as its fold), in reading order; typing goes to the first,
   `enter` to the next (the last round to the first), each chosen, in view and
-  with its caption, `N of M` at the field's end. While it has the keyboard
+  with its caption, `N of M` at the field's end. At Far a hit marks its turn,
+  whose block comes into view with the turn's caption. The hits are found
+  once for the words typed and again only when the trace is read again. The
+  field sits in the row of controls over the safe part, so a frame placed by
+  the view (opening, Fit, a turn shown) has its title under it, never
+  behind it. While it has the keyboard
   every key is typing; `esc` clears it and gives the keyboard back to the
   plane. The Steps tab's own search stays the step's.
 - **Live.** While a turn runs the plane is drawn again with the reducer at each
@@ -3580,10 +3605,13 @@ only places and draws them (`views/trace/`).
   on `surface` in a `line` border, 72 px wide at the default text size and
   more with the text: every turn's frame a block in `line` scaled to its
   height (never under 2 px), the turn of the node chosen (or the turn chosen)
-  in `accent`, and the part of the plane on screen a rectangle in `muted`. A
+  in `muted`, never filled with `accent` (a turn that fills the map would be
+  one block of it), and the part of the plane on screen outlined in `muted`. A
   press in it brings the part it points at to the middle of the view, and a
   drag goes on doing so; the plane then no longer follows. It draws blocks,
-  never nodes, and is not drawn when the whole session fits the view. The
+  never nodes, and is drawn only when the session is taller than the view: a
+  session only too wide for it (the pane opened beside the plane) does not
+  call for a strip down its edge. The
   map, the zoom control and the `Follow` chip cover what is under them: a
   card there neither shows the pointer nor takes a press, and the wheel still
   reaches the plane.

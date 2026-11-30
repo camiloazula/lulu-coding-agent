@@ -435,11 +435,13 @@ pub struct Plane {
     pub index: HashMap<NodeId, Spot>,
 }
 
-/// Where a node is drawn: its place in [`Plane::nodes`] or [`Plane::waits`].
+/// Where a node is drawn: its place in [`Plane::nodes`], [`Plane::waits`] or
+/// [`Plane::asides`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
     Card(usize),
     Wait(usize),
+    Aside(usize),
 }
 
 impl Plane {
@@ -448,7 +450,7 @@ impl Plane {
     pub fn node(&self, id: NodeId) -> Option<&NodePlace> {
         match self.index.get(&id)? {
             Spot::Card(at) => self.nodes.get(*at),
-            Spot::Wait(_) => None,
+            Spot::Wait(_) | Spot::Aside(_) => None,
         }
     }
 
@@ -459,6 +461,7 @@ impl Plane {
         match self.index.get(&id)? {
             Spot::Card(at) => self.nodes.get(*at).map(|node| node.rect),
             Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.rect),
+            Spot::Aside(at) => self.asides.get(*at).map(|chip| chip.rect),
         }
     }
 
@@ -468,6 +471,7 @@ impl Plane {
         match self.index.get(&id)? {
             Spot::Card(at) => self.nodes.get(*at).map(|node| node.turn),
             Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.turn),
+            Spot::Aside(at) => self.asides.get(*at).map(|chip| chip.turn),
         }
     }
 
@@ -665,16 +669,20 @@ impl Plane {
                 ..chip.clone()
             });
         }
-        self.asides
-            .extend(layout.asides.iter().map(|chip| ChipPlace {
+        for chip in &layout.asides {
+            for id in &chip.ids {
+                self.index.insert(*id, Spot::Aside(self.asides.len()));
+            }
+            self.asides.push(ChipPlace {
                 centre: chip.centre.down(y),
                 rect: chip.rect.down(y),
                 ..chip.clone()
-            }));
+            });
+        }
     }
 
-    /// Index every card and wait by its node again: for a plane made by
-    /// hand.
+    /// Index every card, wait and aside by its node again: for a plane made
+    /// by hand.
     pub fn reindex(&mut self) {
         self.index.clear();
         for (at, node) in self.nodes.iter().enumerate() {
@@ -683,6 +691,11 @@ impl Plane {
         for (at, chip) in self.waits.iter().enumerate() {
             for id in &chip.ids {
                 self.index.insert(*id, Spot::Wait(at));
+            }
+        }
+        for (at, chip) in self.asides.iter().enumerate() {
+            for id in &chip.ids {
+                self.index.insert(*id, Spot::Aside(at));
             }
         }
     }
@@ -995,10 +1008,33 @@ pub fn clamp(pan: Pan, bounds: Rect, view: View) -> Pan {
     }
 }
 
-/// The room left over a frame's top when it is brought into view, for its
-/// title.
+/// The room left over a frame's top when it is brought into view: the row of
+/// the plane's controls (the `Search nodes` field, the zoom control) and a
+/// gap under it, so the frame's border and title are never under them.
 fn top_room(m: &Metrics) -> f32 {
-    m.frame_gap
+    space::M + m.control_h + space::S
+}
+
+/// The part of a view that content is placed in, clear of what is drawn over
+/// the plane: the row of controls at its top and, when the map is drawn,
+/// the map's strip at its right.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Safe {
+    /// Kept free at the view's top.
+    pub top: f32,
+    /// Kept free at the view's right.
+    pub right: f32,
+}
+
+impl Safe {
+    /// The safe area at `m`, the map drawn or not.
+    #[must_use]
+    pub fn of(m: &Metrics, map: bool) -> Self {
+        Self {
+            top: top_room(m),
+            right: if map { m.map_w + 2. * space::M } else { 0. },
+        }
+    }
 }
 
 /// The spine in the middle and the last turn's top in view.
@@ -1024,22 +1060,31 @@ pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
     last_top(plane, m)
 }
 
+/// Whether the whole session is as tall as a view of `view`, or less, when it
+/// is placed from its top: the map, a strip of the turns down the plane, is
+/// drawn only when it is not.
+#[must_use]
+pub fn fits_tall(plane: &Plane, m: &Metrics, view: View) -> bool {
+    plane.bounds.h + top_room(m) + m.frame_pad <= view.h
+}
+
 /// Whether the whole session is in a view of `view` when it is placed from
 /// its top: no map is needed then.
 #[must_use]
 pub fn fits(plane: &Plane, m: &Metrics, view: View) -> bool {
-    plane.bounds.h + top_room(m) + m.frame_pad <= view.h && plane.bounds.w <= view.w
+    fits_tall(plane, m, view) && plane.bounds.w <= view.w
 }
 
-/// `pan`, moved across just so far that `rect` is inside the view with
-/// [`KEEP`] to spare at each side, when the view is wide enough for that.
+/// `pan`, moved across just so far that `rect` is inside the view's `safe`
+/// part with [`KEEP`] to spare at each side, when it is wide enough for that.
 #[must_use]
-pub fn keep_in_view(pan: Pan, rect: Rect, view: View) -> Pan {
-    let spare = KEEP.min(((view.w - rect.w) / 2.).max(0.));
+pub fn keep_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
+    let width = (view.w - safe.right).max(0.);
+    let spare = KEEP.min(((width - rect.w) / 2.).max(0.));
     let left = view.w / 2. + rect.x + pan.x;
     let right = left + rect.w;
-    let x = if right > view.w - spare {
-        pan.x - (right - (view.w - spare))
+    let x = if right > width - spare {
+        pan.x - (right - (width - spare))
     } else if left < spare {
         pan.x + (spare - left)
     } else {
@@ -1157,17 +1202,18 @@ pub fn anchored(plane: &Plane, anchor: Anchor) -> Option<Pan> {
     })
 }
 
-/// `pan`, moved each way just so far that `rect` is in view with room to
-/// spare, when the view is large enough for that.
+/// `pan`, moved each way just so far that `rect` is in the view's `safe` part
+/// (under its controls, clear of the map) with room to spare, when it is
+/// large enough for that.
 #[must_use]
-pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View) -> Pan {
-    let pan = keep_in_view(pan, rect, view);
-    let spare = space::XL.min(((view.h - rect.h) / 2.).max(0.));
+pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
+    let pan = keep_in_view(pan, rect, view, safe);
+    let spare = space::XL.min(((view.h - safe.top - rect.h) / 2.).max(0.));
     let top = rect.y + pan.y;
     let y = if top + rect.h > view.h - spare {
         pan.y - (top + rect.h - (view.h - spare))
-    } else if top < spare {
-        pan.y + (spare - top)
+    } else if top < safe.top.max(spare) {
+        pan.y + (safe.top.max(spare) - top)
     } else {
         pan.y
     };
@@ -1184,7 +1230,7 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View) -> Pan {
 pub fn fit_room(view: View, m: &Metrics) -> View {
     View {
         w: (view.w - 2. * (m.map_w + 2. * space::M)).max(0.),
-        h: (view.h - 2. * m.frame_gap).max(0.),
+        h: (view.h - 2. * top_room(m)).max(0.),
     }
 }
 
@@ -1380,15 +1426,16 @@ pub fn nearest_card(plane: &Plane, at: Pt) -> Option<NodeId> {
 pub const CAPTION_GAP: f32 = space::M;
 
 /// Where a caption `w` by `h` sits for a node drawn at `node` (in the
-/// view's own pixels, its top left at 0, 0) in a view of `view`, with
-/// `reserve` kept free at the view's right (the zoom control and the map):
-/// to the node's right, its top level with the node's; to its left when
-/// there is no room on the right; under it when there is room at neither
-/// side (a narrow plane). It never leaves the view: it is held inside it,
-/// [`CAPTION_GAP`] from its edges.
+/// view's own pixels, its top left at 0, 0) in a view of `view` whose `safe`
+/// part is clear of the controls and the map: to the node's right, its top
+/// level with the node's; to its left when there is no room on the right;
+/// under it when there is room at neither side (a narrow plane), and over it
+/// when there is no room under it either, so it never covers its node. It
+/// is held inside the safe part, [`CAPTION_GAP`] from its edges.
 #[must_use]
-pub fn caption_at(node: Rect, w: f32, h: f32, view: View, reserve: f32) -> Pt {
-    let right_edge = view.w - reserve.max(0.) - CAPTION_GAP;
+pub fn caption_at(node: Rect, w: f32, h: f32, view: View, safe: Safe) -> Pt {
+    let right_edge = view.w - safe.right.max(0.) - CAPTION_GAP;
+    let (top_edge, foot) = (safe.top.max(CAPTION_GAP), view.h - CAPTION_GAP);
     let right = node.right() + CAPTION_GAP;
     let left = node.x - CAPTION_GAP - w;
     let (x, y) = if right + w <= right_edge {
@@ -1396,13 +1443,16 @@ pub fn caption_at(node: Rect, w: f32, h: f32, view: View, reserve: f32) -> Pt {
     } else if left >= CAPTION_GAP {
         (left, node.y)
     } else {
-        (node.x, node.bottom() + CAPTION_GAP)
+        let under = node.bottom() + CAPTION_GAP;
+        if under + h <= foot {
+            (node.x, under)
+        } else {
+            (node.x, node.y - CAPTION_GAP - h)
+        }
     };
-    let hold =
-        |value: f32, size: f32, room: f32| value.min(room - CAPTION_GAP - size).max(CAPTION_GAP);
     Pt {
-        x: hold(x, w, view.w).round(),
-        y: hold(y, h, view.h).round(),
+        x: x.min(right_edge - w).max(CAPTION_GAP).round(),
+        y: y.min(foot - h).max(top_edge).round(),
     }
 }
 
@@ -1815,13 +1865,13 @@ mod tests {
         assert_eq!(open.x, 0.);
         assert_eq!(
             last.y + open.y,
-            m.frame_gap,
-            "its top in view, room for its title"
+            Safe::of(&m, false).top,
+            "its top in view, under the controls"
         );
         let tall = View { w: 800., h: 2_000. };
         assert_eq!(
             opening(&plane, &m, tall).y,
-            m.frame_gap,
+            Safe::of(&m, false).top,
             "it all fits: the session from its top"
         );
         // Everything in view: following moves nothing.
@@ -2061,12 +2111,12 @@ mod tests {
             w: 100.,
             h: 40.,
         };
-        let kept = keep_rect_in_view(Pan { x: 0., y: 0. }, rect, view);
+        let kept = keep_rect_in_view(Pan { x: 0., y: 0. }, rect, view, Safe::default());
         assert_eq!(rect.bottom() + kept.y, view.h - space::XL);
-        let up = keep_rect_in_view(Pan { x: 0., y: -1_500. }, rect, view);
+        let up = keep_rect_in_view(Pan { x: 0., y: -1_500. }, rect, view, Safe::default());
         assert_eq!(rect.y + up.y, space::XL);
         let fine = Pan { x: 0., y: -800. };
-        assert_eq!(keep_rect_in_view(fine, rect, view), fine);
+        assert_eq!(keep_rect_in_view(fine, rect, view, Safe::default()), fine);
     }
 
     /// Fit takes Near when the turn fits the room at Near, and Mid when it
@@ -2095,7 +2145,7 @@ mod tests {
         let top = frame.y + pan.y;
         assert!((top - (view.h - frame.h - top)).abs() <= 1., "centred");
         let pan = centring(&plane, &near_m, 0, view).unwrap();
-        assert_eq!(plane.frames[0].rect.y + pan.y, near_m.frame_gap);
+        assert_eq!(plane.frames[0].rect.y + pan.y, Safe::of(&near_m, false).top);
         assert!(centring(&plane, &near_m, 5, view).is_none());
     }
 
@@ -2212,7 +2262,8 @@ mod tests {
 
     /// A caption sits to its node's right, to its left when there is no
     /// room (the map's room kept), under it when there is room at neither
-    /// side, and never leaves the plane.
+    /// side, over it at the plane's foot, and never leaves the safe part of
+    /// the plane.
     #[test]
     fn a_caption_sits_right_else_left_else_under_and_inside() {
         let view = View { w: 1_000., h: 600. };
@@ -2222,29 +2273,98 @@ mod tests {
             w: 222.,
             h: 56.,
         };
+        let open = Safe::default();
+        let map = |right: f32| Safe { top: 0., right };
         let (w, h) = (248., 120.);
-        let right = caption_at(card(100., 100.), w, h, view, 0.);
+        let right = caption_at(card(100., 100.), w, h, view, open);
         assert_eq!(right, Pt { x: 334., y: 100. }, "to its right, level");
-        let left = caption_at(card(600., 100.), w, h, view, 100.);
+        let left = caption_at(card(600., 100.), w, h, view, map(100.));
         assert_eq!(
             left,
             Pt { x: 340., y: 100. },
             "the map's room kept: to its left"
         );
         let narrow = View { w: 400., h: 600. };
-        let under = caption_at(card(90., 100.), w, h, narrow, 0.);
+        let under = caption_at(card(90., 100.), w, h, narrow, open);
         assert_eq!(under, Pt { x: 90., y: 168. }, "under it");
-        // Held inside: a node at the foot, and one at the right edge.
-        let low = caption_at(card(100., 560.), w, h, view, 0.);
+        // A node at a narrow plane's foot: the caption goes over it, never
+        // over the node.
+        let foot = card(90., 500.);
+        let over = caption_at(foot, w, h, narrow, open);
+        assert_eq!(
+            over,
+            Pt {
+                x: 90.,
+                y: 500. - CAPTION_GAP - h
+            }
+        );
+        assert!(over.y + h <= foot.y, "clear of its node");
+        // A node at the foot of a wide plane, beside: held inside.
+        let low = caption_at(card(100., 560.), w, h, view, open);
         assert_eq!(low.y, 600. - CAPTION_GAP - h);
-        let edge = caption_at(card(300., 100.), w, h, narrow, 0.);
-        assert!(edge.x + w <= narrow.w - CAPTION_GAP && edge.x >= CAPTION_GAP);
+        // A node at the right edge of a narrow plane with the map: under it,
+        // clear of the map.
+        let edge = caption_at(card(300., 100.), w, h, narrow, map(90.));
+        assert!(edge.x + w <= narrow.w - 90. - CAPTION_GAP && edge.x >= CAPTION_GAP);
+        // Under the controls at the top.
+        let top = caption_at(
+            card(100., 10.),
+            w,
+            h,
+            view,
+            Safe {
+                top: 48.,
+                right: 0.,
+            },
+        );
+        assert_eq!(top.y, 48.);
         for node in [card(-50., -40.), card(900., 700.), card(400., 300.)] {
             for view in [view, narrow] {
-                let at = caption_at(node, w, h, view, 80.);
-                assert!(at.x >= CAPTION_GAP && at.x + w <= view.w - CAPTION_GAP + 0.5);
+                let at = caption_at(node, w, h, view, map(80.));
+                assert!(at.x >= CAPTION_GAP && at.x + w <= view.w - 80. - CAPTION_GAP + 0.5);
                 assert!(at.y >= CAPTION_GAP && at.y + h <= view.h - CAPTION_GAP + 0.5);
             }
         }
+    }
+
+    /// The safe part: under the controls' row at the top, clear of the map
+    /// at the right when it is drawn; a chosen card is kept whole inside it,
+    /// and the plane opens with the first frame's top under the controls.
+    #[test]
+    fn the_safe_part_is_under_the_controls_and_clear_of_the_map() {
+        let m = m();
+        let without = Safe::of(&m, false);
+        let with = Safe::of(&m, true);
+        assert_eq!(without.top, space::M + m.control_h + space::S);
+        assert_eq!(without.right, 0.);
+        assert_eq!(with.right, m.map_w + 2. * space::M);
+        let view = View { w: 800., h: 600. };
+        // A card under the map: it comes left, whole and clear of it.
+        let rect = Rect {
+            x: 250.,
+            y: 100.,
+            w: 222.,
+            h: 56.,
+        };
+        let kept = keep_rect_in_view(Pan::default(), rect, view, with);
+        let right = view.w / 2. + rect.right() + kept.x;
+        assert!(right <= view.w - with.right, "{kept:?}");
+        // A card under the controls: it comes down under them.
+        let high = Rect { y: -20., ..rect };
+        let kept = keep_rect_in_view(Pan::default(), high, view, with);
+        assert!(high.y + kept.y >= with.top, "{kept:?}");
+        // The plane opens with its first frame under the controls.
+        let plane = lay_out(
+            &of(vec![turn(
+                vec![node(1, NodeKind::You, 0, Lane::Spine)],
+                &[],
+            )]),
+            &m,
+        );
+        let pan = opening(&plane, &m, view);
+        assert!(plane.frames[0].rect.y + pan.y >= without.top);
+        // A session only too wide for the view needs no map; one too tall does.
+        let narrow = View { w: 100., h: 600. };
+        assert!(fits_tall(&plane, &m, narrow) && !fits(&plane, &m, narrow));
     }
 }

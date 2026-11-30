@@ -191,9 +191,13 @@ You move over it, in and out of it, and choose a node to read it.
   click on a turn's fold row in the conversation (`3 steps · 8.1s`) opens the
   view on that frame.
 - **The map.** A strip down the right edge under the zoom control, 72 px wide
-  on `surface`: every frame as a block, the turn chosen in `accent`, the part
-  on screen as a rectangle; a press or a drag in it pans. It is not drawn when
-  the whole session fits the view.
+  on `surface`: every frame as a block in `line`, the turn chosen in `muted`
+  (never an `accent` fill: a turn that fills the map would be one block of
+  it), the part on screen as a rectangle; a press or a drag in it pans. It is
+  drawn only when the session is taller than the view, never because it is
+  too wide (the pane opened beside the plane). Whatever the view places
+  (opening, Fit, a turn shown, the node chosen kept in view) is placed in the
+  part of the view clear of the controls at the top and of the map.
 - **Live.** A running node has the turning ring of a running step, and the
   edge into it carries a dash that moves on with the window's 80 ms tick (no
   frame callback: app.md §5). The plane follows the newest node unless the
@@ -369,7 +373,8 @@ Mid, fitting or not, since Far draws no node; and it centres the turn.
   pass over the pages. No second inspector.
 - **Hover shows a caption.** A pointer resting on a node for 350 ms, or the
   keyboard arriving on it, shows a small card beside it (to its right, to
-  its left when there is no room, under it on a narrow plane): the type's
+  its left when there is no room, under it on a narrow plane, over it when
+  there is no room under it; never over its node): the type's
   tile and word, the title whole and not cut, and the node's general facts,
   four at most. A request: took, tokens in and out, cache read, thought. A
   call: status, took, the size of its result, the time it waited on you.
