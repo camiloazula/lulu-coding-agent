@@ -570,7 +570,7 @@ Trace, has no sign that a turn runs.
     another, a session not in front, a held clock and less motion asked for
     draw the still line instead, and ask for no frame at all;
   - the line is a view of its own (`run_line::RunLine`), mounted cached in
-    the strip, and it alone asks for frames
+    the shell over the strip's rule, and it alone asks for frames
     (`Window::request_animation_frame`): a frame draws the line and the
     shell around it, and takes the session from its cache;
   - a 16 ms timer for the line alone was the fallback in case a frame drew
@@ -582,22 +582,27 @@ Trace, has no sign that a turn runs.
   1440 px with sixty sessions in the sidebar and a turn running, over a
   second (`-- line` in the screenshot tests, `only_the_line_asks_for_frames`):
 
-  | | Line | Shell | Session | Draws | Time drawing |
-  | --- | --- | --- | --- | --- | --- |
-  | The tick alone (the line still) | 13 | 28 | 15 | 13 | 5.2 ms |
-  | The band at 60 Hz | 72 | 133 | 13 | 60 | 24.3 ms |
-  | The band at 120 Hz | 132 | 254 | 14 | 120 | 48.1 ms |
+  | | Line | Shell | Session | Frames that drew | Time in them | Worst frame |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | The tick alone (the line still) | 13 | 15 | 15 | 14 | 14.0 ms | 1.9 ms |
+  | The band at 60 Hz | 72 | 73 | 13 | 60 | 40.3 ms | 1.7 ms |
+  | The band at 120 Hz | 132 | 134 | 14 | 120 | 63.3 ms | 1.5 ms |
 
-  The session is drawn at the tick and never at the frame rate; the shell,
-  which holds the strip the line lies in, is drawn on every frame (twice a
-  draw, as it is at the tick), at under 0.5 ms a draw. Hanging the line in a
-  view of its own beside a cached shell, over the window's root, cut the
-  band's second to 3.8 ms at 60 Hz and 7.3 ms at 120 Hz, but a cached view
-  drawn again draws every cached view inside it again: the session in front
-  was then drawn for every draw of the shell alone, each step of a light on
-  a running title in the sidebar among them, which the sidebar's rule (app.md
-  §13) forbids. So the line hangs in the strip, and its cost is the shell's
-  draw at the display's rate while a turn runs in front.
+  A frame is timed whole: the clock moving on, what it wakes, and the draw
+  that follows, which a test window makes as it settles. The session is drawn
+  at the tick and never at the frame rate; the shell, which holds the column
+  the line lies in, is drawn once on every frame, the line's and the
+  tick's, a frame of the line costing about 0.6 ms against about 1 ms for a
+  tick's, which draws the session too. Hanging the line in a view of its own
+  beside a cached shell, over the window's root, kept the shell and the
+  session out of the line's frames, but a cached view drawn again draws every
+  cached view inside it again: the session in front was then drawn for every
+  draw of the shell alone, each step of a light on a running title in the
+  sidebar among them, which the sidebar's rule (app.md §13) forbids. So the
+  line hangs in the shell, as the last child of the column under the strip
+  (painted after the strip's rule), and its cost is the shell's draw at the
+  display's rate while a turn runs in front. Making the sidebar a cached view
+  of its own would take that cost down to the line's ([backlog](../backlog.md)).
 - **Still.** On a held clock, in a window behind another, and when GPUI
   reports that less motion is asked for (`App::reduce_motion`, which
   gpui-pre 0.3.9 does not yet read from the system), a running turn is a

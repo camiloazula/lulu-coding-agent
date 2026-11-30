@@ -19,7 +19,7 @@ use agent::turn::Signal;
 use gpui_kit::{
     canvas, div, point, px, size, Bounds, ContentMask, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, TestSupportExt as _,
-    Window,
+    WeakEntity, Window,
 };
 
 use super::Workspace;
@@ -87,13 +87,16 @@ pub fn band_at(elapsed_ms: u64, column: f32) -> (f32, f32) {
 
 /// The line: the window's, over whichever session is in front.
 pub struct RunLine {
-    /// The session in front, which the line follows ([`Self::follow`]).
-    front: Option<Entity<Workspace>>,
+    /// The session in front, which the line follows ([`Self::follow`]): held
+    /// weakly, so a session closed is never kept by the line.
+    front: Option<WeakEntity<Workspace>>,
     /// What draws the line again when the session in front changes.
     watch: Option<Subscription>,
-    /// The one wake-up that takes a failure's red away when its 5 s are up,
-    /// with the moment it is for.
-    out: Option<(Instant, Task<()>)>,
+    /// The moment the line is to wake to take a failure's red away, until
+    /// it has woken.
+    out: Option<Instant>,
+    /// The wake-up itself.
+    waking: Option<Task<()>>,
     /// How many times the line was drawn: a test reads it against the
     /// shell's and the session's.
     renders: u64,
@@ -108,6 +111,7 @@ impl RunLine {
             front: None,
             watch: None,
             out: None,
+            waking: None,
             renders: 0,
             shown: Look::Nothing,
         }
@@ -116,14 +120,15 @@ impl RunLine {
     /// Follow `front`, the session now in front: the line is drawn again each
     /// time it changes.
     pub fn follow(&mut self, front: Option<Entity<Workspace>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(Entity::entity_id) == front.as_ref().map(Entity::entity_id) {
+        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
             return;
         }
         self.watch = front
             .as_ref()
             .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
-        self.front = front;
+        self.front = front.as_ref().map(Entity::downgrade);
         self.out = None;
+        self.waking = None;
         cx.notify();
     }
 
@@ -135,8 +140,14 @@ impl RunLine {
 
     /// When the line wakes itself to take a failure's red away, if it will.
     #[must_use]
-    pub fn wakes_at(&self) -> Option<Instant> {
-        self.out.as_ref().map(|(at, _)| *at)
+    pub const fn wakes_at(&self) -> Option<Instant> {
+        self.out
+    }
+
+    /// Whether the line follows a session (one is in front and still open).
+    #[must_use]
+    pub fn follows(&self) -> bool {
+        self.front.as_ref().is_some_and(|ws| ws.upgrade().is_some())
     }
 
     /// What the line drew last.
@@ -145,17 +156,22 @@ impl RunLine {
         self.shown
     }
 
-    /// Draw the line again when the failure that shows goes out, once.
+    /// Draw the line again when the failure that shows goes out. The wake
+    /// forgets its moment before it draws, so a wake that came early is set
+    /// again by that draw.
     fn wake_at(&mut self, at: Instant, cx: &mut Context<Self>) {
-        if self.out.as_ref().is_some_and(|(when, _)| *when == at) {
+        if self.out == Some(at) {
             return;
         }
         let wait = at.saturating_duration_since(Instant::now());
-        let task = cx.spawn(async move |this, cx| {
+        self.out = Some(at);
+        self.waking = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        });
-        self.out = Some((at, task));
+            let _ = this.update(cx, |line, cx| {
+                line.out = None;
+                cx.notify();
+            });
+        }));
     }
 }
 
@@ -169,7 +185,7 @@ impl Render for RunLine {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let t = *tokens(cx);
-        let Some(front) = self.front.clone() else {
+        let Some(front) = self.front.as_ref().and_then(WeakEntity::upgrade) else {
             self.shown = Look::Nothing;
             return line(Look::Nothing, 0, &t);
         };
@@ -188,9 +204,11 @@ impl Render for RunLine {
         // A failure shows until its 5 s are up: nothing else may draw the
         // window then, so the line wakes itself once. A held clock never
         // moves on, and is never woken.
-        match goes_out.filter(|_| signal == Signal::Failed && !still) {
-            Some(at) => self.wake_at(at, cx),
-            None => self.out = None,
+        if let Some(at) = goes_out.filter(|_| signal == Signal::Failed && !still) {
+            self.wake_at(at, cx);
+        } else {
+            self.out = None;
+            self.waking = None;
         }
         let look = look(signal, moving);
         self.shown = look;

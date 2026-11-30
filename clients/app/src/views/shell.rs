@@ -48,6 +48,7 @@ use std::time::Duration;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
     div, App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, ModifiersChangedEvent, ParentElement as _, PathPromptOptions, Pixels, Render,
@@ -335,7 +336,7 @@ pub struct Shell {
     keys: FocusHandle,
     keeping: Option<Task<()>>,
     /// The running line over the centre column (`app.md` §7): a view of its
-    /// own, following the session in front, mounted cached in the strip.
+    /// own, following the session in front, mounted cached over the strip.
     line: Entity<super::run_line::RunLine>,
     /// How many times the shell was drawn: a test reads it against the
     /// running line's and the session's.
@@ -2009,6 +2010,23 @@ impl Render for Shell {
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
         let strip = strip::render(self, window, cx);
         let front = self.front().cloned();
+        // The running line over the strip's rule, across the centre column
+        // only: the sidebar's edge to the pane's, or the whole width where the
+        // pane is the column. The last child of the column, so it is painted
+        // after the strip and its rule: 2 px over the rule and the row above
+        // it. Its own view, drawn from its cache when the shell is.
+        let viewport = window.viewport_size().width.as_f32();
+        let line = front.as_ref().map(|ws| {
+            let column = ws.read(cx).column_width(viewport);
+            self.line.clone().cached(
+                StyleRefinement::default()
+                    .absolute()
+                    .left_0()
+                    .top(TITLE_BAR_HEIGHT - gpui_kit::px(super::run_line::HEIGHT))
+                    .h(gpui_kit::px(super::run_line::HEIGHT))
+                    .w(gpui_kit::px(column)),
+            )
+        });
         let sheet = sheet::render(self, window, cx);
         // The sheet is drawn beside the window's root, not inside it: the
         // window's chords (`⌘N`, `⌘O`, `⌘1…9`) are bound in the root's key
@@ -2059,6 +2077,7 @@ impl Render for Shell {
                     .child(
                         // The strip over the session in front.
                         gpui_kit::component::v_flex()
+                            .relative()
                             .flex_1()
                             .min_w_0()
                             .h_full()
@@ -2080,7 +2099,8 @@ impl Render for Shell {
                                         None => nothing_open(&t).into_any_element(),
                                     })
                                     .children(recent::chooser(self, window, cx)),
-                            ),
+                            )
+                            .children(line),
                     )
                     // Over both columns, so its half over the centre column
                     // is pressed as well as its half over the sidebar.

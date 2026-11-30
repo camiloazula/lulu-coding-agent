@@ -144,6 +144,19 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   headless, not watched. *Done when:* in `just run-app`, a turn's band crosses
   smoothly on a 60 Hz and a 120 Hz display, stops (the still line) when the
   window goes behind another, and the red goes out 5 s after a failure.
+- **A frame of the running line draws the whole shell.** The line hangs in
+  the shell, so each of its frames while a turn runs draws the shell again,
+  the sidebar with it; the session comes from its cache. Hanging the line
+  beside a cached shell does not help: a cached view drawn again draws every
+  cached view inside it, so the session would be drawn for each step of a
+  sidebar light (`docs/design/app-trace-proposal.md` §10). Making the sidebar
+  a cached view of its own inside the shell would let a frame of the line
+  reuse it, so the shell's cost per frame while a turn runs would fall to the
+  line's own. *Where:* `clients/app/src/views/shell.rs`,
+  `clients/app/src/views/sidebar.rs`. *Done when:* a frame of the line draws
+  neither the sidebar nor the session, measured by the line's cost test
+  (`only_the_line_asks_for_frames`), and the sidebar's light still does not
+  draw the session.
 
 ### Trace view
 

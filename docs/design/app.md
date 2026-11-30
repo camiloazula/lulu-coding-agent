@@ -363,15 +363,16 @@ window, that each icon is 14 px wide and high.
   over the content (§7), which at the tick would step a twenty-eighth of the
   column at a time and read as a stutter on a wide window. It is the one thing
   that asks for frames continuously, and it is kept small: it is a view of its
-  own (`run_line::RunLine`), mounted cached in the strip, so a frame draws it,
-  the shell around it and nothing of the session; it asks for the next frame
+  own (`run_line::RunLine`), mounted cached in the shell over the strip's
+  rule, so a frame draws it, the shell around it and nothing of the session; it asks for the next frame
   only while the session in front runs a turn in the active window on a moving
   clock, and never on a held clock or when GPUI reports that less motion is
   asked for (`App::reduce_motion`; gpui-pre 0.3.9 does not read that from the
   system, [backlog](../backlog.md)). Measured headless on a debug build, with
   sixty sessions in the sidebar, a second of a running turn draws the line
   and the shell at the display's rate and the session only at the tick (the
-  numbers are in [app-trace-proposal.md](app-trace-proposal.md) §10).
+  numbers are in [app-trace-proposal.md](app-trace-proposal.md) §10: a frame
+  of the line is about 0.6 ms, a tick's about 1 ms).
 - **The light** (`glint`) is a window of three letters in the `glint` colour
   that moves from the first letter of a text to past the last, then comes round
   again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
@@ -672,15 +673,17 @@ by default.
 - **The running line.** Along the strip's bottom rule, over the centre column
   only, runs a line 2 px tall that says what the session in front is doing, for
   a reader who has scrolled up, or is far from the live node in Trace. It is
-  drawn over the rule and the row of the strip above it, so nothing moves when
-  it comes or goes, and it spans the column from the sidebar's edge to the
-  pane's (`Workspace::column_width`); where the pane is the column (under
-  1280 px, or expanded) it spans the pane, and the sidebar and a pane beside
-  the column keep their plain rule. It shows under Chat and under Trace alike.
-  What it shows is the terminal's progress bar ([tui.md](tui.md) §4), state for
-  state, from the same rule (`agent::turn::Signaller`, fed with the
-  conversation's activity and its clock, so a failure's 5 s count from when it
-  happened, whether the session was in front or not):
+  drawn over the rule and the row of the strip above it (the last child of the
+  column under the strip, so it is painted after the rule), so nothing moves
+  when it comes or goes; it takes no press, and it spans the column from the
+  sidebar's edge to the pane's (`Workspace::column_width`); where the pane is
+  the column (under 1280 px, or expanded) it spans the pane, and the sidebar
+  and a pane beside the column keep their plain rule. It shows under Chat and
+  under Trace alike. What it shows is the terminal's progress bar
+  ([tui.md](tui.md) §4), state for state, from the same rule
+  (`agent::turn::Signaller`, fed with the conversation's activity and its
+  clock, so a failure's 5 s count from when it happened, whether the session
+  was in front or not):
 
   | Conversation | The line |
   | --- | --- |

@@ -851,6 +851,7 @@ mod macos {
                 run_line::failed_board(context(), &out_dir(), dark);
             }
             run_line::the_line_spans_the_column(context());
+            run_line::the_red_goes_out_and_the_line_follows_the_front(context());
             run_line::only_the_line_asks_for_frames(context());
             golden::finish(false);
             return;
@@ -927,6 +928,7 @@ mod macos {
         trace::forty_turns_idle(context());
         trace::a_running_turn_after_forty(context());
         run_line::the_line_spans_the_column(context());
+        run_line::the_red_goes_out_and_the_line_follows_the_front(context());
         run_line::only_the_line_asks_for_frames(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
