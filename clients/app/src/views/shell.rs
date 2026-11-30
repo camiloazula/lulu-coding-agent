@@ -48,6 +48,7 @@ use std::time::Duration;
 
 use agent::capabilities_core::{SessionMemory, SessionMeta};
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
     div, App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, ModifiersChangedEvent, ParentElement as _, PathPromptOptions, Pixels, Render,
@@ -334,6 +335,12 @@ pub struct Shell {
     /// workspace is closed: the window's keys still reach the shell.
     keys: FocusHandle,
     keeping: Option<Task<()>>,
+    /// The running line over the centre column (`app.md` §7): a view of its
+    /// own, following the session in front, mounted cached over the strip.
+    line: Entity<super::run_line::RunLine>,
+    /// How many times the shell was drawn: a test reads it against the
+    /// running line's and the session's.
+    renders: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -459,6 +466,8 @@ impl Shell {
             choosing: false,
             keys: cx.focus_handle(),
             keeping: None,
+            line: cx.new(|_| super::run_line::RunLine::new()),
+            renders: 0,
             _subscriptions: subscriptions,
         };
         this.watch_branches(cx);
@@ -1063,6 +1072,21 @@ impl Shell {
             let looking = at == self.front && self.active;
             slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
         }
+        // The running line follows the session in front.
+        let front = self.front().cloned();
+        self.line.update(cx, |line, cx| line.follow(front, cx));
+    }
+
+    /// The running line over the centre column.
+    #[must_use]
+    pub fn run_line(&self) -> &Entity<super::run_line::RunLine> {
+        &self.line
+    }
+
+    /// How many times the shell has been drawn.
+    #[must_use]
+    pub const fn renders(&self) -> u64 {
+        self.renders
     }
 
     /// The folder `⌘N` and the `+` at the search row start a session in: the
@@ -1940,6 +1964,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         let t = *tokens(cx);
         self.set_width(window.bounds().size.width.as_f32());
         let width = self.sidebar_width();
@@ -1985,6 +2010,23 @@ impl Render for Shell {
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
         let strip = strip::render(self, window, cx);
         let front = self.front().cloned();
+        // The running line over the strip's rule, across the centre column
+        // only: the sidebar's edge to the pane's, or the whole width where the
+        // pane is the column. The last child of the column, so it is painted
+        // after the strip and its rule: 2 px over the rule and the row above
+        // it. Its own view, drawn from its cache when the shell is.
+        let viewport = window.viewport_size().width.as_f32();
+        let line = front.as_ref().map(|ws| {
+            let column = ws.read(cx).column_width(viewport);
+            self.line.clone().cached(
+                StyleRefinement::default()
+                    .absolute()
+                    .left_0()
+                    .top(TITLE_BAR_HEIGHT - gpui_kit::px(super::run_line::HEIGHT))
+                    .h(gpui_kit::px(super::run_line::HEIGHT))
+                    .w(gpui_kit::px(column)),
+            )
+        });
         let sheet = sheet::render(self, window, cx);
         // The sheet is drawn beside the window's root, not inside it: the
         // window's chords (`⌘N`, `⌘O`, `⌘1…9`) are bound in the root's key
@@ -2035,6 +2077,7 @@ impl Render for Shell {
                     .child(
                         // The strip over the session in front.
                         gpui_kit::component::v_flex()
+                            .relative()
                             .flex_1()
                             .min_w_0()
                             .h_full()
@@ -2056,7 +2099,8 @@ impl Render for Shell {
                                         None => nothing_open(&t).into_any_element(),
                                     })
                                     .children(recent::chooser(self, window, cx)),
-                            ),
+                            )
+                            .children(line),
                     )
                     // Over both columns, so its half over the centre column
                     // is pressed as well as its half over the sidebar.

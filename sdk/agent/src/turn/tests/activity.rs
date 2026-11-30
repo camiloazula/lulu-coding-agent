@@ -1,8 +1,10 @@
 //! What the conversation is doing, as a frontend shows it outside the
 //! transcript: working, waiting on the person, or stopped early and how.
 
+use std::time::{Duration, Instant};
+
 use super::support::*;
-use crate::turn::{Activity, Stop, UserMessage};
+use crate::turn::{Activity, Signal, Signaller, Stop, UserMessage, FAILED_FOR};
 use crate::{AgentErrorSource, AgentEvent, IncompleteReason, TurnIncomplete};
 
 fn incomplete() -> AgentEvent {
@@ -102,4 +104,105 @@ fn a_card_left_open_after_its_turn_ended_is_not_waiting() {
     assert_eq!(turn.activity(true), Activity::Idle);
     let turn = idle();
     assert_eq!(turn.activity(true), Activity::Idle);
+}
+
+fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+/// Each activity has its signal: a running turn works, a question waits, a
+/// failure is red, and a stop by you and an idle conversation show nothing.
+#[test]
+fn each_activity_has_its_signal() {
+    let now = Instant::now();
+    for (activity, signal) in [
+        (Activity::Idle, Signal::Off),
+        (Activity::Working, Signal::Working),
+        (Activity::Waiting, Signal::Waiting),
+        (Activity::Stopped(Stop::ByYou), Signal::Off),
+        (Activity::Stopped(Stop::Failed), Signal::Failed),
+    ] {
+        assert_eq!(
+            Signaller::default().next(activity, now),
+            signal,
+            "{activity:?}"
+        );
+    }
+}
+
+/// A failure is red for 5 s from its first sight, then goes out, and the same
+/// failure never shows red again however long it stands.
+#[test]
+fn a_failure_shows_red_for_five_seconds_from_first_sight_then_never_again() {
+    let mut rule = Signaller::default();
+    let start = Instant::now();
+    let failed = Activity::Stopped(Stop::Failed);
+    assert_eq!(rule.next(Activity::Working, start), Signal::Working);
+    assert_eq!(rule.goes_out_at(), None);
+    assert_eq!(rule.next(failed, start + secs(1)), Signal::Failed);
+    assert_eq!(rule.goes_out_at(), Some(start + secs(1) + FAILED_FOR));
+    assert_eq!(
+        rule.next(failed, start + secs(3)),
+        Signal::Failed,
+        "seen again, the same time"
+    );
+    assert_eq!(
+        rule.next(failed, start + Duration::from_millis(5_999)),
+        Signal::Failed
+    );
+    assert_eq!(
+        rule.next(failed, start + secs(6)),
+        Signal::Off,
+        "5 s after first sight"
+    );
+    for n in 7..30 {
+        assert_eq!(
+            rule.next(failed, start + secs(n)),
+            Signal::Off,
+            "no second red"
+        );
+    }
+}
+
+/// Any other activity forgets the failure: the next one gets its own 5 s.
+#[test]
+fn other_activity_clears_a_failure_and_a_new_one_gets_its_own_five_seconds() {
+    let failed = Activity::Stopped(Stop::Failed);
+    for between in [
+        Activity::Working,
+        Activity::Waiting,
+        Activity::Idle,
+        Activity::Stopped(Stop::ByYou),
+    ] {
+        let mut rule = Signaller::default();
+        let start = Instant::now();
+        rule.next(failed, start);
+        assert_eq!(rule.next(failed, start + secs(6)), Signal::Off);
+        rule.next(between, start + secs(7));
+        assert_eq!(rule.goes_out_at(), None, "{between:?}");
+        assert_eq!(
+            rule.next(failed, start + secs(8)),
+            Signal::Failed,
+            "the time began again after {between:?}"
+        );
+    }
+}
+
+/// Reading the rule moves nothing: a failure never seen shows nothing, and one
+/// seen reads the same as `next` would.
+#[test]
+fn reading_the_rule_sees_nothing_new() {
+    let failed = Activity::Stopped(Stop::Failed);
+    let start = Instant::now();
+    let mut rule = Signaller::default();
+    assert_eq!(rule.at(failed, start), Signal::Off, "a failure never seen");
+    rule.see(failed, start);
+    assert_eq!(rule.at(failed, start + secs(2)), Signal::Failed);
+    assert_eq!(rule.at(failed, start + secs(5)), Signal::Off);
+    assert_eq!(rule.at(Activity::Working, start), Signal::Working);
+    assert_eq!(
+        rule.goes_out_at(),
+        Some(start + FAILED_FOR),
+        "reading kept it"
+    );
 }

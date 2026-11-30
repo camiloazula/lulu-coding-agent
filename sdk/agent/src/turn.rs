@@ -41,7 +41,7 @@ mod transcript;
 #[cfg(test)]
 mod tests;
 
-pub use activity::{Activity, Stop};
+pub use activity::{Activity, Signal, Signaller, Stop, FAILED_FOR};
 pub use block::{Block, Cell, Failure, Progress, Redo, ToolStatus, Unfinished};
 pub use phase::Phase;
 pub use steps::{Verb, FOLD_AT, LOCAL_RUN};

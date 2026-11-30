@@ -469,6 +469,8 @@ impl Shell {
         }
         if self.open.is_empty() {
             self.front = 0;
+            // No session in front: the running line follows none.
+            self.line.update(cx, |line, cx| line.follow(None, cx));
             return stops;
         }
         // The one in front stays in front, wherever it is now.

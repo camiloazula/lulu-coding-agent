@@ -115,6 +115,8 @@ the TUI).
 | `trace_frame()` | `hint` 55% | `hint` 70% | The dashed border of a turn's frame in the Trace view (§16) |
 | `tile_fill(c)`, `rim(c)` | `c` at 14% and 55% | the same | A Trace node's tile (its kind's colour), a wait's fill and rim (§16) |
 | `trace_thinking()` | `ahead` 45% | `ahead` 45% | A request's time before it wrote, the lighter of a model bar's two tones at Far in the Trace view (§16) |
+| `still_line()` | `accent` 45% onto `bg`, opaque | the same | The running line held still, full width (§7) |
+| `running_band()` | `accent` 0% → `accent` → `glint` → `accent` → `accent` 0% | the same | The running line's band, four two-stop gradients (§7) |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
 The three other presets are colour sets of the same roles, each taken from a
@@ -359,7 +361,20 @@ window, that each icon is 14 px wide and high.
   clock or in a card that is only drawn, it stands still. A session's row in
   the sidebar has no ring: the same tick moves a light across its title (`glint`,
   below and §7), and the shell draws the sidebar only for a step of that light
-  (§13).
+  (§13). One thing does not move with the tick: the band of the running line
+  over the content (§7), which at the tick would step a twenty-eighth of the
+  column at a time and read as a stutter on a wide window. It is the one thing
+  that asks for frames continuously, and it is kept small: it is a view of its
+  own (`run_line::RunLine`), mounted cached in the shell over the strip's
+  rule, so a frame draws it, the shell around it and nothing of the session; it asks for the next frame
+  only while the session in front runs a turn in the active window on a moving
+  clock, and never on a held clock or when GPUI reports that less motion is
+  asked for (`App::reduce_motion`; gpui-pre 0.3.9 does not read that from the
+  system, [backlog](../backlog.md)). Measured headless on a debug build, with
+  sixty sessions in the sidebar, a second of a running turn draws the line
+  and the shell at the display's rate and the session only at the tick (the
+  numbers are in [app-trace-proposal.md](app-trace-proposal.md) §10: a frame
+  of the line is about 0.6 ms, a tick's about 1 ms).
 - **The light** (`glint`) is a window of three letters in the `glint` colour
   that moves from the first letter of a text to past the last, then comes round
   again (`glint::head`, `glint::lit`: one pure rule for both users). On the live
@@ -657,6 +672,37 @@ by default.
   never their keys) and its label; a press on it is no drag of the window
   either. The native title bar's drag area may take their clicks on macOS: a
   live check, [backlog](../backlog.md). The buttons press what their keys press.
+- **The running line.** Along the strip's bottom rule, over the centre column
+  only, runs a line 2 px tall that says what the session in front is doing, for
+  a reader who has scrolled up, or is far from the live node in Trace. It is
+  drawn over the rule and the row of the strip above it (the last child of the
+  column under the strip, so it is painted after the rule), so nothing moves
+  when it comes or goes; it takes no press, and it spans the column from the
+  sidebar's edge to the pane's (`Workspace::column_width`); where the pane is
+  the column (under 1280 px, or expanded) it spans the pane, and the sidebar
+  and a pane beside the column keep their plain rule. It shows under Chat and
+  under Trace alike. What it shows is the terminal's progress bar
+  ([tui.md](tui.md) §4), state for state, from the same rule
+  (`agent::turn::Signaller`, fed with the conversation's activity and its
+  clock, so a failure's 5 s count from when it happened, whether the session
+  was in front or not):
+
+  | Conversation | The line |
+  | --- | --- |
+  | A turn runs | A band a third of the column wide that crosses from left to right, one pass in 2.2 s, again and again: `accent` rising from nothing, `glint` at its heart, falling to nothing again |
+  | A question waits for you | Full width, `warn`, still |
+  | The turn failed | Full width, `err`, for 5 s, then gone |
+  | Idle, cancelled, a denied approval | Nothing: the `line` rule |
+
+  The band moves only while the session in front runs a turn and its window is
+  the active one, on a clock that moves (§5): in a window behind another, on a
+  held clock, and when the system asks for less motion, a running turn is a
+  still line instead, full width, `accent` mixed at 45 % onto the strip's
+  ground (`bg`), opaque, so it is one colour over the rule and the row above
+  it. Its position is a pure
+  function of the turn's time (`run_line::band_at`), and it is painted as four
+  two-stop gradients (`Tokens::running_band`). The red goes out by one timer
+  set for its end, none on a held clock (`views/run_line.rs`).
 - **Sidebar** (260 px, or as dragged, `sunk`, `⌘B` hides it): its right edge
   is a 6 px zone over the rule beside the centre column, under the title row
   so it never takes a press that moves the window; held and dragged, the
@@ -2275,7 +2321,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the sixty-five boards again and writes the references that no longer match
+renders the sixty-eight boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2297,7 +2343,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Sixty-five boards, a hundred and thirty references (each board is `app-<name>-dark.png` and
+Sixty-eight boards, a hundred and thirty-six references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2367,6 +2413,9 @@ Sixty-five boards, a hundred and thirty references (each board is `app-<name>-da
 | Trace, caption on a request | `app-trace-caption-request-dark.png`, `app-trace-caption-request-light.png` | 1440 × 900 | The pointer at rest on the first request for 350 ms: its caption to its right, the `Model` tile and word, `Called 3 tools` whole, then `Took 1.9s`, `Tokens 12k → 96`, `Cache read 72%`, `Thought 1.5s` |
 | Trace, caption on a call | `app-trace-caption-call-dark.png`, `app-trace-caption-call-light.png` | 1440 × 900 | The pointer at rest on the run, the last of the fan, with no room on its right: its caption to its left, `Done`, `40ms` and `Waited on you 3.1s, allowed` in `warn` |
 | Trace, caption at Mid | `app-trace-caption-mid-dark.png`, `app-trace-caption-mid-light.png` | 1440 × 900 | The Mid board with the pointer at rest on the fold's chip: the caption names what the chip does not, `6 files`, with `Done`, `60ms` and `6` calls |
+| Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, 2 px of one colour (`accent` mixed at 45 % onto `bg`); the sidebar's rule plain |
+| Running line, waiting | `app-line-waiting-dark.png`, `app-line-waiting-light.png` | 1440 × 900 | A question on an edit with the pane open beside the column: the line full width in `warn` from the sidebar's edge to the pane's, the pane's rule plain |
+| Running line, failed | `app-line-failed-dark.png`, `app-line-failed-light.png` | 1100 × 900 | A turn that failed, under Trace: the line full width in `err`, as it shows for 5 s |
 
 The stills the suite writes to `target/screenshots/` without comparing them are
 for review, each in dark and light (`-dark`, `-light`): the commit dialog
@@ -3258,10 +3307,12 @@ How the transcript differs from the first design, and what it adds:
   queued behind the turn are rows under it with edit (the text goes back to
   the composer, ahead of what is typed) and remove. `Workspace::queue_message`
   holds one, and the composer sends the queue when the turn ends.
-- **Nothing animates on a frame callback.** The ring, the light and the
-  clocks move with one 80 ms tick of the window (as the TUI's), which runs
-  only while a turn does: a library animation asks for a frame at the
-  display's rate and draws the whole window each time.
+- **Nothing animates on a frame callback, but the running line.** The ring,
+  the light and the clocks move with one 80 ms tick of the window (as the
+  TUI's), which runs only while a turn does: a library animation asks for a
+  frame at the display's rate and draws the whole window each time. The one
+  thing that asks for frames continuously is the running line's band (§5,
+  §7), a cached view of its own that draws nothing of the session.
 - **gpui-kit 0.7.3** (#495). gpui-kit, gpui-pre and gpui-component-macros are
   pinned exactly (`=0.7.3`, `=0.3.9`, `=0.7.3`). Moving from 0.6.1 changed what
   some of the references draw (Help and Settings are unchanged);

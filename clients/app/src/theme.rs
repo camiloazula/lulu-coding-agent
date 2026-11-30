@@ -393,6 +393,32 @@ impl Tokens {
         at(self.bg, 0.)
     }
 
+    /// The band of the running line over the content while a turn runs
+    /// (`app.md` §7), as the four two-stop pieces it is painted with, left to
+    /// right: `accent` rising from nothing, to `glint` at its heart, back to
+    /// `accent`, and falling to nothing again. Where each piece starts and
+    /// ends is the line's geometry (`views::run_line`).
+    pub fn running_band(&self) -> [Background; 4] {
+        let none = at(self.accent, 0.);
+        let piece = |from: Hsla, to: Hsla| {
+            linear_gradient(90., linear_color_stop(from, 0.), linear_color_stop(to, 1.))
+        };
+        [
+            piece(none, self.accent),
+            piece(self.accent, self.glint),
+            piece(self.glint, self.accent),
+            piece(self.accent, none),
+        ]
+    }
+
+    /// The running line held still (a held clock, less motion asked for, a
+    /// window behind another): full width, `accent` mixed at 45 % onto the
+    /// strip's ground (`bg`), opaque, so it reads as one colour over the rule
+    /// and over the row above it.
+    pub fn still_line(&self) -> Hsla {
+        derive::mix(self.bg, self.accent, 0.45)
+    }
+
     /// The fade at the transcript's foot while the reader is above the end:
     /// clear at its top, the window's colour at its foot, at `shown` of its
     /// strength as it comes and goes.

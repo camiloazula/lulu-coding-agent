@@ -113,19 +113,50 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
 
 ### Terminal progress
 
-- **The app reads what the conversation is doing from `Activity`.**
-  `SessionView::state()` (`clients/app/src/views/mod.rs`) classifies it again
+- **The app's rows read what the conversation is doing from `Activity`.**
+  `Workspace::state()` (`clients/app/src/views/mod.rs`) classifies it again
   from its own fields, and reads "stopped" by scanning `turns()` at
-  `TurnIdle`. Moving it onto `agent::turn::Activity` can change when a failed
-  turn's row reads "stopped early", so it is a change of its own, checked on
-  that row and the app's screenshot references. *From:* the terminal progress
-  bar. *Done when:* the app's state is read from `Activity` and the failed-turn
-  row is unchanged, or a different wording is decided.
+  `TurnIdle`; only the running line over the content reads
+  `Conversation::activity` today. Moving the rows onto `agent::turn::Activity`
+  can change when a failed turn's row reads "stopped early", so it is a change
+  of its own, checked on that row and the app's screenshot references.
+  *From:* the terminal progress bar. *Done when:* the app's state is read from
+  `Activity` and the failed-turn row is unchanged, or a different wording is
+  decided.
 - **A one-shot turn can show the bar on stderr.** `lulu -1` keeps stdout for
   the answer, so a bar on stderr would not break a script, but no bar is
   drawn there today. *From:* the terminal progress bar. *Done when:* decided;
   if wanted, a test shows stdout stays the answer alone and the bar goes to
   stderr only in a terminal on the allow-list.
+- **The running line does not hear the system's Reduce motion.** The line
+  holds its band still when GPUI says less motion is asked for
+  (`App::reduce_motion`), but gpui-pre 0.3.9's macOS platform never sets that
+  from the system's Accessibility setting, so on a Mac the band always moves
+  while a turn runs in front. Reading the setting needs the AppKit call
+  (`NSWorkspace.accessibilityDisplayShouldReduceMotion`), which the app has no
+  binding for without a new dependency. *Where:* `moves` in
+  `clients/app/src/views/run_line.rs`. *Done when:* GPUI sets it from the
+  system (re-check at each gpui-pre bump), or the app reads it and calls
+  `set_reduce_motion` at start and on change, with Reduce motion on giving the
+  still line in `just run-app`.
+- **The running line's band, seen at the display's rate.** The boards hold the
+  clock still, so they show the still line; the band's pass has been measured
+  headless, not watched. *Done when:* in `just run-app`, a turn's band crosses
+  smoothly on a 60 Hz and a 120 Hz display, stops (the still line) when the
+  window goes behind another, and the red goes out 5 s after a failure.
+- **A frame of the running line draws the whole shell.** The line hangs in
+  the shell, so each of its frames while a turn runs draws the shell again,
+  the sidebar with it; the session comes from its cache. Hanging the line
+  beside a cached shell does not help: a cached view drawn again draws every
+  cached view inside it, so the session would be drawn for each step of a
+  sidebar light (`docs/design/app-trace-proposal.md` §10). Making the sidebar
+  a cached view of its own inside the shell would let a frame of the line
+  reuse it, so the shell's cost per frame while a turn runs would fall to the
+  line's own. *Where:* `clients/app/src/views/shell.rs`,
+  `clients/app/src/views/sidebar.rs`. *Done when:* a frame of the line draws
+  neither the sidebar nor the session, measured by the line's cost test
+  (`only_the_line_asks_for_frames`), and the sidebar's light still does not
+  draw the session.
 
 ### Trace view
 

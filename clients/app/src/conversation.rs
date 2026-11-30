@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::question::{Choice, Prompt};
-use agent::turn::{Block, Live, Transcript, TurnView, UserMessage};
+use agent::turn::{Activity, Block, Live, Transcript, TurnView, UserMessage};
 use agent::{AgentEvent, AgentOp};
 
 use crate::clock::Clock;
@@ -84,8 +84,15 @@ impl Conversation {
     }
 
     /// The instant an event happens at, as the clock reads it.
-    fn now(&self) -> Instant {
+    pub fn now(&self) -> Instant {
         self.still_at.unwrap_or_else(Instant::now)
+    }
+
+    /// What the conversation is doing as a whole, as the reducer says
+    /// (`agent::turn::Activity`): the running line over the content shows it.
+    /// The sidebar's rows read [`crate::views::Workspace::state`] instead.
+    pub fn activity(&self) -> Activity {
+        self.transcript.activity(self.question.is_some())
     }
 
     /// Let `by` pass on a still clock, so a scripted session gives its steps

@@ -37,7 +37,7 @@ fn dominant(image: &image::RgbaImage, region: (u32, u32, u32, u32)) -> [u8; 3] {
         .expect("a region with pixels")
 }
 
-fn bytes(colour: Colour) -> [u8; 3] {
+pub(crate) fn bytes(colour: Colour) -> [u8; 3] {
     let rgba = colour.to_rgb();
     let byte = |v: f32| (v * 255.0).round() as u8;
     [byte(rgba.r), byte(rgba.g), byte(rgba.b)]

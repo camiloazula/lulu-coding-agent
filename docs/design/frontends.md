@@ -21,7 +21,11 @@ a rule it wants changed is changed there (below).
 - What the conversation is doing as a whole is `Transcript::activity`: idle,
   working, waiting on a question, or stopped (by you, or failed). A cancel is
   never a failure, and a client that shows the state outside the transcript
-  reads it there.
+  reads it there. What such a sign shows for it (off, working, waiting,
+  failed) and how long a failure shows (5 s from when it is first seen, never
+  twice for the same one) is `agent::turn::Signaller`: the TUI's progress bar
+  and the app's running line over its content read the same rule and keep only
+  their drawing.
 - A rejected draft (`DraftRejected`) is never the answer. Its text becomes one
   `RejectedDraft` block. How far it reaches is decided by counting the answer
   text streamed since the last tool call (the event says so), never by which
@@ -222,7 +226,8 @@ own, so some of what the TUI and the app draw is not theirs to show:
   of how it was reached. (ACP sends both.)
 - **The live line, the meter and the tray.** An editor draws its own working
   state, and `ContextUsage` is not sent over ACP; the terminal's progress bar
-  is the TUI's alone; one-shot prints the answer on stdout and the notices on
+  is the TUI's and the running line over the content the app's (both on the
+  SDK's `Signaller`), and ACP sends neither; one-shot prints the answer on stdout and the notices on
   stderr, so a script reads the answer alone.
 - **A folded turn, the review pane, popovers, the palette, Settings and Help.**
   They are drawn views. An editor has its own folding, diff review, command

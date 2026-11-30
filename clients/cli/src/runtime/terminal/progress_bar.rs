@@ -5,14 +5,16 @@
 //! question waiting for you, a turn that failed.
 //!
 //! What the conversation is doing is the reducer's to say
-//! ([`agent::turn::Activity`]); this file only decides the bytes and their
-//! timing. It is the only place a progress sequence is written, and it
+//! ([`agent::turn::Activity`]), and what a sign of it shows, the 5 s of a
+//! failure included, is the SDK's rule ([`agent::turn::Signaller`]), the one
+//! the app's running line reads too. This file only decides the bytes and
+//! their timing. It is the only place a progress sequence is written, and it
 //! writes nothing on a terminal that is not known to draw it: an older
 //! iTerm2 reads the same sequence as a desktop notification.
 
 use std::time::{Duration, Instant};
 
-use agent::turn::{Activity, Stop};
+use agent::turn::{Activity, Signal, Signaller};
 use anstyle_progress::{TermProgress, TermProgressStatus};
 
 /// How often a bar that holds its state is sent again. Ghostty drops a
@@ -20,38 +22,20 @@ use anstyle_progress::{TermProgress, TermProgressStatus};
 /// least once a second.
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
-/// How long a failed turn shows its red bar before it goes out.
-pub(crate) const FAILED_FOR: Duration = Duration::from_secs(5);
-
-/// What the bar shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Bar {
-    /// No bar.
-    Off,
-    /// A turn runs: indeterminate.
-    Working,
-    /// A question waits for you: paused, full.
-    Waiting,
-    /// A turn failed: error, full.
-    Failed,
-}
-
-impl Bar {
-    /// The bytes that set it, ended with ST (`ESC \`), not BEL: a terminal
-    /// that does not read the sequence ignores an unfinished ST in silence,
-    /// where a BEL would beep once a second. Paused and error carry 100, as
-    /// Windows Terminal and iTerm2 draw them at the value given.
-    pub(crate) fn sequence(self) -> String {
-        match self {
-            Self::Off => TermProgress::remove(),
-            Self::Working => TermProgress::start(),
-            Self::Waiting => TermProgress::start()
-                .status(TermProgressStatus::Paused)
-                .percent(100),
-            Self::Failed => TermProgress::error().percent(100),
-        }
-        .to_string()
+/// The bytes that set the bar to `signal`, ended with ST (`ESC \`), not BEL: a
+/// terminal that does not read the sequence ignores an unfinished ST in
+/// silence, where a BEL would beep once a second. Paused and error carry 100,
+/// as Windows Terminal and iTerm2 draw them at the value given.
+pub(crate) fn sequence(signal: Signal) -> String {
+    match signal {
+        Signal::Off => TermProgress::remove(),
+        Signal::Working => TermProgress::start(),
+        Signal::Waiting => TermProgress::start()
+            .status(TermProgressStatus::Paused)
+            .percent(100),
+        Signal::Failed => TermProgress::error().percent(100),
     }
+    .to_string()
 }
 
 /// Whether this terminal is known to draw the bar: decided once, at
@@ -67,54 +51,38 @@ pub(crate) fn supported(is_terminal: bool) -> bool {
 pub(crate) struct Reporter {
     supported: bool,
     /// What the terminal shows now, as far as it was told.
-    shown: Bar,
+    shown: Signal,
     /// When the bar was last sent.
     sent: Option<Instant>,
-    /// When the turn that failed was first seen to have: its red bar goes
-    /// out [`FAILED_FOR`] after.
-    failed_since: Option<Instant>,
+    /// What the conversation's activity shows, and for how long a failure
+    /// does: the SDK's rule.
+    rule: Signaller,
 }
 
 impl Reporter {
     pub(crate) const fn new(supported: bool) -> Self {
         Self {
             supported,
-            shown: Bar::Off,
+            shown: Signal::Off,
             sent: None,
-            failed_since: None,
+            rule: Signaller::new(),
         }
     }
 
     /// The bar the terminal was last told to show.
     #[cfg(test)]
-    pub(crate) const fn shown(&self) -> Bar {
+    pub(crate) const fn shown(&self) -> Signal {
         self.shown
     }
 
     /// The bar to send for `activity` at `now`, when one is due.
-    pub(crate) fn next(&mut self, activity: Activity, now: Instant) -> Option<Bar> {
+    pub(crate) fn next(&mut self, activity: Activity, now: Instant) -> Option<Signal> {
         if !self.supported {
             return None;
         }
-        if activity == Activity::Stopped(Stop::Failed) {
-            self.failed_since.get_or_insert(now);
-        } else {
-            self.failed_since = None;
-        }
-        let wanted = match activity {
-            Activity::Working => Bar::Working,
-            Activity::Waiting => Bar::Waiting,
-            Activity::Stopped(Stop::Failed)
-                if self
-                    .failed_since
-                    .is_some_and(|since| now.saturating_duration_since(since) < FAILED_FOR) =>
-            {
-                Bar::Failed
-            }
-            Activity::Stopped(_) | Activity::Idle => Bar::Off,
-        };
+        let wanted = self.rule.next(activity, now);
         let due = wanted != self.shown
-            || (wanted != Bar::Off
+            || (wanted != Signal::Off
                 && self
                     .sent
                     .is_none_or(|sent| now.saturating_duration_since(sent) >= KEEP_ALIVE));
@@ -128,15 +96,17 @@ impl Reporter {
 
     /// Take back what was shown, for a way out: the bar to send to remove
     /// it, or nothing when none was up. Once only.
-    pub(crate) fn clear(&mut self) -> Option<Bar> {
-        let shown = std::mem::replace(&mut self.shown, Bar::Off);
+    pub(crate) fn clear(&mut self) -> Option<Signal> {
+        let shown = std::mem::replace(&mut self.shown, Signal::Off);
         self.sent = None;
-        (shown != Bar::Off).then_some(Bar::Off)
+        (shown != Signal::Off).then_some(Signal::Off)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use agent::turn::Stop;
+
     use super::*;
 
     const REMOVE: &str = "\x1b]9;4;0;\x1b\\";
@@ -152,10 +122,10 @@ mod tests {
     /// here and not in a terminal.
     #[test]
     fn each_bar_is_its_exact_sequence() {
-        assert_eq!(Bar::Off.sequence(), REMOVE);
-        assert_eq!(Bar::Working.sequence(), WORKING);
-        assert_eq!(Bar::Waiting.sequence(), WAITING);
-        assert_eq!(Bar::Failed.sequence(), FAILED);
+        assert_eq!(sequence(Signal::Off), REMOVE);
+        assert_eq!(sequence(Signal::Working), WORKING);
+        assert_eq!(sequence(Signal::Waiting), WAITING);
+        assert_eq!(sequence(Signal::Failed), FAILED);
     }
 
     #[test]
@@ -182,21 +152,24 @@ mod tests {
         let mut reporter = Reporter::new(true);
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        assert_eq!(reporter.next(Activity::Working, at(0)), Some(Bar::Working));
+        assert_eq!(
+            reporter.next(Activity::Working, at(0)),
+            Some(Signal::Working)
+        );
         for ms in [80, 160, 500, 999] {
             assert_eq!(reporter.next(Activity::Working, at(ms)), None, "{ms}");
         }
         assert_eq!(
             reporter.next(Activity::Working, at(1000)),
-            Some(Bar::Working),
+            Some(Signal::Working),
             "the keep-alive"
         );
         assert_eq!(reporter.next(Activity::Working, at(1500)), None);
         assert_eq!(
             reporter.next(Activity::Working, at(2000)),
-            Some(Bar::Working)
+            Some(Signal::Working)
         );
-        assert_eq!(reporter.next(Activity::Idle, at(2080)), Some(Bar::Off));
+        assert_eq!(reporter.next(Activity::Idle, at(2080)), Some(Signal::Off));
         assert_eq!(reporter.next(Activity::Idle, at(2160)), None);
         assert_eq!(reporter.next(Activity::Idle, at(9000)), None);
     }
@@ -205,58 +178,49 @@ mod tests {
     fn a_change_is_sent_at_once_whatever_the_keep_alive() {
         let mut reporter = Reporter::new(true);
         let start = Instant::now();
-        assert_eq!(reporter.next(Activity::Working, start), Some(Bar::Working));
+        assert_eq!(
+            reporter.next(Activity::Working, start),
+            Some(Signal::Working)
+        );
         assert_eq!(
             reporter.next(Activity::Waiting, start + Duration::from_millis(10)),
-            Some(Bar::Waiting)
+            Some(Signal::Waiting)
         );
         assert_eq!(
             reporter.next(Activity::Working, start + Duration::from_millis(20)),
-            Some(Bar::Working)
+            Some(Signal::Working)
         );
     }
 
+    /// The red bar is sent once, kept alive while it shows and taken down once
+    /// when the SDK's rule ends it (when, and that it never comes back, is
+    /// pinned in `agent::turn`).
     #[test]
-    fn a_failure_shows_red_for_five_seconds_then_goes_out_once() {
+    fn a_failure_is_kept_alive_then_taken_down_once() {
         let mut reporter = Reporter::new(true);
         let start = Instant::now();
         let failed = Activity::Stopped(Stop::Failed);
-        assert_eq!(reporter.next(Activity::Working, start), Some(Bar::Working));
+        assert_eq!(
+            reporter.next(Activity::Working, start),
+            Some(Signal::Working)
+        );
         let half = Duration::from_millis(500);
-        assert_eq!(reporter.next(failed, start + secs(1)), Some(Bar::Failed));
+        assert_eq!(reporter.next(failed, start + secs(1)), Some(Signal::Failed));
         assert_eq!(reporter.next(failed, start + secs(1) + half), None);
         assert_eq!(
             reporter.next(failed, start + secs(2)),
-            Some(Bar::Failed),
+            Some(Signal::Failed),
             "the keep-alive reaches the red bar too"
         );
-        assert_eq!(reporter.next(failed, start + secs(5)), Some(Bar::Failed));
-        assert_eq!(reporter.next(failed, start + secs(6)), Some(Bar::Off));
+        assert_eq!(reporter.next(failed, start + secs(5)), Some(Signal::Failed));
+        assert_eq!(reporter.next(failed, start + secs(6)), Some(Signal::Off));
         for n in 7..30 {
             assert_eq!(
                 reporter.next(failed, start + secs(n)),
                 None,
-                "no second red bar for the same failure"
+                "nothing more is sent for the same failure"
             );
         }
-    }
-
-    #[test]
-    fn a_new_failure_gets_its_own_five_seconds() {
-        let mut reporter = Reporter::new(true);
-        let start = Instant::now();
-        let failed = Activity::Stopped(Stop::Failed);
-        reporter.next(failed, start);
-        assert_eq!(reporter.next(failed, start + secs(6)), Some(Bar::Off));
-        assert_eq!(
-            reporter.next(Activity::Working, start + secs(7)),
-            Some(Bar::Working)
-        );
-        assert_eq!(
-            reporter.next(failed, start + secs(8)),
-            Some(Bar::Failed),
-            "the timer began again"
-        );
     }
 
     #[test]
@@ -266,7 +230,7 @@ mod tests {
         reporter.next(Activity::Working, start);
         assert_eq!(
             reporter.next(Activity::Stopped(Stop::ByYou), start + secs(1)),
-            Some(Bar::Off)
+            Some(Signal::Off)
         );
     }
 
@@ -283,7 +247,7 @@ mod tests {
             assert_eq!(reporter.next(activity, start), None);
             assert_eq!(reporter.next(activity, start + secs(60)), None);
         }
-        assert_eq!(reporter.shown(), Bar::Off);
+        assert_eq!(reporter.shown(), Signal::Off);
         assert_eq!(reporter.clear(), None);
     }
 
@@ -292,13 +256,13 @@ mod tests {
         let mut reporter = Reporter::new(true);
         let start = Instant::now();
         reporter.next(Activity::Waiting, start);
-        assert_eq!(reporter.shown(), Bar::Waiting);
-        assert_eq!(reporter.clear(), Some(Bar::Off));
-        assert_eq!(reporter.shown(), Bar::Off);
+        assert_eq!(reporter.shown(), Signal::Waiting);
+        assert_eq!(reporter.clear(), Some(Signal::Off));
+        assert_eq!(reporter.shown(), Signal::Off);
         assert_eq!(reporter.clear(), None);
         assert_eq!(
             reporter.next(Activity::Waiting, start + Duration::from_millis(1)),
-            Some(Bar::Waiting),
+            Some(Signal::Waiting),
             "a bar sent after a clear is sent whole"
         );
     }
