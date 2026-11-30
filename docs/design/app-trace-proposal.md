@@ -174,27 +174,32 @@ You move over it, in and out of it, and choose a node to read it.
 
 - **Ground.** `bg`, with a dot grid in `line` every 24 px that moves and
   scales with the plane, so a drag is felt.
-- **Pan.** Two-finger scroll, or a drag on empty ground (the hand cursor).
-  A drag that starts on a node chooses it and does not pan.
+- **Pan.** Two-finger scroll, or a drag, on empty ground or on a node alike:
+  at Near a fan's row is mostly cards, so a press that moves past a few
+  pixels pans wherever it began, and one let go where it began is a click
+  (on a node it chooses the node, on the ground it clears the choice).
 - **Zoom.** Pinch, or `⌘` with the scroll wheel, about the pointer; a zoom
   control and Fit at the top right, over the map; and in the plane's own key
   context `=` in, `-` out, `0` Fit (`⌘=`, `⌘−` and `⌘0` are the window's text
   size). Zoom is in three steps (below), not a free scale.
 - **Turns are frames.** Each turn is a rounded region with a 1 px dashed
-  `line` border and a title on its top edge: `Turn 2 · 18.4s · 41.2k → 1.1k`.
-  Frames follow each other top to bottom with a gap, so the whole session is
-  one column of frames. Opening the view shows the last turn, its top in view
-  (the whole session when it fits); a click on a
-  turn's fold row in the conversation (`3 steps · 8.1s`) opens the view on
-  that frame.
+  border, clear in both themes, and its title inside it at its top left
+  (not a legend across the border, which a window paints over its words):
+  `Turn 2 · 18.4s · 41k → 1.1k`. Frames follow each other top to bottom
+  with a gap, so the whole session is one column of frames. Opening the view
+  shows the last turn, its top in view (the whole session when it fits); a
+  click on a turn's fold row in the conversation (`3 steps · 8.1s`) opens the
+  view on that frame.
 - **The map.** A strip down the right edge, 72 px wide on `surface`: every
   frame as a block, the part on screen as a rectangle; a drag in it pans. It hides on a
   session of one turn that fits.
 - **Live.** A running node has the turning ring of a running step, and the
   edge into it carries a dash that moves on with the window's 80 ms tick (no
-  frame callback: app.md §5); the plane follows the newest node unless the
-  reader has moved it (the transcript's rule), and sending a message, or a
-  `Follow` chip, brings it back.
+  frame callback: app.md §5). The plane follows the newest node unless the
+  reader has moved it (the transcript's rule): it moves by itself only when
+  a node came out of view, just so far that it is in view, and never for an
+  event that adds no node or a node already in view; sending a message, or a
+  `Follow` chip, makes it follow again.
 
 ### The layout
 
@@ -212,10 +217,13 @@ rule and not a solver, with no graph library taken on:
   it on the spine. More than five fold into a `Fold` node that opens in
   place, so a turn grows down and never far sideways.
 - **Waiting sits on the edge** into the call it held, a small `warn` node,
-  so a wait reads as a stop on the way and not as work.
-- **Thoughts and text ride in their request's card** by default (`thought
-  4.2s`, the first line of the text), and open into nodes of their own on a
-  click, to the left of the spine. A long turn stays short.
+  so a wait reads as a stop on the way and not as work. Several waits on one
+  edge (a fold of gated calls) are one node that counts them and says their
+  total (`6 waits · 12.4s`).
+- **Thoughts and text ride in their request's card** by default (the first
+  line of the text is the card's title; a request that wrote none says what
+  it did, `Called 3 tools`), and open into nodes of their own on a click, to
+  the left of the spine. A long turn stays short.
 - **Later:** a compaction, and a side agent (`/aside`), are a branch to the
   right of the spine in a frame of their own inside the turn's.
 
@@ -236,10 +244,12 @@ so it grows with the text size, as every size of the plane does).
   `Edit`, `Search`, `Waiting`) follows it in the same colour, Medium. At the
   right end, the status glyph when there is one to show (the turning ring,
   the circled question, the circled cross, the pause), else its time.
-- **Second row:** the title in `text`, one line, cut with `…`, and after it
-  what qualifies it in `muted`, never more than half the row (`112 lines`,
-  `12k → 96 · thought 4.2s`). The cards keep one height, so the rows of a
-  turn line up.
+- **Second row:** the title in `text`, one line, cut with `…` (a path cut
+  from the left, so its file's name stays), and after it what qualifies it
+  in `muted`, as wide as it needs (`112 lines`, a request's `12k → 96`). A
+  request's thought time and its model are the caption's and the facts
+  block's, not the card's. The cards keep one height, so the rows of a turn
+  line up.
 - **Ports.** A 6 px ring on the top edge (in) and the bottom edge (out), in
   the edges' colour; filled with the kind's colour when the node is chosen.
 - **Status** is the left edge, 2 px: nothing for done, `accent` for running,
@@ -366,6 +376,9 @@ A click on a node chooses it and opens its step in the pane beside the plane.
 Where the pane takes the centre column's place (a window under 1280 px, or the
 pane expanded), opening it would hide the plane: there a click only chooses
 the node (and the caption shows), and `enter` or a double click opens it.
+Beside it, the pane opening narrows the plane under the pointer: the node
+chosen keeps its place on screen, and the second click of a double click
+does nothing.
 
 ### Weighed and set aside
 

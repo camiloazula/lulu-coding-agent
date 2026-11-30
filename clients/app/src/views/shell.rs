@@ -1316,7 +1316,7 @@ impl Shell {
             let _ = ws.update(cx, |ws, cx| {
                 ws.resume_saved(resume.id, &messages, cx);
                 if let Some(turn) = turn {
-                    ws.transcript.reveal_turn(turn);
+                    ws.reveal_turn(turn);
                 }
                 cx.notify();
             });
@@ -1365,7 +1365,7 @@ impl Shell {
             if let Ok(Some(messages)) = loaded.await {
                 if let Some(turn) = turn_holding(&messages, &find) {
                     let _ = ws.update(cx, |ws, cx| {
-                        ws.transcript.reveal_turn(turn);
+                        ws.reveal_turn(turn);
                         cx.notify();
                     });
                 }

@@ -80,7 +80,8 @@ impl Metrics {
             row_gap: 2. * space::XL,
             col_gap: space::L,
             frame_pad: space::XL,
-            frame_top: space::XL + Slot::Meta.line_at(size) / 2.,
+            // The title inside the frame at its top left, then room.
+            frame_top: space::S + Slot::Meta.line_at(size) + space::M,
             frame_gap: space::XL + space::S,
             notice_h: line + space::S,
             chip_h: tile,
@@ -187,17 +188,30 @@ pub struct EdgePlace {
     pub live: bool,
 }
 
-/// A small node: a wait on the edge it held up, or a hook or a cut aside its
-/// row.
+/// A small node: the waits on one edge (one chip however many held the
+/// node the edge goes into), or a hook or a cut aside its row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChipPlace {
     pub turn: usize,
-    pub node: usize,
-    pub id: NodeId,
+    /// The nodes it stands for, by their place in their turn's `nodes`,
+    /// oldest first; an aside is one.
+    pub nodes: Vec<usize>,
+    pub ids: Vec<NodeId>,
     /// Its middle: a chip is as wide as its words, centred here.
     pub centre: Pt,
     /// The room it may take; an aside is cut to it.
     pub rect: Rect,
+}
+
+/// One turn laid out on its own, its frame's top at `y = 0`: what a reader
+/// keeps of a turn that ended and moves down to where the turn stands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnLayout {
+    pub frame: Rect,
+    pub nodes: Vec<NodePlace>,
+    pub edges: Vec<EdgePlace>,
+    pub waits: Vec<ChipPlace>,
+    pub asides: Vec<ChipPlace>,
 }
 
 /// The whole plane: every frame, card, edge and small node, and what they
@@ -221,6 +235,42 @@ impl Plane {
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&NodePlace> {
         self.nodes.iter().find(|node| node.id == id)
+    }
+
+    /// Where `id` is drawn, as a card or in a chip: what a choice of it
+    /// needs to stay.
+    #[must_use]
+    pub fn rect_of(&self, id: NodeId) -> Option<Rect> {
+        self.node(id).map(|node| node.rect).or_else(|| {
+            self.waits
+                .iter()
+                .find(|chip| chip.ids.contains(&id))
+                .map(|chip| chip.rect)
+        })
+    }
+
+    /// The foot of the newest turn: where the plane's newest node is.
+    #[must_use]
+    pub fn foot(&self) -> Option<f32> {
+        self.frames.last().map(|frame| frame.rect.bottom())
+    }
+}
+
+impl Pt {
+    fn down(self, by: f32) -> Self {
+        Self {
+            x: self.x,
+            y: self.y + by,
+        }
+    }
+}
+
+impl Rect {
+    fn down(self, by: f32) -> Self {
+        Self {
+            y: self.y + by,
+            ..self
+        }
     }
 }
 
@@ -246,14 +296,27 @@ fn centre_of(lane: Lane, m: &Metrics) -> f32 {
 /// with the quiet row over the first saved one.
 #[must_use]
 pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
+    let turns: Vec<(TurnLayout, bool)> = trace
+        .turns
+        .iter()
+        .enumerate()
+        .map(|(at, turn)| (lay_out_turn(at, turn, m), turn.saved))
+        .collect();
+    assemble(turns.iter().map(|(layout, saved)| (layout, *saved)), m)
+}
+
+/// The turns laid out on their own (each with whether it is a saved one),
+/// stacked down the plane a gap apart, with the quiet row over the first
+/// saved one.
+pub fn assemble<'a>(turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>, m: &Metrics) -> Plane {
     let mut plane = Plane::default();
     let mut y = 0.;
     let mut bounds: Option<Rect> = None;
     let grow = |rect: Rect, bounds: &mut Option<Rect>| {
         *bounds = Some(bounds.map_or(rect, |held| held.union(&rect)));
     };
-    for (at, turn) in trace.turns.iter().enumerate() {
-        if turn.saved && plane.notice.is_none() {
+    for (at, (layout, saved)) in turns.into_iter().enumerate() {
+        if saved && plane.notice.is_none() {
             let width = 4. * m.node_w;
             let rect = Rect {
                 x: -width / 2.,
@@ -263,29 +326,54 @@ pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
             };
             plane.notice = Some(rect);
             grow(rect, &mut bounds);
-            y += m.notice_h + m.frame_gap - m.frame_top / 2.;
+            y += m.notice_h + space::S;
         }
-        let frame = lay_out_turn(&mut plane, at, turn, y, m);
+        let frame = layout.frame.down(y);
         grow(frame, &mut bounds);
         plane.frames.push(FramePlace {
             turn: at,
             rect: frame,
         });
+        plane
+            .nodes
+            .extend(layout.nodes.iter().map(|node| NodePlace {
+                rect: node.rect.down(y),
+                ..node.clone()
+            }));
+        plane
+            .edges
+            .extend(layout.edges.iter().map(|edge| EdgePlace {
+                start: edge.start.down(y),
+                end: edge.end.down(y),
+                ..edge.clone()
+            }));
+        for (into, from) in [
+            (&mut plane.waits, &layout.waits),
+            (&mut plane.asides, &layout.asides),
+        ] {
+            into.extend(from.iter().map(|chip| ChipPlace {
+                centre: chip.centre.down(y),
+                rect: chip.rect.down(y),
+                ..chip.clone()
+            }));
+        }
         y = frame.bottom() + m.frame_gap;
     }
     plane.bounds = bounds.unwrap_or_default();
     plane
 }
 
-/// One turn's frame, its top at `top`, with its cards, edges and small
-/// nodes added to `plane`; its rectangle back.
-fn lay_out_turn(
-    plane: &mut Plane,
-    turn_at: usize,
-    turn: &TraceTurn,
-    top: f32,
-    m: &Metrics,
-) -> Rect {
+/// One turn (number `turn_at` of the trace) on its own: its frame, its top
+/// at `y = 0`, with its cards, edges and small nodes.
+#[must_use]
+pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout {
+    let mut layout = TurnLayout {
+        frame: Rect::default(),
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        waits: Vec::new(),
+        asides: Vec::new(),
+    };
     let rows = turn
         .nodes
         .iter()
@@ -293,8 +381,7 @@ fn lay_out_turn(
         .map(|node| node.cell.row + 1)
         .max()
         .unwrap_or(1);
-    let row_y = |row: usize| top + m.frame_top + row as f32 * (m.node_h + m.row_gap);
-    let first = plane.nodes.len();
+    let row_y = |row: usize| m.frame_top + row as f32 * (m.node_h + m.row_gap);
     // The cards, and how far right each row reaches.
     let mut reach = vec![m.node_w / 2.; rows];
     for (at, node) in turn.nodes.iter().enumerate() {
@@ -309,7 +396,7 @@ fn lay_out_turn(
             h: m.node_h,
         };
         reach[node.cell.row] = reach[node.cell.row].max(rect.right());
-        plane.nodes.push(NodePlace {
+        layout.nodes.push(NodePlace {
             turn: turn_at,
             node: at,
             id: node.id,
@@ -319,31 +406,28 @@ fn lay_out_turn(
         });
     }
     // The edges between cards, and the ports they use.
-    let placed = |plane: &Plane, id: NodeId| -> Option<usize> {
-        plane.nodes[first..]
-            .iter()
-            .position(|node| node.id == id)
-            .map(|at| first + at)
+    let placed = |layout: &TurnLayout, id: NodeId| -> Option<usize> {
+        layout.nodes.iter().position(|node| node.id == id)
     };
     for edge in &turn.edges {
-        let (Some(from), Some(to)) = (placed(plane, edge.from), placed(plane, edge.to)) else {
+        let (Some(from), Some(to)) = (placed(&layout, edge.from), placed(&layout, edge.to)) else {
             continue;
         };
-        plane.nodes[from].has_out = true;
-        plane.nodes[to].has_in = true;
-        let live = turn.nodes[plane.nodes[to].node].status == NodeStatus::Running;
-        plane.edges.push(EdgePlace {
+        layout.nodes[from].has_out = true;
+        layout.nodes[to].has_in = true;
+        let live = turn.nodes[layout.nodes[to].node].status == NodeStatus::Running;
+        layout.edges.push(EdgePlace {
             turn: turn_at,
             from: edge.from,
             to: edge.to,
-            start: plane.nodes[from].rect.out_port(),
-            end: plane.nodes[to].rect.in_port(),
+            start: layout.nodes[from].rect.out_port(),
+            end: layout.nodes[to].rect.in_port(),
             live,
         });
     }
-    // A wait sits on the edge into the call it held, or into what holds the
-    // call when it is folded; several on one edge stand side by side.
-    let mut on_edge: Vec<NodeId> = Vec::new();
+    // The waits sit on the edge into the call they held, or into what holds
+    // the call when it is folded: one chip to an edge, however many.
+    let mut sides = 0_f32;
     for (at, node) in turn.nodes.iter().enumerate() {
         let NodeKind::Waiting { held } = node.kind else {
             continue;
@@ -353,41 +437,32 @@ fn lay_out_turn(
             .iter()
             .find(|other| other.id == held)
             .and_then(|call| {
-                placed(plane, call.id).or_else(|| call.inside.and_then(|fold| placed(plane, fold)))
+                placed(&layout, call.id)
+                    .or_else(|| call.inside.and_then(|fold| placed(&layout, fold)))
             });
         let Some(target) = target else {
             continue;
         };
-        let into = plane.nodes[target].id;
-        let rect = plane.nodes[target].rect;
-        let mid = plane
-            .edges
-            .iter()
-            .find(|edge| edge.turn == turn_at && edge.to == into)
-            .map_or(
-                Pt {
-                    x: rect.centre_x(),
-                    y: rect.y - m.row_gap / 2.,
-                },
-                |edge| midpoint(edge.start, edge.end),
-            );
-        let besides = on_edge.iter().filter(|id| **id == into).count();
-        on_edge.push(into);
-        let centre = Pt {
-            x: (mid.x + besides as f32 * (m.aside_w + m.col_gap)).round(),
-            y: mid.y.round(),
+        let into = layout.nodes[target].id;
+        let centre = wait_centre(&layout.edges, into, layout.nodes[target].rect, m);
+        if let Some(chip) = layout.waits.iter_mut().find(|chip| chip.centre == centre) {
+            chip.nodes.push(at);
+            chip.ids.push(node.id);
+            continue;
+        }
+        let rect = Rect {
+            x: centre.x - m.node_w / 2.,
+            y: centre.y - m.chip_h / 2.,
+            w: m.node_w,
+            h: m.chip_h,
         };
-        plane.waits.push(ChipPlace {
+        sides = sides.max(rect.right()).max(-rect.x);
+        layout.waits.push(ChipPlace {
             turn: turn_at,
-            node: at,
-            id: node.id,
+            nodes: vec![at],
+            ids: vec![node.id],
             centre,
-            rect: Rect {
-                x: centre.x - m.aside_w / 2.,
-                y: centre.y - m.chip_h / 2.,
-                w: m.aside_w,
-                h: m.chip_h,
-            },
+            rect,
         });
     }
     // A hook or a cut stands aside its row, right of its cards.
@@ -405,10 +480,10 @@ fn lay_out_turn(
             h: m.chip_h,
         };
         reach[row] = reach[row].max(rect.right());
-        plane.asides.push(ChipPlace {
+        layout.asides.push(ChipPlace {
             turn: turn_at,
-            node: at,
-            id: node.id,
+            nodes: vec![at],
+            ids: vec![node.id],
             centre: Pt {
                 x: rect.centre_x(),
                 y: rect.y + m.chip_h / 2.,
@@ -416,14 +491,35 @@ fn lay_out_turn(
             rect,
         });
     }
-    // The frame holds every row and is centred on the spine.
-    let half = reach.iter().copied().fold(m.node_w / 2., f32::max) + m.frame_pad;
+    // The frame holds every row and every chip, centred on the spine.
+    let half = reach
+        .iter()
+        .copied()
+        .fold(sides.max(m.node_w / 2.), f32::max)
+        + m.frame_pad;
     let height = m.frame_top + rows as f32 * m.node_h + (rows - 1) as f32 * m.row_gap + m.frame_pad;
-    Rect {
+    layout.frame = Rect {
         x: -half.round(),
-        y: top,
+        y: 0.,
         w: 2. * half.round(),
         h: height,
+    };
+    layout
+}
+
+/// Where the waits on the edge into `into` (drawn at `rect`) stand: the
+/// middle of that edge, or over the card when no edge comes into it.
+fn wait_centre(edges: &[EdgePlace], into: NodeId, rect: Rect, m: &Metrics) -> Pt {
+    let mid = edges.iter().find(|edge| edge.to == into).map_or(
+        Pt {
+            x: rect.centre_x(),
+            y: rect.y - m.row_gap / 2.,
+        },
+        |edge| midpoint(edge.start, edge.end),
+    );
+    Pt {
+        x: mid.x.round(),
+        y: mid.y.round(),
     }
 }
 
@@ -594,19 +690,53 @@ pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
     last_top(plane, m)
 }
 
-/// Where the plane is while it follows the turn: the last turn's top in
-/// view, unless the newest of it (its foot) is out of view below; then that
-/// is at the view's foot.
+/// `pan`, moved across just so far that `rect` is inside the view with
+/// [`KEEP`] to spare at each side, when the view is wide enough for that.
 #[must_use]
-pub fn following(plane: &Plane, m: &Metrics, view: View) -> Pan {
-    let open = last_top(plane, m);
-    let Some(last) = plane.frames.last() else {
-        return open;
+pub fn keep_in_view(pan: Pan, rect: Rect, view: View) -> Pan {
+    let spare = KEEP.min(((view.w - rect.w) / 2.).max(0.));
+    let left = view.w / 2. + rect.x + pan.x;
+    let right = left + rect.w;
+    let x = if right > view.w - spare {
+        pan.x - (right - (view.w - spare))
+    } else if left < spare {
+        pan.x + (spare - left)
+    } else {
+        pan.x
     };
-    let foot = view.h - m.frame_pad - last.rect.bottom();
     Pan {
+        x: x.round(),
+        y: pan.y,
+    }
+}
+
+/// Where the plane shows turn `turn` (from 0): the spine in the middle, the
+/// turn's top in view. `None` for a turn it does not hold.
+#[must_use]
+pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
+    let frame = plane.frames.get(turn)?;
+    Some(Pan {
         x: 0.,
-        y: open.y.min(foot).round(),
+        y: (top_room(m) - frame.rect.y).round(),
+    })
+}
+
+/// Where the plane is while it follows the turn, from `pan`: where it was
+/// while the newest of the last turn (its foot) is in view; else moved up
+/// just as far as puts that foot at the view's foot. It never moves for what
+/// is already in view.
+#[must_use]
+pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
+    let Some(foot) = plane.foot() else {
+        return pan;
+    };
+    let room = view.h - m.frame_pad;
+    if foot + pan.y <= room {
+        return pan;
+    }
+    Pan {
+        x: pan.x,
+        y: (room - foot).round(),
     }
 }
 
@@ -812,6 +942,60 @@ mod tests {
         );
     }
 
+    /// Six gated calls folded into one card, each waited on: one chip on the
+    /// edge into the fold says them all, and the frame and the plane hold it.
+    #[test]
+    fn the_waits_on_one_edge_are_one_chip() {
+        let mut nodes = vec![
+            node(1, NodeKind::You, 0, Lane::Spine),
+            node(
+                9,
+                NodeKind::Fold {
+                    calls: (10..16).map(NodeId).collect(),
+                },
+                1,
+                Lane::Spine,
+            ),
+        ];
+        for at in 0..6_u64 {
+            let mut call = node(
+                10 + at,
+                NodeKind::Thinking,
+                1,
+                Lane::Fan {
+                    at: at as usize,
+                    of: 6,
+                },
+            );
+            call.inside = Some(NodeId(9));
+            nodes.push(call);
+            let mut wait = node(
+                20 + at,
+                NodeKind::Waiting {
+                    held: NodeId(10 + at),
+                },
+                1,
+                Lane::OnEdge,
+            );
+            wait.inside = Some(NodeId(9));
+            nodes.push(wait);
+        }
+        let trace = of(vec![turn(nodes, &[(1, 9)])]);
+        let m = m();
+        let plane = lay_out(&trace, &m);
+        assert_eq!(plane.waits.len(), 1, "one chip: {:?}", plane.waits);
+        let chip = &plane.waits[0];
+        assert_eq!(chip.ids, (20..26).map(NodeId).collect::<Vec<_>>());
+        let frame = plane.frames[0].rect;
+        assert!(frame.x <= chip.rect.x && frame.right() >= chip.rect.right());
+        assert!(plane.bounds.right() >= chip.rect.right());
+        assert_eq!(
+            plane.rect_of(NodeId(23)),
+            Some(chip.rect),
+            "a wait in it is drawn"
+        );
+    }
+
     /// A wait sits at the middle of the edge into the call it held.
     #[test]
     fn a_wait_sits_on_the_edge_into_its_call() {
@@ -829,7 +1013,7 @@ mod tests {
         let plane = lay_out(&trace, &m);
         let (you, held) = (at(&plane, 1), at(&plane, 3));
         let wait = &plane.waits[0];
-        assert_eq!(wait.id, NodeId(4));
+        assert_eq!(wait.ids, [NodeId(4)]);
         let mid = midpoint(you.out_port(), held.in_port());
         assert_eq!(
             wait.centre,
@@ -944,7 +1128,8 @@ mod tests {
     }
 
     /// The plane opens on the last turn's top (on the whole session when it
-    /// fits), and while it follows a turn
+    /// fits); following moves it only when the newest is out of view, and
+    /// then just so far that it is in view. While it follows a turn
     /// taller than the view it keeps the turn's foot in view.
     #[test]
     fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
@@ -973,17 +1158,18 @@ mod tests {
             m.frame_gap,
             "it all fits: the session from its top"
         );
+        // Everything in view: following moves nothing.
+        let fits = opening(&plane, &m, tall);
+        assert_eq!(follow(fits, &plane, &m, tall), fits, "it stays put");
+        // The foot below the view: it comes up just far enough.
+        let moved = follow(open, &plane, &m, short);
+        assert_eq!(moved.x, open.x);
         assert_eq!(
-            last.y + following(&plane, &m, tall).y,
-            m.frame_gap,
-            "the last turn fits: its top"
-        );
-        let follow = following(&plane, &m, short);
-        assert_eq!(
-            last.bottom() + follow.y,
+            last.bottom() + moved.y,
             short.h - m.frame_pad,
-            "its foot in view"
+            "its foot at the view's foot"
         );
+        assert_eq!(follow(moved, &plane, &m, short), moved, "and stays there");
     }
 
     /// A dash pattern moved along: the dashes are `on` long, `off` apart,

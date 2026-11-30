@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use agent::turn::trace::{NodeId, Trace};
+use agent::turn::trace::{NodeId, TraceTurn};
 use gpui_kit::{
     canvas, point, px, quad, size, BorderStyle, Bounds, IntoElement, PathBuilder, Pixels,
     Styled as _, Window,
@@ -47,6 +47,28 @@ fn on_window(at: Pt, bounds: Bounds<Pixels>, pan: Pan) -> gpui_kit::Point<Pixels
     )
 }
 
+/// How an edge is drawn, quietest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum EdgeLook {
+    /// At rest, in the edges' quiet colour.
+    Quiet,
+    /// Touching the node chosen: brighter.
+    Bright,
+    /// Into a node that runs: dashed in `accent`, the dash moving.
+    Live,
+}
+
+/// How `edge` is drawn with `chosen` chosen.
+fn look_of(edge: &geometry::EdgePlace, chosen: Option<NodeId>) -> EdgeLook {
+    if edge.live {
+        EdgeLook::Live
+    } else if chosen.is_some_and(|id| edge.from == id || edge.to == id) {
+        EdgeLook::Bright
+    } else {
+        EdgeLook::Quiet
+    }
+}
+
 /// The ground and the edges, under everything, and the measure of the
 /// plane: when its size is not the one `seen` holds, it is kept there and a
 /// frame is asked for, in which the plane follows and stays in view at it.
@@ -57,6 +79,12 @@ pub(super) fn paint(ground: Ground, seen: Rc<Cell<Option<geometry::View>>>) -> i
                 w: bounds.size.width.as_f32(),
                 h: bounds.size.height.as_f32(),
             };
+            // One frame asked for a size that changed, and only then: the
+            // next frame measures the same size and asks for none, so this
+            // never asks again by itself (on a held clock no more than on
+            // the wall clock). GPUI tells an element its size only as it is
+            // drawn, so the plane, placed before it is measured, is placed
+            // again in that one frame.
             if seen.get() != Some(size) {
                 seen.set(Some(size));
                 window.request_animation_frame();
@@ -104,14 +132,9 @@ fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// on with each tick.
 fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
     let t = &ground.t;
-    let touches = |edge: &geometry::EdgePlace| {
-        ground
-            .chosen
-            .is_some_and(|chosen| edge.from == chosen || edge.to == chosen)
-    };
     // The quiet ones first, so a bright or a live one is never under them.
     let mut order: Vec<&geometry::EdgePlace> = ground.plane.edges.iter().collect();
-    order.sort_by_key(|edge| u8::from(edge.live || touches(edge)));
+    order.sort_by_key(|edge| look_of(edge, ground.chosen));
     for edge in order {
         let start = on_window(edge.start, bounds, ground.pan);
         let end = on_window(edge.end, bounds, ground.pan);
@@ -147,10 +170,9 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
             on_window(b, bounds, ground.pan),
         );
         if let Ok(path) = path.build() {
-            let colour = if touches(edge) {
-                t.muted
-            } else {
-                t.trace_edge()
+            let colour = match look_of(edge, ground.chosen) {
+                EdgeLook::Bright => t.muted,
+                _ => t.trace_edge(),
             };
             window.paint_path(path, colour);
         }
@@ -162,7 +184,7 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// window's ground; filled with its kind's colour on the node chosen.
 pub(super) fn ports(
     plane: Rc<Plane>,
-    trace: Rc<Trace>,
+    turns: Vec<Rc<TraceTurn>>,
     t: &Tokens,
     m: Metrics,
     pan: Pan,
@@ -174,7 +196,7 @@ pub(super) fn ports(
         move |bounds, (), window, _| {
             let radius = m.port / 2.;
             for placed in &plane.nodes {
-                let node = &trace.turns[placed.turn].nodes[placed.node];
+                let node = &turns[placed.turn].nodes[placed.node];
                 let (fill, rim) = if chosen == Some(placed.id) {
                     let paint = Kind::of(&node.kind).paint(&t);
                     (paint, paint)
@@ -207,4 +229,34 @@ pub(super) fn ports(
     .top_0()
     .left_0()
     .size_full()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edge(from: u64, to: u64, live: bool) -> geometry::EdgePlace {
+        geometry::EdgePlace {
+            turn: 0,
+            from: NodeId(from),
+            to: NodeId(to),
+            start: Pt::default(),
+            end: Pt::default(),
+            live,
+        }
+    }
+
+    /// The edges touching the node chosen are brighter than the rest, the
+    /// edge into a running node is the live one whatever is chosen, and the
+    /// bright and the live are drawn over the quiet.
+    #[test]
+    fn the_edges_touching_the_chosen_node_are_brighter() {
+        let chosen = Some(NodeId(2));
+        assert_eq!(look_of(&edge(1, 2, false), chosen), EdgeLook::Bright);
+        assert_eq!(look_of(&edge(2, 3, false), chosen), EdgeLook::Bright);
+        assert_eq!(look_of(&edge(3, 4, false), chosen), EdgeLook::Quiet);
+        assert_eq!(look_of(&edge(1, 2, false), None), EdgeLook::Quiet);
+        assert_eq!(look_of(&edge(3, 4, true), chosen), EdgeLook::Live);
+        assert!(EdgeLook::Quiet < EdgeLook::Bright && EdgeLook::Bright < EdgeLook::Live);
+    }
 }

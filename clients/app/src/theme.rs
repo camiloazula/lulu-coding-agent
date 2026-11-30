@@ -291,6 +291,13 @@ impl Tokens {
         at(self.hint, 0.55)
     }
 
+    /// The dashed border of a turn's frame in the Trace view: `hint` at 70 %
+    /// on the light ground and 55 % on the dark, so it reads as a frame in
+    /// both (`line` vanishes into the light ground).
+    pub fn trace_frame(&self) -> Hsla {
+        at(self.hint, if self.dark { 0.55 } else { 0.7 })
+    }
+
     /// `paint` as the rim of a small node of the Trace view (a wait), at
     /// 55 %.
     pub fn rim(&self, paint: Hsla) -> Hsla {

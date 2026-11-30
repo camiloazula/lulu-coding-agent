@@ -1031,7 +1031,11 @@ fn a_frame_and_its_cards_say_what_ran() {
     let first = words(request(turn, 1));
     assert_eq!(first.word, "Model");
     assert_eq!(first.title, "Let me look.", "the text it wrote");
-    assert_eq!(first.meta.as_deref(), Some("12k → 96 · thought 500ms"));
+    assert_eq!(
+        first.meta.as_deref(),
+        Some("12k → 96"),
+        "its tokens alone: the thought and the model are the caption's"
+    );
     assert_eq!(first.took.as_deref(), Some("690ms"));
     let read = words(call(turn, "c1"));
     assert_eq!(
@@ -1051,7 +1055,7 @@ fn a_frame_and_its_cards_say_what_ran() {
     held.on(10, &request_start(1));
     let trace = held.trace(50);
     let quiet = trace.turns[0].words(request(&trace.turns[0], 1));
-    assert_eq!((quiet.title.as_str(), quiet.meta), ("nemotron", None));
+    assert_eq!((quiet.title.as_str(), quiet.meta), ("No reply yet", None));
     let mut held = Held::new();
     held.t
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
@@ -1096,4 +1100,66 @@ fn a_fold_is_named_by_the_verb_its_calls_share() {
     let turn = &trace.turns[0];
     let fold = only(turn, |node| matches!(node.kind, NodeKind::Fold { .. }));
     assert_eq!(turn.words(fold).word, "Calls");
+}
+
+/// A request that wrote no text is named by what it did: the calls its reply
+/// made.
+#[test]
+fn a_request_that_wrote_nothing_says_what_it_called() {
+    let mut held = Held::new();
+    held.begin(0, "look around");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    for (at, id) in [(1_000, "a"), (1_001, "b"), (1_002, "c")] {
+        held.on(at, &start_read(id, &format!("{id}.rs")));
+    }
+    held.on(1_100, &request_start(2));
+    held.on(1_200, &request_end(2, 900, 60, 0, 120));
+    held.on(1_300, &start_read("d", "d.rs"));
+    let trace = held.trace(1_400);
+    let turn = &trace.turns[0];
+    assert_eq!(turn.words(request(turn, 1)).title, "Called 3 tools");
+    assert_eq!(turn.words(request(turn, 2)).title, "Called 1 tool");
+    let wrote_nothing = {
+        let mut held = Held::new();
+        held.begin(0, "go");
+        held.on(10, &request_start(1));
+        held.on(20, &request_end(1, 900, 0, 0, 10));
+        held.trace(30)
+    };
+    let turn = &wrote_nothing.turns[0];
+    assert_eq!(turn.words(request(turn, 1)).title, "No reply");
+}
+
+/// One turn read alone is the turn the whole trace holds, so a reader may
+/// keep the turns that ended and read again only the one that runs.
+#[test]
+fn one_turn_read_alone_is_the_same_turn() {
+    let mut held = Held::new();
+    held.begin(0, "first");
+    held.on(10, &request_start(1));
+    held.on(300, &text_delta("Done here."));
+    held.on(400, &request_end(1, 900, 20, 0, 90));
+    held.on(450, &totals(900, 20));
+    held.on(500, &idle());
+    held.begin(1_000, "second");
+    held.on(1_010, &request_start(1));
+    held.on(1_100, &start_read("c1", "src/lib.rs"));
+    let at = held.at(1_500);
+    let whole = held.t.trace_at(at);
+    assert_eq!(held.t.turn_count(), 2);
+    for (n, turn) in whole.turns.iter().enumerate() {
+        let alone = held.t.trace_turn_at(n, at).expect("a turn");
+        assert_eq!(format!("{alone:?}"), format!("{turn:?}"), "turn {n}");
+    }
+    assert!(held.t.trace_turn_at(2, at).is_none());
+}
+
+/// A status says itself in the words a step says it.
+#[test]
+fn a_status_says_itself_in_words() {
+    assert_eq!(NodeStatus::Waiting.words(), crate::present::WAITING_ON_YOU);
+    assert_eq!(NodeStatus::Denied.words(), crate::present::STEP_DENIED);
+    assert_eq!(NodeStatus::Running.words(), "running");
+    assert_eq!(NodeStatus::Failed.words(), "failed");
 }

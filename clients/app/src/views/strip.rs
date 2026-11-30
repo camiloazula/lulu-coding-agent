@@ -251,8 +251,9 @@ fn view_switch(
         })
         .test_support()
     };
-    h_flex()
-        .id("view-switch")
+    // The whole box swallows a press, its gap and its edge too: none of it
+    // starts a drag of the window.
+    no_drag(h_flex().id("view-switch"))
         .test_support()
         .flex_none()
         .items_center()

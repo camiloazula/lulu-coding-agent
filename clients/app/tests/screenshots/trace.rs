@@ -328,10 +328,19 @@ fn fan_session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, 
         "find where the shell card says leave out",
         fan_turn(),
     );
+    // The question card is under the plane, as under the transcript, and is
+    // answered there.
+    assert!(has(cx, handle, "question"), "the card under the plane");
+    assert!(has(cx, handle, "trace-plane"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("choice", 0usize), cx);
+    })
+    .unwrap();
+    render(cx, handle);
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.answer_question_from_afar(agent::question::Choice::AllowOnce, cx);
-        });
+        let ws = ws.read(cx);
+        assert!(ws.conversation.question.is_none(), "answered from the card");
+        assert_eq!(ws.view(), View::Trace, "and still on the trace");
     });
     play(cx, handle, &ws, fan_turn_after());
     render(cx, handle);
@@ -383,6 +392,16 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "on the edge into the run, between the rows"
     );
     assert_eq!(label_of(&mut cx, handle, card(b)), "Search: \"leave out\"");
+    let first = node_of(
+        &mut cx,
+        &ws,
+        |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 1),
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, card(first)),
+        "Model: Called 3 tools",
+        "a request that wrote nothing says what it did"
+    );
     cx.update_window(handle.into(), |_, window, cx| window.click(card(c), cx))
         .unwrap();
     render(&mut cx, handle);
@@ -567,13 +586,38 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     let (handle, ws) = trace_of(&mut cx, 1440., "run the shell card tests", running_turn());
     assert!(has(&mut cx, handle, "liveline"), "the live line stays");
     assert!(has(&mut cx, handle, "stop"), "and Stop");
-    let running = node_of(&mut cx, &ws, call("b"));
+    let (done, running) = (
+        node_of(&mut cx, &ws, call("a")),
+        node_of(&mut cx, &ws, call("b")),
+    );
     assert_eq!(value_of(&mut cx, handle, card(running)), "running");
+    assert_eq!(value_of(&mut cx, handle, card(done)), "20ms");
     assert_eq!(
         label_of(&mut cx, handle, ("trace-frame", 0usize)),
         "Turn 1 · running · 8.2k → 120"
     );
-    cx.update(|cx| assert!(ws.read(cx).trace_state().is_following()));
+    let model = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Request(_))
+    });
+    assert_eq!(
+        label_of(&mut cx, handle, card(model)),
+        "Model: The tests first, and the card while they run."
+    );
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        assert!(state.is_following());
+        assert_eq!(state.chosen(), None);
+        let plane = state.plane().unwrap();
+        let live: Vec<_> = plane.edges.iter().filter(|edge| edge.live).collect();
+        assert_eq!(live.len(), 1, "one live edge");
+        assert_eq!(live[0].to, running, "into the run");
+    });
+    // The whole turn is in view, its frame under the plane's top.
+    let (frame, plane) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(frame.top() > plane.top() && frame.bottom() < plane.bottom());
     capture(
         &mut cx,
         handle,
@@ -709,6 +753,20 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         );
         assert_eq!(ws.view(), View::Trace, "beside the plane");
     });
+    // The second click of a double click at full width is nothing: the
+    // plane narrowed under it, and the run chosen stayed where it was.
+    let at = bounds_of(&mut cx, handle, card(run)).center();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let after = bounds_of(&mut cx, handle, card(run)).center();
+    assert!(
+        (after.x - at.x).abs() < px(1.) && (after.y - at.y).abs() < px(1.),
+        "the chosen card did not move: {at:?} to {after:?}"
+    );
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(run)));
     // The request has no step: chosen, and the pane stays as it is.
     let model = node_of(
         &mut cx,
@@ -748,7 +806,58 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         );
         assert!(!state.is_following(), "the reader moved it");
     });
-    // The wheel pans too, and the plane never leaves the view.
+    // A press on a card that moves pans the plane too, and chooses nothing.
+    let model_at = bounds_of(&mut cx, handle, card(model)).center();
+    let pan = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.drag(
+            model_at,
+            gpui_kit::point(model_at.x, model_at.y - px(50.)),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        let moved = state.pan().unwrap();
+        assert!((moved.y - pan.y + 50.).abs() < 1., "{pan:?} to {moved:?}");
+        assert_eq!(state.chosen(), None, "a pan, not a click");
+    });
+    // The wheel pans, a real wheel event; one that moves nothing (the end of
+    // a trackpad's gesture) is no pan.
+    let pan = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            "trace-plane",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-30.))),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let wheeled = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    assert!(
+        (wheeled.y - pan.y + 30.).abs() < 1.,
+        "{pan:?} to {wheeled:?}"
+    );
+    cx.update(|cx| ws.update(cx, |ws, _| ws.follow_trace_again()));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            "trace-plane",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(0.))),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        assert!(
+            ws.read(cx).trace_state().is_following(),
+            "a wheel event that moves nothing leaves it following"
+        );
+    });
+    // The plane never leaves the view.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., -100_000., cx)));
     render(&mut cx, handle);
     let frame = bounds_of(&mut cx, handle, ("trace-frame", 0usize));
@@ -839,6 +948,105 @@ pub(crate) fn three_hundred_nodes(mut cx: HeadlessAppContext) {
     }
     eprintln!(
         "{nodes} nodes on the Trace plane: first frame {first:?}, a pan's frame mean {:?}, worst {worst:?}",
+        total / 10
+    );
+    // A debug build draws a frame of it in about 10 ms; the gate's
+    // instrumented build in a few times that. Past this, something builds
+    // or reads far more than the plane holds.
+    assert!(
+        total / 10 < FRAME_LIMIT,
+        "a frame of {nodes} nodes takes {:?}",
+        total / 10
+    );
+}
+
+/// The most a frame of the plane may take on average in these measures.
+const FRAME_LIMIT: Duration = Duration::from_millis(100);
+
+/// Forty turns of thirty nodes that ended, and a forty-first that runs: what
+/// a tick of the window costs on the plane while the turn runs (the turns
+/// that ended are read and laid out once, the running one at each tick).
+/// What it measures is written to stderr.
+pub(crate) fn a_running_turn_after_forty(mut cx: HeadlessAppContext) {
+    let mut ws = None;
+    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    let build = Instant::now();
+    for turn in 0..40u32 {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(&format!("turn {turn}"), cx)));
+        let mut events = Vec::new();
+        for n in 1..=14u32 {
+            let id = format!("t{turn}-{n}");
+            events.push(request(n));
+            events.push(answered(n, 1_000 + n, 20, 0, 100));
+            events.push(read(&id, &format!("src/module_{n}.rs")));
+            events.push(read_end(&id, 120));
+        }
+        events.push(request(15));
+        events.push(text("Read them."));
+        events.push(answered(15, 2_000, 30, 0, 100));
+        events.extend(done(16_000, 300));
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    }
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and one more", cx)));
+    let mut events = vec![request(1), answered(1, 1_000, 20, 0, 100)];
+    events.push(read("live-a", "src/lib.rs"));
+    events.push(read_end("live-a", 10));
+    events.push(request(2));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    eprintln!("41 turns applied in {:?}", build.elapsed());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    let nodes = cx.update(|cx| {
+        ws.read(cx)
+            .conversation
+            .trace()
+            .turns
+            .iter()
+            .map(|turn| {
+                turn.nodes
+                    .iter()
+                    .filter(|node| node.inside.is_none())
+                    .count()
+            })
+            .sum::<usize>()
+    });
+    assert!(nodes >= 1_200, "{nodes} nodes");
+    let frame = |cx: &mut HeadlessAppContext| {
+        let began = Instant::now();
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        began.elapsed()
+    };
+    let first = frame(&mut cx);
+    let mut worst = Duration::ZERO;
+    let mut total = Duration::ZERO;
+    for _ in 0..10 {
+        // A tick of the window while the turn runs: its clock moves on.
+        cx.update(|cx| ws.update(cx, |ws, _| ws.advance_clock(Duration::from_millis(80))));
+        let spent = frame(&mut cx);
+        worst = worst.max(spent);
+        total += spent;
+    }
+    cx.update(|cx| assert!(ws.read(cx).conversation.running()));
+    // What the plane reads at each tick (the running turn) against what it
+    // would read without keeping the turns that ended (all of them).
+    let (whole, one) = cx.update(|cx| {
+        let conversation = &ws.read(cx).conversation;
+        let began = Instant::now();
+        let _ = conversation.trace();
+        let whole = began.elapsed();
+        let began = Instant::now();
+        let _ = conversation.trace_turn(40);
+        (whole, began.elapsed())
+    });
+    eprintln!("reading the whole trace: {whole:?}; the running turn alone: {one:?}");
+    eprintln!(
+        "{nodes} nodes in 41 turns, the last running: first frame {first:?}, a tick's frame mean {:?}, worst {worst:?}",
+        total / 10
+    );
+    assert!(
+        total / 10 < FRAME_LIMIT * 4,
+        "a tick of {nodes} nodes takes {:?}",
         total / 10
     );
 }

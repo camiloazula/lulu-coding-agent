@@ -820,6 +820,7 @@ mod macos {
             trace::the_switch_and_its_key_change_the_view(context());
             trace::a_click_chooses_and_opens_and_the_ground_pans(context());
             trace::three_hundred_nodes(context());
+            trace::a_running_turn_after_forty(context());
             golden::finish(false);
             return;
         }
@@ -881,6 +882,7 @@ mod macos {
         trace::the_switch_and_its_key_change_the_view(context());
         trace::a_click_chooses_and_opens_and_the_ground_pans(context());
         trace::three_hundred_nodes(context());
+        trace::a_running_turn_after_forty(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

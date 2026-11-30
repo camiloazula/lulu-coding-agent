@@ -216,6 +216,33 @@ pub fn tokens_in_out(input: u64, output: u64) -> String {
     format!("{} → {}", tokens(input), tokens(output))
 }
 
+/// What a request that wrote no text did, as its node says it: `Called 3
+/// tools`.
+#[must_use]
+pub fn called_tools(count: usize) -> String {
+    format!(
+        "Called {count} {}",
+        if count == 1 { "tool" } else { "tools" }
+    )
+}
+
+/// A request that has written nothing yet, as its node says it.
+pub const NO_REPLY_YET: &str = "No reply yet";
+
+/// A request that ended having written nothing and made no call.
+pub const NO_REPLY: &str = "No reply";
+
+/// How long the turn stood waiting on you on one edge of a trace: the time
+/// of one wait (`3.1s`), or how many and their total (`6 waits · 12.4s`).
+#[must_use]
+pub fn waited(count: usize, total_ms: u64) -> String {
+    if count == 1 {
+        duration(total_ms)
+    } else {
+        format!("{count} waits{FACT_SEPARATOR}{}", duration(total_ms))
+    }
+}
+
 /// How long a request thought, as its node says it: `thought 4.2s`.
 #[must_use]
 pub fn thought_for(ms: u64) -> String {

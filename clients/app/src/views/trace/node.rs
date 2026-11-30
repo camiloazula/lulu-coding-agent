@@ -7,8 +7,8 @@ use agent::turn::trace::{NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn};
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, relative, AnyElement, ClickEvent, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    div, px, AnyElement, ClickEvent, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, WeakEntity,
 };
 
@@ -33,6 +33,8 @@ pub(super) struct Look {
     pub tick: u32,
     pub chosen: Option<NodeId>,
     pub view: WeakEntity<Workspace>,
+    /// The session's folder: a path in a title is shown from it.
+    pub workspace: std::path::PathBuf,
 }
 
 impl Look {
@@ -46,7 +48,20 @@ impl Look {
             .h(px(rect.h))
     }
 
-    /// A press on the node `node`: chosen, and opened in the pane.
+    /// A press that begins on a node: held by the plane, so that a move
+    /// pans it; never a drag of anything else.
+    fn hold(
+        &self,
+    ) -> impl Fn(&gpui_kit::MouseDownEvent, &mut gpui_kit::Window, &mut gpui_kit::App) {
+        let view = self.view.clone();
+        move |event, _, cx| {
+            cx.stop_propagation();
+            let at = (event.position.x.as_f32(), event.position.y.as_f32());
+            let _ = view.update(cx, |ws, _| ws.press_on_node(at));
+        }
+    }
+
+    /// A click on the node `node`: chosen, and opened in the pane.
     fn press(
         &self,
         node: &TraceNode,
@@ -77,46 +92,42 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
     }
 }
 
-/// The words a node's status is said in, for a reader of the plane.
-fn status_words(status: NodeStatus) -> &'static str {
-    match status {
-        NodeStatus::Running => "running",
-        NodeStatus::Waiting => "waiting on you",
-        NodeStatus::Done => "done",
-        NodeStatus::Failed => "failed",
-        NodeStatus::Denied => "denied",
-        NodeStatus::Stopped => "stopped",
-    }
-}
-
-/// A turn's frame: rounded, a dashed `line` border, its title on its top
-/// edge.
+/// A turn's frame: rounded, a dashed border in the frames' colour, its title
+/// inside it at its top left, clear of the border (a div paints its border
+/// over its children, so nothing of the frame crosses the words).
 pub(super) fn frame(look: &Look, turn: &TraceTurn, placed: &FramePlace) -> AnyElement {
     let t = &look.t;
     let title = turn.title();
-    let line = Slot::Meta.line_at(t.size);
     look.placed(div(), placed.rect)
         .id(("trace-frame", placed.turn))
         .test_support()
         .aria_label(SharedString::from(title.clone()))
         .border_1()
         .border_dashed()
-        .border_color(t.line)
+        .border_color(t.trace_frame())
         .rounded(px(FRAME_RADIUS))
         .child(
             div()
                 .absolute()
-                .top(px(-(line / 2.).round() - 1.))
+                .top(px(space::S))
                 .left(px(space::M))
                 .max_w(px((placed.rect.w - 2. * space::M).max(0.)))
-                .px(px(space::XS))
-                .bg(t.bg)
                 .slot(Slot::Meta, t)
                 .text_color(t.muted)
                 .truncate()
                 .child(SharedString::from(title)),
         )
         .into_any_element()
+}
+
+/// A path as a card's title: from the session's folder when it is in it.
+fn path_words(path: &str, workspace: &std::path::Path) -> String {
+    std::path::Path::new(path)
+        .strip_prefix(workspace)
+        .ok()
+        .map(|rest| rest.to_string_lossy().into_owned())
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or_else(|| path.to_string())
 }
 
 /// What stands at a card's right end: the status glyph when there is one to
@@ -176,7 +187,15 @@ pub(super) fn card(
     let hint = t.hint;
     let value = match node.status {
         NodeStatus::Done => words.took.clone().unwrap_or_default(),
-        status => status_words(status).to_string(),
+        status => status.words().to_string(),
+    };
+    // A path keeps its file's name: it is cut from the left.
+    let path = match &node.kind {
+        NodeKind::Tool(facts) => match &facts.label.target {
+            agent::model::LabelTarget::Path(path) => Some(path_words(path, &look.workspace)),
+            _ => None,
+        },
+        _ => None,
     };
     let edge = status_edge(node.status, t).map(|colour| {
         div()
@@ -206,21 +225,27 @@ pub(super) fn card(
     let line = h_flex()
         .min_w_0()
         .slot(Slot::Ui, t)
-        .child(
-            div()
+        .child(match path {
+            Some(path) => div()
+                .min_w_0()
+                .flex_shrink(1.)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_start()
+                .text_color(t.text)
+                .child(SharedString::from(path)),
+            None => div()
                 .min_w_0()
                 .flex_shrink(1.)
                 .truncate()
                 .text_color(t.text)
                 .child(SharedString::from(words.title.clone())),
-        )
-        // What qualifies it never takes more than half the row: the title
-        // keeps the rest.
+        })
+        // What qualifies it takes the width it needs: the title the rest.
         .children(words.meta.as_ref().map(|meta| {
             div()
                 .flex_none()
-                .max_w(relative(0.5))
-                .truncate()
+                .whitespace_nowrap()
                 .text_color(t.muted)
                 .child(SharedString::from(format!(
                     "{}{meta}",
@@ -250,8 +275,8 @@ pub(super) fn card(
             card.hover(move |card| card.border_color(hint))
         })
         .cursor_pointer()
-        // A press on a node chooses it; it never starts a pan of the plane.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // A press here that moves pans the plane; one that does not chooses.
+        .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(node))
         .children(edge)
         .child(head)
@@ -259,27 +284,30 @@ pub(super) fn card(
         .into_any_element()
 }
 
-/// A wait: a small `warn` node on the edge into the call it held, the
-/// question's glyph and how long the turn stood waiting on you. A click
-/// chooses it and opens the call it held.
-pub(super) fn wait(
-    look: &Look,
-    turn: &TraceTurn,
-    node: &TraceNode,
-    placed: &ChipPlace,
-) -> AnyElement {
+/// The waits on one edge: a small `warn` node on the edge into the call
+/// they held (into its fold when it is folded), the question's glyph and how
+/// long the turn stood waiting on you; several are one chip that counts them
+/// (`6 waits · 12.4s`). A click chooses the first and opens the call it held.
+pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElement {
     let t = &look.t;
-    let words = turn.words(node);
-    let chosen = look.chosen == Some(node.id);
+    let first = &turn.nodes[placed.nodes[0]];
+    let words = turn.words(first);
+    let total: u64 = placed
+        .nodes
+        .iter()
+        .map(|at| turn.nodes[*at].elapsed_ms)
+        .sum();
+    let said = agent::present::waited(placed.nodes.len(), total);
+    let chosen = look.chosen.is_some_and(|id| placed.ids.contains(&id));
     let warn = t.warn;
     let chip = h_flex()
-        .id(("trace-wait", key(node.id)))
+        .id(("trace-wait", key(first.id)))
         .test_support()
         .aria_label(SharedString::from(format!(
             "{}: {}",
             words.word, words.title
         )))
-        .aria_value(SharedString::from(words.took.clone().unwrap_or_default()))
+        .aria_value(SharedString::from(said.clone()))
         .aria_selected(chosen)
         .h(px(look.m.chip_h))
         .px(px(space::S))
@@ -293,15 +321,16 @@ pub(super) fn wait(
             chip.hover(move |chip| chip.border_color(warn))
         })
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(look.press(node))
+        .on_mouse_down(MouseButton::Left, look.hold())
+        .on_click(look.press(first))
         .child(Glyph::Waiting.element(t))
-        .children(words.took.map(|took| {
+        .child(
             div()
                 .slot(Slot::Meta, t)
                 .text_color(warn)
-                .child(SharedString::from(took))
-        }));
+                .whitespace_nowrap()
+                .child(SharedString::from(said)),
+        );
     // On the window's ground, so the edge under it does not show through
     // its tint; as wide as its words, in the middle of its room.
     look.placed(div(), placed.rect)
