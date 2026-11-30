@@ -112,6 +112,8 @@ struct Glance {
     /// Whether the pane is open and on which tab: kept too.
     pane_open: bool,
     pane_tab: Tab,
+    /// The view its centre column shows: the strip's switch says it.
+    view: super::View,
     /// How many times it was saved.
     saves: u32,
 }
@@ -911,6 +913,7 @@ impl Shell {
             pane: ws.pane_width().round() as i32,
             pane_open: ws.pane_open(),
             pane_tab: ws.pane_tab(),
+            view: ws.view(),
             saves: ws.saves,
         }
     }
@@ -1980,7 +1983,7 @@ impl Render for Shell {
             window.focus(&self.keys, cx);
         }
         let sidebar = (!self.sidebar_hidden).then(|| sidebar::render(self, window, cx));
-        let strip = strip::render(self, cx);
+        let strip = strip::render(self, window, cx);
         let front = self.front().cloned();
         let sheet = sheet::render(self, window, cx);
         // The sheet is drawn beside the window's root, not inside it: the

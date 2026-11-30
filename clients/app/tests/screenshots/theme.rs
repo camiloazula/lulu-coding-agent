@@ -378,6 +378,10 @@ impl gpui_kit::Render for Probe {
                     .test_support()
                     .child(page.painted(t.muted))
             });
+        let kinds = lulu_app::icons::Kind::ALL
+            .iter()
+            .enumerate()
+            .map(|(at, kind)| div().id(("kind", at)).test_support().child(kind.icon(&t)));
         gpui_kit::component::h_flex()
             .gap(px(8.))
             .p(px(12.))
@@ -385,6 +389,7 @@ impl gpui_kit::Render for Probe {
                 glyphs
                     .chain(chromes)
                     .chain(pages)
+                    .chain(kinds)
                     .map(gpui_kit::IntoElement::into_any_element),
             )
     }
@@ -407,6 +412,7 @@ pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {
             ("glyph", lulu_app::icons::Glyph::ALL.len()),
             ("chrome", lulu_app::icons::Chrome::ALL.len()),
             ("page", lulu_app::icons::Page::ALL.len()),
+            ("kind", lulu_app::icons::Kind::ALL.len()),
         ] {
             for at in 0..count {
                 let bounds = window.find((name, at)).bounds();

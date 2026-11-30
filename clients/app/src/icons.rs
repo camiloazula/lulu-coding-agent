@@ -5,10 +5,12 @@
 //! This is the one place an icon is named: every view asks for a [`Glyph`]
 //! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
 //! icon-only button does) or a [`Page`] icon (a section of the Settings or
-//! Help sheet), and a test fails when another module names one.
+//! Help sheet) or a [`Kind`] icon (the type of a node of the Trace view), and
+//! a test fails when another module names one.
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
 
+use agent::turn::trace::{NodeKind, Outcome};
 use agent::worktree::Standing;
 use capability_permission::Mode;
 use gpui_kit::assets::IconName;
@@ -259,11 +261,15 @@ pub enum Chrome {
     HistoryBack,
     /// Forward along them again, in the window's title row.
     HistoryForward,
+    /// The conversation as a chat: the strip's view switch.
+    ViewChat,
+    /// The conversation as a trace of what ran: the strip's view switch.
+    ViewTrace,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 46] = [
         Self::Search,
         Self::Add,
         Self::Sidebar,
@@ -308,6 +314,8 @@ impl Chrome {
         Self::Latest,
         Self::HistoryBack,
         Self::HistoryForward,
+        Self::ViewChat,
+        Self::ViewTrace,
     ];
 
     /// The shape of this control's icon.
@@ -356,6 +364,8 @@ impl Chrome {
             Self::Latest => IconName::ArrowDown,
             Self::HistoryBack => IconName::ChevronLeft,
             Self::HistoryForward => IconName::ChevronRight,
+            Self::ViewChat => IconName::MessagesSquare,
+            Self::ViewTrace => IconName::Workflow,
         }
     }
 
@@ -444,6 +454,229 @@ impl Page {
         Icon::new(self.shape())
             .with_size(px(SIZE))
             .text_color(paint)
+    }
+}
+
+/// The type of a node of the Trace view (`app-trace-proposal.md`, "The
+/// icons"): the shape in its tile, painted in the kind's colour. Where the
+/// window already has a shape for the same meaning, the kind takes that one
+/// from the glyph or the section that owns it ([`Kind::owner`]); the rest
+/// are shapes no other family uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Your message.
+    You,
+    /// A request to the model.
+    Request,
+    /// A thought of a request.
+    Thinking,
+    /// Text a request wrote; the answer.
+    Text,
+    /// A reply sent back for another pass.
+    Draft,
+    /// A call that reads a file.
+    Read,
+    /// A call that searches the files.
+    Search,
+    /// A call that writes or edits a file.
+    Write,
+    /// A command run: the model's `bash`, or your own `!cmd`.
+    Run,
+    /// A search of the web, or a page fetched from it.
+    Web,
+    /// A call to an MCP server's tool (a tool with no identity).
+    Mcp,
+    /// A skill loaded.
+    Skill,
+    /// Any other call.
+    Tool,
+    /// Calls of one reply folded into one node.
+    Fold,
+    /// The turn waiting on you.
+    Waiting,
+    /// A slow hook.
+    Hook,
+    /// The conversation compacted, or something cut.
+    Context,
+    /// The turn's end: done.
+    Done,
+    /// The turn's end: failed.
+    Failed,
+    /// The turn's end: stopped by you.
+    Stopped,
+    /// The turn's end: stopped early.
+    StoppedEarly,
+}
+
+/// Where a [`Kind`] takes a shape another family already gives the same
+/// meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    Glyph(Glyph),
+    Page(Page),
+}
+
+impl Kind {
+    /// Every kind.
+    pub const ALL: [Self; 21] = [
+        Self::You,
+        Self::Request,
+        Self::Thinking,
+        Self::Text,
+        Self::Draft,
+        Self::Read,
+        Self::Search,
+        Self::Write,
+        Self::Run,
+        Self::Web,
+        Self::Mcp,
+        Self::Skill,
+        Self::Tool,
+        Self::Fold,
+        Self::Waiting,
+        Self::Hook,
+        Self::Context,
+        Self::Done,
+        Self::Failed,
+        Self::Stopped,
+        Self::StoppedEarly,
+    ];
+
+    /// The kind of a node of the trace. A call's comes from what ran it (its
+    /// tool's identity, or your `!cmd`), never from the tool's name.
+    #[must_use]
+    pub fn of(kind: &NodeKind) -> Self {
+        use agent::capabilities_core::ToolIdentity as Id;
+        use agent::present::Step;
+        match kind {
+            NodeKind::You => Self::You,
+            NodeKind::Request(_) => Self::Request,
+            NodeKind::Thinking => Self::Thinking,
+            NodeKind::Text { .. } => Self::Text,
+            NodeKind::Draft { .. } => Self::Draft,
+            NodeKind::Tool(facts) => match facts.family {
+                Step::Shell | Step::Call(Some(Id::Bash)) => Self::Run,
+                Step::Call(None) => Self::Mcp,
+                Step::Call(Some(Id::Read)) => Self::Read,
+                Step::Call(Some(Id::TextSearch | Id::AstSearch)) => Self::Search,
+                Step::Call(Some(Id::Write | Id::Edit)) => Self::Write,
+                Step::Call(Some(Id::WebSearch | Id::WebFetch)) => Self::Web,
+                Step::Call(Some(Id::UseSkill)) => Self::Skill,
+                Step::Call(Some(Id::RepoMap | Id::DetectLanguages)) => Self::Tool,
+            },
+            NodeKind::Fold { .. } => Self::Fold,
+            NodeKind::Waiting { .. } => Self::Waiting,
+            NodeKind::Hook => Self::Hook,
+            NodeKind::Context => Self::Context,
+            NodeKind::End(Outcome::Done) => Self::Done,
+            NodeKind::End(Outcome::Failed) => Self::Failed,
+            NodeKind::End(Outcome::Cancelled) => Self::Stopped,
+            // A turn has its end only once it ended; one that has not reads
+            // as one that did not finish.
+            NodeKind::End(Outcome::Incomplete | Outcome::Running) => Self::StoppedEarly,
+        }
+    }
+
+    /// The glyph or the section whose shape this kind takes, the same
+    /// meaning: `None` for a shape of the kind's own.
+    #[must_use]
+    pub const fn owner(self) -> Option<Owner> {
+        use sections::Section as S;
+        match self {
+            Self::Request => Some(Owner::Page(Page::Settings(S::Defaults))),
+            Self::Thinking => Some(Owner::Glyph(Glyph::Reasoning)),
+            Self::Draft => Some(Owner::Glyph(Glyph::Retried)),
+            Self::Web => Some(Owner::Page(Page::Settings(S::WebSearch))),
+            Self::Mcp => Some(Owner::Page(Page::Settings(S::Mcp))),
+            Self::Skill => Some(Owner::Page(Page::Settings(S::Skills))),
+            Self::Tool => Some(Owner::Page(Page::Help(help::Section::Tools))),
+            Self::Waiting => Some(Owner::Glyph(Glyph::Waiting)),
+            Self::Done => Some(Owner::Glyph(Glyph::Done)),
+            Self::Failed => Some(Owner::Glyph(Glyph::Failed)),
+            Self::Stopped => Some(Owner::Glyph(Glyph::StoppedByYou)),
+            Self::StoppedEarly => Some(Owner::Glyph(Glyph::StoppedEarly)),
+            Self::You
+            | Self::Text
+            | Self::Read
+            | Self::Search
+            | Self::Write
+            | Self::Run
+            | Self::Fold
+            | Self::Hook
+            | Self::Context => None,
+        }
+    }
+
+    /// The shape in the kind's tile: its owner's, or its own.
+    #[must_use]
+    pub fn shape(self) -> IconName {
+        match self.owner() {
+            Some(Owner::Glyph(glyph)) => glyph.shape(),
+            Some(Owner::Page(page)) => page.shape(),
+            None => match self {
+                Self::You => IconName::MessageCircle,
+                Self::Text => IconName::TextAlignStart,
+                Self::Read => IconName::FileText,
+                Self::Search => IconName::TextSearch,
+                Self::Write => IconName::FilePenLine,
+                Self::Run => IconName::SquareTerminal,
+                Self::Fold => IconName::Layers,
+                Self::Hook => IconName::Webhook,
+                // `Context`, and nothing else reaches here.
+                _ => IconName::FoldVertical,
+            },
+        }
+    }
+
+    /// The role the kind is painted in (the proposal's colour table): its
+    /// icon, its word, its tile's tint, and its border and ports once chosen.
+    #[must_use]
+    pub fn role(self) -> Role {
+        match self {
+            Self::You => Role::Text,
+            Self::Request | Self::Thinking => Role::Ahead,
+            Self::Text => Role::Accent,
+            Self::Draft | Self::Hook => Role::Hint,
+            Self::Read
+            | Self::Search
+            | Self::Write
+            | Self::Run
+            | Self::Web
+            | Self::Mcp
+            | Self::Skill
+            | Self::Tool
+            | Self::Fold => Role::TagPath,
+            Self::Waiting => Role::Warn,
+            Self::Context => Role::ChipPaste,
+            Self::Done => Glyph::Done.role(),
+            Self::Failed => Glyph::Failed.role(),
+            Self::Stopped => Glyph::StoppedByYou.role(),
+            Self::StoppedEarly => Glyph::StoppedEarly.role(),
+        }
+    }
+
+    /// The colour the kind is painted in.
+    #[must_use]
+    pub fn paint(self, t: &Tokens) -> Colour {
+        t.of(self.role())
+    }
+
+    /// The fill of the kind's tile: its colour at a tile's tint, and your
+    /// message's neutral `raised`.
+    #[must_use]
+    pub fn tile(self, t: &Tokens) -> Colour {
+        match self {
+            Self::You => t.raised,
+            _ => t.tile_fill(self.paint(t)),
+        }
+    }
+
+    /// The icon, 14 px, painted in the kind's colour.
+    #[must_use]
+    pub fn icon(self, t: &Tokens) -> Icon {
+        Icon::new(self.shape())
+            .with_size(px(SIZE))
+            .text_color(self.paint(t))
     }
 }
 
@@ -664,6 +897,19 @@ mod tests {
         for page in Page::ALL {
             seen.push((page.shape().path().to_string(), format!("{page:?}")));
         }
+        // A kind takes its owner's shape, the same meaning, and has none of
+        // its own then; a kind with no owner has a shape nobody else has.
+        for kind in Kind::ALL {
+            match kind.owner() {
+                Some(Owner::Glyph(glyph)) => {
+                    assert_eq!(kind.shape().path(), glyph.shape().path(), "{kind:?}");
+                }
+                Some(Owner::Page(page)) => {
+                    assert_eq!(kind.shape().path(), page.shape().path(), "{kind:?}");
+                }
+                None => seen.push((kind.shape().path().to_string(), format!("Kind::{kind:?}"))),
+            }
+        }
         for (at, (path, who)) in seen.iter().enumerate() {
             for (other_path, other) in &seen[at + 1..] {
                 let crosses = ["ClosePane", "Dismiss", "Remove"];
@@ -678,6 +924,85 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The Trace view's kinds (`app.md` §5): the shape and the role of each,
+    /// by identity, and the colour its tile takes.
+    #[test]
+    fn each_kind_is_the_icon_and_role_section_5_names() {
+        for (kind, name, role) in [
+            (Kind::You, IconName::MessageCircle, Role::Text),
+            (Kind::Request, IconName::Cpu, Role::Ahead),
+            (Kind::Thinking, IconName::Sparkles, Role::Ahead),
+            (Kind::Text, IconName::TextAlignStart, Role::Accent),
+            (Kind::Draft, IconName::RotateCcw, Role::Hint),
+            (Kind::Read, IconName::FileText, Role::TagPath),
+            (Kind::Search, IconName::TextSearch, Role::TagPath),
+            (Kind::Write, IconName::FilePenLine, Role::TagPath),
+            (Kind::Run, IconName::SquareTerminal, Role::TagPath),
+            (Kind::Web, IconName::Globe, Role::TagPath),
+            (Kind::Mcp, IconName::Plug, Role::TagPath),
+            (Kind::Skill, IconName::ScrollText, Role::TagPath),
+            (Kind::Tool, IconName::Wrench, Role::TagPath),
+            (Kind::Fold, IconName::Layers, Role::TagPath),
+            (Kind::Waiting, IconName::CircleQuestionMark, Role::Warn),
+            (Kind::Hook, IconName::Webhook, Role::Hint),
+            (Kind::Context, IconName::FoldVertical, Role::ChipPaste),
+            (Kind::Done, IconName::CircleCheck, Role::Ok),
+            (Kind::Failed, IconName::CircleX, Role::Err),
+            (Kind::Stopped, IconName::CirclePause, Role::Hint),
+            (Kind::StoppedEarly, IconName::TriangleAlert, Role::Warn),
+        ] {
+            assert_eq!(kind.shape().path(), name.path(), "{kind:?}");
+            assert_eq!(kind.role(), role, "{kind:?}");
+            for t in [Tokens::dark(), Tokens::light()] {
+                assert_eq!(kind.paint(&t), t.of(role), "{kind:?}");
+                let tile = if kind == Kind::You {
+                    t.raised
+                } else {
+                    t.tile_fill(t.of(role))
+                };
+                assert_eq!(kind.tile(&t), tile, "{kind:?}");
+            }
+        }
+    }
+
+    /// A call's kind comes from what ran it, never from its tool's name: a
+    /// tool with no identity is an MCP server's.
+    #[test]
+    fn a_calls_kind_is_its_tools_identity() {
+        use agent::capabilities_core::ToolIdentity as Id;
+        use agent::present::Step;
+        let call = |family| {
+            NodeKind::Tool(agent::turn::trace::ToolFacts {
+                call_id: "c".to_string(),
+                family,
+                label: agent::model::ToolLabel {
+                    verb: "Do".to_string(),
+                    target: agent::model::LabelTarget::None,
+                },
+                size: String::new(),
+                waited_ms: 0,
+            })
+        };
+        for (family, kind) in [
+            (Step::Call(Some(Id::Read)), Kind::Read),
+            (Step::Call(Some(Id::TextSearch)), Kind::Search),
+            (Step::Call(Some(Id::AstSearch)), Kind::Search),
+            (Step::Call(Some(Id::Edit)), Kind::Write),
+            (Step::Call(Some(Id::Write)), Kind::Write),
+            (Step::Call(Some(Id::Bash)), Kind::Run),
+            (Step::Shell, Kind::Run),
+            (Step::Call(Some(Id::WebSearch)), Kind::Web),
+            (Step::Call(Some(Id::WebFetch)), Kind::Web),
+            (Step::Call(Some(Id::UseSkill)), Kind::Skill),
+            (Step::Call(Some(Id::RepoMap)), Kind::Tool),
+            (Step::Call(None), Kind::Mcp),
+        ] {
+            assert_eq!(Kind::of(&call(family)), kind, "{family:?}");
+        }
+        assert_eq!(Kind::of(&NodeKind::End(Outcome::Cancelled)), Kind::Stopped);
+        assert_eq!(Kind::of(&NodeKind::Fold { calls: Vec::new() }), Kind::Fold);
     }
 
     /// Every section of both sheets has an icon, in the sheets' order.
@@ -746,6 +1071,7 @@ mod tests {
         let mut names: Vec<IconName> = Glyph::ALL.iter().map(|glyph| glyph.shape()).collect();
         names.extend(Chrome::ALL.iter().map(|chrome| chrome.shape()));
         names.extend(Page::ALL.iter().map(|page| page.shape()));
+        names.extend(Kind::ALL.iter().map(|kind| kind.shape()));
         names.push(IconName::Check);
         for name in names {
             let path = name.path();

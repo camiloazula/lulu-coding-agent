@@ -279,6 +279,140 @@ pub struct TraceEdge {
     pub kind: EdgeKind,
 }
 
+/// What a node's card says, in the words every frontend that draws the trace
+/// uses: its type in a word, its title, what qualifies it and how long it
+/// took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeWords {
+    /// The type: `Model`, `Read`, `Run`, `Waiting`; a call's own verb.
+    pub word: String,
+    /// What it is about, on one line: your message, the text a request
+    /// wrote (its model when it wrote none), a call's target, a fold's count.
+    pub title: String,
+    /// What qualifies it, when anything does: a request's tokens in and out
+    /// and its thought, a call's size.
+    pub meta: Option<String>,
+    /// How long it took, or has taken so far; `None` for your message, a
+    /// text and the end, which take no time of their own.
+    pub took: Option<String>,
+}
+
+impl TraceTurn {
+    /// The title of the turn's frame: `Turn 2 · 18.4s · 41k → 1.1k`, with
+    /// `running` for its time while it runs; a saved turn has neither time
+    /// nor tokens.
+    #[must_use]
+    pub fn title(&self) -> String {
+        let mut facts = vec![format!("Turn {}", self.n)];
+        if self.outcome == Outcome::Running {
+            facts.push("running".to_string());
+        } else if !self.saved {
+            facts.push(present::duration(self.elapsed_ms));
+        }
+        if self.tokens_in > 0 || self.tokens_out > 0 {
+            facts.push(present::tokens_in_out(
+                u64::from(self.tokens_in),
+                u64::from(self.tokens_out),
+            ));
+        }
+        facts.join(present::FACT_SEPARATOR)
+    }
+
+    /// What the card of `node`, one of this turn's, says.
+    #[must_use]
+    pub fn words(&self, node: &TraceNode) -> NodeWords {
+        let took = Some(present::duration(node.elapsed_ms));
+        let (word, title, meta, took) = match &node.kind {
+            NodeKind::You => ("You".to_string(), node.label.clone(), None, None),
+            NodeKind::Request(facts) => {
+                let mut meta = Vec::new();
+                if facts.usage.input_tokens > 0 || facts.usage.output_tokens > 0 {
+                    meta.push(present::tokens_in_out(
+                        u64::from(facts.usage.input_tokens),
+                        u64::from(facts.usage.output_tokens),
+                    ));
+                }
+                if facts.thought_ms > 0 {
+                    meta.push(present::thought_for(facts.thought_ms));
+                }
+                let title = if facts.text.is_empty() {
+                    node.label.clone()
+                } else {
+                    facts.text.clone()
+                };
+                let meta = (!meta.is_empty()).then(|| meta.join(present::FACT_SEPARATOR));
+                ("Model".to_string(), title, meta, took)
+            }
+            NodeKind::Thinking => ("Thinking".to_string(), node.label.clone(), None, took),
+            NodeKind::Text { answer } => (
+                if *answer { "Answer" } else { "Text" }.to_string(),
+                node.label.clone(),
+                None,
+                None,
+            ),
+            NodeKind::Draft { .. } => ("Draft".to_string(), node.label.clone(), None, took),
+            NodeKind::Tool(facts) => {
+                let target = match &facts.label.target {
+                    model::LabelTarget::None => String::new(),
+                    model::LabelTarget::Path(text) | model::LabelTarget::Text(text) => text.clone(),
+                };
+                let word = if facts.label.verb.is_empty() {
+                    "Call".to_string()
+                } else {
+                    facts.label.verb.clone()
+                };
+                let title = if target.is_empty() {
+                    node.label.clone()
+                } else {
+                    target
+                };
+                let meta = (!facts.size.is_empty()).then(|| facts.size.clone());
+                (word, title, meta, took)
+            }
+            NodeKind::Fold { calls } => {
+                // The verb its calls share (`Read`), else what they are.
+                let verbs: Vec<&str> = calls
+                    .iter()
+                    .filter_map(|id| self.nodes.iter().find(|node| node.id == *id))
+                    .filter_map(|node| match &node.kind {
+                        NodeKind::Tool(facts) => Some(facts.label.verb.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                let word = match verbs.first() {
+                    Some(first) if !first.is_empty() && verbs.iter().all(|verb| verb == first) => {
+                        (*first).to_string()
+                    }
+                    _ => "Calls".to_string(),
+                };
+                (word, node.label.clone(), None, took)
+            }
+            NodeKind::Waiting { .. } => ("Waiting".to_string(), node.label.clone(), None, took),
+            NodeKind::Hook => ("Hook".to_string(), node.label.clone(), None, took),
+            NodeKind::Context => ("Context".to_string(), node.label.clone(), None, took),
+            NodeKind::End(outcome) => (
+                match outcome {
+                    Outcome::Running => "Running",
+                    Outcome::Done => "Done",
+                    Outcome::Cancelled => "Stopped",
+                    Outcome::Incomplete => "Stopped early",
+                    Outcome::Failed => "Failed",
+                }
+                .to_string(),
+                node.label.clone(),
+                None,
+                None,
+            ),
+        };
+        NodeWords {
+            word,
+            title,
+            meta,
+            took,
+        }
+    }
+}
+
 impl Transcript {
     /// The conversation's trace now.
     #[must_use]

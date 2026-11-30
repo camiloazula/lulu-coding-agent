@@ -103,6 +103,10 @@ mod closing;
 #[path = "screenshots/projects.rs"]
 mod projects;
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots/trace.rs"]
+mod trace;
+
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
@@ -127,7 +131,7 @@ mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
         golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, sessions,
-        settings, sheets, sidebar, theme, viewer, worktrees,
+        settings, sheets, sidebar, theme, trace, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -498,6 +502,7 @@ mod macos {
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
             viewer::board(context(), &out, dark);
+            trace::boards(context, &out, dark);
             sidebar_boards(&out, dark);
         }
     }
@@ -807,6 +812,17 @@ mod macos {
             an_unfolded_row_stays_under_the_pointer();
             return;
         }
+        // `-- trace`: the Trace view's boards and flows.
+        if std::env::args().nth(1).as_deref() == Some("trace") {
+            for dark in [true, false] {
+                trace::boards(context, &out_dir(), dark);
+            }
+            trace::the_switch_and_its_key_change_the_view(context());
+            trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+            trace::three_hundred_nodes(context());
+            golden::finish(false);
+            return;
+        }
         if std::env::args().nth(1).as_deref() == Some("live") {
             live::turn(context(), out_dir());
             return;
@@ -862,6 +878,9 @@ mod macos {
         sidebar_flows();
         markdown::the_column_and_the_composer_share_a_measure(context());
         viewer::clicks_open_the_viewer(context());
+        trace::the_switch_and_its_key_change_the_view(context());
+        trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+        trace::three_hundred_nodes(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

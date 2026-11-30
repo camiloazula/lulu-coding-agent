@@ -209,6 +209,19 @@ pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
     facts.join(FACT_SEPARATOR)
 }
 
+/// Tokens in and out as a trace says them (a turn's frame, a request's
+/// node): `41k → 1.1k`.
+#[must_use]
+pub fn tokens_in_out(input: u64, output: u64) -> String {
+    format!("{} → {}", tokens(input), tokens(output))
+}
+
+/// How long a request thought, as its node says it: `thought 4.2s`.
+#[must_use]
+pub fn thought_for(ms: u64) -> String {
+    format!("thought {}", duration(ms))
+}
+
 /// What a fold of a reply's calls counts (the trace's `Fold` node): `6
 /// files` when they are all reads (`noun`, a [`crate::turn::Verb`]'s fold
 /// noun), else `6 calls`.

@@ -998,3 +998,102 @@ fn a_failed_or_stopped_request_says_so() {
     assert_eq!(facts(2).cache_read_percent, None, "not known");
     assert_eq!(facts(3).cache_read_percent, Some(0));
 }
+
+/// A frame says its turn's number, time and tokens, `running` while it
+/// runs; a card says its type, its title, what qualifies it and its time.
+#[test]
+fn a_frame_and_its_cards_say_what_ran() {
+    let mut held = Held::new();
+    held.begin(0, "read it\nplease");
+    held.on(10, &request_start(1));
+    held.on(100, &thinking("I should read the file."));
+    held.on(600, &text_delta("Let me look."));
+    held.on(700, &request_end(1, 12_400, 96, 0, 90));
+    held.on(1_000, &start_read("c1", "src/lib.rs"));
+    held.on(1_100, &end_ok("c1"));
+    held.on(1_110, &request_start(2));
+
+    let running = held.trace(1_500);
+    assert_eq!(running.turns[0].title(), "Turn 1 · running · 12k → 96");
+
+    held.on(1_400, &text_delta("It holds the reducer."));
+    held.on(1_900, &request_end(2, 13_000, 30, 1_000, 250));
+    held.on(1_950, &totals(25_400, 126));
+    held.on(2_000, &idle());
+    let trace = held.trace(2_000);
+    let turn = &trace.turns[0];
+    assert_eq!(turn.title(), "Turn 1 · 2s · 25k → 126");
+
+    let words = |node: &TraceNode| turn.words(node);
+    let you = words(you(turn));
+    assert_eq!((you.word.as_str(), you.title.as_str()), ("You", "read it"));
+    assert_eq!((you.meta, you.took), (None, None));
+    let first = words(request(turn, 1));
+    assert_eq!(first.word, "Model");
+    assert_eq!(first.title, "Let me look.", "the text it wrote");
+    assert_eq!(first.meta.as_deref(), Some("12k → 96 · thought 500ms"));
+    assert_eq!(first.took.as_deref(), Some("690ms"));
+    let read = words(call(turn, "c1"));
+    assert_eq!(
+        (read.word.as_str(), read.title.as_str()),
+        ("Read", "src/lib.rs"),
+        "the verb and the target, never the tool's name"
+    );
+    assert_eq!(read.took.as_deref(), Some("100ms"));
+    let end = words(end(turn));
+    assert_eq!(end.word, "Done");
+    assert_eq!(end.took, None);
+
+    // A request that wrote nothing is named by its model; a saved turn's
+    // frame has no time.
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(10, &request_start(1));
+    let trace = held.trace(50);
+    let quiet = trace.turns[0].words(request(&trace.turns[0], 1));
+    assert_eq!((quiet.title.as_str(), quiet.meta), ("nemotron", None));
+    let mut held = Held::new();
+    held.t
+        .replay_saved("what is this?".to_string(), "A reducer.".to_string());
+    let trace = held.trace(0);
+    assert_eq!(trace.turns[0].title(), "Turn 1");
+    let answer = trace.turns[0].words(&trace.turns[0].nodes[1]);
+    assert_eq!((answer.word.as_str(), answer.took), ("Answer", None));
+}
+
+/// A fold is named by the verb its calls share, else as calls.
+#[test]
+fn a_fold_is_named_by_the_verb_its_calls_share() {
+    let mut held = Held::new();
+    held.begin(0, "read them all");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    let ids = ["1", "2", "3", "4", "5", "6"];
+    for (at, id) in (1_000..).zip(ids) {
+        held.on(at, &start_read(id, &format!("{id}.rs")));
+    }
+    let trace = held.trace(1_200);
+    let turn = &trace.turns[0];
+    let fold = only(turn, |node| matches!(node.kind, NodeKind::Fold { .. }));
+    let words = turn.words(fold);
+    assert_eq!(
+        (words.word.as_str(), words.title.as_str()),
+        ("Read", "6 files")
+    );
+
+    let mut held = Held::new();
+    held.begin(0, "mixed");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    for (at, id) in (1_000..).zip(ids) {
+        if id == "6" {
+            held.on(at, &start_bash(id));
+        } else {
+            held.on(at, &start_read(id, &format!("{id}.rs")));
+        }
+    }
+    let trace = held.trace(1_200);
+    let turn = &trace.turns[0];
+    let fold = only(turn, |node| matches!(node.kind, NodeKind::Fold { .. }));
+    assert_eq!(turn.words(fold).word, "Calls");
+}

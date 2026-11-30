@@ -1,7 +1,7 @@
 //! The app's keymap (`docs/design/app.md` §6): every key the window answers
 //! to, in one table the other surfaces read. The grammar is the TUI's with
 //! `⌘` where it says `ctrl`, plus the keys only a window has (`⌘N`, `⌘O`,
-//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`, `⌘[`, `⌘]`), spelled the way the menu bar spells them.
+//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`, `⌘[`, `⌘]`, `⇧⌘T`), spelled the way the menu bar spells them.
 //!
 //! [`BINDINGS`] is the table. The chords in it are what [`bind`] hands GPUI;
 //! the menu bar (`menus`) puts each chord's [`Act`] in a menu, where the
@@ -83,6 +83,9 @@ pub enum Act {
     Go(Way),
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
+    /// The session in front as a Trace of what ran in the conversation's
+    /// place, or the chat again (`⇧⌘T`, the strip's switch).
+    TraceView,
     /// The window's text one size larger or smaller, or the default size back
     /// (`⌘=`, `⌘−`, `⌘0`), with Settings up or not.
     TextSize(TextStep),
@@ -142,6 +145,7 @@ impl Act {
             Self::RecentPrevious => "Previous recent session".to_string(),
             Self::Go(way) => way.words().to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
+            Self::TraceView => "Trace view".to_string(),
             Self::TextSize(TextStep::Larger) => "Larger text".to_string(),
             Self::TextSize(TextStep::Smaller) => "Smaller text".to_string(),
             Self::TextSize(TextStep::Reset) => "Default text size".to_string(),
@@ -180,7 +184,8 @@ impl Act {
             | Self::RecentNext
             | Self::RecentPrevious
             | Self::Go(_)
-            | Self::ToggleSidebar => Some(WORKSPACE),
+            | Self::ToggleSidebar
+            | Self::TraceView => Some(WORKSPACE),
         }
     }
 }
@@ -603,6 +608,13 @@ pub const BINDINGS: &[Binding] = &[
     .command(Builtin::Settings),
     Binding::new(Window, "", "Toggle sidebar", "Show or hide it")
         .chords(&[chord("cmd-b", Act::ToggleSidebar)]),
+    Binding::new(
+        Window,
+        "",
+        "Trace view",
+        "The session as a graph of what ran, in the conversation's place; again for the chat",
+    )
+    .chords(&[chord("cmd-shift-t", Act::TraceView)]),
     Binding::new(Window, "", "Larger text", "One size up, as far as 17")
         .chords(&[chord("cmd-=", Act::TextSize(TextStep::Larger))]),
     Binding::new(Window, "", "Smaller text", "One size down, as far as 13")
@@ -791,6 +803,7 @@ mod tests {
             (Act::CloseWorkspace, "⇧⌘W"),
             (Act::ArchiveSession, "⇧⌘A"),
             (Act::ToggleSidebar, "⌘B"),
+            (Act::TraceView, "⇧⌘T"),
             (Act::TextSize(TextStep::Larger), "⌘="),
             (Act::TextSize(TextStep::Smaller), "⌘−"),
             (Act::TextSize(TextStep::Reset), "⌘0"),

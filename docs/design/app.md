@@ -111,6 +111,8 @@ the TUI).
 | `diff_*`, `sign_*` | from `ok` and `err` at 12% and 32% | the same at 10% and 28% | Row and word tints and the sign cell |
 | `scrim` | black 35% | black 20% | What an overlay dims the workspace with (§9.12) |
 | `shadow` | black 45% | black 18% | The shadow under a notification and a menu (an overlay's is `Tokens::shadow()`, §4) |
+| `trace_edge()` | `hint` 55% | `hint` 55% | The Trace view's edges and ports at rest (§16) |
+| `tile_fill(c)`, `rim(c)` | `c` at 14% and 55% | the same | A Trace node's tile (its kind's colour), a wait's fill and rim (§16) |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
 The three other presets are colour sets of the same roles, each taken from a
@@ -433,6 +435,39 @@ window, that each icon is 14 px wide and high.
   added in `assets.rs`). The groups' headings carry no icon, and neither do the
   headings over a search's results, which are labels of what was found and not
   the list's rows.
+- **The view switch** in the strip (§7, §16): `Chrome::ViewChat`, Lucide's
+  `messages-square` (two bubbles; the single bubble is your message's node),
+  and `Chrome::ViewTrace`, `workflow` (two nodes joined by a line), both added
+  in `assets.rs`.
+- **A node of the Trace view** (§16) has the icon of its kind,
+  `icons::Kind`, in a tile of the kind's colour at 14 % (`Tokens::tile_fill`;
+  your message's tile is `raised`), the icon in that colour. Where the window
+  already has a shape for the same meaning the kind takes it from the glyph or
+  the section that owns it (`Kind::owner`), so no shape gains a second
+  meaning; the test that no shape carries two meanings checks that each
+  owned shape is its owner's and that the kinds' own shapes are no one
+  else's. A call's kind comes from its tool's identity, never its name.
+
+  | Kind | Icon (Lucide) | Colour | Shared with |
+  |---|---|---|---|
+  | You | `message-circle` | `text` on `raised` | new |
+  | Request | `cpu` | `ahead` | Settings › Defaults |
+  | Thinking | `sparkles` | `ahead` | the reasoning glyph |
+  | Text, the answer | `text-align-start` | `accent` | new |
+  | Draft | the counter-clockwise arrow | `hint` | the rejected draft's glyph |
+  | Read | `file-text` | `tag_path` | new |
+  | Search (`text_search`, `ast_search`) | `text-search` | `tag_path` | new |
+  | Write, edit | `file-pen-line` | `tag_path` | new |
+  | Run (`bash`, your `!cmd`) | `square-terminal` | `tag_path` | new |
+  | Web (search and fetch) | `globe` | `tag_path` | Settings › Web search |
+  | MCP (no identity) | `plug` | `tag_path` | Settings › MCP servers |
+  | Skill | the scroll | `tag_path` | Settings › Skills |
+  | Any other call | `wrench` | `tag_path` | Help › What each tool does |
+  | Fold | `layers` | `tag_path` | new |
+  | Waiting | the circled question mark | `warn` | the waiting-on-you glyph |
+  | Hook | `webhook` | `hint` | new |
+  | Context (a compaction, a cut) | `fold-vertical` | `chip_paste` | new |
+  | End | the circled check, the circled cross, the pause, the triangle | the glyph's | done, failed, stopped by you, stopped early |
 
 The sidebar uses the same icons for a session's state. Every icon-only
 button (new session, close the pane, edit or remove a queued message, open
@@ -447,6 +482,7 @@ acts on the focused row. New to the app: `⌘N` a session in the
 current workspace, `⌥⌘N` one in a worktree of its own (§7), `⌘O` open a workspace, `⇧⌘F` search sessions, `⌘1…9`
 switch session, `⇧⌘O` the review pane, `⌘⏎` commit from the Changes tab,
 `⌘[` and `⌘]` Back and Forward along the sessions that were in front (§7),
+`⇧⌘T` the Trace view and back (§16),
 `⌘U` add files or photos to the message (§9.1), `⌘,` settings, `⌘=` larger text, `⌘−` smaller text and `⌘0` the default
 text size (the View menu's three items; they work over Settings too, §10),
 `⇧⌘A` archives the session in front, `⌃⇥` and `⌃⇧⇥` cycle the
@@ -480,7 +516,7 @@ ways the terminal lacked, and the app uses all three:
   system draws the key beside it and the two cannot disagree. Menus: Lulu
   (About, Settings…, Quit), File (sessions, the next and previous recent
   session, Back and Forward, workspaces, Add files or photos, Archive session, Close), View (the
-  palette, the sidebar, the review pane, commit, the sidebar's views By workspace, By time and
+  palette, the sidebar, the review pane, the Trace view, commit, the sidebar's views By workspace, By time and
   Archived, the mode) and Help. There is no Commands menu: it repeated the
   palette's list, so the commands live in the palette and Help alone.
 - **The composer's `+`**, the one visible entry point: its Add menu's
@@ -568,7 +604,15 @@ by default.
   Delete…; Rename edits the title there, in the strip, since the row may be
   hidden or a rail) and, muted, the workspace's **folder** (a click reveals it)
   and its **branch** with the branch icon in `hint`, mono, from the same live
-  reading as the sidebar's header; at the right, before the pane's toggle, the
+  reading as the sidebar's header; at the right, first, the **view switch**
+  `Chat | Trace` (§16): two parts in one box with a 1 px `line` border, 6 px
+  round, each an icon (`Chrome::ViewChat`, `ViewTrace`) and its word in `Ui`;
+  the part in use on `raised`, its word in `text` and Medium, its icon in
+  `accent`, the other `muted` (`text` under the pointer); its tooltip is its
+  name alone. Where the strip is under 720 px (`strip::SWITCH_WORDS_FROM`, the
+  window less the sidebar or the rail) the words go and the icons stay. A
+  press on it never drags the window; it shows the session in front's view
+  and sets it. Then, before the pane's toggle, the
   **changes** the session's tools made, `2 files +14 −3` (the io record the
   Changes tab lists, `+` in `ok` and `−` in `err`, hidden when nothing changed;
   a click opens the pane on Changes), then the window's **corner**: Settings (a gear) and Help (a badge with
@@ -2224,7 +2268,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the forty-nine boards again and writes the references that no longer match
+renders the fifty-four boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2246,7 +2290,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Forty-nine boards, ninety-eight references (each board is `app-<name>-dark.png` and
+Fifty-four boards, a hundred and eight references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2300,6 +2344,11 @@ Forty-nine boards, ninety-eight references (each board is `app-<name>-dark.png` 
 | File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
+| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 900 | The Trace view (§16) on a session resumed from disk with a turn after it: the quiet row saying what a saved session keeps, the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the request (its text cut with `…`, its tokens and thought in `muted`, `2.7s` at its right end) and Done, joined by edges at their ports; the switch on Trace in the strip |
+| Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request whose reply made three calls side by side, centred on the spine (Read, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened |
+| Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut with `…` and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer |
+| Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
+| Trace, switch | `app-trace-switch-dark.png`, `app-trace-switch-light.png` | 1440 × 900 | A finished turn on the chat: the strip's switch with Chat in use (on `raised`, its icon in `accent`) and the pointer on Trace, its tooltip `Trace`, the name alone (§7) |
 
 The stills the suite writes to `target/screenshots/` without comparing them are
 for review, each in dark and light (`-dark`, `-light`): the commit dialog
@@ -2328,7 +2377,8 @@ revert, open in editor and commit; menus from the tray; the context
 meter's card; Settings and Help as windows; thumbnails and drag and drop in the
 composer, and thumbnails of a sent message's images in its turn; links on paths and hover actions; buttons on problems and cards;
 session search; an editable queue; starters from the workspace; Back and
-Forward along the sessions that were in front.
+Forward along the sessions that were in front; the Trace view, a plane of what
+ran (§16), drawn from the SDK's trace, which the TUI and ACP could draw too.
 
 Not added: a second design. No rule, setting or word exists only in the app:
 every setting is the SDK's and reachable from the TUI, and the words are the
@@ -3258,6 +3308,104 @@ How the transcript differs from the first design, and what it adds:
   locked row while another can be chosen. The dots between the tray's facts
   went with it. The `app-provider-popover` board is new; the model and
   effort boards were redrawn as menus, and every board's tray changed.
+
+## 16. The Trace view
+
+The session as a plane of what ran: every turn a frame, every request, call
+and wait a typed node, joined by curved edges, time running top to bottom,
+the way the conversation scrolls. The design, the reasons for it and the
+steps still to come are [app-trace-proposal.md](app-trace-proposal.md); this
+section is what the window draws. The trace is the turn reducer's
+(`agent::turn::trace`, `Transcript::trace_at` on the window's clock, so a held
+clock gives fixed times): its nodes, their cells and edges, the words a card
+says (`TraceTurn::words`, `TraceTurn::title`) are the SDK's, and the window
+only places and draws them (`views/trace/`).
+
+- **A view of the centre column.** The strip's switch (§7), `⇧⌘T`, the View
+  menu's Trace view and the palette's `Sessions › Trace view` put the plane in
+  the transcript's place; the same again puts the chat back. The view is the
+  session's (each session in the window has its own, and a new one starts on
+  the chat), and a cleared conversation goes back to the chat. The live area
+  stays under the plane exactly as under the transcript, the question card,
+  the live line with Stop and the queued messages, and the composer under it,
+  so a turn is sent, watched and answered from the plane. An empty session
+  shows its room on either view; where the pane takes the centre column's
+  place (under 1280 px, or expanded) it does so on either view too.
+- **The ground** is `bg` with a dot grid in `line` every 24 px that moves with
+  the plane. A drag on empty ground or the wheel (a two-finger scroll) pans
+  it, held so that some of the session (80 px of it, or a quarter of the view
+  when that is less) always stays in view. A press that does not move is a
+  click on the ground: it clears the choice. There is one zoom step in this
+  build, Near, the full card.
+- **Frames.** Each turn is a frame, 14 px round, a 1 px dashed `line` border
+  and its title on its top edge in `Meta` `muted` on the ground:
+  `Turn 2 · 18.4s · 41k → 1.1k`, `running` in place of the time while it
+  runs, a saved turn its number alone. Frames follow each other down the
+  plane, 32 px apart, each centred on the spine. Opening the view shows the
+  last turn, its top in view with the spine in the middle (the whole session
+  from its top when it all fits); while the plane
+  follows (from opening until the reader pans it, and again when a message is
+  sent) each new node is kept in view, the turn's foot at the view's foot
+  once the turn is taller than it.
+- **The layout** is the reducer's cells: a row for each step in time (the
+  card's height and 48 px for the edge to curve through), the spine down the
+  middle for your message, each request and the end, a reply's calls in the
+  row under it side by side and centred on the spine, a card and 16 px apart,
+  and more than five as one fold card on the spine that counts them
+  (`Read · 6 files`). Thoughts and text ride inside their request's card, and
+  a fold's calls inside the fold: neither is a card of its own.
+- **A card** (`views/trace/node.rs`) is on `surface` in a 1 px `line` border
+  with the transcript cards' 10 px radius, 222 px wide at the default text
+  size, and every size of it follows the text size (§4). Its first row is the
+  kind's tile (24 px, 6 px round, the kind's colour at 14 %, its 14 px icon in
+  that colour, §5), the type's word in `Meta` Medium in that colour (`You`,
+  `Model`, a call's verb, `Waiting`, `Done`), and at the right end the status
+  glyph when there is one to show (the turning ring while it runs, the
+  question while it waits, the circled cross when it failed or was denied,
+  the pause when it was stopped), else its time in `hint`; the end has
+  neither, its tile says how the turn ended. Its second row is the title in
+  `text`, one line cut with `…` (your message, the text a request wrote or its
+  model, a call's target), with what qualifies it after it in `muted`, never
+  more than half the row and cut with `…` past it: a request's
+  `12k → 96 · thought 4.2s`, a call's `212 lines`. A
+  2 px edge down its left side says its status: none when done, `accent`
+  while it runs, `warn` while it waits on you, `err` once it failed, was
+  denied or was stopped. The colours are the kinds' (§5's Trace table): You
+  `text` on `raised`, a request and a thought `ahead`, text `accent`, a call
+  and a fold `tag_path`, a wait `warn`, a hook `hint`, a cut `chip_paste`.
+- **Edges** are painted (`views/trace/ground.rs`): a cubic from a card's out
+  port, the middle of its bottom edge, to the next card's in port, the middle
+  of its top edge, upright at both ends, 1 px in `hint` at 55 % (the theme's
+  `trace_edge`). The ports are 6 px rings in the same colour on the ground,
+  where an edge leaves or comes in. The edge into a node that runs is dashed
+  in `accent`, and the dash moves on 2 px with each tick of the window (80 ms,
+  §5), not on a frame of its own; on a held clock it stands still.
+- **A wait** is a small `warn` node on the edge into the call it held (into
+  the fold, when the call is folded): the question's glyph and how long the
+  turn stood waiting on you (`3.1s`), on the call's tint with a `warn` rim, so
+  a wait reads as a stop on the way and not as work. **A hook** that ran long
+  and **a cut** (a compaction, a prompt cut) are quiet chips aside the row they
+  happened in, right of its cards: the kind's icon and its words in `muted`.
+  A saved turn is a frame of your message and the answer, and one quiet row
+  over the first saved frame says `present::SAVED_KEEPS`, as the transcript
+  does.
+- **Choosing.** The pointer raises a card's border to `hint`. A click chooses
+  it: its border and its ports take its kind's colour and the edges touching
+  it are `muted`. A node with a step (a call, a wait, a thought) also opens the
+  pane's Steps tab on that step (§14), beside the plane; where the pane would
+  take the centre column's place (under 1280 px, or expanded) a click only
+  chooses, and a double click opens it. A press on a node never pans.
+- **Live.** While a turn runs the plane is drawn again with the reducer at each
+  event and each tick, as the transcript is, and follows the newest node
+  unless the reader has panned; sending a message follows again.
+- **What it costs.** Only the Trace view reads the trace, so the transcript and
+  a session on the chat pay nothing for it; the trace is read again when the
+  conversation changes and at each tick while a turn runs. Every node of the
+  session is an element (a session of three hundred nodes is measured by the
+  screenshot suite's `three_hundred_nodes`); building only the ones on screen,
+  the map, Fit and the Mid and Far zoom steps are the proposal's next step, as
+  are the hover caption, the facts block on the Steps tab, the keys on the
+  plane and search.
 
 ## Sources of the sessions sidebar
 

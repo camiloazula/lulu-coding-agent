@@ -281,6 +281,7 @@ impl Workspace {
             return;
         };
         self.transcript.touch();
+        self.trace.touch();
         self.send_ops(ops, cx);
         cx.notify();
     }
@@ -308,6 +309,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 ws.conversation.push_blocks([Block::Error { text: failed }]);
                 ws.transcript.touch();
+                ws.trace.touch();
                 cx.notify();
             });
         })
@@ -418,6 +420,7 @@ impl Workspace {
     fn print(&mut self, blocks: impl IntoIterator<Item = Block>, cx: &mut Context<Self>) {
         self.conversation.push_blocks(blocks);
         self.transcript.touch();
+        self.trace.touch();
         cx.notify();
     }
 
@@ -573,6 +576,7 @@ impl Workspace {
         self.conversation.begin_unasked();
         self.stir();
         self.transcript.touch();
+        self.trace.follow_again();
         self.transcript.follow(cx);
         self.keep_ticking(cx);
         cx.notify();

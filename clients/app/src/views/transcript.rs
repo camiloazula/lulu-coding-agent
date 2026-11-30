@@ -496,6 +496,15 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         .children(live)
 }
 
+/// The live area alone (the question card, the line with Stop, the queued
+/// messages): what the Trace view keeps under its plane, as the transcript
+/// keeps it under its list.
+pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let t = *tokens(cx);
+    let mono = theme::mono(cx);
+    live::area(ws, &t, &mono, ws.tick(), cx)
+}
+
 /// One row of the list, with the space above it.
 fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
     let element = match row.place {

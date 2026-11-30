@@ -278,6 +278,14 @@ impl Conversation {
         &self.transcript
     }
 
+    /// The conversation's trace (`agent::turn::trace`) as the clock reads
+    /// now: what still runs has run until then, so a held clock gives fixed
+    /// times.
+    #[must_use]
+    pub fn trace(&self) -> agent::turn::trace::Trace {
+        self.transcript.trace_at(self.now())
+    }
+
     /// A turn runs: the send button is Stop.
     pub fn running(&self) -> bool {
         self.transcript.live.streaming
