@@ -115,6 +115,8 @@ the TUI).
 | `trace_frame()` | `hint` 55% | `hint` 70% | The dashed border of a turn's frame in the Trace view (§16) |
 | `tile_fill(c)`, `rim(c)` | `c` at 14% and 55% | the same | A Trace node's tile (its kind's colour), a wait's fill and rim (§16) |
 | `trace_thinking()` | `ahead` 45% | `ahead` 45% | A request's time before it wrote, the lighter of a model bar's two tones at Far in the Trace view (§16) |
+| `still_line()` | `accent` 45% onto `bg`, opaque | the same | The running line held still, full width (§7) |
+| `running_band()` | `accent` 0% → `accent` → `glint` → `accent` → `accent` 0% | the same | The running line's band, four two-stop gradients (§7) |
 | `syn_*` | | | Syntax colours, from gpui-component's highlighter theme mapped to these tokens |
 
 The three other presets are colour sets of the same roles, each taken from a
@@ -695,7 +697,9 @@ by default.
   The band moves only while the session in front runs a turn and its window is
   the active one, on a clock that moves (§5): in a window behind another, on a
   held clock, and when the system asks for less motion, a running turn is a
-  still line instead, full width, `accent` at 45 %. Its position is a pure
+  still line instead, full width, `accent` mixed at 45 % onto the strip's
+  ground (`bg`), opaque, so it is one colour over the rule and the row above
+  it. Its position is a pure
   function of the turn's time (`run_line::band_at`), and it is painted as four
   two-stop gradients (`Tokens::running_band`). The red goes out by one timer
   set for its end, none on a held clock (`views/run_line.rs`).
@@ -2409,7 +2413,7 @@ Sixty-eight boards, a hundred and thirty-six references (each board is `app-<nam
 | Trace, caption on a request | `app-trace-caption-request-dark.png`, `app-trace-caption-request-light.png` | 1440 × 900 | The pointer at rest on the first request for 350 ms: its caption to its right, the `Model` tile and word, `Called 3 tools` whole, then `Took 1.9s`, `Tokens 12k → 96`, `Cache read 72%`, `Thought 1.5s` |
 | Trace, caption on a call | `app-trace-caption-call-dark.png`, `app-trace-caption-call-light.png` | 1440 × 900 | The pointer at rest on the run, the last of the fan, with no room on its right: its caption to its left, `Done`, `40ms` and `Waited on you 3.1s, allowed` in `warn` |
 | Trace, caption at Mid | `app-trace-caption-mid-dark.png`, `app-trace-caption-mid-light.png` | 1440 × 900 | The Mid board with the pointer at rest on the fold's chip: the caption names what the chip does not, `6 files`, with `Done`, `60ms` and `6` calls |
-| Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, `accent` at 45 %; the sidebar's rule plain |
+| Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, 2 px of one colour (`accent` mixed at 45 % onto `bg`); the sidebar's rule plain |
 | Running line, waiting | `app-line-waiting-dark.png`, `app-line-waiting-light.png` | 1440 × 900 | A question on an edit with the pane open beside the column: the line full width in `warn` from the sidebar's edge to the pane's, the pane's rule plain |
 | Running line, failed | `app-line-failed-dark.png`, `app-line-failed-light.png` | 1100 × 900 | A turn that failed, under Trace: the line full width in `err`, as it shows for 5 s |
 

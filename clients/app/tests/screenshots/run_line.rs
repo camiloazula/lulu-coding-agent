@@ -102,8 +102,8 @@ fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
 /// What the picture shows along the strip's rule: its own row and the row
 /// above it (2 px, four device rows at 2x) are the line's colour across the
 /// column, from `left` and `width` wide, and the rule beyond it (over a pane
-/// beside the column, when `beyond`) is `line`, the plain rule. A still line
-/// is `accent` at 45 %: nearer `accent` than the rule is, and not the rule.
+/// beside the column, when `beyond`) is `line`, the plain rule. Each of the
+/// line's colours is opaque, so every row reads the same.
 #[allow(clippy::many_single_char_names, reason = "x and y: a pixel's place")]
 fn assert_drawn_over_the_rule(
     cx: &mut HeadlessAppContext,
@@ -138,27 +138,16 @@ fn assert_drawn_over_the_rule(
         let x = left + width * at;
         for &y in &rows {
             let p = pixel(x, y);
-            match look {
-                Look::Waiting | Look::Failed => {
-                    let wanted = bytes(t.of(if look == Look::Waiting {
-                        Role::Warn
-                    } else {
-                        Role::Err
-                    }));
-                    assert!(
-                        distance(p, wanted) <= 12,
-                        "{look:?} at ({x}, {y}): {p:?}, not {wanted:?}"
-                    );
-                }
-                Look::Still => {
-                    let accent = bytes(t.of(Role::Accent));
-                    assert!(
-                        distance(p, rule) > 12 && distance(p, accent) < distance(rule, accent),
-                        "the still line at ({x}, {y}): {p:?} (rule {rule:?}, accent {accent:?})"
-                    );
-                }
+            let wanted = match look {
+                Look::Waiting => bytes(t.of(Role::Warn)),
+                Look::Failed => bytes(t.of(Role::Err)),
+                Look::Still => bytes(t.still_line()),
                 Look::Nothing | Look::Band => unreachable!("boards hold the clock"),
-            }
+            };
+            assert!(
+                distance(p, wanted) <= 12,
+                "{look:?} at ({x}, {y}): {p:?}, not {wanted:?}: one colour over every row"
+            );
         }
     }
     if beyond {

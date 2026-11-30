@@ -412,9 +412,11 @@ impl Tokens {
     }
 
     /// The running line held still (a held clock, less motion asked for, a
-    /// window behind another): full width, `accent` at 45 %.
+    /// window behind another): full width, `accent` mixed at 45 % onto the
+    /// strip's ground (`bg`), opaque, so it reads as one colour over the rule
+    /// and over the row above it.
     pub fn still_line(&self) -> Hsla {
-        at(self.accent, 0.45)
+        derive::mix(self.bg, self.accent, 0.45)
     }
 
     /// The fade at the transcript's foot while the reader is above the end:

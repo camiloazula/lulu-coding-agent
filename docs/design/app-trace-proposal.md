@@ -1,9 +1,9 @@
 # Proposal: a Trace view of a session, drawn as a node graph
 
-Status: accepted, 2026-11-29, and being built in the order of §7; what is
-built is described in [app.md](app.md) §16. It amends
-[app.md](app.md) §5, §7, §14 and §15, [frontends.md](frontends.md) (what the
-reducer holds) and, for saved sessions only, the decision on #488 in
+Status: built. The app's spec for the Trace view is [app.md](app.md) §16, and
+for the running line §7; this page keeps the reasoning and what was weighed.
+It amended [app.md](app.md) §5, §7, §14 and §15, [frontends.md](frontends.md)
+(what the reducer holds) and, for saved sessions only, the decision on #488 in
 [sessions.md](sessions.md).
 
 Asked for after a trajectory view in another harness was put beside Lulu's
@@ -24,7 +24,7 @@ In short:
    every request, call and wait a typed node with ports, joined by curved
    edges, time running top to bottom (§4).
 4. **Live sessions first.** A saved session has no steps on disk (#488), so
-   the first build draws what this launch saw. Keeping a trace on disk is a
+   the view draws what this launch saw. Keeping a trace on disk is a
    second decision, with its cost (§6).
 5. **One more, on its own:** a running line along the top of the content
    area, the TUI's progress bar brought into the window (§10).
@@ -100,12 +100,12 @@ Trace
 | `Context` | `Compacting`/`Compacted`, `PromptCut`, shedding | What was cut, `before → after` |
 | `End` | `Stats`, `Cancelled`, `Incomplete`, `Failed` | How the turn ended |
 
-What the reducer does not get today, and needs:
+What the reducer did not hold, and the trace needed:
 
 - **Request boundaries.** Two events, `RequestStart { n }` and
   `RequestEnd { n, usage, first_token_ms, stop }`, sent where
   `agent.iteration` and `gen_ai.call` are opened and closed. `usage` carries
-  the cache read and creation counts, which only the span has today. Every
+  the cache read and creation counts, which only the span had before. Every
   block between the two belongs to request `n`.
 - **A start per block.** The reducer keeps `elapsed_ms` and an `Instant` for
   what is running. Each node keeps its offset from the turn's start, and the
@@ -115,8 +115,8 @@ What the reducer does not get today, and needs:
   answer, kept as a node of its own and taken out of the tool call's time, so
   "the tool was slow" and "it waited for me" are never the same node.
 
-Nothing here changes what a frontend draws today: the new events are ones the
-transcript's drawing ignores.
+None of this changes what the other frontends draw: the new events are ones
+the transcript's drawing ignores.
 
 ## 4. The view: a canvas
 
@@ -166,9 +166,8 @@ You move over it, in and out of it, and choose a node to read it.
   in `text` and its icon in `accent`; the other is `muted`. Under the width
   where the strip gets tight the words go and the icons stay. Each part's
   tooltip is its name alone: a control never names its key (app.md §6).
-- **The other ways in.** A turn's fold row in the conversation
-  (`3 steps · 8.1s`) opens Trace on that turn; `⇧⌘T`, the View menu's item
-  and a palette row switch the view.
+- **The other ways in.** `⇧⌘T`, the View menu's item and a palette row
+  switch the view; a search hit opens its session at its turn on either view.
 
 ### The plane
 
@@ -187,9 +186,7 @@ You move over it, in and out of it, and choose a node to read it.
   (not a legend across the border, which a window paints over its words):
   `Turn 2 · 18.4s · 41k → 1.1k`. Frames follow each other top to bottom
   with a gap, so the whole session is one column of frames. Opening the view
-  shows the last turn, its top in view (the whole session when it fits); a
-  click on a turn's fold row in the conversation (`3 steps · 8.1s`) opens the
-  view on that frame.
+  shows the last turn, its top in view (the whole session when it fits).
 - **The map.** A strip down the right edge under the zoom control, 72 px wide
   on `surface`: every frame as a block in `line`, the turn chosen in `muted`
   (never an `accent` fill: a turn that fills the map would be one block of
@@ -220,21 +217,21 @@ rule and not a solver, with no graph library taken on:
   it, so the eye follows one line down the turn.
 - **Calls of one reply sit in one row**, centred on the spine. Calls that
   ran side by side are literally side by side; a reply with one call keeps
-  it on the spine. More than five fold into a `Fold` node that opens in
-  place, so a turn grows down and never far sideways.
+  it on the spine. More than five fold into one `Fold` node, whose page in
+  the pane lists its calls, so a turn grows down and never far sideways.
 - **Waiting sits on the edge** into the call it held, a small `warn` node,
   so a wait reads as a stop on the way and not as work. Several waits on one
   edge (a fold of gated calls) are one node that counts them and says their
   total (`6 waits · 12.4s`).
-- **Thoughts and text ride in their request's card** by default (the first
-  line of the text is the card's title; a request that wrote none says what
-  it did, `Called 3 tools`), and open into nodes of their own on a click, to
-  the left of the spine. A long turn stays short.
+- **Thoughts and text ride in their request's card** (the first line of the
+  text is the card's title; a request that wrote none says what it did,
+  `Called 3 tools`), and are read in the request's page in the pane. A long
+  turn stays short.
 - **Later:** a compaction, and a side agent (`/aside`), are a branch to the
   right of the spine in a frame of their own inside the turn's.
 
 `agent::turn` gives each node a cell (column, row); the app turns cells into
-points. The reader does not drag nodes in the first build: a layout moved by
+points. The reader does not drag nodes: a layout moved by
 hand would have to be kept per session and defended against every new event
 of a live turn.
 
@@ -281,7 +278,7 @@ picker carry over with no new hue:
 
 A node is known by its icon before its word is read, and at the Mid zoom the
 icon is most of what is left of it. A step in the transcript has no type icon
-today (its glyph is its status), so this is a fourth family in `icons.rs`,
+(its glyph is its status), so this is a fourth family in `icons.rs`,
 `icons::Kind`, beside `Glyph`, `Chrome` and `Page`, under the same rules:
 Lucide shapes at 14 px, named in `icons.rs` only, and no shape with two
 meanings. Where the app already has a shape for the same meaning, the node
@@ -429,7 +426,7 @@ does nothing.
   `cell × pitch + pan`, with the theme's `Slot`s and type scale, so text,
   hover, focus and the screenshot tests work as everywhere else.
 - **The ground, the edges and the map are painted** with `canvas` and
-  `PathBuilder`, as the still ring is today (`icons.rs`). A Far block's bars
+  `PathBuilder`, as the still ring is (`icons.rs`). A Far block's bars
   are elements, placed in pixels from their share of the turn's clock: a
   block on screen holds a few dozen.
 - **Why zoom is stepped.** GPUI scales no element tree: a free zoom would
@@ -443,14 +440,14 @@ does nothing.
   (a debug build), and a test holds it there.
 - **Tests:** the reducer's trace is pinned in `agent::turn`'s tests (a
   recorded turn in, cells and edges out: a fan, waiting taken out of a call's
-  time, a cancelled turn); the app gets screenshot references for a short
+  time, a cancelled turn); the app has screenshot references for a short
   turn, a crowded one (a fan of twelve, long titles), one running, and each
   zoom step.
 
 ## 6. Saved sessions
 
 A saved session is your message and the answer; its steps are not on disk,
-by decision (#488). So in the first build:
+by decision (#488). So the view draws:
 
 - a turn this launch ran has its trace;
 - a turn replayed from disk is a frame of two nodes, your message and the
@@ -476,12 +473,12 @@ changes the value; the cost stands. If it is wanted:
   model is sent.
 - **Scrubbed** as the journal's fields are, before it is written.
 
-Decided: the live view is built first (§7); the record is decided later,
-with the view in hand.
+Decided: the live view first (§7); the record is a later decision, with the
+view in hand.
 
 ## 7. Order of work
 
-Five pull requests, each behind the one gate, merged in this order:
+It was built in five steps, each behind the one gate, in this order:
 
 1. **The trace in the reducer.** `RequestStart`/`RequestEnd`, a start per
    block, waiting as its own time, `Transcript::trace()` with cells and
@@ -525,20 +522,23 @@ Decided on 2026-11-29, each as recommended above:
   rewired or run again from it.
 - **No tool schema page** in the inspector (the screenshot has one). The
   derived tool metadata could fill it later.
+- **No way in from a turn's fold row.** A click on a folded turn's row in the
+  conversation (`3 steps · 8.1s`) opening Trace on that turn was proposed
+  with the view, and is not built.
 
 ## 10. One more: a running line over the content
 
-Asked with the above, and independent of it: one pull request that needs
-nothing from the Trace view.
+Asked with the above, and independent of it: it needs nothing from the Trace
+view.
 
 The TUI already says what the conversation is doing at the top of the
 terminal, with the terminal's own progress bar ([tui.md](tui.md) §4): a
 running turn is indeterminate, a question waiting for you is paused and
 full, a failed turn is red for 5 s, and a cancel, a denied approval and an
-idle prompt show nothing. The window has the ring on the live line and the
-light on the session's title in the sidebar, and nothing at the top of the
-content: a reader who has scrolled up, or is far from the live node in
-Trace, has no sign that a turn runs.
+idle prompt show nothing. Without the line, the window has the ring on the
+live line and the light on the session's title in the sidebar, and nothing at
+the top of the content: a reader who has scrolled up, or is far from the live
+node in Trace, has no sign that a turn runs.
 
 - **Where.** Along the strip's bottom rule, over the centre column only,
   from the sidebar's edge to the pane's: 2 px, drawn over the 1 px `line`
@@ -606,7 +606,9 @@ Trace, has no sign that a turn runs.
 - **Still.** On a held clock, in a window behind another, and when GPUI
   reports that less motion is asked for (`App::reduce_motion`, which
   gpui-pre 0.3.9 does not yet read from the system), a running turn is a
-  still line: full width, `accent` at 45 %.
+  still line: full width, one opaque colour, `accent` mixed at 45 % onto the
+  strip's ground (`Tokens::still_line`), so it reads the same over the rule
+  and over the row above it.
 - **One rule for both frontends.** The state (off, working, waiting,
   failed) and the 5 s a failure shows are `agent::turn::Signaller`, beside
   `Activity`: a frontend passes the activity and its own time and gets the
