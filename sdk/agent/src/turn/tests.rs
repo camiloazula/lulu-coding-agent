@@ -2,6 +2,7 @@ mod activity;
 mod draft;
 mod flow;
 mod fold;
+mod lanes;
 mod live;
 mod notices;
 mod phase;

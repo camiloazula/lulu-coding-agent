@@ -1,7 +1,7 @@
-//! The Trace plane's elements (`app.md` §16): a turn's frame, a node's card,
-//! a wait on its edge, a hook or a cut aside its row, and the quiet row over
-//! the saved turns. Each is placed where [`super::geometry`] put it, moved by
-//! the pan, under the plane's middle.
+//! The Trace plane's elements (`app.md` §16): a turn's frame, a node's card
+//! (a chip at Mid), a wait on its edge, a hook or a cut aside its row, and
+//! the quiet row over the saved turns. Each is placed where
+//! [`super::geometry`] put it, moved by the pan, under the plane's middle.
 
 use agent::turn::trace::{NodeId, NodeKind, NodeStatus, TraceNode, TraceTurn};
 use gpui_kit::component::h_flex;
@@ -12,7 +12,7 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity,
 };
 
-use super::geometry::{ChipPlace, FramePlace, Metrics, NodePlace, Pan, Rect};
+use super::geometry::{ChipPlace, FramePlace, Metrics, NodePlace, Pan, Rect, Zoom};
 use crate::icons::{self, Glyph, Kind};
 use crate::theme::{space, Colour, Slot, Tokens, Type as _};
 use crate::views::Workspace;
@@ -20,7 +20,9 @@ use crate::views::Workspace;
 /// A card's corners: the transcript's cards'.
 const RADIUS: f32 = 10.;
 /// A frame's corners.
-const FRAME_RADIUS: f32 = 14.;
+pub(super) const FRAME_RADIUS: f32 = 14.;
+/// A chip's corners, at Mid.
+const CHIP_RADIUS: f32 = 8.;
 /// The status edge down a card's left side.
 const EDGE: f32 = 2.;
 
@@ -39,7 +41,7 @@ pub(super) struct Look {
 
 impl Look {
     /// `rect` moved by the pan: where it is drawn under the plane's middle.
-    fn placed<E: gpui_kit::Styled>(&self, element: E, rect: Rect) -> E {
+    pub(super) fn placed<E: gpui_kit::Styled>(&self, element: E, rect: Rect) -> E {
         element
             .absolute()
             .left(px(rect.x + self.pan.x))
@@ -48,16 +50,20 @@ impl Look {
             .h(px(rect.h))
     }
 
-    /// A press that begins on a node: held by the plane, so that a move
-    /// pans it; never a drag of anything else.
-    fn hold(
+    /// A press that begins on a node (or a block at Far): held by the plane,
+    /// so that a move pans it, and the plane takes the keyboard; never a
+    /// drag of anything else.
+    pub(super) fn hold(
         &self,
     ) -> impl Fn(&gpui_kit::MouseDownEvent, &mut gpui_kit::Window, &mut gpui_kit::App) {
         let view = self.view.clone();
-        move |event, _, cx| {
+        move |event, window, cx| {
             cx.stop_propagation();
             let at = (event.position.x.as_f32(), event.position.y.as_f32());
-            let _ = view.update(cx, |ws, _| ws.press_on_node(at));
+            let _ = view.update(cx, |ws, cx| {
+                ws.press_on_node(at);
+                ws.trace_takes_keys(window, cx);
+            });
         }
     }
 
@@ -168,6 +174,67 @@ fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+/// A node at Mid: a chip of its kind's tile and its type's word, with its
+/// ports and its status edge, and no title or time; its reader still hears
+/// its title and status. Chosen, its border is its kind's colour.
+fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> AnyElement {
+    let (t, m) = (&look.t, &look.m);
+    let kind = Kind::of(&node.kind);
+    let paint = kind.paint(t);
+    let words = turn.words(node);
+    let chosen = look.chosen == Some(node.id);
+    let hint = t.hint;
+    let value = match node.status {
+        NodeStatus::Done => words.took.clone().unwrap_or_default(),
+        status => status.words().to_string(),
+    };
+    let edge = status_edge(node.status, t).map(|colour| {
+        div()
+            .absolute()
+            .left(px(-1.))
+            .top(px(CHIP_RADIUS))
+            .bottom(px(CHIP_RADIUS))
+            .w(px(EDGE))
+            .rounded(px(EDGE / 2.))
+            .bg(colour)
+    });
+    look.placed(h_flex(), placed.rect)
+        .id(("trace-node", key(node.id)))
+        .test_support()
+        .aria_label(SharedString::from(format!(
+            "{}: {}",
+            words.word, words.title
+        )))
+        .aria_value(SharedString::from(value))
+        .aria_selected(chosen)
+        .items_center()
+        .gap(px(space::XS + 2.))
+        .pl(px(m.pad_x))
+        .pr(px(space::S))
+        .bg(t.surface)
+        .rounded(px(CHIP_RADIUS))
+        .border_1()
+        .border_color(if chosen { paint } else { t.line })
+        .when(!chosen, |chip| {
+            chip.hover(move |chip| chip.border_color(hint))
+        })
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, look.hold())
+        .on_click(look.press(node))
+        .children(edge)
+        .child(tile(kind, m.tile, t))
+        .child(
+            div()
+                .min_w_0()
+                .slot(Slot::Meta, t)
+                .strong()
+                .text_color(paint)
+                .truncate()
+                .child(SharedString::from(words.word)),
+        )
+        .into_any_element()
+}
+
 /// A node's card (the proposal's "The nodes"): on `surface` in a 1 px `line`
 /// border, the tile and the type's word with the status or the time at the
 /// right end, the title on the second row with what qualifies it after it in
@@ -179,6 +246,9 @@ pub(super) fn card(
     node: &TraceNode,
     placed: &NodePlace,
 ) -> AnyElement {
+    if look.m.zoom == Zoom::Mid {
+        return chip(look, turn, node, placed);
+    }
     let (t, m) = (&look.t, &look.m);
     let kind = Kind::of(&node.kind);
     let paint = kind.paint(t);
@@ -300,6 +370,8 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
     let said = agent::present::waited(placed.nodes.len(), total);
     let chosen = look.chosen.is_some_and(|id| placed.ids.contains(&id));
     let warn = t.warn;
+    // At Mid the glyph alone: a wait is a stop on the way, not words.
+    let words_shown = look.m.zoom != Zoom::Mid;
     let chip = h_flex()
         .id(("trace-wait", key(first.id)))
         .test_support()
@@ -310,7 +382,10 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
         .aria_value(SharedString::from(said.clone()))
         .aria_selected(chosen)
         .h(px(look.m.chip_h))
-        .px(px(space::S))
+        .when(words_shown, |chip| chip.px(px(space::S)))
+        .when(!words_shown, |chip| {
+            chip.w(px(look.m.chip_h)).justify_center()
+        })
         .gap(px(space::XS))
         .items_center()
         .rounded_full()
@@ -324,13 +399,15 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(first))
         .child(Glyph::Waiting.element(t))
-        .child(
-            div()
-                .slot(Slot::Meta, t)
-                .text_color(warn)
-                .whitespace_nowrap()
-                .child(SharedString::from(said)),
-        );
+        .when(words_shown, |chip| {
+            chip.child(
+                div()
+                    .slot(Slot::Meta, t)
+                    .text_color(warn)
+                    .whitespace_nowrap()
+                    .child(SharedString::from(said)),
+            )
+        });
     // On the window's ground, so the edge under it does not show through
     // its tint; as wide as its words, in the middle of its room.
     look.placed(div(), placed.rect)
@@ -351,6 +428,8 @@ pub(super) fn aside(
 ) -> AnyElement {
     let t = &look.t;
     let words = turn.words(node);
+    // At Mid the icon alone.
+    let words_shown = look.m.zoom != Zoom::Mid;
     look.placed(h_flex(), placed.rect)
         .id(("trace-aside", key(node.id)))
         .test_support()
@@ -359,21 +438,25 @@ pub(super) fn aside(
             words.word, words.title
         )))
         .gap(px(space::XS))
-        .px(px(space::S))
+        .when(words_shown, |chip| chip.px(px(space::S)))
+        .justify_center()
         .items_center()
         .rounded(px(6.))
         .bg(t.bg)
         .border_1()
         .border_color(t.line)
         .child(Kind::of(&node.kind).icon(t))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .slot(Slot::Meta, t)
-                .text_color(t.muted)
-                .child(SharedString::from(words.title)),
-        )
+        .when(words_shown, |chip| {
+            chip.child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .slot(Slot::Meta, t)
+                    .text_color(t.muted)
+                    .child(SharedString::from(words.title)),
+            )
+        })
         .into_any_element()
 }
 

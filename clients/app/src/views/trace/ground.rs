@@ -13,7 +13,7 @@ use gpui_kit::{
     Styled as _, Window,
 };
 
-use super::geometry::{self, Metrics, Pan, Plane, Pt};
+use super::geometry::{self, Metrics, Pan, Plane, Pt, Shown};
 use crate::icons::Kind;
 use crate::theme::Tokens;
 
@@ -31,6 +31,8 @@ const SAMPLES: usize = 24;
 /// What the ground is painted from, taken once per frame.
 pub(super) struct Ground {
     pub plane: Rc<Plane>,
+    /// What of it meets the view: only those edges are painted.
+    pub shown: Rc<Shown>,
     pub t: Tokens,
     pub m: Metrics,
     pub pan: Pan,
@@ -72,9 +74,15 @@ fn look_of(edge: &geometry::EdgePlace, chosen: Option<NodeId>) -> EdgeLook {
 /// The ground and the edges, under everything, and the measure of the
 /// plane: when its size is not the one `seen` holds, it is kept there and a
 /// frame is asked for, in which the plane follows and stays in view at it.
-pub(super) fn paint(ground: Ground, seen: Rc<Cell<Option<geometry::View>>>) -> impl IntoElement {
+/// Where it is in the window is kept in `origin`, for a pointer's place.
+pub(super) fn paint(
+    ground: Ground,
+    seen: Rc<Cell<Option<geometry::View>>>,
+    origin: Rc<Cell<(f32, f32)>>,
+) -> impl IntoElement {
     canvas(
         move |bounds, window, _| {
+            origin.set((bounds.origin.x.as_f32(), bounds.origin.y.as_f32()));
             let size = geometry::View {
                 w: bounds.size.width.as_f32(),
                 h: bounds.size.height.as_f32(),
@@ -133,7 +141,12 @@ fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
     let t = &ground.t;
     // The quiet ones first, so a bright or a live one is never under them.
-    let mut order: Vec<&geometry::EdgePlace> = ground.plane.edges.iter().collect();
+    let mut order: Vec<&geometry::EdgePlace> = ground
+        .shown
+        .edges
+        .iter()
+        .map(|at| &ground.plane.edges[*at])
+        .collect();
     order.sort_by_key(|edge| look_of(edge, ground.chosen));
     for edge in order {
         let start = on_window(edge.start, bounds, ground.pan);
@@ -184,6 +197,7 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// window's ground; filled with its kind's colour on the node chosen.
 pub(super) fn ports(
     plane: Rc<Plane>,
+    shown: Rc<Shown>,
     turns: Vec<Rc<TraceTurn>>,
     t: &Tokens,
     m: Metrics,
@@ -195,7 +209,7 @@ pub(super) fn ports(
         |_, _, _| {},
         move |bounds, (), window, _| {
             let radius = m.port / 2.;
-            for placed in &plane.nodes {
+            for placed in shown.nodes.iter().map(|at| &plane.nodes[*at]) {
                 let node = &turns[placed.turn].nodes[placed.node];
                 let (fill, rim) = if chosen == Some(placed.id) {
                     let paint = Kind::of(&node.kind).paint(&t);

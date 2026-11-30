@@ -298,6 +298,12 @@ impl Tokens {
         at(self.hint, if self.dark { 0.55 } else { 0.7 })
     }
 
+    /// A request's time before it wrote, in the Trace view's lanes: `ahead`
+    /// at 45 %, the lighter of a model bar's two tones.
+    pub fn trace_thinking(&self) -> Hsla {
+        at(self.ahead, 0.45)
+    }
+
     /// `paint` as the rim of a small node of the Trace view (a wait), at
     /// 55 %.
     pub fn rim(&self, paint: Hsla) -> Hsla {

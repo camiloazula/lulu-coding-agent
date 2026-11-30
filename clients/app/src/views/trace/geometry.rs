@@ -4,25 +4,78 @@
 //! `y = 0`. Nothing here reads a window, so the layout is tested as numbers.
 //!
 //! A zoom step is one set of [`Metrics`]: every size the layout uses comes
-//! from [`Metrics::at`], so a step adds an arm there (and a node's design for
-//! it), never a size elsewhere. This build draws [`Zoom::Near`] alone.
+//! from [`Metrics::at`], so a step is an arm there (and a node's design for
+//! it), never a size elsewhere. At [`Zoom::Far`] a turn is a block of lanes
+//! and holds no node, so its layout is its frame alone.
+
+use std::collections::HashMap;
+use std::ops::Range;
 
 use agent::turn::trace::{Lane, NodeId, NodeKind, NodeStatus, Trace, TraceTurn};
 
 use crate::theme::{space, Slot, TextSize};
 
-/// How far the plane is zoomed out: what a node is at each step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// How far the plane is zoomed out: what a node is at each step. Zoom snaps
+/// between the three, with no glide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Zoom {
     /// The full card: reading what happened.
     #[default]
     Near,
+    /// A chip of the type's icon and one word: the shape of a turn.
+    Mid,
+    /// A turn is a block of four lanes of time, and holds no node: the
+    /// session.
+    Far,
+}
+
+impl Zoom {
+    /// The three, nearest first.
+    pub const ALL: [Self; 3] = [Self::Near, Self::Mid, Self::Far];
+
+    /// The step's name, as the zoom control says it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Near => "Near",
+            Self::Mid => "Mid",
+            Self::Far => "Far",
+        }
+    }
+
+    /// One step nearer, if there is one.
+    #[must_use]
+    pub const fn nearer(self) -> Option<Self> {
+        match self {
+            Self::Near => None,
+            Self::Mid => Some(Self::Near),
+            Self::Far => Some(Self::Mid),
+        }
+    }
+
+    /// One step farther, if there is one.
+    #[must_use]
+    pub const fn farther(self) -> Option<Self> {
+        match self {
+            Self::Near => Some(Self::Mid),
+            Self::Mid => Some(Self::Far),
+            Self::Far => None,
+        }
+    }
+
+    /// Whether a node is drawn at this step (as a card or a chip).
+    #[must_use]
+    pub const fn draws_nodes(self) -> bool {
+        !matches!(self, Self::Far)
+    }
 }
 
 /// Every size of the layout at one zoom step and one text size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
-    /// A node's card.
+    /// The step these sizes are for.
+    pub zoom: Zoom,
+    /// A node's card (a chip at Mid).
     pub node_w: f32,
     pub node_h: f32,
     /// The space inside a card, across and down.
@@ -38,40 +91,69 @@ pub struct Metrics {
     pub col_gap: f32,
     /// A frame's room around its cards, at its sides and its foot.
     pub frame_pad: f32,
-    /// A frame's room over its first row: its title sits on the top edge.
+    /// A frame's room over its first row, where its title is.
     pub frame_top: f32,
     /// Between two frames.
     pub frame_gap: f32,
-    /// The quiet row that says what a saved turn keeps.
+    /// The quiet row that says what a saved turn keeps: as wide as four
+    /// cards at Near, at every step.
+    pub notice_w: f32,
     pub notice_h: f32,
     /// A small node: a wait on an edge, a hook or a cut aside its row.
     pub chip_h: f32,
+    /// The room a wait's chip may take across: its words at Near, the glyph
+    /// alone at Mid.
+    pub wait_w: f32,
     pub aside_w: f32,
     /// A port's ring, across.
     pub port: f32,
     /// The distance between two dots of the ground.
     pub dot_pitch: f32,
+    /// A turn's block at Far: every one is the same size, its lanes against
+    /// its own clock.
+    pub far_w: f32,
+    pub far_h: f32,
+    /// A lane at Far: its row, its label's room, its track's thickness.
+    pub lane_h: f32,
+    pub lane_gap: f32,
+    pub lane_label_w: f32,
+    pub track_h: f32,
+    /// The map down the plane's right edge, across.
+    pub map_w: f32,
+    /// A control over the plane (the zoom's, Fit, Follow), high.
+    pub control_h: f32,
 }
 
 impl Metrics {
     /// The sizes at `zoom` for text of `size`: every one derives from the
-    /// type and space scales, so the cards grow with the text.
+    /// type and space scales, so the plane grows with the text.
     #[must_use]
     pub fn at(zoom: Zoom, size: TextSize) -> Self {
         match zoom {
             Zoom::Near => Self::near(size),
+            Zoom::Mid => Self::mid(size),
+            Zoom::Far => Self::far(size),
         }
     }
 
+    /// `letters` of the chrome's text across, even, so that a box on the
+    /// spine is centred on it to the pixel.
+    fn letters(letters: f32, size: TextSize) -> f32 {
+        (letters * Slot::Ui.size_at(size) / 2.).round() * 2.
+    }
+
     fn near(size: TextSize) -> Self {
-        let ui = Slot::Ui.size_at(size);
         let line = Slot::Ui.line_at(size);
+        let meta = Slot::Meta.line_at(size);
         let tile = space::compact(size);
         let (pad_x, pad_y, line_gap) = (space::M, space::S, space::XS);
+        let node_w = Self::letters(17., size);
+        let (lane_h, lane_gap) = (meta, space::XS);
+        let frame_top = space::S + meta + space::M;
         Self {
-            // Seventeen of the chrome's letters, 222 px at the default size;
-            // even, so a card on the spine is centred on it to the pixel.
-            node_w: (17. * ui / 2.).round() * 2.,
+            zoom: Zoom::Near,
+            // Seventeen of the chrome's letters, 222 px at the default size.
+            node_w,
             node_h: 2. * pad_y + tile + line_gap + line,
             pad_x,
             pad_y,
@@ -81,14 +163,66 @@ impl Metrics {
             col_gap: space::L,
             frame_pad: space::XL,
             // The title inside the frame at its top left, then room.
-            frame_top: space::S + Slot::Meta.line_at(size) + space::M,
+            frame_top,
             frame_gap: space::XL + space::S,
+            notice_w: 4. * node_w,
             notice_h: line + space::S,
             chip_h: tile,
-            aside_w: (9. * ui / 2.).round() * 2.,
+            wait_w: node_w,
+            aside_w: Self::letters(9., size),
             port: 6.,
             dot_pitch: space::XL,
+            far_w: Self::letters(26., size),
+            far_h: space::S + meta + space::S + 4. * lane_h + 3. * lane_gap + space::M,
+            lane_h,
+            lane_gap,
+            lane_label_w: (4. * Slot::Ui.size_at(size)).round(),
+            track_h: space::S,
+            // 72 px at the default size, and more with the text.
+            map_w: Self::letters(5.5, size),
+            control_h: space::control(size),
         }
+    }
+
+    /// A node is a chip: the tile and one word, one control high.
+    fn mid(size: TextSize) -> Self {
+        let near = Self::near(size);
+        let node_h = space::control(size);
+        let tile = node_h - 2. * space::XS;
+        Self {
+            zoom: Zoom::Mid,
+            // Nine of the chrome's letters: the tile and the longest word.
+            node_w: Self::letters(9., size),
+            node_h,
+            pad_x: space::XS,
+            pad_y: space::XS,
+            tile,
+            line_gap: 0.,
+            row_gap: space::XL,
+            col_gap: space::M,
+            frame_pad: space::L,
+            frame_top: space::S + Slot::Meta.line_at(size) + space::S,
+            chip_h: tile,
+            wait_w: tile,
+            aside_w: tile,
+            ..near
+        }
+    }
+
+    /// A turn is a block; the node sizes are Mid's, unused.
+    fn far(size: TextSize) -> Self {
+        Self {
+            zoom: Zoom::Far,
+            frame_gap: space::L,
+            ..Self::mid(size)
+        }
+    }
+
+    /// How wide a lane's track is at Far, inside a block: the block less
+    /// its sides and the lane's label.
+    #[must_use]
+    pub fn track_w(&self) -> f32 {
+        (self.far_w - 2. * space::M - self.lane_label_w - space::S).max(0.)
     }
 }
 
@@ -142,6 +276,38 @@ impl Rect {
         }
     }
 
+    /// Whether the two overlap, or touch.
+    #[must_use]
+    pub fn meets(&self, other: &Self) -> bool {
+        self.x <= other.right()
+            && other.x <= self.right()
+            && self.y <= other.bottom()
+            && other.y <= self.bottom()
+    }
+
+    /// `self` grown by `by` at every side.
+    #[must_use]
+    pub fn grown(&self, by: f32) -> Self {
+        Self {
+            x: self.x - by,
+            y: self.y - by,
+            w: self.w + 2. * by,
+            h: self.h + 2. * by,
+        }
+    }
+
+    /// The smallest rectangle that holds both points.
+    #[must_use]
+    pub fn spanning(a: Pt, b: Pt) -> Self {
+        let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+        Self {
+            x,
+            y,
+            w: (a.x - b.x).abs(),
+            h: (a.y - b.y).abs(),
+        }
+    }
+
     /// The smallest rectangle that holds both.
     #[must_use]
     pub fn union(&self, other: &Self) -> Self {
@@ -161,6 +327,39 @@ pub struct FramePlace {
     /// The turn, by its place in [`Trace::turns`].
     pub turn: usize,
     pub rect: Rect,
+    /// What of the plane's lists is this turn's: a frame holds its cards,
+    /// edges and small nodes, so what is on screen is found frame by frame.
+    pub nodes: Range<usize>,
+    pub edges: Range<usize>,
+    pub waits: Range<usize>,
+    pub asides: Range<usize>,
+}
+
+impl FramePlace {
+    /// A frame of `turn` at `rect` that holds nothing, for a test.
+    #[must_use]
+    pub fn bare(turn: usize, rect: Rect) -> Self {
+        Self {
+            turn,
+            rect,
+            nodes: 0..0,
+            edges: 0..0,
+            waits: 0..0,
+            asides: 0..0,
+        }
+    }
+}
+
+/// What of a plane meets a view: each list's members by their place in the
+/// plane's list, in its order. Only these are built, or painted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub frames: Vec<usize>,
+    pub nodes: Vec<usize>,
+    pub edges: Vec<usize>,
+    pub waits: Vec<usize>,
+    pub asides: Vec<usize>,
+    pub notice: bool,
 }
 
 /// A node drawn as a card.
@@ -228,31 +427,116 @@ pub struct Plane {
     /// What the plane holds, every frame and the notice: what a pan keeps in
     /// view.
     pub bounds: Rect,
+    /// Where each node drawn is, by its id: a card, or in a wait's chip.
+    pub index: HashMap<NodeId, Spot>,
+}
+
+/// Where a node is drawn: its place in [`Plane::nodes`] or [`Plane::waits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    Card(usize),
+    Wait(usize),
 }
 
 impl Plane {
     /// The card of `id`, if it is drawn.
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&NodePlace> {
-        self.nodes.iter().find(|node| node.id == id)
+        match self.index.get(&id)? {
+            Spot::Card(at) => self.nodes.get(*at),
+            Spot::Wait(_) => None,
+        }
     }
 
     /// Where `id` is drawn, as a card or in a chip: what a choice of it
     /// needs to stay.
     #[must_use]
     pub fn rect_of(&self, id: NodeId) -> Option<Rect> {
-        self.node(id).map(|node| node.rect).or_else(|| {
-            self.waits
-                .iter()
-                .find(|chip| chip.ids.contains(&id))
-                .map(|chip| chip.rect)
-        })
+        match self.index.get(&id)? {
+            Spot::Card(at) => self.nodes.get(*at).map(|node| node.rect),
+            Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.rect),
+        }
+    }
+
+    /// The turn (from 0) whose card or chip `id` is.
+    #[must_use]
+    pub fn turn_of(&self, id: NodeId) -> Option<usize> {
+        match self.index.get(&id)? {
+            Spot::Card(at) => self.nodes.get(*at).map(|node| node.turn),
+            Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.turn),
+        }
     }
 
     /// The foot of the newest turn: where the plane's newest node is.
     #[must_use]
     pub fn foot(&self) -> Option<f32> {
         self.frames.last().map(|frame| frame.rect.bottom())
+    }
+
+    /// What meets `view` (a rectangle of the plane), grown by `margin`: the
+    /// frames found by where they are down the plane (they stack in order),
+    /// then each one's cards, edges and small nodes by their own rectangle.
+    /// An edge's curve stays inside the box of its two ends (its control
+    /// points are), so that box is what it is held against.
+    #[must_use]
+    pub fn shown(&self, view: Rect, margin: f32) -> Shown {
+        let view = view.grown(margin);
+        let mut shown = Shown {
+            notice: self.notice.is_some_and(|notice| notice.meets(&view)),
+            ..Shown::default()
+        };
+        let first = self
+            .frames
+            .partition_point(|frame| frame.rect.bottom() < view.y);
+        for (at, frame) in self.frames.iter().enumerate().skip(first) {
+            if frame.rect.y > view.bottom() {
+                break;
+            }
+            if !frame.rect.meets(&view) {
+                continue;
+            }
+            shown.frames.push(at);
+            let meets = |rect: Rect| rect.meets(&view);
+            shown
+                .nodes
+                .extend(frame.nodes.clone().filter(|at| meets(self.nodes[*at].rect)));
+            shown.edges.extend(frame.edges.clone().filter(|at| {
+                let edge = &self.edges[*at];
+                meets(Rect::spanning(edge.start, edge.end))
+            }));
+            shown
+                .waits
+                .extend(frame.waits.clone().filter(|at| meets(self.waits[*at].rect)));
+            shown.asides.extend(
+                frame
+                    .asides
+                    .clone()
+                    .filter(|at| meets(self.asides[*at].rect)),
+            );
+        }
+        shown
+    }
+
+    /// The frame (its place in [`Self::frames`]) at `y` down the plane: the
+    /// one there, or in a gap between two the nearer; over the first, the
+    /// first, and under the last, the last. `None` on a plane of no turn.
+    #[must_use]
+    pub fn frame_at(&self, y: f32) -> Option<usize> {
+        if self.frames.is_empty() {
+            return None;
+        }
+        let at = self
+            .frames
+            .partition_point(|frame| frame.rect.bottom() < y)
+            .min(self.frames.len() - 1);
+        // In the gap over frame `at`: the nearer of the two.
+        if at > 0 && y < self.frames[at].rect.y {
+            let above = self.frames[at - 1].rect.bottom();
+            if y - above < self.frames[at].rect.y - y {
+                return Some(at - 1);
+            }
+        }
+        Some(at)
     }
 }
 
@@ -310,57 +594,94 @@ pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
 /// saved one.
 pub fn assemble<'a>(turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>, m: &Metrics) -> Plane {
     let mut plane = Plane::default();
-    let mut y = 0.;
-    let mut bounds: Option<Rect> = None;
-    let grow = |rect: Rect, bounds: &mut Option<Rect>| {
-        *bounds = Some(bounds.map_or(rect, |held| held.union(&rect)));
-    };
-    for (at, (layout, saved)) in turns.into_iter().enumerate() {
-        if saved && plane.notice.is_none() {
-            let width = 4. * m.node_w;
+    for (layout, saved) in turns {
+        plane.push_turn(layout, saved, m);
+    }
+    plane
+}
+
+impl Plane {
+    /// Turn `layout` (a saved one when `saved`) stacked under the turns the
+    /// plane holds, a gap under the last, with the quiet row over it when it
+    /// is the first saved one.
+    pub fn push_turn(&mut self, layout: &TurnLayout, saved: bool, m: &Metrics) {
+        let at = self.frames.len();
+        let mut y = self
+            .frames
+            .last()
+            .map_or(0., |frame| frame.rect.bottom() + m.frame_gap);
+        // The bounds hold nothing yet on a plane of nothing.
+        let mut fresh = self.frames.is_empty() && self.notice.is_none();
+        let mut grow = |rect: Rect, bounds: &mut Rect| {
+            *bounds = if fresh { rect } else { bounds.union(&rect) };
+            fresh = false;
+        };
+        if saved && self.notice.is_none() {
+            let width = m.notice_w;
             let rect = Rect {
                 x: -width / 2.,
                 y,
                 w: width,
                 h: m.notice_h,
             };
-            plane.notice = Some(rect);
-            grow(rect, &mut bounds);
+            self.notice = Some(rect);
+            grow(rect, &mut self.bounds);
             y += m.notice_h + space::S;
         }
         let frame = layout.frame.down(y);
-        grow(frame, &mut bounds);
-        plane.frames.push(FramePlace {
+        grow(frame, &mut self.bounds);
+        let from = |len: usize, more: usize| len..len + more;
+        self.frames.push(FramePlace {
             turn: at,
             rect: frame,
+            nodes: from(self.nodes.len(), layout.nodes.len()),
+            edges: from(self.edges.len(), layout.edges.len()),
+            waits: from(self.waits.len(), layout.waits.len()),
+            asides: from(self.asides.len(), layout.asides.len()),
         });
-        plane
-            .nodes
-            .extend(layout.nodes.iter().map(|node| NodePlace {
+        for node in &layout.nodes {
+            self.index.insert(node.id, Spot::Card(self.nodes.len()));
+            self.nodes.push(NodePlace {
                 rect: node.rect.down(y),
                 ..node.clone()
-            }));
-        plane
-            .edges
-            .extend(layout.edges.iter().map(|edge| EdgePlace {
-                start: edge.start.down(y),
-                end: edge.end.down(y),
-                ..edge.clone()
-            }));
-        for (into, from) in [
-            (&mut plane.waits, &layout.waits),
-            (&mut plane.asides, &layout.asides),
-        ] {
-            into.extend(from.iter().map(|chip| ChipPlace {
+            });
+        }
+        self.edges.extend(layout.edges.iter().map(|edge| EdgePlace {
+            start: edge.start.down(y),
+            end: edge.end.down(y),
+            ..edge.clone()
+        }));
+        for chip in &layout.waits {
+            for id in &chip.ids {
+                self.index.insert(*id, Spot::Wait(self.waits.len()));
+            }
+            self.waits.push(ChipPlace {
+                centre: chip.centre.down(y),
+                rect: chip.rect.down(y),
+                ..chip.clone()
+            });
+        }
+        self.asides
+            .extend(layout.asides.iter().map(|chip| ChipPlace {
                 centre: chip.centre.down(y),
                 rect: chip.rect.down(y),
                 ..chip.clone()
             }));
-        }
-        y = frame.bottom() + m.frame_gap;
     }
-    plane.bounds = bounds.unwrap_or_default();
-    plane
+
+    /// Index every card and wait by its node again: for a plane made by
+    /// hand.
+    pub fn reindex(&mut self) {
+        self.index.clear();
+        for (at, node) in self.nodes.iter().enumerate() {
+            self.index.insert(node.id, Spot::Card(at));
+        }
+        for (at, chip) in self.waits.iter().enumerate() {
+            for id in &chip.ids {
+                self.index.insert(*id, Spot::Wait(at));
+            }
+        }
+    }
 }
 
 /// One turn (number `turn_at` of the trace) on its own: its frame, its top
@@ -374,6 +695,16 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout
         waits: Vec::new(),
         asides: Vec::new(),
     };
+    // From far away a turn is its block of lanes, every one the same size.
+    if !m.zoom.draws_nodes() {
+        layout.frame = Rect {
+            x: -m.far_w / 2.,
+            y: 0.,
+            w: m.far_w,
+            h: m.far_h,
+        };
+        return layout;
+    }
     let rows = turn
         .nodes
         .iter()
@@ -451,9 +782,9 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout
             continue;
         }
         let rect = Rect {
-            x: centre.x - m.node_w / 2.,
+            x: centre.x - m.wait_w / 2.,
             y: centre.y - m.chip_h / 2.,
-            w: m.node_w,
+            w: m.wait_w,
             h: m.chip_h,
         };
         sides = sides.max(rect.right()).max(-rect.x);
@@ -680,14 +1011,20 @@ fn last_top(plane: &Plane, m: &Metrics) -> Pan {
 /// fits.
 #[must_use]
 pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
-    let room = top_room(m) + m.frame_pad;
-    if plane.bounds.h + room <= view.h {
+    if plane.bounds.h + top_room(m) + m.frame_pad <= view.h {
         return Pan {
             x: 0.,
             y: (top_room(m) - plane.bounds.y).round(),
         };
     }
     last_top(plane, m)
+}
+
+/// Whether the whole session is in a view of `view` when it is placed from
+/// its top: no map is needed then.
+#[must_use]
+pub fn fits(plane: &Plane, m: &Metrics, view: View) -> bool {
+    plane.bounds.h + top_room(m) + m.frame_pad <= view.h && plane.bounds.w <= view.w
 }
 
 /// `pan`, moved across just so far that `rect` is inside the view with
@@ -738,6 +1075,141 @@ pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
         x: pan.x,
         y: (room - foot).round(),
     }
+}
+
+/// Whether the newest of the plane (the last turn's foot) is in view at
+/// `pan`.
+#[must_use]
+pub fn newest_in_view(pan: Pan, plane: &Plane, view: View) -> bool {
+    plane.foot().is_none_or(|foot| {
+        let at = foot + pan.y;
+        at >= 0. && at <= view.h
+    })
+}
+
+/// Where the plane is when it is asked to follow again (the `Follow` chip):
+/// the spine in the middle, the newest at the view's foot, or the plane as
+/// it was when the newest is in view already.
+#[must_use]
+pub fn follow_now(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
+    if newest_in_view(pan, plane, view) {
+        return pan;
+    }
+    let Some(foot) = plane.foot() else {
+        return pan;
+    };
+    let room = view.h - m.frame_pad;
+    Pan {
+        x: 0.,
+        y: (room - foot).round().min(top_room(m)),
+    }
+}
+
+/// The part of the plane a view of `view` shows at `pan`, in the plane's
+/// pixels.
+#[must_use]
+pub fn visible(pan: Pan, view: View) -> Rect {
+    Rect {
+        x: -view.w / 2. - pan.x,
+        y: -pan.y,
+        w: view.w,
+        h: view.h,
+    }
+}
+
+/// A place on the plane kept across a step of zoom: turn `turn` (its place
+/// in [`Plane::frames`]), `share` of the way down its frame, at `at_y` down
+/// the view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchor {
+    pub turn: usize,
+    pub share: f32,
+    pub at_y: f32,
+}
+
+/// The place under `at_y` down a view at `pan`: the turn there and how far
+/// down it.
+#[must_use]
+pub fn anchor_at(plane: &Plane, pan: Pan, at_y: f32) -> Option<Anchor> {
+    let y = at_y - pan.y;
+    let turn = plane.frame_at(y)?;
+    let frame = plane.frames[turn].rect;
+    let share = if frame.h > 0. {
+        ((y - frame.y) / frame.h).clamp(0., 1.)
+    } else {
+        0.
+    };
+    Some(Anchor { turn, share, at_y })
+}
+
+/// Where the plane puts `anchor` back where it was: the same share of the
+/// same turn at the same place down the view, the spine in the middle.
+#[must_use]
+pub fn anchored(plane: &Plane, anchor: Anchor) -> Option<Pan> {
+    let frame = plane.frames.get(anchor.turn)?.rect;
+    Some(Pan {
+        x: 0.,
+        y: (anchor.at_y - (frame.y + anchor.share * frame.h)).round(),
+    })
+}
+
+/// `pan`, moved each way just so far that `rect` is in view with room to
+/// spare, when the view is large enough for that.
+#[must_use]
+pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View) -> Pan {
+    let pan = keep_in_view(pan, rect, view);
+    let spare = space::XL.min(((view.h - rect.h) / 2.).max(0.));
+    let top = rect.y + pan.y;
+    let y = if top + rect.h > view.h - spare {
+        pan.y - (top + rect.h - (view.h - spare))
+    } else if top < spare {
+        pan.y + (spare - top)
+    } else {
+        pan.y
+    };
+    Pan {
+        x: pan.x,
+        y: y.round(),
+    }
+}
+
+/// The room a turn is fitted into in a view of `view`: the view less the
+/// zoom control and the map at its right, kept off both sides so the spine
+/// stays in the middle, and a frame's gap over and under.
+#[must_use]
+pub fn fit_room(view: View, m: &Metrics) -> View {
+    View {
+        w: (view.w - 2. * (m.map_w + 2. * space::M)).max(0.),
+        h: (view.h - 2. * m.frame_gap).max(0.),
+    }
+}
+
+/// The step Fit puts a turn at: Near when its frame at Near (`near`) fits
+/// `room`, else Mid, whether or not it fits there. Far is never fitted to:
+/// it draws no node.
+#[must_use]
+pub fn fit_step(near: Rect, room: View) -> Zoom {
+    if near.w <= room.w && near.h <= room.h {
+        Zoom::Near
+    } else {
+        Zoom::Mid
+    }
+}
+
+/// Where the plane shows turn `turn` fitted: the spine in the middle, the
+/// frame in the middle of the view when it fits it, else its top in view.
+#[must_use]
+pub fn centring(plane: &Plane, m: &Metrics, turn: usize, view: View) -> Option<Pan> {
+    let frame = plane.frames.get(turn)?.rect;
+    let y = if frame.h + 2. * top_room(m) <= view.h {
+        (view.h - frame.h) / 2. - frame.y
+    } else {
+        top_room(m) - frame.y
+    };
+    Some(Pan {
+        x: 0.,
+        y: y.round(),
+    })
 }
 
 #[cfg(test)]
@@ -1215,5 +1687,247 @@ mod tests {
         let middle = points[8];
         let mid = midpoint(start, end);
         assert!((middle.x - mid.x).abs() < 0.01 && (middle.y - mid.y).abs() < 0.01);
+    }
+
+    /// A turn of `rows` spine nodes, ids from `n * 100`, each joined to the
+    /// next.
+    fn column(n: u64, rows: usize) -> TraceTurn {
+        let nodes = (0..rows)
+            .map(|row| node(n * 100 + row as u64, NodeKind::Thinking, row, Lane::Spine))
+            .collect();
+        let edges: Vec<(u64, u64)> = (1..rows)
+            .map(|row| (n * 100 + row as u64 - 1, n * 100 + row as u64))
+            .collect();
+        turn(nodes, &edges)
+    }
+
+    /// Every step's sizes follow the text size, at its smallest and its
+    /// largest: a chip at Mid is a control high (28 px at the default) and
+    /// smaller than a card, its rows closer; a block at Far is wider than a
+    /// card and holds its four lanes.
+    #[test]
+    fn each_step_follows_the_text_size() {
+        let default = Metrics::at(Zoom::Mid, TextSize::DEFAULT);
+        assert_eq!(default.node_h, 28.);
+        for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
+            let (near, mid, far) = (
+                Metrics::at(Zoom::Near, size),
+                Metrics::at(Zoom::Mid, size),
+                Metrics::at(Zoom::Far, size),
+            );
+            assert_eq!(
+                (near.zoom, mid.zoom, far.zoom),
+                (Zoom::Near, Zoom::Mid, Zoom::Far)
+            );
+            assert_eq!(mid.node_h, space::control(size), "{size:?}");
+            assert!(mid.node_w < near.node_w && mid.node_h < near.node_h);
+            assert!(mid.row_gap < near.row_gap);
+            assert!(mid.tile + 2. * mid.pad_y <= mid.node_h);
+            assert!(mid.wait_w <= mid.chip_h + 0.01, "a wait is its glyph");
+            assert!(far.far_w > near.node_w);
+            assert!(far.frame_top + 4. * far.lane_h + 3. * far.lane_gap < far.far_h);
+        }
+        let (small, large) = (
+            Metrics::at(Zoom::Far, TextSize::MIN),
+            Metrics::at(Zoom::Far, TextSize::MAX),
+        );
+        assert!(small.far_w < large.far_w && small.far_h < large.far_h);
+        assert!(small.map_w < large.map_w);
+        assert_eq!(Metrics::at(Zoom::Near, TextSize::DEFAULT).map_w, 72.);
+        let (small, large) = (
+            Metrics::at(Zoom::Mid, TextSize::MIN),
+            Metrics::at(Zoom::Mid, TextSize::MAX),
+        );
+        assert!(small.node_w < large.node_w && small.node_h < large.node_h);
+    }
+
+    /// At Mid a turn is much shorter than at Near; at Far every turn is the
+    /// same block and holds no node, edge or small node.
+    #[test]
+    fn a_turn_at_far_is_one_block_and_at_mid_a_short_one() {
+        let trace = of(vec![column(1, 12), column(2, 3)]);
+        let size = TextSize::DEFAULT;
+        let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
+        let mid = lay_out(&trace, &Metrics::at(Zoom::Mid, size));
+        let far_m = Metrics::at(Zoom::Far, size);
+        let far = lay_out(&trace, &far_m);
+        assert!(mid.frames[0].rect.h < near.frames[0].rect.h / 2.);
+        assert_eq!(mid.nodes.len(), near.nodes.len(), "every node a chip");
+        assert!(far.nodes.is_empty() && far.edges.is_empty() && far.waits.is_empty());
+        for frame in &far.frames {
+            assert_eq!((frame.rect.w, frame.rect.h), (far_m.far_w, far_m.far_h));
+        }
+        assert_eq!(
+            far.frames[1].rect.y - far.frames[0].rect.bottom(),
+            far_m.frame_gap
+        );
+    }
+
+    /// Only what meets the view is shown: the frames there, and in them the
+    /// cards and edges there; a view off the plane shows nothing, and the
+    /// lists say each one by its place in the plane's.
+    #[test]
+    fn only_what_meets_the_view_is_shown() {
+        let trace = of((1..=10).map(|n| column(n, 6)).collect());
+        let m = m();
+        let plane = lay_out(&trace, &m);
+        let view = View { w: 800., h: 600. };
+        let third = plane.frames[3].rect;
+        let pan = Pan {
+            x: 0.,
+            y: -(third.y + m.frame_top),
+        };
+        let shown = plane.shown(visible(pan, view), 0.);
+        assert!(shown.frames.contains(&3), "{shown:?}");
+        assert!(shown.frames.len() <= 2, "the frames there: {shown:?}");
+        let seen = visible(pan, view);
+        for at in &shown.nodes {
+            assert!(plane.nodes[*at].rect.meets(&seen));
+        }
+        let missed = (0..plane.nodes.len())
+            .filter(|at| !shown.nodes.contains(at))
+            .filter(|at| plane.nodes[*at].rect.meets(&seen))
+            .count();
+        assert_eq!(missed, 0, "everything there is shown");
+        assert!(shown.nodes.len() < plane.nodes.len() / 4);
+        for at in &shown.edges {
+            let edge = &plane.edges[*at];
+            assert!(Rect::spanning(edge.start, edge.end).meets(&seen));
+        }
+        assert!(!shown.edges.is_empty());
+        // A margin builds a little past the view.
+        let more = plane.shown(visible(pan, view), 200.);
+        assert!(more.nodes.len() > shown.nodes.len());
+        // Off the plane: nothing.
+        let away = plane.shown(visible(Pan { x: 0., y: 100_000. }, view), 0.);
+        assert_eq!(away, Shown::default());
+        let wide = plane.shown(visible(Pan { x: 5_000., y: 0. }, view), 0.);
+        assert!(wide.frames.is_empty() && wide.nodes.is_empty());
+    }
+
+    /// The frame at a place down the plane: the one there, or in a gap the
+    /// nearer of the two; over the first, the first; under the last, the
+    /// last.
+    #[test]
+    fn the_frame_at_a_place_is_the_nearest() {
+        let m = m();
+        let plane = lay_out(&of(vec![column(1, 2), column(2, 2)]), &m);
+        let (first, second) = (plane.frames[0].rect, plane.frames[1].rect);
+        assert_eq!(plane.frame_at(first.y + 10.), Some(0));
+        assert_eq!(plane.frame_at(first.bottom() + 2.), Some(0));
+        assert_eq!(plane.frame_at(second.y - 2.), Some(1));
+        assert_eq!(plane.frame_at(-500.), Some(0));
+        assert_eq!(plane.frame_at(second.bottom() + 500.), Some(1));
+        assert_eq!(Plane::default().frame_at(0.), None);
+    }
+
+    /// A step of zoom keeps the reader's place: the turn at the view's
+    /// middle stays there, at the same share of its height, at every step;
+    /// and about a point (a pinch's), that point's turn stays under it.
+    #[test]
+    fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
+        let trace = of((1..=6).map(|n| column(n, 5)).collect());
+        let size = TextSize::DEFAULT;
+        let view = View { w: 1_000., h: 700. };
+        let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
+        let third = near.frames[2].rect;
+        // The view's middle 40 % of the way down the third turn.
+        let pan = Pan {
+            x: 30.,
+            y: view.h / 2. - (third.y + 0.4 * third.h),
+        };
+        let anchor = anchor_at(&near, pan, view.h / 2.).unwrap();
+        assert_eq!(anchor.turn, 2);
+        assert!((anchor.share - 0.4).abs() < 0.01);
+        for zoom in [Zoom::Mid, Zoom::Far] {
+            let other = lay_out(&trace, &Metrics::at(zoom, size));
+            let kept = anchored(&other, anchor).unwrap();
+            let frame = other.frames[2].rect;
+            let at = frame.y + 0.4 * frame.h + kept.y;
+            assert!((at - view.h / 2.).abs() <= 1., "{zoom:?}: {at}");
+            assert_eq!(kept.x, 0., "the spine in the middle");
+            assert_eq!(anchor_at(&other, kept, view.h / 2.).unwrap().turn, 2);
+        }
+        // About a point near the top: that point's turn stays under it.
+        let at_y = 80.;
+        let anchor = anchor_at(&near, pan, at_y).unwrap();
+        let mid = lay_out(&trace, &Metrics::at(Zoom::Mid, size));
+        let kept = anchored(&mid, anchor).unwrap();
+        assert_eq!(anchor_at(&mid, kept, at_y).unwrap().turn, anchor.turn);
+    }
+
+    /// A node kept in view comes just inside, each way, and one in view
+    /// stays where it is.
+    #[test]
+    fn a_rect_is_kept_in_view_each_way() {
+        let view = View { w: 800., h: 600. };
+        let rect = Rect {
+            x: -50.,
+            y: 1_000.,
+            w: 100.,
+            h: 40.,
+        };
+        let kept = keep_rect_in_view(Pan { x: 0., y: 0. }, rect, view);
+        assert_eq!(rect.bottom() + kept.y, view.h - space::XL);
+        let up = keep_rect_in_view(Pan { x: 0., y: -1_500. }, rect, view);
+        assert_eq!(rect.y + up.y, space::XL);
+        let fine = Pan { x: 0., y: -800. };
+        assert_eq!(keep_rect_in_view(fine, rect, view), fine);
+    }
+
+    /// Fit takes Near when the turn fits the room at Near, and Mid when it
+    /// does not, however long; it centres a turn that fits and shows the top
+    /// of one that does not. The room leaves the map and the control.
+    #[test]
+    fn fit_takes_near_when_the_turn_fits_else_mid() {
+        let size = TextSize::DEFAULT;
+        let near_m = Metrics::at(Zoom::Near, size);
+        let view = View { w: 1_200., h: 800. };
+        let room = fit_room(view, &near_m);
+        assert!(room.w < view.w - 2. * near_m.map_w && room.h < view.h);
+        let short = lay_out_turn(0, &column(1, 3), &near_m).frame;
+        let long = lay_out_turn(0, &column(1, 30), &near_m).frame;
+        assert_eq!(fit_step(short, room), Zoom::Near);
+        assert_eq!(fit_step(long, room), Zoom::Mid);
+        let wide = Rect {
+            w: room.w + 1.,
+            ..short
+        };
+        assert_eq!(fit_step(wide, room), Zoom::Mid, "too wide");
+        // Centred when it fits; its top in view when not.
+        let plane = lay_out(&of(vec![column(1, 30), column(2, 3)]), &near_m);
+        let pan = centring(&plane, &near_m, 1, view).unwrap();
+        let frame = plane.frames[1].rect;
+        let top = frame.y + pan.y;
+        assert!((top - (view.h - frame.h - top)).abs() <= 1., "centred");
+        let pan = centring(&plane, &near_m, 0, view).unwrap();
+        assert_eq!(plane.frames[0].rect.y + pan.y, near_m.frame_gap);
+        assert!(centring(&plane, &near_m, 5, view).is_none());
+    }
+
+    /// The `Follow` chip's place: the newest at the view's foot when it was
+    /// out of view either way, and nothing moved when it is in view.
+    #[test]
+    fn following_now_brings_the_newest_into_view() {
+        let m = m();
+        let plane = lay_out(&of(vec![column(1, 12)]), &m);
+        let view = View { w: 800., h: 600. };
+        let foot = plane.foot().unwrap();
+        let at_top = Pan { x: 40., y: 0. };
+        assert!(!newest_in_view(at_top, &plane, view));
+        let now = follow_now(at_top, &plane, &m, view);
+        assert!(newest_in_view(now, &plane, view));
+        assert_eq!(foot + now.y, view.h - m.frame_pad);
+        assert_eq!(now.x, 0.);
+        let past = Pan {
+            x: 0.,
+            y: -foot - 300.,
+        };
+        assert!(newest_in_view(
+            follow_now(past, &plane, &m, view),
+            &plane,
+            view
+        ));
+        assert_eq!(follow_now(now, &plane, &m, view), now);
     }
 }
