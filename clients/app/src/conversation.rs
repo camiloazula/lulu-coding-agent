@@ -307,6 +307,13 @@ impl Conversation {
         self.transcript.trace_turn_at(turn, self.now())
     }
 
+    /// Turn `turn` (from 0) in one line (`Transcript::turn_summary`): what
+    /// the turn rail marks and says of it, in either view.
+    #[must_use]
+    pub fn turn_summary(&self, turn: usize) -> Option<agent::turn::trace::TurnSummary> {
+        self.transcript.turn_summary(turn)
+    }
+
     /// The clock the conversation is timed by.
     #[must_use]
     pub const fn clock(&self) -> Clock {

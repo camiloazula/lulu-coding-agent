@@ -82,8 +82,11 @@ a rule it wants changed is changed there (below).
   and `TraceTurn::words`, a node's type, title, qualifier and time, and
   `NodeStatus::words`); one turn reads alone (`Transcript::trace_turn_at`),
   so a drawing keeps the turns that ended and reads again the one that
-  runs. The app
-  draws it as its Trace view ([app.md](app.md) §16); the TUI and ACP do not
+  runs. A turn in one line, without its nodes, is `Transcript::turn_summary`:
+  where it stands (`Standing`: quiet, running, waiting on you, failed, with
+  its `words`), its frame's title and the first line of your message. The app
+  draws the trace as its Trace view ([app.md](app.md) §16) and the summaries
+  as its turn rail, on either view (§7); the TUI and ACP do not
   ([app-trace-proposal.md](app-trace-proposal.md)).
 
 **A change to a turn's rules is one pull request in the reducer, with its test

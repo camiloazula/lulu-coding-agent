@@ -127,13 +127,13 @@ You move over it, in and out of it, and choose a node to read it.
 ```text
 ┌ Chat | Trace ──────────────────────────────────────────────────┐
 │ ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  [ − Near + ] │
-│ ╭ Turn 2 · 18.4s · 41.2k → 1.1k ─────────────────────╮  ┌───┐  │
-│ ┆                 ┌ You ──────────┐                  ┆  │ ▪ │  │
-│ ┆                 │ explain this… │                  ┆  │ ▣ │  │
-│ ┆                 └───────○───────┘                  ┆  │ ▪ │  │
-│ ┆                 ┌───────○───────┐                  ┆  │ ▪ │  │
-│ ┆                 │ Model · req 1 │                  ┆  └───┘  │
-│ ┆                 └───────○───────┘                  ┆   map   │
+│ ╭ Turn 2 · 18.4s · 41.2k → 1.1k ─────────────────────╮         │
+│ ┆                 ┌ You ──────────┐                  ┆         │
+│ ┆                 │ explain this… │                  ┆         │
+│ ┆                 └───────○───────┘                  ┆      ─  │
+│ ┆                 ┌───────○───────┐                  ┆    ───  │
+│ ┆                 │ Model · req 1 │                  ┆      ─  │
+│ ┆                 └───────○───────┘                  ┆   rail  │
 │ ┆         ╭───────────────┼───────────────╮          ┆         │
 │ ┆ ┌───────○──────┐ ┌──────○──────┐ ┌──────○───────┐  ┆         │
 │ ┆ │ Read         │ │ Search      │ │ Run          │  ┆         │
@@ -178,7 +178,7 @@ You move over it, in and out of it, and choose a node to read it.
   pixels pans wherever it began, and one let go where it began is a click
   (on a node it chooses the node, on the ground it clears the choice).
 - **Zoom.** Pinch, or `⌘` with the scroll wheel, about the pointer; a zoom
-  control and Fit at the top right, in one row over the map; and in the plane's own key
+  control and Fit at the top right, in one row; and in the plane's own key
   context `=` in, `-` out, `0` Fit (`⌘=`, `⌘−` and `⌘0` are the window's text
   size). Zoom is in three steps (below), not a free scale.
 - **Turns are frames.** Each turn is a rounded region with a 1 px dashed
@@ -187,14 +187,13 @@ You move over it, in and out of it, and choose a node to read it.
   `Turn 2 · 18.4s · 41k → 1.1k`. Frames follow each other top to bottom
   with a gap, so the whole session is one column of frames. Opening the view
   shows the last turn, its top in view (the whole session when it fits).
-- **The map.** A strip down the right edge under the zoom control, 72 px wide
-  on `surface`: every frame as a block in `line`, the turn chosen in `muted`
-  (never an `accent` fill: a turn that fills the map would be one block of
-  it), the part on screen as a rectangle; a press or a drag in it pans. It is
-  drawn only when the session is taller than the view, never because it is
-  too wide (the pane opened beside the plane). Whatever the view places
+- **The turn rail.** What is built in place of a map of the plane: the
+  column's turn rail (app.md §7), the same on the conversation, a quiet tick
+  a turn at the right edge, the turn at the middle of the view longer and in
+  `text`, a turn that runs, waits or failed in its colour, a caption under
+  the pointer, and a press or a drag goes to a turn. Whatever the view places
   (opening, Fit, a turn shown, the node chosen kept in view) is placed in the
-  part of the view clear of the controls at the top and of the map.
+  part of the view clear of the controls at the top and of the rail.
 - **Live.** A running node has the turning ring of a running step, and the
   edge into it carries a dash that moves on with the window's 80 ms tick (no
   frame callback: app.md §5). The plane follows the newest node unless the
@@ -425,7 +424,7 @@ does nothing.
 - **Nodes are ordinary elements** placed absolutely on the plane at
   `cell × pitch + pan`, with the theme's `Slot`s and type scale, so text,
   hover, focus and the screenshot tests work as everywhere else.
-- **The ground, the edges and the map are painted** with `canvas` and
+- **The ground and the edges are painted** with `canvas` and
   `PathBuilder`, as the still ring is (`icons.rs`). A Far block's bars
   are elements, placed in pixels from their share of the turn's clock: a
   block on screen holds a few dozen.
@@ -434,7 +433,7 @@ does nothing.
   and the tests with them. Three node designs at one scale each need none of
   that, so the zoom is stepped (§8).
 - **Only what is on screen is built.** A node is an element only while its
-  rectangle meets the viewport (and the map draws blocks, never nodes), so a
+  rectangle meets the viewport (and the turn rail draws a tick a turn), so a
   session of forty turns costs what its visible part costs: a frame of forty
   turns of thirty nodes went from 36 ms with every node built to under 2 ms
   (a debug build), and a test holds it there.
@@ -487,7 +486,7 @@ It was built in five steps, each behind the one gate, in this order:
 2. **The plane.** The `Chat | Trace` switch in the strip, the ground, pan,
    every turn a frame at Near: the cards with their `Kind` icons, the ports,
    the edges, the waiting nodes. Screenshot references.
-3. **The session.** Fit, the map, building only what is on screen,
+3. **The session.** Fit, the turn rail, building only what is on screen,
    following a live turn; zoom at Mid and Far, the lanes in a Far frame.
 4. **Reading a node.** The facts block on the Steps tab, a `Request` node's
    page, the hover caption, keys, search.

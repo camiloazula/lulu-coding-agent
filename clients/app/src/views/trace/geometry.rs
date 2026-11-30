@@ -118,8 +118,9 @@ pub struct Metrics {
     pub lane_gap: f32,
     pub lane_label_w: f32,
     pub track_h: f32,
-    /// The map down the plane's right edge, across.
-    pub map_w: f32,
+    /// The room the turn rail keeps at the plane's right edge, across
+    /// (`views::rail`), when it is drawn.
+    pub rail_w: f32,
     /// A control over the plane (the zoom's, Fit, Follow), high.
     pub control_h: f32,
     /// The caption a node shows beside it, across: nineteen of the chrome's
@@ -144,6 +145,13 @@ impl Metrics {
             Zoom::Mid => Self::mid(size),
             Zoom::Far => Self::far(size),
         }
+    }
+
+    /// A caption's width for text of `size`: nineteen of the chrome's
+    /// letters, the plane's and the turn rail's.
+    #[must_use]
+    pub fn caption_w_at(size: TextSize) -> f32 {
+        Self::letters(19., size)
     }
 
     /// `letters` of the chrome's text across, even, so that a box on the
@@ -188,10 +196,9 @@ impl Metrics {
             lane_gap,
             lane_label_w: (4. * Slot::Ui.size_at(size)).round(),
             track_h: space::S,
-            // 72 px at the default size, and more with the text.
-            map_w: Self::letters(5.5, size),
+            rail_w: crate::views::rail::Metrics::at(size).room(),
             control_h: space::control(size),
-            caption_w: Self::letters(19., size),
+            caption_w: Self::caption_w_at(size),
             controls_w: Self::letters(13., size),
             find_least_w: Self::letters(9., size),
         }
@@ -1026,8 +1033,8 @@ fn top_room(m: &Metrics) -> f32 {
 }
 
 /// The part of a view that content is placed in, clear of what is drawn over
-/// the plane: the row of controls at its top and, when the map is drawn,
-/// the map's strip at its right.
+/// the plane: the row of controls at its top and, when the turn rail is
+/// drawn, the rail's room at its right.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Safe {
     /// Kept free at the view's top.
@@ -1037,12 +1044,12 @@ pub struct Safe {
 }
 
 impl Safe {
-    /// The safe area at `m`, the map drawn or not.
+    /// The safe area at `m`, the turn rail drawn or not.
     #[must_use]
-    pub fn of(m: &Metrics, map: bool) -> Self {
+    pub fn of(m: &Metrics, rail: bool) -> Self {
         Self {
             top: top_room(m),
-            right: if map { m.map_w + 2. * space::M } else { 0. },
+            right: if rail { m.rail_w } else { 0. },
         }
     }
 }
@@ -1071,15 +1078,14 @@ pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
 }
 
 /// Whether the whole session is as tall as a view of `view`, or less, when it
-/// is placed from its top: the map, a strip of the turns down the plane, is
-/// drawn only when it is not.
+/// is placed from its top.
 #[must_use]
 pub fn fits_tall(plane: &Plane, m: &Metrics, view: View) -> bool {
     plane.bounds.h + top_room(m) + m.frame_pad <= view.h
 }
 
 /// Whether the whole session is in a view of `view` when it is placed from
-/// its top: no map is needed then.
+/// its top.
 #[must_use]
 pub fn fits(plane: &Plane, m: &Metrics, view: View) -> bool {
     fits_tall(plane, m, view) && plane.bounds.w <= view.w
@@ -1213,7 +1219,7 @@ pub fn anchored(plane: &Plane, anchor: Anchor) -> Option<Pan> {
 }
 
 /// `pan`, moved each way just so far that `rect` is in the view's `safe` part
-/// (under its controls, clear of the map) with room to spare, when it is
+/// (under its controls, clear of the turn rail) with room to spare, when it is
 /// large enough for that.
 #[must_use]
 pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
@@ -1234,12 +1240,12 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
 }
 
 /// The room a turn is fitted into in a view of `view`: the view less the
-/// zoom control and the map at its right, kept off both sides so the spine
-/// stays in the middle, and a frame's gap over and under.
+/// turn rail's room at its right, kept off both sides so the spine stays in
+/// the middle, and the row of controls over and under.
 #[must_use]
 pub fn fit_room(view: View, m: &Metrics) -> View {
     View {
-        w: (view.w - 2. * (m.map_w + 2. * space::M)).max(0.),
+        w: (view.w - 2. * m.rail_w).max(0.),
         h: (view.h - 2. * top_room(m)).max(0.),
     }
 }
@@ -1437,7 +1443,7 @@ pub const CAPTION_GAP: f32 = space::M;
 
 /// Where a caption `w` by `h` sits for a node drawn at `node` (in the
 /// view's own pixels, its top left at 0, 0) in a view of `view` whose `safe`
-/// part is clear of the controls and the map: to the node's right, its top
+/// part is clear of the controls and the turn rail: to the node's right, its top
 /// level with the node's; to its left when there is no room on the right;
 /// under it when there is room at neither side (a narrow plane), and over it
 /// when there is no room under it either, so it never covers its node. It
@@ -1986,8 +1992,7 @@ mod tests {
             Metrics::at(Zoom::Far, TextSize::MAX),
         );
         assert!(small.far_w < large.far_w && small.far_h < large.far_h);
-        assert!(small.map_w < large.map_w);
-        assert_eq!(Metrics::at(Zoom::Near, TextSize::DEFAULT).map_w, 72.);
+        assert!(small.rail_w < large.rail_w);
         let (small, large) = (
             Metrics::at(Zoom::Mid, TextSize::MIN),
             Metrics::at(Zoom::Mid, TextSize::MAX),
@@ -2131,14 +2136,14 @@ mod tests {
 
     /// Fit takes Near when the turn fits the room at Near, and Mid when it
     /// does not, however long; it centres a turn that fits and shows the top
-    /// of one that does not. The room leaves the map and the control.
+    /// of one that does not. The room leaves the turn rail's at each side.
     #[test]
     fn fit_takes_near_when_the_turn_fits_else_mid() {
         let size = TextSize::DEFAULT;
         let near_m = Metrics::at(Zoom::Near, size);
         let view = View { w: 1_200., h: 800. };
         let room = fit_room(view, &near_m);
-        assert!(room.w < view.w - 2. * near_m.map_w && room.h < view.h);
+        assert!(room.w <= view.w - 2. * near_m.rail_w && room.h < view.h);
         let short = lay_out_turn(0, &column(1, 3), &near_m).frame;
         let long = lay_out_turn(0, &column(1, 30), &near_m).frame;
         assert_eq!(fit_step(short, room), Zoom::Near);
@@ -2271,7 +2276,7 @@ mod tests {
     }
 
     /// A caption sits to its node's right, to its left when there is no
-    /// room (the map's room kept), under it when there is room at neither
+    /// room (the rail's room kept), under it when there is room at neither
     /// side, over it at the plane's foot, and never leaves the safe part of
     /// the plane.
     #[test]
@@ -2284,15 +2289,15 @@ mod tests {
             h: 56.,
         };
         let open = Safe::default();
-        let map = |right: f32| Safe { top: 0., right };
+        let rail = |right: f32| Safe { top: 0., right };
         let (w, h) = (248., 120.);
         let right = caption_at(card(100., 100.), w, h, view, open);
         assert_eq!(right, Pt { x: 334., y: 100. }, "to its right, level");
-        let left = caption_at(card(600., 100.), w, h, view, map(100.));
+        let left = caption_at(card(600., 100.), w, h, view, rail(100.));
         assert_eq!(
             left,
             Pt { x: 340., y: 100. },
-            "the map's room kept: to its left"
+            "the rail's room kept: to its left"
         );
         let narrow = View { w: 400., h: 600. };
         let under = caption_at(card(90., 100.), w, h, narrow, open);
@@ -2312,9 +2317,9 @@ mod tests {
         // A node at the foot of a wide plane, beside: held inside.
         let low = caption_at(card(100., 560.), w, h, view, open);
         assert_eq!(low.y, 600. - CAPTION_GAP - h);
-        // A node at the right edge of a narrow plane with the map: under it,
-        // clear of the map.
-        let edge = caption_at(card(300., 100.), w, h, narrow, map(90.));
+        // A node at the right edge of a narrow plane with the rail: under
+        // it, clear of the rail.
+        let edge = caption_at(card(300., 100.), w, h, narrow, rail(90.));
         assert!(edge.x + w <= narrow.w - 90. - CAPTION_GAP && edge.x >= CAPTION_GAP);
         // Under the controls at the top.
         let top = caption_at(
@@ -2330,26 +2335,26 @@ mod tests {
         assert_eq!(top.y, 48.);
         for node in [card(-50., -40.), card(900., 700.), card(400., 300.)] {
             for view in [view, narrow] {
-                let at = caption_at(node, w, h, view, map(80.));
+                let at = caption_at(node, w, h, view, rail(80.));
                 assert!(at.x >= CAPTION_GAP && at.x + w <= view.w - 80. - CAPTION_GAP + 0.5);
                 assert!(at.y >= CAPTION_GAP && at.y + h <= view.h - CAPTION_GAP + 0.5);
             }
         }
     }
 
-    /// The safe part: under the controls' row at the top, clear of the map
-    /// at the right when it is drawn; a chosen card is kept whole inside it,
+    /// The safe part: under the controls' row at the top, clear of the turn
+    /// rail at the right when it is drawn; a chosen card is kept whole inside it,
     /// and the plane opens with the first frame's top under the controls.
     #[test]
-    fn the_safe_part_is_under_the_controls_and_clear_of_the_map() {
+    fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
         let m = m();
         let without = Safe::of(&m, false);
         let with = Safe::of(&m, true);
         assert_eq!(without.top, space::M + m.control_h + space::S);
         assert_eq!(without.right, 0.);
-        assert_eq!(with.right, m.map_w + 2. * space::M);
+        assert_eq!(with.right, m.rail_w);
         let view = View { w: 800., h: 600. };
-        // A card under the map: it comes left, whole and clear of it.
+        // A card under the rail: it comes left, whole and clear of it.
         let rect = Rect {
             x: 250.,
             y: 100.,
@@ -2373,7 +2378,7 @@ mod tests {
         );
         let pan = opening(&plane, &m, view);
         assert!(plane.frames[0].rect.y + pan.y >= without.top);
-        // A session only too wide for the view needs no map; one too tall does.
+        // A session only too wide for the view is as tall as it, not in it.
         let narrow = View { w: 100., h: 600. };
         assert!(fits_tall(&plane, &m, narrow) && !fits(&plane, &m, narrow));
     }

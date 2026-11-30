@@ -18,6 +18,7 @@ mod meter;
 pub mod palette;
 pub mod pane;
 mod popover;
+pub mod rail;
 pub mod run_line;
 pub mod settings;
 mod sheets;
@@ -60,9 +61,9 @@ use crate::starters::Starters;
 use crate::theme::tokens;
 use palette::Palette;
 
-/// The side margin of the centre column: the composer's box and the
-/// transcript's rows both sit this far from the column's edges, so the answer
-/// spans what the composer spans (`app.md` §7).
+/// The side margin of the centre column: the composer's box sits this far
+/// from the column's edges, and the transcript's rows this far from its left
+/// edge (at its right they keep the turn rail's gutter, `app.md` §7).
 const COLUMN_MARGIN: f32 = 16.;
 /// How often the window ticks while a turn runs.
 const TICK: std::time::Duration = std::time::Duration::from_millis(80);
@@ -86,6 +87,9 @@ pub struct Workspace {
     /// The Trace view: whether it is on, where its plane is, the node chosen
     /// (`app.md` §16).
     trace: TraceState,
+    /// The turn rail at the centre column's right edge, in either view
+    /// (`app.md` §7).
+    rail: rail::RailState,
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
@@ -209,6 +213,7 @@ impl Workspace {
             conversation: Conversation::default(),
             transcript: TranscriptState::new(cx),
             trace: TraceState::new(),
+            rail: rail::RailState::new(),
             files_changed: 0,
             pane: Pane::new(cx),
             tick: 0,
@@ -328,6 +333,7 @@ impl Workspace {
                     self.clear_queue();
                     self.transcript.reset();
                     self.trace.reset();
+                    self.rail.reset();
                     self.conversation_cleared(cx);
                 }
                 AgentEvent::WorkingSetChanged { session_id, change }
@@ -769,6 +775,11 @@ impl Render for Workspace {
         // the pane that replaces the transcript under 1280 px, or the
         // transcript) over the composer, which never moves between them.
         let empty = empty::applies(self);
+        // Where the centre column shows neither view, the turn rail is not
+        // drawn, and whatever the pointer did on it is over.
+        if (empty && !expanded) || replaces {
+            self.rail_put_away();
+        }
         if !empty && self.room.focused(window) {
             // The starters went with the first message; the keyboard stays
             // with the composer.
@@ -803,9 +814,16 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_do))
             .capture_key_down(cx.listener(Self::on_key))
             .on_mouse_move(cx.listener(Self::drag_pane_edge))
+            // A scrub of the turn rail goes on past the rail.
+            .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                ws.rail_scrub(event, cx);
+            }))
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|ws, _, _, cx| ws.drop_pane_edge(cx)),
+                cx.listener(|ws, _, _, cx| {
+                    ws.rail_release();
+                    ws.drop_pane_edge(cx);
+                }),
             )
             .child(centre)
             .children(beside.then(|| pane::render(self, window, cx, true)))

@@ -310,6 +310,15 @@ impl Tokens {
         at(paint, 0.55)
     }
 
+    /// A tick of the turn rail near an open end of its window, `step` ticks
+    /// from that end (0 the end itself): `paint` at 25 %, 50 % and 75 %, so
+    /// the rail reads as going on past what it shows. Stepped, never drawn
+    /// on a frame of its own.
+    pub fn rail_fade(&self, paint: Hsla, step: usize) -> Hsla {
+        const FADES: [f32; 3] = [0.25, 0.5, 0.75];
+        FADES.get(step).map_or(paint, |share| at(paint, *share))
+    }
+
     /// The window's colour over the accent, under the pointer.
     pub fn on_accent_hover(&self) -> Hsla {
         at(self.bg, 0.14)

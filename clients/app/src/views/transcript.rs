@@ -8,8 +8,10 @@
 //! follows what streams in while the reader is at the end, and a button
 //! brings back one who scrolled up. Under it, the live area (`live`).
 //!
-//! Content spans the composer's width, with the composer's side margin
-//! (`COLUMN_MARGIN`), at every window width.
+//! Content starts where the composer's box does, at the composer's side
+//! margin (`COLUMN_MARGIN`), and ends at the turn rail's gutter
+//! (`rail::Metrics::gutter`), so no tick of the rail lands on a row's words,
+//! at every window width.
 
 mod button;
 mod cards;
@@ -52,7 +54,7 @@ use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
 use super::pane::StepKey;
-use super::Workspace;
+use super::{rail, Workspace};
 use crate::conversation::Conversation;
 use crate::icons::Glyph;
 use crate::pictures::{Picture, Pictures};
@@ -218,16 +220,43 @@ impl TranscriptState {
             }
         });
         if let Some(turn) = self.reveal.take() {
-            let first = self.rows.iter().position(|row| match row.place {
-                Place::Folded(at) | Place::Block(at, _) | Place::Member(at, _, _) => at == turn,
-                Place::Notice(_) | Place::Saved => false,
-            });
-            if let Some(first) = first {
+            if let Some(first) = self.first_row_of(turn) {
                 self.list.update(cx, |list, cx| {
                     list.scroll_to_item(first, cx);
                 });
             }
         }
+    }
+
+    /// The first row of turn `turn` (from 0), as the rows were last planned.
+    fn first_row_of(&self, turn: usize) -> Option<usize> {
+        self.rows
+            .iter()
+            .position(|row| turn_of(row.place) == Some(turn))
+    }
+
+    /// Scroll to turn `turn`'s first row (folded or open, as it is) and stop
+    /// following the end: the turn rail's press. Nothing is unfolded.
+    pub(in crate::views) fn go_to_turn(&self, turn: usize, cx: &mut Context<Workspace>) {
+        if let Some(first) = self.first_row_of(turn) {
+            self.list
+                .update(cx, |list, cx| list.scroll_to_item(first, cx));
+        }
+    }
+
+    /// Which turn holds the middle of what the list shows, and which turns
+    /// it shows (`rail::Seen`), read from where the reader is and the heights
+    /// the list measured; with what says where the reader is (`rail::Spot`).
+    /// What the turn rail marks in the conversation.
+    pub(in crate::views) fn rail_seen(&self, cx: &App) -> (Option<rail::Seen>, rail::Spot) {
+        seen_in(self.list.read(cx), &self.rows)
+    }
+
+    /// [`Self::rail_seen`] again once the list is laid out: what the rail
+    /// checks its marks by, after the list placed its rows in the frame.
+    pub(in crate::views) fn rail_recheck(&self) -> rail::Recheck {
+        let (list, rows) = (self.list.clone(), self.rows.clone());
+        Box::new(move |cx: &App| seen_in(list.read(cx), &rows))
     }
 
     /// Make the links of every answer whose text changed since it was last
@@ -338,6 +367,33 @@ impl TranscriptState {
         }
         out
     }
+}
+
+/// The turn (from 0) a row is part of; `None` for a notice.
+const fn turn_of(place: Place) -> Option<usize> {
+    match place {
+        Place::Folded(at) | Place::Block(at, _) | Place::Member(at, _, _) => Some(at),
+        Place::Notice(_) | Place::Saved => None,
+    }
+}
+
+/// The most rows the rail reads in view: more than a view holds.
+const IN_VIEW_MOST: usize = 400;
+
+/// What the list shows of `rows`, for the turn rail: the turn at its middle,
+/// the turns in view, and where the reader is.
+fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spot) {
+    let (spans, top, bottom) = list.in_view(IN_VIEW_MOST);
+    let turns = spans.into_iter().filter_map(|(at, from, to)| {
+        rows.get(at)
+            .and_then(|row| turn_of(row.place))
+            .map(|turn| (turn, from, to))
+    });
+    let (row, into) = list.spot();
+    (
+        rail::Seen::of(turns, top, bottom),
+        rail::Spot::List(row, into),
+    )
 }
 
 /// Bring the transcript's frame up to the conversation without drawing the
@@ -502,16 +558,29 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
-    // The rows carry their own spacing (`plan::Row::gap`).
-    .side(COLUMN_MARGIN)
+    // The rows carry their own spacing (`plan::Row::gap`); at the right they
+    // keep the turn rail's gutter, in every session, so a second turn
+    // re-flows nothing.
+    .sides(COLUMN_MARGIN, rail::Metrics::at(t.size).gutter())
     .ends(24., 16.);
+    // The turn rail at the list's right edge, where the plane has it.
+    let (seen, spot) = ws.transcript.rail_seen(cx);
+    let recheck = ws.transcript.rail_recheck();
+    let rail = rail::render(ws, seen, spot, Some(recheck), cx);
     let live = live::area(ws, &t, &mono, ws.tick(), cx);
     v_flex()
         .id("transcript")
         .test_support()
         .flex_1()
         .min_h_0()
-        .child(div().flex_1().min_h_0().child(scroller))
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(scroller)
+                .children(rail),
+        )
         .children(live)
 }
 

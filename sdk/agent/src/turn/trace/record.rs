@@ -147,6 +147,24 @@ impl TraceLog {
         }
     }
 
+    /// The turn's tokens, in and out: what `Done` said, else the sum of its
+    /// requests' so far.
+    pub(super) fn tokens(&self) -> (u32, u32) {
+        self.totals.unwrap_or_else(|| {
+            self.requests.iter().fold((0, 0), |(i, o), request| {
+                (
+                    i + request.usage.input_tokens,
+                    o + request.usage.output_tokens,
+                )
+            })
+        })
+    }
+
+    /// A question waits on you: a wait not yet answered.
+    pub(super) fn waits_on_you(&self) -> bool {
+        self.waits.iter().any(|wait| wait.ended.is_none())
+    }
+
     fn request_mut(&mut self, n: u32) -> Option<&mut RequestLog> {
         self.requests
             .iter_mut()
