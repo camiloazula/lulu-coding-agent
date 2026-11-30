@@ -469,6 +469,7 @@ impl Workspace {
             .begin_with(sent.shown.clone(), Picture::all(&sent.images));
         self.stir();
         self.transcript.touch();
+        self.trace.follow_again();
         self.transcript.follow(cx);
         self.keep_ticking(cx);
         cx.notify();

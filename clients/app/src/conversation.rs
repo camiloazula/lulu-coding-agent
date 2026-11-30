@@ -278,6 +278,28 @@ impl Conversation {
         &self.transcript
     }
 
+    /// The conversation's trace (`agent::turn::trace`) as the clock reads
+    /// now: what still runs has run until then, so a held clock gives fixed
+    /// times.
+    #[must_use]
+    pub fn trace(&self) -> agent::turn::trace::Trace {
+        self.transcript.trace_at(self.now())
+    }
+
+    /// Turn `turn` (from 0) of [`Self::trace`] alone, read without the
+    /// others: the Trace view keeps the turns that ended and reads again the
+    /// one that runs.
+    #[must_use]
+    pub fn trace_turn(&self, turn: usize) -> Option<agent::turn::trace::TraceTurn> {
+        self.transcript.trace_turn_at(turn, self.now())
+    }
+
+    /// How many turns the conversation has, without reading them.
+    #[must_use]
+    pub fn turn_count(&self) -> usize {
+        self.transcript.turn_count()
+    }
+
     /// A turn runs: the send button is Stop.
     pub fn running(&self) -> bool {
         self.transcript.live.streaming

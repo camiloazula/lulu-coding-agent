@@ -1,6 +1,7 @@
 # Proposal: a Trace view of a session, drawn as a node graph
 
-Status: accepted, 2026-11-29, and being built in the order of §7. It amends
+Status: accepted, 2026-11-29, and being built in the order of §7; what is
+built is described in [app.md](app.md) §16. It amends
 [app.md](app.md) §5, §7, §14 and §15, [frontends.md](frontends.md) (what the
 reducer holds) and, for saved sessions only, the decision on #488 in
 [sessions.md](sessions.md).
@@ -163,33 +164,42 @@ You move over it, in and out of it, and choose a node to read it.
   `message-circle` is the You node's) and `Chrome::ViewTrace` is `workflow`
   (two nodes joined by a line). The part in use is on `raised` with its word
   in `text` and its icon in `accent`; the other is `muted`. Under the width
-  where the strip gets tight the words go and the icons stay, each with its
-  name and key in the tooltip.
+  where the strip gets tight the words go and the icons stay. Each part's
+  tooltip is its name alone: a control never names its key (app.md §6).
 - **The other ways in.** A turn's fold row in the conversation
-  (`3 steps · 8.1s`) opens Trace on that turn; a key and a palette command
-  switch the view.
+  (`3 steps · 8.1s`) opens Trace on that turn; `⇧⌘T`, the View menu's item
+  and a palette row switch the view.
 
 ### The plane
 
 - **Ground.** `bg`, with a dot grid in `line` every 24 px that moves and
   scales with the plane, so a drag is felt.
-- **Pan.** Two-finger scroll, or a drag on empty ground (the hand cursor).
-  A drag that starts on a node chooses it and does not pan.
+- **Pan.** Two-finger scroll, or a drag, on empty ground or on a node alike:
+  at Near a fan's row is mostly cards, so a press that moves past a few
+  pixels pans wherever it began, and one let go where it began is a click
+  (on a node it chooses the node, on the ground it clears the choice).
 - **Zoom.** Pinch, or `⌘` with the scroll wheel, about the pointer; a zoom
-  control and Fit at the top right, over the map. Zoom is in three steps (below), not a
-  free scale.
+  control and Fit at the top right, over the map; and in the plane's own key
+  context `=` in, `-` out, `0` Fit (`⌘=`, `⌘−` and `⌘0` are the window's text
+  size). Zoom is in three steps (below), not a free scale.
 - **Turns are frames.** Each turn is a rounded region with a 1 px dashed
-  `line` border and a title on its top edge: `Turn 2 · 18.4s · 41.2k → 1.1k`.
-  Frames follow each other top to bottom with a gap, so the whole session is
-  one column of frames. Opening the view fits the turn in front; a click on a
-  turn's fold row in the conversation (`3 steps · 8.1s`) opens the view on
-  that frame.
+  border, clear in both themes, and its title inside it at its top left
+  (not a legend across the border, which a window paints over its words):
+  `Turn 2 · 18.4s · 41k → 1.1k`. Frames follow each other top to bottom
+  with a gap, so the whole session is one column of frames. Opening the view
+  shows the last turn, its top in view (the whole session when it fits); a
+  click on a turn's fold row in the conversation (`3 steps · 8.1s`) opens the
+  view on that frame.
 - **The map.** A strip down the right edge, 72 px wide on `surface`: every
   frame as a block, the part on screen as a rectangle; a drag in it pans. It hides on a
   session of one turn that fits.
-- **Live.** A running node has the glint crossing it, and the edge into it
-  carries a moving dash; the plane follows the newest node unless the reader
-  has moved it (the transcript's rule), and a `Follow` chip brings it back.
+- **Live.** A running node has the turning ring of a running step, and the
+  edge into it carries a dash that moves on with the window's 80 ms tick (no
+  frame callback: app.md §5). The plane follows the newest node unless the
+  reader has moved it (the transcript's rule): it moves by itself only when
+  a node came out of view, just so far that it is in view, and never for an
+  event that adds no node or a node already in view; sending a message, or a
+  `Follow` chip, makes it follow again.
 
 ### The layout
 
@@ -207,10 +217,13 @@ rule and not a solver, with no graph library taken on:
   it on the spine. More than five fold into a `Fold` node that opens in
   place, so a turn grows down and never far sideways.
 - **Waiting sits on the edge** into the call it held, a small `warn` node,
-  so a wait reads as a stop on the way and not as work.
-- **Thoughts and text ride in their request's card** by default (`thought
-  4.2s`, the first line of the text), and open into nodes of their own on a
-  click, to the left of the spine. A long turn stays short.
+  so a wait reads as a stop on the way and not as work. Several waits on one
+  edge (a fold of gated calls) are one node that counts them and says their
+  total (`6 waits · 12.4s`).
+- **Thoughts and text ride in their request's card** by default (the first
+  line of the text is the card's title; a request that wrote none says what
+  it did, `Called 3 tools`), and open into nodes of their own on a click, to
+  the left of the spine. A long turn stays short.
 - **Later:** a compaction, and a side agent (`/aside`), are a branch to the
   right of the spine in a frame of their own inside the turn's.
 
@@ -222,23 +235,28 @@ of a live turn.
 ### The nodes
 
 A node is a card on `surface` with a 1 px `line` border and the radius of
-the transcript's cards, 220 px wide.
+the transcript's cards, about 220 px wide (seventeen of the chrome's letters,
+so it grows with the text size, as every size of the plane does).
 
 - **Top row:** the type, as an icon tile and one word. The tile is 24 px
   square with a 6 px radius, filled with the kind's colour at 14%, and holds
   the kind's 14 px icon in that colour; the word (`Model`, `Read`, `Run`,
   `Edit`, `Search`, `Waiting`) follows it in the same colour, Medium. At the
   right end, the status glyph when there is one to show (the turning ring,
-  the circled cross, the pause), else nothing.
-- **Second row:** the title in `text`, one line, cut with `…`.
-- **Third row, only when there is something to say:** meta in `muted`
-  (`112 lines`, `12.4k → 96`, `cache 71%`).
+  the circled question, the circled cross, the pause), else its time.
+- **Second row:** the title in `text`, one line, cut with `…` (a path cut
+  from the left, so its file's name stays), and after it what qualifies it
+  in `muted`, as wide as it needs (`112 lines`, a request's `12k → 96`). A
+  request's thought time and its model are the caption's and the facts
+  block's, not the card's. The cards keep one height, so the rows of a turn
+  line up.
 - **Ports.** A 6 px ring on the top edge (in) and the bottom edge (out), in
-  `line`; filled with the kind's colour when the node is chosen or hovered.
-- **Status** is the left edge, 2 px: nothing for done, `accent` with the
-  glint for running, `warn` for waiting on you, `err` for failed or denied.
-  Done is quiet: a plane of green ticks says nothing.
-- **Chosen:** the border is `hint`, as the one box that has the keyboard.
+  the edges' colour; filled with the kind's colour when the node is chosen.
+- **Status** is the left edge, 2 px: nothing for done, `accent` for running,
+  `warn` for waiting on you, `err` for failed, denied or stopped. Done is
+  quiet: a plane of green ticks says nothing.
+- **Hover** raises the border to `hint`. **Chosen:** the border and the ports
+  take the kind's colour, and the edges touching it brighten.
 
 Colours are the tokens the theme already has, so every preset and the colour
 picker carry over with no new hue:
@@ -268,7 +286,7 @@ takes it; the rest are new and added in `assets.rs`.
 | You | `message-circle` | new |
 | Request | `cpu` | Settings › Defaults: the model |
 | Thinking | `sparkles` | the reasoning glyph |
-| Text, the answer | `text` | new |
+| Text, the answer | `text-align-start` (Lucide has no `text`) | new |
 | Draft | the counter-clockwise arrow | the rejected-draft glyph |
 | Tool: read | `file-text` | new |
 | Tool: search | `text-search` | new (the magnifier alone stays the search field's) |
@@ -295,19 +313,23 @@ circled cross at the right end and the `err` edge.
 ### The edges
 
 - A cubic curve from a node's out port to the next node's in port, 1 px in
-  `line`, upright at both ends so it leaves and arrives straight.
+  a quiet line colour (`hint` at 55 %: `line` is the ground's dots and
+  vanishes under them), upright at both ends so it leaves and arrives
+  straight.
 - Three kinds, one look: request to call, call to the next request, and
   request to request when a reply made no call. The fan out of a request and
   the join into the next are what make side-by-side work visible.
-- The edges of the node chosen or hovered are `hint`, and the rest stay
-  back; so do the edges of everything on the path from You to it.
-- The edge into a running node carries a dash that moves.
+- The edges of the node chosen are brighter (`muted`), and the rest stay
+  back; later, so may the edges of everything on the path from You to it.
+- The edge into a running node is dashed in `accent`, and the dash moves on
+  with the window's 80 ms tick.
 
 ### Zoom in three steps
 
 A card at 40% is a smudge, so zooming out changes what a node *is* rather
-than shrinking it. Pan is continuous; zoom snaps between three, the layout
-gliding from one to the next.
+than shrinking it. Pan is continuous; zoom snaps between three, with no glide
+between them: the window animates nothing on a frame callback of its own
+(app.md §5).
 
 | Step | A node is | A turn shows | For |
 | --- | --- | --- | --- |
@@ -346,8 +368,17 @@ the graph becomes from far away. A double click on a frame zooms to it.
 
 `↑↓` along the spine, `←→` within a row, `enter` opens the node in the
 pane, `esc` leaves the pane and then the view; the Steps tab's search field
-finds nodes by title and the plane moves to the match. The keys for zoom,
-Fit and the switch are picked against §6's table when this is accepted.
+finds nodes by title and the plane moves to the match. The switch is `⇧⌘T`;
+zoom and Fit are plain keys in the plane's own key context (`=`, `-`, `0`),
+since `⌘=`, `⌘−` and `⌘0` are the window's text size.
+
+A click on a node chooses it and opens its step in the pane beside the plane.
+Where the pane takes the centre column's place (a window under 1280 px, or the
+pane expanded), opening it would hide the plane: there a click only chooses
+the node (and the caption shows), and `enter` or a double click opens it.
+Beside it, the pane opening narrows the plane under the pointer: the node
+chosen keeps its place on screen, and the second click of a double click
+does nothing.
 
 ### Weighed and set aside
 

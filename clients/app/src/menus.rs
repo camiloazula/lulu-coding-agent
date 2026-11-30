@@ -111,6 +111,7 @@ pub fn model() -> Vec<MenuModel> {
                 Entry::Separator,
                 item(Act::ToggleSidebar),
                 item(Act::ReviewPane),
+                item(Act::TraceView),
                 item(Act::Commit),
                 Entry::Separator,
                 item(Act::TextSize(TextStep::Larger)),

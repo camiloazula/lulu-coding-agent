@@ -279,6 +279,31 @@ impl Tokens {
         at(paint, 0.15)
     }
 
+    /// `paint` at a Trace node's tile tint (14 %): the tile behind the kind's
+    /// icon, and the small node of a wait.
+    pub fn tile_fill(&self, paint: Hsla) -> Hsla {
+        at(paint, 0.14)
+    }
+
+    /// The edges of the Trace view at rest: `hint` at 55 %, quieter than a
+    /// word and clearer than a rule.
+    pub fn trace_edge(&self) -> Hsla {
+        at(self.hint, 0.55)
+    }
+
+    /// The dashed border of a turn's frame in the Trace view: `hint` at 70 %
+    /// on the light ground and 55 % on the dark, so it reads as a frame in
+    /// both (`line` vanishes into the light ground).
+    pub fn trace_frame(&self) -> Hsla {
+        at(self.hint, if self.dark { 0.55 } else { 0.7 })
+    }
+
+    /// `paint` as the rim of a small node of the Trace view (a wait), at
+    /// 55 %.
+    pub fn rim(&self, paint: Hsla) -> Hsla {
+        at(paint, 0.55)
+    }
+
     /// The window's colour over the accent, under the pointer.
     pub fn on_accent_hover(&self) -> Hsla {
         at(self.bg, 0.14)

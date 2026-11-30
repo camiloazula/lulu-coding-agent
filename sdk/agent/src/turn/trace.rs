@@ -108,6 +108,22 @@ pub enum NodeStatus {
     Stopped,
 }
 
+impl NodeStatus {
+    /// The status in words, for a reader of a drawing that shows it as a
+    /// glyph or a colour.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Waiting => present::WAITING_ON_YOU,
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Denied => super::Unfinished::Denied.words(),
+            Self::Stopped => super::Unfinished::Stopped.words(),
+        }
+    }
+}
+
 impl From<super::Unfinished> for NodeStatus {
     fn from(why: super::Unfinished) -> Self {
         match why {
@@ -279,6 +295,149 @@ pub struct TraceEdge {
     pub kind: EdgeKind,
 }
 
+/// What a node's card says, in the words every frontend that draws the trace
+/// uses: its type in a word, its title, what qualifies it and how long it
+/// took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeWords {
+    /// The type: `Model`, `Read`, `Run`, `Waiting`; a call's own verb.
+    pub word: String,
+    /// What it is about, on one line: your message, the text a request
+    /// wrote (else the calls its reply made), a call's target, a fold's
+    /// count.
+    pub title: String,
+    /// What qualifies it, when anything does: a request's tokens in and out,
+    /// a call's size.
+    pub meta: Option<String>,
+    /// How long it took, or has taken so far; `None` for your message, a
+    /// text and the end, which take no time of their own.
+    pub took: Option<String>,
+}
+
+impl TraceTurn {
+    /// The title of the turn's frame: `Turn 2 · 18.4s · 41k → 1.1k`, with
+    /// `running` for its time while it runs; a saved turn has neither time
+    /// nor tokens.
+    #[must_use]
+    pub fn title(&self) -> String {
+        let mut facts = vec![format!("Turn {}", self.n)];
+        if self.outcome == Outcome::Running {
+            facts.push("running".to_string());
+        } else if !self.saved {
+            facts.push(present::duration(self.elapsed_ms));
+        }
+        if self.tokens_in > 0 || self.tokens_out > 0 {
+            facts.push(present::tokens_in_out(
+                u64::from(self.tokens_in),
+                u64::from(self.tokens_out),
+            ));
+        }
+        facts.join(present::FACT_SEPARATOR)
+    }
+
+    /// What the card of `node`, one of this turn's, says.
+    #[must_use]
+    pub fn words(&self, node: &TraceNode) -> NodeWords {
+        let took = Some(present::duration(node.elapsed_ms));
+        let (word, title, meta, took) = match &node.kind {
+            NodeKind::You => ("You".to_string(), node.label.clone(), None, None),
+            NodeKind::Request(facts) => {
+                let meta =
+                    (facts.usage.input_tokens > 0 || facts.usage.output_tokens > 0).then(|| {
+                        present::tokens_in_out(
+                            u64::from(facts.usage.input_tokens),
+                            u64::from(facts.usage.output_tokens),
+                        )
+                    });
+                // What it said, else what it did: the calls its reply made.
+                let calls = self
+                    .nodes
+                    .iter()
+                    .filter(|other| {
+                        other.request == Some(facts.n) && matches!(other.kind, NodeKind::Tool(_))
+                    })
+                    .count();
+                let title = if !facts.text.is_empty() {
+                    facts.text.clone()
+                } else if calls > 0 {
+                    present::called_tools(calls)
+                } else if node.status == NodeStatus::Running {
+                    present::NO_REPLY_YET.to_string()
+                } else {
+                    present::NO_REPLY.to_string()
+                };
+                ("Model".to_string(), title, meta, took)
+            }
+            NodeKind::Thinking => ("Thinking".to_string(), node.label.clone(), None, took),
+            NodeKind::Text { answer } => (
+                if *answer { "Answer" } else { "Text" }.to_string(),
+                node.label.clone(),
+                None,
+                None,
+            ),
+            NodeKind::Draft { .. } => ("Draft".to_string(), node.label.clone(), None, took),
+            NodeKind::Tool(facts) => {
+                let target = match &facts.label.target {
+                    model::LabelTarget::None => String::new(),
+                    model::LabelTarget::Path(text) | model::LabelTarget::Text(text) => text.clone(),
+                };
+                let word = if facts.label.verb.is_empty() {
+                    "Call".to_string()
+                } else {
+                    facts.label.verb.clone()
+                };
+                let title = if target.is_empty() {
+                    node.label.clone()
+                } else {
+                    target
+                };
+                let meta = (!facts.size.is_empty()).then(|| facts.size.clone());
+                (word, title, meta, took)
+            }
+            NodeKind::Fold { calls } => {
+                // The verb its calls share (`Read`), else what they are.
+                let verbs: Vec<&str> = calls
+                    .iter()
+                    .filter_map(|id| self.nodes.iter().find(|node| node.id == *id))
+                    .filter_map(|node| match &node.kind {
+                        NodeKind::Tool(facts) => Some(facts.label.verb.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                let word = match verbs.first() {
+                    Some(first) if !first.is_empty() && verbs.iter().all(|verb| verb == first) => {
+                        (*first).to_string()
+                    }
+                    _ => "Calls".to_string(),
+                };
+                (word, node.label.clone(), None, took)
+            }
+            NodeKind::Waiting { .. } => ("Waiting".to_string(), node.label.clone(), None, took),
+            NodeKind::Hook => ("Hook".to_string(), node.label.clone(), None, took),
+            NodeKind::Context => ("Context".to_string(), node.label.clone(), None, took),
+            NodeKind::End(outcome) => (
+                match outcome {
+                    Outcome::Running => "Running",
+                    Outcome::Done => "Done",
+                    Outcome::Cancelled => "Stopped",
+                    Outcome::Incomplete => "Stopped early",
+                    Outcome::Failed => "Failed",
+                }
+                .to_string(),
+                node.label.clone(),
+                None,
+                None,
+            ),
+        };
+        NodeWords {
+            word,
+            title,
+            meta,
+            took,
+        }
+    }
+}
+
 impl Transcript {
     /// The conversation's trace now.
     #[must_use]
@@ -290,49 +449,60 @@ impl Transcript {
     #[must_use]
     pub fn trace_at(&self, now: Instant) -> Trace {
         let views = self.turns();
-        let turns = self
-            .marks
+        let turns = views
             .iter()
-            .zip(&views)
             .enumerate()
-            .map(|(turn, (mark, view))| {
-                let ended = mark.ended.unwrap_or(now);
-                let mut built = TraceTurn {
-                    n: turn + 1,
-                    began: mark.wall,
-                    elapsed_ms: ms(mark.began, ended),
-                    tokens_in: 0,
-                    tokens_out: 0,
-                    outcome: outcome(view),
-                    saved: mark.saved,
-                    nodes: Vec::new(),
-                    edges: Vec::new(),
-                };
-                let log = &mark.log;
-                if mark.saved {
-                    built.elapsed_ms = 0;
-                    saved(&mut built, log, mark.message.as_deref(), view);
-                } else {
-                    let (tokens_in, tokens_out) = log.totals.unwrap_or_else(|| {
-                        log.requests.iter().fold((0, 0), |(i, o), request| {
-                            (
-                                i + request.usage.input_tokens,
-                                o + request.usage.output_tokens,
-                            )
-                        })
-                    });
-                    built.tokens_in = tokens_in;
-                    built.tokens_out = tokens_out;
-                    let clock = Clock {
-                        began: mark.began,
-                        now: ended,
-                    };
-                    live(&mut built, turn, log, mark.message.as_deref(), view, clock);
-                }
-                built
-            })
+            .map(|(turn, view)| self.trace_of(turn, view, now))
             .collect();
         Trace { turns }
+    }
+
+    /// Turn `turn` (from 0) of the trace as it stands at `now`, read without
+    /// the others: a reader that keeps the turns that ended reads again only
+    /// the one that runs. The same turn [`Self::trace_at`] gives.
+    #[must_use]
+    pub fn trace_turn_at(&self, turn: usize, now: Instant) -> Option<TraceTurn> {
+        let view = self.turn_view(turn)?;
+        Some(self.trace_of(turn, &view, now))
+    }
+
+    /// Turn `turn`, whose blocks are `view`, at `now`.
+    fn trace_of(&self, turn: usize, view: &TurnView<'_>, now: Instant) -> TraceTurn {
+        let mark = &self.marks[turn];
+        let ended = mark.ended.unwrap_or(now);
+        let mut built = TraceTurn {
+            n: turn + 1,
+            began: mark.wall,
+            elapsed_ms: ms(mark.began, ended),
+            tokens_in: 0,
+            tokens_out: 0,
+            outcome: outcome(view),
+            saved: mark.saved,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        };
+        let log = &mark.log;
+        if mark.saved {
+            built.elapsed_ms = 0;
+            saved(&mut built, log, mark.message.as_deref(), view);
+        } else {
+            let (tokens_in, tokens_out) = log.totals.unwrap_or_else(|| {
+                log.requests.iter().fold((0, 0), |(i, o), request| {
+                    (
+                        i + request.usage.input_tokens,
+                        o + request.usage.output_tokens,
+                    )
+                })
+            });
+            built.tokens_in = tokens_in;
+            built.tokens_out = tokens_out;
+            let clock = Clock {
+                began: mark.began,
+                now: ended,
+            };
+            live(&mut built, turn, log, mark.message.as_deref(), view, clock);
+        }
+        built
     }
 }
 

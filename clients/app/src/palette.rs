@@ -427,6 +427,11 @@ fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
             "worktree branch isolated parallel",
         ),
         (
+            Act::TraceView,
+            "Show the session as a graph of what ran, or the chat again",
+            "trace graph nodes calls requests timeline view chat",
+        ),
+        (
             Act::CreateProject,
             "Name a project and the folders its sessions work in",
             "project folders sources new",

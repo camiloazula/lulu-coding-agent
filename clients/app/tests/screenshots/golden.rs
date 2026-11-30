@@ -35,8 +35,10 @@ use image::RgbaImage;
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
 /// tray's provider menu (`app-provider-popover`, §9.12), and the context
-/// meter's card (`app-context-card`, §9.19).
-pub(crate) const BOARDS: [&str; 49] = [
+/// meter's card (`app-context-card`, §9.19), and the Trace view's five (§16):
+/// a short finished turn under a saved one, a fan of three with a wait, a
+/// crowded turn, a running turn, and the strip's switch on the chat.
+pub(crate) const BOARDS: [&str; 54] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -86,6 +88,11 @@ pub(crate) const BOARDS: [&str; 49] = [
     "app-sidebar-selection",
     "app-sidebar-pinned",
     "app-strip",
+    "app-trace-done",
+    "app-trace-fan",
+    "app-trace-crowded",
+    "app-trace-running",
+    "app-trace-switch",
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as

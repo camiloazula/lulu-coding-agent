@@ -554,6 +554,7 @@ impl Workspace {
             Act::CloseTop => window.remove_window(),
             Act::CloseSession | Act::CloseWorkspace => self.ask_shell(act, window, cx),
             Act::ReviewPane => self.toggle_pane(window, cx),
+            Act::TraceView => self.toggle_view(cx),
             Act::Commit => self.commit_key(window, cx),
         }
     }
@@ -657,6 +658,7 @@ impl Workspace {
         }
         // The transcript's list plans its rows from the notices.
         self.transcript.touch();
+        self.trace.touch();
         cx.notify();
     }
 

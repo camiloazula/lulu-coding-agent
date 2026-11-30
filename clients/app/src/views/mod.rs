@@ -25,11 +25,13 @@ mod sidebar;
 mod slash_menu;
 mod strip;
 mod toast;
+pub mod trace;
 mod transcript;
 mod tray;
 
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use shell::{Env, Shell};
+pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 
 use std::path::PathBuf;
@@ -80,6 +82,9 @@ pub struct Workspace {
     pub conversation: Conversation,
     /// The transcript's list and what the person opened in it.
     pub transcript: TranscriptState,
+    /// The Trace view: whether it is on, where its plane is, the node chosen
+    /// (`app.md` §16).
+    trace: TraceState,
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
@@ -195,6 +200,7 @@ impl Workspace {
             link,
             conversation: Conversation::default(),
             transcript: TranscriptState::new(cx),
+            trace: TraceState::new(),
             files_changed: 0,
             pane: Pane::new(cx),
             tick: 0,
@@ -254,6 +260,7 @@ impl Workspace {
     /// times a screenshot reads.
     pub fn advance_clock(&mut self, by: std::time::Duration) {
         self.conversation.advance(by);
+        self.trace.touch();
     }
 
     /// Apply the agent's events, in order.
@@ -311,6 +318,7 @@ impl Workspace {
                     self.drop_queued_run();
                     self.clear_queue();
                     self.transcript.reset();
+                    self.trace.reset();
                     self.conversation_cleared(cx);
                 }
                 AgentEvent::WorkingSetChanged { session_id, change }
@@ -357,6 +365,7 @@ impl Workspace {
         self.send_next(cx);
         // The list follows the end by itself while the reader is there.
         self.transcript.touch();
+        self.trace.touch();
         self.keep_ticking(cx);
         cx.notify();
     }
@@ -398,6 +407,7 @@ impl Workspace {
     pub fn set_files_changed(&mut self, count: usize) {
         self.files_changed = count;
         self.transcript.touch();
+        self.trace.touch();
     }
 
     /// Show `prompt` as your message and a turn running for it, as sending
@@ -406,6 +416,7 @@ impl Workspace {
         self.conversation.begin(prompt.to_string());
         self.stir();
         self.transcript.touch();
+        self.trace.follow_again();
         self.keep_ticking(cx);
         cx.notify();
     }
@@ -422,6 +433,7 @@ impl Workspace {
             .begin_with(prompt.to_string(), crate::pictures::Picture::all(images));
         self.stir();
         self.transcript.touch();
+        self.trace.follow_again();
         self.keep_ticking(cx);
         cx.notify();
     }
@@ -434,6 +446,7 @@ impl Workspace {
         });
         self.conversation.apply(&AgentEvent::TurnIdle);
         self.transcript.touch();
+        self.trace.touch();
         cx.notify();
     }
 
@@ -609,6 +622,7 @@ impl Workspace {
             .replay(crate::conversation::saved_turns(messages));
         self.current = Some(id.clone());
         self.transcript.touch();
+        self.trace.touch();
         if let Some(link) = &self.link {
             let op_tx = link.op_tx.clone();
             let loaded = link.bridge.run(async move {
@@ -710,6 +724,8 @@ impl Render for Workspace {
                 empty::room(self, window, cx).into_any_element()
             } else if replaces {
                 pane::render(self, window, cx, false).into_any_element()
+            } else if self.trace.view() == View::Trace {
+                trace::render(self, window, cx).into_any_element()
             } else {
                 transcript::render(self, cx).into_any_element()
             })

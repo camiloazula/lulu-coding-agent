@@ -60,35 +60,56 @@ impl Transcript {
     /// (a command's output) belong to the turn before them.
     #[must_use]
     pub fn turns(&self) -> Vec<TurnView<'_>> {
-        let stream: Vec<&Block> = self
-            .transcript_cells
+        let stream = self.stream();
+        (0..self.marks.len())
+            .map(|turn| self.view_of(turn, &stream))
+            .collect()
+    }
+
+    /// How many turns the conversation has: what [`Self::turns`] would
+    /// count, without reading them.
+    #[must_use]
+    pub fn turn_count(&self) -> usize {
+        self.marks.len()
+    }
+
+    /// Turn `turn` (from 0) alone, as [`Self::turns`] reads it, without
+    /// reading the others: what a reader that keeps the finished turns reads
+    /// again of the one that runs.
+    #[must_use]
+    pub fn turn_view(&self, turn: usize) -> Option<TurnView<'_>> {
+        (turn < self.marks.len()).then(|| self.view_of(turn, &self.stream()))
+    }
+
+    /// Every block in the order it arrived, from the first one kept.
+    fn stream(&self) -> Vec<&Block> {
+        self.transcript_cells
             .iter()
             .map(|cell| &cell.block)
             .chain(&self.held_steps)
             .chain(&self.pending_blocks)
             .chain(&self.running_steps)
             .chain(self.active_block.as_ref())
-            .collect();
-        let at = |index: usize| index.saturating_sub(self.dropped).min(stream.len());
-        self.marks
-            .iter()
-            .enumerate()
-            .map(|(turn, mark)| {
-                let end = self
-                    .marks
-                    .get(turn + 1)
-                    .map_or(stream.len(), |next| at(next.start));
-                let blocks = stream[at(mark.start).min(end)..end].to_vec();
-                view(
-                    turn,
-                    mark.message.as_deref(),
-                    blocks,
-                    mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
-                    mark.saved,
-                    &self.line_counts,
-                )
-            })
             .collect()
+    }
+
+    /// Turn `turn` of `stream`.
+    fn view_of<'a>(&'a self, turn: usize, stream: &[&'a Block]) -> TurnView<'a> {
+        let at = |index: usize| index.saturating_sub(self.dropped).min(stream.len());
+        let mark = &self.marks[turn];
+        let end = self
+            .marks
+            .get(turn + 1)
+            .map_or(stream.len(), |next| at(next.start));
+        let blocks = stream[at(mark.start).min(end)..end].to_vec();
+        view(
+            turn,
+            mark.message.as_deref(),
+            blocks,
+            mark.ended.map(|ended| elapsed_ms(mark.began, ended)),
+            mark.saved,
+            &self.line_counts,
+        )
     }
 
     /// What `/copy N` copies: `back` 1 is the last answer ([`Self::reply`]),

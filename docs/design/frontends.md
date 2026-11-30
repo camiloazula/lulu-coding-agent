@@ -73,8 +73,14 @@ a rule it wants changed is changed there (below).
   layout is decided here too: rows run down in time, your message, each
   request and the end sit on the spine, one reply's calls share a row and
   fold past five, and a request's thoughts and text ride inside it. A saved
-  turn is your message and the answer, marked saved. No frontend draws it
-  yet ([app-trace-proposal.md](app-trace-proposal.md)).
+  turn is your message and the answer, marked saved. So are the words a
+  drawing says (`TraceTurn::title`, the frame's `Turn 2 · 18.4s · 41k → 1.1k`,
+  and `TraceTurn::words`, a node's type, title, qualifier and time, and
+  `NodeStatus::words`); one turn reads alone (`Transcript::trace_turn_at`),
+  so a drawing keeps the turns that ended and reads again the one that
+  runs. The app
+  draws it as its Trace view ([app.md](app.md) §16); the TUI and ACP do not
+  ([app-trace-proposal.md](app-trace-proposal.md)).
 
 **A change to a turn's rules is one pull request in the reducer, with its test
 there, plus a drawing test per client**: what the TUI draws for the new block
