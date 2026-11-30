@@ -8,6 +8,7 @@
 //! it), never a size elsewhere. At [`Zoom::Far`] a turn is a block of lanes
 //! and holds no node, so its layout is its frame alone.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use agent::turn::trace::{Lane, NodeId, NodeKind, NodeStatus, Trace, TraceTurn};
@@ -426,25 +427,44 @@ pub struct Plane {
     /// What the plane holds, every frame and the notice: what a pan keeps in
     /// view.
     pub bounds: Rect,
+    /// Where each node drawn is, by its id: a card, or in a wait's chip.
+    pub index: HashMap<NodeId, Spot>,
+}
+
+/// Where a node is drawn: its place in [`Plane::nodes`] or [`Plane::waits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    Card(usize),
+    Wait(usize),
 }
 
 impl Plane {
     /// The card of `id`, if it is drawn.
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&NodePlace> {
-        self.nodes.iter().find(|node| node.id == id)
+        match self.index.get(&id)? {
+            Spot::Card(at) => self.nodes.get(*at),
+            Spot::Wait(_) => None,
+        }
     }
 
     /// Where `id` is drawn, as a card or in a chip: what a choice of it
     /// needs to stay.
     #[must_use]
     pub fn rect_of(&self, id: NodeId) -> Option<Rect> {
-        self.node(id).map(|node| node.rect).or_else(|| {
-            self.waits
-                .iter()
-                .find(|chip| chip.ids.contains(&id))
-                .map(|chip| chip.rect)
-        })
+        match self.index.get(&id)? {
+            Spot::Card(at) => self.nodes.get(*at).map(|node| node.rect),
+            Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.rect),
+        }
+    }
+
+    /// The turn (from 0) whose card or chip `id` is.
+    #[must_use]
+    pub fn turn_of(&self, id: NodeId) -> Option<usize> {
+        match self.index.get(&id)? {
+            Spot::Card(at) => self.nodes.get(*at).map(|node| node.turn),
+            Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.turn),
+        }
     }
 
     /// The foot of the newest turn: where the plane's newest node is.
@@ -574,13 +594,29 @@ pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
 /// saved one.
 pub fn assemble<'a>(turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>, m: &Metrics) -> Plane {
     let mut plane = Plane::default();
-    let mut y = 0.;
-    let mut bounds: Option<Rect> = None;
-    let grow = |rect: Rect, bounds: &mut Option<Rect>| {
-        *bounds = Some(bounds.map_or(rect, |held| held.union(&rect)));
-    };
-    for (at, (layout, saved)) in turns.into_iter().enumerate() {
-        if saved && plane.notice.is_none() {
+    for (layout, saved) in turns {
+        plane.push_turn(layout, saved, m);
+    }
+    plane
+}
+
+impl Plane {
+    /// Turn `layout` (a saved one when `saved`) stacked under the turns the
+    /// plane holds, a gap under the last, with the quiet row over it when it
+    /// is the first saved one.
+    pub fn push_turn(&mut self, layout: &TurnLayout, saved: bool, m: &Metrics) {
+        let at = self.frames.len();
+        let mut y = self
+            .frames
+            .last()
+            .map_or(0., |frame| frame.rect.bottom() + m.frame_gap);
+        // The bounds hold nothing yet on a plane of nothing.
+        let mut fresh = self.frames.is_empty() && self.notice.is_none();
+        let mut grow = |rect: Rect, bounds: &mut Rect| {
+            *bounds = if fresh { rect } else { bounds.union(&rect) };
+            fresh = false;
+        };
+        if saved && self.notice.is_none() {
             let width = m.notice_w;
             let rect = Rect {
                 x: -width / 2.,
@@ -588,48 +624,64 @@ pub fn assemble<'a>(turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>, m: 
                 w: width,
                 h: m.notice_h,
             };
-            plane.notice = Some(rect);
-            grow(rect, &mut bounds);
+            self.notice = Some(rect);
+            grow(rect, &mut self.bounds);
             y += m.notice_h + space::S;
         }
         let frame = layout.frame.down(y);
-        grow(frame, &mut bounds);
+        grow(frame, &mut self.bounds);
         let from = |len: usize, more: usize| len..len + more;
-        plane.frames.push(FramePlace {
+        self.frames.push(FramePlace {
             turn: at,
             rect: frame,
-            nodes: from(plane.nodes.len(), layout.nodes.len()),
-            edges: from(plane.edges.len(), layout.edges.len()),
-            waits: from(plane.waits.len(), layout.waits.len()),
-            asides: from(plane.asides.len(), layout.asides.len()),
+            nodes: from(self.nodes.len(), layout.nodes.len()),
+            edges: from(self.edges.len(), layout.edges.len()),
+            waits: from(self.waits.len(), layout.waits.len()),
+            asides: from(self.asides.len(), layout.asides.len()),
         });
-        plane
-            .nodes
-            .extend(layout.nodes.iter().map(|node| NodePlace {
+        for node in &layout.nodes {
+            self.index.insert(node.id, Spot::Card(self.nodes.len()));
+            self.nodes.push(NodePlace {
                 rect: node.rect.down(y),
                 ..node.clone()
-            }));
-        plane
-            .edges
-            .extend(layout.edges.iter().map(|edge| EdgePlace {
-                start: edge.start.down(y),
-                end: edge.end.down(y),
-                ..edge.clone()
-            }));
-        for (into, from) in [
-            (&mut plane.waits, &layout.waits),
-            (&mut plane.asides, &layout.asides),
-        ] {
-            into.extend(from.iter().map(|chip| ChipPlace {
+            });
+        }
+        self.edges.extend(layout.edges.iter().map(|edge| EdgePlace {
+            start: edge.start.down(y),
+            end: edge.end.down(y),
+            ..edge.clone()
+        }));
+        for chip in &layout.waits {
+            for id in &chip.ids {
+                self.index.insert(*id, Spot::Wait(self.waits.len()));
+            }
+            self.waits.push(ChipPlace {
+                centre: chip.centre.down(y),
+                rect: chip.rect.down(y),
+                ..chip.clone()
+            });
+        }
+        self.asides
+            .extend(layout.asides.iter().map(|chip| ChipPlace {
                 centre: chip.centre.down(y),
                 rect: chip.rect.down(y),
                 ..chip.clone()
             }));
-        }
-        y = frame.bottom() + m.frame_gap;
     }
-    plane.bounds = bounds.unwrap_or_default();
-    plane
+
+    /// Index every card and wait by its node again: for a plane made by
+    /// hand.
+    pub fn reindex(&mut self) {
+        self.index.clear();
+        for (at, node) in self.nodes.iter().enumerate() {
+            self.index.insert(node.id, Spot::Card(at));
+        }
+        for (at, chip) in self.waits.iter().enumerate() {
+            for id in &chip.ids {
+                self.index.insert(*id, Spot::Wait(at));
+            }
+        }
+    }
 }
 
 /// One turn (number `turn_at` of the trace) on its own: its frame, its top

@@ -50,16 +50,20 @@ impl Look {
             .h(px(rect.h))
     }
 
-    /// A press that begins on a node: held by the plane, so that a move
-    /// pans it; never a drag of anything else.
+    /// A press that begins on a node (or a block at Far): held by the plane,
+    /// so that a move pans it, and the plane takes the keyboard; never a
+    /// drag of anything else.
     pub(super) fn hold(
         &self,
     ) -> impl Fn(&gpui_kit::MouseDownEvent, &mut gpui_kit::Window, &mut gpui_kit::App) {
         let view = self.view.clone();
-        move |event, _, cx| {
+        move |event, window, cx| {
             cx.stop_propagation();
             let at = (event.position.x.as_f32(), event.position.y.as_f32());
-            let _ = view.update(cx, |ws, _| ws.press_on_node(at));
+            let _ = view.update(cx, |ws, cx| {
+                ws.press_on_node(at);
+                ws.trace_takes_keys(window, cx);
+            });
         }
     }
 

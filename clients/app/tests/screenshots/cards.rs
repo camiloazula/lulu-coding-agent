@@ -1706,6 +1706,7 @@ fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
+    the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
     shell_runs_go_with_the_next_message(context());
     a_shell_command_runs_in_the_sessions_own_folder(context());
     stop_stops_a_running_command(context());
@@ -1715,4 +1716,80 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     a_question_never_takes_the_keyboard_from_a_sheet(context());
     a_question_outside_a_turn_and_the_pane(context());
     problem_buttons_do_what_the_tui_offers(context());
+}
+
+/// The Trace view's plane and the keys: a press on it takes the keyboard
+/// and `esc` there walks the composer's ladder (it stops the running turn);
+/// while a question waits, a press on the plane still pans but leaves the
+/// keyboard with the question card, so `n` denies.
+pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
+    mut cx: HeadlessAppContext,
+) {
+    let lulu = repo();
+    let file = lulu.join(SHELL_RS);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, KEYS_BEFORE).unwrap();
+    let agent = linked(&mut cx, lulu);
+    agent.begin(&mut cx, "read the card");
+    agent.apply(
+        &mut cx,
+        vec![
+            AgentEvent::RequestStart {
+                n: 1,
+                model: "m".to_string(),
+            },
+            read("r1", SHELL_RS),
+        ],
+    );
+    cx.update(|cx| {
+        agent
+            .ws
+            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+    });
+    render(&mut cx, agent.handle);
+    let ground = |cx: &mut HeadlessAppContext| {
+        let plane = cx
+            .update_window(agent.handle.into(), |_, window, _| {
+                window.find("trace-plane").bounds()
+            })
+            .unwrap();
+        gpui_kit::point(plane.left() + px(12.), plane.top() + px(12.))
+    };
+    let at = ground(&mut cx);
+    cx.update_window(agent.handle.into(), |_, window, cx| {
+        window.drag(at, gpui_kit::point(at.x, at.y + px(30.)), cx);
+    })
+    .unwrap();
+    render(&mut cx, agent.handle);
+    press(&mut cx, agent.handle, "escape");
+    assert_eq!(
+        agent.wait_for_seen(&mut cx, 1),
+        [Seen::Cancel],
+        "esc on the plane stops the turn"
+    );
+
+    // A question: a drag on the plane pans, and `n` still denies.
+    agent.apply(&mut cx, vec![edit("e1", SHELL_RS), approval(1, "e1")]);
+    assert!(has(&mut cx, agent.handle, "question"));
+    let pan = cx
+        .update(|cx| agent.ws.read(cx).trace_state().pan())
+        .unwrap();
+    let at = ground(&mut cx);
+    cx.update_window(agent.handle.into(), |_, window, cx| {
+        window.drag(at, gpui_kit::point(at.x + px(40.), at.y + px(40.)), cx);
+    })
+    .unwrap();
+    render(&mut cx, agent.handle);
+    assert_ne!(
+        cx.update(|cx| agent.ws.read(cx).trace_state().pan())
+            .unwrap(),
+        pan,
+        "the press pans"
+    );
+    press(&mut cx, agent.handle, "n");
+    assert_eq!(
+        agent.wait_for_seen(&mut cx, 2)[1],
+        Seen::Answer(1, ApprovalAnswer::Deny),
+        "the question kept the keyboard"
+    );
 }

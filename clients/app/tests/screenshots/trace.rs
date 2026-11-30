@@ -999,7 +999,7 @@ pub(crate) fn follow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The nine boards, in `dark` or light.
+/// The ten boards, in `dark` or light.
 pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool) {
     done_board(context(), out, dark);
     fan_board(context(), out, dark);
@@ -1010,6 +1010,7 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     far_board(context(), out, dark);
     map_board(context(), out, dark);
     follow_board(context(), out, dark);
+    mid_board_large(context(), out, dark);
 }
 
 /// The zoom's every way in: the control's `−` and `+` (inert at their
@@ -1052,7 +1053,8 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     // ⌘ with the wheel: a step for each threshold crossed.
     let plane = bounds_of(&mut cx, handle, "trace-plane");
     let at = plane.center();
-    let wheel = |cx: &mut HeadlessAppContext, dy: f32| {
+    // A throw of the wheel begins with its first event (`began`).
+    let wheel = |cx: &mut HeadlessAppContext, dy: f32, began: bool| {
         cx.update_window(handle.into(), |_, window, cx| {
             window.dispatch_event(
                 gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
@@ -1062,7 +1064,11 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
                         platform: true,
                         ..Default::default()
                     },
-                    ..Default::default()
+                    touch_phase: if began {
+                        gpui_kit::TouchPhase::Started
+                    } else {
+                        gpui_kit::TouchPhase::Moved
+                    },
                 }),
                 cx,
             );
@@ -1070,12 +1076,18 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
         .unwrap();
         render(cx, handle);
     };
-    wheel(&mut cx, 30.);
+    wheel(&mut cx, 30., true);
     assert_eq!(zoom(&mut cx), Zoom::Mid, "not yet a step");
-    wheel(&mut cx, 40.);
+    wheel(&mut cx, 40., false);
     assert_eq!(zoom(&mut cx), Zoom::Near, "a step nearer");
-    wheel(&mut cx, -70.);
-    assert_eq!(zoom(&mut cx), Zoom::Mid);
+    wheel(&mut cx, -90., false);
+    assert_eq!(
+        zoom(&mut cx),
+        Zoom::Near,
+        "the rest of the throw is no step"
+    );
+    wheel(&mut cx, -70., true);
+    assert_eq!(zoom(&mut cx), Zoom::Mid, "a new throw steps");
     // A pinch, the pointer on the plane (a pinch after a key is the
     // pointer's again once it moves).
     cx.update_window(handle.into(), |_, window, cx| {
@@ -1466,31 +1478,64 @@ fn assert_only_the_view_is_built(
     handle: WindowHandle<Root>,
     ws: &Entity<Workspace>,
 ) {
-    let (ids, shown) = cx.update(|cx| {
+    type Key = (&'static str, usize);
+    let (all, shown) = cx.update(|cx| {
         let state = ws.read(cx).trace_state();
         let plane = state.plane().unwrap();
         let shown = state.shown().unwrap();
-        let ids: Vec<NodeId> = plane.nodes.iter().map(|placed| placed.id).collect();
-        (ids, shown.nodes.len())
+        let id = |id: NodeId| usize::try_from(id.0).unwrap();
+        // Each element the plane would build, by its id, and whether it is
+        // one of the shown.
+        let mut all: Vec<(Key, bool)> = Vec::new();
+        for (at, frame) in plane.frames.iter().enumerate() {
+            all.push((("trace-frame", frame.turn), shown.frames.contains(&at)));
+        }
+        for (at, node) in plane.nodes.iter().enumerate() {
+            all.push((("trace-node", id(node.id)), shown.nodes.contains(&at)));
+        }
+        for (at, chip) in plane.waits.iter().enumerate() {
+            all.push((("trace-wait", id(chip.ids[0])), shown.waits.contains(&at)));
+        }
+        for (at, chip) in plane.asides.iter().enumerate() {
+            all.push((("trace-aside", id(chip.ids[0])), shown.asides.contains(&at)));
+        }
+        (all, shown)
     });
-    let built = ids.iter().filter(|id| has(cx, handle, card(**id))).count();
-    eprintln!("{built} of {} cards built", ids.len());
-    assert_eq!(built, shown, "what is shown is built");
+    let mut built = 0;
+    for (key, on_screen) in &all {
+        let there = has(cx, handle, *key);
+        assert_eq!(there, *on_screen, "{key:?}: built only when shown");
+        built += usize::from(there);
+    }
+    eprintln!(
+        "{built} of {} elements built: {} frames, {} cards, {} waits, {} asides",
+        all.len(),
+        shown.frames.len(),
+        shown.nodes.len(),
+        shown.waits.len(),
+        shown.asides.len()
+    );
     assert!(
-        built > 0 && built <= 60,
-        "{built} of {} cards built",
-        ids.len()
+        built > 0 && built <= 80,
+        "{built} of {} elements built",
+        all.len()
     );
 }
 
-/// Forty turns of thirty nodes in a window 1440 px wide, all ended.
+/// Forty turns of thirty nodes in a window 1440 px wide, all ended, each with a slow
+/// hook aside its first row.
 fn forty_turns(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
     let mut ws = None;
     let handle = open(cx, 1440., repo(), &mut ws);
     let ws = ws.unwrap();
     for turn in 0..40u32 {
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(&format!("turn {turn}"), cx)));
-        let mut events = Vec::new();
+        let mut events = vec![
+            AgentEvent::HookRunning {
+                label: Some(format!("hook {turn}")),
+            },
+            AgentEvent::HookRunning { label: None },
+        ];
         for n in 1..=14u32 {
             let id = format!("t{turn}-{n}");
             events.push(request(n));
@@ -1613,4 +1658,122 @@ pub(crate) fn a_running_turn_after_forty(mut cx: HeadlessAppContext) {
         "a tick of {nodes} nodes takes {:?}",
         total / 10
     );
+}
+
+/// Mid at the largest text size (`app-trace-mid-large`): the Mid board's
+/// turn with the size in force before the window opens, every chip's word
+/// whole.
+pub(crate) fn mid_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    cx.update(|cx| {
+        let look = lulu_app::theme::look(cx)
+            .clone()
+            .with_size(lulu_app::theme::TextSize::MAX);
+        lulu_app::theme::apply(look, None, cx);
+    });
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-fit");
+    press_ground(&mut cx, handle);
+    assert_eq!(step_of(&mut cx, handle), "Mid");
+    let run = node_of(&mut cx, &ws, call("c"));
+    let chip = bounds_of(&mut cx, handle, card(run));
+    assert!((chip.size.height.as_f32() - 34.).abs() < 0.5, "{chip:?}");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-mid-large", dark),
+    );
+}
+
+/// The text in the composer.
+fn draft(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+    cx.update(|cx| ws.read(cx).composer_text(cx))
+}
+
+/// A session of three turns that ended, half a message typed in the
+/// composer (which has the keyboard), on the Trace view.
+fn typed_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    for (prompt, beats) in [
+        ("explain the turn reducer", short_turn()),
+        ("run the shell card tests", calls_turn()),
+        ("explain it again", short_turn()),
+    ] {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+        play(cx, handle, &ws, beats);
+    }
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("half a mess", cx);
+    })
+    .unwrap();
+    assert_eq!(
+        draft(cx, &ws),
+        "half a mess",
+        "the composer has the keyboard"
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// A press on anything of the plane (a control, a block at Far, a card)
+/// gives the plane the keyboard, so its keys are the plane's and never land
+/// in the composer: `enter` fits the turn chosen and sends nothing, `0` fits
+/// and types nothing.
+pub(crate) fn a_press_on_the_plane_takes_the_keys_from_the_composer(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+        cx.update(|cx| ws.read(cx).trace_state().zoom())
+    };
+    let turns = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+        cx.update(|cx| ws.read(cx).conversation.turn_count())
+    };
+    // The control, then a block at Far, then `enter`.
+    let (handle, ws) = typed_session(&mut cx);
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-zoom-out");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Far);
+    click(&mut cx, handle, ("trace-frame", 1usize));
+    press_key(&mut cx, handle, "enter");
+    assert_ne!(zoom(&mut cx, &ws), Zoom::Far, "enter fitted the turn");
+    assert_eq!(draft(&mut cx, &ws), "half a mess", "nothing sent");
+    assert_eq!(turns(&mut cx, &ws), 3, "no turn begun");
+
+    // A card in a fresh window (no press on the plane yet), then `-` and
+    // `0`.
+    let (handle2, ws2) = typed_session(&mut cx);
+    // A card with no step (a request): a click only chooses it; the pane
+    // is not opened.
+    let card_id = cx.update(|cx| {
+        let state = ws2.read(cx).trace_state();
+        let (plane, shown) = (state.plane().unwrap(), state.shown().unwrap());
+        let (pan, turns) = (state.pan().unwrap(), state.turns());
+        shown
+            .nodes
+            .iter()
+            .map(|at| &plane.nodes[*at])
+            .find(|placed| {
+                placed.rect.y + pan.y > 120. && turns[placed.turn].nodes[placed.node].step.is_none()
+            })
+            .expect("a card in view")
+            .id
+    });
+    click(&mut cx, handle2, card(card_id));
+    press_key(&mut cx, handle2, "-");
+    assert_eq!(zoom(&mut cx, &ws2), Zoom::Mid, "the plane heard `-`");
+    press_key(&mut cx, handle2, "0");
+    assert_eq!(draft(&mut cx, &ws2), "half a mess", "nothing typed");
+
+    // A control alone, then `=`.
+    let (handle, ws) = typed_session(&mut cx);
+    click(&mut cx, handle, "trace-zoom-out");
+    press_key(&mut cx, handle, "=");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Near, "the plane heard `=`");
+    assert_eq!(draft(&mut cx, &ws), "half a mess");
 }

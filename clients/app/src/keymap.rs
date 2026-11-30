@@ -601,6 +601,12 @@ pub const BINDINGS: &[Binding] = &[
         "Open the turn",
         "At Far, the turn chosen, as Fit turn does; a double click on it too",
     ),
+    Binding::new(
+        Trace,
+        "esc",
+        "Back one level",
+        "As in the composer: deny, stop the turn, then clear the text on a second press",
+    ),
     Binding::new(Palette, "↑ ↓", "Move", ""),
     Binding::new(Palette, "enter", "Run, open or load", ""),
     Binding::new(

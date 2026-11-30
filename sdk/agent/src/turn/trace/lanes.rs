@@ -86,19 +86,26 @@ pub struct Lanes {
     /// The bars, lane by lane ([`Track::ALL`]'s order), each lane's from the
     /// first to begin.
     pub bars: Vec<Bar>,
+    /// The turn was replayed from a saved session: it has no clock, and its
+    /// answer takes the whole lane.
+    pub saved: bool,
 }
 
 impl Lanes {
     /// Where `bar` lies along its lane, from its start to its end as shares
-    /// of the turn's clock (0 to 1). On a turn with no clock (a saved one)
-    /// the answer takes the whole lane and the mark stands at its start.
+    /// of the turn's clock (0 to 1). A saved turn has no clock: its answer
+    /// takes the whole lane and its mark stands at the start. A turn whose
+    /// clock has not moved yet has everything at its start.
     #[must_use]
     pub fn share(&self, bar: &Bar) -> (f32, f32) {
-        if self.span_ms == 0 {
+        if self.saved {
             return match bar.track {
                 Track::Model => (0., 1.),
                 _ => (0., 0.),
             };
+        }
+        if self.span_ms == 0 {
+            return (0., 0.);
         }
         let at = |ms: u64| (ms as f64 / self.span_ms as f64).clamp(0., 1.) as f32;
         (at(bar.began_ms), at(bar.ended_ms()))
@@ -156,7 +163,11 @@ impl TraceTurn {
                 .map(Bar::ended_ms)
                 .fold(self.elapsed_ms, u64::max)
         };
-        Lanes { span_ms, bars }
+        Lanes {
+            span_ms,
+            bars,
+            saved: self.saved,
+        }
     }
 
     /// The bars of `request`: thinking, then writing, split where it began

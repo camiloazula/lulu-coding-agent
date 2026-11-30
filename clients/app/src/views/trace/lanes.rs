@@ -4,7 +4,7 @@
 //! SDK's (`TraceTurn::lanes`); this places them in their tracks and colours
 //! them.
 
-use agent::turn::trace::{Lanes, Tone, TraceTurn, Track};
+use agent::turn::trace::{Bar, Lanes, Tone, TraceTurn, Track};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -47,25 +47,32 @@ pub fn tone(tone: Tone, t: &Tokens) -> Colour {
     }
 }
 
+/// The bars of `track` in the order they are painted: the longer first, so a
+/// shorter one that overlaps it (the calls of one reply start together) is
+/// over it and shows; of two as long, a failed or running one last.
+#[must_use]
+pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
+    let loud = |bar: &Bar| matches!(bar.tone, Tone::Failed | Tone::Running);
+    let mut order: Vec<&Bar> = bars.iter().filter(|bar| bar.track == track).collect();
+    order.sort_by(|a, b| b.took_ms.cmp(&a.took_ms).then(loud(a).cmp(&loud(b))));
+    order
+}
+
 /// One lane: its name, then its track with its bars.
 fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
     let (t, m) = (&look.t, &look.m);
     let track_w = m.track_w();
-    let bars = lanes
-        .bars
-        .iter()
-        .filter(|bar| bar.track == track)
-        .map(|bar| {
-            let (x, w) = bar_span(track_w, lanes.share(bar));
-            div()
-                .absolute()
-                .top_0()
-                .left(px(x))
-                .w(px(w))
-                .h_full()
-                .rounded(px(BAR_FLOOR))
-                .bg(tone(bar.tone, t))
-        });
+    let bars = painting_order(&lanes.bars, track).into_iter().map(|bar| {
+        let (x, w) = bar_span(track_w, lanes.share(bar));
+        div()
+            .absolute()
+            .top_0()
+            .left(px(x))
+            .w(px(w))
+            .h_full()
+            .rounded(px(BAR_FLOOR))
+            .bg(tone(bar.tone, t))
+    });
     h_flex()
         .h(px(m.lane_h))
         .gap(px(space::S))
@@ -167,6 +174,32 @@ mod tests {
             "inside at the end"
         );
         assert_eq!(bar_span(200., (0., 1.)), (0., 200.), "the whole track");
+    }
+
+    /// A short bar over a long one that starts with it, so both show; of two
+    /// as long, the failed one last.
+    #[test]
+    fn every_bar_shows() {
+        use agent::turn::trace::NodeId;
+        let bar = |node, took_ms, tone| Bar {
+            track: Track::Tools,
+            node: NodeId(node),
+            began_ms: 0,
+            took_ms,
+            tone,
+        };
+        let bars = [
+            bar(1, 40, Tone::Call),
+            bar(2, 4_200, Tone::Failed),
+            bar(3, 4_200, Tone::Call),
+            bar(4, 900, Tone::Running),
+        ];
+        let order: Vec<u64> = painting_order(&bars, Track::Tools)
+            .iter()
+            .map(|bar| bar.node.0)
+            .collect();
+        assert_eq!(order, [3, 2, 4, 1]);
+        assert!(painting_order(&bars, Track::Model).is_empty());
     }
 
     /// The lanes fit their block at every text size: four rows under the

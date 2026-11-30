@@ -38,8 +38,8 @@ use agent::turn::trace::{NodeId, Outcome, StepRef, TraceTurn};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     div, px, relative, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, PinchEvent, ScrollWheelEvent, Styled as _,
-    TestSupportExt as _, TouchPhase, Window,
+    ModifiersChangedEvent, MouseButton, ParentElement as _, PinchEvent, ScrollWheelEvent,
+    Styled as _, TestSupportExt as _, TouchPhase, Window,
 };
 
 use self::geometry::{Anchor, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
@@ -134,6 +134,8 @@ pub struct TraceState {
     /// until the reader moves it; sending a message follows again.
     following: bool,
     chosen: Option<NodeId>,
+    /// The turn of the node chosen, kept as it is chosen.
+    chosen_in: Option<usize>,
     /// A turn chosen by its frame at Far.
     chosen_turn: Option<usize>,
     hold: Option<Hold>,
@@ -165,6 +167,9 @@ pub struct TraceState {
     kept: Vec<Rc<TraceTurn>>,
     /// Their layouts at each of the last few sizes, the latest first.
     layouts: Vec<(Metrics, Vec<Rc<TurnLayout>>)>,
+    /// The turns that ended stacked down the plane, at a size and for how
+    /// many turns: the plane is these and the turns that run under them.
+    prefix: Option<(Metrics, usize, Rc<Plane>)>,
     /// The conversation moved on: read the trace again.
     stale: bool,
     /// The plane's keyboard: `=`, `-`, `0` and `enter` while it has it.
@@ -187,6 +192,7 @@ impl TraceState {
             pan: None,
             following: true,
             chosen: None,
+            chosen_in: None,
             chosen_turn: None,
             hold: None,
             reveal: None,
@@ -202,6 +208,7 @@ impl TraceState {
             drawn: None,
             kept: Vec::new(),
             layouts: Vec::new(),
+            prefix: None,
             stale: true,
             keys: None,
         }
@@ -261,19 +268,23 @@ impl TraceState {
     /// The turn marked (from 0): the one of the node chosen, else the turn
     /// chosen by its frame at Far.
     #[must_use]
-    pub fn marked_turn(&self) -> Option<usize> {
-        self.chosen
-            .and_then(|id| self.turn_of(id))
-            .or(self.chosen_turn)
+    pub const fn marked_turn(&self) -> Option<usize> {
+        match (self.chosen, self.chosen_in) {
+            (Some(_), Some(turn)) => Some(turn),
+            _ => self.chosen_turn,
+        }
     }
 
-    /// The turn that holds node `id`.
+    /// The turn that holds node `id`: where the plane draws it, else (at
+    /// Far, where it draws no node) the turn that has it.
     fn turn_of(&self, id: NodeId) -> Option<usize> {
-        self.drawn
-            .as_ref()?
-            .turns
-            .iter()
-            .position(|turn| turn.nodes.iter().any(|node| node.id == id))
+        let drawn = self.drawn.as_ref()?;
+        drawn.plane.turn_of(id).or_else(|| {
+            drawn
+                .turns
+                .iter()
+                .position(|turn| turn.nodes.iter().any(|node| node.id == id))
+        })
     }
 
     /// The plane as last laid out, for a test to find a node on it.
@@ -335,6 +346,7 @@ impl TraceState {
     /// Choose `id`, or nothing.
     pub fn choose(&mut self, id: Option<NodeId>) {
         self.chosen = id;
+        self.chosen_in = id.and_then(|id| self.turn_of(id));
         self.chosen_turn = None;
     }
 
@@ -532,6 +544,7 @@ impl TraceState {
         if self.kept.len() > count {
             self.kept.clear();
             self.layouts.clear();
+            self.prefix = None;
         }
         let mut turns = Vec::with_capacity(count);
         let mut layouts = Vec::with_capacity(count);
@@ -563,22 +576,41 @@ impl TraceState {
             turns.push(turn);
             layouts.push(layout);
         }
-        let plane = geometry::assemble(
-            layouts
-                .iter()
-                .zip(&turns)
-                .map(|(layout, turn)| (layout.as_ref(), turn.saved)),
-            &metrics,
-        );
+        // The turns that ended stacked once and kept; the others under them.
+        let ended = self.kept.len().min(layouts.len());
+        let prefix = match &self.prefix {
+            Some((at, count, plane)) if *at == metrics && *count == ended => plane.clone(),
+            _ => {
+                let plane = Rc::new(geometry::assemble(
+                    layouts[..ended]
+                        .iter()
+                        .zip(&turns)
+                        .map(|(layout, turn)| (layout.as_ref(), turn.saved)),
+                    &metrics,
+                ));
+                self.prefix = Some((metrics, ended, plane.clone()));
+                plane
+            }
+        };
+        let plane = if ended == layouts.len() {
+            prefix
+        } else {
+            let mut plane = (*prefix).clone();
+            for (layout, turn) in layouts[ended..].iter().zip(&turns[ended..]) {
+                plane.push_turn(layout, turn.saved, &metrics);
+            }
+            Rc::new(plane)
+        };
         // A node chosen that is no longer drawn (folded, taken back) is no
         // longer chosen; at Far no node is drawn, and the choice stays with
         // its turn marked.
         if self.zoom.draws_nodes() && self.chosen.is_some_and(|id| plane.rect_of(id).is_none()) {
             self.chosen = None;
+            self.chosen_in = None;
         }
         self.drawn = Some(Drawn {
             turns,
-            plane: Rc::new(plane),
+            plane,
             metrics,
         });
         self.stale = false;
@@ -645,6 +677,14 @@ impl TraceState {
             if let Some(placed) = placed {
                 pan = placed;
                 if self.placed == Placed::Opened {
+                    self.placed = Placed::Moved;
+                }
+                // Kept where the newest is out of view: the reader is
+                // looking elsewhere, and a node that comes must not take
+                // them away (the `Follow` chip brings them back).
+                if !geometry::newest_in_view(geometry::clamp(pan, plane.bounds, view), &plane, view)
+                {
+                    self.following = false;
                     self.placed = Placed::Moved;
                 }
             }
@@ -773,6 +813,35 @@ impl Workspace {
         self.trace.press_map(y);
     }
 
+    /// The pointer moved with a press on the plane (or the map) held: past
+    /// the slop the plane goes with it.
+    pub(super) fn trace_mouse_move(
+        &mut self,
+        event: &gpui_kit::MouseMoveEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.trace.hold.is_none() {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.trace.hold = None;
+            return;
+        }
+        if self
+            .trace
+            .drag((event.position.x.as_f32(), event.position.y.as_f32()))
+        {
+            cx.notify();
+        }
+    }
+
+    /// The press held is let go: a click on the ground clears the choice.
+    pub(super) fn trace_mouse_up(&mut self, cx: &mut Context<Self>) {
+        if self.trace.release() {
+            cx.notify();
+        }
+    }
+
     /// A node was clicked (`clicks` times in a row): it is chosen, and the
     /// pane opens on its step when it has one. Where the pane would take the
     /// centre column's place (a narrow window, the pane expanded), a click
@@ -827,11 +896,29 @@ impl Workspace {
         }
     }
 
+    /// A press on the plane (on its ground, a node, a block, the map or a
+    /// control) gives it the keyboard, unless a question waits: the question
+    /// card keeps it, so its keys still answer.
+    pub(super) fn trace_takes_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.conversation.question.is_some() {
+            return;
+        }
+        if let Some(keys) = &self.trace.keys {
+            window.focus(keys, cx);
+        }
+    }
+
     /// A key on the plane while it has the keyboard: `=` (or `+`) a step
-    /// nearer, `-` a step farther, `0` Fit, and at Far `enter` fits the turn
-    /// chosen. A key with `⌘`, `⌃` or `⌥` is the window's (`⌘=` is the
-    /// text's size), never the plane's.
-    pub(super) fn trace_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    /// nearer, `-` a step farther, `0` Fit, at Far `enter` fits the turn
+    /// chosen, and `esc` walks the ladder the composer's `esc` walks (stop
+    /// the turn, and so on). A key with `⌘`, `⌃` or `⌥` is the window's
+    /// (`⌘=` is the text's size), never the plane's.
+    pub(super) fn trace_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         if modifiers.control || modifiers.alt || modifiers.platform {
@@ -845,23 +932,33 @@ impl Workspace {
                 let turn = self.trace.marked_turn();
                 self.fit_trace(turn, cx);
             }
+            "escape" => {
+                if !self.escape(window, cx) {
+                    return;
+                }
+                cx.notify();
+            }
             _ => return,
         }
         cx.stop_propagation();
     }
 
-    /// The wheel on the plane: with `⌘` held, a step of zoom for each
-    /// threshold crossed, about the pointer's turn; without, a pan.
+    /// The wheel on the plane: with `⌘` held, a step of zoom for a throw that
+    /// goes far enough, about the pointer's turn; without, a pan.
     fn trace_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(16.));
         let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
         // A trackpad ends its gesture with an event that moves nothing: it
         // is no pan, and the plane keeps following.
+        if event.touch_phase == TouchPhase::Started {
+            self.trace.wheel.reset();
+        }
         if dx == 0. && dy == 0. {
             return;
         }
         if event.modifiers.platform {
-            if let Some(toward) = self.trace.wheel.add(dy, zoom::WHEEL_STEP) {
+            let now = std::time::Instant::now();
+            if let Some(toward) = self.trace.wheel.add_once(dy, zoom::WHEEL_STEP, now) {
                 let at_y = event.position.y.as_f32() - self.trace.origin.get().1;
                 self.zoom_trace(toward, Some(at_y), cx);
             }
@@ -1033,14 +1130,19 @@ fn plane(
         .trace
         .wants_follow(running, pan, view)
         .then(|| zoom::follow_chip(&m, &t, &weak));
-    let focus = keys.clone();
     div()
         .id("trace-plane")
         .test_support()
         .key_context(keymap::TRACE)
         .track_focus(&keys)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, _, cx| {
-            ws.trace_key(event, cx);
+        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
+            ws.trace_key(event, window, cx);
+        }))
+        // `⌘` let go: a throw of the wheel with it held is over.
+        .on_modifiers_changed(cx.listener(|ws, event: &ModifiersChangedEvent, _, _| {
+            if !event.modifiers.platform {
+                ws.trace.wheel.reset();
+            }
         }))
         .relative()
         .flex_1()
@@ -1051,7 +1153,7 @@ fn plane(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |ws, event: &gpui_kit::MouseDownEvent, window, cx| {
-                window.focus(&focus, cx);
+                ws.trace_takes_keys(window, cx);
                 ws.trace.press(
                     (event.position.x.as_f32(), event.position.y.as_f32()),
                     false,
@@ -1060,27 +1162,11 @@ fn plane(
             }),
         )
         .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
-            if ws.trace.hold.is_none() {
-                return;
-            }
-            if event.pressed_button != Some(MouseButton::Left) {
-                ws.trace.hold = None;
-                return;
-            }
-            if ws
-                .trace
-                .drag((event.position.x.as_f32(), event.position.y.as_f32()))
-            {
-                cx.notify();
-            }
+            ws.trace_mouse_move(event, cx);
         }))
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|ws, _, _, cx| {
-                if ws.trace.release() {
-                    cx.notify();
-                }
-            }),
+            cx.listener(|ws, _, _, cx| ws.trace_mouse_up(cx)),
         )
         .on_mouse_up_out(
             MouseButton::Left,
@@ -1193,7 +1279,7 @@ mod tests {
             w: 300.,
             h: foot,
         };
-        Plane {
+        let mut plane = Plane {
             frames: vec![geometry::FramePlace {
                 nodes: 0..1,
                 ..geometry::FramePlace::bare(0, rect)
@@ -1213,7 +1299,9 @@ mod tests {
             }],
             bounds: rect,
             ..Plane::default()
-        }
+        };
+        plane.reindex();
+        plane
     }
 
     fn show(state: &mut TraceState, plane: Plane) {
@@ -1589,6 +1677,53 @@ mod tests {
         assert!(Rc::ptr_eq(&first, &state.turns()[0]), "read once");
         assert_eq!(state.layouts.len(), 2, "Near and Mid kept");
         assert_eq!(state.kept.len(), 30);
+    }
+
+    /// A step that keeps the reader on an older turn, the newest out of
+    /// view, stops the plane following: at Mid a node that comes to the
+    /// running turn does not take them away, and at Far (where a block
+    /// never grows) the `Follow` chip shows.
+    #[test]
+    fn a_step_away_from_the_newest_stops_following() {
+        use agent::AgentEvent;
+        let mut conversation = session(8, 6, true);
+        let size = view(1_000., 600.);
+        let mut state = drawn(&conversation, size);
+        // The reader goes to the top; a message sent would follow again,
+        // and the plane stays where it is until a node comes.
+        state.pan_by(0., 100_000.);
+        frame(&mut state, &conversation, size);
+        state.follow_again();
+        frame(&mut state, &conversation, size);
+        assert!(state.is_following());
+        state.step_zoom(Toward::Farther, None);
+        let kept = frame(&mut state, &conversation, size);
+        assert_eq!(state.zoom(), Zoom::Mid);
+        assert!(!state.is_following(), "the newest is out of view");
+        conversation.apply(&AgentEvent::ToolStart {
+            name: "read".to_string(),
+            label: agent::ToolLabel {
+                verb: "Read".to_string(),
+                target: agent::model::LabelTarget::Path("more.rs".to_string()),
+            },
+            args: serde_json::json!({}),
+            call_id: "more".to_string(),
+        });
+        state.touch();
+        assert_eq!(frame(&mut state, &conversation, size), kept, "it stays");
+        state.step_zoom(Toward::Farther, None);
+        let pan = frame(&mut state, &conversation, size);
+        assert_eq!(state.zoom(), Zoom::Far);
+        assert!(state.wants_follow(true, pan, size), "the chip shows");
+        // A step that keeps the newest in view goes on following.
+        let mut state = drawn(&conversation, size);
+        state.follow_now();
+        let pan = frame(&mut state, &conversation, size);
+        let plane = state.plane().unwrap();
+        assert!(state.is_following() && geometry::newest_in_view(pan, &plane, size));
+        state.step_zoom(Toward::Farther, None);
+        frame(&mut state, &conversation, size);
+        assert!(state.is_following(), "the newest stayed in view");
     }
 
     /// A cleared conversation is back on the chat with nothing chosen.

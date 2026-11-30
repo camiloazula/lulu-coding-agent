@@ -146,13 +146,31 @@ pub(super) fn render(drawn: Drawn, view: WeakEntity<Workspace>) -> impl IntoElem
         .border_color(t.line)
         .rounded(px(8.))
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-            cx.stop_propagation();
-            let y = event.position.y.as_f32();
-            let _ = view.update(cx, |ws, cx| {
-                ws.press_trace_map(y);
-                cx.notify();
-            });
+        // The cards under it neither hover nor take a press; the wheel still
+        // reaches the plane.
+        .block_mouse_except_scroll()
+        .on_mouse_down(MouseButton::Left, {
+            let view = view.clone();
+            move |event, window, cx| {
+                cx.stop_propagation();
+                let y = event.position.y.as_f32();
+                let _ = view.update(cx, |ws, cx| {
+                    ws.press_trace_map(y);
+                    ws.trace_takes_keys(window, cx);
+                    cx.notify();
+                });
+            }
+        })
+        // A drag that began here goes on here: the plane under it hears no
+        // move while the map covers it.
+        .on_mouse_move({
+            let view = view.clone();
+            move |event, _, cx| {
+                let _ = view.update(cx, |ws, cx| ws.trace_mouse_move(event, cx));
+            }
+        })
+        .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+            let _ = view.update(cx, Workspace::trace_mouse_up);
         })
         .child(
             canvas(

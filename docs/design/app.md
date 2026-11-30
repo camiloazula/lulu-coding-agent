@@ -2272,7 +2272,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the fifty-eight boards again and writes the references that no longer match
+renders the fifty-nine boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2294,7 +2294,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Fifty-four boards, a hundred and eight references (each board is `app-<name>-dark.png` and
+Fifty-nine boards, a hundred and eighteen references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2357,6 +2357,7 @@ Fifty-four boards, a hundred and eight references (each board is `app-<name>-dar
 | Trace, Far | `app-trace-far-dark.png`, `app-trace-far-light.png` | 1440 × 900 | The keys `-` twice on a session of a saved turn, two that ended and one that runs: the quiet row, then each turn a block of four lanes, the saved one a mark and one bar, a request's two tones, a failed run's bar in `err`, the running run's in `accent`, and the third turn chosen with a click, its border `accent` |
 | Trace, map | `app-trace-map-dark.png`, `app-trace-map-light.png` | 1440 × 900 | A long session at Near after a press in the map: the plane on the third turn, the map down the right edge under the zoom control with the rectangle where the view is, and a card clicked, its turn's block in `accent` |
 | Trace, Follow | `app-trace-follow-dark.png`, `app-trace-follow-light.png` | 1440 × 900 | A turn that runs with the plane moved up to the session's top, away from the newest node: the `Follow` chip at the plane's foot, the map beside it |
+| Trace, Mid large | `app-trace-mid-large-dark.png`, `app-trace-mid-large-light.png` | 1440 × 900 | The Mid board at the largest text size (17 px): every chip 34 px high, its tile and its word whole in its nine letters of width, the fan, the wait's glyph and the fold as at the default size |
 
 The stills the suite writes to `target/screenshots/` without comparing them are
 for review, each in dark and light (`-dark`, `-light`): the commit dialog
@@ -3453,7 +3454,9 @@ only places and draws them (`views/trace/`).
   after; a call from when it ran to its end in `tag_path`, `accent` while it
   runs, `err` once it failed or was denied, `hint` when it was stopped; a
   wait on you in `warn`. A bar is never thinner than 2 px and never leaves its
-  track. A saved turn's block is the mark and one bar, its answer, across the
+  track, and the longer bars of a lane are drawn first, so a short call that
+  began with a long one shows over it (of two as long, a failed or running
+  one is on top). A saved turn's block is the mark and one bar, its answer, across the
   lane. The quiet row over the first saved turn stays one row over it at every
   step.
 - **Changing step keeps the reader's place.** The turn at the middle of the
@@ -3472,14 +3475,22 @@ only places and draws them (`views/trace/`).
   no node, so Fit never goes there), and puts it in the middle of the view, or
   its top in view when it is taller. A press on the control is never a press
   on the plane.
-- **Pinch and `⌘` with the wheel** step the zoom, about the pointer's turn:
-  one step for each fifth of a pinch, or each 60 px of the wheel with `⌘`
-  held, the rest kept for the next; a gesture that turns back starts again.
-  Without `⌘` the wheel pans.
-- **Keys.** A press on the plane gives it the keyboard (its own key context,
-  `Trace`), and then `=` (or `+`) is a step nearer, `-` a step farther and `0`
-  is Fit; `⌘=`, `⌘−` and `⌘0` stay the window's text size (a key with `⌘`, `⌃`
-  or `⌥` is never the plane's). Help lists them under Trace view (§6).
+- **Pinch and `⌘` with the wheel** step the zoom, about the pointer's turn. A
+  pinch steps each time it has gone a fifth larger or smaller, nothing
+  carried past the step. A throw of the wheel with `⌘` held steps once, when
+  it has gone 60 px: the rest of the throw and a trackpad's momentum are no
+  more steps, and a throw that stopped short is forgotten when it pauses
+  (250 ms), a new one begins or `⌘` is let go. A gesture that turns back
+  starts again. Without `⌘` the wheel pans.
+- **Keys.** A press on the plane (on its ground, a card, a block at Far, the
+  map or a control) gives it the keyboard (its own key context, `Trace`),
+  except while a question waits: the question card keeps the keyboard, so
+  its letters still answer, and the press still pans, chooses and steps.
+  With the keyboard, `=` (or `+`) is a step nearer, `-` a step farther, `0`
+  is Fit, at Far `enter` fits the turn chosen, and `esc` walks the ladder
+  the composer's `esc` walks (it stops a turn that runs, and so on); `⌘=`,
+  `⌘−` and `⌘0` stay the window's text size (a key with `⌘`, `⌃` or `⌥` is
+  never the plane's). Help lists them under Trace view (§6).
 - **Far.** A click on a turn's block chooses that turn: its border is
   `accent` (the pointer raises the others' to `hint`). A double click on it,
   or `enter` with it chosen, is Fit on that turn. A node chosen before going
@@ -3491,7 +3502,10 @@ only places and draws them (`views/trace/`).
   in `accent`, and the part of the plane on screen a rectangle in `muted`. A
   press in it brings the part it points at to the middle of the view, and a
   drag goes on doing so; the plane then no longer follows. It draws blocks,
-  never nodes, and is not drawn when the whole session fits the view.
+  never nodes, and is not drawn when the whole session fits the view. The
+  map, the zoom control and the `Follow` chip cover what is under them: a
+  card there neither shows the pointer nor takes a press, and the wheel still
+  reaches the plane.
 - **What it costs.** Only the Trace view reads the trace, so the transcript and
   a session on the chat pay nothing for it. A turn that ended is read once
   (`Transcript::trace_turn_at`, one turn without the others) and kept, and

@@ -56,14 +56,16 @@ fn a_request_thinks_then_writes() {
 }
 
 /// A request that wrote no text thinks until its last thought ended and
-/// writes its reply's calls after; one that neither thought nor wrote is one
-/// bar, writing; a reply that wrote at once has no thinking bar.
+/// writes after (here a reply of whitespace, which is no text: the thought
+/// ended where it began); one that neither thought nor wrote is one bar,
+/// writing; a reply that wrote at once has no thinking bar.
 #[test]
 fn a_request_with_no_text_splits_where_its_thought_ended() {
     let mut held = Held::new();
     held.begin(0, "read it");
     held.on(10, &request_start(1));
     held.on(30, &thinking("The file first."));
+    held.on(300, &text_delta("\n\n"));
     held.on(500, &request_end(1, 900, 40, 0, 15));
     held.on(600, &start_read("c1", "src/lib.rs"));
     held.on(700, &end_ok("c1"));
@@ -76,25 +78,93 @@ fn a_request_with_no_text_splits_where_its_thought_ended() {
 
     let trace = held.trace(1_100);
     let turn = &trace.turns[0];
-    let thought = turn
-        .nodes
-        .iter()
-        .find(|node| matches!(node.kind, NodeKind::Thinking))
-        .expect("a thought");
-    // The thought stays open until its block is let go, which may be past
-    // the request's end: the split is never past it.
-    let ended = (thought.began_ms + thought.elapsed_ms).min(500);
+    assert!(
+        !turn
+            .nodes
+            .iter()
+            .any(|node| matches!(node.kind, NodeKind::Text { .. }) && node.request == Some(1)),
+        "whitespace is no text"
+    );
     let lanes = turn.lanes();
-    let mut first = vec![(10, ended - 10, Tone::Thinking)];
-    if ended < 500 {
-        first.push((ended, 500 - ended, Tone::Writing));
-    }
-    assert_eq!(&of(&lanes, Track::Model)[..first.len()], first.as_slice());
     assert_eq!(
-        of(&lanes, Track::Model)[first.len()..],
-        [(710, 190, Tone::Writing), (910, 90, Tone::Writing),]
+        of(&lanes, Track::Model),
+        [
+            (10, 290, Tone::Thinking),
+            (300, 200, Tone::Writing),
+            (710, 190, Tone::Writing),
+            (910, 90, Tone::Writing),
+        ]
     );
     assert_eq!(of(&lanes, Track::Tools), [(600, 100, Tone::Call)]);
+}
+
+/// A request that wrote, thought again and wrote again is split at its
+/// first text: one thinking bar, then one writing bar to its end.
+#[test]
+fn a_request_with_several_texts_splits_at_the_first() {
+    let mut held = Held::new();
+    held.begin(0, "explain");
+    held.on(10, &request_start(1));
+    held.on(20, &thinking("First."));
+    held.on(200, &text_delta("One part.\n"));
+    held.on(400, &thinking("Then."));
+    held.on(600, &text_delta("Another part.\n"));
+    held.on(900, &request_end(1, 900, 40, 0, 15));
+    done_turn(&mut held, 1_000);
+
+    let trace = held.trace(1_000);
+    let lanes = trace.turns[0].lanes();
+    assert_eq!(
+        of(&lanes, Track::Model),
+        [(10, 190, Tone::Thinking), (200, 700, Tone::Writing)]
+    );
+}
+
+/// A reply continued past the length limit writes from the start of the
+/// request that carries it on: that request is one writing bar.
+#[test]
+fn a_continued_reply_writes_from_the_start_of_the_next_request() {
+    let mut held = Held::new();
+    held.begin(0, "write it all");
+    held.on(10, &request_start(1));
+    held.on(100, &text_delta("The first half"));
+    held.on(500, &request_end(1, 900, 2_000, 0, 50));
+    held.on(510, &request_start(2));
+    held.on(600, &text_delta(" and the rest."));
+    held.on(900, &request_end(2, 950, 10, 0, 50));
+    done_turn(&mut held, 1_000);
+
+    let trace = held.trace(1_000);
+    let lanes = trace.turns[0].lanes();
+    assert_eq!(
+        of(&lanes, Track::Model),
+        [
+            (10, 90, Tone::Thinking),
+            (100, 400, Tone::Writing),
+            (510, 390, Tone::Writing),
+        ]
+    );
+}
+
+/// A live turn whose clock has not moved: every bar at the start, none
+/// across the lane (that is a saved turn's answer alone).
+#[test]
+fn a_live_turn_at_its_start_has_its_bars_at_the_start() {
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(0, &request_start(1));
+    let trace = held.trace(0);
+    let lanes = trace.turns[0].lanes();
+    assert_eq!(lanes.span_ms, 0);
+    assert!(!lanes.saved);
+    assert_eq!(
+        of(&lanes, Track::Model),
+        [(0, 0, Tone::Writing)],
+        "{lanes:?}"
+    );
+    for bar in &lanes.bars {
+        assert_eq!(lanes.share(bar), (0., 0.), "{bar:?}");
+    }
 }
 
 /// A call that runs is a running bar to now; one that failed, one denied and
@@ -146,6 +216,7 @@ fn a_saved_turn_is_a_mark_and_one_bar() {
     let trace = held.trace(0);
     let lanes = trace.turns[0].lanes();
     assert_eq!(lanes.span_ms, 0);
+    assert!(lanes.saved);
     let tracks: Vec<(Track, Tone)> = lanes.bars.iter().map(|bar| (bar.track, bar.tone)).collect();
     assert_eq!(
         tracks,
@@ -173,6 +244,7 @@ fn a_bar_lies_at_its_share_of_the_clock() {
     let lanes = Lanes {
         span_ms: turn.elapsed_ms,
         bars: Vec::new(),
+        saved: false,
     };
     let bar = |began_ms, took_ms| Bar {
         track: Track::Tools,
