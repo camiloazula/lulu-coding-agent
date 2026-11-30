@@ -720,7 +720,11 @@ by default.
   current turn is still the longer tick. As turns come the spacing tightens to
   a 6 px floor; past it the rail shows a window of the ticks round the current
   turn, which follows it, its open ends fading over three ticks to 75 %,
-  50 % and 25 % (`Tokens::rail_fade`, stepped, never animated). It keeps clear
+  50 % and 25 % (`Tokens::rail_fade`, stepped, never animated). The rail is
+  never taller than forty-one ticks at the floor (`rail::WINDOW`, odd so the
+  current turn sits in the window's middle): a few turns keep their 16 px,
+  more draw closer within that height, and past forty-one the rail is that
+  window, however long the session. It keeps clear
   of the list's scrollbar and the pane's resize edge (the ground's right edge
   is the scrollbar's 16 px and 4 px in from the column's), and of a control's
   row at the content's top and foot (12 px, a control's height and 8 px):
@@ -1271,11 +1275,14 @@ by default.
     (`TranscriptHit::matched`, from `quote_around`, the one matcher), never
     searched for again in the app.
 - **Centre**: the transcript (§9.4), the live area, the composer with its
-  attachments, its text and its tray. The transcript's content spans the
-  composer's width, with the composer's side margin (16 px), at every window
-  width: the answer, the steps, the live area and the composer's box start and
-  end on the same two lines (`COLUMN_MARGIN`, one constant for both; a test
-  measures them at 1100 and at 1800 px).
+  attachments, its text and its tray. The answer, the steps, the live area
+  and the composer's box start on the same line, the composer's side margin
+  (16 px, `COLUMN_MARGIN`) in from the column's left edge, at every window
+  width. The live area and the composer's box end on the same line too; the
+  transcript's rows end earlier, at the turn rail's gutter (66 px from the
+  column's right edge at the default text size, more with the text:
+  `rail::Metrics::gutter`), so no tick of the rail lands on their words. A
+  test measures all of them at 1100 and at 1800 px.
 - **The tray** (§9.1): inside the composer's box under the text and a
   `line` rule: on the left the facts of the TUI's status line (the mode's
   icon and word in its token; the **provider** and the **model**, each with
@@ -2455,7 +2462,7 @@ Seventy-one boards, a hundred and forty-two references (each board is `app-<name
 | Turn rail, Trace | `app-rail-trace-dark.png`, `app-rail-trace-light.png` | 1440 × 900 | Five turns on the plane (two done, one failed, one done, one running): the turn rail at the plane's right edge, centred down it, the ticks 16 px apart with their right ends aligned, the first two in `hint`, the failed third in `err`, the fourth (its frame's foot in view) in `muted`, and the running fifth, current, longer and in `accent` (§7) |
 | Turn rail, caption | `app-rail-caption-dark.png`, `app-rail-caption-light.png` | 1440 × 900 | The same plane with the pointer on the third tick: the rail's ground on `surface` in a `line` border, every tick grown, and to its left the caption level with the tick, `Turn 3 · 1.2s` in `muted` over your message cut with `…` (§7) |
 | Turn rail, Chat | `app-rail-chat-dark.png`, `app-rail-chat-light.png` | 1440 × 900 | The same session on the conversation: the rail in the same place, left of the list's scrollbar, every turn on screen, the last current (§7, §15) |
-| Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the plane after a press went to the seventieth, its frame's top under the controls: the ticks at their 6 px floor, a window of them round it, both ends fading over three ticks, the turns on screen under it in `muted` (§7) |
+| Turn rail, long | `app-rail-long-dark.png`, `app-rail-long-light.png` | 1440 × 900 | A hundred and forty short turns on the plane after a press went to the seventy-first, its frame's top under the controls: a window of forty-one ticks at their 6 px floor round it, the current one in the window's middle, both ends fading over three ticks, the turns on screen under it in `muted` (§7) |
 | Running line, running | `app-line-running-dark.png`, `app-line-running-light.png` | 1100 × 900 | A turn reading on a held clock: the running line still, full width over the centre column along the strip's rule, 2 px of one colour (`accent` mixed at 45 % onto `bg`); the sidebar's rule plain |
 | Running line, waiting | `app-line-waiting-dark.png`, `app-line-waiting-light.png` | 1440 × 900 | A question on an edit with the pane open beside the column: the line full width in `warn` from the sidebar's edge to the pane's, the pane's rule plain |
 | Running line, failed | `app-line-failed-dark.png`, `app-line-failed-light.png` | 1100 × 900 | A turn that failed, under Trace: the line full width in `err`, as it shows for 5 s |
@@ -3215,8 +3222,18 @@ How the transcript differs from the first design, and what it adds:
   measured (`ScrollerState::in_view`); the turns are summed up by the SDK
   (`Transcript::turn_summary`), each turn that ended once, and nothing is
   read for a conversation of one turn, so the 2,000-step session pays
-  nothing for it. The rail lies over the list, as the `Latest` button does:
-  a row's words at its right end can be under a tick.
+  nothing for it.
+- **The gutter.** The rows end at the turn rail's gutter, not at the
+  composer's right edge: the rail at rest (the current turn's 26 px tick,
+  its 8 px of ground and its 20 px from the column's edge, clear of the
+  scrollbar) and 12 px before it, 66 px at the default text size and more
+  with the text, derived from the rail's own sizes (`rail::Metrics::gutter`)
+  so the two cannot drift. It is there in every session, with one turn or
+  fifty, rail or none, so nothing re-flows when a second turn begins; a
+  right-aligned meta, a fold row, a card or a band in the list ends before
+  it. The live area and the composer keep the column's 16 px margin. The rail
+  under the pointer (longer ticks on an opaque ground) may reach a few
+  pixels past the gutter over the rows.
 - **Images.** A message's image parts are not in the reducer's blocks (it holds
   the words), so the conversation keeps them beside it, one list of pictures per
   turn (`Conversation::pictures`, filled when a turn begins with images and
@@ -3324,9 +3341,10 @@ How the transcript differs from the first design, and what it adds:
   with the syntax colours. The links are made once, when an answer's text
   changes, never while drawing.
 - **The column** (#515). The rows of the transcript and the live area take the
-  composer's side margin (`COLUMN_MARGIN`, 16 px) in place of the 880 px cap and
-  the 40 px gutter they had, so an answer spans what the composer spans in a wide
-  window. The `▾` that folds an open turn again is no longer in the
+  composer's side margin (`COLUMN_MARGIN`, 16 px) at the left in place of the
+  880 px cap, so an answer is as wide as the column leaves it in a wide window;
+  at the right the rows keep the turn rail's gutter (§15) and the live area
+  the composer's margin. The `▾` that folds an open turn again is no longer in the
   gutter (there is none): it is before the bar, in the 14 px column the folded
   row's `▸` has, so an unfolded turn's bar lines up with the folded rows' bars.
   The fold's `36%` is

@@ -53,6 +53,11 @@ pub const LEAST: usize = 2;
 /// How many ticks at an open end of the window fade, the end's the faintest.
 pub const FADE: usize = 3;
 
+/// The most ticks the rail shows: odd, so the current turn sits in the
+/// middle of the window. The rail is never taller than this many ticks at
+/// the floor, however long the session.
+pub const WINDOW: usize = 41;
+
 /// The rail's sizes at one text size: each from the chrome's letter (13 px
 /// at the default size) or the space scale, so the rail grows with the text.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -114,6 +119,23 @@ impl Metrics {
     #[must_use]
     pub fn room(&self) -> f32 {
         self.right + self.ground_w() + space::S
+    }
+
+    /// The transcript's rows' right margin, from the column's right edge:
+    /// the rail at rest (the current turn's tick and its clearance from the
+    /// scrollbar) and 12 px before it, so no tick lands on a row's words. It
+    /// is kept in every session, with a rail or not, so nothing re-flows when
+    /// a second turn begins. A row's hover tint and a band reach 8 px past
+    /// the words, still clear of the ticks.
+    #[must_use]
+    pub fn gutter(&self) -> f32 {
+        self.right + self.pad + self.current + space::M
+    }
+
+    /// The tallest the rail is: [`WINDOW`] ticks at the floor.
+    #[must_use]
+    pub fn tallest(&self) -> f32 {
+        (WINDOW - 1) as f32 * self.floor + self.thick
     }
 
     /// A tick's length: the current turn's or another's, the pointer on
@@ -222,10 +244,11 @@ pub struct Layout {
 
 impl Layout {
     /// The ticks of `count` turns in `area`, round `current`: as far apart
-    /// as fits, at most the pitch and at least the floor; past the floor a
-    /// window round `current`, or held where it starts at `keep` (while the
-    /// pointer is on the rail, so the ticks do not move under it). `None`
-    /// for fewer than [`LEAST`] turns, or an area with no room for two.
+    /// as fits in the area and in [`Metrics::tallest`], at most the pitch and
+    /// at least the floor; past the floor a window of at most [`WINDOW`]
+    /// round `current`, or held where it starts at `keep` (while the pointer
+    /// is on the rail, so the ticks do not move under it). `None` for fewer
+    /// than [`LEAST`] turns, or an area with no room for two.
     #[must_use]
     pub fn of(
         count: usize,
@@ -242,6 +265,7 @@ impl Layout {
         if room < m.floor || zone_x < 0. {
             return None;
         }
+        let room = room.min(m.tallest() - m.thick);
         let even = (room / (count - 1) as f32).floor();
         let (pitch, ticks) = if even >= m.floor {
             (even.min(m.pitch), count)
@@ -895,6 +919,8 @@ mod tests {
     fn the_sizes_follow_the_text() {
         let m = m();
         assert_eq!((m.rest, m.current, m.pitch, m.floor), (14., 26., 16., 6.));
+        assert_eq!(m.gutter(), 66., "the transcript's right margin");
+        assert!(Metrics::at(TextSize::MAX).gutter() > m.gutter());
         let (small, large) = (Metrics::at(TextSize::MIN), Metrics::at(TextSize::MAX));
         assert!(small.rest <= m.rest && m.rest < large.rest);
         assert!(small.pitch <= m.pitch && m.pitch < large.pitch);
@@ -906,6 +932,10 @@ mod tests {
                 m.right >= Scrollbar::width().as_f32(),
                 "clear of the scrollbar"
             );
+            // The rows' gutter holds the rail at rest, the 8 px a row's
+            // hover tint reaches past its words, and room between.
+            let at_rest = AREA.w - Layout::of(2, 0, None, AREA, &m).unwrap().right + m.current;
+            assert!(m.gutter() - 8. > at_rest, "{} for {at_rest}", m.gutter());
         }
     }
 
@@ -934,17 +964,31 @@ mod tests {
     #[test]
     fn a_long_session_tightens_then_shows_a_window() {
         let m = m();
-        let room = AREA.h - 2. * (m.reserve + m.pad) - m.thick;
-        let tight = Layout::of(60, 0, None, AREA, &m).unwrap();
+        let short = Layout::of(12, 0, None, AREA, &m).unwrap();
+        assert_eq!(short.pitch, m.pitch, "a few turns keep their spacing");
+        let tight = Layout::of(30, 0, None, AREA, &m).unwrap();
         assert!(tight.pitch < m.pitch && tight.pitch >= m.floor);
-        assert_eq!(tight.shown, 0..60);
-        assert!((59. * tight.pitch) <= room);
+        assert_eq!(tight.shown, 0..30);
+        assert!(29. * tight.pitch + m.thick <= m.tallest());
 
         let long = Layout::of(400, 200, None, AREA, &m).unwrap();
         assert_eq!(long.pitch, m.floor);
-        let ticks = long.shown.len();
-        assert!(ticks < 400 && (ticks - 1) as f32 * m.floor <= room);
-        assert!(long.shown.contains(&200));
+        assert_eq!(
+            long.shown,
+            180..221,
+            "a window of 41, the current turn in its middle"
+        );
+        // Never taller than the window, however long the session or tall
+        // the area.
+        for count in [2, 30, 41, 42, 400] {
+            let tall = View { w: 900., h: 2_000. };
+            let layout = Layout::of(count, count / 2, None, tall, &m).unwrap();
+            let span = (layout.shown.len() - 1) as f32 * layout.pitch + m.thick;
+            assert!(
+                span <= m.tallest() && layout.shown.len() <= WINDOW,
+                "{count}"
+            );
+        }
         assert!(long.shown.start > 0 && long.shown.end < 400);
         assert_eq!(long.fade(long.shown.start), Some(0), "the end faintest");
         assert_eq!(long.fade(long.shown.start + 2), Some(2));

@@ -189,8 +189,9 @@ fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Work
     (handle, ws)
 }
 
-/// Long: a session of many turns on the plane, the rail a window of them
-/// round the turn gone to in the middle of the session, both ends fading.
+/// Long: a session of many turns on the plane, the rail a window of 41 of
+/// them round the turn gone to in the middle of the session, both ends
+/// fading.
 /// (On the plane: a list scrolled by a press shows its scrollbar for a time
 /// the held clock does not hold.)
 pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
@@ -202,7 +203,12 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.go_to_turn(LONG / 2, cx)));
     render(&mut cx, handle);
     let layout = cx.update(|cx| ws.read(cx).rail_state().layout().expect("drawn"));
-    assert!(layout.shown.len() < LONG, "a window: {:?}", layout.shown);
+    assert_eq!(
+        layout.shown.len(),
+        lulu_app::views::rail::WINDOW,
+        "a window: {:?}",
+        layout.shown
+    );
     assert!(layout.shown.contains(&(LONG / 2)));
     assert!(
         layout.shown.start > 0 && layout.shown.end < LONG,

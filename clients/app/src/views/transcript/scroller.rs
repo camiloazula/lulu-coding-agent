@@ -151,8 +151,9 @@ impl ScrollerState {
 /// What draws row `index` of the list.
 type DrawRow = Box<dyn FnMut(usize, &mut Window, &mut App) -> AnyElement>;
 
-/// The list drawn: each row from `row`, `side` px in from each edge, the
-/// list `top` and `foot` px in from its ends.
+/// The list drawn: each row from `row`, `side` px in from its left edge and
+/// `gutter` px from its right, the list `top` and `foot` px in from its
+/// ends.
 #[derive(IntoElement)]
 pub(super) struct Scroller {
     id: ElementId,
@@ -160,6 +161,7 @@ pub(super) struct Scroller {
     row: DrawRow,
     t: Tokens,
     side: f32,
+    gutter: f32,
     top: f32,
     foot: f32,
 }
@@ -177,14 +179,16 @@ impl Scroller {
             row: Box::new(row),
             t: *t,
             side: 0.,
+            gutter: 0.,
             top: 0.,
             foot: 0.,
         }
     }
 
-    /// The space at each side of every row.
-    pub(super) fn side(mut self, side: f32) -> Self {
+    /// The space at the left of every row, and at its right.
+    pub(super) fn sides(mut self, side: f32, gutter: f32) -> Self {
         self.side = side;
+        self.gutter = gutter;
         self
     }
 
@@ -211,13 +215,14 @@ impl RenderOnce for Scroller {
             window,
             cx,
         );
-        let side = self.side;
+        let (side, gutter) = (self.side, self.gutter);
         let mut row = self.row;
         let rows = list(state.clone(), move |index, window, cx| {
             div()
                 .w_full()
                 .min_w_0()
-                .px(px(side))
+                .pl(px(side))
+                .pr(px(gutter))
                 .child(row(index, window, cx))
                 .into_any_element()
         })

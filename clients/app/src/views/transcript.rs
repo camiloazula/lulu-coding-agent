@@ -8,8 +8,10 @@
 //! follows what streams in while the reader is at the end, and a button
 //! brings back one who scrolled up. Under it, the live area (`live`).
 //!
-//! Content spans the composer's width, with the composer's side margin
-//! (`COLUMN_MARGIN`), at every window width.
+//! Content starts where the composer's box does, at the composer's side
+//! margin (`COLUMN_MARGIN`), and ends at the turn rail's gutter
+//! (`rail::Metrics::gutter`), so no tick of the rail lands on a row's words,
+//! at every window width.
 
 mod button;
 mod cards;
@@ -556,8 +558,10 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
     let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
-    // The rows carry their own spacing (`plan::Row::gap`).
-    .side(COLUMN_MARGIN)
+    // The rows carry their own spacing (`plan::Row::gap`); at the right they
+    // keep the turn rail's gutter, in every session, so a second turn
+    // re-flows nothing.
+    .sides(COLUMN_MARGIN, rail::Metrics::at(t.size).gutter())
     .ends(24., 16.);
     // The turn rail at the list's right edge, where the plane has it.
     let (seen, spot) = ws.transcript.rail_seen(cx);
