@@ -392,6 +392,11 @@ impl Workspace {
         self.set_pane_width((viewport - event.position.x.as_f32()).min(room), cx);
     }
 
+    /// Whether the pane's edge is held and dragged.
+    pub(in crate::views) const fn pane_resizing(&self) -> bool {
+        self.pane.resizing
+    }
+
     /// The pointer was let go: the edge is dropped.
     pub(super) fn drop_pane_edge(&mut self, cx: &mut Context<Self>) {
         if self.pane.resizing {

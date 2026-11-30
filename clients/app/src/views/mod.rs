@@ -775,6 +775,11 @@ impl Render for Workspace {
         // the pane that replaces the transcript under 1280 px, or the
         // transcript) over the composer, which never moves between them.
         let empty = empty::applies(self);
+        // Where the centre column shows neither view, the turn rail is not
+        // drawn, and whatever the pointer did on it is over.
+        if (empty && !expanded) || replaces {
+            self.rail_put_away();
+        }
         if !empty && self.room.focused(window) {
             // The starters went with the first message; the keyboard stays
             // with the composer.

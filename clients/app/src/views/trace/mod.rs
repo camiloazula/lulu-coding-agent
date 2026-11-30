@@ -542,6 +542,12 @@ impl TraceState {
         });
     }
 
+    /// Whether a press on the plane is held (a pan, or a click on its way).
+    #[must_use]
+    pub(in crate::views) const fn is_held(&self) -> bool {
+        self.hold.is_some()
+    }
+
     /// Whether the press held has moved the plane: its release is no click.
     #[must_use]
     pub fn is_panning(&self) -> bool {

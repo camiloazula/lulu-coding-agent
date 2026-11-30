@@ -134,8 +134,8 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     assert!(has(&mut cx, handle, "rail-caption"));
     assert_eq!(
         label_of(&mut cx, handle, "rail-caption"),
-        "Turn 3 · 1.2s",
-        "the SDK's title, no tokens for a turn that read none"
+        "Turn 3 · 1.2s · failed",
+        "the SDK's title (no tokens for a turn that read none) and that it failed"
     );
     assert_eq!(value_of(&mut cx, handle, "rail-caption"), PROMPTS[2]);
     let after = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
@@ -498,4 +498,173 @@ pub(crate) fn the_ticks_say_how_each_turn_stands(mut cx: HeadlessAppContext) {
         value_of(&mut cx, handle, ("rail-tick", 4usize)),
         "waiting on you"
     );
+}
+
+/// What the pointer does at `at`: a move (with the left button held or
+/// not), a press, a release.
+#[derive(Clone, Copy)]
+enum Pointer {
+    Move(bool),
+    Down,
+    Up,
+}
+
+/// Send the pointer's `act` at `at` (window pixels) and draw a frame.
+fn pointer(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    act: Pointer,
+    at: gpui_kit::Point<Pixels>,
+) {
+    use gpui_kit::{
+        InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    };
+    cx.update_window(handle.into(), |_, window, cx| {
+        let input = match act {
+            Pointer::Move(held) => MouseMoveEvent {
+                position: at,
+                pressed_button: held.then_some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            }
+            .to_platform_input(),
+            Pointer::Down => MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            Pointer::Up => MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+        };
+        window.dispatch_event(input, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+fn pan_x(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> f32 {
+    cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().x)
+}
+
+/// A drag of the plane that crosses the rail pans all the way, with no
+/// stall over it, and leaves the rail at rest; a scrub let go over another
+/// control ends; the wheel over the rail scrolls the list and pans the
+/// plane under it.
+pub(crate) fn a_drag_across_it_pans_and_the_wheel_goes_through(mut cx: HeadlessAppContext) {
+    let (handle, ws) = session(&mut cx, 1440.);
+    view(&mut cx, handle, &ws, View::Trace);
+    let zone = bounds_of(&mut cx, handle, "turn-rail");
+    let y = zone.center().y;
+    let from = gpui_kit::point(zone.left() - px(160.), y);
+    let over = gpui_kit::point(zone.center().x, y);
+    let past = gpui_kit::point(zone.right() + px(6.), y);
+    let before = pan_x(&mut cx, &ws);
+    pointer(&mut cx, handle, Pointer::Move(false), from);
+    pointer(&mut cx, handle, Pointer::Down, from);
+    pointer(&mut cx, handle, Pointer::Move(true), over);
+    assert_eq!(
+        pan_x(&mut cx, &ws) - before,
+        (over.x - from.x).as_f32(),
+        "the pan goes on over the rail"
+    );
+    cx.update(|cx| assert!(!ws.read(cx).rail_state().is_hovered(), "at rest"));
+    assert!(!has(&mut cx, handle, "rail-caption"));
+    pointer(&mut cx, handle, Pointer::Move(true), past);
+    assert_eq!(
+        pan_x(&mut cx, &ws) - before,
+        (past.x - from.x).as_f32(),
+        "and past it"
+    );
+    pointer(&mut cx, handle, Pointer::Up, past);
+    cx.update(|cx| assert!(!ws.read(cx).trace_state().is_panning(), "let go"));
+
+    // A scrub let go over the zoom control ends.
+    let tick = bounds_of(&mut cx, handle, ("rail-tick", 1usize)).center();
+    let zoom = bounds_of(&mut cx, handle, "trace-zoom-step").center();
+    pointer(&mut cx, handle, Pointer::Move(false), tick);
+    pointer(&mut cx, handle, Pointer::Down, tick);
+    cx.update(|cx| assert!(ws.read(cx).rail_state().is_scrubbing()));
+    pointer(&mut cx, handle, Pointer::Move(true), zoom);
+    pointer(&mut cx, handle, Pointer::Up, zoom);
+    cx.update(|cx| assert!(!ws.read(cx).rail_state().is_scrubbing(), "the scrub ended"));
+
+    // The wheel over the rail pans the plane under it.
+    let before = cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            "turn-rail",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(120.))),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let after = cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);
+    assert!(
+        (after - before).abs() > 1.,
+        "the plane panned: {before} to {after}"
+    );
+
+    // And on the chat it scrolls the list.
+    let (handle, ws) = long_session(&mut cx);
+    let list = cx.update(|cx| ws.read(cx).transcript.list().clone());
+    let before = cx.update(|cx| list.read(cx).spot());
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            "turn-rail",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(300.))),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_ne!(
+        cx.update(|cx| list.read(cx).spot()),
+        before,
+        "the list scrolled"
+    );
+}
+
+/// A pointer resting on the rail when the pane takes the column's place
+/// (a narrow window) and gone when it closes leaves the rail at rest: no
+/// ground, no caption, the window following again.
+pub(crate) fn hover_goes_when_the_rail_is_put_away(mut cx: HeadlessAppContext) {
+    let (handle, ws) = session(&mut cx, 1100.);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover(("rail-tick", 1usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, "rail-caption"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.open_pane(Tab::Changes, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(
+        !has(&mut cx, handle, "turn-rail"),
+        "the pane has the column"
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover("composer", cx);
+    })
+    .unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.close_pane(window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, "turn-rail"));
+    assert!(!has(&mut cx, handle, "rail-caption"), "no caption");
+    cx.update(|cx| {
+        let rail = ws.read(cx).rail_state();
+        assert!(!rail.is_hovered() && !rail.is_scrubbing(), "at rest");
+    });
 }

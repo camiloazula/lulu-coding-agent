@@ -32,13 +32,13 @@ use std::rc::Rc;
 
 use agent::turn::trace::{Standing, TurnSummary};
 use gpui_kit::component::scroll::Scrollbar;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     anchored, canvas, deferred, div, point, px, AnchoredPositionMode, AnyElement, App, Context,
     InteractiveElement as _, IntoElement as _, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _,
+    TestSupportExt as _, Window,
 };
 
 use super::trace::geometry::{self, Pt, Rect, View, CAPTION_GAP};
@@ -57,6 +57,10 @@ pub const FADE: usize = 3;
 /// middle of the window. The rail is never taller than this many ticks at
 /// the floor, however long the session.
 pub const WINDOW: usize = 41;
+
+/// How far a transcript row's hover tint, and the band of an unfolded turn,
+/// reach past the row's words: what the rail's zone at rest keeps clear of.
+pub const ROW_REACH: f32 = space::S;
 
 /// The rail's sizes at one text size: each from the chrome's letter (13 px
 /// at the default size) or the space scale, so the rail grows with the text.
@@ -114,6 +118,14 @@ impl Metrics {
         self.grown_current + 2. * self.pad
     }
 
+    /// The zone that hears the pointer while it is not on the rail, across:
+    /// the current turn's tick, 4 px before it and the ground's room after
+    /// it. Under the pointer the zone is the whole ground.
+    #[must_use]
+    pub fn rest_zone_w(&self) -> f32 {
+        self.current + space::XS + self.pad
+    }
+
     /// The room the rail keeps at the column's right edge, across: what the
     /// plane places its content clear of when the rail is drawn.
     #[must_use]
@@ -122,14 +134,20 @@ impl Metrics {
     }
 
     /// The transcript's rows' right margin, from the column's right edge:
-    /// the rail at rest (the current turn's tick and its clearance from the
-    /// scrollbar) and 12 px before it, so no tick lands on a row's words. It
-    /// is kept in every session, with a rail or not, so nothing re-flows when
-    /// a second turn begins. A row's hover tint and a band reach 8 px past
-    /// the words, still clear of the ticks.
+    /// the rail's zone at rest, from the scrollbar's clearance to 4 px
+    /// before the current tick, and the [`ROW_REACH`] of a row's hover tint
+    /// past its words, so no tick lands on a row's words and the zone takes
+    /// no row's pointer. It is kept in every session, with a rail or not, so
+    /// nothing re-flows when a second turn begins.
     #[must_use]
     pub fn gutter(&self) -> f32 {
-        self.right + self.pad + self.current + space::M
+        self.right + self.rest_zone_w() + ROW_REACH
+    }
+
+    /// The narrowest caption worth showing: half its width.
+    #[must_use]
+    pub fn caption_least(&self) -> f32 {
+        (self.caption_w / 2.).round()
     }
 
     /// The tallest the rail is: [`WINDOW`] ticks at the floor.
@@ -237,9 +255,14 @@ pub struct Layout {
     pub thick: f32,
     /// Where every tick ends, at the right: the ticks are aligned there.
     pub right: f32,
-    /// The ground under the ticks while the pointer is on the rail: the
-    /// zone that hears the pointer, the same at rest.
+    /// The turn at the middle of the view: its tick never fades.
+    pub current: usize,
+    /// The zone that hears the pointer at rest, inside the transcript's
+    /// gutter ([`Metrics::rest_zone_w`]).
     pub zone: Rect,
+    /// The ground under the ticks while the pointer is on the rail, and the
+    /// zone that hears it then.
+    pub ground: Rect,
 }
 
 impl Layout {
@@ -261,8 +284,8 @@ impl Layout {
             return None;
         }
         let room = area.h - 2. * (m.reserve + m.pad) - m.thick;
-        let zone_x = area.w - m.right - m.ground_w();
-        if room < m.floor || zone_x < 0. {
+        let ground_x = area.w - m.right - m.ground_w();
+        if room < m.floor || ground_x < 0. {
             return None;
         }
         let room = room.min(m.tallest() - m.thick);
@@ -286,6 +309,7 @@ impl Layout {
         let span = (ticks - 1) as f32 * pitch + m.thick;
         let top = ((area.h - span) / 2.).round();
         let right = area.w - m.right - m.pad;
+        let (y, h) = (top - m.pad, span + 2. * m.pad);
         Some(Self {
             count,
             shown: start..start + ticks,
@@ -293,11 +317,18 @@ impl Layout {
             pitch,
             thick: m.thick,
             right,
+            current,
             zone: Rect {
-                x: zone_x,
-                y: top - m.pad,
+                x: area.w - m.right - m.rest_zone_w(),
+                y,
+                w: m.rest_zone_w(),
+                h,
+            },
+            ground: Rect {
+                x: ground_x,
+                y,
                 w: m.ground_w(),
-                h: span + 2. * m.pad,
+                h,
             },
         })
     }
@@ -327,10 +358,11 @@ impl Layout {
 
     /// How far turn `turn`'s tick fades: `Some(step)` within [`FADE`] ticks
     /// of an open end of the window (0 at the end itself), `None` otherwise
-    /// and in a rail that shows every turn.
+    /// and in a rail that shows every turn. The current turn's tick never
+    /// fades, even at an end of a window held under the pointer.
     #[must_use]
     pub fn fade(&self, turn: usize) -> Option<usize> {
-        if !self.shown.contains(&turn) {
+        if !self.shown.contains(&turn) || turn == self.current {
             return None;
         }
         let from_start = turn - self.shown.start;
@@ -401,26 +433,35 @@ pub fn caption_h(message: bool, size: TextSize) -> f32 {
     2. * space::M + 2. + title + words
 }
 
-/// Where a caption `w` by `h` sits for the tick at `tick_y` of a rail whose
-/// ground is `zone`, in an area of `area`: to the rail's left, its middle
-/// level with the tick, held inside the column (never left of it) and
-/// between the rows kept free at the area's top and foot, so it is never
-/// over the controls there.
+/// Where a caption `high` tall sits for the tick at `tick_y` of a rail whose
+/// ground is `ground`, in an area of `area`, and how wide it is: to the
+/// rail's left, its middle level with the tick, between the rows kept free
+/// at the area's top and foot (never over the controls there); as wide as
+/// the caption is, or as the room left of the ground less a gap each side,
+/// so it never covers the rail or leaves the column. `None` when that room
+/// is under [`Metrics::caption_least`].
 #[must_use]
 pub fn caption_at(
     tick_y: f32,
-    zone: Rect,
-    (across, high): (f32, f32),
+    ground: Rect,
+    high: f32,
     area: View,
     m: &Metrics,
-) -> Pt {
-    let left = (zone.x - CAPTION_GAP - across).max(CAPTION_GAP);
+) -> Option<(Pt, f32)> {
+    let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
+    if across < m.caption_least() {
+        return None;
+    }
+    let left = ground.x - CAPTION_GAP - across;
     let foot = (area.h - m.reserve - high).max(m.reserve);
     let top = (tick_y + m.thick / 2. - high / 2.).clamp(m.reserve, foot);
-    Pt {
-        x: left.round(),
-        y: top.round(),
-    }
+    Some((
+        Pt {
+            x: left.round(),
+            y: top.round(),
+        },
+        across.round(),
+    ))
 }
 
 /// A turn gone to by the rail, and where the view was once it got there.
@@ -512,6 +553,12 @@ impl RailState {
         self.hovered
     }
 
+    /// Whether a press on the rail is held: a scrub.
+    #[must_use]
+    pub const fn is_scrubbing(&self) -> bool {
+        self.scrubbing
+    }
+
     /// Read the turns again when the conversation moved on (`revision`):
     /// those that ended are kept, the others read again; nothing is read
     /// for a session too short for a rail.
@@ -584,8 +631,18 @@ impl Workspace {
         Some(drawn.layout.turn_at(y - area.y))
     }
 
-    /// The pointer came onto the rail, or left it.
+    /// A drag that did not begin on the rail is under way: a pan of the
+    /// plane, the pane's edge. The rail shows no hover for it.
+    fn other_drag(&self) -> bool {
+        self.trace.is_held() || self.pane_resizing()
+    }
+
+    /// The pointer came onto the rail, or left it. A pointer that comes
+    /// with another drag held is passing over it.
     fn rail_hover(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on && self.other_drag() {
+            return;
+        }
         if self.rail.hovered != on {
             self.rail.hovered = on;
             if !on {
@@ -596,8 +653,26 @@ impl Workspace {
     }
 
     /// The pointer moved on the rail: the turn under it is captioned, and
-    /// with the press held it is shown (a scrub).
-    fn rail_pointer(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+    /// with the press held it is shown (a scrub). A move of another drag
+    /// (a pan of the plane, the pane's edge) is that drag's, as if the rail
+    /// were not there, and the rail stays at rest.
+    fn rail_pointer(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.trace_mouse_move(event, cx);
+        self.drag_pane_edge(event, window, cx);
+        let passing = self.other_drag() || (event.pressed_button.is_some() && !self.rail.scrubbing);
+        if passing {
+            if self.rail.hovered || self.rail.pointer.is_some() {
+                self.rail.hovered = false;
+                self.rail.pointer = None;
+                cx.notify();
+            }
+            return;
+        }
         let turn = self.rail_turn_at(event.position.y.as_f32());
         if !self.rail.hovered {
             self.rail.hovered = true;
@@ -645,6 +720,16 @@ impl Workspace {
     pub(super) fn rail_release(&mut self) {
         self.rail.scrubbing = false;
     }
+
+    /// The rail is not drawn (the pane or the room is in the centre
+    /// column's place): what the pointer did on it is over, and it is at
+    /// rest when it comes back.
+    pub(super) fn rail_put_away(&mut self) {
+        self.rail.hovered = false;
+        self.rail.pointer = None;
+        self.rail.scrubbing = false;
+        self.rail.drawn = None;
+    }
 }
 
 /// The turn rail over a content area of the centre column, the conversation's
@@ -660,6 +745,12 @@ pub(super) fn render(
     recheck: Option<Recheck>,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
+    // Not drawn at the frame before: no pointer is on it, whatever it
+    // last heard.
+    if ws.rail.drawn.is_none() {
+        ws.rail.hovered = false;
+        ws.rail.pointer = None;
+    }
     let revision = ws.transcript.revision();
     ws.rail.refresh(&ws.conversation, revision);
     let summaries = ws.rail.summaries.clone();
@@ -712,7 +803,7 @@ pub(super) fn render(
         let caption = pointer.zip(area).and_then(|(turn, area)| {
             let summary = summaries.get(turn)?;
             let y = layout.y_of(turn)?;
-            Some(caption(summary, y, &layout, area, &m, &t))
+            caption(summary, y, &layout, area, &m, &t)
         });
         (
             ticks(&summaries, &layout, &seen, ws.rail.hovered, &m, &t, cx),
@@ -781,7 +872,7 @@ fn ticks(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let zone = layout.zone;
+    let zone = if hovered { layout.ground } else { layout.zone };
     let ticks = layout.shown.clone().filter_map(|turn| {
         let summary = summaries.get(turn)?;
         let y = layout.y_of(turn)?;
@@ -827,8 +918,8 @@ fn ticks(
         // reaches the plane or the list.
         .block_mouse_except_scroll()
         .on_hover(cx.listener(|ws, on: &bool, _, cx| ws.rail_hover(*on, cx)))
-        .on_mouse_move(cx.listener(|ws, event: &MouseMoveEvent, _, cx| {
-            ws.rail_pointer(event, cx);
+        .on_mouse_move(cx.listener(|ws, event: &MouseMoveEvent, window, cx| {
+            ws.rail_pointer(event, window, cx);
         }))
         .on_mouse_down(
             MouseButton::Left,
@@ -840,7 +931,18 @@ fn ticks(
                 ws.rail_press(event, cx);
             }),
         )
+        // A release over it ends whatever was held: the scrub, the pane's
+        // edge, a pan of the plane (none of their own listeners hear it
+        // here); a release anywhere else ends the scrub.
         .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|ws, _, _, cx| {
+                ws.rail_release();
+                ws.drop_pane_edge(cx);
+                ws.trace_mouse_up(cx);
+            }),
+        )
+        .on_mouse_up_out(
             MouseButton::Left,
             cx.listener(|ws, _, _, _| ws.rail_release()),
         )
@@ -849,8 +951,11 @@ fn ticks(
 }
 
 /// The caption of `summary`'s turn beside its tick at `y`: the plane's
-/// caption's card, the turn's title in `muted` over the first line of your
-/// message, each one line cut with `…`. It takes no press and no hover.
+/// caption's card, its head the turn's title in `muted` and, for a turn
+/// that waits on you or failed, the SDK's word for it in its colour (one
+/// that runs says so in its title), over the first line of your message,
+/// each one line cut with `…`. It takes no press and no hover; a column too
+/// narrow for it shows none.
 fn caption(
     summary: &TurnSummary,
     y: f32,
@@ -858,32 +963,57 @@ fn caption(
     area: Rect,
     m: &Metrics,
     t: &Tokens,
-) -> AnyElement {
+) -> Option<AnyElement> {
     let message = !summary.message.is_empty();
     let h = caption_h(message, t.size);
-    let at = caption_at(
+    let (at, across) = caption_at(
         y,
-        layout.zone,
-        (m.caption_w, h),
+        layout.ground,
+        h,
         View {
             w: area.w,
             h: area.h,
         },
         m,
-    );
-    let card = super::trace::card_look(v_flex(), t)
-        .id("rail-caption")
-        .test_support()
-        .aria_label(SharedString::from(summary.title.clone()))
-        .aria_value(SharedString::from(summary.message.clone()))
-        .w(px(m.caption_w))
+    )?;
+    let said = said_of(summary.standing);
+    let label = match said {
+        Some(words) => format!("{}{}{words}", summary.title, agent::present::FACT_SEPARATOR),
+        None => summary.title.clone(),
+    };
+    let head = h_flex()
+        .min_w_0()
+        .slot(Slot::Meta, t)
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .min_w_0()
                 .text_color(t.muted)
                 .truncate()
                 .child(SharedString::from(summary.title.clone())),
         )
+        .when_some(said, |head, words| {
+            head.child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_color(t.muted)
+                    .child(agent::present::FACT_SEPARATOR),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_color(ink(summary.standing, false, false).colour(t))
+                    .child(words),
+            )
+        });
+    let card = super::trace::card_look(v_flex(), t)
+        .id("rail-caption")
+        .test_support()
+        .aria_label(SharedString::from(label))
+        .aria_value(SharedString::from(summary.message.clone()))
+        .w(px(across))
+        .child(head)
         .when(message, |card| {
             card.child(
                 div()
@@ -893,13 +1023,26 @@ fn caption(
                     .child(SharedString::from(summary.message.clone())),
             )
         });
-    deferred(
-        anchored()
-            .position_mode(AnchoredPositionMode::Local)
-            .position(point(px(at.x), px(at.y)))
-            .child(card),
+    Some(
+        deferred(
+            anchored()
+                .position_mode(AnchoredPositionMode::Local)
+                .position(point(px(at.x), px(at.y)))
+                .child(card),
+        )
+        .into_any_element(),
     )
-    .into_any_element()
+}
+
+/// What a caption's head says of a turn standing as `standing`, beside its
+/// title: the SDK's words for a turn that waits on you or failed; nothing
+/// for a quiet turn, or one that runs (its title says `running`).
+#[must_use]
+pub const fn said_of(standing: Standing) -> Option<&'static str> {
+    match standing {
+        Standing::Waiting | Standing::Failed => Some(standing.words()),
+        Standing::Running | Standing::Quiet => None,
+    }
 }
 
 #[cfg(test)]
@@ -932,10 +1075,33 @@ mod tests {
                 m.right >= Scrollbar::width().as_f32(),
                 "clear of the scrollbar"
             );
-            // The rows' gutter holds the rail at rest, the 8 px a row's
-            // hover tint reaches past its words, and room between.
-            let at_rest = AREA.w - Layout::of(2, 0, None, AREA, &m).unwrap().right + m.current;
-            assert!(m.gutter() - 8. > at_rest, "{} for {at_rest}", m.gutter());
+        }
+    }
+
+    /// At every text size the rail at rest lies wholly inside the rows'
+    /// gutter, its zone too, and clear of the rows' hover boxes (which
+    /// reach 8 px past the words); its zone is clear of the scrollbar.
+    #[test]
+    fn the_rail_at_rest_lies_inside_the_gutter() {
+        for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
+            let m = Metrics::at(size);
+            let layout = Layout::of(5, 2, None, AREA, &m).unwrap();
+            let rows_reach = AREA.w - m.gutter() + ROW_REACH;
+            assert!(
+                layout.zone.x >= rows_reach,
+                "{size:?}: the zone at {}",
+                layout.zone.x
+            );
+            assert!(
+                layout.right - m.current > layout.zone.x,
+                "{size:?}: the tick in its zone"
+            );
+            assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
+            assert!(layout.ground.right() <= AREA.w - Scrollbar::width().as_f32());
+            assert!(
+                layout.ground.x < layout.zone.x,
+                "{size:?}: under the pointer it grows"
+            );
         }
     }
 
@@ -956,6 +1122,20 @@ mod tests {
         assert!(layout.zone.y >= m.reserve, "under the controls");
         assert!(layout.zone.bottom() <= AREA.h - m.reserve, "over the foot");
         assert_eq!(layout.fade(0), None, "nothing fades in a whole rail");
+    }
+
+    /// The current turn's tick never fades, even at the open end of a
+    /// window held under the pointer, or in a very short area.
+    #[test]
+    fn the_current_tick_never_fades() {
+        let m = m();
+        let held = Layout::of(400, 10, Some(10), AREA, &m).unwrap();
+        assert_eq!(held.shown.start, 10, "held where it starts");
+        assert_eq!(held.fade(10), None, "current, at the open end");
+        assert_eq!(held.fade(11), Some(1));
+        let short = Layout::of(400, 50, None, View { w: 900., h: 140. }, &m).unwrap();
+        assert!(short.shown.len() < 2 * FADE, "{:?}", short.shown);
+        assert_eq!(short.fade(50), None);
     }
 
     /// The spacing tightens as turns come, down to the floor; past it the
@@ -1080,10 +1260,11 @@ mod tests {
     fn the_caption_sits_left_of_the_rail_and_inside() {
         let m = m();
         let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
-        let (w, h) = (m.caption_w, caption_h(true, TextSize::DEFAULT));
+        let h = caption_h(true, TextSize::DEFAULT);
         let y = layout.y_of(2).unwrap();
-        let at = caption_at(y, layout.zone, (w, h), AREA, &m);
-        assert_eq!(at.x + w + CAPTION_GAP, layout.zone.x, "to its left");
+        let (at, w) = caption_at(y, layout.ground, h, AREA, &m).unwrap();
+        assert_eq!(w, m.caption_w, "its own width where there is room");
+        assert_eq!(at.x + w + CAPTION_GAP, layout.ground.x, "to its left");
         assert!(
             (at.y + h / 2. - (y + 1.)).abs() <= 1.,
             "level with the tick"
@@ -1091,16 +1272,47 @@ mod tests {
         // At the top and the foot of a short area: held between the rows
         // kept free.
         let short = View { w: 900., h: 200. };
-        let top = caption_at(-50., layout.zone, (w, h), short, &m);
+        let (top, _) = caption_at(-50., layout.ground, h, short, &m).unwrap();
         assert_eq!(top.y, m.reserve);
-        let foot = caption_at(500., layout.zone, (w, h), View { w: 900., h: 400. }, &m);
+        let tall = View { w: 900., h: 400. };
+        let (foot, _) = caption_at(500., layout.ground, h, tall, &m).unwrap();
         assert_eq!(foot.y + h, 400. - m.reserve);
-        // A column too narrow for it at the rail's left: never off its edge.
-        let narrow = Rect {
-            x: 100.,
-            ..layout.zone
-        };
-        assert_eq!(caption_at(y, narrow, (w, h), AREA, &m).x, CAPTION_GAP);
+    }
+
+    /// In the narrowest column at the largest text size the caption gives
+    /// up width, never covering the rail or leaving the column; with less
+    /// room than half its width it is not shown.
+    #[test]
+    fn a_narrow_column_narrows_the_caption_or_drops_it() {
+        let m = Metrics::at(TextSize::MAX);
+        let least = View { w: 360., h: 600. };
+        let layout = Layout::of(5, 0, None, least, &m).unwrap();
+        let h = caption_h(true, TextSize::MAX);
+        let y = layout.y_of(1).unwrap();
+        let (at, w) = caption_at(y, layout.ground, h, least, &m).unwrap();
+        assert!(w < m.caption_w, "narrowed: {w} of {}", m.caption_w);
+        assert!(at.x >= CAPTION_GAP, "inside the column");
+        assert!(
+            at.x + w + CAPTION_GAP <= layout.ground.x,
+            "clear of the rail"
+        );
+        let narrower = View { w: 220., h: 600. };
+        let layout = Layout::of(5, 0, None, narrower, &m).unwrap();
+        let y = layout.y_of(1).unwrap();
+        assert_eq!(caption_at(y, layout.ground, h, narrower, &m), None);
+    }
+
+    /// A caption's head says a turn failed or waits on you, in the SDK's
+    /// words; a running turn's title says it, and a quiet turn says nothing.
+    #[test]
+    fn a_caption_says_a_failed_or_waiting_turn() {
+        assert_eq!(said_of(Standing::Failed), Some("failed"));
+        assert_eq!(said_of(Standing::Waiting), Some("waiting on you"));
+        assert_eq!(said_of(Standing::Running), None);
+        assert_eq!(said_of(Standing::Quiet), None);
+        let t = Tokens::dark();
+        assert_eq!(ink(Standing::Failed, false, false).colour(&t), t.err);
+        assert_eq!(ink(Standing::Waiting, false, false).colour(&t), t.warn);
     }
 
     /// A turn the rail went to is current while the view stays where it

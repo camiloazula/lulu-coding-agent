@@ -584,6 +584,8 @@ mod macos {
         rail::it_keeps_clear_of_the_edges_and_the_controls(context());
         rail::hover_shows_the_caption_and_leaving_hides_it(context());
         rail::the_ticks_say_how_each_turn_stands(context());
+        rail::a_drag_across_it_pans_and_the_wheel_goes_through(context());
+        rail::hover_goes_when_the_rail_is_put_away(context());
     }
 
     /// Pinned sessions: the section, its keys and collapse, and Pin and Unpin.
