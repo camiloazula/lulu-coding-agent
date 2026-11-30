@@ -2351,7 +2351,7 @@ Sixty-five boards, a hundred and thirty references (each board is `app-<name>-da
 | File viewer, expanded | `app-file-viewer-expanded-dark.png`, `app-file-viewer-expanded-light.png` | 1440 × 820 | The File viewer board after Expand Side Panel: the pane in the session's place, beside the sidebar, the transcript and the composer out of sight, and Show session (an icon, its name in the tooltip) before the strip's Hide Side Panel |
 | Done, with a diff | `app-done-diff-dark.png`, `app-done-diff-light.png` | 1100 × 900 | Done with the first edit's diff inline (the first design drew it in the light tokens; every board is in both themes now, and this is the one with a diff open) |
 | Done, large text | `app-done-large-dark.png`, `app-done-large-light.png` | 1100 × 900 | The Done board at 17 px, the largest size: the same finished turn with its thumbnail, steps, answer and footer, the rows grown with the text |
-| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 900 | The Trace view (§16) on a session resumed from disk with a turn after it: the quiet row saying what a saved session keeps, the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and the zoom control on Near with Fit under it at the top right |
+| Trace, done | `app-trace-done-dark.png`, `app-trace-done-light.png` | 1440 × 900 | The Trace view (§16) on a session resumed from disk with a turn after it: the quiet row saying what a saved session keeps, the saved turn's frame of your message and the answer, then `Turn 2 · 2.7s · 9.8k → 142` with You, the request (its text cut with `…`, its tokens in `muted`, `2.7s` at its right end) and Done, joined by edges at their ports, each frame's title inside it at its top left; the switch on Trace in the strip, and `Fit turn` and the zoom control on Near in one row at the top right |
 | Trace, fan | `app-trace-fan-dark.png`, `app-trace-fan-light.png` | 1100 × 900 | A request that wrote no text, `Called 3 tools`, whose reply made three calls side by side, centred on the spine (Read with its path cut from the left, Search, Run, each with its kind's tile), the run's wait of `3.1s` on the edge into it, the next request joining the three, and the run chosen with a click in a narrow window: its border and ports in its kind's colour, the edges touching it brighter, the pane not opened, and its caption beside it (shown at once by a click where the pane would take the plane's place); the plane's `Search nodes` field at its top left, as on every Trace board |
 | Trace, crowded | `app-trace-crowded-dark.png`, `app-trace-crowded-light.png` | 1440 × 900 | One long turn: six reads folded into `Read · 6 files` on the spine, a slow hook as a quiet chip aside that row, two edits with long paths cut from the left, their file names whole, and a run that failed (the circled cross at its right end, the `err` edge down its left side, `exit 101`), the plane opened on the turn's top with its foot under the composer; the turn runs past the view, so the map is down the right edge, its one block under the rectangle of what is on screen |
 | Trace, running | `app-trace-running-dark.png`, `app-trace-running-light.png` | 1440 × 900 | A turn that runs: `Turn 1 · running`, a read done and a run going on beside it, the ring at the run's right end, the `accent` edge down its left side and the dashed `accent` edge into it; under the plane the live line with Stop, as under the transcript |
@@ -3385,8 +3385,9 @@ only places and draws them (`views/trace/`).
   no longer in it. A search hit opened on the Trace view brings its turn's
   frame into view.
 - **The safe part.** Content is placed clear of what is drawn over the
-  plane: the row of its controls at the top (the `Search nodes` field at the
-  left, the zoom control at the right: 12 px, a control's height and 8 px)
+  plane: the one row of its controls at the top (the `Search nodes` field at
+  the left, `Fit turn` and the zoom control at the right: 12 px, a control's
+  height and 8 px)
   and, when the map is drawn, the map's strip at the right
   (`geometry::Safe`). Opening the view, showing a turn (a search hit
   opened, the map), Fit, and keeping the node chosen in view (after a click,
@@ -3562,8 +3563,13 @@ only places and draws them (`views/trace/`).
   top.
 - **The zoom control and Fit** sit at the plane's top right, over the map: a
   box on `surface` in a `line` border holding `−`, the step's name and `+`
-  (`−` inert at Far and `+` at Near, drawn in `line`), and under it `Fit
-  turn`. Their tooltips name them (`Zoom out`, `Zoom in`), never a key. Fit
+  (`−` inert at Far and `+` at Near, drawn in `line`), and `Fit turn` to its
+  left in the same row, as high, 8 px apart: one row of controls, which the
+  safe part keeps clear of, with the `Search nodes` field at the row's left.
+  The field is as wide as a caption and gives up width first when the plane
+  is too narrow for it and the controls in one row, down to nine of the
+  chrome's letters; under that it keeps those and the controls sit over its
+  end. Their tooltips name them (`Zoom out`, `Zoom in`), never a key. Fit
   takes the turn of the node chosen (or the turn chosen at Far, else the turn
   at the middle of the view) to Near when its whole frame fits the view less
   the map and the control at each side, else to Mid, fitting or not (Far draws

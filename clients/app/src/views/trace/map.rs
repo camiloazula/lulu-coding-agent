@@ -47,7 +47,7 @@ impl Map {
         if plane.frames.is_empty() || geometry::fits_tall(plane, m, view) {
             return None;
         }
-        let top = space::M + 2. * m.control_h + space::XS + space::S;
+        let top = space::M + m.control_h + space::S;
         let rect = Rect {
             x: view.w - space::M - m.map_w,
             y: top,
@@ -262,7 +262,11 @@ mod tests {
         let (plane, view) = (plane(10, 500., 32.), View { w: 1_000., h: 700. });
         let map = Map::of(&plane, &m(), view).expect("a long session has a map");
         assert_eq!(map.rect.right(), view.w - space::M, "at the right edge");
-        assert!(map.rect.y > 2. * m().control_h, "under the zoom control");
+        assert_eq!(
+            map.rect.y,
+            geometry::Safe::of(&m(), true).top,
+            "under the one row of controls, where the safe part begins"
+        );
         let blocks = map.blocks(&plane);
         assert_eq!(blocks.len(), 10);
         assert!((blocks[0].y - (map.rect.y + PAD)).abs() < 1.);

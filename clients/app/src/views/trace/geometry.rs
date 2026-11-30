@@ -125,6 +125,13 @@ pub struct Metrics {
     /// The caption a node shows beside it, across: nineteen of the chrome's
     /// letters, its title wrapped in it.
     pub caption_w: f32,
+    /// The row of controls at the plane's top right, `Fit turn` and the zoom
+    /// control side by side, across (thirteen of the chrome's letters):
+    /// what the `Search nodes` field leaves free.
+    pub controls_w: f32,
+    /// The least the `Search nodes` field is narrowed to when the plane is
+    /// too narrow for it and the controls in one row.
+    pub find_least_w: f32,
 }
 
 impl Metrics {
@@ -185,6 +192,8 @@ impl Metrics {
             map_w: Self::letters(5.5, size),
             control_h: space::control(size),
             caption_w: Self::letters(19., size),
+            controls_w: Self::letters(13., size),
+            find_least_w: Self::letters(9., size),
         }
     }
 
@@ -1008,9 +1017,10 @@ pub fn clamp(pan: Pan, bounds: Rect, view: View) -> Pan {
     }
 }
 
-/// The room left over a frame's top when it is brought into view: the row of
-/// the plane's controls (the `Search nodes` field, the zoom control) and a
-/// gap under it, so the frame's border and title are never under them.
+/// The room left over a frame's top when it is brought into view: the one row
+/// of the plane's controls (the `Search nodes` field at the left, `Fit turn`
+/// and the zoom control at the right) and a gap under it, so the frame's
+/// border and title are never under any of them.
 fn top_room(m: &Metrics) -> f32 {
     space::M + m.control_h + space::S
 }

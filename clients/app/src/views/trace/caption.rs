@@ -189,7 +189,12 @@ pub(super) fn find_field(
             .absolute()
             .top(px(space::M))
             .left(px(space::M))
-            .w(px(m.caption_w))
+            // As wide as a caption, less when the plane is too narrow for it
+            // and the controls in one row (it gives up width first), never
+            // under its least.
+            .right(px(space::M + m.controls_w + space::S))
+            .max_w(px(m.caption_w))
+            .min_w(px(m.find_least_w))
             // The cards under it neither hover nor take a press.
             .block_mouse_except_scroll()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

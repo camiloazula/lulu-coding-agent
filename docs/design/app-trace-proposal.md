@@ -179,7 +179,7 @@ You move over it, in and out of it, and choose a node to read it.
   pixels pans wherever it began, and one let go where it began is a click
   (on a node it chooses the node, on the ground it clears the choice).
 - **Zoom.** Pinch, or `⌘` with the scroll wheel, about the pointer; a zoom
-  control and Fit at the top right, over the map; and in the plane's own key
+  control and Fit at the top right, in one row over the map; and in the plane's own key
   context `=` in, `-` out, `0` Fit (`⌘=`, `⌘−` and `⌘0` are the window's text
   size). Zoom is in three steps (below), not a free scale.
 - **Turns are frames.** Each turn is a rounded region with a 1 px dashed

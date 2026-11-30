@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, ClickEvent, InteractiveElement as _, IntoElement as _, MouseButton,
@@ -162,9 +162,9 @@ fn step_button(
         .into_any_element()
 }
 
-/// The zoom control and Fit, top right of the plane over the map: `−`, the
-/// step's name, `+`, and under them `Fit turn`. A press on them is never a
-/// press on the plane.
+/// The zoom control and Fit, one row at the top right of the plane over the
+/// map: `Fit turn`, then `−`, the step's name and `+`. A press on them is
+/// never a press on the plane.
 pub(super) fn control(
     zoom: Zoom,
     m: &Metrics,
@@ -231,17 +231,19 @@ pub(super) fn control(
         })
         .test_support()
         .child("Fit turn");
-    v_flex()
+    // One row, `Fit turn` left of the zoom control: the row of controls the
+    // safe part of the plane keeps clear of.
+    h_flex()
         .absolute()
         .top(px(space::M))
         .right(px(space::M))
-        .items_end()
-        .gap(px(space::XS))
+        .items_center()
+        .gap(px(space::S))
         // The cards under it neither hover nor take a press.
         .block_mouse_except_scroll()
         .on_mouse_down(MouseButton::Left, press_control(view))
-        .child(steps)
         .child(fit)
+        .child(steps)
         .into_any_element()
 }
 
