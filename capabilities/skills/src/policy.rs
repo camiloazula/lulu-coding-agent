@@ -54,6 +54,7 @@ impl SkillsCapability {
             .write()
             .unwrap_or_else(PoisonError::into_inner) = cfg.clone();
         self.state.replace_skills(discovery::discover_every_profile(
+            cfg,
             &self.workspace_dirs(),
             &self.plugin_roots(),
         ));
@@ -125,13 +126,17 @@ impl SkillsCapability {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let cfg = self
-            .state
+        provider.map_or_else(Vec::new, |roots| roots.skill_roots(&self.config()))
+    }
+
+    /// The config last applied: the folders and the plugins a reload reads
+    /// are the ones it says.
+    fn config(&self) -> config::Config {
+        self.state
             .config
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        provider.map_or_else(Vec::new, |roots| roots.skill_roots(&cfg))
+            .clone()
     }
 
     /// The profile the session in `ctx` uses: its own choice, else the
@@ -164,6 +169,7 @@ impl SkillsCapability {
     pub(crate) fn reload_message(&self, ctx: &CapabilityContext) -> String {
         let before: HashSet<String> = self.skill_names(ctx).into_iter().collect();
         self.state.replace_skills(discovery::discover_every_profile(
+            &self.config(),
             &self.workspace_dirs(),
             &self.plugin_roots(),
         ));

@@ -7,6 +7,7 @@ use capabilities_core::Capability;
 mod capability;
 mod config_access;
 mod discovery;
+mod folders;
 #[cfg(test)]
 mod golden_schemas;
 pub mod ops;
@@ -20,11 +21,12 @@ mod use_skill;
 
 pub use capabilities_core::PluginSkillRoot;
 pub use capability::SkillsCapability;
-pub use config_access::SkillsConfigExt;
+pub use config_access::{FolderSetting, SkillsConfigExt};
 pub use discovery::{
     discover_for_profile, folders_for_profile, skill_names, SkillFolder, LULU_GLOBAL_RELATIVE,
     LULU_PROJECT_RELATIVE, MAX_SKILLS,
 };
+pub use folders::FolderPath;
 pub use presentation::format_skills_list;
 pub use skill::{Folder, Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 pub use trust::{

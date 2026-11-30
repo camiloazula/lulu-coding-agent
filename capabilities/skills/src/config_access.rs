@@ -2,10 +2,36 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::folders::same_folder;
+
 const CAPABILITY_ID: &str = "skills";
 const TRUST_MODE_KEY: &str = "trust_project_skills";
 const TRUSTED_PINS_KEY: &str = "trusted";
 const OFF_KEY: &str = "off";
+const FOLDERS_KEY: &str = "folders";
+
+/// One entry of the user's `folders` list: a skills folder, spelled as
+/// [`crate::folders::FolderPath`] spells it, and whether it is read. An entry
+/// of a convention's folder is the user's switch of its default; any other is
+/// a folder the user added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderSetting {
+    pub path: String,
+    pub on: bool,
+}
+
+impl FolderSetting {
+    fn from_value(value: &serde_json::Value) -> Option<Self> {
+        Some(Self {
+            path: value.get("path")?.as_str()?.to_string(),
+            on: value.get("on")?.as_bool()?,
+        })
+    }
+
+    fn to_value(&self) -> serde_json::Value {
+        serde_json::json!({ "path": self.path, "on": self.on })
+    }
+}
 
 /// Skills-specific configuration access layered over [`config::Config`]'s
 /// generic capability configuration primitives.
@@ -29,6 +55,19 @@ pub trait SkillsConfigExt {
     /// Turn the skill with switch key `key` on or off. The list keeps its
     /// order and holds a key once; an empty list is removed.
     fn set_skill_on(&mut self, key: &str, on: bool);
+
+    /// The `folders` list, in config order. An entry that is not a path with
+    /// a switch is skipped.
+    fn skills_folders(&self) -> Vec<FolderSetting>;
+
+    /// Set the switch of the folder `path`: its entry changes in place, and
+    /// a folder with none gets one at the end. An entry is of `path` when it
+    /// spells the same folder.
+    fn set_skill_folder(&mut self, path: &str, on: bool);
+
+    /// Take the entry of the folder `path` away; an emptied list removes the
+    /// key.
+    fn remove_skill_folder(&mut self, path: &str);
 }
 
 impl SkillsConfigExt for config::Config {
@@ -128,6 +167,66 @@ impl SkillsConfigExt for config::Config {
                 OFF_KEY.to_string(),
                 serde_json::Value::Array(keys.into_iter().map(serde_json::Value::String).collect()),
             );
+        }
+    }
+
+    fn skills_folders(&self) -> Vec<FolderSetting> {
+        self.capabilities
+            .get(CAPABILITY_ID)
+            .and_then(|entry| entry.configurations.get(FOLDERS_KEY))
+            .and_then(serde_json::Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(FolderSetting::from_value)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn set_skill_folder(&mut self, path: &str, on: bool) {
+        let setting = FolderSetting {
+            path: path.to_string(),
+            on,
+        };
+        let entry = self
+            .capabilities
+            .entry(CAPABILITY_ID.to_string())
+            .or_default();
+        let mut entries: Vec<serde_json::Value> = entry
+            .configurations
+            .get(FOLDERS_KEY)
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let held = entries.iter_mut().find(|held| {
+            FolderSetting::from_value(held).is_some_and(|held| same_folder(&held.path, path))
+        });
+        match held {
+            Some(held) => *held = setting.to_value(),
+            None => entries.push(setting.to_value()),
+        }
+        entry
+            .configurations
+            .insert(FOLDERS_KEY.to_string(), serde_json::Value::Array(entries));
+    }
+
+    fn remove_skill_folder(&mut self, path: &str) {
+        let Some(entry) = self.capabilities.get_mut(CAPABILITY_ID) else {
+            return;
+        };
+        let Some(entries) = entry
+            .configurations
+            .get_mut(FOLDERS_KEY)
+            .and_then(serde_json::Value::as_array_mut)
+        else {
+            return;
+        };
+        entries.retain(|held| {
+            !FolderSetting::from_value(held).is_some_and(|held| same_folder(&held.path, path))
+        });
+        if entries.is_empty() {
+            entry.configurations.remove(FOLDERS_KEY);
         }
     }
 }

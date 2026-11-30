@@ -212,8 +212,8 @@ and `redaction.phone`, a provider's default
   `plugins` off would remove the gates of your global plugins) and
   `capabilities_active`; every other capability setting, one this version does
   not know included, such as `mcp.servers`, `permission.mode`,
-  `skills.trust_project_skills`, `skills.trusted`, `plugins.trusted`,
-  `plugins.off`.
+  `skills.trust_project_skills`, `skills.trusted`, `skills.folders`,
+  `plugins.trusted`, `plugins.off`.
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
   `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools` and

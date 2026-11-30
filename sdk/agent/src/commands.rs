@@ -296,7 +296,9 @@ impl Builtin {
                 "skills",
                 "Agent Skills: turn on or off, trust, add, remove, reload",
             )
-            .usage("[text | new <name> [--project] | remove | trust | untrust | on | off <name>]"),
+            .usage(
+                "[text | new <name> [--project] | remove | trust | untrust | on | off <name> | folder add | remove | on | off <path>]",
+            ),
             Self::Status => Entry::new("status", "Show workspace, model, and configuration status"),
             Self::Telemetry => Entry::new("telemetry", "OpenTelemetry span export (Logs tab)"),
             Self::Thinking => Entry::new(
