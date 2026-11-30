@@ -17,7 +17,9 @@
 //! - a slow hook and what was cut or compacted sit aside the row they
 //!   happened in, with no edge;
 //! - a saved turn is your message and the answer, and says it is saved;
-//! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]).
+//! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]);
+//! - a node read closer is a caption and facts ([`TraceTurn::caption`],
+//!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]).
 //!
 //! The record behind it (`record`) is kept as the events arrive, on the
 //! reducer's clock, so a test on a held clock reads fixed times.
@@ -33,6 +35,7 @@
 //! and then it counts as the next request's. The trace has no way to tell
 //! without changing the stream, so it does not.
 
+mod facts;
 mod lanes;
 mod record;
 
@@ -40,6 +43,7 @@ use std::time::{Instant, SystemTime};
 
 use model::{StopReason, ToolLabel, Usage};
 
+pub use facts::{Caption, Fact, FactTone, Share, CAPTION_FACTS};
 pub use lanes::{Bar, Lanes, Tone, Track};
 pub(super) use record::TraceLog;
 use record::{AsideKind, CallLog, PartKind};

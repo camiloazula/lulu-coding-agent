@@ -18,6 +18,11 @@
 //! 6. clear the typed text, on the second press in a row;
 //! 7. nothing.
 //!
+//! A canvas drawn in the conversation's place (the window's Trace view)
+//! walks a short ladder over this one while it has the keyboard
+//! ([`canvas`]): its detail view, then its choice, then this ladder (never
+//! its last rung, the typed text), then back to the conversation.
+//!
 //! `enter` on an empty input has one meaning at a time: the shell card's runs
 //! are saved before the aside's answer is kept, and that before a problem
 //! state is answered by its way forward.
@@ -100,6 +105,56 @@ pub const fn escape(on: Escape) -> Rung {
         Rung::Clear
     } else {
         Rung::Nothing
+    }
+}
+
+/// What is on screen that `esc` could answer while a canvas drawn in the
+/// conversation's place has the keyboard (the window's Trace view): its
+/// detail view, the node chosen on it, and the conversation under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Canvas {
+    /// The detail view is open beside it, on what was chosen.
+    pub detail: bool,
+    /// A node (or a turn) is chosen on it.
+    pub chosen: bool,
+    /// The conversation's own ladder, as the input would walk it; its
+    /// detail view and its typed text are not the canvas's to answer.
+    pub conversation: Escape,
+}
+
+/// The one thing `esc` does on a canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasRung {
+    /// Close the detail view; the keyboard stays on the canvas.
+    Detail,
+    /// Clear the choice.
+    Unchoose,
+    /// The conversation's ladder: close what is over it, answer a question
+    /// with its safe choice, stop a command or the turn.
+    Conversation(Rung),
+    /// Leave the canvas for the conversation.
+    Leave,
+}
+
+/// The first rung of a canvas's ladder that applies: the detail view, then
+/// the choice, then whatever the conversation's ladder would do first (a
+/// running turn stops before the canvas is left; typed text is never
+/// cleared from it), then leaving the canvas.
+#[must_use]
+pub const fn canvas(on: Canvas) -> CanvasRung {
+    if on.detail {
+        return CanvasRung::Detail;
+    }
+    if on.chosen {
+        return CanvasRung::Unchoose;
+    }
+    match escape(Escape {
+        detail: false,
+        typed: false,
+        ..on.conversation
+    }) {
+        Rung::Nothing => CanvasRung::Leave,
+        rung => CanvasRung::Conversation(rung),
     }
 }
 
@@ -262,6 +317,57 @@ mod tests {
             }),
             Rung::Shell,
             "a card closes before a command stops"
+        );
+    }
+
+    /// On a canvas: the detail view closes first, then the choice is
+    /// cleared, then the conversation's ladder answers (a question, a turn
+    /// that runs), and only then is the canvas left. Typed text is never
+    /// cleared from it.
+    #[test]
+    fn a_canvas_closes_its_detail_then_its_choice_then_the_turn_then_leaves() {
+        let running = Escape {
+            running: true,
+            typed: true,
+            ..Escape::default()
+        };
+        let mut on = Canvas {
+            detail: true,
+            chosen: true,
+            conversation: Escape {
+                approval: true,
+                ..running
+            },
+        };
+        assert_eq!(canvas(on), CanvasRung::Detail);
+        on.detail = false;
+        assert_eq!(canvas(on), CanvasRung::Unchoose);
+        on.chosen = false;
+        assert_eq!(canvas(on), CanvasRung::Conversation(Rung::Deny));
+        on.conversation.approval = false;
+        assert_eq!(canvas(on), CanvasRung::Conversation(Rung::Stop));
+        on.conversation.running = false;
+        assert_eq!(canvas(on), CanvasRung::Leave, "typed text stays");
+        // The conversation's detail view is the canvas's own.
+        assert_eq!(
+            canvas(Canvas {
+                conversation: Escape {
+                    detail: true,
+                    ..Escape::default()
+                },
+                ..Canvas::default()
+            }),
+            CanvasRung::Leave
+        );
+        assert_eq!(
+            canvas(Canvas {
+                conversation: Escape {
+                    surface: true,
+                    ..Escape::default()
+                },
+                ..Canvas::default()
+            }),
+            CanvasRung::Conversation(Rung::Surface)
         );
     }
 

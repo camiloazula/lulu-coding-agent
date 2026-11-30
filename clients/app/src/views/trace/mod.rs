@@ -20,10 +20,13 @@
 //! turn, the node or the turn chosen. Only this view reads the trace, so the
 //! transcript pays nothing for it, and only what is on screen is built.
 //!
-//! Left for the next steps: the hover caption and the facts block read
-//! [`TraceState::chosen`]; the arrow keys and `esc` join `=`, `-`, `0` and
-//! `enter` in [`Workspace::trace_key`].
+//! - [`caption`] draws the caption a node shows when the pointer rests on
+//!   it or the keyboard arrives on it, and the plane's `Search nodes` field.
+//!
+//! Reading a node is the pane's Steps tab (`pane::page`): a node chosen opens
+//! there, its step or its page, with the SDK's facts over it.
 
+mod caption;
 pub mod geometry;
 mod ground;
 pub mod lanes;
@@ -34,15 +37,18 @@ pub mod zoom;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use agent::turn::trace::{NodeId, Outcome, StepRef, TraceTurn};
+use agent::turn::detail::Search;
+use agent::turn::trace::{NodeId, NodeKind, Outcome, StepRef, TraceNode, TraceTurn};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
 use gpui_kit::{
-    div, px, relative, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ModifiersChangedEvent, MouseButton, ParentElement as _, PinchEvent, ScrollWheelEvent,
-    Styled as _, TestSupportExt as _, TouchPhase, Window,
+    div, px, relative, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, ParentElement as _, PinchEvent,
+    ScrollWheelEvent, Styled as _, Subscription, Task, TestSupportExt as _, TouchPhase, Window,
 };
 
-use self::geometry::{Anchor, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
+use self::geometry::{Anchor, Dir, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
+pub(super) use self::node::tile;
 use self::zoom::{Gesture, Toward};
 use super::pane::{self, StepKey};
 use super::Workspace;
@@ -111,6 +117,24 @@ enum Pending {
     Fit(usize),
 }
 
+/// What a caption is about: a node, or a turn by its block at Far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Node(NodeId),
+    Turn(usize),
+}
+
+/// How long the pointer rests on a node before its caption shows.
+pub const CAPTION_DELAY: std::time::Duration = std::time::Duration::from_millis(350);
+
+/// The plane's `Search nodes` field: what was typed and the hit the plane
+/// is on.
+struct PlaneFind {
+    input: Entity<InputState>,
+    search: Search,
+    _events: Subscription,
+}
+
 /// The trace as last read, laid out.
 struct Drawn {
     turns: Vec<Rc<TraceTurn>>,
@@ -172,8 +196,22 @@ pub struct TraceState {
     prefix: Option<(Metrics, usize, Rc<Plane>)>,
     /// The conversation moved on: read the trace again.
     stale: bool,
-    /// The plane's keyboard: `=`, `-`, `0` and `enter` while it has it.
+    /// The plane's keyboard: its zoom, Fit, arrow, `enter`, `/` and `esc`
+    /// keys while it has it.
     keys: Option<FocusHandle>,
+    /// The caption shown, on a node or a turn's block.
+    caption: Option<Target>,
+    /// What the pointer rests on, and the wait before its caption shows.
+    hovered: Option<Target>,
+    hover_wait: Option<Task<()>>,
+    /// How tall the caption was drawn, and for what: what it is held in
+    /// the plane by.
+    caption_h: Rc<Cell<Option<(Target, f32)>>>,
+    /// Bring the node (or the turn) chosen into view at the next frame: a
+    /// key or a search hit chose it.
+    show_chosen: bool,
+    /// The plane's `Search nodes` field, made the first time it is drawn.
+    find: Option<PlaneFind>,
 }
 
 impl Default for TraceState {
@@ -211,6 +249,12 @@ impl TraceState {
             prefix: None,
             stale: true,
             keys: None,
+            caption: None,
+            hovered: None,
+            hover_wait: None,
+            caption_h: Rc::new(Cell::new(None)),
+            show_chosen: false,
+            find: None,
         }
     }
 
@@ -230,6 +274,7 @@ impl TraceState {
             self.pending = None;
             self.stale = true;
         }
+        self.hide_caption();
         self.view = view;
     }
 
@@ -285,6 +330,35 @@ impl TraceState {
                 .iter()
                 .position(|turn| turn.nodes.iter().any(|node| node.id == id))
         })
+    }
+
+    /// Turn `at` (from 0) as last read, if it was.
+    #[must_use]
+    pub fn turn(&self, at: usize) -> Option<Rc<TraceTurn>> {
+        self.drawn.as_ref()?.turns.get(at).cloned()
+    }
+
+    /// The caption shown, if any.
+    #[must_use]
+    pub const fn caption(&self) -> Option<Target> {
+        self.caption
+    }
+
+    /// The caption goes (a press, a pan, a zoom), and the wait for one.
+    fn hide_caption(&mut self) {
+        self.caption = None;
+        self.hover_wait = None;
+    }
+
+    /// What a choice of node `id` opens in the pane: its step (a call, a
+    /// wait on one, a thought, a draft), the turn's page (the end), or its
+    /// own page (a request, your message, a fold, a hook or a cut, an
+    /// answer).
+    #[must_use]
+    pub fn key_of(&self, id: NodeId) -> Option<StepKey> {
+        let turn = self.turn_of(id)?;
+        let node = self.drawn.as_ref()?.turns.get(turn)?.node(id)?;
+        key_of(turn, node)
     }
 
     /// The plane as last laid out, for a test to find a node on it.
@@ -373,6 +447,7 @@ impl TraceState {
         self.zoom = next;
         self.pending = anchor.map(Pending::Keep);
         self.hold = None;
+        self.hide_caption();
         true
     }
 
@@ -399,11 +474,13 @@ impl TraceState {
         self.following = false;
         self.placed = Placed::Moved;
         self.hold = None;
+        self.hide_caption();
     }
 
     /// Move the plane by `dx` across and `dy` down, as far as it may go:
     /// the reader moved it, so it no longer follows.
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
+        self.hide_caption();
         let pan = self.pan.unwrap_or_default();
         self.place(Pan {
             x: pan.x + dx,
@@ -427,6 +504,7 @@ impl TraceState {
 
     /// A press at `at` (window pixels), on a node or on the ground.
     fn press(&mut self, at: (f32, f32), on_node: bool) {
+        self.hide_caption();
         self.hold = Some(Hold {
             from: at,
             pan: self.pan.unwrap_or_default(),
@@ -445,6 +523,7 @@ impl TraceState {
     /// A press in the map at `y` down the window: the plane goes there, and
     /// a drag with the press held goes on moving it.
     fn press_map(&mut self, y: f32) {
+        self.hide_caption();
         self.hold = Some(Hold {
             from: (0., y),
             pan: self.pan.unwrap_or_default(),
@@ -489,6 +568,7 @@ impl TraceState {
         }
         hold.moved = true;
         self.hold = Some(hold);
+        self.hide_caption();
         self.place(Pan {
             x: hold.pan.x + dx,
             y: hold.pan.y + dy,
@@ -505,6 +585,7 @@ impl TraceState {
             Some(hold) if !hold.moved && !hold.on_node => {
                 self.chosen = None;
                 self.chosen_turn = None;
+                self.chosen_in = None;
                 true
             }
             _ => false,
@@ -608,6 +689,15 @@ impl TraceState {
             self.chosen = None;
             self.chosen_in = None;
         }
+        // So is a caption on it: the node, or its turn's block, is gone.
+        let gone = match self.caption {
+            Some(Target::Node(id)) => !self.zoom.draws_nodes() || plane.rect_of(id).is_none(),
+            Some(Target::Turn(turn)) => self.zoom.draws_nodes() || turn >= plane.frames.len(),
+            None => false,
+        };
+        if gone {
+            self.hide_caption();
+        }
         self.drawn = Some(Drawn {
             turns,
             plane,
@@ -695,6 +785,27 @@ impl TraceState {
                 pan = shown;
                 self.following = false;
                 self.placed = Placed::Moved;
+            }
+        }
+        // A key or a search hit chose a node (or a turn at Far): it comes
+        // just inside the view.
+        if std::mem::take(&mut self.show_chosen) {
+            let rect = match (self.chosen, self.chosen_turn) {
+                (Some(id), _) => plane.rect_of(id),
+                (None, Some(turn)) => plane
+                    .frames
+                    .iter()
+                    .find(|frame| frame.turn == turn)
+                    .map(|frame| frame.rect),
+                (None, None) => None,
+            };
+            if let Some(rect) = rect {
+                let kept = geometry::keep_rect_in_view(pan, rect, view);
+                if kept != pan {
+                    pan = kept;
+                    self.following = false;
+                    self.placed = Placed::Moved;
+                }
             }
         }
         if std::mem::take(&mut self.follow_now) {
@@ -842,16 +953,23 @@ impl Workspace {
         }
     }
 
+    /// Whether the pane takes the centre column's place in `window`: a
+    /// narrow window, or the pane expanded.
+    fn pane_replaces_plane(&self, window: &Window) -> bool {
+        window.viewport_size().width.as_f32() < pane::REPLACES_BELOW || self.pane_expanded()
+    }
+
     /// A node was clicked (`clicks` times in a row): it is chosen, and the
-    /// pane opens on its step when it has one. Where the pane would take the
-    /// centre column's place (a narrow window, the pane expanded), a click
-    /// only chooses and a double click opens; beside it, the first click
-    /// opens and the second of a double click does nothing (the plane
-    /// narrowed under it). A press that panned the plane is no click.
+    /// pane opens on what it opens (its step, or its page), the keyboard
+    /// left on the plane. Where the pane would take the centre column's
+    /// place (a narrow window, the pane expanded), a click only chooses (and
+    /// the caption shows), and a double click opens the pane, which then has
+    /// the keyboard; beside it, the first click opens and the second of a
+    /// double click does nothing (the plane narrowed under it). A press that
+    /// panned the plane is no click.
     pub fn press_node(
         &mut self,
         id: NodeId,
-        step: Option<StepRef>,
         clicks: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -859,30 +977,48 @@ impl Workspace {
         if self.trace.is_panning() {
             return;
         }
-        let replaces =
-            window.viewport_size().width.as_f32() < pane::REPLACES_BELOW || self.pane_expanded();
+        let replaces = self.pane_replaces_plane(window);
         if !replaces && clicks >= 2 {
             return;
         }
         self.trace.choose(Some(id));
-        if let Some(step) = step.filter(|_| !replaces || clicks >= 2) {
-            let key = match step {
-                StepRef::Call(id) => StepKey::Call(id),
-                StepRef::Block { turn, at } => StepKey::Block(turn, at),
-            };
-            self.open_step(key, window, cx);
+        self.trace.hide_caption();
+        if replaces && clicks < 2 {
+            self.trace.caption = Some(Target::Node(id));
+        } else {
+            self.open_trace_node(id, replaces, window, cx);
         }
         cx.notify();
     }
 
+    /// Open node `id` in the pane: beside the plane the keyboard stays on
+    /// the plane; where the pane takes its place, the pane has it.
+    fn open_trace_node(
+        &mut self,
+        id: NodeId,
+        replaces: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self.trace.key_of(id) else {
+            return;
+        };
+        if replaces {
+            self.open_step(key, window, cx);
+        } else {
+            self.show_step(key, cx);
+        }
+    }
+
     /// A turn's block at Far was clicked (`clicks` times in a row): the
-    /// first click chooses the turn, a double click fits it. A press that
-    /// panned the plane is no click.
+    /// first click chooses the turn and, beside the plane, opens the turn's
+    /// facts in the pane; a double click fits it. A press that panned the
+    /// plane is no click.
     pub fn press_frame(
         &mut self,
         turn: usize,
         clicks: usize,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.trace.is_panning() {
@@ -890,10 +1026,23 @@ impl Workspace {
         }
         if clicks >= 2 {
             self.fit_trace(Some(turn), cx);
-        } else {
-            self.trace.choose_turn(Some(turn));
-            cx.notify();
+            return;
         }
+        let replaces = self.pane_replaces_plane(window);
+        self.trace.choose_turn(Some(turn));
+        self.trace.hide_caption();
+        if replaces {
+            self.trace.caption = Some(Target::Turn(turn));
+        } else {
+            self.show_step(StepKey::Turn(turn), cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the plane may take the keyboard: it is drawn, and no
+    /// question waits (its card keeps the keys).
+    pub(super) fn trace_has_keys_to_take(&self) -> bool {
+        self.conversation.question.is_none() && self.trace.keys.is_some()
     }
 
     /// A press on the plane (on its ground, a node, a block, the map or a
@@ -908,11 +1057,134 @@ impl Workspace {
         }
     }
 
+    /// The pointer came onto `target` (`on`), or left it: resting there for
+    /// [`CAPTION_DELAY`] shows its caption, and leaving puts it away. A press
+    /// held (a pan) shows none.
+    pub(super) fn trace_hover(&mut self, target: Target, on: bool, cx: &mut Context<Self>) {
+        if on {
+            if self.trace.hovered == Some(target) {
+                return;
+            }
+            self.trace.hovered = Some(target);
+            if self.trace.hold.is_some() || self.trace.caption == Some(target) {
+                return;
+            }
+            self.trace.hover_wait = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CAPTION_DELAY).await;
+                let _ = this.update(cx, |ws, cx| {
+                    if ws.trace.hovered == Some(target) && ws.trace.hold.is_none() {
+                        ws.trace.caption = Some(target);
+                        ws.trace.hover_wait = None;
+                        cx.notify();
+                    }
+                });
+            }));
+        } else if self.trace.hovered == Some(target) {
+            self.trace.hovered = None;
+            self.trace.hover_wait = None;
+            if self.trace.caption == Some(target) {
+                self.trace.caption = None;
+                cx.notify();
+            }
+        }
+    }
+
+    /// Show the caption of `target` now, as the keyboard arriving on it
+    /// does; for a scripted window too.
+    pub fn show_trace_caption(&mut self, target: Target, cx: &mut Context<Self>) {
+        self.trace.hover_wait = None;
+        self.trace.caption = Some(target);
+        cx.notify();
+    }
+
+    /// An arrow key on the plane: the choice moves `dir` (at Far, `↑↓`
+    /// between turns), its caption shows, and it comes into view. With
+    /// nothing chosen, the card nearest the view's middle is chosen (at
+    /// Far, the turn there).
+    fn trace_move(&mut self, dir: Dir, cx: &mut Context<Self>) {
+        let (Some(drawn), Some(view)) = (&self.trace.drawn, self.trace.seen.get()) else {
+            return;
+        };
+        let pan = self.trace.pan.unwrap_or_default();
+        let shown = geometry::visible(pan, view);
+        let middle = geometry::Pt {
+            x: shown.centre_x(),
+            y: shown.y + shown.h / 2.,
+        };
+        if self.trace.zoom == Zoom::Far {
+            if matches!(dir, Dir::Left | Dir::Right) {
+                return;
+            }
+            let last = drawn.turns.len().checked_sub(1);
+            let to = match self.trace.marked_turn() {
+                Some(at) if dir == Dir::Down => last.map(|last| (at + 1).min(last)),
+                Some(at) => Some(at.saturating_sub(1)),
+                None => drawn.plane.frame_at(middle.y).or(last),
+            };
+            if let Some(turn) = to {
+                self.trace.choose_turn(Some(turn));
+                self.trace.caption = Some(Target::Turn(turn));
+                self.trace.show_chosen = true;
+                cx.notify();
+            }
+            return;
+        }
+        let from = self
+            .trace
+            .chosen
+            .filter(|id| drawn.plane.rect_of(*id).is_some());
+        let to = match from {
+            Some(from) => geometry::step_to(&drawn.plane, &drawn.turns, from, dir),
+            None => geometry::nearest_card(&drawn.plane, middle),
+        };
+        if let Some(id) = to {
+            self.trace.choose(Some(id));
+            self.trace.hover_wait = None;
+            self.trace.caption = Some(Target::Node(id));
+            self.trace.show_chosen = true;
+            cx.notify();
+        }
+    }
+
+    /// `esc` on the plane (`agent::ladder::canvas`): the pane closes (the
+    /// keyboard stays on the plane), else the choice is cleared, else the
+    /// conversation's ladder answers (a question with its safe choice, a
+    /// turn that runs stops), else the chat comes back. Whether it did
+    /// anything.
+    fn trace_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use agent::ladder::{canvas, Canvas, CanvasRung};
+        let rung = canvas(Canvas {
+            detail: self.pane_open() && !self.pane_run_waits(),
+            chosen: self.trace.chosen.is_some() || self.trace.chosen_turn.is_some(),
+            conversation: self.ladder_escape(false, cx),
+        });
+        match rung {
+            CanvasRung::Detail => {
+                self.close_pane_keeping_focus(cx);
+                self.trace_takes_keys(window, cx);
+            }
+            CanvasRung::Unchoose => {
+                self.trace.choose(None);
+                self.trace.choose_turn(None);
+                self.trace.hide_caption();
+            }
+            CanvasRung::Conversation(_) => return self.escape(window, cx),
+            CanvasRung::Leave => {
+                self.set_view(View::Chat, cx);
+                self.composer_takes_keyboard(window, cx);
+            }
+        }
+        cx.notify();
+        true
+    }
+
     /// A key on the plane while it has the keyboard: `=` (or `+`) a step
-    /// nearer, `-` a step farther, `0` Fit, at Far `enter` fits the turn
-    /// chosen, and `esc` walks the ladder the composer's `esc` walks (stop
-    /// the turn, and so on). A key with `⌘`, `⌃` or `⌥` is the window's
-    /// (`⌘=` is the text's size), never the plane's.
+    /// nearer, `-` a step farther, `0` Fit; the arrows move the choice;
+    /// `enter` opens the node chosen in the pane (at Far it fits the turn
+    /// chosen); `/` is the `Search nodes` field; `esc` walks the plane's
+    /// ladder. A key with `⌘`, `⌃` or `⌥` is the window's (`⌘=` is the
+    /// text's size), never the plane's; while the search field has the
+    /// keyboard, every key is its.
     pub(super) fn trace_key(
         &mut self,
         event: &KeyDownEvent,
@@ -921,26 +1193,177 @@ impl Workspace {
     ) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
-        if modifiers.control || modifiers.alt || modifiers.platform {
+        if modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+            || self.trace_find_focused(window, cx)
+        {
             return;
         }
         match keystroke.key.as_str() {
             "=" | "+" => self.zoom_trace(Toward::Nearer, None, cx),
             "-" => self.zoom_trace(Toward::Farther, None, cx),
             "0" => self.fit_trace(None, cx),
+            "up" => self.trace_move(Dir::Up, cx),
+            "down" => self.trace_move(Dir::Down, cx),
+            "left" => self.trace_move(Dir::Left, cx),
+            "right" => self.trace_move(Dir::Right, cx),
             "enter" if self.trace.zoom == Zoom::Far && self.trace.marked_turn().is_some() => {
                 let turn = self.trace.marked_turn();
                 self.fit_trace(turn, cx);
             }
+            "enter" => {
+                let Some(id) = self.trace.chosen else {
+                    return;
+                };
+                let replaces = self.pane_replaces_plane(window);
+                self.trace.hide_caption();
+                self.open_trace_node(id, replaces, window, cx);
+                cx.notify();
+            }
+            "/" => self.focus_trace_find(window, cx),
             "escape" => {
-                if !self.escape(window, cx) {
+                if !self.trace_escape(window, cx) {
                     return;
                 }
-                cx.notify();
             }
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    /// The `Search nodes` field, made the first time the plane draws it.
+    fn ensure_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.trace.find.is_some() {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                |ws, input, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value().to_string();
+                        ws.search_trace(query, cx);
+                    }
+                    InputEvent::PressEnter { .. } => ws.next_trace_hit(cx),
+                    _ => {}
+                },
+            );
+        self.trace.find = Some(PlaneFind {
+            input,
+            search: Search::default(),
+            _events: events,
+        });
+    }
+
+    /// `/` on the plane: the keyboard in its search field.
+    fn focus_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_trace_find(window, cx);
+        if let Some(find) = &self.trace.find {
+            find.input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Whether the plane's search field has the keyboard.
+    fn trace_find_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        use gpui_kit::Focusable as _;
+        self.trace
+            .find
+            .as_ref()
+            .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// `esc` in the search field: it is cleared and the plane has the
+    /// keyboard again.
+    fn close_trace_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = self.trace.find.as_mut() {
+            find.search = Search::default();
+            find.input
+                .update(cx, |state, cx| state.set_value("", window, cx));
+        }
+        self.trace_takes_keys(window, cx);
+        cx.notify();
+    }
+
+    /// The nodes the search finds, in every turn, in reading order.
+    fn trace_hits(&self) -> Vec<NodeId> {
+        let Some(find) = self.trace.find.as_ref() else {
+            return Vec::new();
+        };
+        let query = find.search.query.to_string();
+        self.trace
+            .drawn
+            .as_ref()
+            .map(|drawn| {
+                drawn
+                    .turns
+                    .iter()
+                    .flat_map(|turn| turn.find(&query))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The words typed changed: the plane goes to the first hit.
+    fn search_trace(&mut self, query: String, cx: &mut Context<Self>) {
+        if let Some(find) = self.trace.find.as_mut() {
+            find.search.query = agent::field::Field::new(query);
+            find.search.current = 0;
+        }
+        self.go_to_trace_hit(cx);
+    }
+
+    /// `enter` in the search field: the next hit, the last round to the
+    /// first; for a scripted window too.
+    pub fn next_trace_hit(&mut self, cx: &mut Context<Self>) {
+        let found = self.trace_hits().len();
+        if let Some(find) = self.trace.find.as_mut() {
+            find.search.advance(found);
+        }
+        self.go_to_trace_hit(cx);
+    }
+
+    /// The hit the search is on is chosen, its caption shows and it comes
+    /// into view.
+    fn go_to_trace_hit(&mut self, cx: &mut Context<Self>) {
+        let hits = self.trace_hits();
+        let current = self
+            .trace
+            .find
+            .as_ref()
+            .map_or(0, |find| find.search.current);
+        if let Some(id) = hits.get(current).copied() {
+            self.trace.choose(Some(id));
+            self.trace.hover_wait = None;
+            self.trace.caption = Some(Target::Node(id));
+            self.trace.show_chosen = true;
+        }
+        cx.notify();
+    }
+
+    /// Where the search is among its hits: nothing while empty, `no
+    /// matches`, `2 of 5`.
+    fn trace_find_place(&self) -> Option<String> {
+        let find = self.trace.find.as_ref()?;
+        find.search
+            .query
+            .chars()
+            .next()
+            .map(|_| find.search.place(self.trace_hits().len()))
+    }
+
+    /// Type `query` into the plane's search field, for a scripted window.
+    pub fn search_trace_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_trace_find(window, cx);
+        if let Some(find) = &self.trace.find {
+            find.input.update(cx, |state, cx| {
+                state.set_value(query.to_string(), window, cx);
+            });
+        }
+        self.search_trace(query.to_string(), cx);
     }
 
     /// The wheel on the plane: with `⌘` held, a step of zoom for a throw that
@@ -1022,6 +1445,7 @@ pub(super) fn render(
         .keys
         .get_or_insert_with(|| cx.focus_handle())
         .clone();
+    ws.ensure_trace_find(window, cx);
     let live = super::transcript::live_area(ws, cx);
     let plane = match &ws.trace.drawn {
         Some(drawn) => plane(ws, drawn, pan, view, running, keys, cx).into_any_element(),
@@ -1198,6 +1622,30 @@ fn plane(
         .children(map)
         .child(zoom::control(ws.trace.zoom, &m, &t, &weak))
         .children(follow)
+        .children(caption::find_field(ws, &m, &t, cx))
+        .children(caption::caption(ws, drawn, pan, view, &m, &t))
+}
+
+/// What a choice of `node` of turn `turn` (from 0) opens in the pane (see
+/// [`TraceState::key_of`]).
+fn key_of(turn: usize, node: &TraceNode) -> Option<StepKey> {
+    let step = |step: &StepRef| match step {
+        StepRef::Call(id) => StepKey::Call(id.clone()),
+        StepRef::Block { turn, at } => StepKey::Block(*turn, *at),
+    };
+    match &node.kind {
+        NodeKind::End(_) => Some(StepKey::Turn(turn)),
+        NodeKind::Tool(_)
+        | NodeKind::Waiting { .. }
+        | NodeKind::Thinking
+        | NodeKind::Draft { .. } => node.step.as_ref().map(step),
+        NodeKind::Request(_)
+        | NodeKind::You
+        | NodeKind::Text { .. }
+        | NodeKind::Fold { .. }
+        | NodeKind::Hook
+        | NodeKind::Context => Some(StepKey::Node { turn, id: node.id }),
+    }
 }
 
 #[cfg(test)]
@@ -1736,5 +2184,102 @@ mod tests {
         assert_eq!(state.view(), View::Chat);
         assert_eq!(state.chosen(), None);
         assert!(state.is_following());
+    }
+
+    /// The caption goes on a press, a pan, a step of zoom or a Fit, and
+    /// when its node is no longer drawn.
+    #[test]
+    fn a_caption_goes_on_a_press_a_pan_or_a_zoom() {
+        let acts: [fn(&mut TraceState); 4] = [
+            |state| state.press((1., 1.), false),
+            |state| state.pan_by(0., 10.),
+            |state| {
+                state.step_zoom(Toward::Farther, None);
+            },
+            |state| state.set_view(View::Chat),
+        ];
+        for act in acts {
+            let mut state = TraceState::new();
+            state.set_view(View::Trace);
+            state.caption = Some(Target::Node(NodeId(1)));
+            act(&mut state);
+            assert_eq!(state.caption(), None);
+        }
+        // A node folded away takes its caption with it.
+        let conversation = session(1, 2, false);
+        let mut state = drawn(&conversation, view(1_000., 700.));
+        state.caption = Some(Target::Node(NodeId(9_999)));
+        state.touch();
+        frame(&mut state, &conversation, view(1_000., 700.));
+        assert_eq!(state.caption(), None);
+    }
+
+    /// What each kind of node opens: a call and a wait the call's step, a
+    /// thought its block, the end the turn's page, and your message, a fold,
+    /// a hook, a cut and an answer a page of their own (a request's page is
+    /// the screenshot suite's, with its facts).
+    #[test]
+    fn each_kind_opens_its_step_or_its_page() {
+        use agent::turn::trace::{Cell, Lane, NodeStatus, ToolFacts};
+        let node = |kind: NodeKind, step: Option<StepRef>| TraceNode {
+            id: NodeId(7),
+            kind,
+            label: String::new(),
+            began_ms: 0,
+            elapsed_ms: 0,
+            status: NodeStatus::Done,
+            request: None,
+            cell: Cell {
+                row: 0,
+                lane: Lane::Spine,
+            },
+            inside: None,
+            step,
+        };
+        let call = StepRef::Call("c".to_string());
+        let tool = NodeKind::Tool(ToolFacts {
+            call_id: "c".to_string(),
+            family: agent::present::Step::Shell,
+            label: agent::ToolLabel {
+                verb: "Run".to_string(),
+                target: agent::model::LabelTarget::None,
+            },
+            size: String::new(),
+            waited_ms: 0,
+        });
+        assert_eq!(
+            key_of(2, &node(tool, Some(call.clone()))),
+            Some(StepKey::Call("c".to_string()))
+        );
+        assert_eq!(
+            key_of(2, &node(NodeKind::Waiting { held: NodeId(3) }, Some(call))),
+            Some(StepKey::Call("c".to_string()))
+        );
+        assert_eq!(
+            key_of(
+                2,
+                &node(NodeKind::Thinking, Some(StepRef::Block { turn: 2, at: 4 }))
+            ),
+            Some(StepKey::Block(2, 4))
+        );
+        assert_eq!(
+            key_of(2, &node(NodeKind::End(Outcome::Done), None)),
+            Some(StepKey::Turn(2))
+        );
+        for kind in [
+            NodeKind::You,
+            NodeKind::Fold { calls: Vec::new() },
+            NodeKind::Hook,
+            NodeKind::Context,
+            NodeKind::Text { answer: true },
+        ] {
+            assert_eq!(
+                key_of(2, &node(kind, None)),
+                Some(StepKey::Node {
+                    turn: 2,
+                    id: NodeId(7)
+                })
+            );
+        }
     }
 }

@@ -95,6 +95,16 @@ impl Clock {
             Self::Still => chrono::DateTime::<chrono::Utc>::MAX_UTC,
         }
     }
+
+    /// How far the clock of day is from universal time: the person's offset
+    /// now, or none while held still, as [`Self::zone`] reads days.
+    #[must_use]
+    pub fn offset(self) -> chrono::FixedOffset {
+        match self.zone() {
+            Zone::Local => *chrono::Local::now().offset(),
+            Zone::Utc => chrono::Offset::fix(&chrono::Utc),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -120,6 +130,11 @@ mod tests {
         assert_eq!(
             Clock::Still.home().as_deref(),
             Some(std::path::Path::new("/Users/you"))
+        );
+        assert_eq!(
+            Clock::Still.offset().local_minus_utc(),
+            0,
+            "held still, UTC"
         );
     }
 }

@@ -361,11 +361,15 @@ Mid, fitting or not, since Far draws no node; and it centres the turn.
 - **The inspector is the pane's Steps tab.** It already shows a step whole,
   with search, copy and `←→`. A node chosen on the plane opens there; the
   tab gains a facts block over the content (type, status, started, took,
-  tokens, the request it belongs to) for every kind, and a page for a
-  `Request` node, which has no step today. No second inspector.
+  tokens, the request it belongs to) for every kind, and a page for a node
+  that has no step: a `Request` (its facts, then its reply, or the calls it
+  made, each opening its call), your message, a fold (its calls), a hook or a
+  cut, and the turn (the end, or a block at Far: its facts and where its time
+  went). A page sits among the steps where its node is in time, and `←→`
+  pass over the pages. No second inspector.
 - **Hover shows a caption.** A pointer resting on a node for 350 ms, or the
   keyboard arriving on it, shows a small card beside it (to its right, to
-  its left when there is no room, under it on a narrow window): the type's
+  its left when there is no room, under it on a narrow plane): the type's
   tile and word, the title whole and not cut, and the node's general facts,
   four at most. A request: took, tokens in and out, cache read, thought. A
   call: status, took, the size of its result, the time it waited on you.
@@ -379,13 +383,20 @@ Mid, fitting or not, since Far draws no node; and it centres the turn.
 
 ### Keys and the mouse
 
-`↑↓` along the spine, `←→` within a row, `enter` opens the node in the
-pane, `esc` leaves the pane and then the view; the Steps tab's search field
-finds nodes by title and the plane moves to the match. The switch is `⇧⌘T`;
+`↑↓` along the spine and from row to row (into a fan at its middle call, and
+on into the next turn), `←→` within a row, `enter` opens the node in the
+pane, `esc` closes the pane, then clears the choice, then walks the
+conversation's ladder (a question, a turn that runs), then leaves the view
+(`agent::ladder::canvas`). The plane has a search field of its own, `Search
+nodes` at its top left (`/`): it finds nodes by title and type and the plane
+moves to each match. As built, the Steps tab's field is not it: that field
+searches the step it shows, sits in the pane, which may be closed or in the
+plane's place, and would lose the step's search if it served the plane. The switch is `⇧⌘T`;
 zoom and Fit are plain keys in the plane's own key context (`=`, `-`, `0`),
 since `⌘=`, `⌘−` and `⌘0` are the window's text size.
 
-A click on a node chooses it and opens its step in the pane beside the plane.
+A click on a node chooses it and opens its step (or its page) in the pane
+beside the plane, and the plane keeps the keyboard.
 Where the pane takes the centre column's place (a window under 1280 px, or the
 pane expanded), opening it would hide the plane: there a click only chooses
 the node (and the caption shows), and `enter` or a double click opens it.

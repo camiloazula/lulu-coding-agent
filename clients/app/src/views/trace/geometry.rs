@@ -122,6 +122,9 @@ pub struct Metrics {
     pub map_w: f32,
     /// A control over the plane (the zoom's, Fit, Follow), high.
     pub control_h: f32,
+    /// The caption a node shows beside it, across: nineteen of the chrome's
+    /// letters, its title wrapped in it.
+    pub caption_w: f32,
 }
 
 impl Metrics {
@@ -181,6 +184,7 @@ impl Metrics {
             // 72 px at the default size, and more with the text.
             map_w: Self::letters(5.5, size),
             control_h: space::control(size),
+            caption_w: Self::letters(19., size),
         }
     }
 
@@ -1212,6 +1216,196 @@ pub fn centring(plane: &Plane, m: &Metrics, turn: usize, view: View) -> Option<P
     })
 }
 
+/// A way an arrow key moves the choice on the plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// A place an arrow key stops at: a card or an aside, by its turn, its row
+/// in it and its middle across.
+#[derive(Debug, Clone, Copy)]
+struct Stop {
+    id: NodeId,
+    turn: usize,
+    row: usize,
+    x: f32,
+    aside: bool,
+}
+
+/// Every card and aside of the plane as an arrow key's stops, and the
+/// waits (a key from a wait goes on from where it stands, never to one).
+fn stops(plane: &Plane, turns: &[std::rc::Rc<TraceTurn>]) -> (Vec<Stop>, Vec<Stop>) {
+    let row = |turn: usize, node: usize| {
+        turns
+            .get(turn)
+            .and_then(|read| read.nodes.get(node))
+            .map_or(0, |node| node.cell.row)
+    };
+    let cards = plane.nodes.iter().map(|card| Stop {
+        id: card.id,
+        turn: card.turn,
+        row: row(card.turn, card.node),
+        x: card.rect.centre_x(),
+        aside: false,
+    });
+    let asides = plane.asides.iter().map(|chip| Stop {
+        id: chip.ids[0],
+        turn: chip.turn,
+        row: row(chip.turn, chip.nodes[0]),
+        x: chip.rect.centre_x(),
+        aside: true,
+    });
+    let waits = plane.waits.iter().flat_map(|chip| {
+        chip.ids.iter().zip(&chip.nodes).map(|(id, node)| Stop {
+            id: *id,
+            turn: chip.turn,
+            row: row(chip.turn, *node),
+            x: chip.centre.x,
+            aside: true,
+        })
+    });
+    (cards.chain(asides).collect(), waits.collect())
+}
+
+/// Where an arrow key `dir` takes the choice from `from` on `plane` (whose
+/// turns, as read, are `turns`): `←→` to the next card or aside along its
+/// row; `↑↓` to the row above or under it in its turn (past the turn's end,
+/// the first row of the next turn; before its start, the last of the one
+/// before), to the card there nearest across, the left one of two as near
+/// (so from the spine into a fan of three, the middle call; of four, the
+/// left of the two in the middle). `None` where there is nothing that way.
+#[must_use]
+pub fn step_to(
+    plane: &Plane,
+    turns: &[std::rc::Rc<TraceTurn>],
+    from: NodeId,
+    dir: Dir,
+) -> Option<NodeId> {
+    let (all, waits) = stops(plane, turns);
+    let here = all
+        .iter()
+        .chain(&waits)
+        .find(|stop| stop.id == from)
+        .copied()?;
+    let nearest = |row: &[&Stop]| {
+        row.iter()
+            .min_by(|a, b| {
+                let (da, db) = ((a.x - here.x).abs(), (b.x - here.x).abs());
+                da.total_cmp(&db).then(a.x.total_cmp(&b.x))
+            })
+            .map(|stop| stop.id)
+    };
+    match dir {
+        Dir::Left | Dir::Right => {
+            let along = all.iter().filter(|stop| {
+                stop.turn == here.turn && stop.row == here.row && stop.id != here.id
+            });
+            if dir == Dir::Right {
+                along
+                    .filter(|stop| stop.x > here.x)
+                    .min_by(|a, b| a.x.total_cmp(&b.x))
+                    .map(|stop| stop.id)
+            } else {
+                along
+                    .filter(|stop| stop.x < here.x)
+                    .max_by(|a, b| a.x.total_cmp(&b.x))
+                    .map(|stop| stop.id)
+            }
+        }
+        Dir::Up | Dir::Down => {
+            let cards_of = |turn: usize| -> Vec<&Stop> {
+                all.iter()
+                    .filter(|stop| stop.turn == turn && !stop.aside)
+                    .collect()
+            };
+            let down = dir == Dir::Down;
+            let mine = cards_of(here.turn);
+            let next_row = mine
+                .iter()
+                .map(|stop| stop.row)
+                .filter(|row| {
+                    if down {
+                        *row > here.row
+                    } else {
+                        *row < here.row
+                    }
+                })
+                .reduce(|a, b| if down { a.min(b) } else { a.max(b) });
+            let row: Vec<&Stop> = if let Some(row) = next_row {
+                mine.into_iter().filter(|stop| stop.row == row).collect()
+            } else {
+                // On into the next turn's first row, or the last row of
+                // the one before.
+                let at = plane
+                    .frames
+                    .iter()
+                    .position(|frame| frame.turn == here.turn)?;
+                let other = if down { at + 1 } else { at.checked_sub(1)? };
+                let turn = plane.frames.get(other)?.turn;
+                let theirs = cards_of(turn);
+                let edge = if down {
+                    theirs.iter().map(|stop| stop.row).min()
+                } else {
+                    theirs.iter().map(|stop| stop.row).max()
+                }?;
+                theirs.into_iter().filter(|stop| stop.row == edge).collect()
+            };
+            nearest(&row)
+        }
+    }
+}
+
+/// The card nearest `at` (a point of the plane): where an arrow key starts
+/// when nothing is chosen.
+#[must_use]
+pub fn nearest_card(plane: &Plane, at: Pt) -> Option<NodeId> {
+    plane
+        .nodes
+        .iter()
+        .min_by(|a, b| {
+            let gap = |rect: Rect| {
+                let (dx, dy) = (rect.centre_x() - at.x, rect.y + rect.h / 2. - at.y);
+                dx * dx + dy * dy
+            };
+            gap(a.rect).total_cmp(&gap(b.rect))
+        })
+        .map(|card| card.id)
+}
+
+/// The room a caption keeps from the plane's edges, and from its node.
+pub const CAPTION_GAP: f32 = space::M;
+
+/// Where a caption `w` by `h` sits for a node drawn at `node` (in the
+/// view's own pixels, its top left at 0, 0) in a view of `view`, with
+/// `reserve` kept free at the view's right (the zoom control and the map):
+/// to the node's right, its top level with the node's; to its left when
+/// there is no room on the right; under it when there is room at neither
+/// side (a narrow plane). It never leaves the view: it is held inside it,
+/// [`CAPTION_GAP`] from its edges.
+#[must_use]
+pub fn caption_at(node: Rect, w: f32, h: f32, view: View, reserve: f32) -> Pt {
+    let right_edge = view.w - reserve.max(0.) - CAPTION_GAP;
+    let right = node.right() + CAPTION_GAP;
+    let left = node.x - CAPTION_GAP - w;
+    let (x, y) = if right + w <= right_edge {
+        (right, node.y)
+    } else if left >= CAPTION_GAP {
+        (left, node.y)
+    } else {
+        (node.x, node.bottom() + CAPTION_GAP)
+    };
+    let hold =
+        |value: f32, size: f32, room: f32| value.min(room - CAPTION_GAP - size).max(CAPTION_GAP);
+    Pt {
+        x: hold(x, w, view.w).round(),
+        y: hold(y, h, view.h).round(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1929,5 +2123,128 @@ mod tests {
             view
         ));
         assert_eq!(follow_now(now, &plane, &m, view), now);
+    }
+
+    /// A turn of rows: You on the spine, a fan of `fan` calls, a node on the
+    /// spine, a fan of four, the end; and an aside in the first fan's row.
+    fn rows(first: u64, fan: usize) -> TraceTurn {
+        let mut nodes = vec![node(first, NodeKind::You, 0, Lane::Spine)];
+        for at in 0..fan {
+            nodes.push(node(
+                first + 1 + at as u64,
+                NodeKind::Hook,
+                1,
+                Lane::Fan { at, of: fan },
+            ));
+        }
+        nodes.push(node(first + 10, NodeKind::You, 2, Lane::Spine));
+        for at in 0..4 {
+            nodes.push(node(
+                first + 20 + at as u64,
+                NodeKind::Hook,
+                3,
+                Lane::Fan { at, of: 4 },
+            ));
+        }
+        nodes.push(node(
+            first + 30,
+            NodeKind::End(Outcome::Done),
+            4,
+            Lane::Spine,
+        ));
+        nodes.push(node(
+            first + 40,
+            NodeKind::Context,
+            1,
+            Lane::Aside { at: 0 },
+        ));
+        turn(nodes, &[])
+    }
+
+    /// `↓` from the spine into a fan of three goes to its middle call, into
+    /// a fan of four to the left of the two in the middle; `←→` go along the
+    /// row, its aside last; `↑↓` keep the column nearest across; past the
+    /// end of a turn they go on into the next and back.
+    #[test]
+    fn arrow_keys_walk_the_spine_the_fans_and_the_turns() {
+        let turns = vec![
+            std::rc::Rc::new(rows(100, 3)),
+            std::rc::Rc::new(rows(200, 3)),
+        ];
+        let plane = lay_out(
+            &of(turns.iter().map(|turn| (**turn).clone()).collect()),
+            &m(),
+        );
+        let go = |from: u64, dir: Dir| step_to(&plane, &turns, NodeId(from), dir).map(|id| id.0);
+        assert_eq!(go(100, Dir::Down), Some(102), "the middle of three");
+        assert_eq!(go(102, Dir::Right), Some(103));
+        assert_eq!(go(103, Dir::Right), Some(140), "the aside last");
+        assert_eq!(go(140, Dir::Right), None);
+        assert_eq!(go(102, Dir::Left), Some(101));
+        assert_eq!(go(101, Dir::Left), None);
+        assert_eq!(go(103, Dir::Down), Some(110), "the spine under the fan");
+        assert_eq!(go(110, Dir::Down), Some(121), "the left of the middle two");
+        assert_eq!(go(123, Dir::Up), Some(110));
+        assert_eq!(go(120, Dir::Down), Some(130), "the end");
+        assert_eq!(go(130, Dir::Down), Some(200), "on into the next turn");
+        assert_eq!(go(200, Dir::Up), Some(130), "and back");
+        assert_eq!(go(100, Dir::Up), None, "nothing before the first turn");
+        assert_eq!(go(230, Dir::Down), None, "nor after the last");
+        assert_eq!(
+            go(140, Dir::Down),
+            Some(110),
+            "from an aside, the nearest card"
+        );
+        assert_eq!(go(999, Dir::Down), None, "not drawn");
+        // With nothing chosen, the card nearest a point.
+        let you = at(&plane, 110);
+        assert_eq!(
+            nearest_card(
+                &plane,
+                Pt {
+                    x: you.centre_x(),
+                    y: you.y + 1.
+                }
+            ),
+            Some(NodeId(110))
+        );
+    }
+
+    /// A caption sits to its node's right, to its left when there is no
+    /// room (the map's room kept), under it when there is room at neither
+    /// side, and never leaves the plane.
+    #[test]
+    fn a_caption_sits_right_else_left_else_under_and_inside() {
+        let view = View { w: 1_000., h: 600. };
+        let card = |x: f32, y: f32| Rect {
+            x,
+            y,
+            w: 222.,
+            h: 56.,
+        };
+        let (w, h) = (248., 120.);
+        let right = caption_at(card(100., 100.), w, h, view, 0.);
+        assert_eq!(right, Pt { x: 334., y: 100. }, "to its right, level");
+        let left = caption_at(card(600., 100.), w, h, view, 100.);
+        assert_eq!(
+            left,
+            Pt { x: 340., y: 100. },
+            "the map's room kept: to its left"
+        );
+        let narrow = View { w: 400., h: 600. };
+        let under = caption_at(card(90., 100.), w, h, narrow, 0.);
+        assert_eq!(under, Pt { x: 90., y: 168. }, "under it");
+        // Held inside: a node at the foot, and one at the right edge.
+        let low = caption_at(card(100., 560.), w, h, view, 0.);
+        assert_eq!(low.y, 600. - CAPTION_GAP - h);
+        let edge = caption_at(card(300., 100.), w, h, narrow, 0.);
+        assert!(edge.x + w <= narrow.w - CAPTION_GAP && edge.x >= CAPTION_GAP);
+        for node in [card(-50., -40.), card(900., 700.), card(400., 300.)] {
+            for view in [view, narrow] {
+                let at = caption_at(node, w, h, view, 80.);
+                assert!(at.x >= CAPTION_GAP && at.x + w <= view.w - CAPTION_GAP + 0.5);
+                assert!(at.y >= CAPTION_GAP && at.y + h <= view.h - CAPTION_GAP + 0.5);
+            }
+        }
     }
 }

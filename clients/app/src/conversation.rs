@@ -75,6 +75,12 @@ impl Conversation {
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
         self.still_at = (clock == Clock::Still).then(Instant::now);
+        // Held still, the wall clock reads the held moment too: a trace says
+        // the same time of day on every run.
+        if let Some(at) = self.still_at {
+            self.transcript
+                .set_clock_origin(at, std::time::SystemTime::from(clock.now_utc()));
+        }
     }
 
     /// The instant an event happens at, as the clock reads it.
@@ -292,6 +298,31 @@ impl Conversation {
     #[must_use]
     pub fn trace_turn(&self, turn: usize) -> Option<agent::turn::trace::TraceTurn> {
         self.transcript.trace_turn_at(turn, self.now())
+    }
+
+    /// The clock the conversation is timed by.
+    #[must_use]
+    pub const fn clock(&self) -> Clock {
+        self.clock
+    }
+
+    /// The text request `n` of turn `turn` (from 0) wrote, whole
+    /// (`Transcript::request_text`).
+    #[must_use]
+    pub fn request_text(&self, turn: usize, n: u32) -> Option<String> {
+        self.transcript.request_text(turn, n)
+    }
+
+    /// The message that began turn `turn` (from 0), whole.
+    #[must_use]
+    pub fn message_of(&self, turn: usize) -> Option<String> {
+        self.transcript.message_of(turn)
+    }
+
+    /// The answer of turn `turn` (from 0), whole.
+    #[must_use]
+    pub fn answer_of(&self, turn: usize) -> Option<String> {
+        self.transcript.answer_of(turn)
     }
 
     /// How many turns the conversation has, without reading them.

@@ -819,6 +819,7 @@ mod macos {
             }
             trace::the_switch_and_its_key_change_the_view(context());
             trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+            trace::reading_a_node(context());
             trace::the_zoom_steps_fits_and_follows(context());
             trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
             cards::the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
@@ -892,6 +893,7 @@ mod macos {
         viewer::clicks_open_the_viewer(context());
         trace::the_switch_and_its_key_change_the_view(context());
         trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+        trace::reading_a_node(context());
         trace::the_zoom_steps_fits_and_follows(context());
         trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
         trace::three_hundred_nodes(context());

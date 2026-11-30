@@ -309,11 +309,19 @@ impl TranscriptState {
     /// folded run of reads as each of its reads. Read from the frame, so it
     /// is as current as the last [`Self::sync`].
     pub(in crate::views) fn steps(&self) -> Vec<(StepKey, &Block)> {
+        self.steps_by_turn()
+            .into_iter()
+            .map(|(_, key, step)| (key, step))
+            .collect()
+    }
+
+    /// [`Self::steps`], each with the turn (from 0) it is in.
+    pub(in crate::views) fn steps_by_turn(&self) -> Vec<(usize, StepKey, &Block)> {
         let mut out = Vec::new();
         for (turn, kept) in self.frame.turns.iter().enumerate() {
             for (at, entry) in kept.blocks.iter().enumerate() {
                 for step in detail::steps(std::iter::once(&*entry.block)) {
-                    out.push((StepKey::of(step, turn, at), step));
+                    out.push((turn, StepKey::of(step, turn, at), step));
                 }
             }
         }
