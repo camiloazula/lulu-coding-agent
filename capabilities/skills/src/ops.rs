@@ -3,8 +3,10 @@
 //!
 //! Lulu writes its own folders (`<lulu home>/skills`, a workspace's
 //! `.lulu/skills`) and never another agent's: a skill in a convention folder
-//! (`.claude/skills`, `.agents/skills`, `.codex/skills`) is switched and
-//! trusted like any other, and never created or removed here. What changes
+//! (`.claude/skills`, `.agents/skills`, `.codex/skills`) or in a folder the
+//! user added (`/skills folder add`) is switched and trusted like any other,
+//! and never created or removed here. The folders themselves are the user's
+//! to switch, add and remove (`/skills folder on|off|add|remove`). What changes
 //! the config comes back as [`Change`]s for the client to write through its
 //! own config path, then the client reloads the agent, as a sheet's flip does.
 //!
@@ -22,9 +24,10 @@ use config::{Config, Profile, StorageDirs};
 use crate::discovery::{
     folders_for_profile, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE, MAX_SKILLS,
 };
-use crate::sheet::{entries, find, folder_label, Change, Entry};
+use crate::folders::FolderPath;
+use crate::sheet::{entries, find, folder_label, folder_rows, Change, Entry, FolderRow};
 use crate::skill::{sha256_hex, Folder, SkillRoot};
-use crate::trust::{project_trust_key, switch_key, switch_key_for_dir};
+use crate::trust::{switch_key, switch_key_for_dir, trust_key};
 use capabilities_core::skill_md::validate_name;
 
 /// What `/skills` was asked.
@@ -40,13 +43,20 @@ pub enum Command {
     Trust { name: String, trust: bool },
     /// Turn a skill on or off.
     Switch { name: String, on: bool },
+    /// Read skills from one more folder, global or project.
+    FolderAdd(String),
+    /// Stop reading a folder the user added.
+    FolderRemove(String),
+    /// Turn a listed folder on or off.
+    FolderSwitch { path: String, on: bool },
     /// The words did not make a command: say how to write one.
     Usage,
 }
 
 /// How the forms of `/skills` are written.
 pub const USAGE: &str = "Usage: /skills [text], or /skills new <name> [--project], \
-     remove <name>, trust <name>, untrust <name>, on <name>, off <name>";
+     remove <name>, trust <name>, untrust <name>, on <name>, off <name>, \
+     folder add <path>, folder remove <path>, folder on <path>, folder off <path>";
 
 /// Read what follows `/skills`. A first word that is not a verb is the
 /// sheet's filter text, as it always was.
@@ -80,7 +90,35 @@ pub fn parse(arg: &str) -> Command {
         "untrust" => named(|name| Command::Trust { name, trust: false }),
         "on" => named(|name| Command::Switch { name, on: true }),
         "off" => named(|name| Command::Switch { name, on: false }),
+        "folder" => parse_folder(arg),
         _ => Command::Open(arg.trim().to_string()),
+    }
+}
+
+/// Read what follows `/skills folder`: a verb, then the rest of the line as
+/// the path, which may hold spaces.
+fn parse_folder(arg: &str) -> Command {
+    let (_, after_folder) = split_word(arg);
+    let (verb, path) = split_word(after_folder);
+    if path.is_empty() {
+        return Command::Usage;
+    }
+    let path = path.to_string();
+    match verb.to_ascii_lowercase().as_str() {
+        "add" => Command::FolderAdd(path),
+        "remove" => Command::FolderRemove(path),
+        "on" => Command::FolderSwitch { path, on: true },
+        "off" => Command::FolderSwitch { path, on: false },
+        _ => Command::Usage,
+    }
+}
+
+/// The first word of `text` and the rest of it, trimmed.
+fn split_word(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    match text.find(char::is_whitespace) {
+        Some(at) => (&text[..at], text[at..].trim()),
+        None => (text, ""),
     }
 }
 
@@ -107,6 +145,19 @@ impl Place<'_> {
             self.profile,
             self.workspace_dirs,
             self.plugin_roots,
+        )
+    }
+
+    /// The folders the session lists, with the skills each holds and its
+    /// switch.
+    #[must_use]
+    pub fn folder_rows(&self) -> Vec<FolderRow> {
+        folder_rows(
+            self.config,
+            self.profile,
+            self.workspace_dirs,
+            self.plugin_roots,
+            &self.entries(),
         )
     }
 }
@@ -232,7 +283,161 @@ pub fn run(command: Command, place: &Place<'_>) -> Step {
         },
         Command::Trust { name, trust: on } => saved(trust(&name, on, &found())),
         Command::Switch { name, on } => saved(switch(&name, on, &found())),
+        Command::FolderAdd(path) => saved(folder_add(&path, place)),
+        Command::FolderRemove(path) => saved(folder_remove(&path, &place.folder_rows())),
+        Command::FolderSwitch { path, on } => saved(folder_switch(&path, on, &place.folder_rows())),
     }
+}
+
+/// The listed folder a typed `path` names, matched through its canonical
+/// spelling, with that spelling.
+fn listed_folder<'a>(
+    path: &str,
+    rows: &'a [FolderRow],
+) -> Result<(FolderPath, Option<&'a FolderRow>), String> {
+    let spelled = FolderPath::parse(path)?;
+    let row = rows.iter().find(|row| row.label == spelled.spelled());
+    Ok((spelled, row))
+}
+
+/// The listed row of the folder `folder` is at, whatever it is spelled: an
+/// absolute path that is the workspace's `.lulu/skills`, a plugin's folder or
+/// a convention's project folder is that row.
+fn located_row<'a>(
+    folder: &FolderPath,
+    place: &Place<'_>,
+    rows: &'a [FolderRow],
+) -> Option<&'a FolderRow> {
+    let (base, relative) = folder.locate(
+        std::env::home_dir().as_deref(),
+        place.workspace_dirs.first().map(PathBuf::as_path),
+    )?;
+    let at = base.join(relative);
+    let label = folders_for_profile(
+        place.config,
+        place.profile,
+        place.workspace_dirs,
+        place.plugin_roots,
+    )
+    .into_iter()
+    .find(|listed| listed.path == at)?
+    .label;
+    rows.iter().find(|row| row.label == label)
+}
+
+/// Read skills from the folder `path`, which need not exist yet.
+///
+/// # Errors
+///
+/// The path is no folder a skill can be read from, or it is listed already,
+/// by this spelling or another; in words to show.
+pub(crate) fn folder_add(path: &str, place: &Place<'_>) -> Result<(Change, String), String> {
+    let rows = place.folder_rows();
+    let (folder, listed) = listed_folder(path, &rows)?;
+    let spelled = folder.spelled();
+    if let Some(row) = listed.or_else(|| located_row(&folder, place, &rows)) {
+        let label = &row.label;
+        return Err(match (&row.folder, row.on) {
+            (Folder::Convention, false) => format!(
+                "{spelled} is a folder lulu already lists; turn it on with /skills folder on {label}."
+            ),
+            (Folder::Lulu, _) => {
+                format!("{spelled} is lulu's own folder; lulu always reads it.")
+            }
+            (Folder::Plugin(_), _) => {
+                format!("{spelled} is a plugin's folder; /plugins manages it.")
+            }
+            (Folder::Convention | Folder::Added, _) if label == spelled => {
+                format!("{spelled} is listed already.")
+            }
+            (Folder::Convention | Folder::Added, _) => {
+                format!("{spelled} is listed already, as {label}.")
+            }
+        });
+    }
+    let words = match folder.kind() {
+        SkillRoot::Global => {
+            format!("Reading skills from {spelled}: always trusted, in every project.")
+        }
+        SkillRoot::Project => format!(
+            "Reading skills from {spelled} in each workspace: its skills ask before they load."
+        ),
+    };
+    Ok((
+        Change::Folder {
+            path: spelled.to_string(),
+            on: true,
+        },
+        words,
+    ))
+}
+
+/// Stop reading the folder `path`, which the user added.
+///
+/// # Errors
+///
+/// The path is no folder, is not listed, or is not one the user added (a
+/// convention's folder is turned off, lulu's own and a plugin's are not
+/// theirs to remove); in words to show.
+pub(crate) fn folder_remove(path: &str, rows: &[FolderRow]) -> Result<(Change, String), String> {
+    let (folder, listed) = listed_folder(path, rows)?;
+    let spelled = folder.spelled();
+    let Some(row) = listed else {
+        return Err(not_listed(spelled));
+    };
+    let Some(change) = row.remove() else {
+        return Err(match &row.folder {
+            Folder::Lulu => {
+                format!("{spelled} is lulu's own folder; lulu always reads it and cannot remove it.")
+            }
+            Folder::Plugin(_) => format!("{spelled} is a plugin's folder; /plugins manages it."),
+            Folder::Convention | Folder::Added => format!(
+                "{spelled} is a folder lulu lists and cannot remove; turn it off with /skills folder off {spelled}."
+            ),
+        });
+    };
+    Ok((
+        change,
+        format!("No longer reading skills from {spelled}; the folder itself is untouched."),
+    ))
+}
+
+/// Turn the listed folder `path` on or off.
+///
+/// # Errors
+///
+/// The path is no folder or is not listed, or its folder has no switch here:
+/// lulu's own is always read and a plugin's follows the plugin; in words to
+/// show.
+pub(crate) fn folder_switch(
+    path: &str,
+    on: bool,
+    rows: &[FolderRow],
+) -> Result<(Change, String), String> {
+    let (folder, listed) = listed_folder(path, rows)?;
+    let spelled = folder.spelled();
+    let Some(row) = listed else {
+        return Err(not_listed(spelled));
+    };
+    let Some(Change::Folder { path: key, .. }) = row.switch() else {
+        return Err(match &row.folder {
+            Folder::Plugin(_) => {
+                format!("{spelled} is a plugin's folder; switch the plugin in /plugins.")
+            }
+            _ => format!("{spelled} is lulu's own folder: lulu always reads its own folders."),
+        });
+    };
+    let words = if on {
+        format!("Skills folder {spelled} is on.")
+    } else {
+        format!("Skills folder {spelled} is off: its skills are not read.")
+    };
+    Ok((Change::Folder { path: key, on }, words))
+}
+
+/// The words for a folder no row lists.
+fn not_listed(spelled: &str) -> String {
+    format!("{spelled} is not a listed skills folder; add it with /skills folder add {spelled}.")
 }
 
 /// A skill lulu wrote.
@@ -289,14 +494,11 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
     } else {
         SkillRoot::Global
     };
-    for profile in Profile::ALL {
-        for folder in folders_for_profile(profile, place.workspace_dirs, &[]) {
-            if folder.kind == kind && std::fs::symlink_metadata(folder.path.join(name)).is_ok() {
-                return Err(taken(
-                    name,
-                    &folder_label(&folder.path, kind, &folder.folder),
-                ));
-            }
+    // Every folder is listed under every profile, on or off: lulu's skill
+    // would hide one in any of them once it is on.
+    for folder in folders_for_profile(place.config, place.profile, place.workspace_dirs, &[]) {
+        if folder.kind == kind && std::fs::symlink_metadata(folder.path.join(name)).is_ok() {
+            return Err(taken(name, &folder.label));
         }
     }
     let (base, relative) = if project {
@@ -316,7 +518,7 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
     if held >= MAX_SKILLS {
         return Err(format!(
             "{} holds {MAX_SKILLS} skills, the most lulu reads; remove one first.",
-            folder_label(&root, kind, &Folder::Lulu)
+            folder_label(&root, project.then_some(base.as_path()), &Folder::Lulu)
         ));
     }
     let dir = root.join(name);
@@ -329,12 +531,11 @@ pub(crate) fn create(name: &str, project: bool, place: &Place<'_>) -> Result<Cre
         key: switch_key_for_dir(&dir),
     }];
     if project {
-        if let Some(key) = project_trust_key(&dir, name) {
-            changes.push(Change::Pin {
-                key,
-                hash: sha256_hex(text.as_bytes()),
-            });
-        }
+        // `base` is the workspace its discovery keys the pin by.
+        changes.push(Change::Pin {
+            key: trust_key(&base, name),
+            hash: sha256_hex(text.as_bytes()),
+        });
     }
     Ok(Created {
         name: name.to_string(),
@@ -385,6 +586,14 @@ impl Removed {
 #[must_use]
 pub fn remove_question(name: &str) -> String {
     format!("Remove skill {name}? Its folder is deleted.")
+}
+
+/// What a client asks before it stops reading a folder the user added
+/// (`label` as its row shows it). Nothing on disk is touched, and the folder
+/// can be added back.
+#[must_use]
+pub fn folder_remove_question(label: &str) -> String {
+    format!("Stop reading skills from {label}? The folder stays on disk.")
 }
 
 /// The words for a name no listed skill has.
@@ -514,6 +723,18 @@ mod tests {
             profile,
             workspace_dirs: dirs,
             plugin_roots: &[],
+        }
+    }
+
+    /// `place` with the plugins whose skills are read.
+    fn place_with<'a>(
+        cfg: &'a Config,
+        dirs: &'a [PathBuf],
+        plugin_roots: &'a [PluginSkillRoot],
+    ) -> Place<'a> {
+        Place {
+            plugin_roots,
+            ..place(cfg, Profile::Agents, dirs)
         }
     }
 
@@ -699,5 +920,254 @@ mod tests {
         std::fs::remove_dir_all(global.join("shadowed")).unwrap();
         assert!(words.contains("nothing was removed"), "{words}");
         assert!(removal.dir.join("SKILL.md").exists());
+    }
+
+    fn folder_command(text: &str) -> Command {
+        parse(&format!("folder {text}"))
+    }
+
+    #[test]
+    fn the_folder_forms_are_read_with_the_rest_of_the_line_as_the_path() {
+        assert_eq!(
+            folder_command("add ~/My Skills/x"),
+            Command::FolderAdd("~/My Skills/x".to_string())
+        );
+        assert_eq!(
+            folder_command("Remove   .claude/skills "),
+            Command::FolderRemove(".claude/skills".to_string())
+        );
+        assert_eq!(
+            folder_command("on tools"),
+            Command::FolderSwitch {
+                path: "tools".to_string(),
+                on: true
+            }
+        );
+        assert_eq!(
+            folder_command("OFF  a b"),
+            Command::FolderSwitch {
+                path: "a b".to_string(),
+                on: false
+            }
+        );
+        for usage in [
+            "folder",
+            "folder add",
+            "folder  on ",
+            "folder frob x",
+            "folder x",
+        ] {
+            assert_eq!(parse(usage), Command::Usage, "{usage}");
+        }
+        assert!(USAGE.contains("folder add <path>") && USAGE.contains("folder off <path>"));
+        assert_eq!(parse("folders"), Command::Open("folders".to_string()));
+    }
+
+    /// Every folder form against a workspace and one plugin: what each saves
+    /// and says, and what it refuses and why.
+    #[test]
+    fn the_folder_forms_save_or_refuse_in_words() {
+        let workspace = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let dirs = [workspace.path().to_path_buf()];
+        let plugin = PluginSkillRoot {
+            plugin: "notes".to_string(),
+            plugin_dir: crate::scratch_home().join("plugins/ops-notes"),
+        };
+        let mut cfg = Config::default();
+        let roots = std::slice::from_ref(&plugin);
+        let add = |path: &str| Command::FolderAdd(path.to_string());
+        let remove = |path: &str| Command::FolderRemove(path.to_string());
+        let switch = |path: &str, on| Command::FolderSwitch {
+            path: path.to_string(),
+            on,
+        };
+        let plugin_label = {
+            let rows = place_with(&cfg, &dirs, roots).folder_rows();
+            rows.iter()
+                .find(|row| row.folder == Folder::Plugin("notes".to_string()))
+                .unwrap()
+                .label
+                .clone()
+        };
+
+        // Add: global and project, each with its words and its change.
+        let absolute = elsewhere.path().join("skills").display().to_string();
+        let words = saved(
+            run(
+                add(&format!("{absolute}/")),
+                &place_with(&cfg, &dirs, roots),
+            ),
+            &mut cfg,
+        )
+        .words;
+        assert_eq!(
+            words,
+            format!("Reading skills from {absolute}: always trusted, in every project.")
+        );
+        let words = saved(
+            run(add("./.github/skills/"), &place_with(&cfg, &dirs, roots)),
+            &mut cfg,
+        )
+        .words;
+        assert_eq!(
+            words,
+            "Reading skills from .github/skills in each workspace: its skills ask before they load."
+        );
+        saved(
+            run(add("~/my-skills"), &place_with(&cfg, &dirs, roots)),
+            &mut cfg,
+        );
+        assert_eq!(
+            cfg.skills_folders()
+                .iter()
+                .map(|folder| (folder.path.as_str(), folder.on))
+                .collect::<Vec<_>>(),
+            [
+                (absolute.as_str(), true),
+                (".github/skills", true),
+                ("~/my-skills", true)
+            ]
+        );
+        let rows = place_with(&cfg, &dirs, roots).folder_rows();
+        let added: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.folder == Folder::Added)
+            .map(|row| row.label.as_str())
+            .collect();
+        assert_eq!(added, [absolute.as_str(), "~/my-skills", ".github/skills"]);
+
+        // Add refuses what it cannot or already lists, by any spelling: an
+        // absolute path to a folder the workspace's rows list is that row.
+        let doubled = format!("{absolute}//");
+        let inside = |relative: &str| workspace.path().join(relative).display().to_string();
+        let (own, claude, agents) = (
+            inside(".lulu/skills"),
+            inside(".claude/skills"),
+            inside(".agents/skills/"),
+        );
+        for (typed, expected) in [
+            (own.as_str(), "lulu's own folder"),
+            (
+                claude.as_str(),
+                "turn it on with /skills folder on .claude/skills",
+            ),
+            (agents.as_str(), "listed already, as .agents/skills"),
+            ("../x", "`..` is not allowed"),
+            ("", "Usage"),
+            ("~", "home directory"),
+            (".github/skills", "listed already"),
+            (doubled.as_str(), "listed already"),
+            (
+                ".claude/skills",
+                "turn it on with /skills folder on .claude/skills",
+            ),
+            (
+                "~/.claude/skills/",
+                "turn it on with /skills folder on ~/.claude/skills",
+            ),
+            (".agents/skills", "listed already"),
+            (".lulu/skills", "lulu's own folder"),
+            (plugin_label.as_str(), "/plugins manages it"),
+        ] {
+            let words = refused(run(
+                parse(&format!("folder add {typed}")),
+                &place_with(&cfg, &dirs, roots),
+            ));
+            assert!(words.contains(expected), "{typed}: {words}");
+        }
+
+        // Remove: only a folder the user added.
+        let words = saved(
+            run(
+                remove(&format!("{absolute}/")),
+                &place_with(&cfg, &dirs, roots),
+            ),
+            &mut cfg,
+        )
+        .words;
+        assert_eq!(
+            words,
+            format!("No longer reading skills from {absolute}; the folder itself is untouched.")
+        );
+        assert_eq!(
+            folder_remove_question("~/my-skills"),
+            "Stop reading skills from ~/my-skills? The folder stays on disk."
+        );
+        assert!(cfg
+            .skills_folders()
+            .iter()
+            .all(|folder| folder.path != absolute));
+        for (typed, expected) in [
+            (
+                ".claude/skills",
+                "turn it off with /skills folder off .claude/skills",
+            ),
+            (".lulu/skills", "cannot remove it"),
+            (plugin_label.as_str(), "/plugins manages it"),
+            ("nowhere/else", "not a listed skills folder"),
+            ("../x", "`..` is not allowed"),
+        ] {
+            let words = refused(run(remove(typed), &place_with(&cfg, &dirs, roots)));
+            assert!(words.contains(expected), "{typed}: {words}");
+        }
+
+        // On and off: a convention's folder, one added, never lulu's or a plugin's.
+        let words = saved(
+            run(
+                switch(".claude/skills", true),
+                &place_with(&cfg, &dirs, roots),
+            ),
+            &mut cfg,
+        )
+        .words;
+        assert_eq!(words, "Skills folder .claude/skills is on.");
+        let words = saved(
+            run(
+                switch(".github/skills/", false),
+                &place_with(&cfg, &dirs, roots),
+            ),
+            &mut cfg,
+        )
+        .words;
+        assert_eq!(
+            words,
+            "Skills folder .github/skills is off: its skills are not read."
+        );
+        let kept: Vec<(String, bool)> = cfg
+            .skills_folders()
+            .into_iter()
+            .map(|folder| (folder.path, folder.on))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (".github/skills".to_string(), false),
+                ("~/my-skills".to_string(), true),
+                (".claude/skills".to_string(), true),
+            ]
+        );
+        let words = refused(run(
+            switch(".lulu/skills", false),
+            &place_with(&cfg, &dirs, roots),
+        ));
+        assert!(
+            words.contains("lulu always reads its own folders"),
+            "{words}"
+        );
+        let words = refused(run(
+            switch(&plugin_label, true),
+            &place_with(&cfg, &dirs, roots),
+        ));
+        assert!(words.contains("/plugins"), "{words}");
+        let words = refused(run(
+            switch("nowhere/else", true),
+            &place_with(&cfg, &dirs, roots),
+        ));
+        assert!(
+            words.contains("not a listed skills folder")
+                && words.contains("/skills folder add nowhere/else"),
+            "{words}"
+        );
     }
 }

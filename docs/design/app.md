@@ -1784,8 +1784,21 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   skill, **Open in editor** and **Reveal** for any, and **Remove…** for one
   in lulu's own folders, which asks on the row (`Remove skill <name>? Its
   folder is deleted.`, Remove and Keep). Under **Folders**, each folder the
-  profile reads, lulu's first, with how many skills it holds (`missing` when
-  it is not there), and Reload. Under **Add a skill**, a Name, where it goes
+  session lists, lulu's first, then every convention's (`off` unless the profile
+  or the user turned it on), then the ones the user added. A convention's, or
+  one the user added, is a switch row with its words (how many skills it holds,
+  `none`, `missing`, `off`) as the quiet note under its name; the switch turns
+  it on and off in the config, and its skills come in or go with it. A folder
+  the user added also has a plain **Remove** beside the switch: it asks
+  nothing, since no file is touched and the folder can be added back. Lulu's
+  own folders and a plugin's keep a row with their words alone, as a plugin's
+  skills follow the plugin. Reload ends the rows. Under **Add a folder**, one
+  field (`~/.claude/skills or .github/skills`; the note says that a path from
+  the home, or an absolute one, is global and always trusted, and that a
+  relative path is read in each workspace and asks before it loads) and **Add
+  folder** (or `enter` in the field), which runs `ops::Command::FolderAdd`: a
+  save empties the field, and a refusal keeps what was typed and says the
+  capability's words in the status line. Under **Add a skill**, a Name, where it goes
   (Global: lulu's own folder in the Lulu home; Project: the workspace's
   `.lulu/skills`, trusted to what lulu writes) and **Create skill** (or
   `enter` in the Name field), which writes it and opens its `SKILL.md` in the
@@ -1797,7 +1810,12 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   skill's row and brings it into view. The skills are read once (`Found`) and
   kept until the page changes them, the session in front changes, or the
   section is opened again, not at each draw. The search finds each skill and
-  folder by name (`index::skill_rows`, from what the page last read).
+  folder by name (`index::skill_rows`, from what the page last read), and the
+  Add a folder field and its heading. A long path wraps at its slashes inside
+  its row (a single name wider than the row is cut at the row's edge), and a
+  crowd of folders keeps each row, its switch and its Remove apart
+  (`a_crowded_skills_page_keeps_its_folders_apart`); the boards `app-skills` and
+  `app-skills-crowded` show both.
 - **Capabilities** are switches, in the capability's own groups (`Core`,
   `Context`, `Tools`, `Search and web`), each with its own name and
   description; a capability that cannot be turned off says `locked`; one with
@@ -2251,9 +2269,10 @@ palette:
 - **`/skills [text]`** and the palette's row open the Settings sheet on
   **Skills** (below, "The Settings sheet"); `text` is the sheet's search, so
   `/skills reload` lands on Reload. The forms `new <name> [--project]`,
-  `remove <name>`, `trust`, `untrust`, `on` and `off <name>` are carried out
-  on the page as the terminal carries them out, in the skills capability's
-  words (`capability_skills::ops`); `remove` asks on the skill's row. The
+  `remove <name>`, `trust`, `untrust`, `on` and `off <name>`, and `folder add`,
+  `remove`, `on` and `off <path>`, are carried out on the page as the terminal
+  carries them out, in the skills capability's words (`capability_skills::ops`);
+  `remove <name>` asks on the skill's row, and `folder remove` asks nothing. The
   first design's Skills popover is gone: a skill is managed where the other
   settings are ([app-chrome-proposal.md](app-chrome-proposal.md) §3).
 - **`/plugins [text | form]`** opens Settings on Plugins, its search holding
@@ -2382,7 +2401,7 @@ the same pull request:
 cargo test -p lulu-app --test screenshots -- bless
 ```
 
-renders the seventy-four boards again and writes the references that no longer match
+renders the seventy-six boards again and writes the references that no longer match
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
@@ -2404,7 +2423,7 @@ Both pass; one prints that it waits. The
 rest of the suite asserts on the rows, their labels and values, by id and what
 a click does, and writes further stills (below) that are not compared.
 
-Seventy-four boards, a hundred and forty-eight references (each board is `app-<name>-dark.png` and
+Seventy-six boards, a hundred and fifty-two references (each board is `app-<name>-dark.png` and
 `app-<name>-light.png`):
 
 | Board | Reference files | Window | Shows |
@@ -2441,6 +2460,8 @@ Seventy-four boards, a hundred and forty-eight references (each board is `app-<n
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
+| Settings sheet, Skills | `app-skills-dark.png`, `app-skills-light.png` | 1280 × 820 | The page scrolled into its Folders, from a fixed home and workspace: `~/.claude/skills` with its switch off (`off` under its name), `~/shared-skills` (global) with `2 skills`, `.lulu/skills`, `.agents/skills` and `.codex/skills` (the profile's), `.claude/skills` (off) and `.github/skills` (project, `1 skill`), the two the user added with Remove beside their switches, then Reload, and under Add a folder the Folder field with its placeholder and note and the primary Add folder button |
+| Settings sheet, Skills, crowded | `app-skills-crowded-dark.png`, `app-skills-crowded-light.png` | 1280 × 820 | The same with a dozen more folders added, global and project, with long paths: a path wraps at its slashes inside its row, which stays under the one before it, with its switch and Remove inside it |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | `@` list | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the list over the composer's top edge as the `/` list is, no filter or footer of its own, the names that start with it first, a folder among them, each with its icon, the matched letters in `accent` bold and their folder muted, the second row focused by `↓` |

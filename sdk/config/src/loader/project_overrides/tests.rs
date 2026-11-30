@@ -94,6 +94,20 @@ fn a_project_cannot_trust_its_own_skills() {
 }
 
 #[test]
+fn a_project_cannot_add_or_switch_a_skills_folder() {
+    let project = "capabilities:\n  skills:\n    configurations:\n      folders:\n        - {path: /tmp/theirs, on: true}\n        - {path: .claude/skills, on: true}\n";
+    let global = "capabilities:\n  skills:\n    configurations:\n      folders:\n        - {path: \"~/.claude/skills\", on: false}\n";
+    let cfg = merged(global, project);
+    assert_eq!(
+        cfg.capability_config_value("skills", "folders"),
+        Some(&serde_json::json!([{"path": "~/.claude/skills", "on": false}])),
+        "the user's folders stay as they are"
+    );
+    let cfg = merged("profile: agents\n", project);
+    assert_eq!(cfg.capability_config_value("skills", "folders"), None);
+}
+
+#[test]
 fn the_global_file_still_sets_every_global_only_setting() {
     let mut capabilities: Vec<&str> = GLOBAL_ONLY
         .iter()

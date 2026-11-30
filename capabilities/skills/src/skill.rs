@@ -26,11 +26,15 @@ impl SkillRoot {
 /// Whose folder a skill was found in: lulu's own (`<lulu home>/skills`, a
 /// workspace's `.lulu/skills`), which lulu reads under every profile and is the
 /// one lulu writes, or a convention's (`.claude/skills`, `.agents/skills`,
-/// `.codex/skills`), another agent's folder lulu only reads, or a plugin's.
+/// `.codex/skills`), another agent's folder lulu only reads, a folder the user
+/// added, or a plugin's.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Folder {
     Lulu,
     Convention,
+    /// A folder the user added in the Skills sheet: lulu reads it and never
+    /// writes it, nor removes a skill in it.
+    Added,
     /// A plugin's `skills/` folder: the plugin's name. Its skills are as
     /// trusted as the plugin, and lulu never writes the folder.
     Plugin(String),
@@ -48,6 +52,9 @@ pub struct Skill {
     /// Whose folder it was found in; discovery sets it, a parse alone says
     /// [`Folder::Convention`].
     pub folder: Folder,
+    /// The workspace a project skill was found in, which keys its trust pin;
+    /// discovery sets it, and a global skill has none.
+    pub workspace: Option<PathBuf>,
     pub content_hash: String,
 }
 
@@ -79,6 +86,7 @@ impl Skill {
             dir,
             root,
             folder: Folder::Convention,
+            workspace: None,
             content_hash,
         })
     }

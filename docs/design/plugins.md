@@ -115,8 +115,8 @@ plugin as their source in the existing sheets and in `/status`.
   handed to `capability-skills` as a resource (never a crate dependency). The
   sheet shows the folder as `~/.lulu/plugins/<name>/skills` and the plugin as
   the source. On a name clash, the global skills a person put in place win
-  over a plugin's: lulu's own (`~/.lulu/skills`) and the profile's
-  (`~/.claude/skills` and the like). So a plugin never shadows a skill the
+  over a plugin's: lulu's own (`~/.lulu/skills`), the convention folders that are on
+  (`~/.claude/skills` and the like) and the folders the user added. So a plugin never shadows a skill the
   user already has, as it never shadows a server. A plugin's skills win over
   a project's, whether the plugin is global or the project's own. Between two
   plugins, the first in folder order wins. Turning a plugin on or off reloads

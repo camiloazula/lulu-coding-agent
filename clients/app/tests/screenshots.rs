@@ -506,6 +506,8 @@ mod macos {
             sheets::plugins_board(context(), &out, dark);
             sheets::plugins_empty_board(context(), &out, dark);
             sheets::plugins_keys_board(context(), &out, dark);
+            sheets::skills_board(context(), &out, dark);
+            sheets::skills_crowded_board(context(), &out, dark);
             palette_help::help(context(), &out, dark);
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
@@ -624,6 +626,8 @@ mod macos {
         // One run at a time on the boards' fixed folder; held to the end.
         let _turn = golden::lock();
         golden::guards();
+        // What a board reads under `~` is the fixture's, not the developer's.
+        golden::user_home();
         // Every board and flow reads the scratch Lulu home, never the
         // user's own: a plugin installed there (a search plugin is a choice
         // on the Web search page) would change what the boards draw.
@@ -660,10 +664,22 @@ mod macos {
                 sheets::plugins_board(context(), &out_dir(), dark);
                 sheets::plugins_empty_board(context(), &out_dir(), dark);
                 sheets::plugins_keys_board(context(), &out_dir(), dark);
+                sheets::skills_board(context(), &out_dir(), dark);
+                sheets::skills_crowded_board(context(), &out_dir(), dark);
             }
             settings::run(context, &out_dir());
             context_page::run(context);
             sheets::run(context, &out_dir());
+            golden::finish(false);
+            return;
+        }
+        // `-- skills`: Settings › Skills' two boards and its folder flows.
+        if std::env::args().nth(1).as_deref() == Some("skills") {
+            for dark in [true, false] {
+                sheets::skills_board(context(), &out_dir(), dark);
+                sheets::skills_crowded_board(context(), &out_dir(), dark);
+            }
+            sheets::skills_run(context);
             golden::finish(false);
             return;
         }

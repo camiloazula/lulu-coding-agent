@@ -47,8 +47,11 @@ use image::RgbaImage;
 /// caption, on the conversation, and a long session's window of ticks, and
 /// the running line's three
 /// (`app-line-running`, `-waiting`, `-failed`, §7): a turn running on a held
-/// clock, a question with the pane open beside, a failure under Trace.
-pub(crate) const BOARDS: [&str; 74] = [
+/// clock, a question with the pane open beside, a failure under Trace, and
+/// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
+/// folders on and off, two the user added, and the same in a crowd of long
+/// paths.
+pub(crate) const BOARDS: [&str; 76] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -83,6 +86,8 @@ pub(crate) const BOARDS: [&str; 74] = [
     "app-plugins",
     "app-plugins-empty",
     "app-plugins-keys",
+    "app-skills",
+    "app-skills-crowded",
     "app-help",
     "app-help-search",
     "app-files",
@@ -313,6 +318,31 @@ fn every_board_is_there() {
 /// machine, not the user's own temporary directory.
 pub(crate) fn scratch() -> PathBuf {
     PathBuf::from("/tmp/lulu-boards")
+}
+
+/// The user's home for this run: an empty folder of the scratch, which
+/// `HOME` names from here on, so that what the app reads under `~`
+/// (`~/.claude/skills` and the other conventions' global folders) is the
+/// fixture's and never the developer's own. Set once, before any board, by the
+/// run's own thread; a fresh folder like [`super::live::process_home`].
+pub(crate) fn user_home() -> &'static Path {
+    static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let home = scratch().join("user");
+        std::fs::remove_dir_all(&home).ok();
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        home
+    })
+}
+
+/// [`user_home`] with nothing in it: what a board or flow writes under `~`
+/// is its own, whatever another left.
+pub(crate) fn clean_user_home() -> &'static Path {
+    let home = user_home();
+    std::fs::remove_dir_all(home).ok();
+    std::fs::create_dir_all(home).unwrap();
+    home
 }
 
 /// What a folder under `root` may be named: one plain name, so that `""`,

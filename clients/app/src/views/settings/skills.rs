@@ -6,8 +6,12 @@
 //! (`Asks before it loads · .lulu/skills`), then what can be done with it:
 //! **Trust** or **Untrust** for a project skill, **Open in editor** and
 //! **Reveal** for any, **Remove…** for one in lulu's own folders, which asks
-//! on the row first. Under **Folders**, each folder the session's profile
-//! reads, with how many skills it holds, and **Reload**. Under **Add a
+//! on the row first. Under **Folders**, each folder the session lists: a
+//! convention's, or one the user added, has a switch with its words (how many
+//! skills it holds, `missing`, `none`) as its note, and a folder the user added
+//! a **Remove** button, which asks nothing: no file is touched and the folder
+//! can be added back; lulu's own and a plugin's show their words alone. Then
+//! **Reload**. Under **Add a folder**, a path and **Add folder**. Under **Add a
 //! skill**, a name, where it goes (lulu's global folder or the workspace's
 //! `.lulu/skills`) and **Create skill**, which writes it and opens its
 //! `SKILL.md` in the editor. Every change and its words are the skills
@@ -41,6 +45,19 @@ pub const PROJECT: &str = "Project";
 pub const GLOBAL: &str = "Global";
 pub const FOLDERS: &str = FOLDERS_GROUP;
 pub const ADD: &str = "Add a skill";
+/// The new folder's block: its heading, its field's label, note and
+/// placeholder, its element and its key among the sheet's fields, and its
+/// button.
+pub const ADD_FOLDER: &str = "Add a folder";
+pub const FOLDER_LABEL: &str = "Folder";
+pub const FOLDER_NOTE: &str =
+    "A path from your home, or an absolute one, is global and always trusted. \
+     A relative path is read in each workspace and asks before it loads.";
+pub const FOLDER_PLACEHOLDER: &str = "~/.claude/skills or .github/skills";
+pub const FOLDER_NEW_ID: &str = "skill-folder-new";
+pub const FOLDER_KEY: &str = "s.new-folder";
+pub const FOLDER_ADD_ID: &str = "skill-folder-add";
+pub const FOLDER_ADD: &str = "Add folder";
 /// The new skill's name field: its label, its note, its element and its key
 /// among the sheet's fields (`s.` is this page's).
 pub const NAME: &str = "Name";
@@ -62,6 +79,9 @@ pub const WHERE: [(&str, &str); 2] = [
 /// A skill's row, and a folder's.
 pub const SKILL_ID: &str = "skill";
 pub const FOLDER_ID: &str = "skill-folder";
+/// A switchable folder's switch and a removable folder's Remove, by row.
+pub const FOLDER_SWITCH_ID: &str = "skill-folder-switch";
+pub const FOLDER_REMOVE_ID: &str = "skill-folder-remove";
 /// The Reload row, under Folders.
 pub const RELOAD_ID: &str = "skills-reload-row";
 
@@ -87,7 +107,7 @@ impl Found {
     pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
         let plugin_roots = session_skill_roots(config, &at.folders);
         let skills = sheet::entries(config, at.profile, &at.folders, &plugin_roots);
-        let folders = sheet::folder_rows(at.profile, &at.folders, &plugin_roots, &skills);
+        let folders = sheet::folder_rows(config, at.profile, &at.folders, &plugin_roots, &skills);
         Self {
             at,
             skills,
@@ -169,12 +189,20 @@ impl SettingsSheet {
     /// Nothing is written while a key is being saved: the check comes before
     /// a skill is written or removed, not after.
     pub fn skills_command(&mut self, command: ops::Command, cx: &mut Context<Self>) {
+        if let Some(step) = self.skills_step(command, cx) {
+            self.skills_follow(step, cx);
+        }
+    }
+
+    /// What the capability says `command` comes to here; `None` for the
+    /// sheet's own `Open`, and while a key is being saved.
+    fn skills_step(&mut self, command: ops::Command, cx: &mut Context<Self>) -> Option<Step> {
         if matches!(command, ops::Command::Open(_)) || self.refuse_while_busy(cx) {
-            return;
+            return None;
         }
         let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
         let plugin_roots = session_skill_roots(&config, &at.folders);
-        let step = ops::run(
+        Some(ops::run(
             command,
             &Place {
                 config: &config,
@@ -182,8 +210,7 @@ impl SettingsSheet {
                 workspace_dirs: &at.folders,
                 plugin_roots: &plugin_roots,
             },
-        );
-        self.skills_follow(step, cx);
+        ))
     }
 
     /// The removal asked on a row was answered Remove.
@@ -260,6 +287,27 @@ impl SettingsSheet {
         self.skills_command(ops::Command::New { name, project }, cx);
     }
 
+    /// Read skills from the folder the Folder field names: the Add folder
+    /// button, and `enter` in the field. The field is emptied once the
+    /// folder is saved; a refusal leaves what was typed, and its words show.
+    pub(super) fn add_folder_typed(&mut self, cx: &mut Context<Self>) {
+        let text = self
+            .fields
+            .get(FOLDER_KEY)
+            .map(|field| field.state.read(cx).value().trim().to_string())
+            .unwrap_or_default();
+        let Some(step) = self.skills_step(ops::Command::FolderAdd(text), cx) else {
+            return;
+        };
+        if matches!(step, Step::Save(_)) {
+            if let Some(field) = self.fields.get_mut(FOLDER_KEY) {
+                field.shown = String::new();
+                self.force.insert(FOLDER_KEY.to_string());
+            }
+        }
+        self.skills_follow(step, cx);
+    }
+
     /// Open `skill_md` in the editor Settings names, else the platform's
     /// text editor, as a transcript's link does; say so when nothing opens
     /// it.
@@ -324,26 +372,12 @@ impl SettingsSheet {
         }
 
         body.push(kit::heading(FOLDERS, t).into_any_element());
-        let folders: Vec<AnyElement> = found
+        let mut folders: Vec<AnyElement> = found
             .folders
             .iter()
             .enumerate()
-            .map(|(row, folder)| {
-                let tone = if folder.exists {
-                    Tone::Muted
-                } else {
-                    Tone::Hint
-                };
-                kit::row(
-                    (FOLDER_ID, row),
-                    &folder.label,
-                    kit::note((FOLDER_ID, row + 1000), folder.words(), tone, t),
-                    None,
-                    t,
-                )
-            })
+            .map(|(row, folder)| self.folder_entry(row, folder, t, cx))
             .collect();
-        let mut folders = folders;
         folders.push(kit::row(
             RELOAD_ID,
             sheet::RELOAD_LABEL,
@@ -362,6 +396,27 @@ impl SettingsSheet {
             t,
         ));
         body.push(kit::rows(folders, t));
+
+        body.push(kit::heading(ADD_FOLDER, t).into_any_element());
+        let folder = self.field(FOLDER_KEY, "", FOLDER_PLACEHOLDER, false, window, cx);
+        body.push(kit::field(
+            FOLDER_NEW_ID,
+            FOLDER_LABEL,
+            kit::input_box(&folder, FOLDER_NEW_ID, t),
+            Some((FOLDER_NOTE.to_string(), Tone::Hint)),
+            t,
+        ));
+        body.push(
+            h_flex()
+                .child(kit::button(
+                    FOLDER_ADD_ID,
+                    FOLDER_ADD,
+                    Kind::Primary,
+                    t,
+                    cx.listener(|settings, _, _, cx| settings.add_folder_typed(cx)),
+                ))
+                .into_any_element(),
+        );
 
         body.push(kit::heading(ADD, t).into_any_element());
         let name = self.field(NAME_KEY, "", "review-pr", false, window, cx);
@@ -399,6 +454,71 @@ impl SettingsSheet {
         );
         body.push(kit::note("skills-trust-note", sheet::NOTE, Tone::Hint, t));
         kit::page(&self.scroll, "skills", "Skills", body, t)
+    }
+
+    /// A folder's row. One with a switch (a convention's, or one the user
+    /// added) has it, its words under its name, and a **Remove** beside it
+    /// when the user added it: nothing is asked, no file is touched and the
+    /// folder can be added back. Lulu's own folders and a plugin's have their
+    /// words alone.
+    fn folder_entry(
+        &self,
+        row: usize,
+        folder: &FolderRow,
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(key) = folder.key.clone() else {
+            let tone = if folder.exists {
+                Tone::Muted
+            } else {
+                Tone::Hint
+            };
+            return kit::row(
+                (FOLDER_ID, row),
+                &folder.label,
+                kit::note((FOLDER_ID, row + 1000), folder.words(), tone, t),
+                None,
+                t,
+            );
+        };
+        let switch = {
+            let key = key.clone();
+            kit::switch(
+                (FOLDER_SWITCH_ID, row),
+                folder.on,
+                &folder.label,
+                t,
+                SettingsSheet::on_switch(cx, move |settings, on, cx| {
+                    settings.skills_command(
+                        ops::Command::FolderSwitch {
+                            path: key.clone(),
+                            on,
+                        },
+                        cx,
+                    );
+                }),
+            )
+        };
+        let mut control = h_flex().gap(px(12.)).items_center();
+        if folder.removable() {
+            control = control.child(kit::button(
+                (FOLDER_REMOVE_ID, row),
+                "Remove",
+                Kind::Plain,
+                t,
+                cx.listener(move |settings, _, _, cx| {
+                    settings.skills_command(ops::Command::FolderRemove(key.clone()), cx);
+                }),
+            ));
+        }
+        kit::row(
+            (FOLDER_ID, row),
+            &folder.label,
+            control.child(switch),
+            Some(&folder.words()),
+            t,
+        )
     }
 
     /// A skill's row, its note with what can be done to it, and the removal's

@@ -593,10 +593,19 @@ impl Sheet {
             let Some(row) = self.rows.iter().find(|candidate| candidate.id == *row) else {
                 return Line::default();
             };
+            // A question that is whole sentences already (`Remove skill x?
+            // Its folder is deleted.`) is said as it stands; a bare one gets
+            // its `?`.
+            let whole = row.question().ends_with(['.', '?']);
+            let question = if whole {
+                row.question().to_string()
+            } else {
+                format!("{}?", row.question())
+            };
             let mut spans = vec![
                 Glyph::Halted.span(),
                 Span::styled(
-                    format!("{}?", row.question()),
+                    question,
                     Style::default().fg(t.warn).add_modifier(Modifier::BOLD),
                 ),
             ];
@@ -608,7 +617,7 @@ impl Sheet {
                     format!("  {}", row.consequence),
                     Style::default().fg(t.muted),
                 ));
-            } else if !row.question().ends_with(&row.label) {
+            } else if !whole && !row.question().ends_with(&row.label) {
                 spans.push(Span::styled(
                     format!("  {}", row.label),
                     Style::default().fg(t.muted),
