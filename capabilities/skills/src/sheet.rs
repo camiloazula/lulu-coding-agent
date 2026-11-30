@@ -7,8 +7,10 @@
 //! `use_skill`). Trust is apart from the switch: a project skill asks before
 //! it loads until it is trusted, a global one never asks, and the note under
 //! a row says which. The Folders rows say where skills are read from and how
-//! many each holds, then Reload reads them again. A client draws the rows and
-//! carries out the [`Change`] a row asks for.
+//! many each holds, then Reload reads them again. Every convention's folder is
+//! listed under every profile, on or off as the user chose, and the user adds
+//! folders of their own. A client draws the rows and carries out the
+//! [`Change`] a row asks for.
 
 use std::path::{Path, PathBuf};
 
@@ -33,6 +35,8 @@ pub const NOTE: &str =
     "Project skills ask before they load until you trust them; global skills are always trusted.";
 /// What a client says once the folders were read again.
 pub const REFRESHED: &str = "Skills refreshed.";
+/// Whose a folder the user added is, as a row's note says it.
+pub const ADDED_BY_YOU: &str = "a folder you added";
 
 /// One skill the sheet lists.
 #[derive(Debug, Clone)]
@@ -120,16 +124,17 @@ impl Entry {
     #[must_use]
     pub fn folder_label(&self) -> String {
         let folder = self.skill.dir.parent().unwrap_or(&self.skill.dir);
-        folder_label(folder, self.skill.root, &self.skill.folder)
+        folder_label(folder, self.skill.workspace.as_deref(), &self.skill.folder)
     }
 
-    /// Whose a folder is, when it is not lulu's: a convention's, or a
-    /// plugin's. Lulu reads it and never writes it.
+    /// Whose a folder is, when it is not lulu's: a convention's, one the user
+    /// added, or a plugin's. Lulu reads it and never writes it.
     #[must_use]
     pub fn managed_by(&self) -> Option<String> {
         match &self.skill.folder {
             Folder::Lulu => None,
             Folder::Convention => Some(managed_by(&self.folder_label()).to_string()),
+            Folder::Added => Some(ADDED_BY_YOU.to_string()),
             Folder::Plugin(name) => Some(format!("plugin {name}")),
         }
     }
@@ -180,6 +185,12 @@ pub enum Change {
     On { key: String },
     /// Turn the skill off.
     Off { key: String },
+    /// Read skills from the folder spelled `path`, or stop: the user's switch
+    /// of a convention's folder, or a folder they add.
+    Folder { path: String, on: bool },
+    /// Forget the folder spelled `path` the user added; the folder itself is
+    /// untouched.
+    FolderRemove { path: String },
 }
 
 impl Change {
@@ -190,6 +201,8 @@ impl Change {
             Self::Unpin { key } => cfg.remove_skill_trust_pin(key),
             Self::On { key } => cfg.set_skill_on(key, true),
             Self::Off { key } => cfg.set_skill_on(key, false),
+            Self::Folder { path, on } => cfg.set_skill_folder(path, *on),
+            Self::FolderRemove { path } => cfg.remove_skill_folder(path),
         }
     }
 }
@@ -205,7 +218,7 @@ pub fn entries(
     plugin_roots: &[PluginSkillRoot],
 ) -> Vec<Entry> {
     let off = cfg.skills_off();
-    let mut found: Vec<Entry> = discover_for_profile(profile, workspace_dirs, plugin_roots)
+    let mut found: Vec<Entry> = discover_for_profile(cfg, profile, workspace_dirs, plugin_roots)
         .into_iter()
         .map(|skill| {
             let trust = trust_state_from_config(&skill, cfg);
@@ -224,7 +237,8 @@ pub fn find<'a>(found: &'a [Entry], name: &str) -> Option<&'a Entry> {
     found.iter().find(|entry| entry.skill.name == name)
 }
 
-/// A folder the session reads skills from, under the Folders heading.
+/// A folder the session lists as a place to read skills from, under the
+/// Folders heading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderRow {
     /// The folder as a person reads it (`~/.lulu/skills`, `.claude/skills`).
@@ -233,8 +247,15 @@ pub struct FolderRow {
     pub count: usize,
     /// Whether the folder is there at all.
     pub exists: bool,
-    /// Whose it is: lulu's own, or a convention's.
+    /// Whether skills are read from it; an off folder is listed and nothing
+    /// more.
+    pub on: bool,
+    /// Whose it is: lulu's own, a convention's, one the user added, or a
+    /// plugin's.
     pub folder: Folder,
+    /// The spelled path the config keeps a switchable folder (a convention's,
+    /// or one the user added) by; `None` for lulu's own and a plugin's.
+    pub key: Option<String>,
 }
 
 impl FolderRow {
@@ -244,49 +265,83 @@ impl FolderRow {
         format!("folder:{}", self.label)
     }
 
-    /// What the row says of it: `2 skills`, `1 skill`, `none`, `missing`.
+    /// What the row says of it: `off`, `missing`, `2 skills`, `1 skill`,
+    /// `none`.
     #[must_use]
     pub fn words(&self) -> String {
-        match (self.exists, self.count) {
-            (false, _) => "missing".to_string(),
-            (true, 0) => "none".to_string(),
-            (true, 1) => "1 skill".to_string(),
-            (true, count) => format!("{count} skills"),
+        match (self.on, self.exists, self.count) {
+            (false, _, _) => "off".to_string(),
+            (true, false, _) => "missing".to_string(),
+            (true, true, 0) => "none".to_string(),
+            (true, true, 1) => "1 skill".to_string(),
+            (true, true, count) => format!("{count} skills"),
         }
+    }
+
+    /// The change that turns the folder off when it is on, and on when it is
+    /// off; `None` for lulu's own folders and a plugin's, which have no
+    /// switch here.
+    #[must_use]
+    pub fn switch(&self) -> Option<Change> {
+        Some(Change::Folder {
+            path: self.key.clone()?,
+            on: !self.on,
+        })
+    }
+
+    /// Whether the user may remove the row: it is a folder they added.
+    #[must_use]
+    pub fn removable(&self) -> bool {
+        self.folder == Folder::Added
+    }
+
+    /// The change that forgets a folder the user added; `None` when the row
+    /// is not removable ([`Self::removable`]).
+    #[must_use]
+    pub fn remove(&self) -> Option<Change> {
+        if !self.removable() {
+            return None;
+        }
+        Some(Change::FolderRemove {
+            path: self.key.clone()?,
+        })
     }
 }
 
-/// The folders `profile` reads in `workspace_dirs`, lulu's first in each
-/// kind, each with how many of `found` it holds.
+/// The folders `profile` lists in `workspace_dirs`, lulu's first in each
+/// kind, each with how many of `found` it holds and whether `cfg` has it on.
 #[must_use]
 pub fn folder_rows(
+    cfg: &Config,
     profile: Profile,
     workspace_dirs: &[PathBuf],
     plugin_roots: &[PluginSkillRoot],
     found: &[Entry],
 ) -> Vec<FolderRow> {
-    folders_for_profile(profile, workspace_dirs, plugin_roots)
+    folders_for_profile(cfg, profile, workspace_dirs, plugin_roots)
         .into_iter()
         .map(|folder| FolderRow {
-            label: folder_label(&folder.path, folder.kind, &folder.folder),
+            label: folder.label,
             count: found
                 .iter()
                 .filter(|entry| entry.skill.dir.parent() == Some(folder.path.as_path()))
                 .count(),
             exists: folder.path.is_dir(),
+            on: folder.on,
             folder: folder.folder,
+            key: folder.key,
         })
         .collect()
 }
 
 /// A skill folder as a person reads it: a project one relative to its
-/// workspace (`<workspace>/.lulu/skills` is `.lulu/skills`, two levels down),
-/// a global one from the home (`~/.claude/skills`).
+/// `workspace` (`<workspace>/.lulu/skills` is `.lulu/skills`, whatever its
+/// depth), a global one from the home (`~/.claude/skills`).
 ///
 /// A plugin's folder (`<home>/plugins/<name>/skills`, or a project plugin's
 /// `<workspace>/.lulu/plugins/<name>/skills`) is written from the home when it
 /// is lulu's, and from its workspace, four levels up, when it is a project's.
-pub(crate) fn folder_label(folder: &Path, root: SkillRoot, whose: &Folder) -> String {
+pub(crate) fn folder_label(folder: &Path, workspace: Option<&Path>, whose: &Folder) -> String {
     if matches!(whose, Folder::Plugin(_)) && !folder.starts_with(StorageDirs::lulu_home().root()) {
         if let Some(workspace) = folder.ancestors().nth(4) {
             if let Ok(relative) = folder.strip_prefix(workspace) {
@@ -294,12 +349,8 @@ pub(crate) fn folder_label(folder: &Path, root: SkillRoot, whose: &Folder) -> St
             }
         }
     }
-    if root == SkillRoot::Project {
-        if let Some(workspace) = folder.parent().and_then(Path::parent) {
-            if let Ok(relative) = folder.strip_prefix(workspace) {
-                return relative.display().to_string();
-            }
-        }
+    if let Some(relative) = workspace.and_then(|workspace| folder.strip_prefix(workspace).ok()) {
+        return relative.display().to_string();
     }
     tilde(folder)
 }
@@ -384,6 +435,7 @@ mod tests {
                 dir: PathBuf::from("/nowhere/.claude/skills/global"),
                 root: SkillRoot::Global,
                 folder: Folder::Convention,
+                workspace: None,
                 content_hash: "h".to_string(),
             },
             trust: SkillTrustState::Trusted,
@@ -452,7 +504,7 @@ mod tests {
         write_skill(workspace.path(), ".lulu/skills", "two");
         let dirs = [workspace.path().to_path_buf()];
         let found = entries(&Config::default(), Profile::Claude, &dirs, &[]);
-        let rows = folder_rows(Profile::Claude, &dirs, &[], &found);
+        let rows = folder_rows(&Config::default(), Profile::Claude, &dirs, &[], &found);
         let project: Vec<(String, String)> = rows
             .iter()
             .filter(|row| !row.label.starts_with('~') && !row.label.starts_with('/'))
@@ -463,6 +515,8 @@ mod tests {
             [
                 (".lulu/skills".to_string(), "2 skills".to_string()),
                 (".claude/skills".to_string(), "missing".to_string()),
+                (".agents/skills".to_string(), "off".to_string()),
+                (".codex/skills".to_string(), "off".to_string()),
             ]
         );
         assert_eq!(
@@ -535,7 +589,7 @@ mod tests {
         assert_eq!(one.folder_label(), tilde(&plugin.join("skills")));
 
         // The Folders rows list the plugin's folder with its count.
-        let rows = folder_rows(Profile::Off, &dirs, &[root], &found);
+        let rows = folder_rows(&Config::default(), Profile::Off, &dirs, &[root], &found);
         let row = rows
             .iter()
             .find(|row| row.folder == Folder::Plugin("notes".to_string()))
@@ -551,12 +605,111 @@ mod tests {
         let workspace = Path::new("/work/space");
         let folder = workspace.join(".lulu/plugins/notes/skills");
         assert_eq!(
-            folder_label(
-                &folder,
-                SkillRoot::Global,
-                &Folder::Plugin("notes".to_string())
-            ),
+            folder_label(&folder, None, &Folder::Plugin("notes".to_string())),
             ".lulu/plugins/notes/skills"
         );
+    }
+
+    /// A project folder the user added is shown relative to its workspace at
+    /// any depth, its skills ask before they load, and the pin is keyed
+    /// `{workspace}:{name}` as every project skill's is: a pin written for a
+    /// `.agents/skills` skill before folders were the user's still matches.
+    #[test]
+    fn an_added_project_folder_of_any_depth_is_untrusted_until_pinned_by_the_workspace_key() {
+        let workspace = tempfile::tempdir().unwrap();
+        write_skill(workspace.path(), "a/b/c/skills", "deep");
+        write_skill(workspace.path(), "tools", "shallow");
+        write_skill(workspace.path(), ".agents/skills", "plain");
+        let dirs = [workspace.path().to_path_buf()];
+        let mut cfg = Config::default();
+        cfg.set_skill_folder("a/b/c/skills", true);
+        cfg.set_skill_folder("tools", true);
+
+        let deep = entry_named(&cfg, &dirs, "deep");
+        assert_eq!(deep.skill.folder, Folder::Added);
+        assert_eq!(deep.trust, SkillTrustState::Untrusted);
+        assert_eq!(deep.folder_label(), "a/b/c/skills");
+        assert_eq!(
+            deep.detail(),
+            "Asks before it loads · a/b/c/skills · a folder you added"
+        );
+        assert_eq!(entry_named(&cfg, &dirs, "shallow").folder_label(), "tools");
+        let key = format!("{}:deep", workspace.path().display());
+        assert_eq!(skill_trust_key(&deep.skill), Some(key.clone()));
+        assert!(
+            !deep.removable(),
+            "lulu never removes a skill in a folder you added"
+        );
+
+        deep.trust_change(true).unwrap().apply(&mut cfg);
+        assert!(cfg.skills_trusted_pins().contains_key(&key));
+        assert!(entry_named(&cfg, &dirs, "deep").pinned());
+
+        // A pin as it was written for a convention folder's skill.
+        let plain = entry_named(&cfg, &dirs, "plain");
+        cfg.set_skill_trust_pin(
+            format!("{}:plain", workspace.path().display()),
+            plain.skill.content_hash,
+        );
+        assert!(entry_named(&cfg, &dirs, "plain").pinned());
+    }
+
+    /// The Folders rows carry their switch, and a folder the user added its
+    /// removal; lulu's own folders and a plugin's have neither.
+    #[test]
+    fn the_folder_rows_switch_and_the_ones_the_user_added_remove() {
+        crate::scratch_home();
+        let workspace = tempfile::tempdir().unwrap();
+        write_skill(workspace.path(), "tools", "one");
+        let plugin = crate::scratch_home().join("plugins/row-notes");
+        let root = plugin_root(&plugin, "rows", &["two"]);
+        let dirs = [workspace.path().to_path_buf()];
+        let mut cfg = Config::default();
+        cfg.set_skill_folder("tools", true);
+        let found = entries(&cfg, Profile::Agents, &dirs, std::slice::from_ref(&root));
+        let rows = folder_rows(&cfg, Profile::Agents, &dirs, &[root], &found);
+        let row = |label: &str| rows.iter().find(|row| row.label == label).unwrap();
+
+        let lulu = row(".lulu/skills");
+        assert!(lulu.on && lulu.key.is_none());
+        assert!(lulu.switch().is_none() && !lulu.removable() && lulu.remove().is_none());
+        let rows_plugin = rows
+            .iter()
+            .find(|row| row.folder == Folder::Plugin("rows".to_string()))
+            .unwrap();
+        assert!(rows_plugin.switch().is_none() && rows_plugin.remove().is_none());
+
+        let own = row(".agents/skills");
+        assert!(own.on && own.folder == Folder::Convention && !own.removable());
+        assert_eq!(
+            own.switch(),
+            Some(Change::Folder {
+                path: ".agents/skills".to_string(),
+                on: false
+            })
+        );
+        let claude = row(".claude/skills");
+        assert!(!claude.on);
+        assert_eq!(claude.words(), "off", "off comes before missing");
+        assert_eq!(
+            claude.switch(),
+            Some(Change::Folder {
+                path: ".claude/skills".to_string(),
+                on: true
+            })
+        );
+        assert!(
+            claude.remove().is_none(),
+            "a convention's folder is only switched"
+        );
+
+        let added = row("tools");
+        assert_eq!(added.folder, Folder::Added);
+        assert_eq!((added.count, added.words()), (1, "1 skill".to_string()));
+        assert!(added.removable());
+        added.remove().unwrap().apply(&mut cfg);
+        assert!(cfg.skills_folders().is_empty());
+        let after = folder_rows(&cfg, Profile::Agents, &dirs, &[], &[]);
+        assert!(after.iter().all(|row| row.label != "tools"));
     }
 }

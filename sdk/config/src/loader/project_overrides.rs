@@ -85,6 +85,9 @@ const NOTICE_NAME: usize = 48;
 ///   session in `bypass` or `auto`.
 /// - `skills.trust_project_skills`, `skills.trusted`: whether, and which of, a
 ///   repository's own skills are trusted: a project must not trust itself.
+/// - `skills.folders`: which folders skills are read from, and whether each is
+///   on. An added global folder is always trusted, so a repository must not add
+///   one, nor switch another folder on for the user.
 /// - `plugins.trusted`: which of a repository's own plugins are trusted, whose
 ///   hooks run as programs: a project must not trust itself.
 /// - `plugins.registry`: where `lulu plugin add` and `search` fetch the plugin
@@ -102,6 +105,7 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("plugins", "off"),
     ("plugins", "registry"),
     ("plugins", "trusted"),
+    ("skills", "folders"),
     ("skills", "trust_project_skills"),
     ("skills", "trusted"),
 ];

@@ -10,7 +10,9 @@ pub(crate) const SKILLS_SLASH: [SlashCmd; 1] = [SlashCmd {
     name: "skills",
     desc: "List or reload Agent Skills",
     aliases: &[],
-    input_hint: Some("text | new | remove | trust | untrust | on | off <name>"),
+    input_hint: Some(
+        "text | new | remove | trust | untrust | on | off <name> | folder add | remove | on | off <path>",
+    ),
     starts_model_turn: false,
 }];
 

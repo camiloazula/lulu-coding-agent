@@ -226,9 +226,19 @@ fn the_skills_panel_says_on_off_trust_and_folder_in_words() {
     );
     assert!(row.ends_with("on"), "on until turned off: {row}");
     assert!(!row.contains(['☑', '☐', '◐', '●']), "{row}");
-    let (_, reload) = line(&rows, "Reload");
+    // Every convention's folder is listed, so Reload sits below the fold:
+    // `/skills reload` brings it up.
+    let (_, rows_of_reload) = inner(
+        &SkillsSheet::new(
+            &cfg,
+            agent::config::DEFAULT_PROFILE,
+            std::sync::Arc::from(vec![workspace.path().to_path_buf()]),
+        )
+        .filtered("reload"),
+    );
+    let (_, reload) = line(&rows_of_reload, "Reload");
     assert!(
-        reload.starts_with("    Reload ") && reload.ends_with(" Look for skills again"),
+        reload.starts_with("  › Reload ") && reload.ends_with(" Look for skills again"),
         "{reload}"
     );
     let folder = rows
@@ -236,8 +246,8 @@ fn the_skills_panel_says_on_off_trust_and_folder_in_words() {
         .find(|row| row.trim_start().starts_with(".agents/skills"))
         .expect("the workspace folder row");
     assert!(
-        folder.ends_with("1 skill"),
-        "the folder counts it: {folder}"
+        folder.contains("  1 skill") && folder.ends_with("on"),
+        "the folder counts it and says it is on: {folder}"
     );
     assert_eq!(
         rows[rows.len() - 4],
@@ -503,4 +513,53 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         press(&mut sheet, KeyEvent::from(KeyCode::Enter)),
         crate::panels::PanelAction::RunSlashCommand(command) if command == "/status"
     ));
+}
+
+/// The Folders group: a folder with a switch is a toggle with its words
+/// beside the label (an off one says `off` by its switch alone), lulu's own
+/// and a plugin's are quiet facts, and `ctrl+d` on a folder the user added
+/// asks in the capability's words.
+#[test]
+fn the_skills_folders_say_their_words_and_ask_before_one_is_forgotten() {
+    let mut sheet = crate::panels::skills::testing::listing();
+    sheet.sheet_mut().set_focus("folder:~/shared-skills");
+    let (_, rows) = inner(&sheet);
+    let folder = |rows: &[String], label: &str| {
+        rows.iter()
+            .find(|row| {
+                row.trim_start_matches([' ', '›'])
+                    .trim_start()
+                    .starts_with(label)
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("no `{label}`: {rows:#?}"))
+    };
+    let words = |row: &str| {
+        let row = row.replace('›', " ");
+        row.split_whitespace().skip(1).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(words(&folder(&rows, "~/.lulu/skills")), "1 skill");
+    assert_eq!(words(&folder(&rows, "~/.agents/skills")), "missing on");
+    assert_eq!(words(&folder(&rows, "~/.claude/skills")), "off");
+    assert_eq!(words(&folder(&rows, "~/shared-skills")), "3 skills on");
+    assert_eq!(
+        words(&folder(&rows, "~/.lulu/plugins/notes/skills")),
+        "2 skills"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row == " Add a folder with /skills folder add <path>"),
+        "{rows:#?}"
+    );
+
+    // `ctrl+d` on the folder the user added asks, in the capability's words.
+    let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    press(&mut sheet, ctrl_d);
+    let (_, rows) = inner(&sheet);
+    let (_, asked) = line(&rows, "Stop reading");
+    assert_eq!(
+        asked.trim(),
+        "⊘ Stop reading skills from ~/shared-skills? The folder stays on disk.",
+        "{rows:#?}"
+    );
 }

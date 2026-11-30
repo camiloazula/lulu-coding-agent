@@ -61,6 +61,7 @@ fn skill(root: SkillRoot, workspace: &Path, name: &str, description: &str, hash:
         dir,
         root,
         folder: crate::skill::Folder::Convention,
+        workspace: (root == SkillRoot::Project).then(|| workspace.to_path_buf()),
         content_hash: hash.to_string(),
     }
 }
@@ -522,6 +523,7 @@ async fn use_skill_loads_support_file() {
         dir: skill_dir,
         root: SkillRoot::Global,
         folder: crate::skill::Folder::Convention,
+        workspace: None,
         content_hash: "g".to_string(),
     }]);
 
@@ -552,6 +554,7 @@ async fn support_file_escape_is_rejected() {
         dir: skill_dir,
         root: SkillRoot::Global,
         folder: crate::skill::Folder::Convention,
+        workspace: None,
         content_hash: "g".to_string(),
     }]);
 
@@ -897,6 +900,7 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
         dir: skill_dir,
         root: SkillRoot::Global,
         folder: crate::skill::Folder::Convention,
+        workspace: None,
         content_hash: "g".to_string(),
     }]);
 
@@ -1106,6 +1110,7 @@ async fn a_skill_body_cut_at_the_size_limit_is_truncated() {
         dir: skill_dir,
         root: SkillRoot::Global,
         folder: crate::skill::Folder::Convention,
+        workspace: None,
         content_hash: "g".to_string(),
     }]);
 
@@ -1257,4 +1262,143 @@ async fn a_switch_written_to_the_config_reaches_the_agent() {
 
     apply(switch(true), &mut cfg);
     assert_eq!(commands(&cap), ["kept", "quiet"]);
+}
+
+/// The `folders` list: entries are set in place, appended when new, read back
+/// in order with the unreadable ones skipped, matched by the folder they
+/// spell, and an emptied list takes the key away.
+#[test]
+fn the_folders_setting_round_trips_in_the_config() {
+    use crate::config_access::FolderSetting;
+    let setting = |path: &str, on| FolderSetting {
+        path: path.to_string(),
+        on,
+    };
+    let mut cfg = config::Config::default();
+    assert!(cfg.skills_folders().is_empty());
+    cfg.remove_skill_folder("~/x");
+    assert!(cfg.skills_folders().is_empty(), "nothing to remove");
+
+    cfg.set_skill_folder("~/.claude/skills", true);
+    cfg.set_skill_folder("tools/skills", true);
+    cfg.set_skill_folder("~/.claude/skills", false);
+    assert_eq!(
+        cfg.skills_folders(),
+        [
+            setting("~/.claude/skills", false),
+            setting("tools/skills", true)
+        ],
+        "the entry of a path changes in place"
+    );
+    cfg.set_skill_folder("~/.claude/skills/", true);
+    assert_eq!(
+        cfg.skills_folders(),
+        [
+            setting("~/.claude/skills/", true),
+            setting("tools/skills", true)
+        ],
+        "a spelling of the same folder is the same entry"
+    );
+
+    let yaml = serde_yaml::to_string(&cfg).unwrap();
+    let reparsed: config::Config = serde_yaml::from_str(&yaml).unwrap();
+    assert_eq!(reparsed.skills_folders(), cfg.skills_folders());
+
+    cfg.set_capability_config_value(
+        "skills",
+        "folders",
+        serde_json::json!([{"path": "a", "on": true}, "text", {"path": "b"}, {"on": true}]),
+    );
+    assert_eq!(cfg.skills_folders(), [setting("a", true)]);
+
+    cfg.remove_skill_folder("./a/");
+    assert!(
+        cfg.skills_folders().is_empty(),
+        "an entry is matched by the folder it spells"
+    );
+    let mut cfg = config::Config::default();
+    cfg.set_skill_folder("a", true);
+    cfg.set_skill_folder("b", false);
+    cfg.remove_skill_folder("a");
+    assert_eq!(cfg.skills_folders(), [setting("b", false)]);
+    cfg.remove_skill_folder("b");
+    assert_eq!(cfg.capability_config_value("skills", "folders"), None);
+}
+
+/// Folder forms written to the config reach the agent: switching a
+/// convention's folder on finds its skills, adding a folder reads it (a
+/// reload too, from the config the agent last applied), switching off and
+/// removing take them out again.
+#[tokio::test]
+async fn a_folder_form_written_to_the_config_reaches_the_agent() {
+    use crate::ops::{run, Command, Place, Step};
+
+    crate::scratch_home();
+    let workspace = tempfile::tempdir().unwrap();
+    let dirs = vec![workspace.path().to_path_buf()];
+    for (folder, name) in [
+        (".claude/skills", "from-claude"),
+        ("tools/skills", "from-tools"),
+    ] {
+        let dir = workspace.path().join(folder).join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {name}\n---\nBody"),
+        )
+        .unwrap();
+    }
+    let cap = SkillsCapability::default();
+    cap.bind_resources(
+        &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(dirs.clone()),
+    );
+    let mut cfg = config::Config::default();
+    cap.configure(&cfg);
+    let ctx = CapabilityContext::detached();
+    let has = |name: &str| cap.skill_names(&ctx).contains(&name.to_string());
+    assert!(!has("from-claude") && !has("from-tools"));
+
+    let apply = |command: Command, cfg: &mut config::Config| {
+        let place = Place {
+            config: &cfg.clone(),
+            profile: config::DEFAULT_PROFILE,
+            workspace_dirs: &dirs,
+            plugin_roots: &[],
+        };
+        let Step::Save(saved) = run(command, &place) else {
+            panic!("the form saves");
+        };
+        for change in &saved.changes {
+            change.apply(cfg);
+        }
+        cap.configure(cfg);
+    };
+    let switch = |path: &str, on| Command::FolderSwitch {
+        path: path.to_string(),
+        on,
+    };
+    apply(switch(".claude/skills/", true), &mut cfg);
+    assert!(has("from-claude") && !has("from-tools"));
+    apply(Command::FolderAdd("./tools/skills".to_string()), &mut cfg);
+    assert!(has("from-claude") && has("from-tools"));
+
+    let dir = workspace.path().join("tools/skills/later");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        "---\nname: later\ndescription: later\n---\nBody",
+    )
+    .unwrap();
+    assert!(!has("later"));
+    assert!(
+        cap.reload_message(&ctx).contains("1 added"),
+        "a reload reads the folders of the config last applied"
+    );
+    assert!(has("later"));
+
+    apply(switch(".claude/skills", false), &mut cfg);
+    assert!(!has("from-claude") && has("from-tools"));
+    apply(Command::FolderRemove("tools/skills".to_string()), &mut cfg);
+    assert!(!has("from-tools") && !has("later"));
+    assert_eq!(cfg.skills_folders().len(), 1, "only the switch is left");
 }

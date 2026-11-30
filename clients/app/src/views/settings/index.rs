@@ -372,6 +372,15 @@ pub fn statics(home: &str) -> Vec<Setting> {
             capability_skills::sheet::RELOAD_DESCRIPTION,
         )
         .row(skills::RELOAD_ID),
+        Setting::new(
+            Skills,
+            skills::ADD_FOLDER,
+            "Read skills from one more folder",
+        )
+        .row(kit::heading_id(skills::ADD_FOLDER)),
+        Setting::new(Skills, skills::FOLDER_LABEL, skills::FOLDER_NOTE)
+            .row(skills::FOLDER_NEW_ID)
+            .typed(skills::FOLDER_KEY),
         Setting::new(Skills, skills::ADD, "Write a new skill in lulu's folder")
             .row(kit::heading_id(skills::ADD)),
         Setting::new(Skills, skills::NAME, skills::NAME_NOTE)
@@ -999,5 +1008,61 @@ mod tests {
                 "{name}: {names:?}"
             );
         }
+    }
+    /// The Skills page's Add a folder field is a row with a text box the
+    /// sheet gives the keyboard to, and each folder the page lists is a row by
+    /// its path, whatever its kind.
+    #[test]
+    fn the_skills_pages_folder_field_and_folder_rows_are_listed() {
+        use capability_skills::sheet::FolderRow;
+        use capability_skills::Folder;
+
+        let none = Config::default();
+        let found = skills::Found {
+            folders: vec![
+                FolderRow {
+                    label: "~/.lulu/skills".to_string(),
+                    count: 0,
+                    exists: true,
+                    on: true,
+                    folder: Folder::Lulu,
+                    key: None,
+                },
+                FolderRow {
+                    label: "~/shared".to_string(),
+                    count: 2,
+                    exists: true,
+                    on: true,
+                    folder: Folder::Added,
+                    key: Some("~/shared".to_string()),
+                },
+            ],
+            ..skills::Found::default()
+        };
+        let all = settings(
+            &none,
+            &none,
+            None,
+            &found,
+            &plugins::Found::default(),
+            "~/.lulu",
+            Front::default(),
+        );
+        let field = rows_named(&all, skills::FOLDER_LABEL);
+        assert_eq!(field.len(), 1);
+        assert_eq!(field[0].id, skills::FOLDER_NEW_ID.into());
+        assert_eq!(field[0].field.as_deref(), Some(skills::FOLDER_KEY));
+        assert_eq!(
+            rows_named(&all, skills::ADD_FOLDER)[0].id,
+            kit::heading_id(skills::ADD_FOLDER)
+        );
+        assert_eq!(
+            rows_named(&all, "~/shared")[0].id,
+            (skills::FOLDER_ID, 1usize).into()
+        );
+        assert_eq!(
+            rows_named(&all, "~/.lulu/skills")[0].id,
+            (skills::FOLDER_ID, 0usize).into()
+        );
     }
 }
