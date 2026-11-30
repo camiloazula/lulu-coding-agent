@@ -1753,11 +1753,11 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
                 window.find("trace-plane").bounds()
             })
             .unwrap();
-        gpui_kit::point(plane.left() + px(12.), plane.top() + px(12.))
+        gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.))
     };
     let at = ground(&mut cx);
     cx.update_window(agent.handle.into(), |_, window, cx| {
-        window.drag(at, gpui_kit::point(at.x, at.y + px(30.)), cx);
+        window.drag(at, gpui_kit::point(at.x, at.y - px(30.)), cx);
     })
     .unwrap();
     render(&mut cx, agent.handle);
@@ -1776,7 +1776,7 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
         .unwrap();
     let at = ground(&mut cx);
     cx.update_window(agent.handle.into(), |_, window, cx| {
-        window.drag(at, gpui_kit::point(at.x + px(40.), at.y + px(40.)), cx);
+        window.drag(at, gpui_kit::point(at.x + px(40.), at.y - px(40.)), cx);
     })
     .unwrap();
     render(&mut cx, agent.handle);

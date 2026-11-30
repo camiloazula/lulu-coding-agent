@@ -164,13 +164,13 @@ pub(super) fn tool_with_words(
 /// pane does not take the keyboard back from it; `esc` in it does
 /// `on_escape`.
 /// What names a [`search_box`]: its id, the id of its place, its label.
-pub(super) struct Named {
+pub(in crate::views) struct Named {
     pub id: &'static str,
     pub place_id: &'static str,
     pub label: &'static str,
 }
 
-pub(super) fn search_box(
+pub(in crate::views) fn search_box(
     named: Named,
     input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
     value: String,

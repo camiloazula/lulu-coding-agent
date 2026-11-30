@@ -216,6 +216,43 @@ pub fn tokens_in_out(input: u64, output: u64) -> String {
     format!("{} → {}", tokens(input), tokens(output))
 }
 
+/// A fact the server, or the run, did not give (a request's cache read when
+/// its server reports no usage).
+pub const NOT_REPORTED: &str = "not reported";
+
+/// A fact a saved session does not keep (a saved turn's time).
+pub const NOT_KEPT: &str = "not kept";
+
+/// Over the bars of where a turn's time went (`TraceTurn::shares`).
+pub const TIME_WENT: &str = "Where the time went";
+
+/// Over the calls a request's reply made, each a row that opens its step.
+pub const CALLS_MADE: &str = "Calls it made";
+
+/// Over the calls a fold holds, each a row that opens its step.
+pub const CALLS_HELD: &str = "Calls it holds";
+
+/// A node of the trace that was opened and is no longer drawn (taken back,
+/// folded away).
+pub const NODE_GONE: &str = "This node is no longer drawn.";
+
+/// Which turn a page of the trace is of, where a step says `step 3 of 7`:
+/// `turn 2` for the zero-based turn 1.
+#[must_use]
+pub fn turn_place(turn: usize) -> String {
+    format!("turn {}", turn + 1)
+}
+
+/// The time of day `at` was, on a clock `offset` from universal time:
+/// `15:44:49`.
+#[must_use]
+pub fn time_of_day(at: std::time::SystemTime, offset: chrono::FixedOffset) -> String {
+    chrono::DateTime::<chrono::Utc>::from(at)
+        .with_timezone(&offset)
+        .format("%H:%M:%S")
+        .to_string()
+}
+
 /// What a request that wrote no text did, as its node says it: `Called 3
 /// tools`.
 #[must_use]

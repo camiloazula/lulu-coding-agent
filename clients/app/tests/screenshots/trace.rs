@@ -13,7 +13,8 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::views::trace::geometry::Zoom;
-use lulu_app::views::{View, Workspace};
+use lulu_app::views::trace::Target;
+use lulu_app::views::{StepKey, View, Workspace};
 use serde_json::json;
 
 use super::boards::{
@@ -45,6 +46,28 @@ fn answered(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -
         cache_reported: true,
         first_token_ms: Some(first_token_ms),
         stop: Some(agent::model::StopReason::EndTurn),
+    }
+}
+
+/// Request `n` answered with calls: its reply stopped on them.
+fn called(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -> AgentEvent {
+    match answered(n, input, output, cached, first_token_ms) {
+        AgentEvent::RequestEnd {
+            n,
+            ending,
+            usage,
+            cache_reported,
+            first_token_ms,
+            ..
+        } => AgentEvent::RequestEnd {
+            n,
+            ending,
+            usage,
+            cache_reported,
+            first_token_ms,
+            stop: Some(agent::model::StopReason::ToolUse),
+        },
+        other => other,
     }
 }
 
@@ -287,7 +310,7 @@ fn fan_turn() -> Vec<Beat> {
             "Three places at once: the card, the words, the docs.",
         )]),
         wait(1_500),
-        Beat::Events(vec![answered(1, 12_400, 96, 9_000, 420)]),
+        Beat::Events(vec![called(1, 12_400, 96, 9_000, 420)]),
         Beat::Events(vec![
             read("a", "clients/cli/src/tui/shell.rs"),
             search("b", "leave out"),
@@ -430,7 +453,7 @@ fn crowded_turn() -> Vec<Beat> {
             "I will read every file that says the words, then change the card, the sheet and the docs together so they agree.",
         )]),
         wait(1_100),
-        Beat::Events(vec![answered(1, 18_200, 310, 12_000, 700)]),
+        Beat::Events(vec![called(1, 18_200, 310, 12_000, 700)]),
     ];
     let files = [
         "clients/cli/src/tui/shell.rs",
@@ -460,7 +483,7 @@ fn crowded_turn() -> Vec<Beat> {
     beats.extend([
         Beat::Events(vec![request(2)]),
         wait(2_300),
-        Beat::Events(vec![answered(2, 24_100, 820, 18_000, 900)]),
+        Beat::Events(vec![called(2, 24_100, 820, 18_000, 900)]),
         Beat::Events(vec![
             edit(
                 "e1",
@@ -561,7 +584,7 @@ fn running_turn() -> Vec<Beat> {
         wait(800),
         Beat::Events(vec![text("The tests first, and the card while they run.")]),
         wait(600),
-        Beat::Events(vec![answered(1, 8_200, 120, 6_000, 500)]),
+        Beat::Events(vec![called(1, 8_200, 120, 6_000, 500)]),
         Beat::Events(vec![
             read("a", "clients/cli/src/tui/shell.rs"),
             run("b", "cargo test -p lulu shell_card"),
@@ -664,11 +687,11 @@ fn step_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> String {
     value_of(cx, handle, "trace-zoom-step")
 }
 
-/// A press on the plane's ground, at its top left, which gives it the
-/// keyboard (and clears any choice).
+/// A press on the plane's ground, at its bottom left (its top left is the
+/// search field's), which gives it the keyboard (and clears any choice).
 fn press_ground(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     let plane = bounds_of(cx, handle, "trace-plane");
-    let ground = gpui_kit::point(plane.left() + px(12.), plane.top() + px(12.));
+    let ground = gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.));
     cx.update_window(handle.into(), |_, window, cx| {
         window.drag(ground, ground, cx);
     })
@@ -699,7 +722,7 @@ fn shapes_turn() -> Vec<Beat> {
     vec![
         Beat::Events(vec![request(1)]),
         wait(500),
-        Beat::Events(vec![answered(1, 11_000, 90, 8_000, 400)]),
+        Beat::Events(vec![called(1, 11_000, 90, 8_000, 400)]),
         Beat::Events(vec![
             read("a", "clients/cli/src/tui/shell.rs"),
             search("b", "leave out"),
@@ -728,7 +751,7 @@ fn shapes_turn_after() -> Vec<Beat> {
         Beat::Events(vec![run_failed("c")]),
         Beat::Events(vec![request(2)]),
         wait(1_100),
-        Beat::Events(vec![answered(2, 13_000, 120, 11_000, 300)]),
+        Beat::Events(vec![called(2, 13_000, 120, 11_000, 300)]),
         Beat::Events(reads),
         wait(60),
         Beat::Events(ends),
@@ -817,7 +840,7 @@ fn calls_turn() -> Vec<Beat> {
         wait(1_400),
         Beat::Events(vec![text("Reading the card and running its tests.")]),
         wait(600),
-        Beat::Events(vec![answered(1, 9_000, 80, 6_000, 300)]),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
         Beat::Events(vec![
             read("a", "clients/cli/src/tui/shell.rs"),
             run("b", "cargo test -p lulu shell_card"),
@@ -882,6 +905,13 @@ pub(crate) fn far_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(step_of(&mut cx, handle), "Far");
     assert!(has(&mut cx, handle, "trace-saved"), "the quiet row stays");
     click(&mut cx, handle, ("trace-frame", 2usize));
+    // The click opened the turn's facts in the pane; `esc` closes it and
+    // the turn stays chosen.
+    cx.update(|cx| {
+        assert_eq!(ws.read(cx).pane_step(), Some(StepKey::Turn(2)));
+    });
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
     assert_eq!(
         selected(&mut cx, handle, ("trace-frame", 2usize)),
         Some(true)
@@ -965,6 +995,13 @@ pub(crate) fn map_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     });
     click(&mut cx, handle, card(id));
     cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(turn)));
+    // The click opened its page in the pane; `esc` closes it, the choice
+    // kept: the board is the map's.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| {
+        assert!(!ws.read(cx).pane_open());
+        assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(turn));
+    });
     capture(
         &mut cx,
         handle,
@@ -1011,6 +1048,11 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     map_board(context(), out, dark);
     follow_board(context(), out, dark);
     mid_board_large(context(), out, dark);
+    call_board(context(), out, dark);
+    request_board(context(), out, dark);
+    end_board(context(), out, dark);
+    caption_boards(context(), out, dark);
+    caption_mid_board(context(), out, dark);
 }
 
 /// The zoom's every way in: the control's `−` and `+` (inert at their
@@ -1253,10 +1295,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         let ws = ws.read(cx);
         assert_eq!(ws.trace_state().chosen(), Some(run));
         assert!(ws.pane_open(), "the pane opens on its step");
-        assert_eq!(
-            ws.pane_step(),
-            Some(lulu_app::views::StepKey::Call("c".to_string()))
-        );
+        assert_eq!(ws.pane_step(), Some(StepKey::Call("c".to_string())));
         assert_eq!(ws.view(), View::Trace, "beside the plane");
     });
     // The second click of a double click at full width is nothing: the
@@ -1273,7 +1312,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         "the chosen card did not move: {at:?} to {after:?}"
     );
     cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(run)));
-    // The request has no step: chosen, and the pane stays as it is.
+    // The request has no step: chosen, and the pane shows its page.
     let model = node_of(
         &mut cx,
         &ws,
@@ -1283,10 +1322,20 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         .unwrap();
     render(&mut cx, handle);
     cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(model)));
+    cx.update(|cx| {
+        assert_eq!(
+            ws.read(cx).pane_step(),
+            Some(StepKey::Node { turn: 0, id: model })
+        );
+    });
+    // `esc` on the plane closes the pane, which gives the plane its width
+    // back.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
 
     // The ground: a click clears the choice; a drag moves the plane.
     let plane = bounds_of(&mut cx, handle, "trace-plane");
-    let ground = gpui_kit::point(plane.left() + px(12.), plane.top() + px(12.));
+    let ground = gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.));
     let before = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         window.drag(ground, ground, cx);
@@ -1297,7 +1346,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     cx.update_window(handle.into(), |_, window, cx| {
         window.drag(
             ground,
-            gpui_kit::point(ground.x + px(40.), ground.y + px(60.)),
+            gpui_kit::point(ground.x + px(40.), ground.y - px(60.)),
             cx,
         );
     })
@@ -1307,7 +1356,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         let state = ws.read(cx).trace_state();
         let after = state.pan().unwrap();
         assert!(
-            (after.x - before.x - 40.).abs() < 1. && (after.y - before.y - 60.).abs() < 1.,
+            (after.x - before.x - 40.).abs() < 1. && (after.y - before.y + 60.).abs() < 1.,
             "{before:?} to {after:?}"
         );
         assert!(!state.is_following(), "the reader moved it");
@@ -1389,10 +1438,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
     cx2.update(|cx| {
         let ws = ws2.read(cx);
         assert!(ws.pane_open(), "a double click opens it");
-        assert_eq!(
-            ws.pane_step(),
-            Some(lulu_app::views::StepKey::Call("c".to_string()))
-        );
+        assert_eq!(ws.pane_step(), Some(StepKey::Call("c".to_string())));
     });
 }
 
@@ -1748,8 +1794,8 @@ pub(crate) fn a_press_on_the_plane_takes_the_keys_from_the_composer(mut cx: Head
     // A card in a fresh window (no press on the plane yet), then `-` and
     // `0`.
     let (handle2, ws2) = typed_session(&mut cx);
-    // A card with no step (a request): a click only chooses it; the pane
-    // is not opened.
+    // A card with no step (a request): a click chooses it and opens its
+    // page in the pane, the keyboard left on the plane.
     let card_id = cx.update(|cx| {
         let state = ws2.read(cx).trace_state();
         let (plane, shown) = (state.plane().unwrap(), state.shown().unwrap());
@@ -1776,4 +1822,486 @@ pub(crate) fn a_press_on_the_plane_takes_the_keys_from_the_composer(mut cx: Head
     press_key(&mut cx, handle, "=");
     assert_eq!(zoom(&mut cx, &ws), Zoom::Near, "the plane heard `=`");
     assert_eq!(draft(&mut cx, &ws), "half a mess");
+}
+
+// ── Reading a node ────────────────────────────────────────────────────
+
+/// The step the pane shows, if it is on the Steps tab.
+fn pane_step(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<StepKey> {
+    cx.update(|cx| ws.read(cx).pane_step())
+}
+
+fn chosen(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<NodeId> {
+    cx.update(|cx| ws.read(cx).trace_state().chosen())
+}
+
+fn caption_on(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<Target> {
+    cx.update(|cx| ws.read(cx).trace_state().caption())
+}
+
+fn request_node(n: u32) -> impl Fn(&TraceNode) -> bool {
+    move |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == n)
+}
+
+fn end_node(node: &TraceNode) -> bool {
+    matches!(node.kind, NodeKind::End(_))
+}
+
+/// The pointer on `id`, resting there past the caption's wait.
+fn rest_on(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, cx| window.hover(id, cx))
+        .unwrap();
+    for _ in 0..2 {
+        cx.advance_clock(Duration::from_millis(200));
+        cx.settle();
+        render(cx, handle);
+    }
+}
+
+/// Reading a node: a click on each kind opens what it opens (a call its
+/// step with its facts, a request its page and its calls, the end the
+/// turn's facts), the plane keeping the keyboard; `←→` from a page go to
+/// the steps around it; the arrows walk the turn with the caption on the
+/// node; `enter` opens it; `esc` closes the pane, clears the choice, then
+/// goes back to the chat; the search finds nodes and goes from hit to hit,
+/// its field taking every key; the caption shows after a rest and goes;
+/// in a narrow window a click only chooses and shows the caption.
+pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+        cx.update(|cx| ws.read(cx).trace_state().zoom())
+    };
+
+    // A call: its step, with its facts over it; the plane keeps the keys.
+    let run = node_of(&mut cx, &ws, call("c"));
+    click(&mut cx, handle, card(run));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("c".to_string()))
+    );
+    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(facts.contains("Waited on you: 3.1s, allowed"), "{facts}");
+    assert!(facts.contains("Request: Request 1"), "{facts}");
+    assert!(
+        facts.contains("Started: 12:00:"),
+        "the held clock's day: {facts}"
+    );
+    press_key(&mut cx, handle, "left");
+    assert_eq!(
+        chosen(&mut cx, &ws),
+        Some(node_of(&mut cx, &ws, call("b"))),
+        "the plane kept the keyboard"
+    );
+
+    // A request that wrote nothing: its page lists its calls, a row each,
+    // and a row opens its call.
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(first));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: first })
+    );
+    assert!(has(&mut cx, handle, "pane-page"));
+    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(facts.contains("Model: nemotron-3.5-lightning"), "{facts}");
+    assert!(facts.contains("Cache read: 72%"), "{facts}");
+    assert!(facts.contains("First token: 420ms"), "{facts}");
+    assert!(!has(&mut cx, handle, "pane-find"), "no text: no search");
+    // `→` goes to its first step, its thought.
+    click(&mut cx, handle, "pane-next");
+    assert!(matches!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Block(0, _))
+    ));
+    click(&mut cx, handle, card(first));
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 2usize)),
+        "Run: rg -n 'leave out' docs"
+    );
+    click(&mut cx, handle, ("pane-call", 2usize));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("c".to_string()))
+    );
+
+    // A request that answered: its reply, searched as a step is; `←` goes
+    // to the step before it, the run.
+    let second = node_of(&mut cx, &ws, request_node(2));
+    click(&mut cx, handle, card(second));
+    assert!(has(&mut cx, handle, "pane-find"), "a text: its search");
+    assert!(has(&mut cx, handle, ("pane-row", 0usize)));
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("c".to_string()))
+    );
+
+    // The end: the turn's facts and where its time went.
+    let end = node_of(&mut cx, &ws, end_node);
+    click(&mut cx, handle, card(end));
+    assert_eq!(pane_step(&mut cx, &ws), Some(StepKey::Turn(0)));
+    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(
+        facts.contains("Requests: 2") && facts.contains("Calls: 3"),
+        "{facts}"
+    );
+    assert!(has(&mut cx, handle, "pane-shares"));
+
+    // The keys: from your message down the spine, into the fan's middle,
+    // along it, on down; the caption is on the node the keys are on.
+    let you = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You));
+    click(&mut cx, handle, card(you));
+    let (a, b) = (
+        node_of(&mut cx, &ws, call("a")),
+        node_of(&mut cx, &ws, call("b")),
+    );
+    for (key, to) in [
+        ("down", first),
+        ("down", b),
+        ("right", run),
+        ("left", b),
+        ("left", a),
+        ("down", second),
+        ("down", end),
+        ("up", second),
+    ] {
+        press_key(&mut cx, handle, key);
+        assert_eq!(chosen(&mut cx, &ws), Some(to), "{key}");
+        assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(to)), "{key}");
+    }
+    assert!(has(&mut cx, handle, "trace-caption"));
+    press_key(&mut cx, handle, "enter");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node {
+            turn: 0,
+            id: second
+        })
+    );
+    assert_eq!(caption_on(&mut cx, &ws), None, "opening puts it away");
+
+    // esc: the pane, then the choice, then the chat.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "the pane closed"));
+    assert_eq!(chosen(&mut cx, &ws), Some(second), "the choice stays");
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(chosen(&mut cx, &ws), None, "the choice cleared");
+    cx.update(|cx| assert_eq!(ws.read(cx).view(), View::Trace));
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert_eq!(ws.read(cx).view(), View::Chat, "back to the chat"));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+
+    // The search: hits by title and type, one after the other.
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "/");
+    press_key(&mut cx, handle, "=");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Near, "the field takes the key");
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.search_trace_for("leave out", window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    // Your message says it, the search says it in its title, the run in
+    // its command.
+    for (place, hit) in [
+        ("1 of 3", you),
+        ("2 of 3", b),
+        ("3 of 3", run),
+        ("1 of 3", you),
+    ] {
+        assert_eq!(value_of(&mut cx, handle, "trace-find-place"), place);
+        assert_eq!(chosen(&mut cx, &ws), Some(hit), "{place}");
+        cx.update(|cx| ws.update(cx, Workspace::next_trace_hit));
+        render(&mut cx, handle);
+    }
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(value_of(&mut cx, handle, "trace-find"), "", "cleared");
+    press_key(&mut cx, handle, "-");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Mid, "the plane has the keys back");
+    press_key(&mut cx, handle, "=");
+
+    // The caption: after a rest on a card, and gone once the pointer
+    // leaves or the plane pans.
+    press_ground(&mut cx, handle);
+    rest_on(&mut cx, handle, card(a));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(a)));
+    assert_eq!(
+        label_of(&mut cx, handle, "trace-caption"),
+        "Read: clients/cli/src/tui/shell.rs"
+    );
+    let caption = bounds_of(&mut cx, handle, "trace-caption");
+    let read = bounds_of(&mut cx, handle, card(a));
+    assert!(
+        caption.left() >= read.right()
+            || caption.right() <= read.left()
+            || caption.top() >= read.bottom(),
+        "beside or under its card: {caption:?} {read:?}"
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 10., cx)));
+    render(&mut cx, handle);
+    assert_eq!(caption_on(&mut cx, &ws), None, "a pan puts it away");
+
+    // A narrow window: a click chooses and shows the caption; a double
+    // click opens the pane in the plane's place, with the keyboard; its
+    // esc gives the keys back to the plane.
+    let mut cx2 = cx;
+    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let run = node_of(&mut cx2, &ws2, call("c"));
+    click(&mut cx2, narrow, card(run));
+    cx2.update(|cx| assert!(!ws2.read(cx).pane_open()));
+    assert_eq!(caption_on(&mut cx2, &ws2), Some(Target::Node(run)));
+    cx2.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx2, narrow);
+    cx2.update(|cx| assert!(ws2.read(cx).pane_open()));
+    press_key(&mut cx2, narrow, "escape");
+    cx2.update(|cx| assert!(!ws2.read(cx).pane_open(), "esc in the pane closed it"));
+    press_key(&mut cx2, narrow, "-");
+    cx2.update(|cx| {
+        assert_eq!(
+            ws2.read(cx).trace_state().zoom(),
+            Zoom::Mid,
+            "the keyboard went back to the plane"
+        );
+    });
+}
+
+/// A call chosen at full width, the pane open beside the plane on its
+/// step with its facts over it.
+pub(crate) fn call_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let run = node_of(&mut cx, &ws, call("c"));
+    click(&mut cx, handle, card(run));
+    assert!(has(&mut cx, handle, "pane-facts"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-call", dark),
+    );
+}
+
+/// A request chosen: its page, its facts and the calls its reply made.
+pub(crate) fn request_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(first));
+    assert!(has(&mut cx, handle, ("pane-call", 2usize)));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-request", dark),
+    );
+}
+
+/// The end chosen: the turn's facts and where its time went.
+pub(crate) fn end_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let end = node_of(&mut cx, &ws, end_node);
+    click(&mut cx, handle, card(end));
+    assert!(has(&mut cx, handle, "pane-shares"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-end", dark),
+    );
+}
+
+/// The caption after a rest on a request, and on a call, at Near.
+pub(crate) fn caption_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let first = node_of(&mut cx, &ws, request_node(1));
+    rest_on(&mut cx, handle, card(first));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(first)));
+    let facts = value_of(&mut cx, handle, "trace-caption");
+    assert_eq!(
+        facts,
+        "Took: 1.9s · Tokens: 12k → 96 · Cache read: 72% · Thought: 1.5s"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-caption-request", dark),
+    );
+    let run = node_of(&mut cx, &ws, call("c"));
+    rest_on(&mut cx, handle, card(run));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(run)));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-caption-call", dark),
+    );
+}
+
+/// The caption on a chip at Mid.
+pub(crate) fn caption_mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-fit");
+    press_ground(&mut cx, handle);
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    rest_on(&mut cx, handle, card(fold));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(fold)));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-caption-mid", dark),
+    );
+}
+
+/// Asides, the caption's wait, search at Far, a page whose node is gone and
+/// the pane's keys in a narrow window:
+/// - a hook aside its row is chosen by a click (its page opens), shows its
+///   caption, and the arrows go onto it and off it along its row;
+/// - a pointer that leaves a node before the caption's wait is over shows
+///   none;
+/// - at Far a search hit marks its turn, brings that block into view and
+///   shows the turn's caption;
+/// - a page whose node is gone says so, with nothing to search or copy;
+/// - in a narrow window a double click gives the pane the keyboard.
+pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = trace_of(
+        &mut cx,
+        1440.,
+        "make the card, the sheet and the docs agree",
+        crowded_turn(),
+    );
+    let hook = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Hook));
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    let aside = ("trace-aside", usize::try_from(hook.0).unwrap());
+    click(&mut cx, handle, aside);
+    assert_eq!(chosen(&mut cx, &ws), Some(hook));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: hook })
+    );
+    assert_eq!(selected(&mut cx, handle, aside), Some(true));
+    // Still chosen after the trace is read again.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 1., cx)));
+    render(&mut cx, handle);
+    assert_eq!(chosen(&mut cx, &ws), Some(hook), "an aside stays chosen");
+    press_key(&mut cx, handle, "left");
+    assert_eq!(chosen(&mut cx, &ws), Some(fold), "off it, along its row");
+    press_key(&mut cx, handle, "right");
+    assert_eq!(chosen(&mut cx, &ws), Some(hook), "onto it");
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(hook)));
+    assert!(
+        has(&mut cx, handle, "trace-caption"),
+        "an aside's caption draws"
+    );
+    press_key(&mut cx, handle, "escape");
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(chosen(&mut cx, &ws), None);
+
+    // A pointer that leaves before the wait is over: no caption.
+    let first = node_of(&mut cx, &ws, request_node(1));
+    cx.update_window(handle.into(), |_, window, cx| window.hover(card(first), cx))
+        .unwrap();
+    cx.advance_clock(Duration::from_millis(200));
+    cx.settle();
+    render(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover("trace-zoom-step", cx);
+    })
+    .unwrap();
+    cx.advance_clock(Duration::from_millis(400));
+    cx.settle();
+    render(&mut cx, handle);
+    assert_eq!(
+        caption_on(&mut cx, &ws),
+        None,
+        "left before the wait was over"
+    );
+
+    // Search at Far: the hit's turn marked, in view, with the turn's caption.
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "-");
+    press_key(&mut cx, handle, "-");
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().zoom(), Zoom::Far));
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.search_trace_for("redact-paths", window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(chosen(&mut cx, &ws), Some(hook));
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(0)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Turn(0)));
+    assert!(has(&mut cx, handle, "trace-caption"));
+    let (block, plane) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(block.top() >= plane.top() && block.bottom() <= plane.bottom());
+
+    // A page whose node is gone: its empty state, nothing to search or copy.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_step(StepKey::Call("r0".to_string()), window, cx);
+            ws.open_step(
+                StepKey::Node {
+                    turn: 0,
+                    id: NodeId(u64::MAX),
+                },
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, "pane-empty"));
+    assert!(!has(&mut cx, handle, "pane-find"), "nothing to search");
+    press_key(&mut cx, handle, "y");
+    assert!(!has(&mut cx, handle, "pane-notice"), "nothing copied");
+
+    // A narrow window: a double click gives the pane the keyboard (`y`
+    // copies the step and says so).
+    let mut cx2 = cx;
+    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let run = node_of(&mut cx2, &ws2, call("c"));
+    cx2.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx2, narrow);
+    cx2.update(|cx| assert!(ws2.read(cx).pane_open()));
+    press_key(&mut cx2, narrow, "y");
+    assert!(
+        has(&mut cx2, narrow, "pane-notice"),
+        "the pane has the keys"
+    );
 }

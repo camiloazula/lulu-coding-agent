@@ -2,7 +2,9 @@
 //! edge, under the zoom control, every turn's frame a block scaled to its
 //! height and the part of the plane on screen a rectangle over them. A press
 //! or a drag in it pans the plane there. It draws blocks, never nodes, and is
-//! not drawn when the whole session is in view.
+//! drawn only when the session is taller than the view: it is a strip down
+//! the plane, and a session only too wide for the view (the pane opened
+//! beside it) does not call for one.
 
 use std::rc::Rc;
 
@@ -38,14 +40,14 @@ pub struct Map {
 
 impl Map {
     /// The map of `plane` in a view of `view`, under the zoom control at
-    /// the right edge; `None` when the whole session is in view, or the view
-    /// leaves it no room.
+    /// the right edge; `None` when the session is no taller than the view,
+    /// or the view leaves it no room.
     #[must_use]
     pub fn of(plane: &Plane, m: &Metrics, view: View) -> Option<Self> {
-        if plane.frames.is_empty() || geometry::fits(plane, m, view) {
+        if plane.frames.is_empty() || geometry::fits_tall(plane, m, view) {
             return None;
         }
-        let top = space::M + 2. * m.control_h + space::XS + space::S;
+        let top = space::M + m.control_h + space::S;
         let rect = Rect {
             x: view.w - space::M - m.map_w,
             y: top,
@@ -127,8 +129,8 @@ pub(super) struct Drawn {
 }
 
 /// The map: on `surface` in a `line` border, its blocks in `line` and the
-/// marked one in `accent`, the rectangle of what is on screen
-/// in `muted`. A press in it pans the plane there, and holds it so a drag
+/// marked one in `muted` (a turn that fills the map is never one block of
+/// `accent`), the rectangle of what is on screen outlined in `muted`. A press in it pans the plane there, and holds it so a drag
 /// goes on panning.
 pub(super) fn render(drawn: Drawn, view: WeakEntity<Workspace>) -> impl IntoElement {
     let (rect, t) = (drawn.map.rect, drawn.t);
@@ -197,7 +199,7 @@ fn paint(drawn: &Drawn, bounds: Bounds<Pixels>, window: &mut gpui_kit::Window) {
     };
     for (turn, block) in drawn.map.blocks(&drawn.plane).into_iter().enumerate() {
         let colour = if drawn.marked == Some(drawn.plane.frames[turn].turn) {
-            t.accent
+            t.muted
         } else {
             t.line
         };
@@ -260,7 +262,11 @@ mod tests {
         let (plane, view) = (plane(10, 500., 32.), View { w: 1_000., h: 700. });
         let map = Map::of(&plane, &m(), view).expect("a long session has a map");
         assert_eq!(map.rect.right(), view.w - space::M, "at the right edge");
-        assert!(map.rect.y > 2. * m().control_h, "under the zoom control");
+        assert_eq!(
+            map.rect.y,
+            geometry::Safe::of(&m(), true).top,
+            "under the one row of controls, where the safe part begins"
+        );
         let blocks = map.blocks(&plane);
         assert_eq!(blocks.len(), 10);
         assert!((blocks[0].y - (map.rect.y + PAD)).abs() < 1.);

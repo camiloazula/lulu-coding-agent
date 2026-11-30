@@ -127,6 +127,7 @@ pub(super) fn frame(
             frame.hover(move |frame| frame.border_color(hint))
         })
         .cursor_pointer()
+        .on_hover(look.hover(super::Target::Turn(at)))
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(move |event: &ClickEvent, window, cx| {
             let clicks = event.click_count();

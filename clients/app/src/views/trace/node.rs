@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::geometry::{ChipPlace, FramePlace, Metrics, NodePlace, Pan, Rect, Zoom};
+use super::Target;
 use crate::icons::{self, Glyph, Kind};
 use crate::theme::{space, Colour, Slot, Tokens, Type as _};
 use crate::views::Workspace;
@@ -72,11 +73,23 @@ impl Look {
         &self,
         node: &TraceNode,
     ) -> impl Fn(&ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) {
-        let (view, id, step) = (self.view.clone(), node.id, node.step.clone());
+        let (view, id) = (self.view.clone(), node.id);
         move |event, window, cx| {
             let _ = view.update(cx, |ws, cx| {
-                ws.press_node(id, step.clone(), event.click_count(), window, cx);
+                ws.press_node(id, event.click_count(), window, cx);
             });
+        }
+    }
+
+    /// The pointer comes onto `target`, or leaves it: its caption shows
+    /// after a rest, and goes.
+    pub(super) fn hover(
+        &self,
+        target: Target,
+    ) -> impl Fn(&bool, &mut gpui_kit::Window, &mut gpui_kit::App) {
+        let view = self.view.clone();
+        move |on, _, cx| {
+            let _ = view.update(cx, |ws, cx| ws.trace_hover(target, *on, cx));
         }
     }
 }
@@ -161,7 +174,7 @@ fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyE
 }
 
 /// The tile that names a kind: its colour at a tile's tint, its icon in it.
-fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
+pub(in crate::views) fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -221,6 +234,7 @@ fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> 
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(node))
+        .on_hover(look.hover(Target::Node(node.id)))
         .children(edge)
         .child(tile(kind, m.tile, t))
         .child(
@@ -348,6 +362,7 @@ pub(super) fn card(
         // A press here that moves pans the plane; one that does not chooses.
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(node))
+        .on_hover(look.hover(Target::Node(node.id)))
         .children(edge)
         .child(head)
         .child(line)
@@ -398,6 +413,7 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(first))
+        .on_hover(look.hover(Target::Node(first.id)))
         .child(Glyph::Waiting.element(t))
         .when(words_shown, |chip| {
             chip.child(
@@ -429,6 +445,8 @@ pub(super) fn aside(
     let t = &look.t;
     let words = turn.words(node);
     // At Mid the icon alone.
+    let chosen = look.chosen == Some(node.id);
+    let hint = t.hint;
     let words_shown = look.m.zoom != Zoom::Mid;
     look.placed(h_flex(), placed.rect)
         .id(("trace-aside", key(node.id)))
@@ -437,6 +455,14 @@ pub(super) fn aside(
             "{}: {}",
             words.word, words.title
         )))
+        .aria_selected(chosen)
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, look.hold())
+        .on_click(look.press(node))
+        .on_hover(look.hover(Target::Node(node.id)))
+        .when(!chosen, |chip| {
+            chip.hover(move |chip| chip.border_color(hint))
+        })
         .gap(px(space::XS))
         .when(words_shown, |chip| chip.px(px(space::S)))
         .justify_center()
@@ -444,7 +470,11 @@ pub(super) fn aside(
         .rounded(px(6.))
         .bg(t.bg)
         .border_1()
-        .border_color(t.line)
+        .border_color(if chosen {
+            Kind::of(&node.kind).paint(t)
+        } else {
+            t.line
+        })
         .child(Kind::of(&node.kind).icon(t))
         .when(words_shown, |chip| {
             chip.child(

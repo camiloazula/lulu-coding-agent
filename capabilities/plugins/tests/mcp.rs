@@ -593,6 +593,32 @@ fn proxy_row(fx: &Fx) -> Option<String> {
         .map(|row| row.value)
 }
 
+/// Whether something serves HTTP proxy requests on `address`: it is asked for
+/// a `CONNECT` to its own address, which lulu's proxy refuses at once, with no
+/// network and no lookup, and any bytes back mean it answered.
+///
+/// A bare "the connect must fail" is not a sound check that a proxy is shut
+/// down. On macOS a socket is not made close-on-exec atomically, so a child
+/// that another test spawns at that instant can inherit the listener and keep
+/// the port open until the child exits. A connect then succeeds, into a
+/// backlog nobody accepts from, and nothing ever answers.
+async fn proxy_answers(address: &str) -> bool {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let connect = tokio::net::TcpStream::connect(address);
+    let Ok(Ok(mut stream)) = tokio::time::timeout(Duration::from_millis(500), connect).await else {
+        return false;
+    };
+    let request = format!("CONNECT {address} HTTP/1.1\r\nHost: {address}\r\n\r\n");
+    if stream.write_all(request.as_bytes()).await.is_err() {
+        return false;
+    }
+    let mut buffer = [0_u8; 256];
+    matches!(
+        tokio::time::timeout(Duration::from_millis(500), stream.read(&mut buffer)).await,
+        Ok(Ok(read)) if read > 0
+    )
+}
+
 /// A server whose plugin declares `egress_proxy` is spawned with
 /// `--proxy-server=127.0.0.1:<port>` after its own arguments and nothing else
 /// changed; two plugins that ask share one proxy; the port is in no file and
@@ -674,12 +700,23 @@ async fn a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share
     assert_eq!(args, &["--headless".to_owned()]);
     assert!(egress.is_some());
 
+    // The probe finds a live proxy, or the check after shutdown proves nothing.
+    assert!(
+        proxy_answers(&address).await,
+        "the probe must see the running proxy"
+    );
+    assert_eq!(
+        proxy_row(&fx).as_deref(),
+        Some(format!("egress proxy {address}").as_str()),
+        "the probe leaves the proxy as it was"
+    );
+
     fx.plugins
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
     assert!(
-        tokio::net::TcpStream::connect(&address).await.is_err(),
-        "shutdown closes the proxy"
+        !proxy_answers(&address).await,
+        "shutdown closes the proxy: nothing serves on its port"
     );
     assert!(proxy_row(&fx).is_none());
     fx.mcp
