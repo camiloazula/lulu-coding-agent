@@ -178,6 +178,36 @@ fn proxy_in(argv: &str) -> String {
         .collect()
 }
 
+/// Whether something serves HTTP proxy requests on `address`: it is asked for
+/// a `CONNECT` to its own address, which lulu's proxy refuses at once, with no
+/// network and no lookup, and any bytes back mean it answered.
+///
+/// A bare "the connect must fail" is not a sound check that a proxy is shut
+/// down. On macOS a socket is not made close-on-exec atomically, so a child
+/// spawned at that instant can inherit the listener and keep the port open
+/// until the child exits. A connect then succeeds, into a backlog nobody
+/// accepts from, and nothing ever answers.
+fn proxy_answers(address: &str) -> bool {
+    use std::io::Read as _;
+    let Ok(target) = address.parse() else {
+        return false;
+    };
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&target, Duration::from_millis(500))
+    else {
+        return false;
+    };
+    let request = format!("CONNECT {address} HTTP/1.1\r\nHost: {address}\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err()
+        || stream
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .is_err()
+    {
+        return false;
+    }
+    let mut buffer = [0_u8; 256];
+    matches!(stream.read(&mut buffer), Ok(read) if read > 0)
+}
+
 /// The `plugins` row of `/status` an agent shows for its proxy.
 fn proxy_row(bridge: &Bridge, started: &Started) -> String {
     let op_tx = started.op_tx.clone();
@@ -315,7 +345,11 @@ fn rebuilding_one_session_leaves_the_others_plugin_server_and_proxy_alone() {
     assert_eq!(proxy_row(&bridge, &one), row);
     assert_eq!(proxy_row(&bridge, &two), row);
 
-    // Quitting ends the server and the proxy.
+    // Quitting ends the server and the proxy. The probe first finds the live one.
+    assert!(
+        proxy_answers(&address),
+        "the probe must see the running proxy"
+    );
     let all = fleet.clone();
     bridge
         .block_on_for(LIMIT, async move { all.shutdown().await })
@@ -324,8 +358,8 @@ fn rebuilding_one_session_leaves_the_others_plugin_server_and_proxy_alone() {
         !alive(&pid)
     });
     assert!(
-        std::net::TcpStream::connect(&address).is_err(),
-        "the proxy is closed at quit"
+        !proxy_answers(&address),
+        "the proxy is closed at quit: nothing serves on its port"
     );
     drop((one, two));
 }

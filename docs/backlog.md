@@ -1063,6 +1063,25 @@ Left by the reviews:
   `lulu plugin build`; the README of `examples/plugins/redact-paths` gives the
   commands, and `lulu plugin add` of the folder copies the crate's sources too.
   *From:* #724.
+- **A child spawned at the wrong instant can inherit the egress proxy's
+  listening socket on macOS.** The cause is likely, not proven: the socket is not
+  made close-on-exec atomically (`socket()`, then a separate `ioctl`), and Rust
+  spawns children with `posix_spawn`, so a child spawned (by another session or
+  another test in the process) between the two keeps the listener open after
+  `EgressHub::shutdown` has closed ours. The inherited socket never serves
+  there, but the port stays open until that child exits, and a plugin's own
+  child could in principle accept on it. Stress runs of
+  `a_server_that_asks_is_spawned_with_the_live_proxy_and_two_plugins_share_it`
+  found the port connectable but silent after `shutdown` 6 times in 280 runs of
+  the test binary, ten at a time, which is what this predicts; no descriptor
+  was inspected. The tests now ask the port a question (a `CONNECT` to the proxy
+  itself, which a live proxy refuses at once) rather than expect a refused
+  connect. *Where:* `capabilities/plugins/src/egress.rs` (the listener), and
+  wherever children are spawned: `capabilities/plugins/src/runner.rs` and
+  `capabilities/mcp/src/transport.rs`. *Done when:* children are spawned so they
+  cannot inherit it (close the inherited descriptors in the child, or
+  `POSIX_SPAWN_CLOEXEC_DEFAULT` on macOS), with a test that a child spawned
+  while the proxy runs holds no descriptor on its port.
 
 ## Left by the tool metadata for local models (2026-11-10)
 
