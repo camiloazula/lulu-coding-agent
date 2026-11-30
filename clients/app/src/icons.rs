@@ -265,11 +265,15 @@ pub enum Chrome {
     ViewChat,
     /// The conversation as a trace of what ran: the strip's view switch.
     ViewTrace,
+    /// Show what was typed into a secret's box: an eye.
+    Reveal,
+    /// Mask it again: the eye struck through.
+    Conceal,
 }
 
 impl Chrome {
     /// Every control icon.
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 48] = [
         Self::Search,
         Self::Add,
         Self::Sidebar,
@@ -316,6 +320,8 @@ impl Chrome {
         Self::HistoryForward,
         Self::ViewChat,
         Self::ViewTrace,
+        Self::Reveal,
+        Self::Conceal,
     ];
 
     /// The shape of this control's icon.
@@ -366,6 +372,8 @@ impl Chrome {
             Self::HistoryForward => IconName::ChevronRight,
             Self::ViewChat => IconName::MessagesSquare,
             Self::ViewTrace => IconName::Workflow,
+            Self::Reveal => IconName::Eye,
+            Self::Conceal => IconName::EyeOff,
         }
     }
 
