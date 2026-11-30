@@ -11,10 +11,11 @@
 //! skills it holds, `missing`, `none`) as its note, and a folder the user added
 //! a **Remove** button, which asks nothing: no file is touched and the folder
 //! can be added back; lulu's own and a plugin's show their words alone. Then
-//! **Reload**. Under **Add a folder**, a path and **Add folder**. Under **Add a
-//! skill**, a name, where it goes (lulu's global folder or the workspace's
-//! `.lulu/skills`) and **Create skill**, which writes it and opens its
-//! `SKILL.md` in the editor. Every change and its words are the skills
+//! **Add folder…**, which opens the system's folder chooser (what a chosen
+//! folder comes to is `capability_skills::ops::pick`), and **Reload**. Under
+//! **Add a skill**, a name, where it goes (lulu's global folder or the
+//! workspace's `.lulu/skills`) and **Create skill**, which writes it and opens
+//! its `SKILL.md` in the editor. Every change and its words are the skills
 //! capability's (`capability_skills::ops::run`, `capability_skills::sheet`),
 //! the terminal's and the editor's too; a change is written to the user's
 //! config and the agent rebuilt from it, as every page's is.
@@ -31,7 +32,8 @@ use capability_skills::ops::{self, Place, Removal, Step};
 use capability_skills::sheet::{self, Change, Entry, FolderRow, FOLDERS_GROUP};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    div, px, AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window,
+    div, px, AnyElement, Context, IntoElement as _, ParentElement as _, PathPromptOptions,
+    Styled as _, Window,
 };
 use lulu_sdk::capabilities::plugins::session_skill_roots;
 
@@ -45,19 +47,15 @@ pub const PROJECT: &str = "Project";
 pub const GLOBAL: &str = "Global";
 pub const FOLDERS: &str = FOLDERS_GROUP;
 pub const ADD: &str = "Add a skill";
-/// The new folder's block: its heading, its field's label, note and
-/// placeholder, its element and its key among the sheet's fields, and its
-/// button.
-pub const ADD_FOLDER: &str = "Add a folder";
-pub const FOLDER_LABEL: &str = "Folder";
-pub const FOLDER_NOTE: &str =
-    "A path from your home, or an absolute one, is global and always trusted. \
-     A relative path is read in each workspace and asks before it loads.";
-pub const FOLDER_PLACEHOLDER: &str = "~/.claude/skills or .github/skills";
-pub const FOLDER_NEW_ID: &str = "skill-folder-new";
-pub const FOLDER_KEY: &str = "s.new-folder";
-pub const FOLDER_ADD_ID: &str = "skill-folder-add";
-pub const FOLDER_ADD: &str = "Add folder";
+/// The Add folder row, under Folders: its element, its label and words, and
+/// its button, which opens the system's folder chooser (folders only, one),
+/// its prompt the chooser's own button.
+pub const ADD_FOLDER_ID: &str = "skills-add-folder-row";
+pub const ADD_FOLDER_LABEL: &str = "Add folder";
+pub const ADD_FOLDER_DESCRIPTION: &str = "Choose a folder to read skills from";
+pub const ADD_FOLDER_BUTTON_ID: &str = "skills-add-folder";
+pub const ADD_FOLDER_BUTTON: &str = "Add folder…";
+const CHOOSER_PROMPT: &str = "Add";
 /// The new skill's name field: its label, its note, its element and its key
 /// among the sheet's fields (`s.` is this page's).
 pub const NAME: &str = "Name";
@@ -128,6 +126,8 @@ pub struct State {
     /// What the page lists was read since anything changed it; until then
     /// the next draw reads it again.
     fresh: bool,
+    /// The system's folder chooser of Add folder… is up: one at a time.
+    choosing: bool,
 }
 
 impl State {
@@ -200,17 +200,19 @@ impl SettingsSheet {
         if matches!(command, ops::Command::Open(_)) || self.refuse_while_busy(cx) {
             return None;
         }
+        Some(self.skills_with_place(cx, |place| ops::run(command, place)))
+    }
+
+    /// Run `read` against where the session in front reads skills.
+    fn skills_with_place<R>(&self, cx: &gpui_kit::App, read: impl FnOnce(&Place<'_>) -> R) -> R {
         let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
         let plugin_roots = session_skill_roots(&config, &at.folders);
-        Some(ops::run(
-            command,
-            &Place {
-                config: &config,
-                profile: at.profile,
-                workspace_dirs: &at.folders,
-                plugin_roots: &plugin_roots,
-            },
-        ))
+        read(&Place {
+            config: &config,
+            profile: at.profile,
+            workspace_dirs: &at.folders,
+            plugin_roots: &plugin_roots,
+        })
     }
 
     /// The removal asked on a row was answered Remove.
@@ -221,14 +223,7 @@ impl SettingsSheet {
         if self.refuse_while_busy(cx) {
             return;
         }
-        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
-        let plugin_roots = session_skill_roots(&config, &at.folders);
-        let step = removal.confirm(&Place {
-            config: &config,
-            profile: at.profile,
-            workspace_dirs: &at.folders,
-            plugin_roots: &plugin_roots,
-        });
+        let step = self.skills_with_place(cx, |place| removal.confirm(place));
         self.skills_follow(step, cx);
     }
 
@@ -287,25 +282,51 @@ impl SettingsSheet {
         self.skills_command(ops::Command::New { name, project }, cx);
     }
 
-    /// Read skills from the folder the Folder field names: the Add folder
-    /// button, and `enter` in the field. The field is emptied once the
-    /// folder is saved; a refusal leaves what was typed, and its words show.
-    pub(super) fn add_folder_typed(&mut self, cx: &mut Context<Self>) {
-        let text = self
-            .fields
-            .get(FOLDER_KEY)
-            .map(|field| field.state.read(cx).value().trim().to_string())
-            .unwrap_or_default();
-        let Some(step) = self.skills_step(ops::Command::FolderAdd(text), cx) else {
+    /// Add folder…: the system's chooser, folders only, as Open workspace's.
+    /// What it answers goes to [`Self::chosen_skills_folder`], or nowhere
+    /// once the sheet is gone.
+    fn choose_skills_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.skills.choosing || self.refuse_while_busy(cx) {
+            return;
+        }
+        self.skills.choosing = true;
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(CHOOSER_PROMPT.into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match chosen.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            };
+            let _ = this.update_in(cx, |settings, _, cx| {
+                settings.chosen_skills_folder(path, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The chooser answered `path` (`None`: it was dismissed): what the
+    /// skills capability says the folder comes to (`ops::pick`), done as any
+    /// other change is. Nothing is done while a key is being saved.
+    pub fn chosen_skills_folder(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.skills.choosing = false;
+        let Some(path) = path else {
             return;
         };
-        if matches!(step, Step::Save(_)) {
-            if let Some(field) = self.fields.get_mut(FOLDER_KEY) {
-                field.shown = String::new();
-                self.force.insert(FOLDER_KEY.to_string());
-            }
+        if self.refuse_while_busy(cx) {
+            return;
         }
+        let step = self.skills_with_place(cx, |place| ops::pick(&path, place));
         self.skills_follow(step, cx);
+    }
+
+    /// Whether the chooser of Add folder… is up, for a test.
+    #[must_use]
+    pub fn choosing_skills_folder(&self) -> bool {
+        self.skills.choosing
     }
 
     /// Open `skill_md` in the editor Settings names, else the platform's
@@ -379,6 +400,19 @@ impl SettingsSheet {
             .map(|(row, folder)| self.folder_entry(row, folder, t, cx))
             .collect();
         folders.push(kit::row(
+            ADD_FOLDER_ID,
+            ADD_FOLDER_LABEL,
+            kit::button(
+                ADD_FOLDER_BUTTON_ID,
+                ADD_FOLDER_BUTTON,
+                Kind::Plain,
+                t,
+                cx.listener(|settings, _, window, cx| settings.choose_skills_folder(window, cx)),
+            ),
+            Some(ADD_FOLDER_DESCRIPTION),
+            t,
+        ));
+        folders.push(kit::row(
             RELOAD_ID,
             sheet::RELOAD_LABEL,
             kit::button(
@@ -396,27 +430,6 @@ impl SettingsSheet {
             t,
         ));
         body.push(kit::rows(folders, t));
-
-        body.push(kit::heading(ADD_FOLDER, t).into_any_element());
-        let folder = self.field(FOLDER_KEY, "", FOLDER_PLACEHOLDER, false, window, cx);
-        body.push(kit::field(
-            FOLDER_NEW_ID,
-            FOLDER_LABEL,
-            kit::input_box(&folder, FOLDER_NEW_ID, t),
-            Some((FOLDER_NOTE.to_string(), Tone::Hint)),
-            t,
-        ));
-        body.push(
-            h_flex()
-                .child(kit::button(
-                    FOLDER_ADD_ID,
-                    FOLDER_ADD,
-                    Kind::Primary,
-                    t,
-                    cx.listener(|settings, _, _, cx| settings.add_folder_typed(cx)),
-                ))
-                .into_any_element(),
-        );
 
         body.push(kit::heading(ADD, t).into_any_element());
         let name = self.field(NAME_KEY, "", "review-pr", false, window, cx);

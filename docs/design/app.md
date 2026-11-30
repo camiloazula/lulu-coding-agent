@@ -1791,14 +1791,28 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   the user added also has a plain **Remove** beside the switch: it asks
   nothing, since no file is touched and the folder can be added back. Lulu's
   own folders and a plugin's keep a row with their words alone, as a plugin's
-  skills follow the plugin. Reload ends the rows. Under **Add a folder**, one
-  field (`~/.claude/skills or .github/skills`; the note says that a path from
-  the home, or an absolute one, is global and always trusted, and that a
-  relative path is read in each workspace and asks before it loads) and **Add
-  folder** (or `enter` in the field), which runs `ops::Command::FolderAdd`: a
-  save empties the field, and a refusal keeps what was typed and says the
-  capability's words in the status line. Under **Add a skill**, a Name, where it goes
-  (Global: lulu's own folder in the Lulu home; Project: the workspace's
+  skills follow the plugin. **Add folder** and **Reload** end the rows. The
+  Add folder row (`Choose a folder to read skills from`) has a plain **Add
+  folder…** that opens the system's folder chooser, folders only and one, one
+  chooser at a time, and refuses while a key is being saved. What a chosen folder
+  comes to is `capability_skills::ops::pick`, the same for any frontend with a
+  chooser: a folder inside the session's first workspace folder is added as a
+  project folder by its path from the workspace (so picking a repository's
+  content never makes it always trusted), any other as a global one, and with no
+  workspace every one is global; one already listed is not added twice, an off
+  folder with a switch is switched on, and one that is on, lulu's own or a
+  plugin's is refused in words that name its row (`<label> is listed already.`,
+  `<label> is lulu's own folder; lulu always reads it.`, `<label> is a plugin's
+  folder; its skills follow the plugin.`), said in the status line; so are the
+  workspace itself, which is no skills folder, a folder in another of the
+  project's workspace folders (`<path> is in <folder>, another folder of this
+  project; lulu reads project skills only in <first>.`: as a global folder its
+  content would be always trusted), and a folder whose spelling the
+  config would read back as another one (inside the workspace, one named `~`
+  would come back as the home's). The answer is dropped when the sheet is gone. The typed form
+  `/skills folder add <path>` keeps its own rule (an absolute path is global).
+  Under **Add a skill**, a Name, where it goes (Global: lulu's own folder in
+  the Lulu home; Project: the workspace's
   `.lulu/skills`, trusted to what lulu writes) and **Create skill** (or
   `enter` in the Name field), which writes it and opens its `SKILL.md` in the
   editor (`app.editor`; when nothing opens it, the status line says so). The
@@ -1810,7 +1824,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   kept until the page changes them, the session in front changes, or the
   section is opened again, not at each draw. The search finds each skill and
   folder by name (`index::skill_rows`, from what the page last read), and the
-  Add a folder field and its heading. A long path wraps at its slashes inside
+  Add folder row. A long path wraps at its slashes inside
   its row (a single name wider than the row is cut at the row's edge), and a
   crowd of folders keeps each row, its switch and its Remove apart
   (`a_crowded_skills_page_keeps_its_folders_apart`); the boards `app-skills` and
@@ -2404,7 +2418,9 @@ renders the seventy-three boards again and writes the references that no longer 
 (and removes those that are no board's); read the PNG diff in the pull request
 before committing it, as the TUI's goldens are read. A board that shows a path
 makes its folder under `/tmp/lulu-boards`, the same on every machine. The
-folder is emptied each time the board asks for it (and only a folder directly
+run's home (`HOME`) is `/tmp/lulu-boards/user`, and its Lulu home is `.lulu` in
+it, where a user's is, so a board spells the Lulu home's folders as a user
+sees them (`~/.lulu/skills`, `~/.lulu/plugins/…`). The folder is emptied each time the board asks for it (and only a folder directly
 under a real `/tmp/lulu-boards` is: a link in its place is refused), so what an
 earlier run or another fixture left there cannot show. A run holds an exclusive
 lock on `/tmp/lulu-boards/.lock` from start to end, with its pid written in the
@@ -2459,8 +2475,8 @@ Seventy-three boards, a hundred and forty-six references (each board is `app-<na
 | Settings sheet, Plugins | `app-plugins-dark.png`, `app-plugins-light.png` | 1280 × 820 | The header with Refresh and the Add plugin split button; under Project three plugins in three states (`redact-paths` opened as a card: Trust with Untrust, its hooks with their last check, what it runs, what it contains, its folder, and Uninstall beside its switch), under Global one, and under From the registry the plugins to install, from a fixed index |
 | Settings sheet, Plugins, none installed | `app-plugins-empty-dark.png`, `app-plugins-empty-light.png` | 1280 × 820 | The empty line, the registry's plugins, each with Install, and the Add plugin menu open under its chevron (right edges aligned): New plugin…, Open plugins folder |
 | Settings sheet, Plugins, keys | `app-plugins-keys-dark.png`, `app-plugins-keys-light.png` | 1280 × 820 | Two global plugins opened, each with a server owed a key: `lulu-exa` with its key set (`Set` under its box, Forget beside it), `lulu-tavily` with none (the `Needs key` pill on its row, and `Missing` in `err` under its box with where to get one) |
-| Settings sheet, Skills | `app-skills-dark.png`, `app-skills-light.png` | 1280 × 820 | The page scrolled into its Folders, from a fixed home and workspace: `~/.claude/skills` with its switch off (`off` under its name), `~/shared-skills` (global) with `2 skills`, `.lulu/skills`, `.agents/skills` and `.codex/skills` (the profile's), `.claude/skills` (off) and `.github/skills` (project, `1 skill`), the two the user added with Remove beside their switches, then Reload, and under Add a folder the Folder field with its placeholder and note and the primary Add folder button |
-| Settings sheet, Skills, crowded | `app-skills-crowded-dark.png`, `app-skills-crowded-light.png` | 1280 × 820 | The same with a dozen more folders added, global and project, with long paths: a path wraps at its slashes inside its row, which stays under the one before it, with its switch and Remove inside it |
+| Settings sheet, Skills | `app-skills-dark.png`, `app-skills-light.png` | 1280 × 820 | The page scrolled to its Folders, the heading whole at the top, from a fixed home and workspace: lulu's own `~/.lulu/skills` (`missing`), `~/.claude/skills` with its switch off (`off` under its name), `~/shared-skills` (global) with `2 skills`, `.lulu/skills`, `.agents/skills` and `.codex/skills` (the profile's), `.claude/skills` (off) and `.github/skills` (project, `1 skill`), the two the user added with Remove beside their switches, then the Add folder row with its plain `Add folder…` button, and Reload |
+| Settings sheet, Skills, crowded | `app-skills-crowded-dark.png`, `app-skills-crowded-light.png` | 1280 × 820 | The same with a dozen more folders added, global and project, with long paths: a path wraps at its slashes inside its row, which stays under the one before it, with its switch and Remove inside it; the page is scrolled to Reload at its foot, the first row shown whole at the top edge and the Add folder row above Reload |
 | Help sheet | `app-help-dark.png`, `app-help-light.png` | 1280 × 820 | The sheet, with the search field over the sections, Keys by context with the key first on each row |
 | Help sheet, search | `app-help-search-dark.png`, `app-help-search-light.png` | 1280 × 820 | `file` typed in the search field: the rows Keys, Commands and What each tool does kept, each under its section's heading |
 | `@` list | `app-files-dark.png`, `app-files-light.png` | 1440 × 900 | `@clients/cli/src/tu` typed in a message: the list over the composer's top edge as the `/` list is, no filter or footer of its own, the names that start with it first, a folder among them, each with its icon, the matched letters in `accent` bold and their folder muted, the second row focused by `↓` |

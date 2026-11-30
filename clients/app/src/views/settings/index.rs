@@ -368,19 +368,16 @@ pub fn statics(home: &str) -> Vec<Setting> {
             .row(kit::heading_id(skills::FOLDERS)),
         Setting::new(
             Skills,
+            skills::ADD_FOLDER_LABEL,
+            skills::ADD_FOLDER_DESCRIPTION,
+        )
+        .row(skills::ADD_FOLDER_ID),
+        Setting::new(
+            Skills,
             capability_skills::sheet::RELOAD_LABEL,
             capability_skills::sheet::RELOAD_DESCRIPTION,
         )
         .row(skills::RELOAD_ID),
-        Setting::new(
-            Skills,
-            skills::ADD_FOLDER,
-            "Read skills from one more folder",
-        )
-        .row(kit::heading_id(skills::ADD_FOLDER)),
-        Setting::new(Skills, skills::FOLDER_LABEL, skills::FOLDER_NOTE)
-            .row(skills::FOLDER_NEW_ID)
-            .typed(skills::FOLDER_KEY),
         Setting::new(Skills, skills::ADD, "Write a new skill in lulu's folder")
             .row(kit::heading_id(skills::ADD)),
         Setting::new(Skills, skills::NAME, skills::NAME_NOTE)
@@ -1009,11 +1006,11 @@ mod tests {
             );
         }
     }
-    /// The Skills page's Add a folder field is a row with a text box the
-    /// sheet gives the keyboard to, and each folder the page lists is a row by
+    /// The Skills page's Add folder row is found by its label and its words
+    /// and stands before Reload, and each folder the page lists is a row by
     /// its path, whatever its kind.
     #[test]
-    fn the_skills_pages_folder_field_and_folder_rows_are_listed() {
+    fn the_skills_pages_add_folder_row_and_folder_rows_are_listed() {
         use capability_skills::sheet::FolderRow;
         use capability_skills::Folder;
 
@@ -1048,13 +1045,14 @@ mod tests {
             "~/.lulu",
             Front::default(),
         );
-        let field = rows_named(&all, skills::FOLDER_LABEL);
-        assert_eq!(field.len(), 1);
-        assert_eq!(field[0].id, skills::FOLDER_NEW_ID.into());
-        assert_eq!(field[0].field.as_deref(), Some(skills::FOLDER_KEY));
-        assert_eq!(
-            rows_named(&all, skills::ADD_FOLDER)[0].id,
-            kit::heading_id(skills::ADD_FOLDER)
+        let add = rows_named(&all, skills::ADD_FOLDER_LABEL);
+        assert_eq!(add.len(), 1);
+        assert_eq!(add[0].id, skills::ADD_FOLDER_ID.into());
+        assert_eq!(add[0].field, None, "a button, not a text box");
+        let at = |name: &str| all.iter().position(|setting| setting.name == name).unwrap();
+        assert!(
+            at(skills::ADD_FOLDER_LABEL) < at(capability_skills::sheet::RELOAD_LABEL),
+            "Add folder stands before Reload"
         );
         assert_eq!(
             rows_named(&all, "~/shared")[0].id,

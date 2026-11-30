@@ -1922,7 +1922,7 @@ fn skills_board_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
 
 /// The board of Settings › Skills at its Folders: a convention's folder on,
 /// another's off, a global folder and a project folder the user added, each
-/// with its Remove, and the Add a folder field under them.
+/// with its Remove, then the Add folder row and Reload.
 pub(crate) fn skills_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -1932,11 +1932,81 @@ pub(crate) fn skills_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| settings::open_skills("", cx));
     rig.frame(&mut cx);
     rig.frame(&mut cx);
-    reveal(&mut cx, &rig, ("skill-folder", 3usize), 44.);
+    show_folders(&mut cx, &rig);
     let image = cx
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
     super::golden::record(&image, out, &super::golden::named("app-skills", dark));
+}
+
+/// Scroll the Skills page by `by` logical pixels, positive toward its top.
+fn scroll_skills(cx: &mut HeadlessAppContext, rig: &Rig, by: f32) {
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.scroll(
+            "skills",
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(by))),
+            cx,
+        );
+    })
+    .unwrap();
+    rig.frame(cx);
+}
+
+/// Where `id` is on the Skills page, when the window shows it.
+fn shown_at(
+    cx: &mut HeadlessAppContext,
+    rig: &Rig,
+    id: impl Into<gpui_kit::ElementId>,
+) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+    let id = id.into();
+    cx.update_window(rig.handle.into(), |_, window, _| {
+        window.try_find(id).map(|found| found.bounds())
+    })
+    .unwrap()
+}
+
+/// Scroll the Skills page to its Folders group as whole as the page allows:
+/// the heading at the top when the rows, Add folder and Reload fit under it;
+/// else Reload at the foot with the first row that is whole flush at the top
+/// edge, so that no row is cut there.
+#[allow(
+    clippy::panic,
+    reason = "a board's setup step that fails should fail loudly"
+)]
+fn show_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
+    let rows = skills_folders(cx, rig).len();
+    let page = cx
+        .update_window(rig.handle.into(), |_, window, _| {
+            window.find("skills").bounds()
+        })
+        .unwrap();
+    let reach = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        scroll_skills(cx, rig, 100_000.);
+        for _ in 0..80 {
+            if let Some(at) = shown_at(cx, rig, id.clone()) {
+                return at;
+            }
+            scroll_skills(cx, rig, -200.);
+        }
+        panic!("{id:?} never came into view");
+    };
+    // The first row, 48 below the top: its group's heading stands above it.
+    let at = reach(cx, ("skill-folder", 0usize).into());
+    scroll_skills(cx, rig, page.top().as_f32() + 48. - at.top().as_f32());
+    let reload = shown_at(cx, rig, settings::skills::RELOAD_ID);
+    if reload.is_some_and(|reload| reload.bottom() <= page.bottom() - px(16.)) {
+        return;
+    }
+    let reload = reach(cx, settings::skills::RELOAD_ID.into());
+    scroll_skills(
+        cx,
+        rig,
+        page.bottom().as_f32() - 16. - reload.bottom().as_f32(),
+    );
+    let first = (0..rows)
+        .find_map(|n| shown_at(cx, rig, ("skill-folder", n)).filter(|row| row.top() >= page.top()))
+        .expect("a whole row is on the page");
+    scroll_skills(cx, rig, page.top().as_f32() - first.top().as_f32());
 }
 
 /// Bring the element `id` of the Skills page into view: the window finds only
@@ -1951,17 +2021,7 @@ pub(crate) fn skills_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 )]
 fn reveal(cx: &mut HeadlessAppContext, rig: &Rig, id: impl Into<gpui_kit::ElementId>, above: f32) {
     let id = id.into();
-    let scroll = |cx: &mut HeadlessAppContext, by: f32| {
-        cx.update_window(rig.handle.into(), |_, window, cx| {
-            window.scroll(
-                "skills",
-                gpui_kit::ScrollDelta::Pixels(point(px(0.), px(by))),
-                cx,
-            );
-        })
-        .unwrap();
-        rig.frame(cx);
-    };
+    let scroll = |cx: &mut HeadlessAppContext, by: f32| scroll_skills(cx, rig, by);
     let shown = |cx: &mut HeadlessAppContext| {
         cx.update_window(rig.handle.into(), |_, window, _| {
             window.try_find(id.clone()).is_some()
@@ -2033,7 +2093,7 @@ pub(crate) fn skills_crowded_board(mut cx: HeadlessAppContext, out: &Path, dark:
     cx.update(|cx| settings::open_skills("", cx));
     rig.frame(&mut cx);
     rig.frame(&mut cx);
-    reveal(&mut cx, &rig, ("skill-folder", 3usize), 44.);
+    show_folders(&mut cx, &rig);
     let image = cx
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
@@ -2046,11 +2106,12 @@ pub(crate) fn skills_crowded_board(mut cx: HeadlessAppContext, out: &Path, dark:
 
 /// Settings › Skills › Folders: lulu's own folder has its words and no
 /// control; a convention's has a switch, which turns it on and off in the
-/// config and brings its skills in and out; the Add a folder field adds a
-/// folder on `enter` and the button (a refusal keeps what was typed and shows
-/// the capability's words); a folder the user added has a Remove, which asks
-/// nothing and touches no file; and `/skills folder …` typed in the composer
-/// does the same on the page.
+/// config and brings its skills in and out; Add folder…, whose chooser's
+/// answer is handed to the page, adds a global folder, a project folder
+/// inside the workspace, switches a listed one on, and refuses one listed
+/// already, in the capability's words; a folder the user added has a Remove,
+/// which asks nothing and touches no file; and `/skills folder …` typed in
+/// the composer does the same on the page.
 fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
     use capability_skills::SkillsConfigExt as _;
 
@@ -2131,42 +2192,35 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
     assert_eq!(kept(&rig), [(".claude/skills".to_string(), false)]);
     assert!(!listed(&mut cx, "theirs"));
 
-    // Add a folder: a refusal keeps the text and says why; `enter` saves a
-    // global folder and empties the field; the button saves a project one.
-    let field = cx
-        .update(|cx| {
-            let sheet = settings::current(cx).unwrap();
-            sheet.read(cx).input_of(settings::skills::FOLDER_KEY)
-        })
-        .expect("the Folder field is drawn");
-    let type_into = |cx: &mut HeadlessAppContext, text: &str, key: Option<&str>| {
-        cx.update_window(rig.handle.into(), |_, window, cx| {
-            field.update(cx, |state, cx| {
-                state.set_value(text.to_string(), window, cx);
-                state.focus(window, cx);
-            });
-            if let Some(key) = key {
-                window.press(key, cx);
-            }
-        })
-        .unwrap();
+    // Add folder…: the chooser's answer is handed to the page (no test opens
+    // the system's chooser). A dismissed chooser changes nothing; a folder
+    // outside the workspace is global, one inside it is a project folder by
+    // its path from the workspace, one listed and off is switched on, and one
+    // listed already, or lulu's own, is refused in words that name its row.
+    let sheet = cx.update(|cx| settings::current(cx).unwrap());
+    let pick = |cx: &mut HeadlessAppContext, path: Option<std::path::PathBuf>| {
+        cx.update(|cx| sheet.update(cx, |sheet, cx| sheet.chosen_skills_folder(path, cx)));
+        rig.frame(cx);
         rig.frame(cx);
     };
-    let value = |cx: &mut HeadlessAppContext| cx.update(|cx| field.read(cx).value().to_string());
-    type_into(&mut cx, "../outside", Some("enter"));
+    // The button puts the chooser up and the answer, here a dismissal, takes
+    // it down.
+    reveal(&mut cx, &rig, settings::skills::ADD_FOLDER_BUTTON_ID, 8.);
+    assert!(!cx.update(|cx| sheet.read(cx).choosing_skills_folder()));
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(settings::skills::ADD_FOLDER_BUTTON_ID, cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
     assert!(
-        status(&mut cx).is_some_and(|words| words.contains("`..` is not allowed")),
-        "{:?}",
-        status(&mut cx)
+        cx.update(|cx| sheet.read(cx).choosing_skills_folder()),
+        "Add folder… puts the chooser up"
     );
-    assert_eq!(
-        value(&mut cx),
-        "../outside",
-        "a refusal keeps what was typed"
-    );
+    pick(&mut cx, None);
     assert_eq!(kept(&rig), [(".claude/skills".to_string(), false)]);
+    assert!(!cx.update(|cx| sheet.read(cx).choosing_skills_folder()));
 
-    type_into(&mut cx, "~/shared-skills/", Some("enter"));
+    pick(&mut cx, Some(home.join("shared-skills")));
     assert_eq!(
         kept(&rig),
         [
@@ -2174,27 +2228,49 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
             ("~/shared-skills".to_string(), true)
         ]
     );
-    assert_eq!(value(&mut cx), "", "a save empties the field");
     assert!(listed(&mut cx, "shared"));
     let shared = folder_row_of(&mut cx, &rig, "~/shared-skills");
     assert!(found(&mut cx, ("skill-folder-switch", shared)));
     assert!(found(&mut cx, ("skill-folder-remove", shared)));
 
-    type_into(&mut cx, ".github/skills", None);
-    reveal(&mut cx, &rig, settings::skills::FOLDER_ADD_ID, 8.);
-    cx.update_window(rig.handle.into(), |_, window, cx| {
-        window.click(settings::skills::FOLDER_ADD_ID, cx);
-    })
-    .unwrap();
-    rig.frame(&mut cx);
+    pick(&mut cx, Some(folder.join(".github/skills")));
     assert!(kept(&rig).contains(&(".github/skills".to_string(), true)));
-    assert_eq!(value(&mut cx), "");
-    type_into(&mut cx, ".github/skills", Some("enter"));
-    assert!(
-        status(&mut cx).is_some_and(|words| words.contains("listed already")),
-        "{:?}",
-        status(&mut cx)
+    assert_eq!(
+        kept(&rig).len(),
+        3,
+        "a folder inside the workspace is added by its path from it: {:?}",
+        kept(&rig)
     );
+
+    pick(&mut cx, Some(folder.join(".claude/skills")));
+    assert!(kept(&rig).contains(&(".claude/skills".to_string(), true)));
+    assert!(listed(&mut cx, "theirs"), "a listed folder is switched on");
+
+    for (chosen, words) in [
+        (
+            folder.join(".github/skills"),
+            ".github/skills is listed already.",
+        ),
+        (
+            home.join("shared-skills"),
+            "~/shared-skills is listed already.",
+        ),
+        (
+            folder.join(".claude/skills"),
+            ".claude/skills is listed already.",
+        ),
+        (folder.join(".lulu/skills"), "lulu's own folder"),
+    ] {
+        let before = kept(&rig);
+        pick(&mut cx, Some(chosen.clone()));
+        assert!(
+            status(&mut cx).is_some_and(|said| said.contains(words)),
+            "{}: {:?}",
+            chosen.display(),
+            status(&mut cx)
+        );
+        assert_eq!(kept(&rig), before, "a refusal changes nothing");
+    }
 
     // Remove: no question; the folder leaves the config and stays on disk.
     let github = folder_row_of(&mut cx, &rig, ".github/skills");
@@ -2230,7 +2306,7 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
 
 /// A crowd of folders with long paths keeps each row apart: a row stands under
 /// the one before it, its switch and Remove stay inside it and Remove stands
-/// left of the switch, and the Add a folder field and button come after the
+/// left of the switch, and the Add folder row, then Reload, come after the
 /// last row, in a window wide and narrow.
 fn a_crowded_skills_page_keeps_its_folders_apart(mut cx: HeadlessAppContext) {
     use super::sidebar::bounds_of;
@@ -2256,7 +2332,7 @@ fn a_crowded_skills_page_keeps_its_folders_apart(mut cx: HeadlessAppContext) {
             let next = if n + 1 < folders.len() {
                 bounds_of(&mut cx, rig.handle, ("skill-folder", n + 1))
             } else {
-                bounds_of(&mut cx, rig.handle, settings::skills::RELOAD_ID)
+                bounds_of(&mut cx, rig.handle, settings::skills::ADD_FOLDER_ID)
             };
             assert!(
                 next.top() >= row.bottom(),
@@ -2287,20 +2363,22 @@ fn a_crowded_skills_page_keeps_its_folders_apart(mut cx: HeadlessAppContext) {
                 );
             }
         }
-        // Reload ends the folders; the field and its button come after it.
-        reveal(&mut cx, &rig, settings::skills::RELOAD_ID, 8.);
+        // The Add folder row follows the last folder with its button inside
+        // it, and Reload follows it and ends the folders.
+        reveal(&mut cx, &rig, settings::skills::ADD_FOLDER_ID, 8.);
+        let add_row = bounds_of(&mut cx, rig.handle, settings::skills::ADD_FOLDER_ID);
+        let add = bounds_of(&mut cx, rig.handle, settings::skills::ADD_FOLDER_BUTTON_ID);
         let reload = bounds_of(&mut cx, rig.handle, settings::skills::RELOAD_ID);
-        let field = bounds_of(&mut cx, rig.handle, settings::skills::FOLDER_NEW_ID);
         assert!(
-            field.top() >= reload.bottom(),
-            "{width}: the Add a folder field follows Reload"
+            add.left() >= add_row.left()
+                && add.right() <= add_row.right()
+                && add.top() >= add_row.top()
+                && add.bottom() <= add_row.bottom(),
+            "{width}: the Add folder button is outside its row"
         );
-        reveal(&mut cx, &rig, settings::skills::FOLDER_NEW_ID, 8.);
-        let field = bounds_of(&mut cx, rig.handle, settings::skills::FOLDER_NEW_ID);
-        let add = bounds_of(&mut cx, rig.handle, settings::skills::FOLDER_ADD_ID);
         assert!(
-            add.top() >= field.bottom(),
-            "{width}: the Add folder button follows the field"
+            reload.top() >= add_row.bottom(),
+            "{width}: Reload follows the Add folder row"
         );
     }
 }
