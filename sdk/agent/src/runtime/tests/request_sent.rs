@@ -60,11 +60,20 @@ async fn sent_in_a_turn(
     capabilities: Vec<Arc<dyn Capability>>,
     ctx: CapabilityContext,
 ) -> Vec<Arc<RequestSent>> {
+    sent_on("You are lulu.", capabilities, ctx).await
+}
+
+/// [`sent_in_a_turn`] with the run's own system prompt `system`.
+async fn sent_on(
+    system: &str,
+    capabilities: Vec<Arc<dyn Capability>>,
+    ctx: CapabilityContext,
+) -> Vec<Arc<RequestSent>> {
     let model = ScriptedModel::new(vec![call_turn("c1", "noop", "{}"), text_turn("done")]);
     let runner = Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
-            .system_prompt("You are lulu.")
+            .system_prompt(system)
             .tool(noop())
             .capabilities(capabilities)
             .build()
@@ -137,13 +146,19 @@ async fn a_request_carries_only_what_the_session_has_not_sent() {
     assert!(over[0].tools[0].tool.is_some());
 }
 
-/// What the run records is what the model was sent: a secret a capability
-/// put in the system prompt and at the request's end is redacted there
-/// before the run takes it, and no piece holds it.
+/// What the run records is what the model was sent: a secret in the run's
+/// own system prompt, and one a capability put in the system prompt and at
+/// the request's end, is redacted there before the run takes it, and no
+/// piece holds it.
 #[tokio::test]
 async fn what_is_recorded_is_the_redacted_text() {
-    let sent = sent_in_a_turn(vec![adds(true)], CapabilityContext::detached()).await;
     let key = fake_anthropic_key();
+    let sent = sent_on(
+        &format!("You are lulu. The key is {key}."),
+        vec![adds(true)],
+        CapabilityContext::detached(),
+    )
+    .await;
     for request in &sent {
         let texts = std::iter::once(request.system.text.as_deref())
             .chain(request.blocks.iter().map(|block| block.text.as_deref()))
@@ -155,6 +170,11 @@ async fn what_is_recorded_is_the_redacted_text() {
         let debug = format!("{request:?}");
         assert!(!debug.contains(&key), "the raw key was recorded: {debug}");
     }
+    let system = sent[0].system.text.as_deref().unwrap_or_default();
+    assert!(
+        system.starts_with("You are lulu. The key is [redacted:"),
+        "{system}"
+    );
     let block = sent[0].blocks[0].text.as_deref().unwrap_or_default();
     assert!(block.contains("[redacted:"), "{block}");
     let tail = sent[0].tail[0].text.as_deref().unwrap_or_default();

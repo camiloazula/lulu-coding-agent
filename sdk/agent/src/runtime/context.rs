@@ -81,7 +81,11 @@ where
                 system_suffix: &mut system_suffix,
                 tool_defs: &mut tools,
             };
-            self.capabilities.before_request(ctx, &mut edit).await;
+            // Nothing of who added what is kept for a preview.
+            let mut added = super::sent::Added::default();
+            self.capabilities
+                .before_request(ctx, &mut edit, &mut added)
+                .await;
         }
         if !system_suffix.is_empty() {
             fold_system_suffix(&mut messages, &system_suffix);

@@ -67,9 +67,38 @@ pub(super) struct PageView {
     pub tabs: &'static [PageTab],
     pub tab: Option<PageTab>,
     /// What the view shown holds, when it is not the text or the calls.
-    pub read: Option<PageRead>,
+    pub read: Option<Rc<PageRead>>,
     /// What a request was sent.
     pub sent: Option<SentWith>,
+}
+
+/// What a view of a page holds, read once: `kept`'s when it was read for
+/// the same page, view and state of what the requests were sent (a version
+/// let go changes it, and the page then says so), else read by `read` and
+/// kept. A Prompt page's Diff runs a line diff and its Tools lay out every
+/// schema; the pane is drawn on every streamed delta.
+fn kept_read(
+    kept: &mut Option<super::PageReadKept>,
+    key: &StepKey,
+    tab: PageTab,
+    transcript: &agent::turn::Transcript,
+    read: impl FnOnce() -> Option<PageRead>,
+) -> Option<Rc<PageRead>> {
+    let generation = transcript.sent_generation();
+    if let Some(was) = kept
+        .as_ref()
+        .filter(|was| was.key == *key && was.tab == tab && was.generation == generation)
+    {
+        return Some(was.read.clone());
+    }
+    let read = Rc::new(read()?);
+    *kept = Some(super::PageReadKept {
+        key: key.clone(),
+        tab,
+        generation,
+        read: read.clone(),
+    });
+    Some(read)
 }
 
 /// The tab of `tabs` a page shows: `chosen` when it is one of them, else
@@ -203,7 +232,11 @@ impl Workspace {
                             &PageTab::PROMPT
                         };
                         tab = tab_of(tabs, self.pane.prompt_tab);
-                        read_view = tab.and_then(|tab| transcript.prompt_page(*turn, *id, tab));
+                        read_view = tab.and_then(|tab| {
+                            kept_read(&mut self.pane.page_read, key, tab, transcript, || {
+                                transcript.prompt_page(*turn, *id, tab)
+                            })
+                        });
                         (None, Vec::new())
                     }
                     NodeKind::Request(facts) => {
@@ -213,7 +246,13 @@ impl Workspace {
                             tab = tab_of(tabs, self.pane.request_tab);
                         }
                         if tab == Some(PageTab::Sent) {
-                            read_view = transcript.sent_tail(*turn, facts.n);
+                            read_view = kept_read(
+                                &mut self.pane.page_read,
+                                key,
+                                PageTab::Sent,
+                                transcript,
+                                || transcript.sent_tail(*turn, facts.n),
+                            );
                             (None, Vec::new())
                         } else {
                             match self.conversation.request_text(*turn, facts.n) {

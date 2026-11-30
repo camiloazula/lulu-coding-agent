@@ -354,8 +354,11 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
+    // A board as tall as the session: the saved turn's quiet row, its
+    // frame and the turn after it (whose first request has its Prompt node)
+    // all show.
     let mut ws = None;
-    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let handle = super::boards::open_sized(&mut cx, 1440., 1000., repo(), &mut ws);
     let ws = ws.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
@@ -369,10 +372,6 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
     render(&mut cx, handle);
 
-    // The turn's Prompt node makes it a row taller than the plane shows
-    // under the saved turn: the plane is moved down a row, so both show.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 190., cx)));
-    render(&mut cx, handle);
     assert!(has(&mut cx, handle, "trace-plane"));
     assert!(
         !has(&mut cx, handle, "transcript"),
@@ -386,6 +385,24 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         has(&mut cx, handle, "trace-saved"),
         "the saved turn says so"
     );
+    // In view, not only drawn: the quiet row and the first frame's title
+    // below the controls, the last frame's foot above the composer.
+    let (composer, controls) = (
+        bounds_of(&mut cx, handle, "composer"),
+        bounds_of(&mut cx, handle, "trace-zoom"),
+    );
+    let saved_row = bounds_of(&mut cx, handle, "trace-saved");
+    assert!(
+        saved_row.top() >= controls.bottom(),
+        "{saved_row:?} {controls:?}"
+    );
+    let first = bounds_of(&mut cx, handle, ("trace-frame", 0usize));
+    assert!(
+        first.top() >= saved_row.bottom(),
+        "the first frame's title shows"
+    );
+    let last = bounds_of(&mut cx, handle, ("trace-frame", 1usize));
+    assert!(last.bottom() <= composer.top(), "{last:?} {composer:?}");
     assert_eq!(selected(&mut cx, handle, "view-trace"), Some(true));
     assert_eq!(selected(&mut cx, handle, "view-chat"), Some(false));
     assert_eq!(label_of(&mut cx, handle, ("trace-frame", 0usize)), "Turn 1");
@@ -2134,6 +2151,14 @@ pub(crate) fn call_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
+/// The first frame's title is clear of the controls over the plane: the
+/// placement keeps a turn's top in view while its newest card fits.
+fn first_title_clear(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    let controls = bounds_of(cx, handle, "trace-zoom");
+    let first = bounds_of(cx, handle, ("trace-frame", 0usize));
+    assert!(first.top() >= controls.bottom(), "{first:?} {controls:?}");
+}
+
 /// A request chosen: its page, its facts and the calls its reply made.
 pub(crate) fn request_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
@@ -2143,6 +2168,7 @@ pub(crate) fn request_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     let first = node_of(&mut cx, &ws, request_node(1));
     click(&mut cx, handle, card(first));
     assert!(has(&mut cx, handle, ("pane-call", 2usize)));
+    first_title_clear(&mut cx, handle);
     capture(
         &mut cx,
         handle,
@@ -2736,6 +2762,7 @@ pub(crate) fn walk_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     click(&mut cx, handle, "pane-next");
     assert_eq!(one_selection(&mut cx, &ws).node, first);
     assert_eq!(selected(&mut cx, handle, card(first)), Some(true));
+    first_title_clear(&mut cx, handle);
     capture(
         &mut cx,
         handle,

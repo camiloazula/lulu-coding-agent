@@ -112,8 +112,8 @@ What the reducer did not hold, and the trace needed:
   (`agent::sent::RequestSent`): the system prompt, the blocks the
   capabilities added to it and at the request's end, each by who added it,
   the tools, the reasoning, max tokens and tool choice, each piece by a
-  version (128 bits of its SHA-256) and its text only when the session had
-  not sent that version before. The reducer keeps each version once, to a
+  version (128 bits of its SHA-256) and its text only when the session's
+  last request was not sent that version. The reducer keeps each version once, to a
   bound (`KEPT_BYTES`), and a request by its versions; a Prompt node stands
   where they changed.
 - **A start per block.** The reducer keeps `elapsed_ms` and an `Instant` for

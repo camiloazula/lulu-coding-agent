@@ -247,3 +247,79 @@ fn the_ledger_leads_and_only_what_is_sent_is_kept() {
         ]
     );
 }
+
+/// A tool left out of a request (the gathering tools, once their budget is
+/// spent) rides again when it is offered again: the reducer may have let
+/// its text go meanwhile.
+#[test]
+fn a_tool_offered_again_rides_again() {
+    let mut last = LastSent::default();
+    let both = request(&[("read", "Read a file"), ("edit", "Change a file")]);
+    let edit = request(&[("edit", "Change a file")]);
+    let parts = parts("sys", &[], &[]);
+    let _ = last.sent(&parts, &both);
+    let without = last.sent(&parts, &edit);
+    assert!(
+        without.tools[0].tool.is_none(),
+        "edit was in the last request"
+    );
+    let _ = last.sent(&parts, &edit);
+    let again = last.sent(&parts, &both);
+    assert_eq!(again.tools[0].name.as_ref(), "read");
+    assert!(
+        again.tools[0].tool.is_some(),
+        "read was not in the last request"
+    );
+    assert!(again.tools[1].tool.is_none());
+}
+
+/// A capability that rewrites rather than appends is given the region it
+/// changed, never a cut from an old offset: one that puts its block first,
+/// one that replaces the messages and so the end, and a change inside a
+/// character's bytes.
+#[test]
+fn a_rewrite_is_given_the_region_it_changed() {
+    let ended = |tail: &str| Message {
+        parts: vec![
+            Part::Text {
+                content: "go".into(),
+            },
+            Part::Text {
+                content: format!("\n\nContext for this request:\n\n{tail}").into(),
+            },
+        ],
+        ..Message::user("")
+    };
+    let mut messages = vec![Message::system("sys"), ended("recall")];
+    let (mut suffix, mut tools) = ("# Workspace".to_string(), Vec::new());
+    let mut added = Added::default();
+    let edit = edit_of(&mut messages, &mut suffix, &mut tools);
+
+    let before = Mark::of(&edit);
+    *edit.system_suffix = format!("# First\n\n{}", edit.system_suffix);
+    added.note("first", &before, &edit);
+
+    let before = Mark::of(&edit);
+    *edit.messages = vec![Message::system("sys"), ended("mine\n\nrecall")];
+    added.note("replacer", &before, &edit);
+
+    let before = Mark::of(&edit);
+    *edit.system_suffix = edit.system_suffix.replace("First", "Firsté");
+    added.note("accent", &before, &edit);
+    let before = Mark::of(&edit);
+    *edit.system_suffix = edit.system_suffix.replace("Firsté", "Firstè");
+    added.note("grave", &before, &edit);
+
+    assert_eq!(
+        added.system,
+        [
+            (Source::Capability("first".into()), "# First".into()),
+            (Source::Capability("accent".into()), "é".into()),
+            (Source::Capability("grave".into()), "è".into()),
+        ]
+    );
+    assert_eq!(
+        added.tail,
+        [(Source::Capability("replacer".into()), "mine".into())]
+    );
+}

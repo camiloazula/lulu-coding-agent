@@ -263,6 +263,17 @@ pub struct Pane {
     /// page of the kind to the next, so a walk compares like with like.
     prompt_tab: agent::turn::trace::PageTab,
     request_tab: agent::turn::trace::PageTab,
+    /// The view of a page last read ([`page::PageView::read`]).
+    page_read: Option<PageReadKept>,
+}
+
+/// A view of a page as it was read, for the page, view and state of what
+/// the requests were sent it was read at.
+pub(super) struct PageReadKept {
+    key: StepKey,
+    tab: agent::turn::trace::PageTab,
+    generation: u64,
+    read: Rc<agent::turn::trace::PageRead>,
 }
 
 impl Pane {
@@ -303,6 +314,7 @@ impl Pane {
             walked: walk::Walked::default(),
             prompt_tab: agent::turn::trace::PageTab::Diff,
             request_tab: agent::turn::trace::PageTab::Reply,
+            page_read: None,
         }
     }
 
@@ -335,6 +347,7 @@ impl Pane {
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
         self.traced.clear();
+        self.page_read = None;
         self.walked = walk::Walked::default();
         self.back_to_steps();
         self.files.clear();

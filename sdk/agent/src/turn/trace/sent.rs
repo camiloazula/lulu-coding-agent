@@ -638,11 +638,12 @@ impl Transcript {
                 }
                 list
             };
-            sections.push(DiffSection::of(
-                "Tools".to_string(),
-                Some(list(&before.tools)),
-                Some(list(&refs.tools)),
-            ));
+            // A tool whose description or schema alone changed leaves the
+            // list as it was: only its own section below says so.
+            let (was, now) = (list(&before.tools), list(&refs.tools));
+            if was != now {
+                sections.push(DiffSection::of("Tools".to_string(), Some(was), Some(now)));
+            }
             for tool in refs.tools.iter() {
                 let Some(old) = before
                     .tools
@@ -763,6 +764,14 @@ impl Transcript {
             &refs.tail,
             present::NOTHING_AT_END,
         )))
+    }
+
+    /// Where the record of what requests were sent stands: it moves with
+    /// every request taken (and every version let go), so a view read at one
+    /// value is the same until it moves.
+    #[must_use]
+    pub fn sent_generation(&self) -> u64 {
+        self.sent.store.tick
     }
 
     /// Keep at most `bytes` of what requests were sent (a test's small

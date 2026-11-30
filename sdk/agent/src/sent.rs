@@ -7,8 +7,8 @@
 //!
 //! Each piece has a [`Version`], a hash of what was sent, so "changed since
 //! the last request" is a comparison of two keys. A piece's text rides with
-//! the event only when the run has not sent that version before in the
-//! session: an unchanged system prompt of 4,000 tokens is not carried again
+//! the event only when the session's request before it was not sent that
+//! version: an unchanged system prompt of 4,000 tokens is not carried again
 //! on every request. The reducer keeps each version once
 //! ([`crate::turn::trace`]) and reads a request's pieces by their keys.
 
@@ -112,7 +112,8 @@ impl ToolText {
 }
 
 /// A text a request was sent (its system prompt): its version, its size in
-/// bytes, and the text itself when the run had not sent it before.
+/// bytes, and the text itself when the session's last request was not sent
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentText {
     pub version: Version,
@@ -130,7 +131,7 @@ pub struct SentBlock {
 }
 
 /// A tool a request offered, by its name and version; what it is, when the
-/// run had not sent that version before.
+/// session's last request did not offer that version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentTool {
     pub name: Arc<str>,

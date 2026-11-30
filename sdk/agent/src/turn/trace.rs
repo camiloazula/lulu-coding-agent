@@ -960,8 +960,14 @@ fn live(
             (None, Some(_), Outcome::Cancelled) => NodeStatus::Stopped,
             (None, Some(_), _) => NodeStatus::Failed,
         };
-        // What it was sent, where that changed, just before it.
-        if let Some(prompt) = log.prompts.iter().find(|prompt| prompt.n == request.n) {
+        // What it was sent, where that changed, just before it: found by the
+        // request's node, not its number, which a run resumed in the same
+        // turn gives again from 1.
+        if let Some(prompt) = log
+            .prompts
+            .iter()
+            .find(|prompt| prompt.request == request.id)
+        {
             layout.spine(TraceNode {
                 id: prompt.id,
                 kind: NodeKind::Prompt(prompt.facts.clone()),

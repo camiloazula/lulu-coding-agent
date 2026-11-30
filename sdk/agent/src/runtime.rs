@@ -193,8 +193,8 @@ pub enum RunEvent<O> {
     Deferred(Vec<DeferredCall>),
     /// Request `n` of the run (its iteration `n`, one request each) is sent
     /// to `model`: sent where the `gen_ai.call` span opens. `sent` is what
-    /// it was sent, after redaction, each text carried only when the session
-    /// had not sent that version before ([`crate::sent`]).
+    /// it was sent, after redaction, each text carried only when the
+    /// session's last request was not sent that version ([`crate::sent`]).
     RequestStart {
         n: u32,
         model: String,

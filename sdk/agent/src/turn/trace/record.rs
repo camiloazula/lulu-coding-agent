@@ -68,7 +68,8 @@ pub(super) struct RequestLog {
 #[derive(Debug, Clone)]
 pub(super) struct PromptLog {
     pub(super) id: NodeId,
-    pub(super) n: u32,
+    /// The request it was sent with, by its node.
+    pub(super) request: NodeId,
     pub(super) began: Instant,
     pub(super) facts: PromptFacts,
     /// What the request was sent, and what the request before it was.
@@ -347,7 +348,7 @@ impl Transcript {
                 if let Some(prompt) = taken.take().and_then(|taken| taken.prompt) {
                     log.prompts.push(PromptLog {
                         id: prompt.id,
-                        n: *n,
+                        request: id,
                         began: now,
                         facts: prompt.facts,
                         refs: prompt.refs,

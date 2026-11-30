@@ -12,18 +12,18 @@ use model::{CompletionRequest, Message, Part, Role};
 
 use crate::sent::{RequestSent, SentBlock, SentText, SentTool, Source, ToolText, Version};
 
-/// How long the system suffix and the request's end were before a
+/// The system suffix and the request's end as they were before a
 /// capability edited the request.
 pub(crate) struct Mark {
-    suffix: usize,
-    tail: Option<usize>,
+    suffix: String,
+    tail: Option<String>,
 }
 
 impl Mark {
     pub(crate) fn of(edit: &RequestEdit<'_>) -> Self {
         Self {
-            suffix: edit.system_suffix.len(),
-            tail: tail_text(edit.messages).map(str::len),
+            suffix: edit.system_suffix.clone(),
+            tail: tail_text(edit.messages).map(str::to_string),
         }
     }
 }
@@ -40,13 +40,16 @@ pub(crate) struct Added {
 
 impl Added {
     /// What the capability `name` added since `before`: what the suffix and
-    /// the tail grew by.
+    /// the tail grew by, or, when it rewrote rather than appended (a plugin
+    /// that replaced the messages, a capability that put its block first),
+    /// the whole region it changed.
     pub(crate) fn note(&mut self, name: &str, before: &Mark, edit: &RequestEdit<'_>) {
-        if let Some(text) = grown(edit.system_suffix, Some(before.suffix)) {
+        if let Some(text) = changed(&before.suffix, edit.system_suffix) {
             self.system
                 .push((Source::Capability(name.to_string()), text.to_string()));
         }
-        if let Some(text) = tail_text(edit.messages).and_then(|tail| grown(tail, before.tail)) {
+        let was = before.tail.as_deref().unwrap_or_default();
+        if let Some(text) = tail_text(edit.messages).and_then(|tail| changed(was, tail)) {
             self.tail
                 .push((Source::Capability(name.to_string()), text.to_string()));
         }
@@ -67,15 +70,42 @@ impl Added {
     }
 }
 
-/// What `now` holds past its first `was` bytes, without the blank line that
-/// joins a block to the one before it; all of it when there was nothing.
-fn grown(now: &str, was: Option<usize>) -> Option<&str> {
-    let added = match was {
-        Some(was) => now.get(was..)?,
-        None => now,
+/// What `now` holds that `was` did not, without the blank lines that join a
+/// block to the ones around it: what came after `was` or before it when
+/// `was` is whole in `now`, else the region between what the two share at
+/// their start and at their end. Never cut inside a character.
+fn changed<'a>(was: &str, now: &'a str) -> Option<&'a str> {
+    let trimmed = |region: &'a str| {
+        let region = region.strip_prefix("\n\n").unwrap_or(region);
+        let region = region.strip_suffix("\n\n").unwrap_or(region);
+        (!region.trim().is_empty()).then_some(region)
     };
-    let added = added.strip_prefix("\n\n").unwrap_or(added);
-    (!added.trim().is_empty()).then_some(added)
+    // Grown at its end, or put first: what was there is whole on one side.
+    if let Some(added) = now.strip_prefix(was) {
+        return trimmed(added);
+    }
+    if let Some(added) = now.strip_suffix(was) {
+        return trimmed(added);
+    }
+    let mut start = was
+        .bytes()
+        .zip(now.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !now.is_char_boundary(start) {
+        start -= 1;
+    }
+    let (was, now) = (&was[start..], &now[start..]);
+    let mut end = was
+        .bytes()
+        .rev()
+        .zip(now.bytes().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !now.is_char_boundary(now.len() - end) {
+        end -= 1;
+    }
+    trimmed(&now[..now.len() - end])
 }
 
 /// The context at the end of `messages` under [`TAIL_CONTEXT_HEADER`]: the
@@ -185,15 +215,18 @@ impl Parts {
     }
 }
 
-/// The versions a session last sent: what makes a piece's text ride with a
-/// request's start or not. Kept in the session's state, so a resumed
-/// session, or one after `/clear`, starts with nothing and sends every text
-/// once more.
+/// The versions a session's last request was sent: a piece's text rides
+/// with a request's start when the request before it was not sent that
+/// version (a block: from the same source; a tool: anywhere in its tools).
+/// Kept in the session's state, so a resumed session, or one after `/clear`,
+/// starts with nothing and sends every text once more.
 #[derive(Debug, Default)]
 pub(crate) struct LastSent {
     system: Option<Version>,
     blocks: HashMap<Source, Version>,
     tail: HashMap<Source, Version>,
+    /// The last request's tools: one offered again after it was left out
+    /// rides again, since the reducer may have let it go meanwhile.
     tools: HashSet<Version>,
 }
 
@@ -218,12 +251,14 @@ impl LastSent {
         self.system = Some(version);
         let blocks = Self::blocks(&mut self.blocks, &parts.blocks);
         let tail = Self::blocks(&mut self.tail, &parts.tail);
+        let mut offered = HashSet::with_capacity(request.tools.len());
         let tools = request
             .tools
             .iter()
             .map(|tool| {
                 let version = Version::of_tool(&tool.name, &tool.description, &tool.parameters);
-                let new = self.tools.insert(version);
+                offered.insert(version);
+                let new = !self.tools.contains(&version);
                 SentTool {
                     name: Arc::from(tool.name.as_str()),
                     version,
@@ -237,6 +272,7 @@ impl LastSent {
                 }
             })
             .collect();
+        self.tools = offered;
         RequestSent {
             system,
             blocks,

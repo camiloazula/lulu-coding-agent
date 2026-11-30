@@ -456,3 +456,113 @@ fn what_arrives_outside_a_turn_is_kept() {
     assert_eq!(with.pieces[0].words, "unchanged since request 1");
     assert_eq!(with.pieces[0].prompt, None);
 }
+
+/// The ids of the Prompt nodes of turn `turn`.
+fn prompt_ids(held: &Held, turn: usize) -> Vec<crate::turn::trace::NodeId> {
+    held.trace(100_000).turns[turn]
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Prompt(_)))
+        .map(|node| node.id)
+        .collect()
+}
+
+/// A conversation cleared (a new session, `/clear`) starts over, and so
+/// does one a saved session is put into: its next request is the first
+/// again, with nothing named as unchanged since a turn that is gone.
+#[test]
+fn a_cleared_or_resumed_conversation_starts_over() {
+    let mut held = Held::new();
+    turn_of(
+        &mut held,
+        0,
+        vec![
+            sent(SYSTEM, TOOLS, "2026-11-06", "r"),
+            sent(SYSTEM, TOOLS, "2026-11-06", "r"),
+        ],
+    );
+    held.t.clear();
+    turn_of(
+        &mut held,
+        1_000,
+        vec![sent(SYSTEM, TOOLS, "2026-11-06", "r")],
+    );
+    let first = prompts(&held.trace(2_000).turns[0])
+        .first()
+        .map(|facts| facts.initial);
+    assert_eq!(first, Some(true), "the first request again");
+    let with = held.t.sent_with(0, 1).expect("what it was sent");
+    assert!(
+        with.pieces
+            .iter()
+            .all(|piece| piece.words == present::CHANGED_HERE),
+        "{with:#?}"
+    );
+
+    // A saved session put into the conversation.
+    held.t
+        .replay_saved("what is it?".to_string(), "A reducer.".to_string());
+    turn_of(
+        &mut held,
+        3_000,
+        vec![sent(SYSTEM, TOOLS, "2026-11-06", "r")],
+    );
+    let trace = held.trace(4_000);
+    let resumed = prompts(&trace.turns[2]);
+    assert_eq!(resumed.len(), 1);
+    assert!(resumed[0].initial, "the resumed session's first request");
+}
+
+/// A tool left out for a while and offered again is readable: the run
+/// carries it again, and the reducer keeps it again though the bound let
+/// it go meanwhile.
+#[test]
+fn a_tool_offered_again_is_readable() {
+    let mut held = Held::new();
+    held.t.set_sent_bound(700);
+    let long = |n: usize| format!("{SYSTEM}\nversion {n}\n{}", "x".repeat(200));
+    let mut requests = vec![sent(&long(0), TOOLS, "2026-11-06", "r")];
+    for n in 1..4 {
+        requests.push(sent(&long(n), &TOOLS[1..], "2026-11-06", "r"));
+    }
+    requests.push(sent(&long(4), TOOLS, "2026-11-06", "r"));
+    turn_of(&mut held, 0, requests);
+    let last = *prompt_ids(&held, 0).last().expect("a Prompt node");
+    let tools = held.t.prompt_page(0, last, PageTab::Tools).expect("a page");
+    assert_eq!(tools.rows[0].text, "read");
+    assert_eq!(tools.rows[1].text, "Read a UTF-8 text file");
+}
+
+/// A tool whose schema alone changed: its own section says so, and the list
+/// of tools by name, the same, is no section of its own.
+#[test]
+fn a_schema_change_is_its_tools_section_alone() {
+    let mut held = Held::new();
+    let wider = {
+        let mut sent = sent(SYSTEM, &TOOLS[..1], "2026-11-06", "r");
+        let tool = crate::sent::ToolText {
+            name: "read".to_string(),
+            description: "Read a UTF-8 text file".to_string(),
+            parameters: serde_json::json!({"type": "object", "required": ["path"]}),
+        };
+        sent.tools[0] = crate::sent::SentTool {
+            name: Arc::from("read"),
+            version: crate::sent::Version::of_tool(&tool.name, &tool.description, &tool.parameters),
+            tool: Some(Arc::new(tool)),
+        };
+        sent
+    };
+    turn_of(
+        &mut held,
+        0,
+        vec![sent(SYSTEM, &TOOLS[..1], "2026-11-06", "r"), wider],
+    );
+    let last = *prompt_ids(&held, 0).last().expect("a Prompt node");
+    let diff = held.t.prompt_page(0, last, PageTab::Diff).expect("a page");
+    let titles: Vec<&str> = diff
+        .diff
+        .iter()
+        .map(|section| section.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Tool read"]);
+}

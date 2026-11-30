@@ -110,6 +110,16 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   with a `reasoning_budget`, finishes in under the bench's limit more often
   than the default does, recorded in the engines doc; otherwise the item is
   dropped.
+- **Tool definitions from MCP servers and plugins go to the model
+  unredacted.** Redaction runs over a request's messages where it is
+  serialized (`sdk/agent/src/runtime/request_cycle.rs`, the
+  `redaction::scrub_messages_for_session` pass), never over its tools, so a
+  secret in a server's or a plugin's tool description or schema is sent as
+  it is (and the trace shows it as sent: `agent::sent`). *From:* the trace's
+  record of what each request was sent (PR 2 of the trace roadmap).
+  *Done when:* the tools part of a request goes through the same redaction
+  as its messages, with a test that plants a secret in a tool's description
+  and schema.
 
 ### Terminal progress
 

@@ -79,7 +79,12 @@ a rule it wants changed is changed there (below).
   by the versions it was sent, and a Prompt node where they differ from the
   request before (`Transcript::prompt_page` reads its views and its diff,
   `Transcript::sent_with` and `sent_tail` a request's part). Every
-  frontend's reducer applies the two events, so each holds the same trace. Its
+  reducer holds that store, the TUI's, ACP's and each open app session's
+  alike, up to its bound, though only the app draws it: accepted, so each
+  holds the same trace. The store starts over with the conversation
+  (`Transcript::clear`, and a saved session put in by `replay_saved`), as
+  the run's record of what it sent does. Every frontend's reducer applies
+  the two events, so each holds the same trace. Its
   layout is decided here too: rows run down in time, your message, each
   request (with what it was sent just before it, where that changed) and
   the end sit on the spine, one reply's calls share a row and

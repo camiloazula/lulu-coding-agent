@@ -250,7 +250,7 @@ where
                 added.tail_from(crate::sent::Source::RevertNote, &note);
             }
             self.capabilities
-                .before_request_noting(ctx, &mut edit, &mut added)
+                .before_request(ctx, &mut edit, &mut added)
                 .await;
         }
         // The run's own system prompt, as the hooks left it, before their

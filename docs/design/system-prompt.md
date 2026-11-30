@@ -185,8 +185,11 @@ capability that added it (the dispatcher notes what grew while each
 capability's `before_request` ran; the work ledger and a revert note are
 the run's own), the tools offered, the reasoning, max tokens and tool
 choice. Each piece is known by its version, the first 128 bits of the
-SHA-256 of its text, and the session keeps the versions it last sent, so a
-text rides with the event only when that version is new to the session.
+SHA-256 of its text, and the session keeps the versions its last request
+was sent, so a text rides with the event only when the request before it
+was not sent that version (a block: from the same capability; a tool:
+among its tools): always on the session's first request, and on the first
+after a resume or `/clear`, which start with nothing kept.
 Watching the request changes nothing in it: the pieces are read from what
 was built, never built again. The Trace view shows a Prompt node where the
 system prompt, the tools or the blocks changed ([app.md](app.md) §16).

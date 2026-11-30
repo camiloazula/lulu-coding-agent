@@ -349,7 +349,13 @@ impl Transcript {
     /// lines and no time: it is marked ([`TurnView::saved`]) instead of
     /// showing a count of nothing. What a session keeps is said once, by the
     /// frontend that opens it (`present::SAVED_KEEPS`), not in every turn.
+    ///
+    /// A saved session's turns open a session that starts over (the run
+    /// loads it with nothing sent): what earlier requests of this
+    /// conversation were sent is forgotten, so the next request is the
+    /// session's first.
     pub fn replay_saved(&mut self, message: String, answer: String) {
+        self.sent = super::trace::SentLedger::default();
         let now = self.now();
         self.begin_at(
             Some(UserMessage {
@@ -413,9 +419,12 @@ impl Transcript {
         steps
     }
 
-    /// Forget the whole conversation: a new session.
+    /// Forget the whole conversation: a new session. What its requests were
+    /// sent goes too: the run starts the new session with nothing sent
+    /// either, so its first request is the conversation's first again.
     pub fn clear(&mut self) {
         self.dropped = 0;
+        self.sent = super::trace::SentLedger::default();
         self.marks.clear();
         self.pending_blocks.clear();
         self.transcript_cells.clear();
