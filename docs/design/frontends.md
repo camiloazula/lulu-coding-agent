@@ -21,7 +21,11 @@ a rule it wants changed is changed there (below).
 - What the conversation is doing as a whole is `Transcript::activity`: idle,
   working, waiting on a question, or stopped (by you, or failed). A cancel is
   never a failure, and a client that shows the state outside the transcript
-  reads it there.
+  reads it there. What such a sign shows for it (off, working, waiting,
+  failed) and how long a failure shows (5 s from when it is first seen, never
+  twice for the same one) is `agent::turn::Signaller`: the TUI's progress bar
+  and the app's running line over its content read the same rule and keep only
+  their drawing.
 - A rejected draft (`DraftRejected`) is never the answer. Its text becomes one
   `RejectedDraft` block. How far it reaches is decided by counting the answer
   text streamed since the last tool call (the event says so), never by which
@@ -56,6 +60,31 @@ a rule it wants changed is changed there (below).
 - The footer is token counts and time, present only when there is something to
   say; notices (a compaction, a cut, a repeating reply) are blocks in order
   with the text around them.
+- A turn's trace is `Transcript::trace` (`agent::turn::trace`): the same turn
+  as typed nodes (your message, each request to the model, the calls its reply
+  made, a wait on you, the end), each with when it began from the turn's
+  start, how long it took and the cell it sits in, and the edges between
+  them. The reducer learns where a request begins and ends from
+  `RequestStart`, which the run sends just before the request's stream (and
+  its `gen_ai.call` span) opens, and `RequestEnd`, which it sends once the
+  stream has ended and the request's usage is settled, after its
+  `ContextUsage`, saying whether the request was answered, failed or stopped
+  by the run. It learns that a question was answered from `Prompt::settle`
+  (`Transcript::answered`; ACP, which answers without a `Prompt`, says it
+  too): the time between the question and the answer is a wait of its own,
+  never the call's. Every frontend's reducer applies the two events, so each
+  holds the same trace. Its
+  layout is decided here too: rows run down in time, your message, each
+  request and the end sit on the spine, one reply's calls share a row and
+  fold past five, and a request's thoughts and text ride inside it. A saved
+  turn is your message and the answer, marked saved. So are the words a
+  drawing says (`TraceTurn::title`, the frame's `Turn 2 · 18.4s · 41k → 1.1k`,
+  and `TraceTurn::words`, a node's type, title, qualifier and time, and
+  `NodeStatus::words`); one turn reads alone (`Transcript::trace_turn_at`),
+  so a drawing keeps the turns that ended and reads again the one that
+  runs. The app
+  draws it as its Trace view ([app.md](app.md) §16); the TUI and ACP do not
+  ([app-trace-proposal.md](app-trace-proposal.md)).
 
 **A change to a turn's rules is one pull request in the reducer, with its test
 there, plus a drawing test per client**: what the TUI draws for the new block
@@ -197,7 +226,8 @@ own, so some of what the TUI and the app draw is not theirs to show:
   of how it was reached. (ACP sends both.)
 - **The live line, the meter and the tray.** An editor draws its own working
   state, and `ContextUsage` is not sent over ACP; the terminal's progress bar
-  is the TUI's alone; one-shot prints the answer on stdout and the notices on
+  is the TUI's and the running line over the content the app's (both on the
+  SDK's `Signaller`), and ACP sends neither; one-shot prints the answer on stdout and the notices on
   stderr, so a script reads the answer alone.
 - **A folded turn, the review pane, popovers, the palette, Settings and Help.**
   They are drawn views. An editor has its own folding, diff review, command

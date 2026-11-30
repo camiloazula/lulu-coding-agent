@@ -1,0 +1,219 @@
+//! A turn from far away (`app.md` §16, Far): its frame one block on
+//! `surface` with the turn's title and four lanes, You, Model, Tools and
+//! Waiting, every node a bar against the turn's own clock. The bars are the
+//! SDK's (`TraceTurn::lanes`); this places them in their tracks and colours
+//! them.
+
+use agent::turn::trace::{Bar, Lanes, Tone, TraceTurn, Track};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    div, px, AnyElement, ClickEvent, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _,
+};
+
+use super::geometry::FramePlace;
+use super::node::{Look, FRAME_RADIUS};
+use crate::theme::{space, Colour, Slot, Tokens, Type as _};
+
+/// A bar is never thinner than this, however short its node.
+pub const BAR_FLOOR: f32 = 2.;
+
+/// Where a bar lies in a track `track_w` wide, from its share of the
+/// turn's clock: its left and its width, never thinner than [`BAR_FLOOR`]
+/// and never out of the track.
+#[must_use]
+pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
+    let w = ((to - from) * track_w).max(BAR_FLOOR).min(track_w);
+    let x = (from * track_w).clamp(0., (track_w - w).max(0.));
+    (x.round(), w.round().max(BAR_FLOOR.min(track_w)))
+}
+
+/// A bar's colour: your message `muted`; a request `ahead`, lighter while
+/// it thinks; a call `tag_path`, `accent` while it runs, `err` once it
+/// failed or was denied, `hint` when it was stopped; a wait `warn`.
+#[must_use]
+pub fn tone(tone: Tone, t: &Tokens) -> Colour {
+    match tone {
+        Tone::Mark => t.muted,
+        Tone::Thinking => t.trace_thinking(),
+        Tone::Writing => t.ahead,
+        Tone::Call => t.tag_path,
+        Tone::Running => t.accent,
+        Tone::Failed => t.err,
+        Tone::Stopped => t.hint,
+        Tone::Wait => t.warn,
+    }
+}
+
+/// The bars of `track` in the order they are painted: the longer first, so a
+/// shorter one that overlaps it (the calls of one reply start together) is
+/// over it and shows; of two as long, a failed or running one last.
+#[must_use]
+pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
+    let loud = |bar: &Bar| matches!(bar.tone, Tone::Failed | Tone::Running);
+    let mut order: Vec<&Bar> = bars.iter().filter(|bar| bar.track == track).collect();
+    order.sort_by(|a, b| b.took_ms.cmp(&a.took_ms).then(loud(a).cmp(&loud(b))));
+    order
+}
+
+/// One lane: its name, then its track with its bars.
+fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
+    let (t, m) = (&look.t, &look.m);
+    let track_w = m.track_w();
+    let bars = painting_order(&lanes.bars, track).into_iter().map(|bar| {
+        let (x, w) = bar_span(track_w, lanes.share(bar));
+        div()
+            .absolute()
+            .top_0()
+            .left(px(x))
+            .w(px(w))
+            .h_full()
+            .rounded(px(BAR_FLOOR))
+            .bg(tone(bar.tone, t))
+    });
+    h_flex()
+        .h(px(m.lane_h))
+        .gap(px(space::S))
+        .items_center()
+        .child(
+            div()
+                .flex_none()
+                .w(px(m.lane_label_w))
+                .slot(Slot::Meta, t)
+                .text_color(t.hint)
+                .truncate()
+                .child(track.words()),
+        )
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .w(px(track_w))
+                .h(px(m.track_h))
+                .rounded(px(BAR_FLOOR))
+                .bg(t.raised)
+                .children(bars),
+        )
+        .into_any_element()
+}
+
+/// A turn's block at Far: on `surface` in a solid `line` border, `accent`
+/// when its turn is the one marked, its title at its top left and its four
+/// lanes under it. A click chooses the turn; a double click fits it.
+pub(super) fn frame(
+    look: &Look,
+    turn: &TraceTurn,
+    placed: &FramePlace,
+    marked: bool,
+) -> AnyElement {
+    let (t, m) = (&look.t, &look.m);
+    let title = turn.title();
+    let lanes = turn.lanes();
+    let hint = t.hint;
+    let at = placed.turn;
+    let view = look.view.clone();
+    look.placed(div(), placed.rect)
+        .id(("trace-frame", at))
+        .test_support()
+        .aria_label(SharedString::from(title.clone()))
+        .aria_selected(marked)
+        .bg(t.surface)
+        .border_1()
+        .border_color(if marked { t.accent } else { t.line })
+        .rounded(px(FRAME_RADIUS))
+        .when(!marked, |frame| {
+            frame.hover(move |frame| frame.border_color(hint))
+        })
+        .cursor_pointer()
+        .on_hover(look.hover(super::Target::Turn(at)))
+        .on_mouse_down(MouseButton::Left, look.hold())
+        .on_click(move |event: &ClickEvent, window, cx| {
+            let clicks = event.click_count();
+            let _ = view.update(cx, |ws, cx| ws.press_frame(at, clicks, window, cx));
+        })
+        .child(
+            div()
+                .absolute()
+                .top(px(space::S))
+                .left(px(space::M))
+                .max_w(px((placed.rect.w - 2. * space::M).max(0.)))
+                .slot(Slot::Meta, t)
+                .text_color(t.muted)
+                .truncate()
+                .child(SharedString::from(title)),
+        )
+        .child(
+            v_flex()
+                .absolute()
+                .top(px(m.frame_top))
+                .left(px(space::M))
+                .gap(px(m.lane_gap))
+                .children(Track::ALL.map(|track| lane(track, &lanes, look))),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::theme::TextSize;
+    use crate::views::trace::geometry::{Metrics, Zoom};
+
+    /// A bar lies at its share of the track; one too short to see is the
+    /// floor's width; one at the clock's end stays inside the track.
+    #[test]
+    fn a_bar_is_at_its_share_never_thinner_than_the_floor_and_inside() {
+        assert_eq!(bar_span(200., (0.25, 0.5)), (50., 50.));
+        assert_eq!(bar_span(200., (0.5, 0.5)), (100., BAR_FLOOR), "the floor");
+        assert_eq!(bar_span(200., (0., 0.)), (0., BAR_FLOOR), "a mark");
+        assert_eq!(
+            bar_span(200., (1., 1.)),
+            (200. - BAR_FLOOR, BAR_FLOOR),
+            "inside at the end"
+        );
+        assert_eq!(bar_span(200., (0., 1.)), (0., 200.), "the whole track");
+    }
+
+    /// A short bar over a long one that starts with it, so both show; of two
+    /// as long, the failed one last.
+    #[test]
+    fn every_bar_shows() {
+        use agent::turn::trace::NodeId;
+        let bar = |node, took_ms, tone| Bar {
+            track: Track::Tools,
+            node: NodeId(node),
+            began_ms: 0,
+            took_ms,
+            tone,
+        };
+        let bars = [
+            bar(1, 40, Tone::Call),
+            bar(2, 4_200, Tone::Failed),
+            bar(3, 4_200, Tone::Call),
+            bar(4, 900, Tone::Running),
+        ];
+        let order: Vec<u64> = painting_order(&bars, Track::Tools)
+            .iter()
+            .map(|bar| bar.node.0)
+            .collect();
+        assert_eq!(order, [3, 2, 4, 1]);
+        assert!(painting_order(&bars, Track::Model).is_empty());
+    }
+
+    /// The lanes fit their block at every text size: four rows under the
+    /// title, the track inside the sides.
+    #[test]
+    fn the_lanes_fit_their_block() {
+        for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
+            let m = Metrics::at(Zoom::Far, size);
+            let rows = m.frame_top + 4. * m.lane_h + 3. * m.lane_gap;
+            assert!(rows < m.far_h, "{size:?}: {rows} in {}", m.far_h);
+            let across = space::M + m.lane_label_w + space::S + m.track_w() + space::M;
+            assert!((across - m.far_w).abs() < 0.5, "{size:?}");
+            assert!(m.track_h <= m.lane_h);
+        }
+    }
+}

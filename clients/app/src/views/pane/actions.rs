@@ -201,6 +201,7 @@ impl Workspace {
     fn rows_moved(&mut self, moved: Option<&str>, cx: &mut Context<Self>) {
         self.files_changed = self.pane.rows.len();
         self.transcript.touch();
+        self.trace.touch();
         let listed: std::collections::HashSet<String> =
             self.pane.rows.iter().map(|row| row.path.clone()).collect();
         self.pane.diffs.retain(|path, _| listed.contains(path));

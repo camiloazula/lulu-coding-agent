@@ -59,6 +59,15 @@ is never stale.
 `HookRunning`, a plugin's hook that has run past 300 ms, is not sent: it is
 the terminal's and the window's live-line word, and an editor has none.
 
+`RequestStart` and `RequestEnd`, where each request to the model begins and
+ends with its own tokens, are not sent: they feed the trace of a turn, which
+ACP has no message for. The router hands them to the turn and the turn's
+reducer applies them, so its trace is the same as any frontend's, and
+nothing goes on the wire for them. The turn's tokens still reach the editor
+in the footer. ACP also tells its reducer when the editor answers a
+permission request (`Transcript::answered`), so a wait on the editor's user
+is never counted as the call's time.
+
 `ToolProgress`, the lines a running command (`bash`) has printed, is not sent,
 as `UsageUpdate` and `ContextUsage` are not: the editor shows the step once,
 when it ends, with the result (`ToolEnd`), which holds the whole output.

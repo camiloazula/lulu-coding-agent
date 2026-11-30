@@ -35,8 +35,16 @@ use image::RgbaImage;
 /// (`app-appearance-large`) and the Done board (`app-done-large`), and the
 /// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
 /// tray's provider menu (`app-provider-popover`, §9.12), and the context
-/// meter's card (`app-context-card`, §9.19).
-pub(crate) const BOARDS: [&str; 49] = [
+/// meter's card (`app-context-card`, §9.19), and the Trace view's sixteen (§16):
+/// a short finished turn under a saved one, a fan of three with a wait, a
+/// crowded turn, a running turn, the strip's switch on the chat, a turn at
+/// Mid (and at Mid at the largest text size), a session at Far, the map on
+/// a long session, the `Follow` chip, a call chosen with its step and its
+/// facts in the pane, a request's page, the end's page, and the caption on a
+/// request, on a call and on a chip at Mid, and the running line's three
+/// (`app-line-running`, `-waiting`, `-failed`, §7): a turn running on a held
+/// clock, a question with the pane open beside, a failure under Trace.
+pub(crate) const BOARDS: [&str; 68] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -86,6 +94,25 @@ pub(crate) const BOARDS: [&str; 49] = [
     "app-sidebar-selection",
     "app-sidebar-pinned",
     "app-strip",
+    "app-trace-done",
+    "app-trace-fan",
+    "app-trace-crowded",
+    "app-trace-running",
+    "app-trace-switch",
+    "app-trace-mid",
+    "app-trace-far",
+    "app-trace-map",
+    "app-trace-follow",
+    "app-trace-mid-large",
+    "app-trace-call",
+    "app-trace-request",
+    "app-trace-end",
+    "app-trace-caption-request",
+    "app-trace-caption-call",
+    "app-trace-caption-mid",
+    "app-line-running",
+    "app-line-waiting",
+    "app-line-failed",
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as

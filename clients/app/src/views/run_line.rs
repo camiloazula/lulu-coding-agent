@@ -1,0 +1,335 @@
+//! The running line over the content (`app.md` §7): 2 px along the strip's
+//! bottom rule, over the centre column only, that says what the session in
+//! front is doing to a reader who has scrolled up, or is far from the live
+//! node in Trace. It shows the SDK's signal ([`agent::turn::Signal`], the same
+//! rule as the terminal's progress bar): a band crossing again and again while
+//! a turn runs, `warn` while a question waits, `err` for 5 s after a failure,
+//! and nothing otherwise.
+//!
+//! It is the one thing in the window that asks for frames continuously, and it
+//! is kept small: a view of its own, mounted cached, that asks for the next
+//! frame only while the session in front runs a turn in the active window, on
+//! a clock that moves, with no less motion asked for. Everywhere else a turn
+//! that runs is a still line. A held clock never asks for a frame, so a test
+//! that settles the window returns.
+
+use std::time::Instant;
+
+use agent::turn::Signal;
+use gpui_kit::{
+    canvas, div, point, px, size, Bounds, ContentMask, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, TestSupportExt as _,
+    WeakEntity, Window,
+};
+
+use super::Workspace;
+use crate::theme::{tokens, Tokens};
+
+/// How tall the line is, drawn over the strip's 1 px rule and the row above
+/// it, so nothing moves when it comes and goes.
+pub const HEIGHT: f32 = 2.;
+
+/// One pass of the band, from entering at the left edge to leaving at the
+/// right.
+pub const PASS_MS: u64 = 2_200;
+
+/// Where the band's four pieces meet, as shares of its width: `accent` rises
+/// from nothing to 35 %, `glint` is at its heart, and it falls to nothing from
+/// 65 % ([`Tokens::running_band`] gives their paint).
+const STOPS: [f32; 5] = [0., 0.35, 0.5, 0.65, 1.];
+
+/// What the line draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// Nothing: the strip's plain rule.
+    Nothing,
+    /// The band that crosses.
+    Band,
+    /// A running turn held still: full width, `accent` at 45 %.
+    Still,
+    /// A question waits: full width, `warn`.
+    Waiting,
+    /// The turn failed: full width, `err`.
+    Failed,
+}
+
+/// What the line draws for `signal`, moving or not ([`moves`]).
+#[must_use]
+pub const fn look(signal: Signal, moving: bool) -> Look {
+    match signal {
+        Signal::Off => Look::Nothing,
+        Signal::Working if moving => Look::Band,
+        Signal::Working => Look::Still,
+        Signal::Waiting => Look::Waiting,
+        Signal::Failed => Look::Failed,
+    }
+}
+
+/// Whether the line moves, and so asks for frames: a turn runs in the session
+/// in front of the active window (`looking`), the clock moves, and the system
+/// asks for no less motion.
+#[must_use]
+pub const fn moves(signal: Signal, looking: bool, clock_still: bool, reduce_motion: bool) -> bool {
+    matches!(signal, Signal::Working) && looking && !clock_still && !reduce_motion
+}
+
+/// The band `elapsed_ms` into the turn, over a column `column` wide: its left
+/// edge and its width, a third of the column. A pure function of the time, so
+/// a pass is the same whatever drew before it: it enters at the left edge
+/// (its right edge at 0) and leaves at the right (its left edge at the
+/// column's width) once each [`PASS_MS`].
+#[must_use]
+pub fn band_at(elapsed_ms: u64, column: f32) -> (f32, f32) {
+    let width = column / 3.;
+    let phase = (elapsed_ms % PASS_MS) as f32 / PASS_MS as f32;
+    (-width + (column + width) * phase, width)
+}
+
+/// The line: the window's, over whichever session is in front.
+pub struct RunLine {
+    /// The session in front, which the line follows ([`Self::follow`]): held
+    /// weakly, so a session closed is never kept by the line.
+    front: Option<WeakEntity<Workspace>>,
+    /// What draws the line again when the session in front changes.
+    watch: Option<Subscription>,
+    /// The moment the line is to wake to take a failure's red away, until
+    /// it has woken.
+    out: Option<Instant>,
+    /// The wake-up itself.
+    waking: Option<Task<()>>,
+    /// How many times the line was drawn: a test reads it against the
+    /// shell's and the session's.
+    renders: u64,
+    /// What it drew last.
+    shown: Look,
+}
+
+impl RunLine {
+    /// A line over no session yet.
+    pub const fn new() -> Self {
+        Self {
+            front: None,
+            watch: None,
+            out: None,
+            waking: None,
+            renders: 0,
+            shown: Look::Nothing,
+        }
+    }
+
+    /// Follow `front`, the session now in front: the line is drawn again each
+    /// time it changes.
+    pub fn follow(&mut self, front: Option<Entity<Workspace>>, cx: &mut Context<Self>) {
+        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+            return;
+        }
+        self.watch = front
+            .as_ref()
+            .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
+        self.front = front.as_ref().map(Entity::downgrade);
+        self.out = None;
+        self.waking = None;
+        cx.notify();
+    }
+
+    /// How many times the line has been drawn.
+    #[must_use]
+    pub const fn renders(&self) -> u64 {
+        self.renders
+    }
+
+    /// When the line wakes itself to take a failure's red away, if it will.
+    #[must_use]
+    pub const fn wakes_at(&self) -> Option<Instant> {
+        self.out
+    }
+
+    /// Whether the line follows a session (one is in front and still open).
+    #[must_use]
+    pub fn follows(&self) -> bool {
+        self.front.as_ref().is_some_and(|ws| ws.upgrade().is_some())
+    }
+
+    /// What the line drew last.
+    #[must_use]
+    pub const fn shown(&self) -> Look {
+        self.shown
+    }
+
+    /// Draw the line again when the failure that shows goes out. The wake
+    /// forgets its moment before it draws, so a wake that came early is set
+    /// again by that draw.
+    fn wake_at(&mut self, at: Instant, cx: &mut Context<Self>) {
+        if self.out == Some(at) {
+            return;
+        }
+        let wait = at.saturating_duration_since(Instant::now());
+        self.out = Some(at);
+        self.waking = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |line, cx| {
+                line.out = None;
+                cx.notify();
+            });
+        }));
+    }
+}
+
+impl Default for RunLine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Render for RunLine {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        let t = *tokens(cx);
+        let Some(front) = self.front.as_ref().and_then(WeakEntity::upgrade) else {
+            self.shown = Look::Nothing;
+            return line(Look::Nothing, 0, &t);
+        };
+        let (signal, moving, elapsed, still, goes_out) = {
+            let ws = front.read(cx);
+            let signal = ws.signal();
+            let still = ws.is_clock_still();
+            (
+                signal,
+                moves(signal, ws.is_looking(), still, cx.reduce_motion()),
+                ws.conversation.turn_elapsed_ms().unwrap_or(0),
+                still,
+                ws.signal_goes_out_at(),
+            )
+        };
+        // A failure shows until its 5 s are up: nothing else may draw the
+        // window then, so the line wakes itself once. A held clock never
+        // moves on, and is never woken.
+        if let Some(at) = goes_out.filter(|_| signal == Signal::Failed && !still) {
+            self.wake_at(at, cx);
+        } else {
+            self.out = None;
+            self.waking = None;
+        }
+        let look = look(signal, moving);
+        self.shown = look;
+        if look == Look::Band {
+            // The next frame draws this view again, and only this view of the
+            // session's: the line is mounted cached beside it.
+            window.request_animation_frame();
+        }
+        line(look, elapsed, &t)
+    }
+}
+
+/// The line, named for a test that reads where it is.
+fn line(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+    div()
+        .id("run-line")
+        .test_support()
+        .size_full()
+        .child(paint(look, elapsed, t))
+        .into_any_element()
+}
+
+/// The line as drawn: nothing, a full-width colour, or the band at `elapsed`.
+fn paint(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+    let full = |colour| div().size_full().bg(colour).into_any_element();
+    match look {
+        Look::Nothing => div().size_full().into_any_element(),
+        Look::Still => full(t.still_line()),
+        Look::Waiting => full(t.warn),
+        Look::Failed => full(t.err),
+        Look::Band => {
+            let pieces = t.running_band();
+            canvas(
+                |_, _, _| {},
+                move |bounds, (), window, _| {
+                    let column = bounds.size.width.as_f32();
+                    let (left, width) = band_at(elapsed, column);
+                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                        for (at, piece) in pieces.iter().enumerate() {
+                            let from = left + width * STOPS[at];
+                            let to = left + width * STOPS[at + 1];
+                            let piece_bounds = Bounds::new(
+                                point(bounds.origin.x + px(from), bounds.origin.y),
+                                size(px(to - from), bounds.size.height),
+                            );
+                            window.paint_quad(gpui_kit::fill(piece_bounds, *piece));
+                        }
+                    });
+                },
+            )
+            .size_full()
+            .into_any_element()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    /// The band is a third of the column, enters with its right edge at the
+    /// left edge, crosses in 2.2 s and starts again: the same at the same
+    /// time, whatever came before.
+    #[test]
+    fn the_band_is_a_pure_function_of_the_time() {
+        let column = 900.;
+        let (left, width) = band_at(0, column);
+        assert!(close(width, 300.), "{width}");
+        assert!(close(left, -300.), "enters at the left edge: {left}");
+        let (half, _) = band_at(PASS_MS / 2, column);
+        assert!(close(half, 300.), "half way, centred: {half}");
+        let (late, _) = band_at(PASS_MS - 1, column);
+        assert!(
+            late < column && late > column - 1.,
+            "leaving at the right: {late}"
+        );
+        assert_eq!(band_at(PASS_MS, column), band_at(0, column), "again");
+        assert_eq!(
+            band_at(7 * PASS_MS + 123, column),
+            band_at(123, column),
+            "no state: the seventh pass is the first"
+        );
+        let (_, narrow) = band_at(0, 600.);
+        assert!(close(narrow, 200.), "a third of whatever column: {narrow}");
+        // Its pieces cover it, left to right, with the heart at the middle.
+        assert_eq!((STOPS[0], STOPS[4]), (0., 1.));
+        assert!(STOPS.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(close(STOPS[2], 0.5));
+    }
+
+    /// Frames are asked for only while a turn runs in the session in front of
+    /// the active window, on a moving clock with no less motion asked for:
+    /// never on a held clock, never for a question or a failure.
+    #[test]
+    fn only_a_running_turn_in_front_of_the_active_window_moves() {
+        assert!(moves(Signal::Working, true, false, false));
+        assert!(
+            !moves(Signal::Working, false, false, false),
+            "behind, or not in front"
+        );
+        assert!(!moves(Signal::Working, true, true, false), "a held clock");
+        assert!(!moves(Signal::Working, true, false, true), "less motion");
+        for signal in [Signal::Off, Signal::Waiting, Signal::Failed] {
+            assert!(!moves(signal, true, false, false), "{signal:?}");
+        }
+    }
+
+    /// What each signal draws: a still line where a running turn does not
+    /// move, the full width for a question and a failure, nothing when off.
+    #[test]
+    fn each_signal_draws_its_look() {
+        assert_eq!(look(Signal::Working, true), Look::Band);
+        assert_eq!(look(Signal::Working, false), Look::Still);
+        for moving in [true, false] {
+            assert_eq!(look(Signal::Off, moving), Look::Nothing);
+            assert_eq!(look(Signal::Waiting, moving), Look::Waiting);
+            assert_eq!(look(Signal::Failed, moving), Look::Failed);
+        }
+    }
+}

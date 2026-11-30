@@ -891,6 +891,31 @@ pub(crate) fn two_thousand_steps(mut cx: HeadlessAppContext, out: &Path, dark: b
         out,
         &super::golden::named("app-2000-steps", dark),
     );
+    // The same streamed word with the pane open on the last step, its
+    // facts read from the running turn's trace.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.expand(window, cx));
+    })
+    .unwrap();
+    let _ = frame(&mut cx);
+    let mut pane_worst = Duration::ZERO;
+    let mut pane_total = Duration::ZERO;
+    for word in 0..10 {
+        let began = Instant::now();
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                ws.apply_events(vec![text(&format!("more{word} "))], cx);
+            });
+        });
+        let _ = frame(&mut cx);
+        let spent = began.elapsed();
+        pane_worst = pane_worst.max(spent);
+        pane_total += spent;
+    }
+    eprintln!(
+        "one streamed event with the pane on the last step: mean {:?}, worst {pane_worst:?}",
+        pane_total / 10
+    );
 }
 
 /// Click the element `id` and draw twice.

@@ -1,0 +1,675 @@
+//! The running line over the content (`docs/design/app.md` §7, §11): its
+//! three boards on a held clock (a running turn's still line, a question
+//! waiting with the pane open beside, a failed turn under Trace), where it
+//! lies and how wide it is, and what it costs: it alone asks for frames, and
+//! only while a turn runs in front of the active window on a moving clock.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use agent::{AgentErrorSource, AgentEvent};
+use gpui_kit::component::{Root, TITLE_BAR_HEIGHT};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
+use lulu_app::facts::Facts;
+use lulu_app::views::run_line::{Look, HEIGHT};
+use lulu_app::views::{Shell, Tab, View, Workspace};
+
+use super::boards::{capture, play, read, read_end, repo, text, thought, wait, Beat};
+use super::cards::{approval, SHELL_RS};
+use crate::Settle as _;
+
+/// A window `width` wide over one scripted session with `rows` in its
+/// sidebar, its clock held still or not.
+fn window(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    still: bool,
+    rows: Vec<lulu_app::sessions::SessionRow>,
+) -> (WindowHandle<Root>, Entity<Workspace>, Entity<Shell>) {
+    let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
+    let facts = Facts::new(agent::Config::default(), Some(model));
+    let folder = repo();
+    let mut made = None;
+    let handle = cx
+        .open_window(size(px(width), px(900.)), |window, cx| {
+            let workspace = cx.new(|cx| {
+                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                if still {
+                    ws.hold_clock_still();
+                }
+                ws.set_sessions(rows, Some("s-0".to_string()));
+                ws
+            });
+            let shell = Shell::over(workspace.clone(), window, cx);
+            if still {
+                shell.update(cx, |shell, _| shell.hold_clock_still());
+            }
+            made = Some((workspace, shell.clone()));
+            cx.new(|cx| Root::new(shell, window, cx))
+        })
+        .unwrap();
+    let (ws, shell) = made.unwrap();
+    (handle, ws, shell)
+}
+
+fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// What the line drew last, and where it lies.
+fn line(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    shell: &Entity<Shell>,
+) -> (Look, gpui_kit::Bounds<gpui_kit::Pixels>) {
+    let look = cx.update(|cx| shell.read(cx).run_line().read(cx).shown());
+    let bounds = cx
+        .update_window(handle.into(), |_, window, _| {
+            window.find("run-line").bounds()
+        })
+        .unwrap();
+    (look, bounds)
+}
+
+/// The line lies over the strip's rule, its last 2 px, from the sidebar's
+/// edge, `width` wide.
+fn assert_over_the_rule(bounds: gpui_kit::Bounds<gpui_kit::Pixels>, left: f32, width: f32) {
+    let strip = TITLE_BAR_HEIGHT.as_f32();
+    assert!(
+        (bounds.origin.y.as_f32() - (strip - HEIGHT)).abs() < 0.5
+            && (bounds.size.height.as_f32() - HEIGHT).abs() < 0.5,
+        "over the strip's rule: {bounds:?}"
+    );
+    assert!(
+        (bounds.origin.x.as_f32() - left).abs() < 0.5,
+        "from the sidebar's edge ({left}): {bounds:?}"
+    );
+    assert!(
+        (bounds.size.width.as_f32() - width).abs() < 0.5,
+        "{width} wide: {bounds:?}"
+    );
+}
+
+fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
+    a.iter().zip(b).map(|(a, b)| u32::from(a.abs_diff(b))).sum()
+}
+
+/// What the picture shows along the strip's rule: its own row and the row
+/// above it (2 px, four device rows at 2x) are the line's colour across the
+/// column, from `left` and `width` wide, and the rule beyond it (over a pane
+/// beside the column, when `beyond`) is `line`, the plain rule. Each of the
+/// line's colours is opaque, so every row reads the same.
+#[allow(clippy::many_single_char_names, reason = "x and y: a pixel's place")]
+fn assert_drawn_over_the_rule(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    look: Look,
+    left: f32,
+    width: f32,
+    beyond: bool,
+) {
+    use lulu_app::theme::Role;
+    let bytes = super::theme::bytes;
+    let t = cx.update(|cx| *lulu_app::theme::tokens(cx));
+    let image = cx
+        .capture_screenshot(handle.into())
+        .expect("Metal rendering");
+    let scale = cx
+        .update_window(handle.into(), |_, window, _| {
+            image.width() as f32 / window.viewport_size().width.as_f32()
+        })
+        .unwrap();
+    let strip = TITLE_BAR_HEIGHT.as_f32();
+    let pixel = |x: f32, y: f32| {
+        let p = image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
+        [p[0], p[1], p[2]]
+    };
+    let rule = bytes(t.of(Role::Line));
+    // Every device row of the 2 px: the rule's own and the one above it.
+    let rows: Vec<f32> = (0..(HEIGHT * scale) as u32)
+        .map(|n| strip - HEIGHT + n as f32 / scale)
+        .collect();
+    for at in [0.1, 0.5, 0.9] {
+        let x = left + width * at;
+        for &y in &rows {
+            let p = pixel(x, y);
+            let wanted = match look {
+                Look::Waiting => bytes(t.of(Role::Warn)),
+                Look::Failed => bytes(t.of(Role::Err)),
+                Look::Still => bytes(t.still_line()),
+                Look::Nothing | Look::Band => unreachable!("boards hold the clock"),
+            };
+            assert!(
+                distance(p, wanted) <= 12,
+                "{look:?} at ({x}, {y}): {p:?}, not {wanted:?}: one colour over every row"
+            );
+        }
+    }
+    if beyond {
+        // Over the pane, past the column's edge, the rule is plain.
+        let p = pixel(left + width + 24., strip - 1. + 0.5 / scale);
+        assert!(
+            distance(p, rule) <= 12,
+            "the pane's rule is plain: {p:?}, not {rule:?}"
+        );
+    }
+}
+
+/// A few reads of the turn that runs.
+fn reading() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![thought("The reducer folds events into blocks.")]),
+        wait(1_200),
+        Beat::Events(vec![read("c1", "sdk/agent/src/turn/activity.rs")]),
+        wait(20),
+        Beat::Events(vec![read_end("c1", 120)]),
+        Beat::Events(vec![read(
+            "c2",
+            "clients/cli/src/runtime/terminal/progress_bar.rs",
+        )]),
+        wait(4_000),
+    ]
+}
+
+fn light(cx: &mut HeadlessAppContext, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+}
+
+/// A running turn on a held clock: the still line, full width over the
+/// column, `accent` at 45 %. On a held clock it never asks for a frame.
+pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    light(&mut cx, dark);
+    let (handle, ws, shell) = window(&mut cx, 1100., true, super::boards::sessions());
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.begin_turn("how does the progress bar decide red?", cx);
+        });
+    });
+    play(&mut cx, handle, &ws, reading());
+    render(&mut cx, handle);
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_eq!(look, Look::Still, "a held clock holds the band still");
+    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
+    assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
+    let asked = cx
+        .update_window(handle.into(), |_, window, cx| {
+            window.simulate_next_frame(cx)
+        })
+        .unwrap();
+    assert_eq!(asked, 0, "a held clock asks for no frame");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-line-running", dark),
+    );
+}
+
+/// A question waits, with the pane open beside the column: full width of the
+/// column in `warn`, ending at the pane's edge, which keeps its plain rule.
+pub(crate) fn waiting_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    light(&mut cx, dark);
+    let (handle, ws, shell) = window(&mut cx, 1440., true, super::boards::sessions());
+    let file = super::boards::repo_dir().join(SHELL_RS);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "hint(\"esc\", \"leave out\")\n").unwrap();
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.begin_turn("the card should say esc skip", cx);
+        });
+    });
+    play(
+        &mut cx,
+        handle,
+        &ws,
+        vec![
+            Beat::Events(vec![read("c1", SHELL_RS)]),
+            wait(10),
+            Beat::Events(vec![read_end("c1", 212)]),
+            Beat::Events(vec![super::boards::edit("c4", SHELL_RS), approval(7, "c4")]),
+        ],
+    );
+    render(&mut cx, handle);
+    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_eq!(look, Look::Waiting);
+    assert_over_the_rule(bounds, sidebar, 1440. - sidebar);
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_eq!(look, Look::Waiting);
+    assert_over_the_rule(bounds, sidebar, 1440. - sidebar - pane);
+    assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1440. - sidebar - pane, true);
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-line-waiting", dark),
+    );
+}
+
+/// A turn that failed, under the Trace view: full width in `err`. On a held
+/// clock its 5 s never pass, and nothing is set to wake the line.
+pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    light(&mut cx, dark);
+    let (handle, ws, shell) = window(&mut cx, 1100., true, super::boards::sessions());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the screenshot tests", cx)));
+    let mut beats = reading();
+    beats.push(Beat::Events(vec![text("Reading the bar's rule first.")]));
+    beats.push(Beat::Events(vec![
+        AgentEvent::Error {
+            message: "the model's server went away".to_string(),
+            source: AgentErrorSource::Run,
+        },
+        AgentEvent::TurnIdle,
+    ]));
+    play(&mut cx, handle, &ws, beats);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_eq!(look, Look::Failed, "under Trace as under Chat");
+    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
+    assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        None,
+        "a held clock is never woken"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-line-failed", dark),
+    );
+}
+
+/// Where the pane is the column (under 1280 px, or expanded), the line spans
+/// it whole; beside it, it stops at the pane's edge; with the sidebar hidden it
+/// starts at the window's edge; idle, it draws nothing. Each is drawn, and the
+/// rule under it read.
+pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
+    let (handle, ws, shell) = window(&mut cx, 1100., true, super::boards::sessions());
+    render(&mut cx, handle);
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Nothing, "idle");
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_eq!(look, Look::Still);
+    assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
+    assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
+
+    // At 1440 px the pane sits beside the column, and the line stops at it.
+    let (handle, ws, shell) = window(&mut cx, 1440., true, super::boards::sessions());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_over_the_rule(bounds, sidebar, 1440. - sidebar - pane);
+    assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1440. - sidebar - pane, true);
+
+    // Expanded, the pane is the column at any width.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.set_pane_expanded(true, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_over_the_rule(bounds, sidebar, 1440. - sidebar);
+    assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1440. - sidebar, false);
+
+    // With the sidebar hidden it runs from the window's edge.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.set_pane_expanded(false, window, cx));
+        window.dispatch_action(
+            Box::new(lulu_app::keymap::Do(lulu_app::keymap::Act::ToggleSidebar)),
+            cx,
+        );
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(cx.update(|cx| ws.read(cx).sidebar_width()), 0., "hidden");
+    let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
+    let (look, bounds) = line(&mut cx, handle, &shell);
+    assert_over_the_rule(bounds, 0., 1440. - pane);
+    assert_drawn_over_the_rule(&mut cx, handle, look, 0., 1440. - pane, true);
+}
+
+/// The turn failed, its error and its end.
+fn failure() -> Vec<AgentEvent> {
+    vec![
+        AgentEvent::Error {
+            message: "boom".to_string(),
+            source: AgentErrorSource::Run,
+        },
+        AgentEvent::TurnIdle,
+    ]
+}
+
+/// On a moving clock: a failure's red goes out when its 5 s are up, by the
+/// line's own wake; the line follows the session brought to the front, where
+/// a failure older than 5 s shows nothing; and once the last session closes,
+/// the line follows none and is not drawn. Real time passes here (5 s), as
+/// the conversation's clock is the wall clock.
+pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAppContext) {
+    let (handle, a, shell) = window(&mut cx, 1440., false, super::boards::sessions());
+    let b = cx
+        .update_window(handle.into(), |_, window, cx| {
+            let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
+            let facts = Facts::new(agent::Config::default(), Some(model));
+            let folder = super::boards::repo_dir();
+            let b = cx.new(|cx| Workspace::new(None, None, facts, folder.clone(), window, cx));
+            shell.update(cx, |shell, cx| {
+                shell.adopt(b.clone(), folder, window, cx);
+                shell.switch_to(0, window, cx);
+                // Behind another window, so no frame is asked for meanwhile.
+                shell.set_active(false, cx);
+            });
+            b
+        })
+        .unwrap();
+    for ws in [&a, &b] {
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                ws.begin_turn("a turn that fails", cx);
+                ws.apply_events(failure(), cx);
+            });
+        });
+    }
+    render(&mut cx, handle);
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed, "a's red");
+    let goes_out = cx.update(|cx| a.read(cx).signal_goes_out_at());
+    assert!(goes_out.is_some());
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        goes_out
+    );
+
+    // The 5 s pass: the wake draws the line, and the red is gone.
+    let five = agent::turn::FAILED_FOR + Duration::from_millis(100);
+    std::thread::sleep(five);
+    cx.advance_clock(five);
+    cx.settle();
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).run_line().read(cx).shown()),
+        Look::Nothing,
+        "the wake drew the line without its red"
+    );
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        None,
+        "the wake forgot its moment"
+    );
+
+    // b to the front: its failure is older than 5 s and shows nothing; a turn
+    // of b's is what the line shows next.
+    cx.update_window(handle.into(), |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.switch_to(1, window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        Look::Nothing,
+        "b's old failure"
+    );
+    cx.update(|cx| b.update(cx, |ws, cx| ws.begin_turn("again", cx)));
+    render(&mut cx, handle);
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        Look::Still,
+        "the line follows b (still: the window is behind another)"
+    );
+
+    // The last sessions close: the line follows none and is not drawn.
+    cx.update(|cx| b.update(cx, |ws, cx| ws.apply_events(vec![AgentEvent::TurnIdle], cx)));
+    cx.update_window(handle.into(), |_, window, cx| {
+        shell.update(cx, |shell, cx| shell.close_front_workspace(window, cx));
+    })
+    .unwrap();
+    cx.settle();
+    render(&mut cx, handle);
+    assert_eq!(cx.update(|cx| shell.read(cx).open_count()), 0, "all closed");
+    assert!(
+        !cx.update(|cx| shell.read(cx).run_line().read(cx).follows()),
+        "the line holds no session"
+    );
+    assert!(
+        !cx.update_window(handle.into(), |_, window, _| window
+            .try_find("run-line")
+            .is_some())
+            .unwrap(),
+        "nothing is drawn"
+    );
+}
+
+/// Draws while a turn runs, over `frames` frames of a display at `hz`: how
+/// many times the line, the shell and the session were drawn, how many of
+/// the frames drew anything, and the time those frames took. A test window
+/// draws itself as it settles what it was told (the tick's notification, the
+/// frame the line asked for), so a frame is timed whole: the clock moving
+/// on, what it wakes, and the draw that follows.
+struct Cost {
+    line: u64,
+    shell: u64,
+    session: u64,
+    draws: u32,
+    spent: Duration,
+    worst: Duration,
+}
+
+fn cost(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+    shell: &Entity<Shell>,
+    frames: u32,
+    hz: u32,
+) -> Cost {
+    let line_entity = cx.update(|cx| shell.read(cx).run_line().clone());
+    let counts = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| {
+            (
+                line_entity.read(cx).renders(),
+                shell.read(cx).renders(),
+                ws.read(cx).renders(),
+            )
+        })
+    };
+    let before = counts(cx);
+    let step = Duration::from_secs(1) / hz;
+    let (mut draws, mut spent, mut worst) = (0, Duration::ZERO, Duration::ZERO);
+    let mut last = before;
+    for _ in 0..frames {
+        let began = Instant::now();
+        cx.advance_clock(step);
+        cx.settle();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.simulate_next_frame(cx)
+        })
+        .unwrap();
+        cx.settle();
+        let took = began.elapsed();
+        let now = counts(cx);
+        if now != last {
+            draws += 1;
+            spent += took;
+            worst = worst.max(took);
+        }
+        last = now;
+    }
+    Cost {
+        line: last.0 - before.0,
+        shell: last.1 - before.1,
+        session: last.2 - before.2,
+        draws,
+        spent,
+        worst,
+    }
+}
+
+/// How many frames the window asks for once the frame asked for before a
+/// change is delivered and drawn: what the line asks for in its new state.
+fn asked_after(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> usize {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.simulate_next_frame(cx);
+        window.render_frame(cx);
+        window.simulate_next_frame(cx)
+    })
+    .unwrap()
+}
+
+/// A sidebar of sixty saved sessions: what the shell draws again on each of
+/// its frames.
+fn crowded() -> Vec<lulu_app::sessions::SessionRow> {
+    let list: Vec<(String, String, String)> = (0..60)
+        .map(|n| {
+            (
+                format!("s-{n}"),
+                format!("Session number {n} about the bridge and the reducer"),
+                format!("{}h ago", n + 1),
+            )
+        })
+        .collect();
+    let borrowed: Vec<(&str, &str, &str)> = list
+        .iter()
+        .map(|(id, title, when)| (id.as_str(), title.as_str(), when.as_str()))
+        .collect();
+    super::sessions::saved(&borrowed)
+}
+
+/// What the line costs while a turn runs, measured on a moving clock over a
+/// simulated second at 60 and at 120 Hz, beside the same second with the line
+/// held still (the window behind another), where only the 80 ms tick draws:
+/// the line and the shell around it are drawn at the display's rate, the
+/// session only at the tick. The numbers go to stderr; the test holds the
+/// structure, and a ceiling on a frame of a debug build.
+pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
+    let (handle, ws, shell) = window(&mut cx, 1440., false, crowded());
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.begin_turn("how does the progress bar decide red?", cx);
+        });
+    });
+    play(&mut cx, handle, &ws, reading());
+    render(&mut cx, handle);
+    assert!(
+        cx.update(|cx| ws.read(cx).is_looking()),
+        "in front of the active window"
+    );
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Band);
+    assert_eq!(
+        asked_after(&mut cx, handle),
+        1,
+        "running in front of the active window, the line asks for the next frame"
+    );
+
+    for hz in [60, 120] {
+        let moving = cost(&mut cx, handle, &ws, &shell, hz, hz);
+        eprintln!(
+            "the running line at {hz} Hz, a second: line {} renders, shell {}, session {}; {} draws, {:?} in all, worst {:?}",
+            moving.line, moving.shell, moving.session, moving.draws, moving.spent, moving.worst
+        );
+        assert!(
+            moving.line + 2 >= u64::from(hz),
+            "the line is drawn at the display's rate: {}",
+            moving.line
+        );
+        assert!(
+            moving.session <= 14,
+            "the session is drawn at the tick, never at the frame rate: {}",
+            moving.session
+        );
+        // The shell is on the way from the window's root to the line, so it is
+        // drawn on each of the line's frames, the sidebar and the strip with it
+        // (`app-trace-proposal.md` §10 says why it stays there).
+        assert!(
+            (u64::from(hz)..=u64::from(hz) + 14).contains(&moving.shell),
+            "the shell is drawn once with each of the line's frames and the tick's: {}",
+            moving.shell
+        );
+        // About 2 ms at worst on a debug build; five times that is a frame
+        // gone wrong, not a busy machine.
+        assert!(
+            moving.worst < Duration::from_millis(10),
+            "a frame of the line: {:?}",
+            moving.worst
+        );
+    }
+
+    // Behind another window: the still line, no frames; the tick still draws.
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(false, cx)));
+    render(&mut cx, handle);
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        Look::Still,
+        "behind another window"
+    );
+    let asked = asked_after(&mut cx, handle);
+    assert_eq!(asked, 0, "behind another window, no frame is asked for");
+    let tick = cost(&mut cx, handle, &ws, &shell, 120, 120);
+    eprintln!(
+        "the tick alone, a second: line {} renders, shell {}, session {}; {} draws, {:?} in all, worst {:?}",
+        tick.line, tick.shell, tick.session, tick.draws, tick.spent, tick.worst
+    );
+    assert!(tick.draws <= 14, "only the tick draws: {}", tick.draws);
+
+    // A question: still, full width, no frames, the tick still ticking.
+    cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
+    render(&mut cx, handle);
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Waiting);
+    let asked = asked_after(&mut cx, handle);
+    assert_eq!(asked, 0, "a question asks for no frame");
+
+    // A failure on a moving clock: red, and one wake-up set for its end.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(
+                vec![
+                    AgentEvent::Error {
+                        message: "boom".to_string(),
+                        source: AgentErrorSource::Run,
+                    },
+                    AgentEvent::TurnIdle,
+                ],
+                cx,
+            );
+        });
+    });
+    render(&mut cx, handle);
+    assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed);
+    let goes_out = cx.update(|cx| ws.read(cx).signal_goes_out_at());
+    assert!(goes_out.is_some());
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        goes_out,
+        "one wake-up, at the failure's end"
+    );
+    let asked = asked_after(&mut cx, handle);
+    assert_eq!(asked, 0, "a failure asks for no frame");
+}

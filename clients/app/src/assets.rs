@@ -62,6 +62,15 @@ gpui_kit::assets::icon_assets!(
         Minimize2,
         Brain,
         Paperclip,
+        MessageCircle,
+        TextSearch,
+        FilePenLine,
+        Layers,
+        Webhook,
+        FoldVertical,
+        MessagesSquare,
+        Workflow,
+        TextAlignStart,
     ]
 );
 
@@ -149,6 +158,17 @@ mod tests {
             "icons/download.svg",
             "icons/brain.svg",
             "icons/paperclip.svg",
+            "icons/message-circle.svg",
+            "icons/text-search.svg",
+            "icons/file-pen-line.svg",
+            "icons/layers.svg",
+            "icons/webhook.svg",
+            "icons/fold-vertical.svg",
+            "icons/messages-square.svg",
+            "icons/workflow.svg",
+            "icons/text-align-start.svg",
+            "icons/file-text.svg",
+            "icons/square-terminal.svg",
         ] {
             let svg = AppAssets.load(path).unwrap();
             assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");

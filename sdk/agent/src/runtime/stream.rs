@@ -58,6 +58,10 @@ pub(super) struct StreamOutcome {
     /// only the continuation: all of it is dropped and the carried text stays
     /// as it was (it holds the copies the rule allows before a third).
     pub(super) repeat_cut: Option<(usize, usize)>,
+    /// How long the model took to begin answering (its first text, thought
+    /// or tool call), as the `gen_ai.call` span measures it; `None` when it
+    /// never did.
+    pub(super) first_token: Option<std::time::Duration>,
 }
 
 impl StreamOutcome {
@@ -165,11 +169,24 @@ where
         let mut repeat_think = think_limit.map(|_| super::repetition::RepeatWatch::default());
         let mut thinking_repeat: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
+        let mut first_token: Option<std::time::Duration> = None;
 
         let result: Result<(), AgentError> = async {
+            let sent = std::time::Instant::now();
             let mut stream = self.model.stream(req);
             while let Some(event) = stream.next().await {
-                match event.map_err(AgentError::Model)? {
+                let event = event.map_err(AgentError::Model)?;
+                if first_token.is_none()
+                    && matches!(
+                        event,
+                        StreamEvent::TextDelta(_)
+                            | StreamEvent::ThinkingDelta(_)
+                            | StreamEvent::ToolCallStart { .. }
+                    )
+                {
+                    first_token = Some(sent.elapsed());
+                }
+                match event {
                     StreamEvent::TextDelta(d) => {
                         let _ = tx.send(RunEvent::TextDelta(d.clone())).await;
                         text_buf.push_str(&d);
@@ -250,6 +267,8 @@ where
                     StreamEvent::Done { usage, stop } => {
                         usage_delta.input_tokens += usage.input_tokens;
                         usage_delta.output_tokens += usage.output_tokens;
+                        usage_delta.cache_read_tokens += usage.cache_read_tokens;
+                        usage_delta.cache_creation_tokens += usage.cache_creation_tokens;
                         last_stop = stop;
                         saw_done = true;
                     }
@@ -306,6 +325,7 @@ where
             thinking_cut,
             thinking_repeat,
             repeat_cut,
+            first_token,
         }
     }
 }

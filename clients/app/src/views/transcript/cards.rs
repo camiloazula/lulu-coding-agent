@@ -234,11 +234,17 @@ impl Workspace {
     /// What is on screen that `esc` could answer, for the ladder the TUI also
     /// walks (`agent::ladder`).
     pub(in crate::views) fn ladder_rung(&self, typed: bool, cx: &App) -> ladder::Rung {
+        ladder::escape(self.ladder_escape(typed, cx))
+    }
+
+    /// What is on screen for the ladder (`agent::ladder::Escape`), with
+    /// `typed` text or not.
+    pub(in crate::views) fn ladder_escape(&self, typed: bool, cx: &App) -> ladder::Escape {
         // The window's sheet is a surface above all of it: the keys never
         // reach the conversation under it, but if one does, it answers and
         // closes nothing.
         let sheet = self.sheet_open(cx);
-        ladder::escape(ladder::Escape {
+        ladder::Escape {
             // The pane is the TUI's detail view: it closes first.
             detail: self.pane_covers() && !sheet,
             surface: sheet
@@ -254,7 +260,7 @@ impl Workspace {
             command: self.transcript.cards.runs.is_running(),
             running: self.conversation.running(),
             typed,
-        })
+        }
     }
 
     // -- the question ---------------------------------------------------
@@ -281,6 +287,7 @@ impl Workspace {
             return;
         };
         self.transcript.touch();
+        self.trace.touch();
         self.send_ops(ops, cx);
         cx.notify();
     }
@@ -308,6 +315,7 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 ws.conversation.push_blocks([Block::Error { text: failed }]);
                 ws.transcript.touch();
+                ws.trace.touch();
                 cx.notify();
             });
         })
@@ -418,6 +426,7 @@ impl Workspace {
     fn print(&mut self, blocks: impl IntoIterator<Item = Block>, cx: &mut Context<Self>) {
         self.conversation.push_blocks(blocks);
         self.transcript.touch();
+        self.trace.touch();
         cx.notify();
     }
 
@@ -573,6 +582,7 @@ impl Workspace {
         self.conversation.begin_unasked();
         self.stir();
         self.transcript.touch();
+        self.trace.follow_again();
         self.transcript.follow(cx);
         self.keep_ticking(cx);
         cx.notify();

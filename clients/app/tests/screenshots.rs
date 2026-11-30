@@ -103,6 +103,14 @@ mod closing;
 #[path = "screenshots/projects.rs"]
 mod projects;
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots/trace.rs"]
+mod trace;
+
+#[cfg(target_os = "macos")]
+#[path = "screenshots/run_line.rs"]
+mod run_line;
+
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
@@ -126,8 +134,8 @@ impl Settle for gpui_kit::HeadlessAppContext {
 mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
-        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, sessions,
-        settings, sheets, sidebar, theme, viewer, worktrees,
+        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, run_line,
+        sessions, settings, sheets, sidebar, theme, trace, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -498,6 +506,10 @@ mod macos {
             files::board(context(), &out, dark);
             markdown::board(context(), &out, dark);
             viewer::board(context(), &out, dark);
+            trace::boards(context, &out, dark);
+            run_line::running_board(context(), &out, dark);
+            run_line::waiting_board(context(), &out, dark);
+            run_line::failed_board(context(), &out, dark);
             sidebar_boards(&out, dark);
         }
     }
@@ -807,6 +819,50 @@ mod macos {
             an_unfolded_row_stays_under_the_pointer();
             return;
         }
+        // `-- trace`: the Trace view's boards and flows.
+        if std::env::args().nth(1).as_deref() == Some("trace") {
+            for dark in [true, false] {
+                trace::boards(context, &out_dir(), dark);
+            }
+            trace::the_switch_and_its_key_change_the_view(context());
+            trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+            trace::reading_a_node(context());
+            trace::asides_far_search_and_gone(context());
+            trace::the_zoom_steps_fits_and_follows(context());
+            trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
+            cards::the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
+            trace::three_hundred_nodes(context());
+            trace::forty_turns_idle(context());
+            trace::a_running_turn_after_forty(context());
+            golden::finish(false);
+            return;
+        }
+        // `-- long`: the 2,000-step board alone, its numbers on stderr (not
+        // compared).
+        if std::env::args().nth(1).as_deref() == Some("long") {
+            boards::two_thousand_steps(context(), &out_dir(), true);
+            return;
+        }
+        // `-- line`: the running line's boards, where it lies and what it costs.
+        if std::env::args().nth(1).as_deref() == Some("line") {
+            for dark in [true, false] {
+                run_line::running_board(context(), &out_dir(), dark);
+                run_line::waiting_board(context(), &out_dir(), dark);
+                run_line::failed_board(context(), &out_dir(), dark);
+            }
+            run_line::the_line_spans_the_column(context());
+            run_line::the_red_goes_out_and_the_line_follows_the_front(context());
+            run_line::only_the_line_asks_for_frames(context());
+            golden::finish(false);
+            return;
+        }
+        // `-- trace-cost`: what a frame of the Trace plane costs, alone.
+        if std::env::args().nth(1).as_deref() == Some("trace-cost") {
+            trace::three_hundred_nodes(context());
+            trace::forty_turns_idle(context());
+            trace::a_running_turn_after_forty(context());
+            return;
+        }
         if std::env::args().nth(1).as_deref() == Some("live") {
             live::turn(context(), out_dir());
             return;
@@ -862,6 +918,18 @@ mod macos {
         sidebar_flows();
         markdown::the_column_and_the_composer_share_a_measure(context());
         viewer::clicks_open_the_viewer(context());
+        trace::the_switch_and_its_key_change_the_view(context());
+        trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+        trace::reading_a_node(context());
+        trace::asides_far_search_and_gone(context());
+        trace::the_zoom_steps_fits_and_follows(context());
+        trace::a_press_on_the_plane_takes_the_keys_from_the_composer(context());
+        trace::three_hundred_nodes(context());
+        trace::forty_turns_idle(context());
+        trace::a_running_turn_after_forty(context());
+        run_line::the_line_spans_the_column(context());
+        run_line::the_red_goes_out_and_the_line_follows_the_front(context());
+        run_line::only_the_line_asks_for_frames(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

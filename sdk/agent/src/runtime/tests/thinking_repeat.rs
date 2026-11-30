@@ -110,6 +110,10 @@ async fn a_thought_that_repeats_a_block_is_stopped_and_asked_again_with_reasonin
     assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
     assert_eq!(run.requests.len(), 2);
     assert_eq!(
+        endings(&run.events),
+        [(1, RequestEnding::Stopped), (2, RequestEnding::Answered)]
+    );
+    assert_eq!(
         run.requests[0].reasoning,
         Some(Reasoning::Effort("high".into()))
     );

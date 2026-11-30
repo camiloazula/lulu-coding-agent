@@ -1,0 +1,2307 @@
+//! The Trace view's boards (`docs/design/app.md` §11, §16): the plane drawn
+//! from scripted turns on a held clock, dark and light, and its flows: the
+//! switch and its key, a click on a node at full width and in a narrow
+//! window, the ground's click and drag, and what a frame of a long turn
+//! costs.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use agent::turn::trace::{NodeId, NodeKind, TraceNode};
+use agent::{AgentEvent, ToolLabel};
+use gpui_kit::component::Root;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{px, Entity, HeadlessAppContext, WindowHandle};
+use lulu_app::views::trace::geometry::Zoom;
+use lulu_app::views::trace::Target;
+use lulu_app::views::{StepKey, View, Workspace};
+use serde_json::json;
+
+use super::boards::{
+    capture, done, edit, edit_end, open, play, read, read_end, repo, run, text, thought, wait, Beat,
+};
+use crate::Settle as _;
+
+const MODEL: &str = "nemotron-3.5-lightning";
+
+fn request(n: u32) -> AgentEvent {
+    AgentEvent::RequestStart {
+        n,
+        model: MODEL.to_string(),
+    }
+}
+
+/// Request `n` answered, having read `input` tokens (`cached` of them from
+/// the cache) and written `output`.
+fn answered(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -> AgentEvent {
+    AgentEvent::RequestEnd {
+        n,
+        ending: agent::RequestEnding::Answered,
+        usage: agent::model::Usage {
+            input_tokens: input,
+            output_tokens: output,
+            cache_read_tokens: cached,
+            cache_creation_tokens: 0,
+        },
+        cache_reported: true,
+        first_token_ms: Some(first_token_ms),
+        stop: Some(agent::model::StopReason::EndTurn),
+    }
+}
+
+/// Request `n` answered with calls: its reply stopped on them.
+fn called(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -> AgentEvent {
+    match answered(n, input, output, cached, first_token_ms) {
+        AgentEvent::RequestEnd {
+            n,
+            ending,
+            usage,
+            cache_reported,
+            first_token_ms,
+            ..
+        } => AgentEvent::RequestEnd {
+            n,
+            ending,
+            usage,
+            cache_reported,
+            first_token_ms,
+            stop: Some(agent::model::StopReason::ToolUse),
+        },
+        other => other,
+    }
+}
+
+fn search(id: &str, pattern: &str) -> AgentEvent {
+    AgentEvent::ToolStart {
+        name: "text_search".to_string(),
+        label: ToolLabel {
+            verb: "Search".to_string(),
+            target: agent::model::LabelTarget::Text(format!("\"{pattern}\"")),
+        },
+        args: json!({ "pattern": pattern }),
+        call_id: id.to_string(),
+    }
+}
+
+fn search_end(id: &str, count: u64) -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: id.to_string(),
+        result: json!({"code": "ok", "data": {"count": count}}).to_string(),
+    }
+}
+
+/// The permission capability asks about the run `id` of `command`.
+fn asks_to_run(approval_id: u64, id: &str, command: &str) -> AgentEvent {
+    let args = json!({ "command": command });
+    AgentEvent::ApprovalRequest {
+        approval_id,
+        tool_name: "bash".to_string(),
+        label: agent::capabilities_core::tool_label("bash", &args),
+        args,
+        call_id: id.to_string(),
+        session_rule: None,
+        findings: Vec::new(),
+    }
+}
+
+fn run_failed(id: &str) -> AgentEvent {
+    AgentEvent::ToolEnd {
+        call_id: id.to_string(),
+        result: json!({
+            "code": "error",
+            "data": {"exit": 101},
+            "error": "exit 101\ntest result: FAILED. 29 passed; 1 failed"
+        })
+        .to_string(),
+    }
+}
+
+fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    for _ in 0..3 {
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+}
+
+fn has(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> bool {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
+        .unwrap()
+}
+
+fn label_of(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> String {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| {
+        window
+            .try_find(id)
+            .and_then(|found| found.label().map(ToString::to_string))
+            .unwrap_or_default()
+    })
+    .unwrap()
+}
+
+fn value_of(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> String {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| {
+        window
+            .try_find(id)
+            .and_then(|found| found.value().map(ToString::to_string))
+            .unwrap_or_default()
+    })
+    .unwrap()
+}
+
+fn selected(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> Option<bool> {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| {
+        window.try_find(id).and_then(|found| found.selected())
+    })
+    .unwrap()
+}
+
+fn bounds_of(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, _| window.find(id).bounds())
+        .unwrap()
+}
+
+/// The element id of the card of `id`.
+fn card(id: NodeId) -> (&'static str, usize) {
+    ("trace-node", usize::try_from(id.0).unwrap())
+}
+
+/// The id of the only node of the last turn `pick` says.
+fn node_of(
+    cx: &mut HeadlessAppContext,
+    ws: &Entity<Workspace>,
+    pick: impl Fn(&TraceNode) -> bool,
+) -> NodeId {
+    cx.update(|cx| {
+        let trace = ws.read(cx).conversation.trace();
+        let turn = trace.turns.last().expect("a turn");
+        let found: Vec<&TraceNode> = turn.nodes.iter().filter(|node| pick(node)).collect();
+        assert_eq!(found.len(), 1, "{:#?}", turn.nodes);
+        found[0].id
+    })
+}
+
+fn call(id: &'static str) -> impl Fn(&TraceNode) -> bool {
+    move |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call_id == id)
+}
+
+/// A window `width` wide on a held clock with the board's sidebar, `prompt`
+/// begun and `beats` played, then the Trace view put on.
+fn trace_of(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+    prompt: &str,
+    beats: Vec<Beat>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, width, repo(), &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+    play(cx, handle, &ws, beats);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// A short turn: a request that thought and answered.
+fn short_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(600),
+        Beat::Events(vec![thought("The reducer folds events into blocks.")]),
+        wait(1_200),
+        Beat::Events(vec![text(
+            "The turn reducer folds the agent's events into the blocks every frontend draws.",
+        )]),
+        wait(900),
+        Beat::Events(vec![answered(1, 9_800, 142, 7_000, 600)]),
+        Beat::Events(done(9_800, 142)),
+    ]
+}
+
+/// Done: a saved turn under the quiet row that says what it keeps, then a
+/// short turn this launch ran, the plane opened on it.
+pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let mut ws = None;
+    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    let saved = [
+        agent::model::Message::user("what does the bridge do?"),
+        agent::model::Message::assistant_text(
+            "It runs the agent on a runtime of its own and hands calls over as futures.",
+        ),
+    ];
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.resume_saved("s-0".to_string(), &saved, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
+    play(&mut cx, handle, &ws, short_turn());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+
+    assert!(has(&mut cx, handle, "trace-plane"));
+    assert!(
+        !has(&mut cx, handle, "transcript"),
+        "the plane takes its place"
+    );
+    assert!(
+        has(&mut cx, handle, "composer"),
+        "the composer stays under it"
+    );
+    assert!(
+        has(&mut cx, handle, "trace-saved"),
+        "the saved turn says so"
+    );
+    assert_eq!(selected(&mut cx, handle, "view-trace"), Some(true));
+    assert_eq!(selected(&mut cx, handle, "view-chat"), Some(false));
+    assert_eq!(label_of(&mut cx, handle, ("trace-frame", 0usize)), "Turn 1");
+    assert_eq!(
+        label_of(&mut cx, handle, ("trace-frame", 1usize)),
+        "Turn 2 · 2.7s · 9.8k → 142"
+    );
+    let model = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Request(_))
+    });
+    assert_eq!(
+        label_of(&mut cx, handle, card(model)),
+        "Model: The turn reducer folds the agent's events into the blocks every frontend draws."
+    );
+    assert_eq!(value_of(&mut cx, handle, card(model)), "2.7s");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-done", dark),
+    );
+}
+
+/// A request whose reply made three calls side by side, the third waiting
+/// on you before it ran, and the request that read their results.
+fn fan_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(400),
+        Beat::Events(vec![thought(
+            "Three places at once: the card, the words, the docs.",
+        )]),
+        wait(1_500),
+        Beat::Events(vec![called(1, 12_400, 96, 9_000, 420)]),
+        Beat::Events(vec![
+            read("a", "clients/cli/src/tui/shell.rs"),
+            search("b", "leave out"),
+            run("c", "rg -n 'leave out' docs"),
+        ]),
+        wait(30),
+        Beat::Events(vec![read_end("a", 212)]),
+        wait(10),
+        Beat::Events(vec![search_end("b", 4)]),
+        // The run is asked about once the others are back: a call that ends
+        // takes the window's question away (`Conversation::apply`).
+        Beat::Events(vec![asks_to_run(7, "c", "rg -n 'leave out' docs")]),
+        wait(3_100),
+    ]
+}
+
+/// The rest of [`fan_turn`] once the run is allowed.
+fn fan_turn_after() -> Vec<Beat> {
+    vec![
+        wait(40),
+        Beat::Events(vec![super::boards::run_end("c")]),
+        Beat::Events(vec![request(2)]),
+        wait(900),
+        Beat::Events(vec![text(
+            "It is in tui/shell.rs, line 41, and in the keys sheet of tui.md.",
+        )]),
+        wait(500),
+        Beat::Events(vec![answered(2, 13_100, 148, 12_000, 380)]),
+        Beat::Events(done(25_500, 244)),
+    ]
+}
+
+/// Play [`fan_turn`], allow the run, play the rest: in a window `width`
+/// wide, on the Trace view.
+fn fan_session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let (handle, ws) = trace_of(
+        cx,
+        width,
+        "find where the shell card says leave out",
+        fan_turn(),
+    );
+    // The question card is under the plane, as under the transcript, and is
+    // answered there.
+    assert!(has(cx, handle, "question"), "the card under the plane");
+    assert!(has(cx, handle, "trace-plane"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("choice", 0usize), cx);
+    })
+    .unwrap();
+    render(cx, handle);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.conversation.question.is_none(), "answered from the card");
+        assert_eq!(ws.view(), View::Trace, "and still on the trace");
+    });
+    play(cx, handle, &ws, fan_turn_after());
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// Fan: three calls side by side under their request, the wait on the edge
+/// into the run it held, and the run chosen in a narrow window (where a
+/// click only chooses).
+pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1100.);
+    let (a, b, c) = (
+        node_of(&mut cx, &ws, call("a")),
+        node_of(&mut cx, &ws, call("b")),
+        node_of(&mut cx, &ws, call("c")),
+    );
+    let (left, middle, right) = (
+        bounds_of(&mut cx, handle, card(a)),
+        bounds_of(&mut cx, handle, card(b)),
+        bounds_of(&mut cx, handle, card(c)),
+    );
+    assert_eq!(left.top(), middle.top(), "one row");
+    assert_eq!(middle.top(), right.top());
+    assert!(
+        left.right() < middle.left() && middle.right() < right.left(),
+        "side by side"
+    );
+    let plane = bounds_of(&mut cx, handle, "trace-plane");
+    let spine = plane.center().x.as_f32();
+    assert!(
+        (middle.center().x.as_f32() - spine).abs() < 1.,
+        "the middle call on the spine"
+    );
+    let wait_id = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Waiting { .. })
+    });
+    let wait_key = ("trace-wait", usize::try_from(wait_id.0).unwrap());
+    assert_eq!(
+        value_of(&mut cx, handle, wait_key),
+        "3.1s",
+        "how long it waited"
+    );
+    let chip = bounds_of(&mut cx, handle, wait_key);
+    assert!(
+        chip.center().y < right.top() && chip.center().x.as_f32() > spine,
+        "on the edge into the run, between the rows"
+    );
+    assert_eq!(label_of(&mut cx, handle, card(b)), "Search: \"leave out\"");
+    let first = node_of(
+        &mut cx,
+        &ws,
+        |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 1),
+    );
+    assert_eq!(
+        label_of(&mut cx, handle, card(first)),
+        "Model: Called 3 tools",
+        "a request that wrote nothing says what it did"
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(card(c), cx))
+        .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.trace_state().chosen(), Some(c));
+        assert!(!ws.pane_open(), "a narrow window: the click only chooses");
+    });
+    assert_eq!(selected(&mut cx, handle, card(c)), Some(true));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-fan", dark),
+    );
+}
+
+/// A crowded turn: six reads folded into one card, long titles, a slow hook
+/// aside its row, and a run that failed.
+fn crowded_turn() -> Vec<Beat> {
+    let mut beats = vec![
+        Beat::Events(vec![request(1)]),
+        wait(700),
+        Beat::Events(vec![text(
+            "I will read every file that says the words, then change the card, the sheet and the docs together so they agree.",
+        )]),
+        wait(1_100),
+        Beat::Events(vec![called(1, 18_200, 310, 12_000, 700)]),
+    ];
+    let files = [
+        "clients/cli/src/tui/shell.rs",
+        "clients/cli/src/tui/keys_row.rs",
+        "clients/cli/src/app/shell.rs",
+        "docs/design/tui.md",
+        "clients/cli/src/tui/tests.rs",
+        "sdk/agent/src/present.rs",
+    ];
+    let mut reads = Vec::new();
+    for (at, path) in files.iter().enumerate() {
+        reads.push(read(&format!("r{at}"), path));
+    }
+    beats.push(Beat::Events(reads));
+    beats.push(Beat::Events(vec![AgentEvent::HookRunning {
+        label: Some("redact-paths · before the call".to_string()),
+    }]));
+    beats.push(wait(450));
+    beats.push(Beat::Events(vec![AgentEvent::HookRunning { label: None }]));
+    for at in 0..files.len() {
+        beats.push(wait(8));
+        beats.push(Beat::Events(vec![read_end(
+            &format!("r{at}"),
+            40 + 20 * at as u64,
+        )]));
+    }
+    beats.extend([
+        Beat::Events(vec![request(2)]),
+        wait(2_300),
+        Beat::Events(vec![called(2, 24_100, 820, 18_000, 900)]),
+        Beat::Events(vec![
+            edit(
+                "e1",
+                "clients/cli/src/tui/the_shell_card_and_the_words_its_hint_row_says.rs",
+            ),
+            edit(
+                "e2",
+                "docs/design/tui-keys-and-the-words-every-hint-row-says.md",
+            ),
+            run(
+                "e3",
+                "cargo test -p lulu shell_card -- --nocapture --test-threads=1",
+            ),
+        ]),
+        wait(12),
+        Beat::Events(vec![edit_end(
+            "e1",
+            "clients/cli/src/tui/the_shell_card_and_the_words_its_hint_row_says.rs",
+            super::boards::KEYS_BEFORE,
+            super::boards::KEYS_AFTER,
+        )]),
+        wait(9),
+        Beat::Events(vec![edit_end(
+            "e2",
+            "docs/design/tui-keys-and-the-words-every-hint-row-says.md",
+            "esc leave out\n",
+            "esc skip\n",
+        )]),
+        wait(6_400),
+        Beat::Events(vec![run_failed("e3")]),
+        Beat::Events(vec![request(3)]),
+        wait(1_900),
+        Beat::Events(vec![text(
+            "One test still says leave out: it reads the old words from a fixture.",
+        )]),
+        Beat::Events(vec![answered(3, 26_000, 210, 24_000, 640)]),
+        Beat::Events(done(68_300, 1_340)),
+    ]);
+    beats
+}
+
+/// Crowded: the fold, the long titles cut with `…`, the hook aside its row
+/// and the failed run with its cross and its `err` edge.
+pub(crate) fn crowded_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = trace_of(
+        &mut cx,
+        1440.,
+        "tidy the shell card's words everywhere they are said",
+        crowded_turn(),
+    );
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    assert_eq!(label_of(&mut cx, handle, card(fold)), "Read: 6 files");
+    for at in 0..6 {
+        let read = node_of(
+            &mut cx,
+            &ws,
+            |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call_id == format!("r{at}")),
+        );
+        assert!(
+            !has(&mut cx, handle, card(read)),
+            "a folded read is in its fold"
+        );
+    }
+    let failed = node_of(&mut cx, &ws, call("e3"));
+    assert_eq!(value_of(&mut cx, handle, card(failed)), "failed");
+    let hook = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Hook));
+    assert!(has(
+        &mut cx,
+        handle,
+        ("trace-aside", usize::try_from(hook.0).unwrap())
+    ));
+    // The long title is cut inside its card.
+    let first = node_of(
+        &mut cx,
+        &ws,
+        |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 1),
+    );
+    let model = bounds_of(&mut cx, handle, card(first));
+    assert!((model.size.width.as_f32() - 222.).abs() < 0.5, "{model:?}");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-crowded", dark),
+    );
+}
+
+/// A turn that runs: a read done and a command still going, the edge into
+/// it dashed, the live area with Stop under the plane.
+fn running_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(800),
+        Beat::Events(vec![text("The tests first, and the card while they run.")]),
+        wait(600),
+        Beat::Events(vec![called(1, 8_200, 120, 6_000, 500)]),
+        Beat::Events(vec![
+            read("a", "clients/cli/src/tui/shell.rs"),
+            run("b", "cargo test -p lulu shell_card"),
+            super::boards::printed("b", "running 30 tests\n"),
+            AgentEvent::UsageUpdate {
+                input_tokens: 8_200,
+                output_tokens: 120,
+            },
+        ]),
+        wait(20),
+        Beat::Events(vec![read_end("a", 212)]),
+        wait(14_000),
+    ]
+}
+
+/// Running: the plane following the turn, the running run with the ring at
+/// its right end and the `accent` edge into it, and under the plane the live
+/// line with Stop, as under the transcript.
+pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = trace_of(&mut cx, 1440., "run the shell card tests", running_turn());
+    assert!(has(&mut cx, handle, "liveline"), "the live line stays");
+    assert!(has(&mut cx, handle, "stop"), "and Stop");
+    let (done, running) = (
+        node_of(&mut cx, &ws, call("a")),
+        node_of(&mut cx, &ws, call("b")),
+    );
+    assert_eq!(value_of(&mut cx, handle, card(running)), "running");
+    assert_eq!(value_of(&mut cx, handle, card(done)), "20ms");
+    assert_eq!(
+        label_of(&mut cx, handle, ("trace-frame", 0usize)),
+        "Turn 1 · running · 8.2k → 120"
+    );
+    let model = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Request(_))
+    });
+    assert_eq!(
+        label_of(&mut cx, handle, card(model)),
+        "Model: The tests first, and the card while they run."
+    );
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        assert!(state.is_following());
+        assert_eq!(state.chosen(), None);
+        let plane = state.plane().unwrap();
+        let live: Vec<_> = plane.edges.iter().filter(|edge| edge.live).collect();
+        assert_eq!(live.len(), 1, "one live edge");
+        assert_eq!(live[0].to, running, "into the run");
+    });
+    // The whole turn is in view, its frame under the plane's top.
+    let (frame, plane) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(frame.top() > plane.top() && frame.bottom() < plane.bottom());
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-running", dark),
+    );
+}
+
+/// The switch: the Done board's window on the chat, the pointer on Trace
+/// with its tooltip, its name alone.
+pub(crate) fn switch_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let mut ws = None;
+    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
+    play(&mut cx, handle, &ws, short_turn());
+    render(&mut cx, handle);
+    assert_eq!(selected(&mut cx, handle, "view-chat"), Some(true));
+    assert_eq!(label_of(&mut cx, handle, "view-chat"), "Chat");
+    assert_eq!(label_of(&mut cx, handle, "view-trace"), "Trace");
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover("view-trace", cx);
+    })
+    .unwrap();
+    for _ in 0..4 {
+        cx.advance_clock(Duration::from_millis(250));
+        cx.settle();
+        render(&mut cx, handle);
+    }
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-switch", dark),
+    );
+}
+
+/// The value the zoom control says: the step's name.
+fn step_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> String {
+    value_of(cx, handle, "trace-zoom-step")
+}
+
+/// A press on the plane's ground, at its bottom left (its top left is the
+/// search field's), which gives it the keyboard (and clears any choice).
+fn press_ground(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+    let plane = bounds_of(cx, handle, "trace-plane");
+    let ground = gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.drag(ground, ground, cx);
+    })
+    .unwrap();
+    render(cx, handle);
+}
+
+fn press_key(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+    cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
+        .unwrap();
+    render(cx, handle);
+}
+
+fn click(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, cx| window.click(id, cx))
+        .unwrap();
+    render(cx, handle);
+}
+
+/// A turn with each shape Mid is for: a fan of three calls, the third
+/// waiting on you and then failing, six reads folded, and the answer.
+fn shapes_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(500),
+        Beat::Events(vec![called(1, 11_000, 90, 8_000, 400)]),
+        Beat::Events(vec![
+            read("a", "clients/cli/src/tui/shell.rs"),
+            search("b", "leave out"),
+            run("c", "cargo test -p lulu shell_card"),
+        ]),
+        wait(20),
+        Beat::Events(vec![read_end("a", 212)]),
+        wait(10),
+        Beat::Events(vec![search_end("b", 4)]),
+        Beat::Events(vec![asks_to_run(7, "c", "cargo test -p lulu shell_card")]),
+        wait(2_400),
+    ]
+}
+
+/// The rest of [`shapes_turn`] once the run is allowed.
+fn shapes_turn_after() -> Vec<Beat> {
+    let mut reads = Vec::new();
+    let mut ends = Vec::new();
+    for at in 0..6 {
+        let id = format!("r{at}");
+        reads.push(read(&id, &format!("clients/cli/src/tui/part_{at}.rs")));
+        ends.push(read_end(&id, 40));
+    }
+    vec![
+        wait(3_200),
+        Beat::Events(vec![run_failed("c")]),
+        Beat::Events(vec![request(2)]),
+        wait(1_100),
+        Beat::Events(vec![called(2, 13_000, 120, 11_000, 300)]),
+        Beat::Events(reads),
+        wait(60),
+        Beat::Events(ends),
+        Beat::Events(vec![request(3)]),
+        wait(800),
+        Beat::Events(vec![text("One test reads the old words from a fixture.")]),
+        Beat::Events(vec![answered(3, 15_000, 160, 13_000, 350)]),
+        Beat::Events(done(39_000, 370)),
+    ]
+}
+
+/// Play [`shapes_turn`] in a window `width` wide, allow the run from the
+/// question card under the plane, play the rest.
+fn shapes_session(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let (handle, ws) = trace_of(cx, width, "make every card say skip", shapes_turn());
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click(("choice", 0usize), cx);
+    })
+    .unwrap();
+    render(cx, handle);
+    play(cx, handle, &ws, shapes_turn_after());
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// Mid: the zoom control's `−` takes the plane a step out, and Fit puts the
+/// turn in the middle; every node a chip of its tile and its word, the fan
+/// side by side, the wait a glyph on its edge, the fold one chip, the failed
+/// run's `err` edge.
+pub(crate) fn mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    assert_eq!(step_of(&mut cx, handle), "Near");
+    click(&mut cx, handle, "trace-zoom-out");
+    assert_eq!(step_of(&mut cx, handle), "Mid");
+    click(&mut cx, handle, "trace-fit");
+    assert_eq!(
+        step_of(&mut cx, handle),
+        "Mid",
+        "the turn does not fit at Near"
+    );
+    // The pointer off the control, on the ground.
+    press_ground(&mut cx, handle);
+    let run = node_of(&mut cx, &ws, call("c"));
+    let chip = bounds_of(&mut cx, handle, card(run));
+    assert!((chip.size.height.as_f32() - 28.).abs() < 0.5, "{chip:?}");
+    assert_eq!(value_of(&mut cx, handle, card(run)), "failed");
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    assert!(has(&mut cx, handle, card(fold)));
+    let wait_id = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Waiting { .. })
+    });
+    let wait_key = ("trace-wait", usize::try_from(wait_id.0).unwrap());
+    let glyph = bounds_of(&mut cx, handle, wait_key);
+    assert!(
+        glyph.size.width.as_f32() <= 24.,
+        "the glyph alone: {glyph:?}"
+    );
+    // The whole turn is in view.
+    let (frame, plane) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(frame.top() > plane.top() && frame.bottom() < plane.bottom());
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-mid", dark),
+    );
+}
+
+/// A turn that read, searched and ran, the run failing, with no question.
+fn calls_turn() -> Vec<Beat> {
+    vec![
+        Beat::Events(vec![request(1)]),
+        wait(300),
+        Beat::Events(vec![thought("The card first, then the tests.")]),
+        wait(1_400),
+        Beat::Events(vec![text("Reading the card and running its tests.")]),
+        wait(600),
+        Beat::Events(vec![called(1, 9_000, 80, 6_000, 300)]),
+        Beat::Events(vec![
+            read("a", "clients/cli/src/tui/shell.rs"),
+            run("b", "cargo test -p lulu shell_card"),
+        ]),
+        wait(40),
+        Beat::Events(vec![read_end("a", 212)]),
+        wait(4_200),
+        Beat::Events(vec![run_failed("b")]),
+        Beat::Events(vec![request(2)]),
+        wait(900),
+        Beat::Events(vec![text("A test reads the old words.")]),
+        wait(400),
+        Beat::Events(vec![answered(2, 10_000, 60, 8_000, 250)]),
+        Beat::Events(done(19_000, 140)),
+    ]
+}
+
+/// A window on a saved turn and then the turns of `played`, each begun
+/// with its prompt, on the Trace view.
+fn sessions_of(
+    cx: &mut HeadlessAppContext,
+    played: Vec<(&str, Vec<Beat>)>,
+) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    let saved = [
+        agent::model::Message::user("what does the bridge do?"),
+        agent::model::Message::assistant_text(
+            "It runs the agent on a runtime of its own and hands calls over as futures.",
+        ),
+    ];
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.resume_saved("s-0".to_string(), &saved, cx)));
+    for (prompt, beats) in played {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+        play(cx, handle, &ws, beats);
+    }
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// Far: the keys `-` twice take the plane to Far, where the session is a
+/// column of blocks: the saved turn's mark and one bar under the quiet row,
+/// a turn's model bars in two tones, a failed run's bar in `err`, the
+/// running turn's run in `accent`; a click on a block chooses its turn.
+pub(crate) fn far_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = sessions_of(
+        &mut cx,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("run the shell card tests", calls_turn()),
+            ("and again, with the fixture", running_turn()),
+        ],
+    );
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "-");
+    press_key(&mut cx, handle, "-");
+    assert_eq!(step_of(&mut cx, handle), "Far");
+    assert!(has(&mut cx, handle, "trace-saved"), "the quiet row stays");
+    click(&mut cx, handle, ("trace-frame", 2usize));
+    // The click opened the turn's facts in the pane; `esc` closes it and
+    // the turn stays chosen.
+    cx.update(|cx| {
+        assert_eq!(ws.read(cx).pane_step(), Some(StepKey::Turn(2)));
+    });
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
+    assert_eq!(
+        selected(&mut cx, handle, ("trace-frame", 2usize)),
+        Some(true)
+    );
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(2)));
+    let plane = cx.update(|cx| ws.read(cx).trace_state().plane().unwrap());
+    assert!(plane.nodes.is_empty(), "no node at Far");
+    let (first, last, view) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, ("trace-frame", 3usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(
+        first.top() > view.top() && last.bottom() < view.bottom(),
+        "the session"
+    );
+    assert!(!has(&mut cx, handle, "trace-map"), "it fits: no map");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-far", dark),
+    );
+}
+
+/// Turns enough to run past the view at Near.
+fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+    sessions_of(
+        cx,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("run the shell card tests", calls_turn()),
+            ("explain it again", short_turn()),
+            ("tidy the shell card's words", crowded_turn()),
+            ("run them once more", calls_turn()),
+            ("and say what changed", short_turn()),
+        ],
+    )
+}
+
+/// Map: a long session at Near, the map down the plane's right edge under
+/// the zoom control; a press in the map takes the plane up to the turns
+/// there, and a click on a card marks its turn's block in `accent`.
+pub(crate) fn map_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = long_session(&mut cx);
+    assert!(has(&mut cx, handle, "trace-map"));
+    assert_eq!(step_of(&mut cx, handle), "Near");
+    let map = bounds_of(&mut cx, handle, "trace-map");
+    let control = bounds_of(&mut cx, handle, "trace-fit");
+    assert!(map.top() > control.bottom(), "under the zoom control");
+    let before = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click_at(
+            "trace-map",
+            gpui_kit::point(map.size.width / 2., map.size.height * 0.3),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let after = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    assert!(
+        after.y > before.y,
+        "up the session: {before:?} to {after:?}"
+    );
+    // A card on screen chosen: its turn marked.
+    let (turn, id) = cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        let (plane, shown) = (state.plane().unwrap(), state.shown().unwrap());
+        let pan = state.pan().unwrap();
+        let placed = shown
+            .nodes
+            .iter()
+            .map(|at| &plane.nodes[*at])
+            .find(|placed| placed.rect.y + pan.y > 120.)
+            .expect("a card well in view");
+        (placed.turn, placed.id)
+    });
+    click(&mut cx, handle, card(id));
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(turn)));
+    // The click opened its page in the pane; `esc` closes it, the choice
+    // kept: the board is the map's.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| {
+        assert!(!ws.read(cx).pane_open());
+        assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(turn));
+    });
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-map", dark),
+    );
+}
+
+/// Follow: a turn runs and the reader has moved the plane up, away from its
+/// newest: the `Follow` chip at the plane's foot.
+pub(crate) fn follow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = sessions_of(
+        &mut cx,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("run the shell card tests", calls_turn()),
+            ("run them again", running_turn()),
+        ],
+    );
+    assert!(!has(&mut cx, handle, "trace-follow"), "it follows");
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 1_400., cx)));
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, "trace-follow"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-follow", dark),
+    );
+}
+
+/// The ten boards, in `dark` or light.
+pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool) {
+    done_board(context(), out, dark);
+    fan_board(context(), out, dark);
+    crowded_board(context(), out, dark);
+    running_board(context(), out, dark);
+    switch_board(context(), out, dark);
+    mid_board(context(), out, dark);
+    far_board(context(), out, dark);
+    map_board(context(), out, dark);
+    follow_board(context(), out, dark);
+    mid_board_large(context(), out, dark);
+    call_board(context(), out, dark);
+    request_board(context(), out, dark);
+    end_board(context(), out, dark);
+    caption_boards(context(), out, dark);
+    caption_mid_board(context(), out, dark);
+}
+
+/// The zoom's every way in: the control's `−` and `+` (inert at their
+/// ends), the keys `=` `-` `0` on the plane (and not `⌘=`, which is the
+/// text's size), `⌘` with the wheel and a pinch about the pointer, Fit; at
+/// Far a click chooses a turn, a double click and `enter` fit it; a press in
+/// the map pans; the `Follow` chip follows again.
+pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    let zoom = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().zoom());
+    // The control, inert at its ends.
+    click(&mut cx, handle, "trace-zoom-in");
+    assert_eq!(zoom(&mut cx), Zoom::Near, "inert at Near");
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-zoom-out");
+    assert_eq!(zoom(&mut cx), Zoom::Far);
+    click(&mut cx, handle, "trace-zoom-out");
+    assert_eq!(zoom(&mut cx), Zoom::Far, "inert at Far");
+    click(&mut cx, handle, "trace-zoom-in");
+    assert_eq!(zoom(&mut cx), Zoom::Mid);
+    // The keys, once the plane has the keyboard.
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "=");
+    assert_eq!(zoom(&mut cx), Zoom::Near);
+    press_key(&mut cx, handle, "-");
+    assert_eq!(zoom(&mut cx), Zoom::Mid);
+    let size = cx.update(|cx| lulu_app::theme::tokens(cx).size);
+    press_key(&mut cx, handle, "cmd-=");
+    assert_eq!(zoom(&mut cx), Zoom::Mid, "⌘= is the text's size");
+    assert_ne!(cx.update(|cx| lulu_app::theme::tokens(cx).size), size);
+    press_key(&mut cx, handle, "cmd-0");
+    assert_eq!(cx.update(|cx| lulu_app::theme::tokens(cx).size), size);
+    press_key(&mut cx, handle, "0");
+    assert_eq!(
+        zoom(&mut cx),
+        Zoom::Mid,
+        "Fit: the turn does not fit at Near"
+    );
+    // ⌘ with the wheel: a step for each threshold crossed.
+    let plane = bounds_of(&mut cx, handle, "trace-plane");
+    let at = plane.center();
+    // A throw of the wheel begins with its first event (`began`).
+    let wheel = |cx: &mut HeadlessAppContext, dy: f32, began: bool| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_event(
+                gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                    position: at,
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+                    modifiers: gpui_kit::Modifiers {
+                        platform: true,
+                        ..Default::default()
+                    },
+                    touch_phase: if began {
+                        gpui_kit::TouchPhase::Started
+                    } else {
+                        gpui_kit::TouchPhase::Moved
+                    },
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        render(cx, handle);
+    };
+    wheel(&mut cx, 30., true);
+    assert_eq!(zoom(&mut cx), Zoom::Mid, "not yet a step");
+    wheel(&mut cx, 40., false);
+    assert_eq!(zoom(&mut cx), Zoom::Near, "a step nearer");
+    wheel(&mut cx, -90., false);
+    assert_eq!(
+        zoom(&mut cx),
+        Zoom::Near,
+        "the rest of the throw is no step"
+    );
+    wheel(&mut cx, -70., true);
+    assert_eq!(zoom(&mut cx), Zoom::Mid, "a new throw steps");
+    // A pinch, the pointer on the plane (a pinch after a key is the
+    // pointer's again once it moves).
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover("trace-plane", cx);
+    })
+    .unwrap();
+    let pinch = |cx: &mut HeadlessAppContext, delta: f32| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_event(
+                gpui_kit::PlatformInput::Pinch(gpui_kit::PinchEvent {
+                    position: at,
+                    delta,
+                    modifiers: gpui_kit::Modifiers::default(),
+                    phase: gpui_kit::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        render(cx, handle);
+    };
+    pinch(&mut cx, -0.25);
+    assert_eq!(zoom(&mut cx), Zoom::Far, "a pinch in, farther");
+    pinch(&mut cx, 0.25);
+    assert_eq!(zoom(&mut cx), Zoom::Mid);
+    // Far: a click chooses the turn, a double click fits it; enter too.
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, ("trace-frame", 0usize));
+    assert_eq!(
+        selected(&mut cx, handle, ("trace-frame", 0usize)),
+        Some(true)
+    );
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.double_click(("trace-frame", 0usize), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(zoom(&mut cx), Zoom::Mid, "fitted");
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, ("trace-frame", 0usize));
+    press_key(&mut cx, handle, "enter");
+    assert_eq!(zoom(&mut cx), Zoom::Mid, "enter fits the turn chosen");
+
+    // A long session: the map pans, and a running turn's Follow chip.
+    let mut cx2 = cx;
+    let (handle, ws) = sessions_of(
+        &mut cx2,
+        vec![
+            ("explain the turn reducer", short_turn()),
+            ("run the shell card tests", calls_turn()),
+            ("tidy the shell card's words", crowded_turn()),
+            ("run them again", running_turn()),
+        ],
+    );
+    let map = bounds_of(&mut cx2, handle, "trace-map");
+    cx2.update_window(handle.into(), |_, window, cx| {
+        window.click_at(
+            "trace-map",
+            gpui_kit::point(map.size.width / 2., px(10.)),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx2, handle);
+    let (frame, plane) = (
+        bounds_of(&mut cx2, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx2, handle, "trace-plane"),
+    );
+    assert!(
+        frame.top() >= plane.top() && frame.top() < plane.bottom(),
+        "the top"
+    );
+    cx2.update(|cx| assert!(!ws.read(cx).trace_state().is_following()));
+    assert!(has(&mut cx2, handle, "trace-follow"));
+    click(&mut cx2, handle, "trace-follow");
+    cx2.update(|cx| assert!(ws.read(cx).trace_state().is_following()));
+    assert!(!has(&mut cx2, handle, "trace-follow"), "it follows");
+    let last = bounds_of(&mut cx2, handle, ("trace-frame", 4usize));
+    let plane = bounds_of(&mut cx2, handle, "trace-plane");
+    assert!(
+        last.bottom() <= plane.bottom() + px(1.),
+        "the newest in view"
+    );
+}
+
+/// The switch puts the trace on and the chat back, as `⇧⌘T` does; under the
+/// width where the strip is tight its parts are icons alone.
+pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = {
+        let mut ws = None;
+        let handle = open(&mut cx, 1440., repo(), &mut ws);
+        (handle, ws.unwrap())
+    };
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
+    play(&mut cx, handle, &ws, short_turn());
+    render(&mut cx, handle);
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).view()),
+        View::Chat,
+        "it starts on the chat"
+    );
+    let wide = bounds_of(&mut cx, handle, "view-trace").size.width.as_f32();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.click("view-trace", cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Trace);
+    assert!(has(&mut cx, handle, "trace-plane"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.press("cmd-shift-t", cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(
+        cx.update(|cx| ws.read(cx).view()),
+        View::Chat,
+        "the key toggles"
+    );
+    assert!(has(&mut cx, handle, "transcript"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.press("cmd-shift-t", cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Trace);
+    // A cleared conversation is back on the chat.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.apply_events(vec![AgentEvent::SessionCleared], cx);
+        });
+    });
+    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Chat);
+
+    // A narrow window: the strip is tight, the words go.
+    let mut narrow = None;
+    let small = open(&mut cx, 700., repo(), &mut narrow);
+    render(&mut cx, small);
+    let tight = bounds_of(&mut cx, small, "view-trace").size.width.as_f32();
+    assert!(
+        tight < 30. && wide > tight + 20.,
+        "icons alone: {tight} against {wide}"
+    );
+    assert_eq!(
+        label_of(&mut cx, small, "view-trace"),
+        "Trace",
+        "it still names itself"
+    );
+}
+
+/// At full width a click on a node chooses it and opens its step in the
+/// pane beside; in a narrow window it only chooses, and a double click
+/// opens. A click on the ground clears the choice, and a drag pans the plane
+/// and stops it following.
+pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppContext) {
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let run = node_of(&mut cx, &ws, call("c"));
+    cx.update_window(handle.into(), |_, window, cx| window.click(card(run), cx))
+        .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.trace_state().chosen(), Some(run));
+        assert!(ws.pane_open(), "the pane opens on its step");
+        assert_eq!(ws.pane_step(), Some(StepKey::Call("c".to_string())));
+        assert_eq!(ws.view(), View::Trace, "beside the plane");
+    });
+    // The second click of a double click at full width is nothing: the
+    // plane narrowed under it, and the run chosen stayed where it was.
+    let at = bounds_of(&mut cx, handle, card(run)).center();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let after = bounds_of(&mut cx, handle, card(run)).center();
+    assert!(
+        (after.x - at.x).abs() < px(1.) && (after.y - at.y).abs() < px(1.),
+        "the chosen card did not move: {at:?} to {after:?}"
+    );
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(run)));
+    // The request has no step: chosen, and the pane shows its page.
+    let model = node_of(
+        &mut cx,
+        &ws,
+        |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 2),
+    );
+    cx.update_window(handle.into(), |_, window, cx| window.click(card(model), cx))
+        .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(model)));
+    cx.update(|cx| {
+        assert_eq!(
+            ws.read(cx).pane_step(),
+            Some(StepKey::Node { turn: 0, id: model })
+        );
+    });
+    // `esc` on the plane closes the pane, which gives the plane its width
+    // back.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
+
+    // The ground: a click clears the choice; a drag moves the plane.
+    let plane = bounds_of(&mut cx, handle, "trace-plane");
+    let ground = gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.));
+    let before = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.drag(ground, ground, cx);
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), None, "cleared"));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.drag(
+            ground,
+            gpui_kit::point(ground.x + px(40.), ground.y - px(60.)),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        let after = state.pan().unwrap();
+        assert!(
+            (after.x - before.x - 40.).abs() < 1. && (after.y - before.y + 60.).abs() < 1.,
+            "{before:?} to {after:?}"
+        );
+        assert!(!state.is_following(), "the reader moved it");
+    });
+    // A press on a card that moves pans the plane too, and chooses nothing.
+    let model_at = bounds_of(&mut cx, handle, card(model)).center();
+    let pan = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.drag(
+            model_at,
+            gpui_kit::point(model_at.x, model_at.y - px(50.)),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        let moved = state.pan().unwrap();
+        assert!((moved.y - pan.y + 50.).abs() < 1., "{pan:?} to {moved:?}");
+        assert_eq!(state.chosen(), None, "a pan, not a click");
+    });
+    // The wheel pans, a real wheel event; one that moves nothing (the end of
+    // a trackpad's gesture) is no pan.
+    let pan = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            "trace-plane",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-30.))),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    let wheeled = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
+    assert!(
+        (wheeled.y - pan.y + 30.).abs() < 1.,
+        "{pan:?} to {wheeled:?}"
+    );
+    cx.update(|cx| ws.update(cx, |ws, _| ws.follow_trace_again()));
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.scroll(
+            "trace-plane",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(0.))),
+            cx,
+        );
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    cx.update(|cx| {
+        assert!(
+            ws.read(cx).trace_state().is_following(),
+            "a wheel event that moves nothing leaves it following"
+        );
+    });
+    // The plane never leaves the view.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., -100_000., cx)));
+    render(&mut cx, handle);
+    let frame = bounds_of(&mut cx, handle, ("trace-frame", 0usize));
+    let plane = bounds_of(&mut cx, handle, "trace-plane");
+    assert!(
+        frame.bottom() > plane.top() + px(40.),
+        "the session stays in view"
+    );
+
+    // In a narrow window a click chooses; a double click opens.
+    let mut cx2 = cx;
+    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let run = node_of(&mut cx2, &ws2, call("c"));
+    cx2.update_window(narrow.into(), |_, window, cx| window.click(card(run), cx))
+        .unwrap();
+    render(&mut cx2, narrow);
+    cx2.update(|cx| assert!(!ws2.read(cx).pane_open()));
+    cx2.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx2, narrow);
+    cx2.update(|cx| {
+        let ws = ws2.read(cx);
+        assert!(ws.pane_open(), "a double click opens it");
+        assert_eq!(ws.pane_step(), Some(StepKey::Call("c".to_string())));
+    });
+}
+
+/// A turn of three hundred nodes on the plane: what a frame of it costs as
+/// the reader pans it, with only the cards on screen built.
+/// What it measures is written to stderr.
+pub(crate) fn three_hundred_nodes(mut cx: HeadlessAppContext) {
+    let mut ws = None;
+    let handle = open(&mut cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run them one by one", cx)));
+    let mut events = Vec::new();
+    for n in 1..=149u32 {
+        let id = format!("s{n}");
+        events.push(request(n));
+        events.push(answered(n, 1_000 + n, 20, 0, 100));
+        events.push(read(&id, &format!("src/module_{n}.rs")));
+        events.push(read_end(&id, 120));
+    }
+    events.push(request(150));
+    events.push(text("Read them all."));
+    events.push(answered(150, 2_000, 30, 0, 100));
+    events.extend(done(160_000, 3_000));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    let nodes = cx.update(|cx| {
+        ws.read(cx)
+            .conversation
+            .trace()
+            .turns
+            .iter()
+            .map(|turn| {
+                turn.nodes
+                    .iter()
+                    .filter(|node| node.inside.is_none())
+                    .count()
+            })
+            .sum::<usize>()
+    });
+    assert!(nodes >= 300, "{nodes} nodes");
+    let frame = |cx: &mut HeadlessAppContext| {
+        let began = Instant::now();
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        began.elapsed()
+    };
+    let first = frame(&mut cx);
+    let mut worst = Duration::ZERO;
+    let mut total = Duration::ZERO;
+    for step in 0..10 {
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                ws.pan_trace(0., if step < 5 { 400. } else { -400. }, cx);
+            });
+        });
+        let spent = frame(&mut cx);
+        worst = worst.max(spent);
+        total += spent;
+    }
+    eprintln!(
+        "{nodes} nodes on the Trace plane: first frame {first:?}, a pan's frame mean {:?}, worst {worst:?}",
+        total / 10
+    );
+    assert_only_the_view_is_built(&mut cx, handle, &ws);
+    assert!(
+        total / 10 < FRAME_LIMIT,
+        "a frame of {nodes} nodes takes {:?}",
+        total / 10
+    );
+}
+
+/// The most a frame of the plane may take on average in these measures. A
+/// debug build draws one of forty turns in under 2 ms with only what is on
+/// screen built (36 ms when every node was), the gate's instrumented build
+/// in a few times that: past this, the plane builds or reads far more than
+/// the view shows.
+const FRAME_LIMIT: Duration = Duration::from_millis(25);
+
+/// The cards built are the ones on screen, a few dozen of the plane's, and
+/// every one of them is there.
+fn assert_only_the_view_is_built(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<Workspace>,
+) {
+    type Key = (&'static str, usize);
+    let (all, shown) = cx.update(|cx| {
+        let state = ws.read(cx).trace_state();
+        let plane = state.plane().unwrap();
+        let shown = state.shown().unwrap();
+        let id = |id: NodeId| usize::try_from(id.0).unwrap();
+        // Each element the plane would build, by its id, and whether it is
+        // one of the shown.
+        let mut all: Vec<(Key, bool)> = Vec::new();
+        for (at, frame) in plane.frames.iter().enumerate() {
+            all.push((("trace-frame", frame.turn), shown.frames.contains(&at)));
+        }
+        for (at, node) in plane.nodes.iter().enumerate() {
+            all.push((("trace-node", id(node.id)), shown.nodes.contains(&at)));
+        }
+        for (at, chip) in plane.waits.iter().enumerate() {
+            all.push((("trace-wait", id(chip.ids[0])), shown.waits.contains(&at)));
+        }
+        for (at, chip) in plane.asides.iter().enumerate() {
+            all.push((("trace-aside", id(chip.ids[0])), shown.asides.contains(&at)));
+        }
+        (all, shown)
+    });
+    let mut built = 0;
+    for (key, on_screen) in &all {
+        let there = has(cx, handle, *key);
+        assert_eq!(there, *on_screen, "{key:?}: built only when shown");
+        built += usize::from(there);
+    }
+    eprintln!(
+        "{built} of {} elements built: {} frames, {} cards, {} waits, {} asides",
+        all.len(),
+        shown.frames.len(),
+        shown.nodes.len(),
+        shown.waits.len(),
+        shown.asides.len()
+    );
+    assert!(
+        built > 0 && built <= 80,
+        "{built} of {} elements built",
+        all.len()
+    );
+}
+
+/// Forty turns of thirty nodes in a window 1440 px wide, all ended, each with a slow
+/// hook aside its first row.
+fn forty_turns(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    for turn in 0..40u32 {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(&format!("turn {turn}"), cx)));
+        let mut events = vec![
+            AgentEvent::HookRunning {
+                label: Some(format!("hook {turn}")),
+            },
+            AgentEvent::HookRunning { label: None },
+        ];
+        for n in 1..=14u32 {
+            let id = format!("t{turn}-{n}");
+            events.push(request(n));
+            events.push(answered(n, 1_000 + n, 20, 0, 100));
+            events.push(read(&id, &format!("src/module_{n}.rs")));
+            events.push(read_end(&id, 120));
+        }
+        events.push(request(15));
+        events.push(text("Read them."));
+        events.push(answered(15, 2_000, 30, 0, 100));
+        events.extend(done(16_000, 300));
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    }
+    (handle, ws)
+}
+
+/// Forty turns of thirty nodes, all ended, the session idle: what a frame of
+/// the plane costs as the reader pans it. What it measures is written to
+/// stderr.
+pub(crate) fn forty_turns_idle(mut cx: HeadlessAppContext) {
+    let (handle, ws) = forty_turns(&mut cx);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    let frame = |cx: &mut HeadlessAppContext| {
+        let began = Instant::now();
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        began.elapsed()
+    };
+    let first = frame(&mut cx);
+    let mut worst = Duration::ZERO;
+    let mut total = Duration::ZERO;
+    for step in 0..10 {
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                ws.pan_trace(0., if step < 5 { 400. } else { -400. }, cx);
+            });
+        });
+        let spent = frame(&mut cx);
+        worst = worst.max(spent);
+        total += spent;
+    }
+    eprintln!(
+        "40 turns idle on the Trace plane: first frame {first:?}, a pan's frame mean {:?}, worst {worst:?}",
+        total / 10
+    );
+    assert_only_the_view_is_built(&mut cx, handle, &ws);
+    assert!(
+        total / 10 < FRAME_LIMIT,
+        "a pan's frame of 40 turns takes {:?}",
+        total / 10
+    );
+}
+
+/// Forty turns of thirty nodes that ended, and a forty-first that runs: what
+/// a tick of the window costs on the plane while the turn runs (the turns
+/// that ended are read and laid out once, the running one at each tick).
+/// What it measures is written to stderr.
+pub(crate) fn a_running_turn_after_forty(mut cx: HeadlessAppContext) {
+    let build = Instant::now();
+    let (handle, ws) = forty_turns(&mut cx);
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and one more", cx)));
+    let mut events = vec![request(1), answered(1, 1_000, 20, 0, 100)];
+    events.push(read("live-a", "src/lib.rs"));
+    events.push(read_end("live-a", 10));
+    events.push(request(2));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
+    eprintln!("41 turns applied in {:?}", build.elapsed());
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    let nodes = cx.update(|cx| {
+        ws.read(cx)
+            .conversation
+            .trace()
+            .turns
+            .iter()
+            .map(|turn| {
+                turn.nodes
+                    .iter()
+                    .filter(|node| node.inside.is_none())
+                    .count()
+            })
+            .sum::<usize>()
+    });
+    assert!(nodes >= 1_200, "{nodes} nodes");
+    let frame = |cx: &mut HeadlessAppContext| {
+        let began = Instant::now();
+        cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        began.elapsed()
+    };
+    let first = frame(&mut cx);
+    let mut worst = Duration::ZERO;
+    let mut total = Duration::ZERO;
+    for _ in 0..10 {
+        // A tick of the window while the turn runs: its clock moves on.
+        cx.update(|cx| ws.update(cx, |ws, _| ws.advance_clock(Duration::from_millis(80))));
+        let spent = frame(&mut cx);
+        worst = worst.max(spent);
+        total += spent;
+    }
+    cx.update(|cx| assert!(ws.read(cx).conversation.running()));
+    // What the plane reads at each tick (the running turn) against what it
+    // would read without keeping the turns that ended (all of them).
+    let (whole, one) = cx.update(|cx| {
+        let conversation = &ws.read(cx).conversation;
+        let began = Instant::now();
+        let _ = conversation.trace();
+        let whole = began.elapsed();
+        let began = Instant::now();
+        let _ = conversation.trace_turn(40);
+        (whole, began.elapsed())
+    });
+    eprintln!("reading the whole trace: {whole:?}; the running turn alone: {one:?}");
+    eprintln!(
+        "{nodes} nodes in 41 turns, the last running: first frame {first:?}, a tick's frame mean {:?}, worst {worst:?}",
+        total / 10
+    );
+    assert_only_the_view_is_built(&mut cx, handle, &ws);
+    assert!(
+        total / 10 < FRAME_LIMIT,
+        "a tick of {nodes} nodes takes {:?}",
+        total / 10
+    );
+}
+
+/// Mid at the largest text size (`app-trace-mid-large`): the Mid board's
+/// turn with the size in force before the window opens, every chip's word
+/// whole.
+pub(crate) fn mid_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    cx.update(|cx| {
+        let look = lulu_app::theme::look(cx)
+            .clone()
+            .with_size(lulu_app::theme::TextSize::MAX);
+        lulu_app::theme::apply(look, None, cx);
+    });
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-fit");
+    press_ground(&mut cx, handle);
+    assert_eq!(step_of(&mut cx, handle), "Mid");
+    let run = node_of(&mut cx, &ws, call("c"));
+    let chip = bounds_of(&mut cx, handle, card(run));
+    assert!((chip.size.height.as_f32() - 34.).abs() < 0.5, "{chip:?}");
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-mid-large", dark),
+    );
+}
+
+/// The text in the composer.
+fn draft(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+    cx.update(|cx| ws.read(cx).composer_text(cx))
+}
+
+/// A session of three turns that ended, half a message typed in the
+/// composer (which has the keyboard), on the Trace view.
+fn typed_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+    let mut ws = None;
+    let handle = open(cx, 1440., repo(), &mut ws);
+    let ws = ws.unwrap();
+    for (prompt, beats) in [
+        ("explain the turn reducer", short_turn()),
+        ("run the shell card tests", calls_turn()),
+        ("explain it again", short_turn()),
+    ] {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
+        play(cx, handle, &ws, beats);
+    }
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.input("half a mess", cx);
+    })
+    .unwrap();
+    assert_eq!(
+        draft(cx, &ws),
+        "half a mess",
+        "the composer has the keyboard"
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(cx, handle);
+    (handle, ws)
+}
+
+/// A press on anything of the plane (a control, a block at Far, a card)
+/// gives the plane the keyboard, so its keys are the plane's and never land
+/// in the composer: `enter` fits the turn chosen and sends nothing, `0` fits
+/// and types nothing.
+pub(crate) fn a_press_on_the_plane_takes_the_keys_from_the_composer(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+        cx.update(|cx| ws.read(cx).trace_state().zoom())
+    };
+    let turns = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+        cx.update(|cx| ws.read(cx).conversation.turn_count())
+    };
+    // The control, then a block at Far, then `enter`.
+    let (handle, ws) = typed_session(&mut cx);
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-zoom-out");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Far);
+    click(&mut cx, handle, ("trace-frame", 1usize));
+    press_key(&mut cx, handle, "enter");
+    assert_ne!(zoom(&mut cx, &ws), Zoom::Far, "enter fitted the turn");
+    assert_eq!(draft(&mut cx, &ws), "half a mess", "nothing sent");
+    assert_eq!(turns(&mut cx, &ws), 3, "no turn begun");
+
+    // A card in a fresh window (no press on the plane yet), then `-` and
+    // `0`.
+    let (handle2, ws2) = typed_session(&mut cx);
+    // A card with no step (a request): a click chooses it and opens its
+    // page in the pane, the keyboard left on the plane.
+    let card_id = cx.update(|cx| {
+        let state = ws2.read(cx).trace_state();
+        let (plane, shown) = (state.plane().unwrap(), state.shown().unwrap());
+        let (pan, turns) = (state.pan().unwrap(), state.turns());
+        shown
+            .nodes
+            .iter()
+            .map(|at| &plane.nodes[*at])
+            .find(|placed| {
+                placed.rect.y + pan.y > 120. && turns[placed.turn].nodes[placed.node].step.is_none()
+            })
+            .expect("a card in view")
+            .id
+    });
+    click(&mut cx, handle2, card(card_id));
+    press_key(&mut cx, handle2, "-");
+    assert_eq!(zoom(&mut cx, &ws2), Zoom::Mid, "the plane heard `-`");
+    press_key(&mut cx, handle2, "0");
+    assert_eq!(draft(&mut cx, &ws2), "half a mess", "nothing typed");
+
+    // A control alone, then `=`.
+    let (handle, ws) = typed_session(&mut cx);
+    click(&mut cx, handle, "trace-zoom-out");
+    press_key(&mut cx, handle, "=");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Near, "the plane heard `=`");
+    assert_eq!(draft(&mut cx, &ws), "half a mess");
+}
+
+// ── Reading a node ────────────────────────────────────────────────────
+
+/// The step the pane shows, if it is on the Steps tab.
+fn pane_step(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<StepKey> {
+    cx.update(|cx| ws.read(cx).pane_step())
+}
+
+fn chosen(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<NodeId> {
+    cx.update(|cx| ws.read(cx).trace_state().chosen())
+}
+
+fn caption_on(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<Target> {
+    cx.update(|cx| ws.read(cx).trace_state().caption())
+}
+
+fn request_node(n: u32) -> impl Fn(&TraceNode) -> bool {
+    move |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == n)
+}
+
+fn end_node(node: &TraceNode) -> bool {
+    matches!(node.kind, NodeKind::End(_))
+}
+
+/// The pointer on `id`, resting there past the caption's wait.
+fn rest_on(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    id: impl Into<gpui_kit::ElementId>,
+) {
+    let id = id.into();
+    cx.update_window(handle.into(), |_, window, cx| window.hover(id, cx))
+        .unwrap();
+    for _ in 0..2 {
+        cx.advance_clock(Duration::from_millis(200));
+        cx.settle();
+        render(cx, handle);
+    }
+}
+
+/// Reading a node: a click on each kind opens what it opens (a call its
+/// step with its facts, a request its page and its calls, the end the
+/// turn's facts), the plane keeping the keyboard; `←→` from a page go to
+/// the steps around it; the arrows walk the turn with the caption on the
+/// node; `enter` opens it; `esc` closes the pane, clears the choice, then
+/// goes back to the chat; the search finds nodes and goes from hit to hit,
+/// its field taking every key; the caption shows after a rest and goes;
+/// in a narrow window a click only chooses and shows the caption.
+pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+        cx.update(|cx| ws.read(cx).trace_state().zoom())
+    };
+
+    // A call: its step, with its facts over it; the plane keeps the keys.
+    let run = node_of(&mut cx, &ws, call("c"));
+    click(&mut cx, handle, card(run));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("c".to_string()))
+    );
+    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(facts.contains("Waited on you: 3.1s, allowed"), "{facts}");
+    assert!(facts.contains("Request: Request 1"), "{facts}");
+    assert!(
+        facts.contains("Started: 12:00:"),
+        "the held clock's day: {facts}"
+    );
+    press_key(&mut cx, handle, "left");
+    assert_eq!(
+        chosen(&mut cx, &ws),
+        Some(node_of(&mut cx, &ws, call("b"))),
+        "the plane kept the keyboard"
+    );
+
+    // A request that wrote nothing: its page lists its calls, a row each,
+    // and a row opens its call.
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(first));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: first })
+    );
+    assert!(has(&mut cx, handle, "pane-page"));
+    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(facts.contains("Model: nemotron-3.5-lightning"), "{facts}");
+    assert!(facts.contains("Cache read: 72%"), "{facts}");
+    assert!(facts.contains("First token: 420ms"), "{facts}");
+    assert!(!has(&mut cx, handle, "pane-find"), "no text: no search");
+    // `→` goes to its first step, its thought.
+    click(&mut cx, handle, "pane-next");
+    assert!(matches!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Block(0, _))
+    ));
+    click(&mut cx, handle, card(first));
+    assert_eq!(
+        label_of(&mut cx, handle, ("pane-call", 2usize)),
+        "Run: rg -n 'leave out' docs"
+    );
+    click(&mut cx, handle, ("pane-call", 2usize));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("c".to_string()))
+    );
+
+    // A request that answered: its reply, searched as a step is; `←` goes
+    // to the step before it, the run.
+    let second = node_of(&mut cx, &ws, request_node(2));
+    click(&mut cx, handle, card(second));
+    assert!(has(&mut cx, handle, "pane-find"), "a text: its search");
+    assert!(has(&mut cx, handle, ("pane-row", 0usize)));
+    click(&mut cx, handle, "pane-previous");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Call("c".to_string()))
+    );
+
+    // The end: the turn's facts and where its time went.
+    let end = node_of(&mut cx, &ws, end_node);
+    click(&mut cx, handle, card(end));
+    assert_eq!(pane_step(&mut cx, &ws), Some(StepKey::Turn(0)));
+    let facts = value_of(&mut cx, handle, "pane-facts");
+    assert!(
+        facts.contains("Requests: 2") && facts.contains("Calls: 3"),
+        "{facts}"
+    );
+    assert!(has(&mut cx, handle, "pane-shares"));
+
+    // The keys: from your message down the spine, into the fan's middle,
+    // along it, on down; the caption is on the node the keys are on.
+    let you = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::You));
+    click(&mut cx, handle, card(you));
+    let (a, b) = (
+        node_of(&mut cx, &ws, call("a")),
+        node_of(&mut cx, &ws, call("b")),
+    );
+    for (key, to) in [
+        ("down", first),
+        ("down", b),
+        ("right", run),
+        ("left", b),
+        ("left", a),
+        ("down", second),
+        ("down", end),
+        ("up", second),
+    ] {
+        press_key(&mut cx, handle, key);
+        assert_eq!(chosen(&mut cx, &ws), Some(to), "{key}");
+        assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(to)), "{key}");
+    }
+    assert!(has(&mut cx, handle, "trace-caption"));
+    press_key(&mut cx, handle, "enter");
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node {
+            turn: 0,
+            id: second
+        })
+    );
+    assert_eq!(caption_on(&mut cx, &ws), None, "opening puts it away");
+
+    // esc: the pane, then the choice, then the chat.
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert!(!ws.read(cx).pane_open(), "the pane closed"));
+    assert_eq!(chosen(&mut cx, &ws), Some(second), "the choice stays");
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(chosen(&mut cx, &ws), None, "the choice cleared");
+    cx.update(|cx| assert_eq!(ws.read(cx).view(), View::Trace));
+    press_key(&mut cx, handle, "escape");
+    cx.update(|cx| assert_eq!(ws.read(cx).view(), View::Chat, "back to the chat"));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    render(&mut cx, handle);
+
+    // The search: hits by title and type, one after the other.
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "/");
+    press_key(&mut cx, handle, "=");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Near, "the field takes the key");
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.search_trace_for("leave out", window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    // Your message says it, the search says it in its title, the run in
+    // its command.
+    for (place, hit) in [
+        ("1 of 3", you),
+        ("2 of 3", b),
+        ("3 of 3", run),
+        ("1 of 3", you),
+    ] {
+        assert_eq!(value_of(&mut cx, handle, "trace-find-place"), place);
+        assert_eq!(chosen(&mut cx, &ws), Some(hit), "{place}");
+        cx.update(|cx| ws.update(cx, Workspace::next_trace_hit));
+        render(&mut cx, handle);
+    }
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(value_of(&mut cx, handle, "trace-find"), "", "cleared");
+    press_key(&mut cx, handle, "-");
+    assert_eq!(zoom(&mut cx, &ws), Zoom::Mid, "the plane has the keys back");
+    press_key(&mut cx, handle, "=");
+
+    // The caption: after a rest on a card, and gone once the pointer
+    // leaves or the plane pans.
+    press_ground(&mut cx, handle);
+    rest_on(&mut cx, handle, card(a));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(a)));
+    assert_eq!(
+        label_of(&mut cx, handle, "trace-caption"),
+        "Read: clients/cli/src/tui/shell.rs"
+    );
+    let caption = bounds_of(&mut cx, handle, "trace-caption");
+    let read = bounds_of(&mut cx, handle, card(a));
+    assert!(
+        caption.left() >= read.right()
+            || caption.right() <= read.left()
+            || caption.top() >= read.bottom(),
+        "beside or under its card: {caption:?} {read:?}"
+    );
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 10., cx)));
+    render(&mut cx, handle);
+    assert_eq!(caption_on(&mut cx, &ws), None, "a pan puts it away");
+
+    // A narrow window: a click chooses and shows the caption; a double
+    // click opens the pane in the plane's place, with the keyboard; its
+    // esc gives the keys back to the plane.
+    let mut cx2 = cx;
+    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let run = node_of(&mut cx2, &ws2, call("c"));
+    click(&mut cx2, narrow, card(run));
+    cx2.update(|cx| assert!(!ws2.read(cx).pane_open()));
+    assert_eq!(caption_on(&mut cx2, &ws2), Some(Target::Node(run)));
+    cx2.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx2, narrow);
+    cx2.update(|cx| assert!(ws2.read(cx).pane_open()));
+    press_key(&mut cx2, narrow, "escape");
+    cx2.update(|cx| assert!(!ws2.read(cx).pane_open(), "esc in the pane closed it"));
+    press_key(&mut cx2, narrow, "-");
+    cx2.update(|cx| {
+        assert_eq!(
+            ws2.read(cx).trace_state().zoom(),
+            Zoom::Mid,
+            "the keyboard went back to the plane"
+        );
+    });
+}
+
+/// A call chosen at full width, the pane open beside the plane on its
+/// step with its facts over it.
+pub(crate) fn call_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let run = node_of(&mut cx, &ws, call("c"));
+    click(&mut cx, handle, card(run));
+    assert!(has(&mut cx, handle, "pane-facts"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-call", dark),
+    );
+}
+
+/// A request chosen: its page, its facts and the calls its reply made.
+pub(crate) fn request_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let first = node_of(&mut cx, &ws, request_node(1));
+    click(&mut cx, handle, card(first));
+    assert!(has(&mut cx, handle, ("pane-call", 2usize)));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-request", dark),
+    );
+}
+
+/// The end chosen: the turn's facts and where its time went.
+pub(crate) fn end_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let end = node_of(&mut cx, &ws, end_node);
+    click(&mut cx, handle, card(end));
+    assert!(has(&mut cx, handle, "pane-shares"));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-end", dark),
+    );
+}
+
+/// The caption after a rest on a request, and on a call, at Near.
+pub(crate) fn caption_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = fan_session(&mut cx, 1440.);
+    let first = node_of(&mut cx, &ws, request_node(1));
+    rest_on(&mut cx, handle, card(first));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(first)));
+    let facts = value_of(&mut cx, handle, "trace-caption");
+    assert_eq!(
+        facts,
+        "Took: 1.9s · Tokens: 12k → 96 · Cache read: 72% · Thought: 1.5s"
+    );
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-caption-request", dark),
+    );
+    let run = node_of(&mut cx, &ws, call("c"));
+    rest_on(&mut cx, handle, card(run));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(run)));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-caption-call", dark),
+    );
+}
+
+/// The caption on a chip at Mid.
+pub(crate) fn caption_mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    click(&mut cx, handle, "trace-zoom-out");
+    click(&mut cx, handle, "trace-fit");
+    press_ground(&mut cx, handle);
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    rest_on(&mut cx, handle, card(fold));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(fold)));
+    capture(
+        &mut cx,
+        handle,
+        out,
+        &super::golden::named("app-trace-caption-mid", dark),
+    );
+}
+
+/// Asides, the caption's wait, search at Far, a page whose node is gone and
+/// the pane's keys in a narrow window:
+/// - a hook aside its row is chosen by a click (its page opens), shows its
+///   caption, and the arrows go onto it and off it along its row;
+/// - a pointer that leaves a node before the caption's wait is over shows
+///   none;
+/// - at Far a search hit marks its turn, brings that block into view and
+///   shows the turn's caption;
+/// - a page whose node is gone says so, with nothing to search or copy;
+/// - in a narrow window a double click gives the pane the keyboard.
+pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
+    cx.update(lulu_app::keymap::bind);
+    let (handle, ws) = trace_of(
+        &mut cx,
+        1440.,
+        "make the card, the sheet and the docs agree",
+        crowded_turn(),
+    );
+    let hook = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Hook));
+    let fold = node_of(&mut cx, &ws, |node| {
+        matches!(node.kind, NodeKind::Fold { .. })
+    });
+    let aside = ("trace-aside", usize::try_from(hook.0).unwrap());
+    click(&mut cx, handle, aside);
+    assert_eq!(chosen(&mut cx, &ws), Some(hook));
+    assert_eq!(
+        pane_step(&mut cx, &ws),
+        Some(StepKey::Node { turn: 0, id: hook })
+    );
+    assert_eq!(selected(&mut cx, handle, aside), Some(true));
+    // Still chosen after the trace is read again.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 1., cx)));
+    render(&mut cx, handle);
+    assert_eq!(chosen(&mut cx, &ws), Some(hook), "an aside stays chosen");
+    press_key(&mut cx, handle, "left");
+    assert_eq!(chosen(&mut cx, &ws), Some(fold), "off it, along its row");
+    press_key(&mut cx, handle, "right");
+    assert_eq!(chosen(&mut cx, &ws), Some(hook), "onto it");
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(hook)));
+    assert!(
+        has(&mut cx, handle, "trace-caption"),
+        "an aside's caption draws"
+    );
+    press_key(&mut cx, handle, "escape");
+    press_key(&mut cx, handle, "escape");
+    assert_eq!(chosen(&mut cx, &ws), None);
+
+    // A pointer that leaves before the wait is over: no caption.
+    let first = node_of(&mut cx, &ws, request_node(1));
+    cx.update_window(handle.into(), |_, window, cx| window.hover(card(first), cx))
+        .unwrap();
+    cx.advance_clock(Duration::from_millis(200));
+    cx.settle();
+    render(&mut cx, handle);
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.hover("trace-zoom-step", cx);
+    })
+    .unwrap();
+    cx.advance_clock(Duration::from_millis(400));
+    cx.settle();
+    render(&mut cx, handle);
+    assert_eq!(
+        caption_on(&mut cx, &ws),
+        None,
+        "left before the wait was over"
+    );
+
+    // Search at Far: the hit's turn marked, in view, with the turn's caption.
+    press_ground(&mut cx, handle);
+    press_key(&mut cx, handle, "-");
+    press_key(&mut cx, handle, "-");
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().zoom(), Zoom::Far));
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.search_trace_for("redact-paths", window, cx));
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert_eq!(chosen(&mut cx, &ws), Some(hook));
+    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(0)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Turn(0)));
+    assert!(has(&mut cx, handle, "trace-caption"));
+    let (block, plane) = (
+        bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
+        bounds_of(&mut cx, handle, "trace-plane"),
+    );
+    assert!(block.top() >= plane.top() && block.bottom() <= plane.bottom());
+
+    // A page whose node is gone: its empty state, nothing to search or copy.
+    cx.update_window(handle.into(), |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_step(StepKey::Call("r0".to_string()), window, cx);
+            ws.open_step(
+                StepKey::Node {
+                    turn: 0,
+                    id: NodeId(u64::MAX),
+                },
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    render(&mut cx, handle);
+    assert!(has(&mut cx, handle, "pane-empty"));
+    assert!(!has(&mut cx, handle, "pane-find"), "nothing to search");
+    press_key(&mut cx, handle, "y");
+    assert!(!has(&mut cx, handle, "pane-notice"), "nothing copied");
+
+    // A narrow window: a double click gives the pane the keyboard (`y`
+    // copies the step and says so).
+    let mut cx2 = cx;
+    let (narrow, ws2) = fan_session(&mut cx2, 1100.);
+    let run = node_of(&mut cx2, &ws2, call("c"));
+    cx2.update_window(narrow.into(), |_, window, cx| {
+        window.double_click(card(run), cx);
+    })
+    .unwrap();
+    render(&mut cx2, narrow);
+    cx2.update(|cx| assert!(ws2.read(cx).pane_open()));
+    press_key(&mut cx2, narrow, "y");
+    assert!(
+        has(&mut cx2, narrow, "pane-notice"),
+        "the pane has the keys"
+    );
+}

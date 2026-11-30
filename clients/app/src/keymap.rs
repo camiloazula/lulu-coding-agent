@@ -1,7 +1,7 @@
 //! The app's keymap (`docs/design/app.md` §6): every key the window answers
 //! to, in one table the other surfaces read. The grammar is the TUI's with
 //! `⌘` where it says `ctrl`, plus the keys only a window has (`⌘N`, `⌘O`,
-//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`, `⌘[`, `⌘]`), spelled the way the menu bar spells them.
+//! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`, `⌘[`, `⌘]`, `⇧⌘T`), spelled the way the menu bar spells them.
 //!
 //! [`BINDINGS`] is the table. The chords in it are what [`bind`] hands GPUI;
 //! the menu bar (`menus`) puts each chord's [`Act`] in a menu, where the
@@ -83,6 +83,9 @@ pub enum Act {
     Go(Way),
     /// Show or hide the sidebar (`⌘B`).
     ToggleSidebar,
+    /// The session in front as a Trace of what ran in the conversation's
+    /// place, or the chat again (`⇧⌘T`, the strip's switch).
+    TraceView,
     /// The window's text one size larger or smaller, or the default size back
     /// (`⌘=`, `⌘−`, `⌘0`), with Settings up or not.
     TextSize(TextStep),
@@ -142,6 +145,7 @@ impl Act {
             Self::RecentPrevious => "Previous recent session".to_string(),
             Self::Go(way) => way.words().to_string(),
             Self::ToggleSidebar => "Toggle sidebar".to_string(),
+            Self::TraceView => "Trace view".to_string(),
             Self::TextSize(TextStep::Larger) => "Larger text".to_string(),
             Self::TextSize(TextStep::Smaller) => "Smaller text".to_string(),
             Self::TextSize(TextStep::Reset) => "Default text size".to_string(),
@@ -180,7 +184,8 @@ impl Act {
             | Self::RecentNext
             | Self::RecentPrevious
             | Self::Go(_)
-            | Self::ToggleSidebar => Some(WORKSPACE),
+            | Self::ToggleSidebar
+            | Self::TraceView => Some(WORKSPACE),
         }
     }
 }
@@ -193,6 +198,8 @@ pub const COMPOSER: &str = "Composer";
 pub const HELP: &str = "Help";
 /// The key context of the Settings sheet.
 pub const SETTINGS: &str = "Settings";
+/// The key context of the Trace view's plane, while it has the keyboard.
+pub const TRACE: &str = "Trace";
 
 /// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
@@ -211,6 +218,8 @@ pub enum Context {
     Sessions,
     /// The review pane.
     ReviewPane,
+    /// The Trace view's plane, once a press on it gave it the keyboard.
+    Trace,
     /// The palette.
     Palette,
     /// A popover over the session.
@@ -224,11 +233,12 @@ pub enum Context {
 
 impl Context {
     /// Every context, in the order Help lists them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Composer,
         Self::Question,
         Self::Sessions,
         Self::ReviewPane,
+        Self::Trace,
         Self::Palette,
         Self::Popover,
         Self::Files,
@@ -243,6 +253,7 @@ impl Context {
             Self::Question => "Question",
             Self::Sessions => "Sessions",
             Self::ReviewPane => "Review pane",
+            Self::Trace => "Trace view",
             Self::Palette => "Palette",
             Self::Popover => "Popovers",
             Self::Files => "File picker",
@@ -337,7 +348,7 @@ const fn command(builtin: Builtin) -> Act {
     Act::Command(builtin)
 }
 
-use Context::{Composer, Files, Palette, Popover, Question, ReviewPane, Sessions, Window};
+use Context::{Composer, Files, Palette, Popover, Question, ReviewPane, Sessions, Trace, Window};
 
 /// The Popovers row for typed letters, which Help lists and a popover's own
 /// keys row leaves out: the filter row (or its absence) says it there.
@@ -566,6 +577,54 @@ pub const BINDINGS: &[Binding] = &[
         "The session's changed files, with a message you confirm",
     )
     .chords(&[chord("cmd-enter", Act::Commit)]),
+    Binding::new(
+        Trace,
+        "= +",
+        "Zoom in",
+        "A step nearer: Far, Mid, Near; a pinch, or ⌘ with the wheel, about the pointer",
+    ),
+    Binding::new(
+        Trace,
+        "−",
+        "Zoom out",
+        "A step farther: Near, Mid, Far; a pinch, or ⌘ with the wheel, about the pointer",
+    ),
+    Binding::new(
+        Trace,
+        "0",
+        "Fit turn",
+        "The turn of the node chosen, or the one in the middle, at Near when it fits, else at Mid",
+    ),
+    Binding::new(
+        Trace,
+        "↑ ↓",
+        "Move along the turn",
+        "Row by row, and on into the next turn or back into the one before; at Far, from turn to turn",
+    ),
+    Binding::new(
+        Trace,
+        "← →",
+        "Move along a row",
+        "The calls side by side, then the hooks and cuts aside the row",
+    ),
+    Binding::new(
+        Trace,
+        "enter",
+        "Open",
+        "The node chosen, in the review pane; at Far, the turn chosen, as Fit turn does (a double click on it too)",
+    ),
+    Binding::new(
+        Trace,
+        "/",
+        "Search nodes",
+        "By title and type; enter goes to the next, esc clears it",
+    ),
+    Binding::new(
+        Trace,
+        "esc",
+        "Back one level",
+        "Closes the pane, then clears the choice, then as in the composer (deny, stop the turn), then back to the chat",
+    ),
     Binding::new(Palette, "↑ ↓", "Move", ""),
     Binding::new(Palette, "enter", "Run, open or load", ""),
     Binding::new(
@@ -603,6 +662,13 @@ pub const BINDINGS: &[Binding] = &[
     .command(Builtin::Settings),
     Binding::new(Window, "", "Toggle sidebar", "Show or hide it")
         .chords(&[chord("cmd-b", Act::ToggleSidebar)]),
+    Binding::new(
+        Window,
+        "",
+        "Trace view",
+        "The session as a graph of what ran, in the conversation's place; again for the chat",
+    )
+    .chords(&[chord("cmd-shift-t", Act::TraceView)]),
     Binding::new(Window, "", "Larger text", "One size up, as far as 17")
         .chords(&[chord("cmd-=", Act::TextSize(TextStep::Larger))]),
     Binding::new(Window, "", "Smaller text", "One size down, as far as 13")
@@ -791,6 +857,7 @@ mod tests {
             (Act::CloseWorkspace, "⇧⌘W"),
             (Act::ArchiveSession, "⇧⌘A"),
             (Act::ToggleSidebar, "⌘B"),
+            (Act::TraceView, "⇧⌘T"),
             (Act::TextSize(TextStep::Larger), "⌘="),
             (Act::TextSize(TextStep::Smaller), "⌘−"),
             (Act::TextSize(TextStep::Reset), "⌘0"),

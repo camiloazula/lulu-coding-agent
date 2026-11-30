@@ -12,6 +12,10 @@
 //! Open in editor, Revert file (asks) and Commit N files…, which runs through
 //! the shell backend and shows as a `Run` step.
 //!
+//! A node of the Trace view opens in the Steps tab too: its step with the
+//! trace's facts over it, or a page of its own for a node that is no step
+//! (`page`).
+//!
 //! A click on a thumbnail in the transcript shows the image in the Steps tab
 //! in place of a step (`picture`); a click on a path opens the file in the
 //! Files tab, a sub-tab per file (`file`).
@@ -23,11 +27,14 @@ mod actions;
 mod changes;
 pub(super) mod commit;
 mod file;
+mod page;
 mod picture;
 mod steps;
 mod widgets;
 
 pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
+pub(super) use page::{fact_rows, kind_word};
+pub(super) use widgets::{search_box, Named};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -81,13 +88,42 @@ pub enum Tab {
 /// A step, by something that does not change as the conversation grows: a
 /// tool call by its id, a thought or a rejected draft by its place in its
 /// turn.
+///
+/// A node of the Trace view that is no step opens a page of its own in the
+/// Steps tab: a request, your message, a fold, a hook or a cut, a saved
+/// answer (`Node`, by its turn and its trace id) and a whole turn (`Turn`,
+/// its end or its block at Far).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum StepKey {
     Call(String),
     Block(usize, usize),
+    Node {
+        turn: usize,
+        id: agent::turn::trace::NodeId,
+    },
+    Turn(usize),
 }
 
 impl StepKey {
+    /// A page of the Trace view, not a step of the conversation.
+    #[must_use]
+    pub const fn is_page(&self) -> bool {
+        matches!(self, Self::Node { .. } | Self::Turn(_))
+    }
+
+    /// The trace's name for a step, when it is one.
+    pub(in crate::views) fn step_ref(&self) -> Option<agent::turn::trace::StepRef> {
+        use agent::turn::trace::StepRef;
+        match self {
+            Self::Call(id) => Some(StepRef::Call(id.clone())),
+            Self::Block(turn, at) => Some(StepRef::Block {
+                turn: *turn,
+                at: *at,
+            }),
+            Self::Node { .. } | Self::Turn(_) => None,
+        }
+    }
+
     /// The key of `step`, block `at` of turn `turn`.
     pub(in crate::views) fn of(step: &Block, turn: usize, at: usize) -> Self {
         match step.call_id() {
@@ -142,6 +178,17 @@ pub(super) enum Asking {
     File(String),
     /// Put every file of the list back.
     All,
+}
+
+/// A turn's trace as the Steps tab last read it for its facts.
+pub(super) struct Traced {
+    pub turn: usize,
+    /// It had ended, and so never changes.
+    pub ended: bool,
+    /// The conversation's revision and the window's tick it was read at.
+    pub revision: u64,
+    pub tick: u32,
+    pub read: Rc<agent::turn::trace::TraceTurn>,
 }
 
 /// The pane's state.
@@ -202,6 +249,9 @@ pub struct Pane {
     file_find: Option<file::FileFind>,
     /// It takes the session's place, transcript and composer both.
     wide: bool,
+    /// The trace of the turn the Steps tab last read for its facts, by
+    /// turn, with whether that turn had ended (and so is read once).
+    traced: Option<Traced>,
 }
 
 impl Pane {
@@ -238,6 +288,7 @@ impl Pane {
             front: None,
             file_find: None,
             wide: false,
+            traced: None,
         }
     }
 
@@ -269,6 +320,7 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
+        self.traced = None;
         self.back_to_steps();
         self.files.clear();
         self.front = None;
@@ -414,9 +466,15 @@ impl Workspace {
         }
     }
 
-    /// Close the pane and give the keyboard back to the composer.
+    /// Close the pane and give the keyboard back to the composer, or, on the
+    /// Trace view, to its plane (unless a question waits: its card keeps
+    /// the keys).
     pub fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_pane_keeping_focus(cx);
+        if self.view() == super::View::Trace && self.trace_has_keys_to_take() {
+            self.trace_takes_keys(window, cx);
+            return;
+        }
         self.composer
             .editor
             .update(cx, |state, cx| state.focus(window, cx));
@@ -457,13 +515,26 @@ impl Workspace {
         }
     }
 
-    /// A click on a row: the pane on that step.
-    pub(super) fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
+    /// A click on a row: the pane on that step (or page); for a scripted
+    /// window too.
+    pub fn open_step(&mut self, key: StepKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_step(key);
+        self.open_pane(Tab::Steps, window, cx);
+    }
+
+    /// The pane on step (or page) `key`, the keyboard left where it is: a
+    /// node opened from the Trace view's plane, which keeps its keys.
+    pub(super) fn show_step(&mut self, key: StepKey, cx: &mut Context<Self>) {
+        self.choose_step(key);
+        self.show_pane(Tab::Steps, cx);
+    }
+
+    /// `key` is what the Steps tab shows next, from its top.
+    fn choose_step(&mut self, key: StepKey) {
         self.pane.back_to_steps();
         self.pane.shown = Some(key);
         self.pane.scroll = ScrollHandle::new();
         self.pane.find = None;
-        self.open_pane(Tab::Steps, window, cx);
     }
 
     /// A click on the footer's `N files changed`: the Changes tab.
@@ -516,6 +587,10 @@ impl Workspace {
 
     /// Select the last step when none (or one that is gone) is shown.
     fn show_last_step_unless_shown(&mut self) {
+        // A page stays: one whose node is gone says so (its empty state).
+        if self.pane.shown.as_ref().is_some_and(StepKey::is_page) {
+            return;
+        }
         let steps = self.transcript.steps();
         let shown = self
             .pane
@@ -539,7 +614,14 @@ impl Workspace {
 
     /// `←` `→`: the previous or the next step, from its top.
     fn step_by(&mut self, next: bool, cx: &mut Context<Self>) {
-        let target = {
+        let target = if let Some(page) = self.pane.shown.clone().filter(StepKey::is_page) {
+            let (before, after) = self.page_neighbours(&page);
+            if next {
+                after
+            } else {
+                before
+            }
+        } else {
             let steps = self.transcript.steps();
             let Some(at) = self.shown_at(&steps) else {
                 return;
@@ -568,7 +650,18 @@ impl Workspace {
 
     /// `y`: the shown step's content, as plain text, on the clipboard.
     fn copy_step(&mut self, cx: &mut Context<Self>) {
-        let text = {
+        let text = if self.pane.shown.as_ref().is_some_and(StepKey::is_page) {
+            // A page copies its text, when it holds one.
+            Some(self.shown_lines())
+                .filter(|lines| !lines.is_empty())
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(|row| row.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+        } else {
             let steps = self.transcript.steps();
             self.shown_at(&steps)
                 .map(|at| detail::content(steps[at].1).plain())
@@ -737,6 +830,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The Steps tab is on a page of the Trace view that holds no text.
+    fn page_holds_no_text(&self) -> bool {
+        self.pane.shown.as_ref().is_some_and(StepKey::is_page) && self.shown_lines().is_empty()
+    }
+
     /// The lines of the step shown, for the search to look in.
     fn shown_lines(&self) -> Rc<Vec<Row>> {
         self.pane
@@ -789,6 +887,8 @@ impl Workspace {
             (Tab::Steps, "left" | "right" | "up" | "down" | "/" | "y") if self.pane.opened() => {
                 false
             }
+            // A page with no text has nothing to search or copy.
+            (Tab::Steps, "/" | "y") if self.page_holds_no_text() => false,
             (Tab::Steps, "left") => {
                 self.step_by(false, cx);
                 true
@@ -957,7 +1057,7 @@ pub(super) fn render(
 /// search field (always there, like the sessions' one), copy, then the previous and the next step; `Back to
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
-fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     if ws.pane.tab == Tab::Files {
         return file_toolbar(ws, t, cx);
     }
@@ -978,21 +1078,32 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
         );
         return Some(widgets::toolbar(vec![back], t).into_any_element());
     }
-    let (at, count) = {
+    // Whether there is a step before and after, and a text to search and
+    // copy: a page of the Trace view sits among the steps where its node
+    // is in time, and may hold no text.
+    let (before, after, text) = if let Some(page) = ws.pane.shown.clone().filter(StepKey::is_page) {
+        let (before, after) = ws.page_neighbours(&page);
+        (
+            before.is_some(),
+            after.is_some(),
+            !ws.shown_lines().is_empty(),
+        )
+    } else {
         let steps = ws.transcript.steps();
-        (ws.shown_at(&steps)?, steps.len())
+        let at = ws.shown_at(&steps)?;
+        (at > 0, at + 1 < steps.len(), true)
     };
     // The field the sessions' search is (`sidebar::search_field`): a search
     // icon and the words in a bordered box; its place among the matches at
     // its end once it holds words. No button opens it: it is always there.
-    let field: AnyElement = match ws.pane.find.as_ref() {
+    let field: AnyElement = match ws.pane.find.as_ref().filter(|_| text) {
         Some(find) => {
             let rows = ws.shown_lines();
             let found =
                 detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
             let holds_words = find.search.query.chars().next().is_some();
-            widgets::search_box(
-                widgets::Named {
+            search_box(
+                Named {
                     id: "pane-find",
                     place_id: "pane-place",
                     label: "Search in this step",
@@ -1012,7 +1123,7 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
             "pane-copy",
             Chrome::Copy,
             "Copy this step",
-            true,
+            text,
             false,
             t,
             cx.listener(|ws, _, _, cx| ws.copy_step(cx)),
@@ -1021,7 +1132,7 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
             "pane-previous",
             Chrome::PreviousStep,
             "Previous step",
-            at > 0,
+            before,
             false,
             t,
             cx.listener(|ws, _, _, cx| ws.step_by(false, cx)),
@@ -1030,7 +1141,7 @@ fn toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<An
             "pane-next",
             Chrome::NextStep,
             "Next step",
-            at + 1 < count,
+            after,
             false,
             t,
             cx.listener(|ws, _, _, cx| ws.step_by(true, cx)),
@@ -1045,8 +1156,8 @@ fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Opti
     let at = ws.pane.front?;
     let count = ws.pane.files.len();
     let field: AnyElement = match ws.pane.file_find.as_ref() {
-        Some(find) => widgets::search_box(
-            widgets::Named {
+        Some(find) => search_box(
+            Named {
                 id: "pane-file-find",
                 place_id: "pane-file-place",
                 label: "Search in this file",

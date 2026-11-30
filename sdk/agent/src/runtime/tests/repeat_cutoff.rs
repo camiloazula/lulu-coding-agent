@@ -97,6 +97,11 @@ async fn a_looping_reply_is_stopped_early_and_ends_where_the_loop_began() {
     assert!(answer.contains("Here is the answer."));
     assert_eq!(run.requests.len(), 1, "no second request");
     assert_eq!(
+        endings(&run.events),
+        [(1, RequestEnding::Stopped)],
+        "the run stopped the stream; the reply stands"
+    );
+    assert_eq!(
         streamed(&run),
         4,
         "the stream was dropped on the third copy, not read to its end"

@@ -209,6 +209,92 @@ pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
     facts.join(FACT_SEPARATOR)
 }
 
+/// Tokens in and out as a trace says them (a turn's frame, a request's
+/// node): `41k → 1.1k`.
+#[must_use]
+pub fn tokens_in_out(input: u64, output: u64) -> String {
+    format!("{} → {}", tokens(input), tokens(output))
+}
+
+/// A fact the server, or the run, did not give (a request's cache read when
+/// its server reports no usage).
+pub const NOT_REPORTED: &str = "not reported";
+
+/// A fact a saved session does not keep (a saved turn's time).
+pub const NOT_KEPT: &str = "not kept";
+
+/// Over the bars of where a turn's time went (`TraceTurn::shares`).
+pub const TIME_WENT: &str = "Where the time went";
+
+/// Over the calls a request's reply made, each a row that opens its step.
+pub const CALLS_MADE: &str = "Calls it made";
+
+/// Over the calls a fold holds, each a row that opens its step.
+pub const CALLS_HELD: &str = "Calls it holds";
+
+/// A node of the trace that was opened and is no longer drawn (taken back,
+/// folded away).
+pub const NODE_GONE: &str = "This node is no longer drawn.";
+
+/// Which turn a page of the trace is of, where a step says `step 3 of 7`:
+/// `turn 2` for the zero-based turn 1.
+#[must_use]
+pub fn turn_place(turn: usize) -> String {
+    format!("turn {}", turn + 1)
+}
+
+/// The time of day `at` was, on a clock `offset` from universal time:
+/// `15:44:49`.
+#[must_use]
+pub fn time_of_day(at: std::time::SystemTime, offset: chrono::FixedOffset) -> String {
+    chrono::DateTime::<chrono::Utc>::from(at)
+        .with_timezone(&offset)
+        .format("%H:%M:%S")
+        .to_string()
+}
+
+/// What a request that wrote no text did, as its node says it: `Called 3
+/// tools`.
+#[must_use]
+pub fn called_tools(count: usize) -> String {
+    format!(
+        "Called {count} {}",
+        if count == 1 { "tool" } else { "tools" }
+    )
+}
+
+/// A request that has written nothing yet, as its node says it.
+pub const NO_REPLY_YET: &str = "No reply yet";
+
+/// A request that ended having written nothing and made no call.
+pub const NO_REPLY: &str = "No reply";
+
+/// How long the turn stood waiting on you on one edge of a trace: the time
+/// of one wait (`3.1s`), or how many and their total (`6 waits · 12.4s`).
+#[must_use]
+pub fn waited(count: usize, total_ms: u64) -> String {
+    if count == 1 {
+        duration(total_ms)
+    } else {
+        format!("{count} waits{FACT_SEPARATOR}{}", duration(total_ms))
+    }
+}
+
+/// How long a request thought, as its node says it: `thought 4.2s`.
+#[must_use]
+pub fn thought_for(ms: u64) -> String {
+    format!("thought {}", duration(ms))
+}
+
+/// What a fold of a reply's calls counts (the trace's `Fold` node): `6
+/// files` when they are all reads (`noun`, a [`crate::turn::Verb`]'s fold
+/// noun), else `6 calls`.
+#[must_use]
+pub fn folded_calls(count: usize, noun: Option<(&str, &str)>) -> String {
+    let (one, many) = noun.unwrap_or(("call", "calls"));
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
 /// What ran a step, which decides the words its result gives (§9.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {

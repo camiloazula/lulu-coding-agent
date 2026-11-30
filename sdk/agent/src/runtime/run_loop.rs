@@ -231,6 +231,7 @@ where
                 thinking_cut,
                 thinking_repeat,
                 repeat_cut,
+                first_token: _first_token,
             } = stream;
 
             // The model thought past its limit and the stream was stopped:

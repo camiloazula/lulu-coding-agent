@@ -36,7 +36,8 @@ const PREFIX: usize = 2;
 /// Chars a tab is drawn as in a diff.
 const TAB: usize = 4;
 
-/// The tab's body: the title rule, the content, and the lower rule.
+/// The tab's body: the title rule, the facts of the step, the content, and
+/// the lower rule; a page of the Trace view in place of a step.
 pub(super) fn tab(
     ws: &mut Workspace,
     running: &[(String, u64)],
@@ -44,6 +45,21 @@ pub(super) fn tab(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
+    if let Some(key) = ws.pane.shown.clone().filter(StepKey::is_page) {
+        return super::page::tab(ws, &key, t, cx);
+    }
+    // The facts of the step shown (the last when none is), from its turn's
+    // trace, whichever way it was opened.
+    let shown = {
+        let steps = ws.transcript.steps_by_turn();
+        let wanted = ws.pane.shown.as_ref();
+        steps
+            .iter()
+            .find(|(_, step, _)| Some(step) == wanted)
+            .or_else(|| steps.last())
+            .map(|(turn, key, _)| (*turn, key.clone()))
+    };
+    let facts = shown.and_then(|(turn, key)| ws.step_facts(turn, &key));
     let Workspace {
         transcript, pane, ..
     } = ws;
@@ -67,12 +83,32 @@ pub(super) fn tab(
     if refresh(pane, key, block, t, cx) && following {
         pane.scroll.scroll_to_bottom();
     }
+    if pane.drawn.is_none() {
+        return div().into_any_element();
+    }
+    let body = content(pane, t, cx);
+    let lower = notice(pane, t);
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .child(head(block, at, count, running, tick, t))
+        .children(
+            facts.map(|facts| super::page::facts_block(facts.kind, &facts.word, &facts.facts, t)),
+        )
+        .child(body)
+        .children(lower)
+        .into_any_element()
+}
+
+/// The content of what the tab shows (`pane.drawn`): a diff through the
+/// transcript's diff block, else its lines in their tones, the search's
+/// matches marked in either, in a scrolled box.
+pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &App) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
     };
     let lines = drawn.lines.clone();
     let diff = drawn.diff.clone();
-
     let found = pane.find.as_ref().map_or_else(Vec::new, |find| {
         detail::occurrences(
             lines.iter().map(|row| row.text.as_str()),
@@ -131,7 +167,7 @@ pub(super) fn tab(
             .into_any_element()
     };
 
-    let body = div()
+    div()
         .flex_1()
         .min_h_0()
         .px(px(space::L))
@@ -151,41 +187,34 @@ pub(super) fn tab(
                 .px(px(12.))
                 .py(px(10.))
                 .child(content),
-        );
-
-    // The search field is the toolbar's, over the step; under the step only a
-    // notice (`Copied the content`).
-    let lower: Option<AnyElement> = {
-        pane.notice.as_ref().map(|(words, failed)| {
-            let glyph = if *failed {
-                Glyph::Failed
-            } else {
-                Glyph::Notice
-            };
-            let colour = glyph.paint(t);
-            h_flex()
-                .id("pane-notice")
-                .test_support()
-                .flex_none()
-                .gap(px(8.))
-                .px(px(16.))
-                .py(px(8.))
-                .border_t_1()
-                .border_color(t.line)
-                .text_color(colour)
-                .child(glyph.icon(t))
-                .child(words.clone())
-                .into_any_element()
-        })
-    };
-
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .child(head(block, at, count, running, tick, t))
-        .child(body)
-        .children(lower)
+        )
         .into_any_element()
+}
+
+/// Under the content, only a notice (`Copied the content`): the search field
+/// is the toolbar's, over it.
+pub(super) fn notice(pane: &Pane, t: &Tokens) -> Option<AnyElement> {
+    pane.notice.as_ref().map(|(words, failed)| {
+        let glyph = if *failed {
+            Glyph::Failed
+        } else {
+            Glyph::Notice
+        };
+        let colour = glyph.paint(t);
+        h_flex()
+            .id("pane-notice")
+            .test_support()
+            .flex_none()
+            .gap(px(8.))
+            .px(px(16.))
+            .py(px(8.))
+            .border_t_1()
+            .border_color(t.line)
+            .text_color(colour)
+            .child(glyph.icon(t))
+            .child(words.clone())
+            .into_any_element()
+    })
 }
 
 /// Whether the content is scrolled to its end, or too short to scroll.

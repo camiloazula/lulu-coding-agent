@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::question::{Choice, Prompt};
-use agent::turn::{Block, Live, Transcript, TurnView, UserMessage};
+use agent::turn::{Activity, Block, Live, Transcript, TurnView, UserMessage};
 use agent::{AgentEvent, AgentOp};
 
 use crate::clock::Clock;
@@ -75,11 +75,24 @@ impl Conversation {
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
         self.still_at = (clock == Clock::Still).then(Instant::now);
+        // Held still, the wall clock reads the held moment too: a trace says
+        // the same time of day on every run.
+        if let Some(at) = self.still_at {
+            self.transcript
+                .set_clock_origin(at, std::time::SystemTime::from(clock.now_utc()));
+        }
     }
 
     /// The instant an event happens at, as the clock reads it.
-    fn now(&self) -> Instant {
+    pub fn now(&self) -> Instant {
         self.still_at.unwrap_or_else(Instant::now)
+    }
+
+    /// What the conversation is doing as a whole, as the reducer says
+    /// (`agent::turn::Activity`): the running line over the content shows it.
+    /// The sidebar's rows read [`crate::views::Workspace::state`] instead.
+    pub fn activity(&self) -> Activity {
+        self.transcript.activity(self.question.is_some())
     }
 
     /// Let `by` pass on a still clock, so a scripted session gives its steps
@@ -249,7 +262,8 @@ impl Conversation {
         let prompt = self.question.take()?;
         self.waiting = None;
         let ops = if in_turn {
-            prompt.answer(choice, &mut self.transcript)
+            let now = self.now();
+            prompt.answer_at(choice, &mut self.transcript, now)
         } else {
             AgentOp::answer_approval(prompt.approval_id, choice.answer())
         };
@@ -275,6 +289,53 @@ impl Conversation {
     /// (`agent::commands::plan::copy`).
     pub fn transcript(&self) -> &Transcript {
         &self.transcript
+    }
+
+    /// The conversation's trace (`agent::turn::trace`) as the clock reads
+    /// now: what still runs has run until then, so a held clock gives fixed
+    /// times.
+    #[must_use]
+    pub fn trace(&self) -> agent::turn::trace::Trace {
+        self.transcript.trace_at(self.now())
+    }
+
+    /// Turn `turn` (from 0) of [`Self::trace`] alone, read without the
+    /// others: the Trace view keeps the turns that ended and reads again the
+    /// one that runs.
+    #[must_use]
+    pub fn trace_turn(&self, turn: usize) -> Option<agent::turn::trace::TraceTurn> {
+        self.transcript.trace_turn_at(turn, self.now())
+    }
+
+    /// The clock the conversation is timed by.
+    #[must_use]
+    pub const fn clock(&self) -> Clock {
+        self.clock
+    }
+
+    /// The text request `n` of turn `turn` (from 0) wrote, whole
+    /// (`Transcript::request_text`).
+    #[must_use]
+    pub fn request_text(&self, turn: usize, n: u32) -> Option<String> {
+        self.transcript.request_text(turn, n)
+    }
+
+    /// The message that began turn `turn` (from 0), whole.
+    #[must_use]
+    pub fn message_of(&self, turn: usize) -> Option<String> {
+        self.transcript.message_of(turn)
+    }
+
+    /// The answer of turn `turn` (from 0), whole.
+    #[must_use]
+    pub fn answer_of(&self, turn: usize) -> Option<String> {
+        self.transcript.answer_of(turn)
+    }
+
+    /// How many turns the conversation has, without reading them.
+    #[must_use]
+    pub fn turn_count(&self) -> usize {
+        self.transcript.turn_count()
     }
 
     /// A turn runs: the send button is Stop.

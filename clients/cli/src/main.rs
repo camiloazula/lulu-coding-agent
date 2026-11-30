@@ -2768,6 +2768,18 @@ mod cli_tests {
                 reason: "unsupported".to_string(),
                 draft_solid_bytes: None,
             },
+            AgentEvent::RequestStart {
+                n: 1,
+                model: "m".to_string(),
+            },
+            AgentEvent::RequestEnd {
+                n: 1,
+                ending: agent::RequestEnding::Answered,
+                usage: agent::model::Usage::default(),
+                cache_reported: true,
+                first_token_ms: Some(5),
+                stop: None,
+            },
             AgentEvent::UsageUpdate {
                 input_tokens: 1,
                 output_tokens: 1,
@@ -2860,6 +2872,8 @@ mod cli_tests {
                 AgentEvent::ToolEnd { .. } => "ToolEnd",
                 AgentEvent::DraftRejected { .. } => "DraftRejected",
                 AgentEvent::TurnIncomplete { .. } => "TurnIncomplete",
+                AgentEvent::RequestStart { .. } => "RequestStart",
+                AgentEvent::RequestEnd { .. } => "RequestEnd",
                 AgentEvent::UsageUpdate { .. } => "UsageUpdate",
                 AgentEvent::Done { .. } => "Done",
                 AgentEvent::TurnIdle => "TurnIdle",
@@ -2883,7 +2897,7 @@ mod cli_tests {
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 27, "one of each variant");
+        assert_eq!(names.len(), 29, "one of each variant");
 
         let (op_tx, mut op_rx) = mpsc::channel(4);
         let (event_tx, mut event_rx) = mpsc::channel(events.len());

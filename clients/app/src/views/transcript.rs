@@ -83,6 +83,9 @@ pub struct TranscriptState {
     /// The conversation or what is open changed: read the turns again
     /// before the next frame.
     stale: bool,
+    /// How many times the conversation moved on: what reads it once per
+    /// change (the pane's facts) keys on it.
+    revision: u64,
     /// A turn to bring into view once the rows are planned (a search hit
     /// opened at its turn).
     reveal: Option<usize>,
@@ -110,6 +113,7 @@ impl TranscriptState {
             known_files: HashSet::new(),
             cards: cards::Cards::new(cx),
             stale: true,
+            revision: 0,
             reveal: None,
             pictures,
             copied: None,
@@ -143,9 +147,15 @@ impl TranscriptState {
         self.cards.is_up()
     }
 
+    /// How many times the conversation has moved on.
+    pub(in crate::views) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// The conversation moved on: read its turns again before the next frame.
     pub(super) fn touch(&mut self) {
         self.stale = true;
+        self.revision += 1;
     }
 
     /// A new conversation: nothing read, opened or linked before belongs to
@@ -157,6 +167,7 @@ impl TranscriptState {
         self.linked = Rc::new(HashMap::new());
         self.cards.reset();
         self.stale = true;
+        self.revision += 1;
         self.reveal = None;
     }
 
@@ -309,11 +320,19 @@ impl TranscriptState {
     /// folded run of reads as each of its reads. Read from the frame, so it
     /// is as current as the last [`Self::sync`].
     pub(in crate::views) fn steps(&self) -> Vec<(StepKey, &Block)> {
+        self.steps_by_turn()
+            .into_iter()
+            .map(|(_, key, step)| (key, step))
+            .collect()
+    }
+
+    /// [`Self::steps`], each with the turn (from 0) it is in.
+    pub(in crate::views) fn steps_by_turn(&self) -> Vec<(usize, StepKey, &Block)> {
         let mut out = Vec::new();
         for (turn, kept) in self.frame.turns.iter().enumerate() {
             for (at, entry) in kept.blocks.iter().enumerate() {
                 for step in detail::steps(std::iter::once(&*entry.block)) {
-                    out.push((StepKey::of(step, turn, at), step));
+                    out.push((turn, StepKey::of(step, turn, at), step));
                 }
             }
         }
@@ -494,6 +513,15 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl In
         .min_h_0()
         .child(div().flex_1().min_h_0().child(scroller))
         .children(live)
+}
+
+/// The live area alone (the question card, the line with Stop, the queued
+/// messages): what the Trace view keeps under its plane, as the transcript
+/// keeps it under its list.
+pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    let t = *tokens(cx);
+    let mono = theme::mono(cx);
+    live::area(ws, &t, &mono, ws.tick(), cx)
 }
 
 /// One row of the list, with the space above it.

@@ -4,8 +4,8 @@ use serde_json::json;
 
 use super::{
     ago, allow_for_session, approx_tokens, context_used, duration, exact_tokens, file_change,
-    footer, meta, model_fact_rows, model_fact_summary, models, output, since, size, tokens,
-    with_meta, FileChange, OutputRow, Problem, Step, Way,
+    footer, meta, model_fact_rows, model_fact_summary, models, output, since, size, thought_for,
+    tokens, tokens_in_out, waited, with_meta, FileChange, OutputRow, Problem, Step, Way,
 };
 
 #[test]
@@ -56,6 +56,19 @@ fn token_counts_read_as_units_then_thousands_then_millions() {
 fn the_footer_reads_time_then_tokens_in_and_out() {
     assert_eq!(footer(5_400, 1_850, 312), "5.4s · 1.8k in · 312 out");
     assert_eq!(footer(800, 0, 0), "800ms");
+}
+
+/// A trace says tokens as in → out, and a request's thought by its time.
+#[test]
+fn a_trace_says_tokens_in_to_out_and_a_thought_by_its_time() {
+    assert_eq!(tokens_in_out(41_200, 1_100), "41k → 1.1k");
+    assert_eq!(tokens_in_out(9_400, 96), "9.4k → 96");
+    assert_eq!(tokens_in_out(900, 0), "900 → 0");
+    assert_eq!(thought_for(4_200), "thought 4.2s");
+    assert_eq!(super::called_tools(1), "Called 1 tool");
+    assert_eq!(super::called_tools(3), "Called 3 tools");
+    assert_eq!(waited(1, 3_100), "3.1s");
+    assert_eq!(waited(6, 12_400), "6 waits · 12.4s");
 }
 
 fn ok(data: serde_json::Value) -> String {
