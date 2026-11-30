@@ -232,6 +232,9 @@ pub const CALLS_MADE: &str = "Calls it made";
 /// Over the calls a fold holds, each a row that opens its step.
 pub const CALLS_HELD: &str = "Calls it holds";
 
+/// Over the call a wait on you held, a row that opens its step.
+pub const CALL_HELD: &str = "The call it held";
+
 /// A node of the trace that was opened and is no longer drawn (taken back,
 /// folded away).
 pub const NODE_GONE: &str = "This node is no longer drawn.";

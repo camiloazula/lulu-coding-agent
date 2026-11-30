@@ -76,9 +76,12 @@ pub(super) fn caption(
     let plane = &drawn.plane;
     let offset = ws.conversation.clock().offset();
     let (rect, said, kind) = match target {
+        // A stop with no card of its own (a thought, a folded call) is
+        // captioned beside the card it rides in.
         Target::Node(id) => {
-            let rect = plane.rect_of(id)?;
-            let turn = drawn.turns.get(plane.turn_of(id)?)?;
+            let anchor = ws.trace.anchor(plane, id)?;
+            let rect = plane.rect_of(anchor)?;
+            let turn = drawn.turns.get(plane.turn_of(anchor)?)?;
             let node = turn.node(id)?;
             (rect, turn.caption(node, offset), Kind::of(&node.kind))
         }

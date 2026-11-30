@@ -1,6 +1,6 @@
-//! The Steps tab (`app.md` §14, tui.md §9.15): the step's row and `step N of
-//! M` on a rule, its whole content below, the search field on the lower
-//! rule. What a step opens and how it is searched is `agent::turn::detail`'s,
+//! The Steps tab (`app.md` §14, tui.md §9.15): the step's row and where it
+//! is in the walk (`7 of 27 · turn 2`, `walk`) on a rule, its whole content
+//! below. What a step opens and how it is searched is `agent::turn::detail`'s,
 //! the TUI's own rules; this draws it.
 //!
 //! A running command shows the lines it has printed so far
@@ -20,8 +20,8 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, point, px, AnyElement, App, Context, HighlightStyle, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, StyledText, TestSupportExt as _,
+    IntoElement as _, ParentElement as _, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
 };
 
 use super::{row as row_height, Drawn, Pane, StepKey};
@@ -43,10 +43,11 @@ pub(super) fn tab(
     running: &[(String, u64)],
     tick: u32,
     t: &Tokens,
+    window: &Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     if let Some(key) = ws.pane.shown.clone().filter(StepKey::is_page) {
-        return super::page::tab(ws, &key, t, cx);
+        return super::page::tab(ws, &key, t, window, cx);
     }
     // The facts of the step shown (the last when none is), from its turn's
     // trace, whichever way it was opened.
@@ -59,7 +60,11 @@ pub(super) fn tab(
             .or_else(|| steps.last())
             .map(|(turn, key, _)| (*turn, key.clone()))
     };
-    let facts = shown.and_then(|(turn, key)| ws.step_facts(turn, &key));
+    let facts = shown
+        .clone()
+        .and_then(|(turn, key)| ws.step_facts(turn, &key));
+    let place = shown.map_or_else(String::new, |(turn, key)| ws.place_of(&key, Some(turn)));
+    let width = ws.pane_room(window);
     let Workspace {
         transcript, pane, ..
     } = ws;
@@ -91,10 +96,10 @@ pub(super) fn tab(
     v_flex()
         .flex_1()
         .min_h_0()
-        .child(head(block, at, count, running, tick, t))
-        .children(
-            facts.map(|facts| super::page::facts_block(facts.kind, &facts.word, &facts.facts, t)),
-        )
+        .child(head(block, &place, running, tick, t))
+        .children(facts.map(|facts| {
+            super::page::facts_block(facts.kind, &facts.word, &facts.facts, width, t, window, cx)
+        }))
         .child(body)
         .children(lower)
         .into_any_element()
@@ -271,11 +276,10 @@ fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) 
     true
 }
 
-/// The title rule: the step's row, `step N of M` at its end.
+/// The title rule: the step's row, where it is in the walk at its end.
 fn head(
     block: &Block,
-    at: usize,
-    count: usize,
+    place: &str,
     running: &[(String, u64)],
     tick: u32,
     t: &Tokens,
@@ -334,7 +338,7 @@ fn head(
     h_flex()
         .id("pane-head")
         .test_support()
-        .aria_value(detail::counter(at, count))
+        .aria_value(SharedString::from(place.to_string()))
         .flex_none()
         .items_center()
         .gap(px(10.))
@@ -361,7 +365,7 @@ fn head(
                 .flex_none()
                 .slot(Slot::Meta, t)
                 .text_color(t.hint)
-                .child(detail::counter(at, count)),
+                .child(SharedString::from(place.to_string())),
         )
         .into_any_element()
 }

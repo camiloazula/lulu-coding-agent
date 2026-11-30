@@ -624,6 +624,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The rail marks turn `turn` (from 0) as current while it is on screen
+    /// and the view has not moved since: a stop of it was walked to.
+    pub(super) fn rail_marks(&mut self, turn: usize) {
+        self.rail.aim.set(Some(Aim { turn, at: None }));
+    }
+
     /// The turn under the pointer at `y` down the window, on the rail as it
     /// was last drawn.
     fn rail_turn_at(&self, y: f32) -> Option<usize> {

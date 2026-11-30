@@ -543,6 +543,33 @@ pub fn sans(cx: &App) -> SharedString {
     cx.theme().font_family.clone()
 }
 
+/// How wide `text` (one line) is in the interface face at `slot`, at the
+/// text size `t` holds, regular weight: what a box is held to so that what
+/// it holds never breaks inside a word.
+pub fn text_width(text: &str, slot: Slot, t: &Tokens, window: &Window, cx: &App) -> f32 {
+    if text.is_empty() {
+        return 0.;
+    }
+    let run = gpui_kit::TextRun {
+        len: text.len(),
+        font: gpui_kit::font(sans(cx)),
+        color: t.text,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(
+            SharedString::from(text.to_string()),
+            px(slot.size_at(t.size)),
+            &[run],
+            None,
+        )
+        .width
+        .as_f32()
+}
+
 /// The height of a line `editor` last laid its text out with, in pixels, once
 /// it has drawn: it follows the text style the editor is drawn in, so a test
 /// reads it (through `Workspace::composer_row_height`) to see the editor
