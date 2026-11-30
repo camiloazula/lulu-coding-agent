@@ -41,7 +41,7 @@ use gpui_kit::{
 
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub use self::index::{Needs, Place, Spot};
-use self::kit::Tone;
+use self::kit::{Reach, Tone};
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, Workspace};
 use crate::bridge::Bridge;
@@ -196,11 +196,14 @@ fn land_key(
 }
 
 /// An input box, the text it last showed from the config and the placeholder
-/// it shows now.
+/// it shows now; a secret's box is masked, and where it was last drawn, its
+/// eye included, is its reach.
 struct Field {
     state: Entity<InputState>,
     shown: String,
     placeholder: String,
+    secret: bool,
+    reach: Reach,
     _subscription: Subscription,
 }
 
@@ -591,6 +594,8 @@ impl SettingsSheet {
                 state: state.clone(),
                 shown: value.to_string(),
                 placeholder: placeholder.to_string(),
+                secret: masked,
+                reach: Reach::default(),
                 _subscription: subscription,
             },
         );
@@ -613,6 +618,13 @@ impl SettingsSheet {
         let Some(field) = self.fields.get_mut(id) else {
             return;
         };
+        // What a secret's eye showed is part of the edit: leaving the box,
+        // saved or not, masks it again (tui.md §6, `ctrl+r show`).
+        if field.secret {
+            field
+                .state
+                .update(cx, |state, cx| state.set_masked(true, window, cx));
+        }
         if field.shown == text {
             // `Custom` was chosen and the box left as it was: the select goes
             // back to the accent in force.
@@ -974,6 +986,15 @@ impl SettingsSheet {
 }
 
 impl SettingsSheet {
+    /// Where the box `id` takes its bounds as it is drawn: a secret's box
+    /// ([`kit::secret_box`]), made by [`Self::field`] first.
+    fn reach_of(&self, id: &str) -> Reach {
+        self.fields
+            .get(id)
+            .map(|field| field.reach.clone())
+            .unwrap_or_default()
+    }
+
     /// The input box `id` (`p.key`, `a.editor`), once a frame has drawn it; for
     /// a test that types into it.
     #[must_use]
@@ -1120,8 +1141,11 @@ impl SettingsSheet {
         for (id, field) in &self.fields {
             let text = field.state.read(cx).value().to_string();
             let focused = gpui_kit::Focusable::focus_handle(&field.state, cx).is_focused(window);
-            let inside =
-                pressed.is_some_and(|at| field.state.read(cx).input_bounds().contains(&at));
+            // A secret's eye is in its box: a press on it is not a leaving.
+            let inside = pressed.is_some_and(|at| {
+                field.state.read(cx).input_bounds().contains(&at)
+                    || field.reach.get().is_some_and(|reach| reach.contains(&at))
+            });
             if text == field.shown {
                 // The accent box left as it was: if `Custom` was chosen for
                 // it, nothing was typed, and the select goes back.

@@ -819,6 +819,72 @@ pub fn input_box_keyed(
         .child(Input::new(state).accessibility_id(name.into()))
 }
 
+/// Where a box was last drawn, set by its own draw: what a press is measured
+/// against.
+pub type Reach = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+/// [`input_box_keyed`] for a secret: masked as typed, with an eye at its end
+/// (`{key}-reveal`) that shows what was typed in clear and masks it again.
+/// The box never holds a stored secret, so the eye shows only what was typed.
+/// `reach` takes the box's bounds, the eye included, at each draw: a press
+/// there is not a leaving of the field.
+pub fn secret_box(
+    state: &Entity<InputState>,
+    key: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    reach: Reach,
+    t: &Tokens,
+    cx: &App,
+) -> impl IntoElement {
+    let key: SharedString = key.into();
+    let masked = state.read(cx).presentation().is_masked();
+    let (icon, words) = if masked {
+        (Chrome::Reveal, "Show what was typed")
+    } else {
+        (Chrome::Conceal, "Hide what was typed")
+    };
+    let raised = t.raised;
+    let flip = state.clone();
+    let eye = div()
+        .id(SharedString::from(format!("{key}-reveal")))
+        .test_support()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(22.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .hover(move |eye| eye.bg(raised))
+        .aria_label(words)
+        .aria_value(if masked { "masked" } else { "shown" })
+        .tooltip(move |window, cx| Tooltip::new(words).build(window, cx))
+        .child(icon.painted(t.muted))
+        // The keyboard stays in the box: the press does not take the focus.
+        .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+            window.prevent_default();
+        })
+        .on_click(move |_, window, cx| {
+            flip.update(cx, |state, cx| {
+                let masked = state.presentation().is_masked();
+                state.set_masked(!masked, window, cx);
+            });
+        });
+    div()
+        .id(SharedString::from(format!("{key}-box")))
+        .test_support()
+        .relative()
+        .h(px(space::control(t.size)))
+        .child(Input::new(state).accessibility_id(name.into()).suffix(eye))
+        .child(
+            gpui_kit::canvas(move |at, _, _| reach.set(Some(at)), |_, (), _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
+}
+
 /// A section's page: its title, then what it holds, scrolling with `scroll`,
 /// which a search moves to bring a setting into view.
 pub fn page(

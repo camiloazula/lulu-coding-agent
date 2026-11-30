@@ -440,6 +440,9 @@ window, that each icon is 14 px wide and high.
   takes `Chrome::Folder`, Slash commands the Commands section's slash in a
   square, Skills the Skills section's scroll and Plugins the Plugins section's
   piece (`Page`, the same meanings), and a submenu's chevron is the fold's `▸`.
+  A secret's box (§9 "The Settings sheet"): `Chrome::Reveal` (an eye,
+  Lucide's `eye`, gpui-kit's own) shows what was typed and
+  `Chrome::Conceal` (the eye struck through, `eye-off`) masks it again.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
   the section list, `icons::Page` (the shape of what the section holds; each
@@ -1661,6 +1664,17 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   choose-one list (`kit::choice`, the `●`/`○` rows: Permissions, Profiles,
   a server's transport) is not a switch row and is
   drawn as before, as is its `locked` row.
+- **A secret.s box** (`kit::secret_box`: a provider's API key, a key a
+  server is owed, a capability's secret setting, an MCP server's bearer
+  token) is masked as typed and has an eye at its end (`Chrome::Reveal`, in
+  `muted`, `{key}-reveal`, tooltip and accessibility label `Show what was
+  typed`): a press shows what was typed in clear and turns it into
+  `Chrome::Conceal` (`Hide what was typed`), which masks it again. The press
+  keeps the keyboard in the box and is not a leaving of it, so it saves
+  nothing. As the TUI's `ctrl+r show` (tui.md §6), the reveal is part of the
+  edit: leaving the box (`enter`, the focus moving away, a press outside it),
+  saved or not, masks it again, and a stored secret is never read back into
+  it, so there is nothing of it to show.
 - **Providers** is a 300 px list (name over its key words, `err` when the key
   is not used, `+ Add provider`, `saved to ~/.lulu/config.yaml · API keys in
   the OS keyring`) and the form of the chosen provider. A text field saves
