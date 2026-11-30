@@ -819,9 +819,18 @@ mod macos {
             }
             trace::the_switch_and_its_key_change_the_view(context());
             trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+            trace::the_zoom_steps_fits_and_follows(context());
             trace::three_hundred_nodes(context());
+            trace::forty_turns_idle(context());
             trace::a_running_turn_after_forty(context());
             golden::finish(false);
+            return;
+        }
+        // `-- trace-cost`: what a frame of the Trace plane costs, alone.
+        if std::env::args().nth(1).as_deref() == Some("trace-cost") {
+            trace::three_hundred_nodes(context());
+            trace::forty_turns_idle(context());
+            trace::a_running_turn_after_forty(context());
             return;
         }
         if std::env::args().nth(1).as_deref() == Some("live") {
@@ -881,7 +890,9 @@ mod macos {
         viewer::clicks_open_the_viewer(context());
         trace::the_switch_and_its_key_change_the_view(context());
         trace::a_click_chooses_and_opens_and_the_ground_pans(context());
+        trace::the_zoom_steps_fits_and_follows(context());
         trace::three_hundred_nodes(context());
+        trace::forty_turns_idle(context());
         trace::a_running_turn_after_forty(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.

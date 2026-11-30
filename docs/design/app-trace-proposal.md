@@ -190,16 +190,18 @@ You move over it, in and out of it, and choose a node to read it.
   shows the last turn, its top in view (the whole session when it fits); a
   click on a turn's fold row in the conversation (`3 steps · 8.1s`) opens the
   view on that frame.
-- **The map.** A strip down the right edge, 72 px wide on `surface`: every
-  frame as a block, the part on screen as a rectangle; a drag in it pans. It hides on a
-  session of one turn that fits.
+- **The map.** A strip down the right edge under the zoom control, 72 px wide
+  on `surface`: every frame as a block, the turn chosen in `accent`, the part
+  on screen as a rectangle; a press or a drag in it pans. It is not drawn when
+  the whole session fits the view.
 - **Live.** A running node has the turning ring of a running step, and the
   edge into it carries a dash that moves on with the window's 80 ms tick (no
   frame callback: app.md §5). The plane follows the newest node unless the
   reader has moved it (the transcript's rule): it moves by itself only when
   a node came out of view, just so far that it is in view, and never for an
-  event that adds no node or a node already in view; sending a message, or a
-  `Follow` chip, makes it follow again.
+  event that adds no node or a node already in view; sending a message, or the
+  `Follow` chip, makes it follow again. The chip shows at the plane's foot
+  while a turn runs and the reader has moved the newest node out of view.
 
 ### The layout
 
@@ -334,14 +336,25 @@ between them: the window animates nothing on a frame callback of its own
 | Step | A node is | A turn shows | For |
 | --- | --- | --- | --- |
 | Near | The full card | A few columns | Reading what happened |
-| Mid | A chip: the type's icon and one word, 28 px high, with its ports | A whole turn | The shape of a turn: fans, waits, failures |
+| Mid | A chip: the type's icon and one word, 28 px high at the default text size, with its ports and its status edge; a wait is its glyph alone | A whole turn | The shape of a turn: fans, waits, failures |
 | Far | Nothing: the frame is one block | The session | Where the time went |
 
 At Far a frame is a block with the turn's title and four lanes drawn in it
 (You, Model, Tools, Waiting): every node a bar against the turn's clock, a
-model bar in two tones split at the first token. That is the time strip of
-the first draft of this proposal, kept where it earns its room: it is what
-the graph becomes from far away. A double click on a frame zooms to it.
+model bar in two tones split where it began to write (its first text, else
+the end of its last thought; the time to the first token the server reports
+counts a thought or a call too, so it cannot make that split), a failed call
+in `err`. The lanes are the SDK's (`TraceTurn::lanes`). That is the time
+strip of the first draft of this proposal, kept where it earns its room: it
+is what the graph becomes from far away. A click on a frame chooses its
+turn; a double click, or `enter`, fits it.
+
+Changing step keeps the reader's place: the turn at the middle of the view
+(under the pointer, for a pinch or the wheel) stays there at the same share
+of its height, and a node chosen stays in view. **Fit** takes the turn of the
+node chosen (or the turn chosen, else the one in the middle) to the nearest
+step at which its whole frame fits the view: Near when it fits there, else
+Mid, fitting or not, since Far draws no node; and it centres the turn.
 
 ### Reading a node
 
@@ -399,16 +412,19 @@ does nothing.
 - **Nodes are ordinary elements** placed absolutely on the plane at
   `cell × pitch + pan`, with the theme's `Slot`s and type scale, so text,
   hover, focus and the screenshot tests work as everywhere else.
-- **The ground, the edges and the Far lanes are painted** with `canvas` and
-  `PathBuilder`, as the still ring is today (`icons.rs`).
-- **Why zoom is stepped.** As far as this proposal knows, GPUI scales no
-  element tree: a free zoom would mean painting every card and its text by
-  hand, and losing focus, selection and the tests with them. Three node
-  designs at one scale each need none of that. Step 2 below starts with a
-  short check of this, and a free zoom is taken if it turns out cheap.
+- **The ground, the edges and the map are painted** with `canvas` and
+  `PathBuilder`, as the still ring is today (`icons.rs`). A Far block's bars
+  are elements, placed in pixels from their share of the turn's clock: a
+  block on screen holds a few dozen.
+- **Why zoom is stepped.** GPUI scales no element tree: a free zoom would
+  mean painting every card and its text by hand, and losing focus, selection
+  and the tests with them. Three node designs at one scale each need none of
+  that, so the zoom is stepped (§8).
 - **Only what is on screen is built.** A node is an element only while its
   rectangle meets the viewport (and the map draws blocks, never nodes), so a
-  session of forty turns costs what its visible part costs.
+  session of forty turns costs what its visible part costs: a frame of forty
+  turns of thirty nodes went from 36 ms with every node built to under 2 ms
+  (a debug build), and a test holds it there.
 - **Tests:** the reducer's trace is pinned in `agent::turn`'s tests (a
   recorded turn in, cells and edges out: a fan, waiting taken out of a call's
   time, a cancelled turn); the app gets screenshot references for a short

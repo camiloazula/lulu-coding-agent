@@ -198,6 +198,8 @@ pub const COMPOSER: &str = "Composer";
 pub const HELP: &str = "Help";
 /// The key context of the Settings sheet.
 pub const SETTINGS: &str = "Settings";
+/// The key context of the Trace view's plane, while it has the keyboard.
+pub const TRACE: &str = "Trace";
 
 /// The one GPUI action: a key, a menu item or a button asks for an [`Act`].
 #[derive(Debug, Clone, PartialEq, gpui_kit::Action)]
@@ -216,6 +218,8 @@ pub enum Context {
     Sessions,
     /// The review pane.
     ReviewPane,
+    /// The Trace view's plane, once a press on it gave it the keyboard.
+    Trace,
     /// The palette.
     Palette,
     /// A popover over the session.
@@ -229,11 +233,12 @@ pub enum Context {
 
 impl Context {
     /// Every context, in the order Help lists them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Composer,
         Self::Question,
         Self::Sessions,
         Self::ReviewPane,
+        Self::Trace,
         Self::Palette,
         Self::Popover,
         Self::Files,
@@ -248,6 +253,7 @@ impl Context {
             Self::Question => "Question",
             Self::Sessions => "Sessions",
             Self::ReviewPane => "Review pane",
+            Self::Trace => "Trace view",
             Self::Palette => "Palette",
             Self::Popover => "Popovers",
             Self::Files => "File picker",
@@ -342,7 +348,7 @@ const fn command(builtin: Builtin) -> Act {
     Act::Command(builtin)
 }
 
-use Context::{Composer, Files, Palette, Popover, Question, ReviewPane, Sessions, Window};
+use Context::{Composer, Files, Palette, Popover, Question, ReviewPane, Sessions, Trace, Window};
 
 /// The Popovers row for typed letters, which Help lists and a popover's own
 /// keys row leaves out: the filter row (or its absence) says it there.
@@ -571,6 +577,30 @@ pub const BINDINGS: &[Binding] = &[
         "The session's changed files, with a message you confirm",
     )
     .chords(&[chord("cmd-enter", Act::Commit)]),
+    Binding::new(
+        Trace,
+        "= +",
+        "Zoom in",
+        "A step nearer: Far, Mid, Near; a pinch, or ⌘ with the wheel, about the pointer",
+    ),
+    Binding::new(
+        Trace,
+        "−",
+        "Zoom out",
+        "A step farther: Near, Mid, Far; a pinch, or ⌘ with the wheel, about the pointer",
+    ),
+    Binding::new(
+        Trace,
+        "0",
+        "Fit turn",
+        "The turn of the node chosen, or the one in the middle, at Near when it fits, else at Mid",
+    ),
+    Binding::new(
+        Trace,
+        "enter",
+        "Open the turn",
+        "At Far, the turn chosen, as Fit turn does; a double click on it too",
+    ),
     Binding::new(Palette, "↑ ↓", "Move", ""),
     Binding::new(Palette, "enter", "Run, open or load", ""),
     Binding::new(

@@ -1,0 +1,191 @@
+//! A turn's four lanes of time (`TraceTurn::lanes`): recorded events in on a
+//! held clock, bars out, each in its lane and its tone.
+
+use super::support::{
+    ask_bash, end_ok, request_end, request_start, start_bash, start_read, stopped, text_delta,
+    thinking, Held,
+};
+use crate::turn::trace::{Bar, Lanes, NodeKind, Tone, TraceTurn, Track};
+use crate::AgentEvent;
+
+fn of(lanes: &Lanes, track: Track) -> Vec<(u64, u64, Tone)> {
+    lanes
+        .bars
+        .iter()
+        .filter(|bar| bar.track == track)
+        .map(|bar| (bar.began_ms, bar.took_ms, bar.tone))
+        .collect()
+}
+
+fn done_turn(held: &mut Held, ms: u64) {
+    held.on(
+        ms,
+        &AgentEvent::Done {
+            input_tokens: 10,
+            output_tokens: 10,
+        },
+    );
+    held.on(ms, &AgentEvent::TurnIdle);
+}
+
+/// A request that thought and then wrote is two bars, split where its text
+/// began; your message is a mark at the turn's start.
+#[test]
+fn a_request_thinks_then_writes() {
+    let mut held = Held::new();
+    held.begin(0, "explain");
+    held.on(10, &request_start(1));
+    held.on(20, &thinking("Let me see how it folds."));
+    held.on(400, &text_delta("It folds the events.\n"));
+    held.on(900, &request_end(1, 900, 40, 0, 15));
+    done_turn(&mut held, 1_000);
+
+    let trace = held.trace(5_000);
+    let lanes = trace.turns[0].lanes();
+    assert_eq!(lanes.span_ms, 1_000, "the turn's own clock");
+    assert_eq!(of(&lanes, Track::You), [(0, 0, Tone::Mark)]);
+    assert_eq!(
+        of(&lanes, Track::Model),
+        [(10, 390, Tone::Thinking), (400, 500, Tone::Writing)]
+    );
+    assert!(of(&lanes, Track::Tools).is_empty());
+    let tracks: Vec<Track> = lanes.bars.iter().map(|bar| bar.track).collect();
+    let mut sorted = tracks.clone();
+    sorted.sort();
+    assert_eq!(tracks, sorted, "lane by lane");
+}
+
+/// A request that wrote no text thinks until its last thought ended and
+/// writes its reply's calls after; one that neither thought nor wrote is one
+/// bar, writing; a reply that wrote at once has no thinking bar.
+#[test]
+fn a_request_with_no_text_splits_where_its_thought_ended() {
+    let mut held = Held::new();
+    held.begin(0, "read it");
+    held.on(10, &request_start(1));
+    held.on(30, &thinking("The file first."));
+    held.on(500, &request_end(1, 900, 40, 0, 15));
+    held.on(600, &start_read("c1", "src/lib.rs"));
+    held.on(700, &end_ok("c1"));
+    held.on(710, &request_start(2));
+    held.on(900, &request_end(2, 900, 40, 0, 15));
+    held.on(910, &request_start(3));
+    held.on(910, &text_delta("At once.\n"));
+    held.on(1_000, &request_end(3, 900, 40, 0, 15));
+    done_turn(&mut held, 1_100);
+
+    let trace = held.trace(1_100);
+    let turn = &trace.turns[0];
+    let thought = turn
+        .nodes
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Thinking))
+        .expect("a thought");
+    // The thought stays open until its block is let go, which may be past
+    // the request's end: the split is never past it.
+    let ended = (thought.began_ms + thought.elapsed_ms).min(500);
+    let lanes = turn.lanes();
+    let mut first = vec![(10, ended - 10, Tone::Thinking)];
+    if ended < 500 {
+        first.push((ended, 500 - ended, Tone::Writing));
+    }
+    assert_eq!(&of(&lanes, Track::Model)[..first.len()], first.as_slice());
+    assert_eq!(
+        of(&lanes, Track::Model)[first.len()..],
+        [(710, 190, Tone::Writing), (910, 90, Tone::Writing),]
+    );
+    assert_eq!(of(&lanes, Track::Tools), [(600, 100, Tone::Call)]);
+}
+
+/// A call that runs is a running bar to now; one that failed, one denied and
+/// one stopped say so; a wait on you is a bar of its own, and the call it
+/// held ran from the answer.
+#[test]
+fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
+    let mut held = Held::new();
+    held.begin(0, "run it");
+    held.on(10, &request_start(1));
+    held.on(500, &request_end(1, 900, 60, 0, 120));
+    held.on(1_000, &start_bash("c1"));
+    held.on(1_010, &ask_bash("c1"));
+    // Waiting: the call has no bar yet, the wait has.
+    let lanes = held.trace(2_000).turns[0].lanes();
+    assert!(of(&lanes, Track::Tools).is_empty(), "{lanes:?}");
+    assert_eq!(of(&lanes, Track::Waiting), [(1_010, 990, Tone::Wait)]);
+
+    let at = held.at(4_010);
+    held.t.answered_at("c1", true, at);
+    let lanes = held.trace(4_200).turns[0].lanes();
+    assert_eq!(of(&lanes, Track::Tools), [(4_010, 190, Tone::Running)]);
+    assert_eq!(of(&lanes, Track::Waiting), [(1_010, 3_000, Tone::Wait)]);
+    assert_eq!(lanes.span_ms, 4_200, "a running turn's clock is now");
+
+    held.on(
+        4_500,
+        &AgentEvent::ToolEnd {
+            call_id: "c1".to_string(),
+            result: r#"{"code":"error","error":"exit 1"}"#.to_string(),
+        },
+    );
+    held.on(4_600, &start_read("c2", "src/lib.rs"));
+    held.on(4_900, &stopped());
+    let lanes = held.trace(5_000).turns[0].lanes();
+    assert_eq!(
+        of(&lanes, Track::Tools),
+        [(4_010, 490, Tone::Failed), (4_600, 300, Tone::Stopped)]
+    );
+}
+
+/// A saved turn has no clock: its mark stands at the start and its answer
+/// takes the whole lane.
+#[test]
+fn a_saved_turn_is_a_mark_and_one_bar() {
+    let mut held = Held::new();
+    held.t
+        .replay_saved("what is this?".to_string(), "A reducer.".to_string());
+    let trace = held.trace(0);
+    let lanes = trace.turns[0].lanes();
+    assert_eq!(lanes.span_ms, 0);
+    let tracks: Vec<(Track, Tone)> = lanes.bars.iter().map(|bar| (bar.track, bar.tone)).collect();
+    assert_eq!(
+        tracks,
+        [(Track::You, Tone::Mark), (Track::Model, Tone::Writing)]
+    );
+    assert_eq!(lanes.share(&lanes.bars[0]), (0., 0.));
+    assert_eq!(lanes.share(&lanes.bars[1]), (0., 1.));
+}
+
+/// A bar's place along its lane is its share of the turn's clock, never
+/// past either end.
+#[test]
+fn a_bar_lies_at_its_share_of_the_clock() {
+    let turn = TraceTurn {
+        n: 1,
+        began: std::time::SystemTime::UNIX_EPOCH,
+        elapsed_ms: 2_000,
+        tokens_in: 0,
+        tokens_out: 0,
+        outcome: crate::turn::trace::Outcome::Done,
+        saved: false,
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    };
+    let lanes = Lanes {
+        span_ms: turn.elapsed_ms,
+        bars: Vec::new(),
+    };
+    let bar = |began_ms, took_ms| Bar {
+        track: Track::Tools,
+        node: crate::turn::trace::NodeId(1),
+        began_ms,
+        took_ms,
+        tone: Tone::Call,
+    };
+    assert_eq!(lanes.share(&bar(500, 500)), (0.25, 0.5));
+    assert_eq!(lanes.share(&bar(1_500, 5_000)), (0.75, 1.));
+    assert_eq!(turn.lanes().bars, [], "no nodes, no bars");
+    assert_eq!(
+        Track::ALL.map(Track::words),
+        ["You", "Model", "Tools", "Waiting"]
+    );
+}

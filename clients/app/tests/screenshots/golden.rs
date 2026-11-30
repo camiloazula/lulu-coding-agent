@@ -38,7 +38,7 @@ use image::RgbaImage;
 /// meter's card (`app-context-card`, §9.19), and the Trace view's five (§16):
 /// a short finished turn under a saved one, a fan of three with a wait, a
 /// crowded turn, a running turn, and the strip's switch on the chat.
-pub(crate) const BOARDS: [&str; 54] = [
+pub(crate) const BOARDS: [&str; 58] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -93,6 +93,10 @@ pub(crate) const BOARDS: [&str; 54] = [
     "app-trace-crowded",
     "app-trace-running",
     "app-trace-switch",
+    "app-trace-mid",
+    "app-trace-far",
+    "app-trace-map",
+    "app-trace-follow",
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as
