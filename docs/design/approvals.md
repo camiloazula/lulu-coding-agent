@@ -209,6 +209,7 @@ model:
 |---|---|
 | Nobody could be asked, the gate gave findings | `needs the user's approval and this run has nobody to ask, so it did not run. Do not send it again: do the task another way, or say in your answer what you could not do. Why it needs approval: {findings}.` |
 | Nobody could be asked, no findings (the mode asks about any change, or the Auto classifier said ask) | `needs the user's approval and this run has nobody to ask, so it did not run. Do not send it again: do the task another way, or say in your answer what you could not do.` |
+| Nobody could be asked, and the call is a `bash` line whose every finding is code typed inline that the guard could not read whole | `needs the user's approval and this run has nobody to ask, so it did not run. Do not send code inline: write it to a file with the write tool, then run the file (`python3 solve.py`). Why it needs approval: {findings}.` |
 | A person said no | `the user said no to this call. It did not run. Do not send it again; do what the user says next.` |
 
 - **Why a one-shot run does not say "user denied".** Nobody was asked, so that
@@ -221,6 +222,20 @@ model:
   dropped before an answer read as `Unattended`, since to the model they are
   the same situation. Every answer other than an allow is a denial, whichever
   words it carries: a new answer is never an allow.
+- **Inline code.** `python3 -c`, `node -e` and a here-document fed to
+  `python3 -` ask when the guard cannot read the code whole (rule `unknown`,
+  reason `runs code the guard does not read`, in full or `fully`). In one-shot
+  a small model sent new inline code until its budget ran out, since "do the
+  task another way" named no other way. The second sentence says the way: a
+  `write` into the workspace runs without a question, and so does `python3
+  solve.py` on that file in a later call, in Auto (a test pins both against
+  the real guard).
+  The guard only asks about a script written *and* run on the same line, and
+  that is a finding of another reason, so it keeps the first text. A line with
+  any finding besides these keeps the first text too: a file would be asked
+  about for that finding as well. The words are 189 bytes with `denied: `
+  before them, so they stay whole under the later cut below, the example
+  included. A person's no to the same line reads the third text.
 - **The findings.** Each is ``{reason} (`{target}`)``, with no parentheses when
   there is no target, followed by `; instead, {instead}` when the guard knew a
   way out; findings are joined with `; `. At most two are shown, then ` (and N

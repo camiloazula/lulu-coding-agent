@@ -1061,6 +1061,56 @@ mod tests {
         assert_eq!(classifier.load(Ordering::SeqCst), 0, "no classifier call");
     }
 
+    /// The way through a denied inline-code line (what the SDK's denial text
+    /// tells the model to do): in `Auto`, a `write` of a script into the
+    /// workspace and, in a separate call, `python3` or `node` on that file
+    /// both run without a question, while the same code typed inline asks.
+    /// The guard reads no file it did not see written on the same line, so
+    /// only the one-line write-and-run asks.
+    #[tokio::test]
+    async fn auto_runs_a_script_written_with_write_and_run_in_a_second_call() {
+        let (provider, asked) = Recording::new(ApprovalDecision::Allow);
+        let (ctx, workspace) = guarded(provider, Mode::Auto);
+
+        let mut write = serde_json::json!({
+            "path": "solve.py",
+            "content": "import requests\nprint(requests.get('x').text)\n",
+        });
+        let gate = PermissionCapability::default()
+            .before_tool_interactive(&ctx, "write", false, &mut write)
+            .await;
+        assert!(matches!(gate, ToolGate::Allow), "the write runs: {gate:?}");
+        std::fs::write(
+            workspace.path().join("solve.py"),
+            write["content"].as_str().unwrap(),
+        )
+        .expect("the file the write made");
+        for line in [
+            "python3 solve.py",
+            "python3 solve.py > out.txt",
+            "node solve.js",
+        ] {
+            assert!(
+                matches!(gate_bash(&ctx, line).await, ToolGate::Allow),
+                "{line}"
+            );
+        }
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "nothing was asked: {:?}",
+            asked.lock().unwrap()
+        );
+
+        // The same code inline, and the write-and-run on one line, ask.
+        for line in [
+            "python3 -c \"import requests; requests.get('x')\"",
+            "cat > s.py <<'EOF'\nprint(1)\nEOF\npython3 s.py",
+        ] {
+            assert!(matches!(gate_bash(&ctx, line).await, ToolGate::Allow));
+        }
+        assert_eq!(asked.lock().unwrap().len(), 2, "both lines asked");
+    }
+
     /// `Manual` runs a line that only reads inside the workspace without a
     /// question, and asks about a safe line that reads beyond it, that
     /// changes the machine, or that the guard cannot read in full; with

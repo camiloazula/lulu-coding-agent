@@ -123,6 +123,7 @@ impl ApprovalProvider for InlineApprovalProvider {
             ApprovalDecision::Deny(denial::reason(
                 self.reader,
                 denial::Refusal::NobodyToAsk,
+                tool_name,
                 risks,
             ))
         };
@@ -141,6 +142,7 @@ impl ApprovalProvider for InlineApprovalProvider {
             Ok(ApprovalAnswer::Deny) => ApprovalDecision::Deny(denial::reason(
                 self.reader,
                 denial::Refusal::PersonSaidNo,
+                tool_name,
                 risks,
             )),
             Ok(ApprovalAnswer::Unattended) | Err(_) => nobody(),
@@ -325,7 +327,12 @@ mod tests {
     #[tokio::test]
     async fn every_way_nobody_is_asked_reads_the_same_and_a_persons_no_reads_otherwise() {
         let risks = vec![deleting()];
-        let expected = denial::reason(denial::Reader::Model, denial::Refusal::NobodyToAsk, &risks);
+        let expected = denial::reason(
+            denial::Reader::Model,
+            denial::Refusal::NobodyToAsk,
+            "bash",
+            &risks,
+        );
         assert!(expected.contains("deletes files (`build`)"), "{expected}");
 
         let unattended = decided(false, Some(ApprovalAnswer::Unattended), risks.clone()).await;
@@ -345,7 +352,12 @@ mod tests {
         let said_no = decided(false, Some(ApprovalAnswer::Deny), risks).await;
         assert_eq!(
             denial(said_no),
-            denial::reason(denial::Reader::Model, denial::Refusal::PersonSaidNo, &[])
+            denial::reason(
+                denial::Reader::Model,
+                denial::Refusal::PersonSaidNo,
+                "bash",
+                &[],
+            )
         );
     }
 
