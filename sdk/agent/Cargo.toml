@@ -40,6 +40,9 @@ thiserror          = { workspace = true }
 unicode-width      = "0.2"
 # Counts the lines an edit added and removed (a turn's `+A −D`).
 similar            = "3"
+# The version of a piece of a request (`sent::Version`): a key that is the
+# same in every process, so a kept record can name it.
+sha2               = { workspace = true }
 # When a saved session was last used (`present::since`).
 chrono             = { workspace = true }
 # A worktree's name: the short form of a fresh id (`worktree::fresh_name`).

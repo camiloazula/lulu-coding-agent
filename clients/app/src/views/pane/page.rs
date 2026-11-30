@@ -18,7 +18,9 @@ use std::rc::Rc;
 
 use agent::present;
 use agent::turn::detail::{Row, Tone};
-use agent::turn::trace::{Fact, FactTone, NodeKind, Outcome, Share, TraceTurn, Track};
+use agent::turn::trace::{
+    Fact, FactTone, NodeKind, Outcome, PageRead, PageTab, SentWith, Share, TraceTurn, Track,
+};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, relative, AnyElement, App, Context, InteractiveElement as _, IntoElement as _,
@@ -28,7 +30,8 @@ use gpui_kit::{
 
 use super::{Drawn, StepKey};
 use crate::icons::Kind;
-use crate::theme::{space, text_width, Colour, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, space, text_width, Colour, Slot, Tokens, Type as _};
+use crate::views::transcript::{DiffBlock, DiffRow};
 use crate::views::{View, Workspace};
 
 /// How many turns' traces the pane keeps read ([`Workspace::pane_trace_turn`]).
@@ -59,6 +62,22 @@ pub(super) struct PageView {
     pub calls: Vec<CallRow>,
     /// What the list of calls is called: a request's, or a fold's.
     pub calls_title: &'static str,
+    /// Its views, when it has more than one (a Prompt node's, a request's
+    /// that says what it was sent), and the one shown.
+    pub tabs: &'static [PageTab],
+    pub tab: Option<PageTab>,
+    /// What the view shown holds, when it is not the text or the calls.
+    pub read: Option<PageRead>,
+    /// What a request was sent.
+    pub sent: Option<SentWith>,
+}
+
+/// The tab of `tabs` a page shows: `chosen` when it is one of them, else
+/// the first.
+fn tab_of(tabs: &[PageTab], chosen: PageTab) -> Option<PageTab> {
+    tabs.contains(&chosen)
+        .then_some(chosen)
+        .or_else(|| tabs.first().copied())
 }
 
 /// What the facts block over a step says: its type and its facts.
@@ -161,6 +180,10 @@ impl Workspace {
                     text: None,
                     calls: Vec::new(),
                     calls_title: present::CALLS_MADE,
+                    tabs: &[],
+                    tab: None,
+                    read: None,
+                    sent: None,
                 })
             }
             StepKey::Node { turn, id } => {
@@ -168,11 +191,35 @@ impl Workspace {
                 let node = read.node(*id)?;
                 let words = read.words(node);
                 let mut calls_title = present::CALLS_MADE;
+                let (mut tabs, mut tab, mut read_view, mut sent): (&'static [PageTab], _, _, _) =
+                    (&[], None, None, None);
+                let transcript = self.conversation.transcript();
                 let (text, calls) = match &node.kind {
+                    NodeKind::Prompt(facts) => {
+                        // The first has nothing to compare with: no Diff.
+                        tabs = if facts.initial {
+                            &PageTab::PROMPT[1..]
+                        } else {
+                            &PageTab::PROMPT
+                        };
+                        tab = tab_of(tabs, self.pane.prompt_tab);
+                        read_view = tab.and_then(|tab| transcript.prompt_page(*turn, *id, tab));
+                        (None, Vec::new())
+                    }
                     NodeKind::Request(facts) => {
-                        match self.conversation.request_text(*turn, facts.n) {
-                            Some(text) => (Some(text), Vec::new()),
-                            None => (None, call_rows(&read, read.calls_of(facts.n))),
+                        sent = transcript.sent_with(*turn, facts.n);
+                        if sent.is_some() {
+                            tabs = &PageTab::REQUEST;
+                            tab = tab_of(tabs, self.pane.request_tab);
+                        }
+                        if tab == Some(PageTab::Sent) {
+                            read_view = transcript.sent_tail(*turn, facts.n);
+                            (None, Vec::new())
+                        } else {
+                            match self.conversation.request_text(*turn, facts.n) {
+                                Some(text) => (Some(text), Vec::new()),
+                                None => (None, call_rows(&read, read.calls_of(facts.n))),
+                            }
                         }
                     }
                     NodeKind::You => (self.conversation.message_of(*turn), Vec::new()),
@@ -207,6 +254,10 @@ impl Workspace {
                     text: text.filter(|text| !text.trim().is_empty()),
                     calls,
                     calls_title,
+                    tabs,
+                    tab,
+                    read: read_view,
+                    sent,
                 })
             }
             StepKey::Call(_) | StepKey::Block(..) => None,
@@ -581,6 +632,162 @@ fn calls(
         .into_any_element()
 }
 
+/// A Prompt node's Diff as one block: each section under its title, its
+/// change drawn as a step's whole diff is, or why there is none; its rows
+/// line up one for one with the view's rows, which the search reads.
+fn diff_of(read: &PageRead, t: &Tokens, cx: &App) -> DiffBlock {
+    let theme = highlight_theme(cx);
+    let mut rows = Vec::new();
+    for section in &read.diff {
+        rows.push(DiffRow::Hunk(section.title.clone()));
+        match (&section.change, section.note) {
+            (Some(change), _) => rows
+                .extend(DiffBlock::build(change, agent::turn::diff::Extent::Whole, &theme, t).rows),
+            (None, Some(note)) => rows.push(DiffRow::Hunk(note.to_string())),
+            (None, None) => {}
+        }
+    }
+    DiffBlock { rows, more: None }
+}
+
+/// A page's views as tabs (`pane-view-0`…): the one shown underlined; a
+/// press shows another, and the pane keeps the choice for the next page of
+/// the kind.
+fn views_bar(
+    tabs: &'static [PageTab],
+    shown: PageTab,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let t = *t;
+    h_flex()
+        .id("pane-views")
+        .test_support()
+        .aria_value(SharedString::from(shown.words()))
+        .flex_none()
+        .gap(px(space::XS))
+        .px(px(space::L))
+        .border_b_1()
+        .border_color(t.line)
+        .slot(Slot::Meta, &t)
+        .children(tabs.iter().enumerate().map(|(at, tab)| {
+            let tab = *tab;
+            let on = tab == shown;
+            div()
+                .id(("pane-view", at))
+                .test_support()
+                .aria_label(SharedString::from(tab.words()))
+                .aria_selected(on)
+                .flex_none()
+                .px(px(space::S))
+                .py(px(space::XS))
+                .mb(px(-1.))
+                .cursor_pointer()
+                .border_b_2()
+                .border_color(if on { t.chip_paste } else { t.sunk })
+                .text_color(if on { t.text } else { t.muted })
+                .emphasis(on)
+                .on_click(cx.listener(move |ws, _, _, cx| {
+                    if PageTab::PROMPT.contains(&tab) {
+                        ws.pane.prompt_tab = tab;
+                    } else {
+                        ws.pane.request_tab = tab;
+                    }
+                    ws.pane.scroll = gpui_kit::ScrollHandle::new();
+                    cx.notify();
+                }))
+                .child(tab.words())
+        }))
+        .into_any_element()
+}
+
+/// What a request was sent (`pane-sent`): its system prompt, tools and
+/// blocks, each changed here or unchanged since an earlier request, a press
+/// on one opening the Prompt node that says it changed; then how it asked
+/// to be answered and what was added at its end.
+fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    let name_w = names_width(t);
+    let raised = t.raised;
+    v_flex()
+        .id("pane-sent")
+        .test_support()
+        .flex_none()
+        .gap(px(space::XS))
+        .px(px(space::L))
+        .py(px(space::M))
+        .border_b_1()
+        .border_color(t.line)
+        .slot(Slot::Meta, t)
+        .child(div().text_color(t.muted).strong().child(present::SENT_WITH))
+        .children(sent.pieces.iter().enumerate().map(|(at, piece)| {
+            let row = h_flex()
+                .id(("pane-sent-piece", at))
+                .test_support()
+                .aria_label(SharedString::from(piece.name))
+                .aria_value(SharedString::from(piece.words.clone()))
+                .gap(px(space::S))
+                .items_start()
+                .rounded(px(4.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(name_w))
+                        .text_color(t.hint)
+                        .truncate()
+                        .child(piece.name),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(if piece.prompt.is_some() {
+                            t.chip_paste
+                        } else {
+                            t.text
+                        })
+                        .child(SharedString::from(piece.words.clone())),
+                );
+            match piece.prompt {
+                Some((id, turn)) => row
+                    .cursor_pointer()
+                    .hover(move |row| row.bg(raised))
+                    .on_click(cx.listener(move |ws, _, window, cx| {
+                        ws.open_step(StepKey::Node { turn, id }, window, cx);
+                    }))
+                    .into_any_element(),
+                None => row.into_any_element(),
+            }
+        }))
+        .children(sent.facts.iter().enumerate().map(|(at, fact)| {
+            h_flex()
+                .gap(px(space::S))
+                .items_start()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(name_w))
+                        .text_color(t.hint)
+                        .truncate()
+                        .child(fact.name),
+                )
+                .child(
+                    div()
+                        .id(("pane-sent-fact", at))
+                        .test_support()
+                        .aria_label(SharedString::from(fact.name))
+                        .aria_value(SharedString::from(fact.value.clone()))
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(match fact.tone {
+                            FactTone::Quiet => t.hint,
+                            _ => t.text,
+                        })
+                        .child(SharedString::from(fact.value.clone())),
+                )
+        }))
+        .into_any_element()
+}
+
 /// The text a page holds as the rows the search looks in and `y` copies.
 fn rows_of(text: &str) -> Vec<Row> {
     text.split('\n')
@@ -605,23 +812,33 @@ pub(super) fn tab(
         ws.pane.drawn = None;
         return super::empty(present::NODE_GONE, t);
     };
-    // The text drawn again only when it changed: the search reads it.
+    // The text, or the view shown, drawn again only when it changed: the
+    // search reads it, and `y` copies it.
     let text = page.text.clone().unwrap_or_default();
+    let size = page
+        .read
+        .as_ref()
+        .map_or(text.len(), |read| read.rows.len());
     let same = ws.pane.drawn.as_ref().is_some_and(|drawn| {
-        drawn.key == *key && drawn.block == text.len() && drawn.dark == t.dark
+        drawn.key == *key && drawn.block == size && drawn.tab == page.tab && drawn.dark == t.dark
     });
     if !same {
+        let (lines, diff) = match &page.read {
+            Some(read) => (
+                read.rows.clone(),
+                (!read.diff.is_empty()).then(|| Rc::new(diff_of(read, t, cx))),
+            ),
+            None if text.is_empty() => (Vec::new(), None),
+            None => (rows_of(&text), None),
+        };
         ws.pane.drawn = Some(Drawn {
             key: key.clone(),
-            block: text.len(),
+            block: size,
             progress: None,
             dark: t.dark,
-            lines: Rc::new(if text.is_empty() {
-                Vec::new()
-            } else {
-                rows_of(&text)
-            }),
-            diff: None,
+            lines: Rc::new(lines),
+            diff,
+            tab: page.tab,
         });
     }
     let place = ws.place_of(key, Some(page.turn));
@@ -629,7 +846,9 @@ pub(super) fn tab(
     let width = ws.pane_room(window);
     let facts = facts_block(page.kind, &page.word, &page.facts, width, t, window, cx);
     let shared = (!page.shares.is_empty()).then(|| shares(&page.shares, t));
-    let held = if page.text.is_some() {
+    let sent = page.sent.as_ref().map(|sent| sent_part(sent, t, cx));
+    let views = page.tab.map(|shown| views_bar(page.tabs, shown, t, cx));
+    let held = if page.text.is_some() || page.read.is_some() {
         Some(super::steps::content(&mut ws.pane, t, cx))
     } else if !page.calls.is_empty() {
         Some(calls(page.calls_title, page.calls, t, cx))
@@ -645,6 +864,8 @@ pub(super) fn tab(
         .child(head)
         .child(facts)
         .children(shared)
+        .children(sent)
+        .children(views)
         .children(held)
         .children(lower)
         .into_any_element()

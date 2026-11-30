@@ -151,6 +151,10 @@ pub(super) struct RunState {
     pub(super) request_count: Arc<RequestCount>,
     /// A silent cut has been named this run ([`super::RunEvent::PromptCut`]).
     pub(super) prompt_cut_named: bool,
+    /// The versions this run's session last sent: the session's, or a
+    /// run-local one for a run with no session (see
+    /// [`super::Runner::last_sent_for`]).
+    pub(super) last_sent: Arc<std::sync::Mutex<super::sent::LastSent>>,
 }
 
 impl RunState {
@@ -187,6 +191,7 @@ impl RunState {
             edit_streaks: EditStreaks::default(),
             request_count: Arc::default(),
             prompt_cut_named: false,
+            last_sent: Arc::default(),
         }
     }
 

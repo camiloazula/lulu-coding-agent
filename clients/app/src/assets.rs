@@ -71,6 +71,7 @@ gpui_kit::assets::icon_assets!(
         MessagesSquare,
         Workflow,
         TextAlignStart,
+        FileSliders,
     ]
 );
 
@@ -138,6 +139,7 @@ mod tests {
             "icons/gauge.svg",
             "icons/chart-pie.svg",
             "icons/lock.svg",
+            "icons/file-sliders.svg",
             "icons/user-round.svg",
             "icons/blocks.svg",
             "icons/plug.svg",

@@ -9,6 +9,7 @@ mod notices;
 mod phase;
 mod problems;
 mod progress;
+mod prompt;
 mod reach;
 mod rewrite;
 mod settling;

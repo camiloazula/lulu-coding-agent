@@ -174,3 +174,19 @@ goes at the end of the next request and nowhere else: a revert the person made
 request that follows it and not repeated. The run loop adds it before the
 capabilities' own tail blocks and forgets it once the model has answered the
 request that carried it, so a failed or retried request carries it again.
+
+## What the trace shows of a request
+
+The run says what each request was sent with the request's start
+(`agent::sent`), taken where the request is whole and after redaction, so
+the trace holds only what the model read: the system prompt the run
+composed, each block added to it and at the request's end under the
+capability that added it (the dispatcher notes what grew while each
+capability's `before_request` ran; the work ledger and a revert note are
+the run's own), the tools offered, the reasoning, max tokens and tool
+choice. Each piece is known by its version, the first 128 bits of the
+SHA-256 of its text, and the session keeps the versions it last sent, so a
+text rides with the event only when that version is new to the session.
+Watching the request changes nothing in it: the pieces are read from what
+was built, never built again. The Trace view shows a Prompt node where the
+system prompt, the tools or the blocks changed ([app.md](app.md) §16).

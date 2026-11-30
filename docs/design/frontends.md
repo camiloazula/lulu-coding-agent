@@ -72,10 +72,17 @@ a rule it wants changed is changed there (below).
   by the run. It learns that a question was answered from `Prompt::settle`
   (`Transcript::answered`; ACP, which answers without a `Prompt`, says it
   too): the time between the question and the answer is a wait of its own,
-  never the call's. Every frontend's reducer applies the two events, so each
-  holds the same trace. Its
+  never the call's. `RequestStart` also says what the request was sent
+  (`agent::sent`): the reducer keeps every distinct system prompt, tool and
+  block once, by its version, to a bound in bytes (`trace::KEPT_BYTES`; what
+  went first is said to be `not kept`, never shown as another), each request
+  by the versions it was sent, and a Prompt node where they differ from the
+  request before (`Transcript::prompt_page` reads its views and its diff,
+  `Transcript::sent_with` and `sent_tail` a request's part). Every
+  frontend's reducer applies the two events, so each holds the same trace. Its
   layout is decided here too: rows run down in time, your message, each
-  request and the end sit on the spine, one reply's calls share a row and
+  request (with what it was sent just before it, where that changed) and
+  the end sit on the spine, one reply's calls share a row and
   fold past five, and a request's thoughts and text ride inside it. A saved
   turn is your message and the answer, marked saved. So are the words a
   drawing says (`TraceTurn::title`, the frame's `Turn 2 · 18.4s · 41k → 1.1k`,
@@ -86,8 +93,8 @@ a rule it wants changed is changed there (below).
   where it stands (`Standing`: quiet, running, waiting on you, failed, with
   its `words`), its frame's title and the first line of your message. Every
   place a reader can land on is one sequence, the walk (`Trace::walk`,
-  `TraceTurn::walk`): your message, each request and the thoughts and drafts
-  inside it, a reply's calls left to right with a wait just before the call
+  `TraceTurn::walk`): your message, a Prompt node before its request, each
+  request and the thoughts and drafts inside it, a reply's calls left to right with a wait just before the call
   it held, a fold and then each call it holds, the asides of a row, the end;
   each stop says the node drawn for it (`TraceTurn::drawn_as`) and what the
   detail view opens for it (`Opens`), and where it is in words

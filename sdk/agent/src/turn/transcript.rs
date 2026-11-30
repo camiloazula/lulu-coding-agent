@@ -202,6 +202,8 @@ pub struct Transcript {
     pub(super) node_ids: u64,
     /// The trace part (a thought, a text) the active block is.
     pub(super) active_part: Option<NodeId>,
+    /// What the conversation's requests were sent.
+    pub(super) sent: super::trace::SentLedger,
     /// One instant and the wall-clock time it was, so a turn's start on the
     /// reducer's clock reads as a time of day.
     origin: (Instant, SystemTime),
@@ -234,6 +236,7 @@ impl Transcript {
             line_counts: std::sync::Mutex::default(),
             node_ids: 0,
             active_part: None,
+            sent: super::trace::SentLedger::default(),
             origin: (Instant::now(), SystemTime::now()),
         }
     }

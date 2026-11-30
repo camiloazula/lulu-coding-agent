@@ -157,6 +157,23 @@ impl CapabilitySet {
         }
     }
 
+    /// [`Self::before_request`], noting in `added` what each capability added
+    /// to the system prompt and to the request's end, under its name: the
+    /// edit does not know who calls it, and a capability may write the
+    /// suffix itself, so what grew while it ran is its own.
+    pub(crate) async fn before_request_noting(
+        &self,
+        ctx: &CapabilityContext,
+        edit: &mut RequestEdit<'_>,
+        added: &mut super::sent::Added,
+    ) {
+        for cap in self.caps.iter() {
+            let before = super::sent::Mark::of(edit);
+            catch_hook(cap.before_request(ctx, edit), cap.name(), "before_request").await;
+            added.note(cap.name(), &before, edit);
+        }
+    }
+
     /// The three tool-gate phases, in control-flow order: every capability's
     /// pure [`Capability::before_tool`], then every
     /// [`Capability::before_tool_interactive`], then every

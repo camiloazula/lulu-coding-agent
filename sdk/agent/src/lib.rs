@@ -130,6 +130,7 @@ pub mod provider_ops;
 pub mod question;
 mod revert_note;
 pub mod runtime;
+pub mod sent;
 pub mod server_keys;
 pub mod session;
 pub mod session_states;

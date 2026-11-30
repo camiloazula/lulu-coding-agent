@@ -25,6 +25,7 @@ fn said(turn: &TraceTurn, stop: &Stop) -> String {
     };
     match &node.kind {
         NodeKind::You => "you".to_string(),
+        NodeKind::Prompt(_) => "prompt".to_string(),
         NodeKind::Request(facts) => format!("request {}", facts.n),
         NodeKind::Thinking => "thought".to_string(),
         NodeKind::Text { .. } => "answer".to_string(),
@@ -46,9 +47,10 @@ fn stop<'a>(turn: &TraceTurn, walk: &'a [Stop], word: &str) -> &'a Stop {
 }
 
 /// A plain answer: your message, the request (its text is read on its
-/// page), the end.
+/// page), the end; the conversation's first request has its Prompt node
+/// just before it, a page of its own.
 #[test]
-fn a_plain_answer_is_three_stops() {
+fn a_plain_answer_is_three_stops_and_its_prompt() {
     let mut held = Held::new();
     held.begin(0, "explain this");
     held.on(10, &request_start(1));
@@ -58,12 +60,13 @@ fn a_plain_answer_is_three_stops() {
     held.on(1_000, &idle());
     let trace = held.trace(1_000);
     let turn = &trace.turns[0];
-    assert_eq!(read(turn), ["you", "request 1", "end"]);
+    assert_eq!(read(turn), ["you", "prompt", "request 1", "end"]);
     let walk = turn.walk();
     assert!(walk.iter().all(|stop| stop.turn == 0 && !stop.rides()));
     assert_eq!(walk[0].opens, Opens::Page);
-    assert_eq!(walk[1].opens, Opens::Page);
-    assert_eq!(walk[2].opens, Opens::Turn, "the end opens the turn's page");
+    assert_eq!(walk[1].opens, Opens::Page, "the Prompt node opens its page");
+    assert_eq!(walk[2].opens, Opens::Page);
+    assert_eq!(walk[3].opens, Opens::Turn, "the end opens the turn's page");
 }
 
 /// A reply of three calls with a thought before them and a wait on the
@@ -96,6 +99,7 @@ fn a_fan_is_read_left_to_right_a_wait_before_its_call() {
         read(turn),
         [
             "you",
+            "prompt",
             "request 1",
             "thought",
             "call a",
@@ -150,6 +154,7 @@ fn a_fold_is_a_stop_then_each_call_it_holds() {
         read(turn),
         [
             "you",
+            "prompt",
             "request 1",
             "fold",
             "call 1",
@@ -202,7 +207,7 @@ fn a_rejected_draft_is_a_stop_after_its_request() {
     let turn = &trace.turns[0];
     assert_eq!(
         read(turn),
-        ["you", "request 1", "draft", "request 2", "end"]
+        ["you", "prompt", "request 1", "draft", "request 2", "end"]
     );
     let walk = turn.walk();
     let draft = stop(turn, &walk, "draft");
@@ -254,6 +259,7 @@ fn asides_are_read_after_their_rows_cards() {
         read(turn),
         [
             "you",
+            "prompt",
             "request 1",
             "cut",
             "hook",
@@ -302,11 +308,14 @@ fn turns_follow_each_other() {
     let trace = held.trace(1_100);
     let walk = trace.walk();
     let turns: Vec<usize> = walk.iter().map(|stop| stop.turn).collect();
-    assert_eq!(turns, [0, 0, 1, 1, 1, 1, 1, 2, 2]);
+    // The second turn's first request is the conversation's first: its
+    // Prompt node is a stop; the third's was sent the same, and has none.
+    assert_eq!(turns, [0, 0, 1, 1, 1, 1, 1, 1, 2, 2]);
     let counted: usize = trace.turns.iter().map(|turn| turn.walk().len()).sum();
     assert_eq!(walk.len(), counted);
-    assert_eq!(said(&trace.turns[1], &walk[4]), "call a");
-    assert_eq!(stop_place(6, 9, 1), "7 of 9 · turn 2");
+    assert_eq!(said(&trace.turns[1], &walk[3]), "prompt");
+    assert_eq!(said(&trace.turns[1], &walk[5]), "call a");
+    assert_eq!(stop_place(6, 10, 1), "7 of 10 · turn 2");
     assert_eq!(stop_place(0, 1, 0), "1 of 1 · turn 1");
 }
 
@@ -348,6 +357,7 @@ fn the_order_holds_as_a_running_turn_grows() {
         read(&trace.turns[0]),
         [
             "you",
+            "prompt",
             "request 1",
             "thought",
             "request 2",
@@ -390,8 +400,8 @@ fn what_came_keeps_its_order_when_a_stop_comes_before_it() {
     assert!(!six.starts_with(&five));
     assert!(kept_in_order(&five, &six), "{five:#?} in {six:#?}");
     assert_eq!(
-        read(&trace.turns[0])[..4],
-        ["you", "request 1", "fold", "call 1"]
+        read(&trace.turns[0])[..5],
+        ["you", "prompt", "request 1", "fold", "call 1"]
     );
 
     // A wait comes on a call already read.
@@ -408,7 +418,7 @@ fn what_came_keeps_its_order_when_a_stop_comes_before_it() {
     assert!(kept_in_order(&asked, &waiting));
     assert_eq!(
         read(&trace.turns[0]),
-        ["you", "request 1", "wait c", "call c"]
+        ["you", "prompt", "request 1", "wait c", "call c"]
     );
 
     // A draft is rejected after its reply's calls were read.

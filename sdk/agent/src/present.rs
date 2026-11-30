@@ -239,6 +239,110 @@ pub const CALL_HELD: &str = "The call it held";
 /// folded away).
 pub const NODE_GONE: &str = "This node is no longer drawn.";
 
+/// The Prompt node of a conversation's first request: nothing came before
+/// it to compare with.
+pub const INITIAL_PROMPT: &str = "Initial system prompt";
+
+/// What a Prompt node says changed since the request before it: `System
+/// prompt updated`, `Tools updated`, `Context updated` (the blocks added to
+/// the system prompt), or a combination, `System prompt and tools updated`.
+#[must_use]
+pub fn prompt_updated(system: bool, tools: bool, context: bool) -> String {
+    let parts: Vec<&str> = [
+        (system, "system prompt"),
+        (tools, "tools"),
+        (context, "context"),
+    ]
+    .into_iter()
+    .filter_map(|(changed, noun)| changed.then_some(noun))
+    .collect();
+    let joined = match parts.as_slice() {
+        [] => return INITIAL_PROMPT.to_string(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    let mut chars = joined.chars();
+    let head: String = chars
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    format!("{head}{} updated", chars.as_str())
+}
+
+/// How many of something, as a fact says it: `1 tool`, `3 tools`.
+#[must_use]
+pub fn count_of(n: usize, one: &str, many: &str) -> String {
+    plural(u64::try_from(n).unwrap_or(u64::MAX), one, many)
+}
+
+/// Where a request is in the conversation: `turn 2 · request 3`, for the
+/// zero-based turn 1.
+#[must_use]
+pub fn request_place(turn: usize, n: u32) -> String {
+    format!("{}{FACT_SEPARATOR}request {n}", turn_place(turn))
+}
+
+/// A piece of a request sent as it was before: `unchanged since turn 1 ·
+/// request 2`.
+#[must_use]
+pub fn unchanged_since(turn: usize, n: u32) -> String {
+    format!("unchanged since {}", request_place(turn, n))
+}
+
+/// A piece of a request first sent as it is with this request.
+pub const CHANGED_HERE: &str = "changed here";
+
+/// What a request asked of the model's reasoning: `off`, the level it
+/// named (`medium`), or a cap (`up to 2k tokens · high`); `not asked` when
+/// it said nothing and the engine decides.
+#[must_use]
+pub fn reasoning_words(reasoning: Option<&model::Reasoning>) -> String {
+    match reasoning {
+        None => "not asked".to_string(),
+        Some(model::Reasoning::Off) => "off".to_string(),
+        Some(model::Reasoning::Effort(level)) => level.clone(),
+        Some(model::Reasoning::Capped {
+            tokens: cap,
+            effort,
+        }) => {
+            let cap = format!(
+                "up to {} tokens",
+                tokens(u64::try_from(*cap).unwrap_or(u64::MAX))
+            );
+            match effort {
+                Some(level) => format!("{cap}{FACT_SEPARATOR}{level}"),
+                None => cap,
+            }
+        }
+    }
+}
+
+/// Whether a request let the model answer or made it call a tool: `auto`,
+/// `required`.
+#[must_use]
+pub const fn tool_choice_words(choice: model::ToolChoice) -> &'static str {
+    match choice {
+        model::ToolChoice::Auto => "auto",
+        model::ToolChoice::Required => "a tool call, required",
+    }
+}
+
+/// A page of the trace that shows a piece of a request the conversation no
+/// longer keeps (its versions are kept to a bound).
+pub const SENT_NOT_KEPT: &str = "Not kept: the conversation keeps what its requests were sent up to a bound, and this went first.";
+
+/// The Diff of the conversation's first Prompt node.
+pub const NOTHING_BEFORE: &str = "Nothing to compare with: the first request of the conversation.";
+
+/// A request whose system prompt had nothing added to it.
+pub const NOTHING_IN_SYSTEM: &str = "Nothing was added to the system prompt.";
+
+/// A request that had nothing added at its end.
+pub const NOTHING_AT_END: &str = "Nothing was added at its end.";
+
+/// Over the part of a request's page that says what it was sent.
+pub const SENT_WITH: &str = "Sent with this request";
+
 /// Which turn a page of the trace is of, where a step says `step 3 of 7`:
 /// `turn 2` for the zero-based turn 1.
 #[must_use]

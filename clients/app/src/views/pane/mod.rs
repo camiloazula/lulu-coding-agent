@@ -148,6 +148,8 @@ struct Drawn {
     dark: bool,
     lines: Rc<Vec<Row>>,
     diff: Option<Rc<DiffBlock>>,
+    /// The view of its page it was drawn from, when the page has views.
+    tab: Option<agent::turn::trace::PageTab>,
 }
 
 /// The field on the Changes tab's toolbar that narrows its list of files.
@@ -257,6 +259,10 @@ pub struct Pane {
     traced: Vec<Traced>,
     /// The walk previous and next go along, as last read.
     walked: walk::Walked,
+    /// The view a Prompt node's page shows, and a request's: kept from one
+    /// page of the kind to the next, so a walk compares like with like.
+    prompt_tab: agent::turn::trace::PageTab,
+    request_tab: agent::turn::trace::PageTab,
 }
 
 impl Pane {
@@ -295,6 +301,8 @@ impl Pane {
             wide: false,
             traced: Vec::new(),
             walked: walk::Walked::default(),
+            prompt_tab: agent::turn::trace::PageTab::Diff,
+            request_tab: agent::turn::trace::PageTab::Reply,
         }
     }
 
@@ -817,6 +825,13 @@ impl Workspace {
     /// The Steps tab is on a page of the Trace view that holds no text.
     fn page_holds_no_text(&self) -> bool {
         self.pane.shown.as_ref().is_some_and(StepKey::is_page) && self.shown_lines().is_empty()
+    }
+
+    /// The rows of the step or page shown, or of the view of its page shown:
+    /// what the search looks in and `y` copies.
+    #[must_use]
+    pub fn pane_lines(&self) -> Rc<Vec<Row>> {
+        self.shown_lines()
     }
 
     /// The lines of the step shown, for the search to look in.

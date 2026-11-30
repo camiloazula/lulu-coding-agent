@@ -44,6 +44,7 @@ mod request_cycle;
 mod resume;
 mod run_loop;
 mod run_state;
+mod sent;
 mod stream;
 mod tool_calls;
 mod tool_dispatch;
@@ -191,10 +192,13 @@ pub enum RunEvent<O> {
     /// a `ToolStart` (it is emitted before the gate); it gets no `ToolEnd`.
     Deferred(Vec<DeferredCall>),
     /// Request `n` of the run (its iteration `n`, one request each) is sent
-    /// to `model`: sent where the `gen_ai.call` span opens.
+    /// to `model`: sent where the `gen_ai.call` span opens. `sent` is what
+    /// it was sent, after redaction, each text carried only when the session
+    /// had not sent that version before ([`crate::sent`]).
     RequestStart {
         n: u32,
         model: String,
+        sent: Arc<crate::sent::RequestSent>,
     },
     /// Request `n` is over, `ending` says how: `usage` is its own (the cache
     /// counts only when `cache_reported`), `first_token_ms` the time to its

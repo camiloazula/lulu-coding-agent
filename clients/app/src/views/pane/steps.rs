@@ -272,6 +272,7 @@ fn refresh(pane: &mut Pane, key: &StepKey, block: &Block, t: &Tokens, cx: &App) 
         dark: t.dark,
         lines: Rc::new(content.lines()),
         diff,
+        tab: None,
     });
     true
 }

@@ -89,6 +89,7 @@ Trace
 | Kind | From | What the node says |
 | --- | --- | --- |
 | `You` | `Block::UserBar` | The first line of your message |
+| `Prompt` | `RequestStart`'s `sent` (what the request was sent) | `Initial system prompt`, or what changed since the request before: `System prompt and tools updated`; only where something did |
 | `Request` | new events, below | Model name, `in → out` tokens, cache read %, time to first token, stop reason |
 | `Thinking` | `Block::Thinking` | How long, first line |
 | `Text` | `Block::Text` | First line; the last one of a turn is the answer |
@@ -107,6 +108,14 @@ What the reducer did not hold, and the trace needed:
   `agent.iteration` and `gen_ai.call` are opened and closed. `usage` carries
   the cache read and creation counts, which only the span had before. Every
   block between the two belongs to request `n`.
+- **What a request was sent.** `RequestStart` carries it after redaction
+  (`agent::sent::RequestSent`): the system prompt, the blocks the
+  capabilities added to it and at the request's end, each by who added it,
+  the tools, the reasoning, max tokens and tool choice, each piece by a
+  version (128 bits of its SHA-256) and its text only when the session had
+  not sent that version before. The reducer keeps each version once, to a
+  bound (`KEPT_BYTES`), and a request by its versions; a Prompt node stands
+  where they changed.
 - **A start per block.** The reducer keeps `elapsed_ms` and an `Instant` for
   what is running. Each node keeps its offset from the turn's start, and the
   turn keeps one wall-clock time, so the inspector can say `15:44:49` and a
@@ -270,7 +279,7 @@ picker carry over with no new hue:
 | Text, the answer | `accent` | Lulu speaking |
 | Tool, Fold | `tag_path` | A path and a call are the same blue |
 | Waiting | `warn` | What `warn` already means in the sidebar |
-| Hook, Context | `hint` / `chip_paste` | Machinery, set back |
+| Hook, Context, Prompt | `hint` / `chip_paste` | Machinery, set back |
 | Failed, denied | `err` on the edge | Never the whole card |
 
 ### The icons
@@ -286,6 +295,7 @@ takes it; the rest are new and added in `assets.rs`.
 | Kind | Icon (Lucide) | Shared with |
 | --- | --- | --- |
 | You | `message-circle` | new |
+| Prompt | `file-sliders` | new (the scroll is the skills') |
 | Request | `cpu` | Settings › Defaults: the model |
 | Thinking | `sparkles` | the reasoning glyph |
 | Text, the answer | `text-align-start` (Lucide has no `text`) | new |

@@ -162,6 +162,17 @@ where
             })
     }
 
+    /// The versions this run's requests are compared with: the session's,
+    /// so a turn sends again only what changed since the last one, or a
+    /// fresh set when the run has no session (a generic runner).
+    pub(super) fn last_sent_for(&self, deps: &D) -> Arc<std::sync::Mutex<super::sent::LastSent>> {
+        self.capability_adapter
+            .as_ref()
+            .map_or_else(Arc::default, |adapter| {
+                super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session_state)
+            })
+    }
+
     /// Fire `before_finish` over every capability for a terminal answer and
     /// return the first [`OutputVerdict::Retry`] as a [`FinishVeto`] (or `None`
     /// to accept).

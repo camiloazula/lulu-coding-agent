@@ -6,6 +6,8 @@
 //! A turn is read in the order things happened and are drawn, row by row:
 //!
 //! - your message;
+//! - what a request was sent, where it changed (a Prompt node), just before
+//!   the request;
 //! - each request, then the thoughts and rejected drafts that ride inside it
 //!   (each a step of the detail view), in the order it streamed them; its
 //!   text is read on the request's own page, and is no stop of its own;
@@ -38,8 +40,8 @@ use crate::present;
 pub enum Opens {
     /// A step of the conversation: a call, a thought, a rejected draft.
     Step(StepRef),
-    /// The node's own page: your message, a request, a fold, a wait, a hook
-    /// or a cut, a saved answer.
+    /// The node's own page: your message, what a request was sent, a
+    /// request, a fold, a wait, a hook or a cut, a saved answer.
     Page,
     /// The turn's page: what its end opens.
     Turn,
@@ -109,6 +111,7 @@ impl TraceTurn {
             }
             NodeKind::Text { .. } => node.inside.is_none().then_some(Opens::Page),
             NodeKind::You
+            | NodeKind::Prompt(_)
             | NodeKind::Request(_)
             | NodeKind::Fold { .. }
             | NodeKind::Waiting { .. }
