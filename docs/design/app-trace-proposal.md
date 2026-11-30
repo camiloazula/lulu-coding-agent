@@ -566,22 +566,53 @@ Trace, has no sign that a turn runs.
   window's motion follows its tick (app.md §5: the ring and the light stay
   on it), and it is kept small:
   - it runs only while the session in front has a turn running and its
-    window is the active one; a window behind another, or a session not in
-    front, draws nothing that moves;
-  - the line is a view of its own, so a frame of it asks as little of the
-    rest of the window as GPUI allows;
-  - what a frame costs is measured on a long turn before it merges (the
-    rule exists because an animation draws the whole window each frame). If
-    the cost is the whole window, the fallback is a finer tick for the line
-    alone, 16 ms, which looks the same and stays under the app's control.
-- **Still.** On a held clock, and when the system asks for less motion, a
-  running turn is a still line: full width, `accent` at 45%.
-- **One rule for both frontends.** The bar's state (off, working, waiting,
-  failed) and the 5 s a failure shows are decided in the TUI's
-  `progress_bar.rs` today. Two frontends now draw it, so the state and the
-  5 s move to `agent::turn` beside `Activity`; the TUI keeps what is its
-  own (the bytes, the terminals it writes to, the keep-alive), and the app
-  keeps the drawing.
+    window is the active one, on a clock that moves; a window behind
+    another, a session not in front, a held clock and less motion asked for
+    draw the still line instead, and ask for no frame at all;
+  - the line is a view of its own (`run_line::RunLine`), mounted cached in
+    the strip, and it alone asks for frames
+    (`Window::request_animation_frame`): a frame draws the line and the
+    shell around it, and takes the session from its cache;
+  - a 16 ms timer for the line alone was the fallback in case a frame drew
+    the whole window. In GPUI it would cost the same as a frame: any
+    notification draws the window, and every view on the way from the root
+    to the one notified is drawn again. What a frame costs is decided by
+    where the line hangs, not by what wakes it, so the line asks for frames.
+- **What a frame costs, measured.** Headless, a debug build, a window of
+  1440 px with sixty sessions in the sidebar and a turn running, over a
+  second (`-- line` in the screenshot tests, `only_the_line_asks_for_frames`):
+
+  | | Line | Shell | Session | Draws | Time drawing |
+  | --- | --- | --- | --- | --- | --- |
+  | The tick alone (the line still) | 13 | 28 | 15 | 13 | 5.2 ms |
+  | The band at 60 Hz | 72 | 133 | 13 | 60 | 24.3 ms |
+  | The band at 120 Hz | 132 | 254 | 14 | 120 | 48.1 ms |
+
+  The session is drawn at the tick and never at the frame rate; the shell,
+  which holds the strip the line lies in, is drawn on every frame (twice a
+  draw, as it is at the tick), at under 0.5 ms a draw. Hanging the line in a
+  view of its own beside a cached shell, over the window's root, cut the
+  band's second to 3.8 ms at 60 Hz and 7.3 ms at 120 Hz, but a cached view
+  drawn again draws every cached view inside it again: the session in front
+  was then drawn for every draw of the shell alone, each step of a light on
+  a running title in the sidebar among them, which the sidebar's rule (app.md
+  §13) forbids. So the line hangs in the strip, and its cost is the shell's
+  draw at the display's rate while a turn runs in front.
+- **Still.** On a held clock, in a window behind another, and when GPUI
+  reports that less motion is asked for (`App::reduce_motion`, which
+  gpui-pre 0.3.9 does not yet read from the system), a running turn is a
+  still line: full width, `accent` at 45 %.
+- **One rule for both frontends.** The state (off, working, waiting,
+  failed) and the 5 s a failure shows are `agent::turn::Signaller`, beside
+  `Activity`: a frontend passes the activity and its own time and gets the
+  state back. The TUI keeps what is its own (the bytes, the terminals it
+  writes to, the keep-alive, the clear on every way out), and the app keeps
+  the drawing. Each session feeds its own rule as its events arrive, so a
+  failure's 5 s count from when it happened, in front or not, and one timer
+  takes the red away (none on a held clock).
 - **Tests.** The state is pinned once in `agent::turn`; the app gets a
-  screenshot reference for each state on a held clock.
+  screenshot reference for each state on a held clock (`app-line-running`,
+  `app-line-waiting` with the pane open, `app-line-failed` under Trace), the
+  band's position as a function of time, when frames are and are not asked
+  for, the line's place and width, and the numbers above.
 - **Decided.** The smooth pass (2026-11-29).

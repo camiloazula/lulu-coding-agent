@@ -41,8 +41,10 @@ use image::RgbaImage;
 /// Mid (and at Mid at the largest text size), a session at Far, the map on
 /// a long session, the `Follow` chip, a call chosen with its step and its
 /// facts in the pane, a request's page, the end's page, and the caption on a
-/// request, on a call and on a chip at Mid.
-pub(crate) const BOARDS: [&str; 65] = [
+/// request, on a call and on a chip at Mid, and the running line's three
+/// (`app-line-running`, `-waiting`, `-failed`, §7): a turn running on a held
+/// clock, a question with the pane open beside, a failure under Trace.
+pub(crate) const BOARDS: [&str; 68] = [
     "app-empty",
     "app-working",
     "app-working-unfolded",
@@ -108,6 +110,9 @@ pub(crate) const BOARDS: [&str; 65] = [
     "app-trace-caption-request",
     "app-trace-caption-call",
     "app-trace-caption-mid",
+    "app-line-running",
+    "app-line-waiting",
+    "app-line-failed",
 ];
 
 /// How far a channel may differ from the reference before the pixel counts as

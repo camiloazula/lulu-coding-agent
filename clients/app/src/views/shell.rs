@@ -334,6 +334,12 @@ pub struct Shell {
     /// workspace is closed: the window's keys still reach the shell.
     keys: FocusHandle,
     keeping: Option<Task<()>>,
+    /// The running line over the centre column (`app.md` §7): a view of its
+    /// own, following the session in front, mounted cached in the strip.
+    line: Entity<super::run_line::RunLine>,
+    /// How many times the shell was drawn: a test reads it against the
+    /// running line's and the session's.
+    renders: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -459,6 +465,8 @@ impl Shell {
             choosing: false,
             keys: cx.focus_handle(),
             keeping: None,
+            line: cx.new(|_| super::run_line::RunLine::new()),
+            renders: 0,
             _subscriptions: subscriptions,
         };
         this.watch_branches(cx);
@@ -1063,6 +1071,21 @@ impl Shell {
             let looking = at == self.front && self.active;
             slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
         }
+        // The running line follows the session in front.
+        let front = self.front().cloned();
+        self.line.update(cx, |line, cx| line.follow(front, cx));
+    }
+
+    /// The running line over the centre column.
+    #[must_use]
+    pub fn run_line(&self) -> &Entity<super::run_line::RunLine> {
+        &self.line
+    }
+
+    /// How many times the shell has been drawn.
+    #[must_use]
+    pub const fn renders(&self) -> u64 {
+        self.renders
     }
 
     /// The folder `⌘N` and the `+` at the search row start a session in: the
@@ -1940,6 +1963,7 @@ fn nothing_open(t: &theme::Tokens) -> impl IntoElement {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
         let t = *tokens(cx);
         self.set_width(window.bounds().size.width.as_f32());
         let width = self.sidebar_width();

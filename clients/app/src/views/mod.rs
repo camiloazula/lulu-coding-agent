@@ -18,6 +18,7 @@ mod meter;
 pub mod palette;
 pub mod pane;
 mod popover;
+pub mod run_line;
 pub mod settings;
 mod sheets;
 mod shell;
@@ -93,9 +94,16 @@ pub struct Workspace {
     /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
     /// it turns the ring of the conversation and moves the light, and draws the
     /// clock of a turn.
-    /// Nothing animates on a frame callback of its own, which would draw the
-    /// whole window at the display's rate.
+    /// Nothing else here animates on a frame callback, which would draw the
+    /// session at the display's rate: the one thing that asks for frames
+    /// continuously is the running line over the content, a view of its own
+    /// outside the session ([`run_line::RunLine`]).
     tick: u32,
+    /// What the running line shows for this session, and since when a
+    /// failure shows: the SDK's rule, fed whenever the activity may have
+    /// changed, so a failure's 5 s count from when it happened, in front or
+    /// not.
+    signaller: agent::turn::Signaller,
     ticking: bool,
     /// The tick the turn that runs began at: the sidebar's light starts at the
     /// first letter of the title with each turn ([`Self::light`]).
@@ -204,6 +212,7 @@ impl Workspace {
             files_changed: 0,
             pane: Pane::new(cx),
             tick: 0,
+            signaller: agent::turn::Signaller::new(),
             ticking: false,
             light_from: 0,
             was_running: false,
@@ -366,8 +375,59 @@ impl Workspace {
         // The list follows the end by itself while the reader is there.
         self.transcript.touch();
         self.trace.touch();
+        self.see_activity();
         self.keep_ticking(cx);
         cx.notify();
+    }
+
+    /// Let the running line's rule see what the conversation does now: a
+    /// failure's first sight starts its 5 s, anything else clears it.
+    fn see_activity(&mut self) {
+        self.signaller
+            .see(self.conversation.activity(), self.conversation.now());
+    }
+
+    /// What the running line shows for this session now (`app.md` §7), by the
+    /// SDK's rule.
+    #[must_use]
+    pub fn signal(&self) -> agent::turn::Signal {
+        self.signaller
+            .at(self.conversation.activity(), self.conversation.now())
+    }
+
+    /// When the failure the running line shows goes out, if one stands.
+    #[must_use]
+    pub fn signal_goes_out_at(&self) -> Option<std::time::Instant> {
+        self.signaller.goes_out_at()
+    }
+
+    /// Whether the pane is drawn beside the centre column in a window
+    /// `viewport` wide: open, at least [`pane::REPLACES_BELOW`] wide, and not
+    /// expanded. Otherwise an open pane takes the column's place (expanded,
+    /// the strip's Expand Side Panel, its composer's too, at every width).
+    #[must_use]
+    pub fn pane_beside(&self, viewport: f32) -> bool {
+        self.pane_open() && viewport >= pane::REPLACES_BELOW && !self.pane_expanded()
+    }
+
+    /// How wide the centre column is in a window `viewport` wide: what is
+    /// right of the sidebar, less the pane when it is beside. Where the pane
+    /// replaces the column, it is the column. The running line spans it.
+    #[must_use]
+    pub fn column_width(&self, viewport: f32) -> f32 {
+        let content = (viewport - self.sidebar_width()).max(0.);
+        if self.pane_beside(viewport) {
+            (content - self.pane_shown_width(viewport)).max(0.)
+        } else {
+            content
+        }
+    }
+
+    /// Whether the person is looking at this session: it is in front and its
+    /// window is the active one.
+    #[must_use]
+    pub const fn is_looking(&self) -> bool {
+        self.looking
     }
 
     /// Tick every 80 ms while a turn runs, on a clock that moves (a held
@@ -417,6 +477,7 @@ impl Workspace {
         self.stir();
         self.transcript.touch();
         self.trace.follow_again();
+        self.see_activity();
         self.keep_ticking(cx);
         cx.notify();
     }
@@ -434,6 +495,7 @@ impl Workspace {
         self.stir();
         self.transcript.touch();
         self.trace.follow_again();
+        self.see_activity();
         self.keep_ticking(cx);
         cx.notify();
     }
@@ -447,6 +509,7 @@ impl Workspace {
         self.conversation.apply(&AgentEvent::TurnIdle);
         self.transcript.touch();
         self.trace.touch();
+        self.see_activity();
         cx.notify();
     }
 
@@ -695,16 +758,13 @@ async fn reserve_session_id(
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
+        // What the composer, a key or a press changed is seen as it is drawn.
+        self.see_activity();
         transcript::sync_cards(self, window, cx);
         let t = *tokens(cx);
-        let narrow = window.viewport_size().width.as_f32() < pane::REPLACES_BELOW;
-        // Expanded (the strip's Expand Side Panel), the pane takes the
-        // session's place, its composer too, at every width.
         let expanded = self.pane_expanded();
-        let (replaces, beside) = (
-            self.pane_open() && (narrow || expanded),
-            self.pane_open() && !narrow && !expanded,
-        );
+        let beside = self.pane_beside(window.viewport_size().width.as_f32());
+        let replaces = self.pane_open() && !beside;
         // One column for every state: a room (the empty session's starters,
         // the pane that replaces the transcript under 1280 px, or the
         // transcript) over the composer, which never moves between them.

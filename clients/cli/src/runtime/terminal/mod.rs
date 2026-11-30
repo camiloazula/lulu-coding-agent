@@ -648,9 +648,10 @@ where
     /// a keep-alive every second must not restart the cursor's blink.
     pub(crate) fn report_activity(&mut self, activity: Activity, now: Instant) {
         if let Some(bar) = self.progress.next(activity, now) {
-            self.pending.extend_from_slice(bar.sequence().as_bytes());
+            self.pending
+                .extend_from_slice(progress_bar::sequence(bar).as_bytes());
             self.progress_shown
-                .store(bar != progress_bar::Bar::Off, Ordering::Relaxed);
+                .store(bar != agent::turn::Signal::Off, Ordering::Relaxed);
         }
     }
 
@@ -662,7 +663,8 @@ where
         let Some(bar) = self.progress.clear() else {
             return Ok(());
         };
-        self.pending.extend_from_slice(bar.sequence().as_bytes());
+        self.pending
+            .extend_from_slice(progress_bar::sequence(bar).as_bytes());
         self.progress_shown.store(false, Ordering::Relaxed);
         self.send()
     }

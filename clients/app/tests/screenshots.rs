@@ -107,6 +107,10 @@ mod projects;
 #[path = "screenshots/trace.rs"]
 mod trace;
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots/run_line.rs"]
+mod run_line;
+
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
@@ -130,8 +134,8 @@ impl Settle for gpui_kit::HeadlessAppContext {
 mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
-        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, sessions,
-        settings, sheets, sidebar, theme, trace, viewer, worktrees,
+        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, run_line,
+        sessions, settings, sheets, sidebar, theme, trace, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -503,6 +507,9 @@ mod macos {
             markdown::board(context(), &out, dark);
             viewer::board(context(), &out, dark);
             trace::boards(context, &out, dark);
+            run_line::running_board(context(), &out, dark);
+            run_line::waiting_board(context(), &out, dark);
+            run_line::failed_board(context(), &out, dark);
             sidebar_boards(&out, dark);
         }
     }
@@ -836,6 +843,18 @@ mod macos {
             boards::two_thousand_steps(context(), &out_dir(), true);
             return;
         }
+        // `-- line`: the running line's boards, where it lies and what it costs.
+        if std::env::args().nth(1).as_deref() == Some("line") {
+            for dark in [true, false] {
+                run_line::running_board(context(), &out_dir(), dark);
+                run_line::waiting_board(context(), &out_dir(), dark);
+                run_line::failed_board(context(), &out_dir(), dark);
+            }
+            run_line::the_line_spans_the_column(context());
+            run_line::only_the_line_asks_for_frames(context());
+            golden::finish(false);
+            return;
+        }
         // `-- trace-cost`: what a frame of the Trace plane costs, alone.
         if std::env::args().nth(1).as_deref() == Some("trace-cost") {
             trace::three_hundred_nodes(context());
@@ -907,6 +926,8 @@ mod macos {
         trace::three_hundred_nodes(context());
         trace::forty_turns_idle(context());
         trace::a_running_turn_after_forty(context());
+        run_line::the_line_spans_the_column(context());
+        run_line::only_the_line_asks_for_frames(context());
         // The live turn runs once: it chooses the Lulu home, which a process
         // does once, so it is dark only.
         live::turn(context(), out_dir());

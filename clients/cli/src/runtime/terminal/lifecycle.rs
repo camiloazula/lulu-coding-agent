@@ -165,7 +165,7 @@ pub(super) fn restore_from(
     progress_shown: &AtomicBool,
 ) -> io::Result<()> {
     if super::take_progress_bar_shown(progress_shown) {
-        let _ = execute!(out, Print(progress_bar::Bar::Off.sequence()));
+        let _ = execute!(out, Print(progress_bar::sequence(agent::turn::Signal::Off)));
     }
     if alternate_screen {
         let _ = execute!(out, LeaveAlternateScreen);

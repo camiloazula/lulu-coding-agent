@@ -121,13 +121,16 @@ border asks for attention and is not focus.
   the tab or the taskbar while the window is behind another. A running turn
   is indeterminate; a question waiting for you is paused and full; a turn
   that failed is red for 5 s, then off. A cancel, a denied approval and an
-  idle prompt show nothing. Lulu writes it only to the terminals on its
-  allow-list (Ghostty 1.2+, iTerm2 3.6.6+, WezTerm, Windows Terminal, ConEmu,
-  tmux 3.7+ and a few more) and never when stdout is not a terminal, so an
-  older iTerm2 reads nothing as a notification. It is sent again each second,
-  as a terminal drops a bar that is not renewed, and it is cleared on every
-  way out: quit, a signal, a panic and a drop. The bar is outside the cell
-  grid, so no golden screen shows it.
+  idle prompt show nothing. What it shows, and for how long a failure does, is
+  the SDK's rule (`agent::turn::Signaller`, beside `Activity`), the one the
+  app's running line over its content reads too ([app.md](app.md) §7); the
+  terminal keeps the bytes, the terminals it writes to and the keep-alive.
+  Lulu writes it only to the terminals on its allow-list (Ghostty 1.2+, iTerm2
+  3.6.6+, WezTerm, Windows Terminal, ConEmu, tmux 3.7+ and a few more) and
+  never when stdout is not a terminal, so an older iTerm2 reads nothing as a
+  notification. It is sent again each second, as a terminal drops a bar that
+  is not renewed, and it is cleared on every way out: quit, a signal, a panic
+  and a drop. The bar is outside the cell grid, so no golden screen shows it.
 
 ## 5. Glyphs
 

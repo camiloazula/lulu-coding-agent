@@ -17,10 +17,11 @@ use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     div, px, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, WindowControlArea,
+    MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled as _, TestSupportExt as _, Window, WindowControlArea,
 };
 
+use super::run_line;
 use super::shell::{Shell, STRIP_TITLE};
 use super::sidebar::{corner_button, panel_toggle, title_buttons};
 use super::View;
@@ -97,6 +98,23 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
             rows.iter().map(|row| row.removed).sum::<usize>(),
         )
     });
+    // The running line over the strip's rule, across the centre column only:
+    // the sidebar's edge to the pane's, or the whole width where the pane is
+    // the column. An inset is measured inside the strip's border, so it goes
+    // 1 px past it to lie over the rule and the row above. Its own view,
+    // drawn from its cache when the strip is.
+    let viewport = window.viewport_size().width.as_f32();
+    let line = front.as_ref().map(|ws| {
+        let column = ws.read(cx).column_width(viewport);
+        shell.run_line().clone().cached(
+            StyleRefinement::default()
+                .absolute()
+                .left_0()
+                .bottom(px(-1.))
+                .h(px(run_line::HEIGHT))
+                .w(px(column)),
+        )
+    });
     let title_el: AnyElement = match editing {
         Some(renaming) => rename_field(renaming, &t, cx).into_any_element(),
         None => title_button(&title, front.is_some(), shell, &t, cx).into_any_element(),
@@ -104,6 +122,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     h_flex()
         .id("strip")
         .flex_none()
+        .relative()
         .w_full()
         .h(TITLE_BAR_HEIGHT)
         .items_center()
@@ -179,6 +198,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
                     )
                 })),
         )
+        .children(line)
 }
 
 /// Before the side panel's toggle while it is open: Expand Side Panel, an
