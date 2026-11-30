@@ -24,7 +24,7 @@ use crate::Settle as _;
 
 const MODEL: &str = "nemotron-3.5-lightning";
 
-fn request(n: u32) -> AgentEvent {
+pub(crate) fn request(n: u32) -> AgentEvent {
     AgentEvent::RequestStart {
         n,
         model: MODEL.to_string(),
@@ -33,7 +33,13 @@ fn request(n: u32) -> AgentEvent {
 
 /// Request `n` answered, having read `input` tokens (`cached` of them from
 /// the cache) and written `output`.
-fn answered(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -> AgentEvent {
+pub(crate) fn answered(
+    n: u32,
+    input: u32,
+    output: u32,
+    cached: u32,
+    first_token_ms: u64,
+) -> AgentEvent {
     AgentEvent::RequestEnd {
         n,
         ending: agent::RequestEnding::Answered,
@@ -50,7 +56,13 @@ fn answered(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -
 }
 
 /// Request `n` answered with calls: its reply stopped on them.
-fn called(n: u32, input: u32, output: u32, cached: u32, first_token_ms: u64) -> AgentEvent {
+pub(crate) fn called(
+    n: u32,
+    input: u32,
+    output: u32,
+    cached: u32,
+    first_token_ms: u64,
+) -> AgentEvent {
     match answered(n, input, output, cached, first_token_ms) {
         AgentEvent::RequestEnd {
             n,
@@ -91,7 +103,7 @@ fn search_end(id: &str, count: u64) -> AgentEvent {
 }
 
 /// The permission capability asks about the run `id` of `command`.
-fn asks_to_run(approval_id: u64, id: &str, command: &str) -> AgentEvent {
+pub(crate) fn asks_to_run(approval_id: u64, id: &str, command: &str) -> AgentEvent {
     let args = json!({ "command": command });
     AgentEvent::ApprovalRequest {
         approval_id,
@@ -104,7 +116,7 @@ fn asks_to_run(approval_id: u64, id: &str, command: &str) -> AgentEvent {
     }
 }
 
-fn run_failed(id: &str) -> AgentEvent {
+pub(crate) fn run_failed(id: &str) -> AgentEvent {
     AgentEvent::ToolEnd {
         call_id: id.to_string(),
         result: json!({
@@ -116,14 +128,14 @@ fn run_failed(id: &str) -> AgentEvent {
     }
 }
 
-fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+pub(crate) fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     for _ in 0..3 {
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
             .unwrap();
     }
 }
 
-fn has(
+pub(crate) fn has(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -133,7 +145,7 @@ fn has(
         .unwrap()
 }
 
-fn label_of(
+pub(crate) fn label_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -148,7 +160,7 @@ fn label_of(
     .unwrap()
 }
 
-fn value_of(
+pub(crate) fn value_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -163,7 +175,7 @@ fn value_of(
     .unwrap()
 }
 
-fn selected(
+pub(crate) fn selected(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -175,7 +187,7 @@ fn selected(
     .unwrap()
 }
 
-fn bounds_of(
+pub(crate) fn bounds_of(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -228,7 +240,7 @@ fn trace_of(
 }
 
 /// A short turn: a request that thought and answered.
-fn short_turn() -> Vec<Beat> {
+pub(crate) fn short_turn() -> Vec<Beat> {
     vec![
         Beat::Events(vec![request(1)]),
         wait(600),
@@ -578,7 +590,7 @@ pub(crate) fn crowded_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
 
 /// A turn that runs: a read done and a command still going, the edge into
 /// it dashed, the live area with Stop under the plane.
-fn running_turn() -> Vec<Beat> {
+pub(crate) fn running_turn() -> Vec<Beat> {
     vec![
         Beat::Events(vec![request(1)]),
         wait(800),
@@ -689,7 +701,7 @@ fn step_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> String {
 
 /// A press on the plane's ground, at its bottom left (its top left is the
 /// search field's), which gives it the keyboard (and clears any choice).
-fn press_ground(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+pub(crate) fn press_ground(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     let plane = bounds_of(cx, handle, "trace-plane");
     let ground = gpui_kit::point(plane.left() + px(12.), plane.bottom() - px(12.));
     cx.update_window(handle.into(), |_, window, cx| {
@@ -699,13 +711,13 @@ fn press_ground(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     render(cx, handle);
 }
 
-fn press_key(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
+pub(crate) fn press_key(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
     cx.update_window(handle.into(), |_, window, cx| window.press(key, cx))
         .unwrap();
     render(cx, handle);
 }
 
-fn click(
+pub(crate) fn click(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     id: impl Into<gpui_kit::ElementId>,
@@ -832,7 +844,7 @@ pub(crate) fn mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 }
 
 /// A turn that read, searched and ran, the run failing, with no question.
-fn calls_turn() -> Vec<Beat> {
+pub(crate) fn calls_turn() -> Vec<Beat> {
     vec![
         Beat::Events(vec![request(1)]),
         wait(300),
@@ -928,85 +940,11 @@ pub(crate) fn far_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         first.top() > view.top() && last.bottom() < view.bottom(),
         "the session"
     );
-    assert!(!has(&mut cx, handle, "trace-map"), "it fits: no map");
     capture(
         &mut cx,
         handle,
         out,
         &super::golden::named("app-trace-far", dark),
-    );
-}
-
-/// Turns enough to run past the view at Near.
-fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
-    sessions_of(
-        cx,
-        vec![
-            ("explain the turn reducer", short_turn()),
-            ("run the shell card tests", calls_turn()),
-            ("explain it again", short_turn()),
-            ("tidy the shell card's words", crowded_turn()),
-            ("run them once more", calls_turn()),
-            ("and say what changed", short_turn()),
-        ],
-    )
-}
-
-/// Map: a long session at Near, the map down the plane's right edge under
-/// the zoom control; a press in the map takes the plane up to the turns
-/// there, and a click on a card marks its turn's block in `accent`.
-pub(crate) fn map_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    if !dark {
-        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
-    }
-    let (handle, ws) = long_session(&mut cx);
-    assert!(has(&mut cx, handle, "trace-map"));
-    assert_eq!(step_of(&mut cx, handle), "Near");
-    let map = bounds_of(&mut cx, handle, "trace-map");
-    let control = bounds_of(&mut cx, handle, "trace-fit");
-    assert!(map.top() > control.bottom(), "under the zoom control");
-    let before = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.click_at(
-            "trace-map",
-            gpui_kit::point(map.size.width / 2., map.size.height * 0.3),
-            cx,
-        );
-    })
-    .unwrap();
-    render(&mut cx, handle);
-    let after = cx.update(|cx| ws.read(cx).trace_state().pan()).unwrap();
-    assert!(
-        after.y > before.y,
-        "up the session: {before:?} to {after:?}"
-    );
-    // A card on screen chosen: its turn marked.
-    let (turn, id) = cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
-        let (plane, shown) = (state.plane().unwrap(), state.shown().unwrap());
-        let pan = state.pan().unwrap();
-        let placed = shown
-            .nodes
-            .iter()
-            .map(|at| &plane.nodes[*at])
-            .find(|placed| placed.rect.y + pan.y > 120.)
-            .expect("a card well in view");
-        (placed.turn, placed.id)
-    });
-    click(&mut cx, handle, card(id));
-    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(turn)));
-    // The click opened its page in the pane; `esc` closes it, the choice
-    // kept: the board is the map's.
-    press_key(&mut cx, handle, "escape");
-    cx.update(|cx| {
-        assert!(!ws.read(cx).pane_open());
-        assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(turn));
-    });
-    capture(
-        &mut cx,
-        handle,
-        out,
-        &super::golden::named("app-trace-map", dark),
     );
 }
 
@@ -1036,7 +974,7 @@ pub(crate) fn follow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The ten boards, in `dark` or light.
+/// The Trace view's boards, in `dark` or light.
 pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool) {
     done_board(context(), out, dark);
     fan_board(context(), out, dark);
@@ -1045,7 +983,6 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
     switch_board(context(), out, dark);
     mid_board(context(), out, dark);
     far_board(context(), out, dark);
-    map_board(context(), out, dark);
     follow_board(context(), out, dark);
     mid_board_large(context(), out, dark);
     call_board(context(), out, dark);
@@ -1058,8 +995,8 @@ pub(crate) fn boards(context: fn() -> HeadlessAppContext, out: &Path, dark: bool
 /// The zoom's every way in: the control's `−` and `+` (inert at their
 /// ends), the keys `=` `-` `0` on the plane (and not `⌘=`, which is the
 /// text's size), `⌘` with the wheel and a pinch about the pointer, Fit; at
-/// Far a click chooses a turn, a double click and `enter` fit it; a press in
-/// the map pans; the `Follow` chip follows again.
+/// Far a click chooses a turn, a double click and `enter` fit it; a press on
+/// the turn rail goes to a turn; the `Follow` chip follows again.
 pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = shapes_session(&mut cx, 1440.);
@@ -1173,7 +1110,8 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
     press_key(&mut cx, handle, "enter");
     assert_eq!(zoom(&mut cx), Zoom::Mid, "enter fits the turn chosen");
 
-    // A long session: the map pans, and a running turn's Follow chip.
+    // A long session: the turn rail goes to the first turn, and a running
+    // turn's Follow chip brings the newest back.
     let mut cx2 = cx;
     let (handle, ws) = sessions_of(
         &mut cx2,
@@ -1184,16 +1122,7 @@ pub(crate) fn the_zoom_steps_fits_and_follows(mut cx: HeadlessAppContext) {
             ("run them again", running_turn()),
         ],
     );
-    let map = bounds_of(&mut cx2, handle, "trace-map");
-    cx2.update_window(handle.into(), |_, window, cx| {
-        window.click_at(
-            "trace-map",
-            gpui_kit::point(map.size.width / 2., px(10.)),
-            cx,
-        );
-    })
-    .unwrap();
-    render(&mut cx2, handle);
+    click(&mut cx2, handle, ("rail-tick", 0usize));
     let (frame, plane) = (
         bounds_of(&mut cx2, handle, ("trace-frame", 0usize)),
         bounds_of(&mut cx2, handle, "trace-plane"),
@@ -1736,7 +1665,7 @@ pub(crate) fn mid_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool
 }
 
 /// The text in the composer.
-fn draft(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+pub(crate) fn draft(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
     cx.update(|cx| ws.read(cx).composer_text(cx))
 }
 

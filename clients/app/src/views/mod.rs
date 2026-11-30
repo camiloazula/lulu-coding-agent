@@ -18,6 +18,7 @@ mod meter;
 pub mod palette;
 pub mod pane;
 mod popover;
+pub mod rail;
 pub mod run_line;
 pub mod settings;
 mod sheets;
@@ -86,6 +87,9 @@ pub struct Workspace {
     /// The Trace view: whether it is on, where its plane is, the node chosen
     /// (`app.md` §16).
     trace: TraceState,
+    /// The turn rail at the centre column's right edge, in either view
+    /// (`app.md` §7).
+    rail: rail::RailState,
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
@@ -209,6 +213,7 @@ impl Workspace {
             conversation: Conversation::default(),
             transcript: TranscriptState::new(cx),
             trace: TraceState::new(),
+            rail: rail::RailState::new(),
             files_changed: 0,
             pane: Pane::new(cx),
             tick: 0,
@@ -328,6 +333,7 @@ impl Workspace {
                     self.clear_queue();
                     self.transcript.reset();
                     self.trace.reset();
+                    self.rail.reset();
                     self.conversation_cleared(cx);
                 }
                 AgentEvent::WorkingSetChanged { session_id, change }
@@ -803,9 +809,16 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_do))
             .capture_key_down(cx.listener(Self::on_key))
             .on_mouse_move(cx.listener(Self::drag_pane_edge))
+            // A scrub of the turn rail goes on past the rail.
+            .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                ws.rail_scrub(event, cx);
+            }))
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|ws, _, _, cx| ws.drop_pane_edge(cx)),
+                cx.listener(|ws, _, _, cx| {
+                    ws.rail_release();
+                    ws.drop_pane_edge(cx);
+                }),
             )
             .child(centre)
             .children(beside.then(|| pane::render(self, window, cx, true)))

@@ -111,6 +111,10 @@ mod trace;
 #[path = "screenshots/run_line.rs"]
 mod run_line;
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots/rail.rs"]
+mod rail;
+
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
@@ -134,8 +138,8 @@ impl Settle for gpui_kit::HeadlessAppContext {
 mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
-        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, run_line,
-        sessions, settings, sheets, sidebar, theme, trace, viewer, worktrees,
+        golden, kept, live, markdown, meter, overlays, palette_help, pinned, projects, rail,
+        run_line, sessions, settings, sheets, sidebar, theme, trace, viewer, worktrees,
     };
     use std::path::PathBuf;
 
@@ -507,6 +511,7 @@ mod macos {
             markdown::board(context(), &out, dark);
             viewer::board(context(), &out, dark);
             trace::boards(context, &out, dark);
+            rail::boards(context, &out, dark);
             run_line::running_board(context(), &out, dark);
             run_line::waiting_board(context(), &out, dark);
             run_line::failed_board(context(), &out, dark);
@@ -569,6 +574,16 @@ mod macos {
         pinned_flows();
         selection_flows();
         worktree_flows();
+    }
+
+    /// The turn rail's flows: where it comes and stays, a press and a drag,
+    /// what it keeps clear of, its caption and its ticks' words.
+    fn rail_flows() {
+        rail::it_comes_with_a_second_turn_and_stays_put(context());
+        rail::a_press_goes_to_its_turn_and_a_drag_scrubs(context());
+        rail::it_keeps_clear_of_the_edges_and_the_controls(context());
+        rail::hover_shows_the_caption_and_leaving_hides_it(context());
+        rail::the_ticks_say_how_each_turn_stands(context());
     }
 
     /// Pinned sessions: the section, its keys and collapse, and Pin and Unpin.
@@ -837,6 +852,15 @@ mod macos {
             golden::finish(false);
             return;
         }
+        // `-- rail`: the turn rail's boards and flows, in both views.
+        if std::env::args().nth(1).as_deref() == Some("rail") {
+            for dark in [true, false] {
+                rail::boards(context, &out_dir(), dark);
+            }
+            rail_flows();
+            golden::finish(false);
+            return;
+        }
         // `-- long`: the 2,000-step board alone, its numbers on stderr (not
         // compared).
         if std::env::args().nth(1).as_deref() == Some("long") {
@@ -927,6 +951,7 @@ mod macos {
         trace::three_hundred_nodes(context());
         trace::forty_turns_idle(context());
         trace::a_running_turn_after_forty(context());
+        rail_flows();
         run_line::the_line_spans_the_column(context());
         run_line::the_red_goes_out_and_the_line_follows_the_front(context());
         run_line::only_the_line_asks_for_frames(context());

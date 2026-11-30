@@ -1,5 +1,5 @@
 //! The controls over the Trace plane (`app.md` §16): the zoom control and
-//! Fit at its top right, over the map, and the `Follow` chip at its foot;
+//! Fit at its top right, and the `Follow` chip at its foot;
 //! and how a pinch or `⌘` with the wheel becomes steps of zoom: a step each
 //! time a pinch has gone a threshold, nothing carried past it, and one step
 //! for each throw of the wheel.
@@ -162,8 +162,8 @@ fn step_button(
         .into_any_element()
 }
 
-/// The zoom control and Fit, one row at the top right of the plane over the
-/// map: `Fit turn`, then `−`, the step's name and `+`. A press on them is
+/// The zoom control and Fit, one row at the top right of the plane: `Fit
+/// turn`, then `−`, the step's name and `+`. A press on them is
 /// never a press on the plane.
 pub(super) fn control(
     zoom: Zoom,

@@ -14,11 +14,11 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     anchored, canvas, deferred, div, point, px, AnchoredPositionMode, AnyElement, BoxShadow,
     Context, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
 };
 
 use super::geometry::{self, Metrics, Pan, Rect};
-use super::{map, Drawn, Target};
+use super::{Drawn, Target};
 use crate::icons::Kind;
 use crate::theme::{space, Slot, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
@@ -26,6 +26,25 @@ use crate::views::Workspace;
 
 /// The caption's corners.
 const RADIUS: f32 = 8.;
+
+/// The look of a caption's card, the plane's and the turn rail's: on
+/// `surface` in a `hint` border, 8 px round, its shadow under it, 12 px of
+/// room inside and 8 px between its rows.
+pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
+    card.p(px(space::M))
+        .gap(px(space::S))
+        .bg(t.surface)
+        .border_1()
+        .border_color(t.hint)
+        .rounded(px(RADIUS))
+        .shadow(vec![BoxShadow {
+            color: t.shadow(),
+            offset: point(px(0.), px(4.)),
+            blur_radius: px(12.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
+}
 
 /// How tall a caption of `caption` is likely to be before it is drawn and
 /// measured: its head, its title wrapped and its facts.
@@ -93,11 +112,11 @@ pub(super) fn caption(
         Some((seen, h)) if seen == target => h,
         _ => estimate(&said, m, t),
     };
-    // Clear of the controls at the top and of the map down the right edge.
-    let safe = geometry::Safe::of(m, map::Map::of(plane, m, view).is_some());
+    // Clear of the controls at the top and of the turn rail at the right.
+    let safe = geometry::Safe::of(m, drawn.turns.len() >= super::super::rail::LEAST);
     let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
     let measure = ws.trace.caption_h.clone();
-    let card = v_flex()
+    let card = card_look(v_flex(), t)
         .id("trace-caption")
         .test_support()
         .aria_label(SharedString::from(format!("{}: {}", said.word, said.title)))
@@ -110,19 +129,6 @@ pub(super) fn caption(
         ))
         .relative()
         .w(px(m.caption_w))
-        .p(px(space::M))
-        .gap(px(space::S))
-        .bg(t.surface)
-        .border_1()
-        .border_color(t.hint)
-        .rounded(px(RADIUS))
-        .shadow(vec![BoxShadow {
-            color: t.shadow(),
-            offset: point(px(0.), px(4.)),
-            blur_radius: px(12.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
         .child(kind_word(kind, &said.word, t))
         .child(
             div()
@@ -159,7 +165,7 @@ pub(super) fn caption(
 }
 
 /// The plane's `Search nodes` field at its top left, clear of the zoom
-/// control and the map at its right: what is typed finds nodes by their
+/// control at its right: what is typed finds nodes by their
 /// title and type, `enter` goes to the next and `N of M` says where. A
 /// press on it is never a press on the plane.
 pub(super) fn find_field(

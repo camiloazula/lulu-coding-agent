@@ -12,8 +12,11 @@
 //! - [`lanes`] draws a turn at Far, a block of four lanes of time;
 //! - [`ground`] paints the dot grid, the edges and the ports;
 //! - [`zoom`] draws the zoom control, Fit and the `Follow` chip, and turns a
-//!   pinch or `⌘` with the wheel into steps;
-//! - [`map`] draws the map down the plane's right edge.
+//!   pinch or `⌘` with the wheel into steps.
+//!
+//! The turn rail at the plane's right edge is the column's, the same in the
+//! conversation (`views::rail`); the plane says which turn is at its middle
+//! and which are on screen ([`TraceState::rail_seen`]).
 //!
 //! The state is the session's own ([`TraceState`], one per `Workspace`): which
 //! view is on, the zoom step, where the plane is, whether it follows the
@@ -30,7 +33,6 @@ mod caption;
 pub mod geometry;
 mod ground;
 pub mod lanes;
-pub mod map;
 mod node;
 pub mod zoom;
 
@@ -47,6 +49,7 @@ use gpui_kit::{
     ScrollWheelEvent, Styled as _, Subscription, Task, TestSupportExt as _, TouchPhase, Window,
 };
 
+pub(in crate::views) use self::caption::card_look;
 use self::geometry::{Anchor, Dir, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
 pub(super) use self::node::tile;
 use self::zoom::{Gesture, Toward};
@@ -84,15 +87,13 @@ const BUILT_PAST: f32 = 64.;
 
 /// A press on the plane, held: where it was, where the plane was, and
 /// whether it began on a node (a press there that does not move chooses the
-/// node; one that moves pans, as on the ground) or in the map (it pans to
-/// where the pointer is in it).
+/// node; one that moves pans, as on the ground).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Hold {
     from: (f32, f32),
     pan: Pan,
     moved: bool,
     on_node: bool,
-    in_map: bool,
 }
 
 /// How the plane was last placed: what a new size places it by again.
@@ -538,39 +539,7 @@ impl TraceState {
             pan: self.pan.unwrap_or_default(),
             moved: false,
             on_node,
-            in_map: false,
         });
-    }
-
-    /// The map in the plane's view as it was last drawn.
-    fn map(&self) -> Option<(map::Map, geometry::View)> {
-        let (drawn, view) = (self.drawn.as_ref()?, self.seen.get()?);
-        Some((map::Map::of(&drawn.plane, &drawn.metrics, view)?, view))
-    }
-
-    /// A press in the map at `y` down the window: the plane goes there, and
-    /// a drag with the press held goes on moving it.
-    fn press_map(&mut self, y: f32) {
-        self.hide_caption();
-        self.hold = Some(Hold {
-            from: (0., y),
-            pan: self.pan.unwrap_or_default(),
-            moved: true,
-            on_node: true,
-            in_map: true,
-        });
-        self.map_to(y);
-    }
-
-    /// The plane where the map shows `y` down the window.
-    fn map_to(&mut self, y: f32) {
-        let Some((map, view)) = self.map() else {
-            return;
-        };
-        let at_y = y - self.origin.get().1;
-        self.place(map.pan_at(at_y, self.pan.unwrap_or_default(), view));
-        self.following = false;
-        self.placed = Placed::Moved;
     }
 
     /// Whether the press held has moved the plane: its release is no click.
@@ -580,16 +549,11 @@ impl TraceState {
     }
 
     /// The pointer moved to `at` with the press held: past the slop, the
-    /// plane goes with it (in the map, to where it points). Whether anything
-    /// moved.
+    /// plane goes with it. Whether anything moved.
     fn drag(&mut self, at: (f32, f32)) -> bool {
         let Some(mut hold) = self.hold else {
             return false;
         };
-        if hold.in_map {
-            self.map_to(at.1);
-            return true;
-        }
         let (dx, dy) = (at.0 - hold.from.0, at.1 - hold.from.1);
         if !hold.moved && dx.abs() + dy.abs() <= CLICK_SLOP {
             return false;
@@ -751,8 +715,8 @@ impl TraceState {
         };
         let (plane, metrics) = (drawn.plane.clone(), drawn.metrics);
         // Content is placed clear of the controls at the top and, when it is
-        // drawn, the map at the right.
-        let safe = geometry::Safe::of(&metrics, map::Map::of(&plane, &metrics, view).is_some());
+        // drawn, the turn rail at the right.
+        let safe = geometry::Safe::of(&metrics, drawn.turns.len() >= super::rail::LEAST);
         let before = self.placed_in.replace(view);
         let resized = before.is_some_and(|before| before != view);
         let foot = plane.foot();
@@ -768,8 +732,8 @@ impl TraceState {
                     // The column narrowed or widened (the pane opened or
                     // closed): the spine moved, the node chosen does not,
                     // unless where it was is not whole in the safe part of
-                    // the column now (past its edge, under the map); then it
-                    // comes just inside.
+                    // the column now (past its edge, under the rail); then
+                    // it comes just inside.
                     (Some(before), Some(rect)) => geometry::keep_rect_in_view(
                         Pan {
                             x: pan.x + (before.w - view.w) / 2.,
@@ -877,6 +841,32 @@ impl TraceState {
         pan
     }
 
+    /// Which turn holds the middle of the plane's view at `pan` in a view
+    /// of `view` (the frame there, the nearer across a gap: the helper the
+    /// zoom's anchor uses), and which turns are on screen: what the turn
+    /// rail marks. `None` before the plane is laid out.
+    #[must_use]
+    pub(in crate::views) fn rail_seen(
+        &self,
+        pan: Pan,
+        view: geometry::View,
+    ) -> Option<super::rail::Seen> {
+        let plane = &self.drawn.as_ref()?.plane;
+        let frames = &plane.frames;
+        let current = frames[plane.frame_at(view.h / 2. - pan.y)?].turn;
+        // The frames are stacked down the plane: those that meet the view
+        // are one run of them.
+        let (top, bottom) = (-pan.y, view.h - pan.y);
+        let first = frames.partition_point(|frame| frame.rect.bottom() <= top);
+        let end = frames.partition_point(|frame| frame.rect.y < bottom);
+        let on_screen = if first < end {
+            frames[first].turn.min(current)..frames[end - 1].turn.max(current) + 1
+        } else {
+            current..current + 1
+        };
+        Some(super::rail::Seen { current, on_screen })
+    }
+
     /// Whether the `Follow` chip shows: a turn runs, the plane does not
     /// follow it, and its newest is out of view.
     fn wants_follow(&self, running: bool, pan: Pan, view: geometry::View) -> bool {
@@ -964,13 +954,8 @@ impl Workspace {
         self.trace.press(at, true);
     }
 
-    /// A press in the map at `y` down the window: the plane goes there.
-    pub(super) fn press_trace_map(&mut self, y: f32) {
-        self.trace.press_map(y);
-    }
-
-    /// The pointer moved with a press on the plane (or the map) held: past
-    /// the slop the plane goes with it.
+    /// The pointer moved with a press on the plane held: past the slop the
+    /// plane goes with it.
     pub(super) fn trace_mouse_move(
         &mut self,
         event: &gpui_kit::MouseMoveEvent,
@@ -1028,8 +1013,8 @@ impl Workspace {
         }
         self.trace.choose(Some(id));
         self.trace.hide_caption();
-        // Whole in view, clear of the controls and the map (and again
-        // when the pane opening beside it narrows the plane).
+        // Whole in view, clear of the controls and the turn rail (and
+        // again when the pane opening beside it narrows the plane).
         self.trace.show_chosen = true;
         if replaces && clicks < 2 {
             self.trace.put_caption(Target::Node(id), false);
@@ -1093,8 +1078,8 @@ impl Workspace {
         self.conversation.question.is_none() && self.trace.keys.is_some()
     }
 
-    /// A press on the plane (on its ground, a node, a block, the map or a
-    /// control) gives it the keyboard, unless a question waits: the question
+    /// A press on the plane (on its ground, a node, a block or a control)
+    /// gives it the keyboard, unless a question waits: the question
     /// card keeps it, so its keys still answer.
     pub(super) fn trace_takes_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.conversation.question.is_some() {
@@ -1533,8 +1518,13 @@ pub(super) fn render(
     ws.ensure_trace_find(window, cx);
     let place = ws.trace_find_place();
     let live = super::transcript::live_area(ws, cx);
+    // The turn rail at the plane's right edge, where the conversation has it.
+    let seen = ws.trace.rail_seen(pan, view);
+    let rail = super::rail::render(ws, seen, super::rail::Spot::Plane(pan.x, pan.y), None, cx);
     let plane = match &ws.trace.drawn {
-        Some(drawn) => plane(ws, drawn, (pan, view), running, keys, place, cx).into_any_element(),
+        Some(drawn) => plane(ws, drawn, (pan, view), running, keys, place, cx)
+            .children(rail)
+            .into_any_element(),
         None => div().flex_1().into_any_element(),
     };
     v_flex()
@@ -1547,8 +1537,8 @@ pub(super) fn render(
 }
 
 /// The plane: the ground and the edges painted, the frames and the nodes
-/// over them, the ports over those, then the controls, the map and the
-/// `Follow` chip; a drag on the ground or the wheel moves it, a pinch or
+/// over them, the ports over those, then the controls and the `Follow`
+/// chip; a drag on the ground or the wheel moves it, a pinch or
 /// `⌘` with the wheel zooms it. Only what meets the view is built.
 fn plane(
     ws: &Workspace,
@@ -1558,7 +1548,7 @@ fn plane(
     keys: FocusHandle,
     place: Option<String>,
     cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+) -> impl IntoElement + gpui_kit::ParentElement {
     let t = *tokens(cx);
     let m = drawn.metrics;
     let marked = ws.trace.marked_turn();
@@ -1623,19 +1613,6 @@ fn plane(
         chosen: ws.trace.chosen,
     };
     let weak = cx.weak_entity();
-    let map = map::Map::of(plane, &m, view).map(|found| {
-        map::render(
-            map::Drawn {
-                map: found,
-                plane: plane.clone(),
-                pan,
-                view,
-                marked,
-                t,
-            },
-            weak.clone(),
-        )
-    });
     let follow = ws
         .trace
         .wants_follow(running, pan, view)
@@ -1705,7 +1682,6 @@ fn plane(
             pan,
             ws.trace.chosen,
         ))
-        .children(map)
         .child(zoom::control(ws.trace.zoom, &m, &t, &weak))
         .children(follow)
         .children(caption::find_field(ws, place, &m, &t, cx))
@@ -2146,29 +2122,6 @@ mod tests {
         assert_eq!(state.zoom(), Zoom::Mid);
     }
 
-    /// A press in the map takes the plane there and stops it following; a
-    /// drag with it held goes on; let go, the plane stays.
-    #[test]
-    fn a_press_in_the_map_pans_the_plane_there() {
-        let conversation = session(20, 3, false);
-        let size = view(1_000., 700.);
-        let mut state = drawn(&conversation, size);
-        state.origin.set((200., 50.));
-        let (map, _) = state.map().expect("a long session has a map");
-        let at = map.rect.y + map.rect.h / 4.;
-        state.press_map(at + 50.);
-        assert!(!state.is_following());
-        let pan = state.pan().unwrap();
-        let shown = map.view_box(pan, size);
-        assert!(
-            (shown.y + shown.h / 2. - at).abs() <= 2.,
-            "{shown:?} at {at}"
-        );
-        assert!(state.drag((0., at + 50. + 40.)));
-        assert!(state.pan().unwrap().y < pan.y, "dragged on, down the map");
-        assert!(!state.release(), "no click");
-    }
-
     /// The `Follow` chip shows while a turn runs and the plane, moved away,
     /// has its newest out of view; a press brings the newest in and follows.
     #[test]
@@ -2258,6 +2211,43 @@ mod tests {
         state.step_zoom(Toward::Farther, None);
         frame(&mut state, &conversation, size);
         assert!(state.is_following(), "the newest stayed in view");
+    }
+
+    /// The turn rail's marks on the plane: the turn whose frame holds the
+    /// view's middle is current, every frame the view meets is on screen.
+    #[test]
+    fn the_rail_marks_the_middle_frame_and_the_frames_in_view() {
+        let conversation = session(6, 4, false);
+        let size = view(1_000., 700.);
+        let mut state = drawn(&conversation, size);
+        let plane = state.plane().unwrap();
+        let fourth = plane.frames[3].rect;
+        // The fourth turn's middle at the view's.
+        let pan = Pan {
+            x: 0.,
+            y: (size.h / 2. - (fourth.y + fourth.h / 2.)).round(),
+        };
+        let seen = state.rail_seen(pan, size).unwrap();
+        assert_eq!(seen.current, 3);
+        let met: Vec<usize> = plane
+            .frames
+            .iter()
+            .filter(|frame| frame.rect.bottom() + pan.y > 0. && frame.rect.y + pan.y < size.h)
+            .map(|frame| frame.turn)
+            .collect();
+        assert_eq!(seen.on_screen, met[0]..met[met.len() - 1] + 1);
+        assert!(seen.on_screen.contains(&3) && seen.on_screen.len() < 6);
+        // Over the first frame, the first; under the last, the last.
+        let top = Pan { x: 0., y: 5_000. };
+        assert_eq!(state.rail_seen(top, size).unwrap().current, 0);
+        let foot = Pan {
+            x: 0.,
+            y: -100_000.,
+        };
+        assert_eq!(state.rail_seen(foot, size).unwrap().current, 5);
+        // Nothing laid out: nothing to say.
+        state.drawn = None;
+        assert_eq!(state.rail_seen(pan, size), None);
     }
 
     /// A cleared conversation is back on the chat with nothing chosen.

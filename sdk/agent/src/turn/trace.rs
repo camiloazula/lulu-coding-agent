@@ -19,7 +19,9 @@
 //! - a saved turn is your message and the answer, and says it is saved;
 //! - from far away a turn is four lanes of time ([`TraceTurn::lanes`]);
 //! - a node read closer is a caption and facts ([`TraceTurn::caption`],
-//!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]).
+//!   [`TraceTurn::facts`]), and a search finds nodes ([`TraceTurn::find`]);
+//! - a turn in one line, where it stands, its title and your message, is
+//!   read without its nodes ([`Transcript::turn_summary`]).
 //!
 //! The record behind it (`record`) is kept as the events arrive, on the
 //! reducer's clock, so a test on a held clock reads fixed times.
@@ -38,6 +40,7 @@
 mod facts;
 mod lanes;
 mod record;
+mod summary;
 
 use std::time::{Instant, SystemTime};
 
@@ -47,6 +50,7 @@ pub use facts::{Caption, Fact, FactTone, Share, CAPTION_FACTS};
 pub use lanes::{Bar, Lanes, Tone, Track};
 pub(super) use record::TraceLog;
 use record::{AsideKind, CallLog, PartKind};
+pub use summary::{Standing, TurnSummary};
 
 use super::{detail, steps, Block, Transcript, TurnView};
 use crate::{present, RequestEnding};
@@ -327,19 +331,13 @@ impl TraceTurn {
     /// nor tokens.
     #[must_use]
     pub fn title(&self) -> String {
-        let mut facts = vec![format!("Turn {}", self.n)];
-        if self.outcome == Outcome::Running {
-            facts.push("running".to_string());
-        } else if !self.saved {
-            facts.push(present::duration(self.elapsed_ms));
-        }
-        if self.tokens_in > 0 || self.tokens_out > 0 {
-            facts.push(present::tokens_in_out(
-                u64::from(self.tokens_in),
-                u64::from(self.tokens_out),
-            ));
-        }
-        facts.join(present::FACT_SEPARATOR)
+        turn_title(
+            self.n,
+            self.outcome,
+            self.saved,
+            self.elapsed_ms,
+            (self.tokens_in, self.tokens_out),
+        )
     }
 
     /// What the card of `node`, one of this turn's, says.
@@ -493,14 +491,7 @@ impl Transcript {
             built.elapsed_ms = 0;
             saved(&mut built, log, mark.message.as_deref(), view);
         } else {
-            let (tokens_in, tokens_out) = log.totals.unwrap_or_else(|| {
-                log.requests.iter().fold((0, 0), |(i, o), request| {
-                    (
-                        i + request.usage.input_tokens,
-                        o + request.usage.output_tokens,
-                    )
-                })
-            });
+            let (tokens_in, tokens_out) = log.tokens();
             built.tokens_in = tokens_in;
             built.tokens_out = tokens_out;
             let clock = Clock {
@@ -511,6 +502,30 @@ impl Transcript {
         }
         built
     }
+}
+
+/// The title of turn `n`: `Turn 2 · 18.4s · 41k → 1.1k`, `running` for its
+/// time while it runs, no time for a saved turn, no tokens when it has none.
+fn turn_title(
+    n: usize,
+    outcome: Outcome,
+    saved: bool,
+    elapsed_ms: u64,
+    (tokens_in, tokens_out): (u32, u32),
+) -> String {
+    let mut facts = vec![format!("Turn {n}")];
+    if outcome == Outcome::Running {
+        facts.push("running".to_string());
+    } else if !saved {
+        facts.push(present::duration(elapsed_ms));
+    }
+    if tokens_in > 0 || tokens_out > 0 {
+        facts.push(present::tokens_in_out(
+            u64::from(tokens_in),
+            u64::from(tokens_out),
+        ));
+    }
+    facts.join(present::FACT_SEPARATOR)
 }
 
 /// How `view` ended.
