@@ -250,10 +250,11 @@ impl SettingsSheet {
                         agent::present::Unset::NotSet.render()
                     };
                     let state = self.field(&input_id, "", &placeholder, true, window, cx);
+                    let reach = self.reach_of(&input_id);
                     rows.push(kit::field(
                         element,
                         &label,
-                        kit::input_box_keyed(&state, input_id.clone(), label.clone(), t),
+                        kit::secret_box(&state, input_id.clone(), label.clone(), reach, t, cx),
                         None,
                         t,
                     ));
@@ -1075,23 +1076,27 @@ impl SettingsSheet {
                     field: typed,
                     secret,
                 } => {
+                    let input_id = format!("i.{}", mcp_key(*typed));
                     let state = self.field(
-                        &format!("i.{}", mcp_key(*typed)),
+                        &input_id,
                         &field.value,
                         &agent::present::Unset::NotSet.render(),
                         *secret,
                         window,
                         cx,
                     );
+                    let control = if *secret {
+                        let reach = self.reach_of(&input_id);
+                        kit::secret_box(&state, input_id, field.label.clone(), reach, t, cx)
+                            .into_any_element()
+                    } else {
+                        kit::input_box_keyed(&state, input_id, field.label.clone(), t)
+                            .into_any_element()
+                    };
                     fields.push(kit::field(
                         mcp_key(*typed),
                         &field.label,
-                        kit::input_box_keyed(
-                            &state,
-                            format!("i.{}", mcp_key(*typed)),
-                            field.label.clone(),
-                            t,
-                        ),
+                        control,
                         (!field.detail.is_empty()).then(|| (field.detail.clone(), Tone::Hint)),
                         t,
                     ));

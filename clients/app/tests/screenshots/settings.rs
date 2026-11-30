@@ -395,6 +395,89 @@ pub(crate) fn a_key_saved_in_the_window_is_the_key_the_tui_finds(mut cx: Headles
     });
 }
 
+/// A secret's box has an eye at its end: a press shows what was typed in
+/// clear and another masks it again, the keyboard stays in the box and
+/// nothing is saved by it. Leaving the box saves the key as before and masks
+/// the box again, so the next edit starts masked.
+pub(crate) fn a_secrets_eye_shows_what_was_typed_until_the_box_is_left(mut cx: HeadlessAppContext) {
+    use gpui_kit::Focusable as _;
+    let dir = tempfile::tempdir().unwrap();
+    let groq = name("Groq");
+    let mut cfg = Config::default();
+    cfg.add_provider(
+        groq.clone(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("https://api.groq.com/openai/v1".to_string()),
+            ..Default::default()
+        },
+    );
+    let store = Arc::new(MemoryStore::new());
+    let (backend, _saver) = backend_keeping(&cfg, dir.path(), store.clone());
+    let (handle, settings) = open_settings(&mut cx, backend, Show::provider(groq.clone()));
+    frame(&mut cx, handle);
+    let input = cx
+        .update(|cx| settings.read(cx).input_of("p.key"))
+        .expect("the key box is drawn");
+    let masked =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| input.read(cx).presentation().is_masked());
+    let eye = |cx: &mut HeadlessAppContext| {
+        frame(cx, handle);
+        super::sidebar::label_of(cx, handle, "API key-reveal")
+    };
+    let press_eye = |cx: &mut HeadlessAppContext| {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.click("API key-reveal", cx);
+        })
+        .unwrap();
+        frame(cx, handle);
+    };
+    assert!(masked(&mut cx), "a key is masked as it is typed");
+    assert_eq!(eye(&mut cx), "Show what was typed");
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| state.focus(window, cx));
+        window.input("sk-peek", cx);
+    })
+    .unwrap();
+    press_eye(&mut cx);
+    assert!(!masked(&mut cx), "the eye shows what was typed");
+    assert_eq!(eye(&mut cx), "Hide what was typed");
+    assert_eq!(value_of(&mut cx, &settings, "p.key"), "sk-peek");
+    let focused = cx
+        .update_window(handle.into(), |_, window, cx| {
+            input.focus_handle(cx).is_focused(window)
+        })
+        .unwrap();
+    assert!(focused, "the keyboard stays in the box");
+    cx.settle();
+    assert!(
+        agent::credentials::read_provider_key(store.as_ref(), &groq).is_ok_and(|e| e.is_none())
+            && cx.update(|cx| !settings.read(cx).saving_key()),
+        "a press on the eye saves nothing"
+    );
+    press_eye(&mut cx);
+    assert!(masked(&mut cx), "a second press masks it again");
+    press_eye(&mut cx);
+    assert!(!masked(&mut cx));
+
+    // Leaving the box saves the key and masks the box again.
+    press(&mut cx, handle, "enter");
+    wait_until(&mut cx, "the key to be written", |cx| {
+        cx.update(|cx| !settings.read(cx).saving_key())
+            && agent::credentials::read_provider_key(store.as_ref(), &groq)
+                .is_ok_and(|entry| entry.is_some())
+    });
+    frame(&mut cx, handle);
+    assert!(masked(&mut cx), "the next edit starts masked");
+    assert_eq!(eye(&mut cx), "Show what was typed");
+    assert_eq!(
+        value_of(&mut cx, &settings, "p.key"),
+        "",
+        "a key is never shown"
+    );
+}
+
 /// A project config that moves a provider's address leaves its key unused,
 /// and the window says it in the words the terminal UI's list and form use.
 pub(crate) fn a_project_that_moves_the_address_shows_the_same_words(mut cx: HeadlessAppContext) {
@@ -801,6 +884,7 @@ pub(crate) fn effort_and_thinking_are_two_rows(mut cx: HeadlessAppContext, out: 
 /// screenshots -- settings`).
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_saved_in_the_window_is_the_key_the_tui_finds(context());
+    a_secrets_eye_shows_what_was_typed_until_the_box_is_left(context());
     a_project_that_moves_the_address_shows_the_same_words(context());
     every_section_has_its_page(context());
     delete_asks_first(context());

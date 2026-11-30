@@ -168,10 +168,13 @@ impl SettingsSheet {
         let control = h_flex()
             .items_center()
             .gap(px(10.))
-            .child(div().flex_1().min_w_0().child(kit::input_box(
+            .child(div().flex_1().min_w_0().child(kit::secret_box(
                 &state,
                 row.label().to_string(),
+                row.label().to_string(),
+                self.reach_of(&format!("i.{id}")),
                 t,
+                cx,
             )))
             .children(forget);
         // Under the box: the key's state, then the address to get one at; in
